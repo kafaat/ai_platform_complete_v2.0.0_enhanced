@@ -75,6 +75,8 @@ SUPERSEDE_ACTIVE_SEASON_SQL = (
     "UPDATE seasons SET status = 'closed', season_end = CASE"
     " WHEN season_end IS NULL AND $3::date IS NOT NULL"
     " AND GREATEST(land_leveling_date, plowing_date, sowing_date) <= $3::date - 1"
+    " AND NOT EXISTS (SELECT 1 FROM harvest_lots l WHERE l.tenant_id = seasons.tenant_id"
+    " AND l.season_id = seasons.season_id AND l.harvest_date > $3::date - 1)"
     " THEN $3::date - 1 ELSE season_end END"
     " WHERE field_id = $1 AND status = 'active' AND $2::text = 'active'"
     " RETURNING season_id, season_end"

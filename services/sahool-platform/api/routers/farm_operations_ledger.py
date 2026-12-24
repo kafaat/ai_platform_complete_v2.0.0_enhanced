@@ -442,7 +442,7 @@ async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
              FROM harvest_lots l WHERE l.tenant_id=$2::uuid AND l.harvest_lot_id=$13
               AND l.field_id=$3 AND l.season_id=$4
            ON CONFLICT DO NOTHING RETURNING revenue_id""",
-        f"rev_custody_{eid}",
+        f"rev_custody_{eid}_{uuid.uuid4().hex[:8]}",
         tenant_id,
         field_id,
         season_id,

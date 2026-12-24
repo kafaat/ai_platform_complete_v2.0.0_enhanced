@@ -232,7 +232,8 @@ def test_recommendation_outcome_is_authoritative_idempotent_then_mirrors_idempot
     assert "Depends(_idem_key)" in body, "record_recommendation_outcome لا يقبل مفتاح idempotency"
     # Authoritative local idempotent write restored (temporary SoR).
     assert "CommandStore(" in body, "record_recommendation_outcome فقد الكتابة الموثوقة المحلّيّة"
-    assert "INSERT INTO recommendation_outcomes" in body
+    assert "_record_platform_outcome(conn, req, user, service_payload)" in body
+    assert "INSERT INTO recommendation_outcomes" in _handler_src("_record_platform_outcome")
     # Best-effort mirror that also forwards the idempotency key.
     assert "_mirror_recommendation_outcome_to_service" in body, (
         "record_recommendation_outcome لا يعكس إلى decision-service"

@@ -1,0 +1,516 @@
+"""What a harvest seal and an outcome must keep, refuse and undo, on real PostgreSQL."""
+
+import json
+import os
+from contextlib import asynccontextmanager
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+
+
+def _day(ago: int) -> date:
+    return datetime.now(UTC).date() - timedelta(days=ago)
+
+
+def _at(ago: int, hour: int = 8) -> datetime:
+    return datetime.combine(_day(ago), datetime.min.time(), UTC) + timedelta(hours=hour)
+
+
+class World:
+    """One farm, one field and one wheat season, in a transaction that is rolled back."""
+
+    def __init__(self, db, owner):
+        self.db, self.owner = db, owner
+        self.tenant = str(owner.tenant_id)
+        self.farm, self.field, self.season = (uuid4().hex for _ in range(3))
+
+    async def build(self):
+        run = self.db.execute
+        await self.db.fetchval("SELECT set_config('app.current_tenant',$1,true)", self.tenant)
+        await run(
+            "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2::uuid,$1)",
+            self.farm,
+            self.tenant,
+        )
+        await run(
+            "INSERT INTO fields(field_id,tenant_id,farm_id,area_ha,name) VALUES($1,$2::uuid,$3,2,$1)",
+            self.field,
+            self.tenant,
+            self.farm,
+        )
+        await self.add_season(self.season, 150)
+        return self
+
+    async def add_season(self, season, sown, end=None, status="active"):
+        await self.db.execute(
+            """INSERT INTO seasons(season_id,field_id,tenant_id,crops,sowing_date,season_end,status)
+               VALUES($1,$2,$3::uuid,'["wheat"]',$4,$5,$6)""",
+            season,
+            self.field,
+            self.tenant,
+            _day(sown),
+            None if end is None else _day(end),
+            status,
+        )
+
+    def manager(self, *farms):
+        from core.canonical_schemas import UserRole, UserSchema
+
+        user = UserSchema(str(uuid4()), self.tenant, UserRole.MANAGER, "manager")
+        user.farm_scope_loaded, user.farm_ids_access = True, list(farms)
+        return user
+
+    async def advice(self, *, issued=140, season="_", farm="_", yield_t_ha=4.0):
+        rec = f"rec_{uuid4().hex}"
+        season = self.season if season == "_" else season
+        sealed = {"input_snapshot": {"canonical_agronomic_context": {"season_id": season}}}
+        await self.db.execute(
+            """INSERT INTO recommendations(rec_id,tenant_id,farm_id,field_id,crop,delivered,
+                                           recommendation,provenance,issued_at)
+               VALUES($1,$2::uuid,$3,$4,'wheat',true,$5::jsonb,$6::jsonb,$7)""",
+            rec,
+            self.tenant,
+            self.farm if farm == "_" else farm,
+            self.field,
+            json.dumps({"predicted_yield_t_ha": yield_t_ha}),
+            json.dumps(sealed if season else {}),
+            _at(issued),
+        )
+        return rec
+
+    async def old_outcome(self, rec, **values):
+        row = {"field_id": self.field, "farm_id": self.farm, "season_id": None, **values}
+        await self.db.execute(
+            """INSERT INTO recommendation_outcomes(tenant_id,field_id,farm_id,season_id,crop,
+                                                   recommendation_id,accepted)
+               VALUES($1::uuid,$2,$3,$4,'wheat',$5,true)""",
+            self.tenant,
+            row["field_id"],
+            row["farm_id"],
+            row["season_id"],
+            rec,
+        )
+
+    async def answer(self, rec, user=None, **values):
+        from api.api_models import OutcomeRecordRequest
+        from api.routers import recommendations
+
+        body = {"field_id": self.field, "crop": "wheat", "recommendation_id": rec, **values}
+        return await recommendations.record_recommendation_outcome(
+            OutcomeRecordRequest(**body), None, user or self.owner
+        )
+
+    async def stored(self, rec):
+        return await self.db.fetch(
+            """SELECT season_id, farm_id, actual_yield_t_ha::float8 AS actual, matured_within_lag
+                 FROM recommendation_outcomes WHERE recommendation_id=$1 ORDER BY outcome_id""",
+            rec,
+        )
+
+    async def lot(self, kg=8400, ago=10):
+        from api.routers import harvest_traceability as router
+
+        lot = await router.create_harvest_lot(
+            router.HarvestLotCreateRequest(
+                field_id=self.field,
+                season_id=self.season,
+                crop="wheat",
+                harvest_date=_day(ago).isoformat(),
+                quantity_kg=kg,
+            ),
+            None,
+            self.owner,
+        )
+        await self.custody(lot["harvest_lot_id"], "harvest", kg, ago)
+        return lot["harvest_lot_id"]
+
+    async def custody(self, lot, kind, kg, ago, user=None):
+        from api.routers import harvest_traceability as router
+
+        event = router.CustodyEventCreateRequest(
+            event_type=kind, quantity_kg=kg, occurred_at=_at(ago).isoformat()
+        )
+        saved = await router.add_custody_event(lot, event, None, user or self.owner)
+        return saved["custody_event_id"]
+
+    async def seal(self, *lots, user=None, sales=(), reversals=()):
+        from api.harvest_models import HarvestReconciliationRequest
+        from api.routers import harvest_traceability as router
+
+        actor = user or self.owner
+        body = HarvestReconciliationRequest(
+            lot_ids=list(lots), harvested_area_ha=2, sales=list(sales), reversals=list(reversals)
+        )
+        return await router.reconcile_field_harvest(
+            self.field, self.season, body, actor, actor, actor, actor
+        )
+
+    async def income(self, amount, currency="YER"):
+        await self.db.execute(
+            """INSERT INTO farm_revenue_records(revenue_id,tenant_id,season_id,revenue_date,amount,
+                                                currency,source,created_by)
+               VALUES($1,$2::uuid,$3,$4,$5,$6,'manual','u1')""",
+            uuid4().hex,
+            self.tenant,
+            self.season,
+            _day(2),
+            amount,
+            currency,
+        )
+
+    async def cost(self, amount):
+        await self.db.execute(
+            """INSERT INTO farm_operation_ledger(operation_id,tenant_id,season_id,field_id,
+                   operation_type,operation_date,status,cost_amount,cost_category,currency)
+               VALUES($1,$2::uuid,$3,$4,'irrigation',$5,'completed',$6,'water','YER')""",
+            uuid4().hex,
+            self.tenant,
+            self.season,
+            self.field,
+            _day(5),
+            amount,
+        )
+
+    async def book_sale(self, amount, currency):
+        await self.db.execute(
+            """INSERT INTO farm_ledger_entries(entry_id,tenant_id,client_operation_id,request_digest,
+                   entry_type,direction,payment_method,category,amount,currency,occurred_on,
+                   season_id,farm_id,field_id,sync_status,created_by)
+               VALUES($1,$2::uuid,$1,repeat('a',64),'income','inflow','cash','harvest_sale',$3,$4,$5,
+                      $6,$7,$8,'synced','u1')""",
+            uuid4().hex,
+            self.tenant,
+            amount,
+            currency,
+            _day(2),
+            self.season,
+            self.farm,
+            self.field,
+        )
+
+    async def profit(self, currency=None):
+        from api.routers import farm_operations_ledger as ledger
+
+        return await ledger.get_season_profitability(
+            self.season, None, None, currency, user=self.owner
+        )
+
+    @asynccontextmanager
+    async def undone(self):
+        point = self.db.transaction()
+        await point.start()
+        try:
+            yield
+        finally:
+            await point.rollback()
+
+    async def refused(self, sql, *args):
+        """The SQLSTATE and message the database refuses a statement with."""
+        import asyncpg
+
+        with pytest.raises(asyncpg.PostgresError) as error:
+            async with self.db.transaction():
+                await self.db.execute(sql, *args)
+        return error.value.sqlstate, str(error.value)
+
+
+@pytest.fixture
+async def world(monkeypatch):
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("needs migrated disposable PostgreSQL")
+    asyncpg = pytest.importorskip("asyncpg")
+    from api import harvest_models, platform_runtime
+    from api.routers import farm_operations_ledger, fields, harvest_traceability, recommendations
+    from core.canonical_schemas import UserRole, UserSchema
+
+    monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "true")
+    monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", "platform_sor")
+    db = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
+    outer = db.transaction()
+    await outer.start()
+    try:
+        if await db.fetchval(
+            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+        ):
+            role = f"guards_{uuid4().hex}"
+            await db.execute(
+                f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
+                f'GRANT USAGE ON SCHEMA public TO "{role}";'
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
+                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
+                f'SET LOCAL ROLE "{role}"'
+            )
+
+        @asynccontextmanager
+        async def connection(_user):
+            async with db.transaction():
+                yield db
+
+        for module in (farm_operations_ledger, fields, harvest_traceability, recommendations):
+            monkeypatch.setattr(module, "tenant_connection", connection)
+        for module in (harvest_models, fields, harvest_traceability):
+            monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", object())
+        monkeypatch.setattr(harvest_traceability, "get_pool", lambda: None)
+        monkeypatch.setattr(
+            recommendations, "_mirror_recommendation_outcome_to_service", AsyncMock()
+        )
+        owner = UserSchema(str(uuid4()), str(uuid4()), UserRole.OWNER, "owner")
+        yield await World(db, owner).build()
+    finally:
+        await outer.rollback()
+        await db.close()
+
+
+def _sale(event, line, price="12"):
+    return {
+        "custody_event_id": event,
+        "receipt_line": line,
+        "currency": "YER",
+        "unit_price": price,
+    }
+
+
+async def _status(call):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as error:
+        await call
+    return error.value.status_code
+
+
+async def test_an_answer_is_kept_without_a_season_when_the_season_cannot_be_proved(world):
+    """A tap or a yield is never lost over a season nobody can prove. It teaches nothing."""
+    early = await world.advice(issued=160)
+    moved = await world.advice(farm="farm-before")
+    for rec, reason in ((early, "season_issuance_unverified"), (moved, "field_moved_farm")):
+        saved = await world.answer(rec, accepted=True, farm_id="an-old-phone")
+        assert saved["season_id"] is None and saved["season_unverified_reason"] == reason
+        (row,) = await world.stored(rec)
+        assert row["season_id"] is None
+    assert (await world.stored(moved))[0]["farm_id"] == "farm-before"
+
+    unknown = f"rec_{uuid4().hex}"
+    assert (await world.answer(unknown, accepted=True))["season_id"] is None
+    assert len(await world.stored(unknown)) == 1
+    typed = await world.answer(None, actual_yield_t_ha=4.1, season_id=world.season)
+    assert typed["season_id"] is None and typed["season_binding_source"] == "unverified"
+
+    for change, reason in (
+        ("sowing_date=NULL", "season_issuance_unverified"),
+        ("crops='[]'", "season_crops_missing"),
+        ("""crops='["barley"]'""", "season_crop_mismatch"),
+    ):
+        async with world.undone():
+            await world.db.execute(f"UPDATE seasons SET {change} WHERE season_id=$1", world.season)
+            saved = await world.answer(await world.advice(), accepted=True)
+            assert saved["season_id"] is None and saved["season_unverified_reason"] == reason
+
+    proved = await world.answer(await world.advice(), accepted=True)
+    assert proved["season_id"] == world.season
+
+
+async def test_a_season_named_against_the_records_is_refused(world):
+    await world.add_season("other", 400, 300, "closed")
+    assert await _status(world.answer(await world.advice(), season_id="other")) == 422
+    loose = await world.advice(season=None)
+    assert await _status(world.answer(loose, season_id="nowhere")) == 422
+    assert await world.stored(loose) == []
+
+
+async def test_older_outcome_rows_replay_and_complete_without_being_moved(world):
+    await world.add_season("other", 400, 300, "closed")
+    twice = await world.advice()
+    await world.old_outcome(twice)
+    await world.old_outcome(twice)
+    assert (await world.answer(twice, accepted=True))["season_repaired"]
+    assert (await world.answer(twice, accepted=True))["replayed"]
+    assert len(await world.stored(twice)) == 2
+
+    for season in ("other", "موسم ٢٠٢٦"):
+        rec = await world.advice(season=None)
+        await world.old_outcome(rec, season_id=season, farm_id="farm-before")
+        saved = await world.answer(rec, actual_yield_t_ha=4.2, accepted=True)
+        assert saved["completed_pending"] and saved["season_id"] == season
+        (row,) = await world.stored(rec)
+        assert (row["season_id"], row["farm_id"], row["actual"]) == (season, "farm-before", 4.2)
+        assert row["matured_within_lag"] is False
+
+
+async def test_a_yield_reported_earlier_never_blocks_the_weighed_harvest(world):
+    reported, silent = await world.advice(), await world.advice()
+    await world.answer(reported, actual_yield_t_ha=4.0, accepted=True)
+    lot = await world.lot()
+    event = await world.custody(lot, "sales", 100, 3)
+    result = await world.seal(lot, sales=[_sale(event, "inv-1")])
+    assert result["posted_sales"] == [event]
+    assert result["outcomes"]["conflict"] == 1 and result["outcomes"]["recorded"] == 1
+    assert [r["actual"] for r in await world.stored(reported)] == [4.0]
+    assert [r["actual"] for r in await world.stored(silent)] == [4.2]
+    assert (
+        await world.db.fetchval(
+            "SELECT count(*) FROM harvest_outcome_links WHERE recommendation_id=$1", reported
+        )
+        == 0
+    )
+
+
+async def test_only_a_person_with_the_farm_may_seal_or_read_its_money(world):
+    from api.routers import harvest_traceability as router
+
+    lot = await world.lot()
+    elsewhere, here = world.manager("another-farm"), world.manager(world.farm)
+    assert await _status(world.seal(lot, user=elsewhere)) == 403
+
+    async def review(user):
+        return await router.list_harvest_lots(
+            field_id=world.field, season_id=world.season, review=True, user=user
+        )
+
+    assert await _status(review(elsewhere)) == 403
+    assert await _status(world.custody(lot, "sales", 5, 3, user=elsewhere)) == 404
+    assert (await review(here))["lots"][0]["weighed"]
+    from api.harvest_models import read_harvest_context
+
+    assert (await world.seal(lot, user=here))["quantity_kg"] == 8400
+    measured, money = await read_harvest_context(
+        world.db, elsewhere, world.field, with_economics=True
+    )
+    assert not measured["available"] and not money["available"]
+
+
+async def test_the_database_keeps_a_sealed_harvest_as_it_was_sealed(world):
+    lot = await world.lot()
+    event = await world.custody(lot, "sales", 100, 3)
+    await world.seal(lot, sales=[_sale(event, "inv-1")])
+    sealed = ("55000", "harvest_seal_immutable")
+    for change in ("actual_yield_kg_ha=1", "harvest_digest=NULL", "crops='[]'", "status='planned'"):
+        sql = f"UPDATE seasons SET {change} WHERE season_id=$1"
+        assert await world.refused(sql, world.season) == sealed
+    assert await world.refused("DELETE FROM seasons WHERE season_id=$1", world.season) == sealed
+    move = "UPDATE harvest_lots SET season_id=NULL WHERE harvest_lot_id=$1"
+    assert await world.refused(move, lot) == sealed
+    assert await _status(world.lot(kg=10)) in (409, 422, 503)
+    for change in ("amount=5", "quantity=5", "currency='USD'", "custody_event_id=NULL"):
+        sql = f"UPDATE farm_revenue_records SET {change} WHERE custody_event_id=$1"
+        assert await world.refused(sql, event) == ("55000", "harvest_revenue_immutable")
+    drop = "DELETE FROM farm_revenue_records WHERE custody_event_id=$1"
+    assert await world.refused(drop, event) == ("55000", "harvest_revenue_immutable")
+
+
+async def test_a_reversed_sale_can_be_posted_again_and_counts_once(world):
+    lot = await world.lot()
+    event = await world.custody(lot, "sales", 100, 3)
+    await world.cost(300)
+    wrong, right = _sale(event, "inv-1"), _sale(event, "inv-2", "13")
+    await world.seal(lot, sales=[wrong])
+    undo = {"custody_event_id": event, "receipt_line": "cr-1", "reason": "wrong price"}
+    assert (await world.seal(lot, reversals=[undo]))["reversed_sales"] == [event]
+    assert await _status(world.seal(lot, sales=[wrong])) == 409
+
+    result = await world.seal(lot, sales=[right])
+    assert result["posted_sales"] == [event] and result["economics"]["gross_margin"] == 1000
+    assert result["economics"]["sales"] == 1 and result["economics"]["reversed"] == 0
+    assert (await world.seal(lot, sales=[right]))["replayed"]
+    assert (await world.seal(lot, reversals=[undo]))["replayed"]
+    assert (await world.profit())["profitability"]["gross_margin"] == 1000
+    again = {**undo, "receipt_line": "cr-2"}
+    assert (await world.seal(lot, reversals=[again]))["reversed_sales"] == [event]
+
+
+async def test_income_typed_by_hand_is_not_lost_or_posted_twice(world):
+    lot = await world.lot()
+    event = await world.custody(lot, "sales", 100, 3)
+    await world.cost(300)
+    await world.income(1200)
+    report = await world.profit()
+    assert report["profitability"]["gross_margin"] == 900
+    assert report["unpriced_custody_sales"] == 1
+    assert await _status(world.seal(lot, sales=[_sale(event, "inv-1")])) == 409
+    await world.seal(lot)
+    assert (await world.profit())["profitability"]["gross_margin"] == 900
+
+
+async def test_a_sealed_sale_with_no_receipt_withholds_the_margin(world):
+    lot = await world.lot()
+    first = await world.custody(lot, "sales", 100, 4)
+    await world.custody(lot, "sales", 50, 3)
+    await world.cost(300)
+    await world.seal(lot, sales=[_sale(first, "inv-1")])
+    report = await world.profit()
+    assert report["profitability"] is None and report["reason"] == "unpriced_custody"
+
+
+async def test_book_sales_in_another_currency_are_stated(world):
+    await world.cost(300)
+    await world.book_sale(1600, "YER")
+    await world.book_sale(50, "USD")
+    report = await world.profit("YER")
+    assert report["profitability"]["gross_margin"] == 1300
+    (left_out,) = report["farm_book"]["totals"]
+    assert (left_out["currency"], float(left_out["income"])) == ("USD", 50)
+
+
+async def test_a_next_season_sown_before_the_last_lot_does_not_break_the_seal(world):
+    from api.routers import fields
+    from api.season_models import SeasonCreateRequest
+
+    await world.seal(await world.lot())
+    for sown, ends in ((12, None), (9, _day(10))):
+        async with world.undone():
+            request = SeasonCreateRequest(crops=["maize"], sowing_date=_day(sown).isoformat())
+            await fields.create_season(world.field, request, None, user=world.owner)
+            old = await world.db.fetchrow(
+                "SELECT status, season_end FROM seasons WHERE season_id=$1", world.season
+            )
+            assert tuple(old) == ("closed", ends)
+
+
+async def test_only_a_finished_result_sends_other_seasons_back_for_evaluation(world):
+    from api.learning_feedback import defer_season_refresh, process_season_closed_event
+
+    async def finished(season):
+        await world.db.execute(
+            """INSERT INTO recommendation_outcomes(tenant_id,field_id,farm_id,season_id,crop,
+                   recommendation_id,predicted_yield_t_ha,actual_yield_t_ha,matured_within_lag,
+                   accepted) VALUES($1::uuid,$2,$3,$4,'wheat',$5,4,4.2,true,true)""",
+            world.tenant,
+            season,
+            world.farm,
+            season,
+            uuid4().hex,
+        )
+
+    async def queue():
+        return [
+            r["season_id"]
+            for r in await world.db.fetch(
+                """SELECT season_id FROM season_learning_refresh_requests
+                    WHERE request_id IS NOT NULL ORDER BY queued_at, request_id"""
+            )
+        ]
+
+    for season in ("s1", "s2"):
+        for _ in range(3):
+            await finished(season)
+        await process_season_closed_event(
+            world.db,
+            event_id=uuid4().hex,
+            tenant_id=world.tenant,
+            field_id=season,
+            season_id=season,
+        )
+    await world.db.execute(
+        "UPDATE season_learning_refresh_requests SET request_id=NULL, queued_at=NULL"
+    )
+    await world.answer(await world.advice(), accepted=True)
+    assert await queue() == []
+    await finished("s3")
+    waiting = await queue()
+    assert sorted(waiting) == ["s1", "s2"]
+    await defer_season_refresh(world.db, tenant_id=world.tenant)
+    assert await queue() == waiting[::-1]

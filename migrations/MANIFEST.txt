@@ -978,6 +978,7 @@ v316_automatic_as_applied_producer.sql
 v330_season_learning_refresh.sql
 v331_harvest_reconciliation.sql
 v332_harvest_outcome_links.sql
+v333_harvest_farm_snapshot.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

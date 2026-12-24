@@ -79,6 +79,12 @@ CREATE OR REPLACE FUNCTION queue_season_learning_refresh()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE
     scope record;
+    -- Only a finished result changes what another season's evaluation reads. An accept tap or an
+    -- unfinished row must not send every closed season of the crop back for evaluation.
+    teaches boolean := COALESCE(OLD.matured_within_lag AND OLD.predicted_yield_t_ha IS NOT NULL
+                                AND OLD.actual_yield_t_ha IS NOT NULL, false)
+                    OR COALESCE(NEW.matured_within_lag AND NEW.predicted_yield_t_ha IS NOT NULL
+                                AND NEW.actual_yield_t_ha IS NOT NULL, false);
 BEGIN
     IF TG_OP = 'UPDATE' AND
        ROW(OLD.tenant_id, OLD.field_id, OLD.season_id, OLD.farm_id, OLD.recommendation_id,
@@ -102,7 +108,7 @@ BEGIN
         PERFORM pg_advisory_xact_lock(hashtextextended('season-learning-pool:' || scope.tenant_id::text, 0));
         UPDATE public.season_learning_refresh_requests AS q
            SET request_id = gen_random_uuid(), queued_at = clock_timestamp()
-         WHERE q.tenant_id = scope.tenant_id AND q.latest_learning_digest IS NOT NULL
+         WHERE teaches AND q.tenant_id = scope.tenant_id AND q.latest_learning_digest IS NOT NULL
            AND q.request_id IS NULL AND cardinality(q.pool_crops) > 0
            AND ((OLD.tenant_id = q.tenant_id AND OLD.season_id IS NOT NULL AND OLD.crop = ANY(q.pool_crops))
                 OR (NEW.tenant_id = q.tenant_id AND NEW.season_id IS NOT NULL AND NEW.crop IS NOT NULL

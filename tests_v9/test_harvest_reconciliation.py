@@ -191,7 +191,7 @@ async def test_sales_replay_refunds_and_financial_conflicts(monkeypatch):
         "harvest_reversal_reason": "void",
     }
     assert await _book_sales(*args, refund) == ([], [])
-    with pytest.raises(HTTPException, match="sale_posting_conflict"):
+    with pytest.raises(HTTPException, match="sale_already_reversed"):
         await _book_sales(*args, sale)
     assert writer.await_count == 2
 
@@ -210,7 +210,11 @@ async def test_only_complete_recorded_sales_and_costs_have_a_margin(monkeypatch,
 
     monkeypatch.setattr(
         "api.harvest_models.report_income",
-        AsyncMock(return_value=SeasonIncome("YER", 7700, "farm_revenue_records")),
+        AsyncMock(
+            return_value=SeasonIncome(
+                "YER", 7700, "farm_revenue_records", "unpriced_custody" if pending else None
+            )
+        ),
     )
     monkeypatch.setattr(ledger, "fetch_budget_and_actual", AsyncMock(return_value=([], [actual])))
     monkeypatch.setattr(ledger, "fetch_unpriced_work", AsyncMock(return_value=(unpriced, [])))
@@ -246,8 +250,10 @@ async def test_reports_never_invent_zero_or_double_count_income(
     from api.farm_ledger_amounts import report_income
 
     conn = AsyncMock()
-    conn.fetchrow.return_value = {"farm_id": "farm1", "field_id": "f1", "has_book": True}
-    conn.fetchval.return_value = pending
+    conn.fetchrow.side_effect = [
+        {"farm_id": "farm1", "field_id": "f1", "has_book": True},
+        dict(unpriced=int(pending), posted=1, sealed=True, typed=False),
+    ]
     rows = []
     for source, value in [("farm_ledger_entries", book), ("farm_revenue_records", operations)]:
         if value is not None:
@@ -260,7 +266,7 @@ async def test_reports_never_invent_zero_or_double_count_income(
     assert income.metadata["farm_book"]["totals"] == [outside]
     # only a sale that is the margin's revenue is left out of what is outside it
     counted = conn.fetch.await_args_list[2].args[3:]
-    assert counted == (("farm1", "f1") if book and not operations else (None, None))
+    assert counted == (("farm1", "f1", "YER") if book and not operations else (None, None, None))
     if reason:
         assert income.metadata["note_ar"]
 

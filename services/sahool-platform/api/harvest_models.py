@@ -20,6 +20,7 @@ import os
 from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from statistics import median
 from typing import Annotated
 
 from core import farm_operations_ledger as ledger
@@ -36,9 +37,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from api.api_models import OutcomeRecordRequest
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.farm_ledger_amounts import report_income
-from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+from api.farm_scope import (
+    allowed_on_server_farm,
+    allowed_on_stored_farm,
+    enforcement_requested,
+    require_server_farm_scope,
+)
 from api.feature_registry import is_enabled
 from api.platform_runtime import _emit_domain_event
+from api.recommendations_hub import recommendation_issued_at
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +202,7 @@ _CUSTODY_EVENT_SELECT = (
     "location_name, quantity_kg, event_details, occurred_at, recorded_at, content_hash"
 )
 
+
 # ── Sealing a harvest and booking its evidenced sales ──
 _FLAG = "FEATURE_FARM_OPERATIONS_LEDGER"
 _REF = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^\S+$")]
@@ -249,6 +257,48 @@ def _check(ok, reason):
         raise HTTPException(409, reason)
 
 
+def _verified_events(events):
+    by_lot = defaultdict(list)
+    for row in events:
+        event = dict(row)
+        if isinstance(event["event_details"], str):
+            event["event_details"] = json.loads(event["event_details"])
+        _check(verify_event_hash(event) == HASH_VERIFIED, "custody_hash_not_verified")
+        by_lot[event["harvest_lot_id"]].append(event)
+    return by_lot
+
+
+def _validate_chain(lot, chain):
+    kg = lot["quantity_kg"]
+    sales = {}
+    _check(
+        chain and chain[0]["event_type"] == "harvest" and chain[0]["quantity_kg"] == kg,
+        "matching_weighed_harvest_required",
+    )
+    sold = Decimal(0)
+    last = None
+    for i, event in enumerate(chain):
+        invalid = custody_event_refusal(
+            event_type=event["event_type"],
+            occurred_at=event["occurred_at"],
+            quantity_kg=event["quantity_kg"],
+            lot_quantity_kg=kg,
+            harvest_date=lot["harvest_date"],
+            last_occurred_at=last,
+            outgoing_kg_so_far=sold,
+        )
+        _check(
+            not invalid and event["quantity_kg"] is not None and event["quantity_kg"] > 0,
+            "invalid_custody_mass_or_time",
+        )
+        if i:
+            _check(event["event_type"] == "sales", "duplicate_weighing")
+            sold += event["quantity_kg"]
+            sales[event["custody_event_id"]] = event
+        last = event["occurred_at"]
+    return sold, sales
+
+
 def measure_harvest(season, lots, events, req):
     """Rebuild the proof from stored facts. A sale never changes the yield digest."""
     crops = season["crops"]
@@ -270,13 +320,7 @@ def measure_harvest(season, lots, events, req):
     _check(
         sorted(req.lot_ids) == sorted(x["harvest_lot_id"] for x in lots), "harvest_lot_set_changed"
     )
-    by_lot = defaultdict(list)
-    for row in events:
-        event = dict(row)
-        if isinstance(event["event_details"], str):
-            event["event_details"] = json.loads(event["event_details"])
-        _check(verify_event_hash(event) == HASH_VERIFIED, "custody_hash_not_verified")
-        by_lot[event["harvest_lot_id"]].append(event)
+    by_lot = _verified_events(events)
     weighted = []
     quantity = Decimal(0)
     outgoing = Decimal(0)
@@ -291,31 +335,8 @@ def measure_harvest(season, lots, events, req):
             "lot_date_outside_harvest_window",
         )
         chain = by_lot[lot_id]
-        _check(
-            chain and chain[0]["event_type"] == "harvest" and chain[0]["quantity_kg"] == kg,
-            "matching_weighed_harvest_required",
-        )
-        sold = Decimal(0)
-        last = None
-        for i, event in enumerate(chain):
-            invalid = custody_event_refusal(
-                event_type=event["event_type"],
-                occurred_at=event["occurred_at"],
-                quantity_kg=event["quantity_kg"],
-                lot_quantity_kg=kg,
-                harvest_date=lot["harvest_date"],
-                last_occurred_at=last,
-                outgoing_kg_so_far=sold,
-            )
-            _check(
-                not invalid and event["quantity_kg"] is not None and event["quantity_kg"] > 0,
-                "invalid_custody_mass_or_time",
-            )
-            if i:
-                _check(event["event_type"] == "sales", "duplicate_weighing")
-                sold += event["quantity_kg"]
-                sales[event["custody_event_id"]] = event
-            last = event["occurred_at"]
+        sold, current_sales = _validate_chain(lot, chain)
+        sales.update(current_sales)
         quantity += kg
         outgoing += sold
         weighted.append(
@@ -363,9 +384,13 @@ async def _book_sales(conn, scope, user_id, sales, req):
         existing = await conn.fetchrow(
             """SELECT revenue_id, field_id, season_id, quantity, unit_price, currency,
                       harvest_receipt_line, harvest_reversal_ref, harvest_reversal_reason
-                 FROM farm_revenue_records WHERE tenant_id=$1::uuid AND custody_event_id=$2 FOR UPDATE""",
+                 FROM farm_revenue_records WHERE tenant_id=$1::uuid AND custody_event_id=$2
+                ORDER BY (harvest_reversal_ref IS NOT DISTINCT FROM $3) DESC,
+                         (harvest_reversal_ref IS NULL) DESC, harvest_reversed_at DESC
+                LIMIT 1 FOR UPDATE""",
             tenant_id,
             eid,
+            action.receipt_line,
         )
         if existing:
             _check(
@@ -391,10 +416,13 @@ async def _book_sales(conn, scope, user_id, sales, req):
             continue
         row = sales[eid]
         qty = row["quantity_kg"]
+        # A reversed posting is history. The sale may be posted again, under a new receipt.
+        if existing and existing["harvest_reversal_ref"]:
+            _check(existing["harvest_receipt_line"] != action.receipt_line, "sale_already_reversed")
+            existing = None
         if existing:
             _check(
-                not existing["harvest_reversal_ref"]
-                and existing["harvest_receipt_line"] == action.receipt_line
+                existing["harvest_receipt_line"] == action.receipt_line
                 and existing["currency"] == action.currency
                 and existing["quantity"] == float(qty)
                 and existing["unit_price"] == float(action.unit_price),
@@ -430,15 +458,17 @@ async def read_harvest_economics(conn, *, tenant_id, field_id, season_id, user=N
         """SELECT count(e.custody_event_id) AS sales,
                   count(e.custody_event_id) FILTER (WHERE r.revenue_id IS NULL) AS pending,
                   count(r.harvest_reversal_ref) AS reversed
-             FROM seasons s LEFT JOIN harvest_lots l
+             FROM seasons s JOIN fields f USING(tenant_id,field_id) LEFT JOIN harvest_lots l
                ON l.tenant_id=s.tenant_id AND l.season_id=s.season_id AND l.field_id=s.field_id
              LEFT JOIN custody_chain_events e
                ON e.tenant_id=l.tenant_id AND e.harvest_lot_id=l.harvest_lot_id AND e.event_type='sales'
-             LEFT JOIN farm_revenue_records r
-               ON r.tenant_id=e.tenant_id AND r.custody_event_id=e.custody_event_id
-              AND r.season_id=s.season_id AND r.field_id=s.field_id
+             LEFT JOIN LATERAL (SELECT p.revenue_id, p.harvest_reversal_ref
+                 FROM farm_revenue_records p
+                WHERE p.tenant_id=e.tenant_id AND p.custody_event_id=e.custody_event_id
+                  AND p.season_id=s.season_id AND p.field_id=s.field_id
+                ORDER BY (p.harvest_reversal_ref IS NULL) DESC LIMIT 1) r ON true
             WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
-              AND s.harvest_digest IS NOT NULL GROUP BY s.season_id""",
+              AND s.harvest_digest IS NOT NULL AND s.harvest_farm_id=f.farm_id GROUP BY s.season_id""",
         tenant_id,
         field_id,
         season_id,
@@ -456,14 +486,14 @@ async def read_harvest_economics(conn, *, tenant_id, field_id, season_id, user=N
             "reason": "mixed_currency",
             "currencies": exc.currencies,
         }
-    result = {**status, "currency": currency, "source": income.source}
-    if income.reason or counts["pending"]:
-        return {
-            **result,
-            "available": False,
-            "reason": income.reason or "unpriced_custody",
-            "gross_margin": None,
-        }
+    result = {
+        **status,
+        "currency": currency,
+        "source": income.source,
+        "farm_book": income.metadata["farm_book"],
+    }
+    if income.reason:
+        return {**result, "available": False, "reason": income.reason, "gross_margin": None}
     _, actuals = await ledger.fetch_budget_and_actual(conn, tenant_id, season_id, currency)
     unpriced = await ledger.fetch_unpriced_work(conn, tenant_id, season_id, currency)
     profit = income.with_costs(actuals, unpriced).profitability(season_id, actuals)
@@ -478,6 +508,170 @@ async def read_harvest_economics(conn, *, tenant_id, field_id, season_id, user=N
     }
 
 
+async def lot_scope(conn, user, args, *, lock=False):
+    """Filter before pagination and before replaying a cached receipt.
+
+    The owner reads every lot. Anyone else reads the lots of the farms the server grants them
+    (``allowed_on_stored_farm``'s rule for a field with no farm), and not a season sealed for
+    another farm before the field moved. ``lock`` is a write: a sealed season then takes nothing
+    under another farm, from anybody.
+    """
+    await require_server_farm_scope(conn, user)
+    conditions = []
+    if lock or not user.farm_access_all:
+        conditions.append(
+            "(harvest_lots.season_id IS NULL OR (s.season_id IS NOT NULL AND"
+            " (s.harvest_digest IS NULL OR s.harvest_farm_id=f.farm_id)))"
+        )
+    if not user.farm_access_all:
+        args.append([farm for farm in user.farm_ids_access or [] if farm])
+        granted = f"f.farm_id=ANY(${len(args)}::text[])"
+        conditions.append(
+            granted if enforcement_requested() else f"(f.farm_id IS NULL OR {granted})"
+        )
+    allowed = "".join(f" AND {condition}" for condition in conditions)
+    return f"""EXISTS (
+        SELECT 1 FROM fields f
+        LEFT JOIN seasons s ON s.tenant_id=f.tenant_id AND s.field_id=f.field_id
+                           AND s.season_id=harvest_lots.season_id
+        WHERE f.tenant_id=harvest_lots.tenant_id AND f.field_id=harvest_lots.field_id{allowed}
+          {"FOR SHARE OF f" if lock else ""}
+    )"""
+
+
+async def check_lot_write(conn, user, *, field_id=None, lot_id=None):
+    if lot_id is not None:
+        args = [lot_id]
+        scope = await lot_scope(conn, user, args, lock=True)
+        if not await conn.fetchval(
+            f"SELECT 1 FROM harvest_lots WHERE harvest_lot_id=$1 AND {scope}", *args
+        ):
+            raise HTTPException(404, "harvest_lot_not_found")
+        return
+    await require_server_farm_scope(conn, user)
+    field = await conn.fetchrow(
+        "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
+        str(user.tenant_id),
+        field_id,
+    )
+    if not field:
+        raise HTTPException(404, "field_not_found")
+    if not allowed_on_stored_farm(user, Permission.FIELD_EDIT, field["farm_id"]):
+        raise HTTPException(403, "harvest_farm_not_authorized")
+
+
+async def _harvest_records(conn, user, scope, *, lock):
+    tenant_id = scope[0]
+    await require_server_farm_scope(conn, user)
+    season = await conn.fetchrow(
+        """SELECT s.season_id,s.field_id,s.crops,s.sowing_date,s.season_end,s.status,s.actual_yield_kg_ha,
+                  s.harvest_digest,s.harvested_area_ha,s.harvest_reconciled_by,f.farm_id,
+                  CASE WHEN s.harvest_digest IS NULL THEN f.area_ha
+                       ELSE s.harvest_field_area_ha END AS area_ha
+             FROM seasons s JOIN fields f ON s.tenant_id=f.tenant_id AND s.field_id=f.field_id
+            WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
+              AND (s.harvest_digest IS NULL OR s.harvest_farm_id=f.farm_id)
+            """
+        + (" FOR UPDATE OF s FOR SHARE OF f" if lock else ""),
+        *scope,
+    )
+    if not season:
+        raise HTTPException(404, "field_season_not_found")
+    if not season["farm_id"] or not all(
+        allowed_on_server_farm(user, p, season["farm_id"]) for p in _PERMISSIONS
+    ):
+        raise HTTPException(403, "harvest_farm_not_authorized")
+    lots = await conn.fetch(
+        """SELECT harvest_lot_id,crop,harvest_date,quantity_kg,status FROM harvest_lots
+           WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
+           ORDER BY harvest_lot_id LIMIT 1001"""
+        + (" FOR UPDATE" if lock else ""),
+        *scope,
+    )
+    _check(len(lots) <= 1000, "harvest_lot_limit_exceeded")
+    events = await conn.fetch(
+        """SELECT * FROM custody_chain_events WHERE tenant_id=$1::uuid
+             AND harvest_lot_id=ANY($2::text[]) AND event_type IN ('harvest','sales')
+             ORDER BY harvest_lot_id, occurred_at, custody_event_id""",
+        tenant_id,
+        [lot["harvest_lot_id"] for lot in lots],
+    )
+    return season, lots, events
+
+
+async def read_harvest_review(conn, *, user, field_id, season_id):
+    """Informational only. The POST repeats all checks under locks on the actual records."""
+    if not all(has_permission(user, p) for p in _PERMISSIONS):
+        raise HTTPException(403, "harvest_reconciliation_forbidden")
+    scope = (str(user.tenant_id), field_id, season_id)
+    season, lots, events = await _harvest_records(conn, user, scope, lock=False)
+    grouped = _verified_events(events)
+    enabled = is_enabled(_FLAG, os.getenv(_FLAG))
+    receipts = {}
+    if enabled:
+        rows = await conn.fetch(
+            """SELECT custody_event_id,harvest_receipt_line,harvest_reversal_ref
+           FROM farm_revenue_records WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
+           AND custody_event_id IS NOT NULL
+           ORDER BY (harvest_reversal_ref IS NULL), harvest_reversed_at""",
+            *scope,
+        )
+        receipts = {r["custody_event_id"]: r for r in rows}
+    view = []
+    sales = []
+    for lot in lots:
+        lid = lot["harvest_lot_id"]
+        chain = grouped[lid]
+        count = sum(e["event_type"] == "harvest" for e in chain)
+        try:
+            _validate_chain(lot, chain)
+            weighed = True
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            weighed = False
+        view.append({**dict(lot), "weighed": weighed, "harvest_events": count})
+        for e in chain:
+            if e["event_type"] != "sales":
+                continue
+            eid = e["custody_event_id"]
+            rec = receipts.get(eid)
+            status = None
+            if enabled:
+                status = (
+                    "unpriced"
+                    if not rec
+                    else "reversed"
+                    if rec["harvest_reversal_ref"]
+                    else "posted"
+                )
+            sales.append(
+                dict(
+                    custody_event_id=eid,
+                    harvest_lot_id=lid,
+                    quantity_kg=e["quantity_kg"],
+                    occurred_at=e["occurred_at"],
+                    status=status,
+                    receipt_line=rec["harvest_receipt_line"] if rec else None,
+                )
+            )
+    crops = season["crops"]
+    return dict(
+        field_id=field_id,
+        season_id=season_id,
+        status=season["status"],
+        crops=json.loads(crops) if isinstance(crops, str) else crops,
+        sowing_date=season["sowing_date"],
+        season_end=season["season_end"],
+        area_ha=season["area_ha"],
+        harvested_area_ha=season["harvested_area_ha"],
+        sealed=season["harvest_digest"] is not None,
+        ledger_enabled=enabled,
+        lots=view,
+        sales=sales,
+    )
+
+
 async def reconcile_harvest(conn, *, user, field_id, season_id, req):
     """Owns no remote calls. A failure rolls back the reviewed season, receipts and outcomes."""
     if not all(has_permission(user, p) for p in _PERMISSIONS):
@@ -487,34 +681,7 @@ async def reconcile_harvest(conn, *, user, field_id, season_id, req):
     tenant_id, user_id = str(user.tenant_id), str(user.user_id)
     scope = (tenant_id, field_id, season_id)
     async with conn.transaction():
-        await require_server_farm_scope(conn, user)
-        season = await conn.fetchrow(
-            """SELECT s.season_id,s.field_id,s.crops,s.sowing_date,s.season_end,s.status,s.actual_yield_kg_ha,
-                      s.harvest_digest,s.harvest_reconciled_by,f.area_ha,f.farm_id
-                 FROM seasons s JOIN fields f ON s.tenant_id=f.tenant_id AND s.field_id=f.field_id
-                WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
-                FOR UPDATE OF s FOR SHARE OF f""",
-            *scope,
-        )
-        if not season:
-            raise HTTPException(404, "field_season_not_found")
-        if not season["farm_id"] or not all(
-            allowed_on_server_farm(user, p, season["farm_id"]) for p in _PERMISSIONS
-        ):
-            raise HTTPException(403, "harvest_farm_not_authorized")
-        lots = await conn.fetch(
-            """SELECT harvest_lot_id,crop,harvest_date,quantity_kg FROM harvest_lots
-               WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
-               ORDER BY harvest_lot_id LIMIT 1001 FOR UPDATE""",
-            *scope,
-        )
-        events = await conn.fetch(
-            """SELECT * FROM custody_chain_events WHERE tenant_id=$1::uuid
-                 AND harvest_lot_id=ANY($2::text[]) AND event_type IN ('harvest','sales')
-                 ORDER BY harvest_lot_id, occurred_at, custody_event_id""",
-            tenant_id,
-            [lot["harvest_lot_id"] for lot in lots],
-        )
+        season, lots, events = await _harvest_records(conn, user, scope, lock=True)
         result = measure_harvest(season, lots, events, req)
         digest = result["harvest_digest"]
         if not season["harvest_digest"]:
@@ -637,7 +804,7 @@ async def reconcile_harvest_outcomes(
            WHERE r.tenant_id=$1::uuid AND r.field_id=$2 AND s.season_id=$3 AND r.crop=$4
              AND r.delivered AND (r.farm_id IS NULL OR r.farm_id=f.farm_id)
              AND r.provenance #>> '{input_snapshot,canonical_agronomic_context,season_id}'=$3
-             AND s.harvest_digest=$5 AND (r.issued_at AT TIME ZONE 'UTC')::date >= s.sowing_date
+             AND s.harvest_digest=$5 AND s.harvest_farm_id=f.farm_id AND (r.issued_at AT TIME ZONE 'UTC')::date >= s.sowing_date
              AND (s.season_end IS NULL OR (r.issued_at AT TIME ZONE 'UTC')::date <= s.season_end)
            ORDER BY r.rec_id FOR SHARE OF r""",
         tenant,
@@ -646,21 +813,22 @@ async def reconcile_harvest_outcomes(
         crop,
         harvest_digest,
     )
-    counts = dict(recorded=0, pending=0, replayed=0, ineligible=0, missing_prediction=0)
+    counts = dict(recorded=0, pending=0, replayed=0, ineligible=0, missing_prediction=0, conflict=0)
+    # Every recommendation first, in one order: the outcome writer takes its own before the
+    # tenant's learning pool, which the first write below also takes.
     for row in rows:
-        payload = harvest_payload(row, actual_yield_t_ha, harvest_digest)
-        if payload is None:
-            counts["ineligible"] += 1
-            if find_stored_value(row["recommendation"], "predicted_yield_t_ha") is None:
-                counts["missing_prediction"] += 1
-            continue
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtext($1))", f"reco-outcome:{tenant}:{row['rec_id']}"
+        )
+
+    async def link(row, payload):
         key = payload["idempotency_key"]
         # The unique key remains in force across writer cutovers.
         created = await conn.fetchval(
             """INSERT INTO harvest_outcome_links
-                (tenant_id,field_id,season_id,recommendation_id,harvest_digest,owner,delivery_key,payload)
-               VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb)
-               ON CONFLICT (tenant_id,recommendation_id) DO NOTHING RETURNING TRUE""",
+                    (tenant_id,field_id,season_id,recommendation_id,harvest_digest,owner,delivery_key,payload)
+                   VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb)
+                   ON CONFLICT (tenant_id,recommendation_id) DO NOTHING RETURNING TRUE""",
             tenant,
             field_id,
             season_id,
@@ -673,38 +841,55 @@ async def reconcile_harvest_outcomes(
         if not created:
             old = await conn.fetchrow(
                 """SELECT delivery_key,outcome_id FROM harvest_outcome_links
-                   WHERE tenant_id=$1::uuid AND recommendation_id=$2""",
+                       WHERE tenant_id=$1::uuid AND recommendation_id=$2""",
                 tenant,
                 row["rec_id"],
             )
             if not old or old["delivery_key"] != key:
                 raise HTTPException(409, "harvest_outcome_link_conflict")
-            counts["replayed" if old["outcome_id"] else "pending"] += 1
-        elif remote:
-            counts["pending"] += 1
-        else:
-            req = OutcomeRecordRequest(
-                field_id=field_id,
-                season_id=season_id,
-                farm_id=row["farm_id"],
-                crop=crop,
-                recommendation_id=row["rec_id"],
-                actual_yield_t_ha=float(actual_yield_t_ha),
-                predicted_yield_t_ha=payload["metadata"]["predicted_yield_t_ha"],
-            )
-            result = await _record_platform_outcome(
-                conn, req, user, measured_at=row["harvest_date"].isoformat()
-            )
-            if result.get("season_id") != season_id or not result.get("matured_within_lag"):
-                raise HTTPException(409, "harvest_outcome_unverified")
-            await conn.execute(
-                """UPDATE harvest_outcome_links SET outcome_id=$3, delivered_at=now()
+            return "replayed" if old["outcome_id"] else "pending"
+        if remote:
+            return "pending"
+        req = OutcomeRecordRequest(
+            field_id=field_id,
+            season_id=season_id,
+            farm_id=row["farm_id"],
+            crop=crop,
+            recommendation_id=row["rec_id"],
+            actual_yield_t_ha=float(actual_yield_t_ha),
+            predicted_yield_t_ha=payload["metadata"]["predicted_yield_t_ha"],
+        )
+        result = await _record_platform_outcome(
+            conn, req, user, measured_at=row["harvest_date"].isoformat()
+        )
+        if result.get("season_id") != season_id or not result.get("matured_within_lag"):
+            raise HTTPException(409, "harvest_outcome_unverified")
+        await conn.execute(
+            """UPDATE harvest_outcome_links SET outcome_id=$3, delivered_at=now()
                    WHERE tenant_id=$1::uuid AND delivery_key=$2""",
-                tenant,
-                key,
-                result["outcome_id"],
-            )
-            counts["replayed" if result.get("replayed") else "recorded"] += 1
+            tenant,
+            key,
+            result["outcome_id"],
+        )
+        return "replayed" if result.get("replayed") else "recorded"
+
+    for row in rows:
+        payload = harvest_payload(row, actual_yield_t_ha, harvest_digest)
+        if payload is None:
+            counts["ineligible"] += 1
+            if find_stored_value(row["recommendation"], "predicted_yield_t_ha") is None:
+                counts["missing_prediction"] += 1
+            continue
+        # A yield somebody already reported, or a row that cannot carry the measure, keeps its own
+        # record. It never undoes the weighed harvest and its sales.
+        try:
+            async with conn.transaction():
+                counts[await link(row, payload)] += 1
+        except HTTPException as exc:
+            if exc.status_code not in (409, 422):
+                raise
+            logger.warning("harvest outcome not linked: %s", exc.detail)
+            counts["conflict"] += 1
     return counts
 
 
@@ -831,6 +1016,7 @@ async def read_harvest_context(conn, user, field_id, *, with_economics=False):
                    FROM seasons s JOIN fields f USING(tenant_id,field_id)
                    JOIN harvest_lots l USING(tenant_id,field_id,season_id)
                    WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.harvest_digest IS NOT NULL
+                     AND s.harvest_farm_id=f.farm_id
                    GROUP BY s.season_id,f.farm_id,s.actual_yield_kg_ha,s.harvested_area_ha,s.harvest_digest
                    ORDER BY max(l.harvest_date) DESC, s.season_id LIMIT 1""",
                 str(user.tenant_id),
@@ -868,3 +1054,194 @@ async def read_harvest_context(conn, user, field_id, *, with_economics=False):
         except Exception as exc:
             logger.warning("harvest economics unavailable: %s", type(exc).__name__)
     return measure, unavailable
+
+
+# ── A yield baseline from the field's own sealed harvests ──
+# Issued apart from the agronomic action gate. Only complete, reviewed harvests qualify: the
+# median of the last three disjoint growing seasons resists one extreme year. The range describes
+# past observations, never a confidence interval, and nothing adjusts for this year's conditions.
+_METHOD = "verified_harvest_median.v1"
+_SEASONS = 3
+
+
+def _verify_history(rows, lots, events, *, target, issued_at):
+    """Validate all three seasons in descending sowing order, including custody hashes."""
+    if len(rows) != _SEASONS or len({s["harvest_digest"] for s in rows}) != _SEASONS:
+        return None
+    seen = {target["season_id"]}
+    before = target["sowing_date"]
+    history = []
+    for season in rows:
+        sid = season["season_id"]
+        area = season["harvested_area_ha"]
+        sealed_at = season["harvest_snapshot_at"]
+        season_lots = [lot for lot in lots if lot["season_id"] == sid]
+        ids = {lot["harvest_lot_id"] for lot in season_lots}
+        weights = [e for e in events if e["harvest_lot_id"] in ids]
+        if (
+            sid in seen
+            or not season_lots
+            or not season["harvest_digest"]
+            or season["actual_yield_kg_ha"] is None
+            or area != season["area_ha"]
+            or area != target["area_ha"]
+            or not season["harvest_reconciled_at"] <= sealed_at < issued_at
+            or any(lot["created_at"] > sealed_at for lot in season_lots)
+            or any(
+                max(e["occurred_at"], e["recorded_at"], e["created_at"]) > sealed_at
+                for e in weights
+            )
+        ):
+            return None
+        last = max(lot["harvest_date"] for lot in season_lots)
+        if last > sealed_at.date() or max(last, season["season_end"] or last) >= before:
+            return None
+        # The seal covers the full set of lots and initial weighings. Later sales have
+        # no bearing on the original yield. Reuse the writer's exact rounding and proof.
+        req = HarvestReconciliationRequest(lot_ids=sorted(ids), harvested_area_ha=area)
+        result = measure_harvest(season, season_lots, weights, req)
+        history.append(
+            {
+                "season_id": sid,
+                "sowing_date": season["sowing_date"].isoformat(),
+                "harvest_date": last.isoformat(),
+                "sealed_at": sealed_at.isoformat(),
+                "harvest_digest": result["harvest_digest"],
+                "actual_yield_t_ha": float(result["actual_yield_t_ha"]),
+            }
+        )
+        seen.add(sid)
+        before = season["sowing_date"]
+    return history
+
+
+async def _load_history(conn, user, req, season_id, issued_at):
+    tenant = str(user.tenant_id)
+    target = await conn.fetchrow(
+        """SELECT s.season_id,s.sowing_date,f.area_ha
+             FROM seasons s JOIN fields f USING(tenant_id,field_id)
+            WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND f.farm_id=$3 AND s.season_id=$4
+              AND s.status='active' AND s.crops=jsonb_build_array($5::text)
+              AND s.harvest_digest IS NULL AND s.actual_yield_kg_ha IS NULL
+              AND s.sowing_date<=($6::timestamptz AT TIME ZONE 'UTC')::date
+              AND (s.season_end IS NULL OR s.season_end>=($6 AT TIME ZONE 'UTC')::date)
+              AND s.created_at<=$6 AND s.updated_at<=$6 AND f.updated_at<=$6 AND $6<=clock_timestamp()
+              AND NOT EXISTS (SELECT FROM seasons a WHERE a.tenant_id=s.tenant_id
+                    AND a.field_id=s.field_id AND a.status='active' AND a.season_id<>s.season_id)
+              AND NOT EXISTS (SELECT FROM harvest_lots l WHERE l.tenant_id=s.tenant_id
+                    AND l.field_id=s.field_id AND (l.season_id=s.season_id
+                      OR (l.harvest_date>=s.sowing_date AND (l.crop IS NULL OR l.crop=$5))))
+            FOR SHARE OF s,f""",
+        tenant,
+        req.field_id,
+        req.farm_id,
+        season_id,
+        req.crop,
+        issued_at,
+    )
+    if not target or not target["area_ha"] or not target["area_ha"].is_finite():
+        return None
+    rows = await conn.fetch(
+        """SELECT season_id,field_id,status,crops,sowing_date,season_end,actual_yield_kg_ha,
+                  harvest_digest,harvested_area_ha,harvest_field_area_ha AS area_ha,
+                  harvest_reconciled_at,harvest_snapshot_at
+             FROM seasons
+            WHERE tenant_id=$1::uuid AND field_id=$2 AND harvest_farm_id=$3
+              AND crops=jsonb_build_array($4::text) AND status='closed'
+              AND sowing_date<$5 AND harvest_digest IS NOT NULL
+              AND NULLIF(btrim(harvest_reconciled_by),'') IS NOT NULL
+              AND harvest_snapshot_at<$6 AND updated_at<=$6 AND created_at<=$6
+            ORDER BY sowing_date DESC,season_id LIMIT $7 FOR SHARE""",
+        tenant,
+        req.field_id,
+        req.farm_id,
+        req.crop,
+        target["sowing_date"],
+        issued_at,
+        _SEASONS,
+    )
+    if len(rows) < _SEASONS:
+        return None
+    # Bound reads by the writer's 1000-lot limit per seal. A truncated page is invalid.
+    limit = _SEASONS * 1000
+    lots = await conn.fetch(
+        """SELECT season_id,harvest_lot_id,crop,harvest_date,quantity_kg,created_at
+             FROM harvest_lots WHERE tenant_id=$1::uuid AND field_id=$2
+              AND season_id=ANY($3::text[]) LIMIT $4""",
+        tenant,
+        req.field_id,
+        [s["season_id"] for s in rows],
+        limit + 1,
+    )
+    if not lots or len(lots) > limit:
+        return None
+    weights = await conn.fetch(
+        """SELECT * FROM custody_chain_events WHERE tenant_id=$1::uuid
+              AND harvest_lot_id=ANY($2::text[]) AND event_type='harvest' LIMIT $3""",
+        tenant,
+        [lot["harvest_lot_id"] for lot in lots],
+        len(lots) + 1,
+    )
+    if len(weights) != len(lots):
+        return None
+    return _verify_history(rows, lots, weights, target=target, issued_at=issued_at)
+
+
+async def attach_yield_forecast(conn, user, req, enriched, season_id):
+    """Prepare a separate, audit-linked prediction before the recommendation insert.
+
+    Never authorise an action, fabricate a grade or replace an existing forecast. An
+    unavailable history must not abort the surrounding recommendation transaction.
+    """
+    base = enriched.get("base_recommendation")
+    issued = recommendation_issued_at(enriched.get("timestamp"))
+    if (
+        enriched.get("delivered") is not True
+        or not isinstance(base, dict)
+        or base.get("status") not in {"issued", "limited", "pending_lab", "blocked"}
+        or find_stored_value(base, "predicted_yield_t_ha") is not None
+        or not issued
+        or not season_id
+        or not req.farm_id
+        or not allowed_on_server_farm(user, Permission.FIELD_VIEW, req.farm_id)
+    ):
+        return
+    issued = issued.astimezone(UTC)
+    provenance = enriched["provenance"]
+    history = None
+    reason = "insufficient_verified_history"
+    try:
+        async with conn.transaction():
+            history = await _load_history(conn, user, req, season_id, issued)
+    except (HTTPException, ValueError, ArithmeticError):
+        reason = "invalid_harvest_evidence"
+    except Exception as exc:
+        logger.warning("yield history unavailable: %s", type(exc).__name__)
+        reason = "yield_history_unavailable"
+    if not history:
+        provenance["yield_forecast"] = {"status": "unavailable", "reason": reason}
+        return
+    values = [item["actual_yield_t_ha"] for item in history]
+    summary = {
+        "method": _METHOD,
+        "informational_only": True,
+        "calibrated": False,
+        "sample_size": len(values),
+        "observed_min_t_ha": min(values),
+        "observed_max_t_ha": max(values),
+        "limitations": ["historical_range_only", "current_conditions_not_modelled"],
+    }
+    enriched["base_recommendation"] = {
+        **base,
+        "predicted_yield_t_ha": median(values),
+        "yield_forecast": summary,
+    }
+    provenance["yield_forecast"] = {
+        **summary,
+        "as_of": issued.isoformat(),
+        "field_id": req.field_id,
+        "farm_id": req.farm_id,
+        "crop": req.crop,
+        "season_id": season_id,
+        "history": history,
+    }

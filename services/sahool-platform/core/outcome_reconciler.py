@@ -220,67 +220,103 @@ def authoritative_outcome_label_refusal(labels: dict) -> str | None:
 
 
 def resolve_outcome_identity(
-    stored: dict, *, field_id: str, crop: str, farm_id: str | None, season_id: str | None
+    stored: dict,
+    *,
+    field_id: str,
+    crop: str,
+    season_id: str | None,
+    season_claimed: bool = True,
 ) -> dict:
-    """Bind the issued season or an explicit, independently verified legacy reference.
+    """The farm and season an outcome may teach from, read on the server.
 
-    A field's current season says nothing about when an older recommendation was issued.
-    The query supplies the farm and matching season under the same tenant snapshot.
+    A person's answer about a recommendation is always worth keeping. The season is another
+    matter: it is bound only when the recommendation or the field's own records prove it, and an
+    outcome with no season teaches nothing. So a season that cannot be proved leaves the outcome
+    unbound with its reason. Only a season the caller names against the records is refused.
+
+    The farm is the one the recommendation was issued for. A farm sent by a phone is a hint and is
+    not read here.
     """
-    import json
-
     if stored["match_count"] != 1:
         raise OutcomeLabelConflict("ambiguous_recommendation")
     if stored["field_id"] != field_id or stored["crop"] != crop:
         raise OutcomeLabelConflict("recommendation_scope_mismatch")
-    farm = stored["owner_farm_id"] or None
-    if any(value and value != farm for value in (farm_id, stored["farm_id"])):
-        raise OutcomeLabelConflict("farm_mismatch")
-
+    farm = stored["farm_id"] or stored["owner_farm_id"] or None
     sealed = stored["sealed_season"]
-    if sealed is not None and (not sealed or (season_id is not None and sealed != season_id)):
+    if season_claimed and season_id and sealed is not None and sealed != season_id:
         raise OutcomeLabelConflict("season_mismatch")
     target = sealed if sealed is not None else season_id
-    source = "unbound"
-    if target is not None:
-        if not target.strip() or target != stored["owner_season"]:
-            raise OutcomeLabelConflict("season_not_in_field")
-        if sealed is None and stored.get("overlapping_season"):
-            raise OutcomeLabelConflict("ambiguous_legacy_season")
-        if not stored["valid_window"]:
-            raise OutcomeLabelConflict("season_issuance_unverified")
-        crops = stored["season_crops"]
-        if isinstance(crops, str):
-            try:
-                crops = json.loads(crops)
-            except ValueError:
-                crops = None
-        if not isinstance(crops, list) or not all(isinstance(item, str) for item in crops):
-            raise OutcomeLabelConflict("season_crops_invalid")
-        if crop not in crops:
-            from core.season_phenology import resolve_crop_id
-
-            crop_id = resolve_crop_id(crop)
-            if not crop_id or not any(resolve_crop_id(item) == crop_id for item in crops):
-                raise OutcomeLabelConflict("season_crop_mismatch")
-        source = "recommendation_provenance" if sealed is not None else "verified_season"
+    if target is None:
+        return {"season_id": None, "farm_id": farm, "season_binding_source": "unbound"}
+    doubt = _season_doubt(stored, target, crop, farm)
+    if doubt in ("season_not_in_field", "season_crop_mismatch") and season_claimed and season_id:
+        raise OutcomeLabelConflict(doubt)
+    if doubt:
+        return {
+            "season_id": None,
+            "farm_id": farm,
+            "season_binding_source": "unverified",
+            "season_unverified_reason": doubt,
+        }
+    source = "recommendation_provenance" if sealed is not None else "verified_season"
     return {"season_id": target, "farm_id": farm, "season_binding_source": source}
 
 
-def reconcile_existing_outcome_identity(
-    existing: dict, labels: dict, *, field_id: str, crop: str
-) -> None:
-    """Never reparent a historical observation, including during a replay."""
-    if existing["match_count"] != 1:
+def _season_doubt(stored: dict, target: str, crop: str, farm: str | None) -> str | None:
+    """Why the records do not prove that the recommendation belongs to season ``target``."""
+    import json
+
+    if not target.strip() or target != stored["owner_season"]:
+        return "season_not_in_field"
+    if farm != (stored["owner_farm_id"] or None):
+        return "field_moved_farm"
+    if stored["sealed_season"] is None and stored.get("overlapping_season"):
+        return "ambiguous_legacy_season"
+    crops = stored["season_crops"]
+    if isinstance(crops, str):
+        try:
+            crops = json.loads(crops)
+        except ValueError:
+            crops = None
+    if not isinstance(crops, list) or not all(isinstance(item, str) for item in crops):
+        return "season_crops_invalid"
+    if not crops:
+        return "season_crops_missing"
+    if crop not in crops:
+        from core.season_phenology import resolve_crop_id
+
+        crop_id = resolve_crop_id(crop)
+        if not crop_id or not any(resolve_crop_id(item) == crop_id for item in crops):
+            return "season_crop_mismatch"
+    return None if stored["valid_window"] else "season_issuance_unverified"
+
+
+def reconcile_existing_outcome_identity(existing, labels: dict, req, *, harvest: bool) -> dict:
+    """The labels for a recommendation that already has a stored outcome.
+
+    A stored outcome is never moved to another field, crop, farm or season. A season an older
+    version wrote as typed, which the records do not prove, stays as it was typed and the row
+    does not teach. A weighed harvest needs one row and an exact match.
+    """
+    if existing["field_id"] != req.field_id or existing["crop"] != req.crop:
+        raise OutcomeLabelConflict("existing_outcome_scope_mismatch")
+    if harvest and existing["match_count"] != 1:
         raise OutcomeLabelConflict("ambiguous_outcome")
-    for key, value in {
-        "field_id": field_id,
-        "crop": crop,
-        "farm_id": labels["farm_id"],
-        "season_id": labels["season_id"],
-    }.items():
-        if existing[key] != value and (key in ("field_id", "crop") or existing[key] is not None):
-            raise OutcomeLabelConflict("existing_outcome_scope_mismatch", {"key": key})
+    if harvest and existing["farm_id"] not in (None, labels["farm_id"]):
+        raise OutcomeLabelConflict("existing_outcome_scope_mismatch", {"key": "farm_id"})
+    if existing["season_id"] is None or existing["season_id"] == labels["season_id"]:
+        return labels
+    claimed = "season_id" in req.model_fields_set
+    if harvest or (claimed and labels["season_id"] is not None):
+        raise OutcomeLabelConflict("existing_outcome_scope_mismatch", {"key": "season_id"})
+    return {
+        **labels,
+        "season_id": existing["season_id"],
+        "season_binding_source": "unverified",
+        "season_unverified_reason": labels.get("season_unverified_reason", "stored_season_differs"),
+        "matured_within_lag": False,
+        "maturity_source": "season_unverified",
+    }
 
 
 def _same_stored_yield(previous, requested) -> bool:
@@ -299,10 +335,18 @@ def _same_stored_yield(previous, requested) -> bool:
 def verified_replay_labels(existing, labels: dict, *, harvest: bool) -> dict:
     """Report the original evidence on replay. A late retry cannot make a row mature."""
     if existing["actual_yield_t_ha"] is not None:
-        if not _same_stored_yield(existing["predicted_yield_t_ha"], labels["predicted_yield_t_ha"]):
+        same = _same_stored_yield(existing["predicted_yield_t_ha"], labels["predicted_yield_t_ha"])
+        if harvest and not same:
             raise OutcomeLabelConflict("existing_outcome_prediction_mismatch")
         if harvest and not existing["matured_within_lag"]:
             raise OutcomeLabelConflict("existing_outcome_labels_unverified")
+        if not same:
+            stored = existing["predicted_yield_t_ha"]
+            labels = {
+                **labels,
+                "predicted_yield_t_ha": None if stored is None else float(stored),
+                "prediction_source": "stored_outcome",
+            }
     return {
         **labels,
         "matured_within_lag": existing["matured_within_lag"],

@@ -16,10 +16,12 @@ import json as _json
 import math
 import uuid as _uuid
 from datetime import datetime
+from typing import Annotated, Any
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from api.command_store import CommandStore
@@ -33,6 +35,9 @@ from api.harvest_models import (
     HarvestReconciliationRequest,
     _row_to_custody_event,
     _row_to_harvest_lot,
+    check_lot_write,
+    lot_scope,
+    read_harvest_review,
     reconcile_harvest,
 )
 from api.idempotency import _idem_key, _idempotent, model_digest
@@ -261,6 +266,7 @@ async def create_harvest_lot(
     lot_id = "hl_" + _uuid.uuid4().hex[:16]
     try:
         async with tenant_connection(user) as conn:
+            await check_lot_write(conn, user, field_id=req.field_id)
 
             async def _work():
                 await _assert_field_in_tenant(conn, req.field_id)  # 404 لو الحقل ليس للمستأجِر
@@ -323,6 +329,8 @@ async def create_harvest_lot(
                     payload={"harvest_lot_id": lot_id},
                     request_digest=model_digest(req),
                 )
+                # A cached create response may belong to a prior farm assignment.
+                await check_lot_write(conn, user, lot_id=result["harvest_lot_id"])
             else:
                 result = await _work()
     except HTTPException:
@@ -336,7 +344,7 @@ async def create_harvest_lot(
     return result
 
 
-@router.get("/api/v1/harvest-lots", response_model=list[HarvestLotSummary])
+@router.get("/api/v1/harvest-lots", response_model=list[HarvestLotSummary] | dict[str, Any])
 async def list_harvest_lots(
     field_id: str | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -344,9 +352,26 @@ async def list_harvest_lots(
     offset: int | None = Query(default=None, ge=0),
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
     season_id: str | None = Query(default=None, min_length=1, max_length=50),
+    review: Annotated[bool, Query()] = False,
 ):
     """دفعات حصاد المستأجِر (الأحدث أولاً) — عزل بـRLS + ترشيح حقل/موسم/حالة اختياريّ +
-    ترقيم (limit/offset، افتراضيّ أحدث 100). 503 عند تعذّر القاعدة."""
+    ترقيم (limit/offset، افتراضيّ أحدث 100). 503 عند تعذّر القاعدة.
+
+    ``review=true`` (مع حقل وموسم): سجلّ الموسم كاملاً لشاشة المصالحة، بكلّ دفعاته ومبيعاته
+    وحالة إيصالاتها، ويلزمه أذونات المصالحة نفسها."""
+    if review:
+        if not field_id or not season_id:
+            raise HTTPException(422, "field_and_season_required")
+        try:
+            async with tenant_connection(user) as conn:
+                season = await read_harvest_review(
+                    conn, user=user, field_id=field_id, season_id=season_id
+                )
+            return jsonable_encoder(season)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise _db_unavailable("قراءة حصاد الموسم", exc) from exc
     lim, off = _clamp_list_window(limit, offset)
     conds: list[str] = []
     args: list = []
@@ -359,18 +384,21 @@ async def list_harvest_lots(
     if status is not None:
         args.append(status)
         conds.append(f"status = ${len(args)}")
-    where = (" WHERE " + " AND ".join(conds)) if conds else ""
     args.append(lim)
     lim_ph = f"${len(args)}"
     args.append(off)
     off_ph = f"${len(args)}"
     try:
         async with tenant_connection(user) as conn:
+            conds.append(await lot_scope(conn, user, args))
+            where = " WHERE " + " AND ".join(conds)
             rows = await conn.fetch(
                 f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots{where} "
                 f"ORDER BY harvest_date DESC, harvest_lot_id DESC LIMIT {lim_ph} OFFSET {off_ph}",
                 *args,
             )
+    except HTTPException:
+        raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("قراءة دفعات الحصاد", e) from e
     return [_row_to_harvest_lot(r) for r in rows]
@@ -425,6 +453,7 @@ async def add_custody_event(
     )
     try:
         async with tenant_connection(user) as conn:
+            await check_lot_write(conn, user, lot_id=harvest_lot_id)
 
             async def _work():
                 lot = await conn.fetchrow(
@@ -446,6 +475,14 @@ async def add_custody_event(
                 )
                 if ev_id is not None:
                     return await _custody_event_json(conn, ev_id)
+                if req.event_type == "harvest":
+                    if await conn.fetchval(
+                        "SELECT 1 FROM custody_chain_events WHERE harvest_lot_id=$1 AND event_type='harvest' LIMIT 1",
+                        harvest_lot_id,
+                    ):
+                        raise HTTPException(409, "duplicate_weighing")
+                    if quantity is None or quantity <= 0 or quantity != lot["quantity_kg"]:
+                        raise HTTPException(422, "matching_weighed_harvest_required")
                 refusal = transition_refusal(
                     req.event_type,
                     lot["status"],
@@ -571,9 +608,11 @@ async def get_traceability(
 
     try:
         async with tenant_connection(user) as conn:
+            args = [harvest_lot_id]
+            scope = await lot_scope(conn, user, args)
             lot_row = await conn.fetchrow(
-                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots WHERE harvest_lot_id = $1",
-                harvest_lot_id,
+                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots WHERE harvest_lot_id = $1 AND {scope}",
+                *args,
             )
             if lot_row is None:
                 raise HTTPException(

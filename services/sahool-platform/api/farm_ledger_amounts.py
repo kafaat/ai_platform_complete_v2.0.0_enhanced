@@ -181,7 +181,8 @@ def _book_policy(tenant_id: str) -> tuple[_BookPolicy | None, str | None]:
 async def season_book_totals(conn, tenant_id: str, season_id: str, counted_sales=None) -> list:
     """The season's farm-book money that is in no margin, per currency.
 
-    ``counted_sales``: the farm and field whose harvest sales are already the margin's revenue.
+    ``counted_sales``: the farm, field and currency whose harvest sales are already the margin's
+    revenue.
     An expense in the book may repeat a row of the operations ledger and nothing links the two, so
     it is neither added nor left unsaid.
     """
@@ -196,11 +197,11 @@ async def season_book_totals(conn, tenant_id: str, season_id: str, counted_sales
                               WHERE r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
                                 AND r.sync_status='synced')
               AND (e.entry_type='income' AND e.category='harvest_sale'
-                   AND e.farm_id=$3 AND e.field_id=$4) IS NOT TRUE
+                   AND e.farm_id=$3 AND e.field_id=$4 AND e.currency=$5) IS NOT TRUE
             GROUP BY e.currency ORDER BY e.currency""",
         tenant_id,
         season_id,
-        *(counted_sales or (None, None)),
+        *(counted_sales or (None, None, None)),
     )
     return [
         {**r, "income": str(r["income"]), "expense": str(r["expense"])} for r in map(dict, rows)
@@ -304,6 +305,7 @@ class SeasonIncome:
     source: str | None = None
     reason: str | None = None
     outside: list = field(default_factory=list)  # season_book_totals
+    unpriced_sales: int = 0
 
     def with_costs(self, actuals, unpriced):
         if self.reason or (actuals and not any(unpriced)):
@@ -331,6 +333,8 @@ class SeasonIncome:
     @property
     def metadata(self):
         book = {"farm_book": {"included_in_profitability": False, "totals": self.outside}}
+        if self.unpriced_sales:
+            book["unpriced_custody_sales"] = self.unpriced_sales
         if self.reason:
             return {"reason": self.reason, "note_ar": _INCOME_NOTES[self.reason], **book}
         return {"revenue_source": self.source, **book}
@@ -379,6 +383,7 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
         """SELECT f.farm_id,s.field_id,to_regclass('farm_ledger_entries') IS NOT NULL AS has_book
              FROM seasons s JOIN fields f USING(tenant_id,field_id)
             WHERE s.tenant_id=$1::uuid AND s.season_id=$2
+              AND (s.harvest_digest IS NULL OR s.harvest_farm_id=f.farm_id)
             UNION ALL
            SELECT p.farm_id,NULL,false FROM farm_season_projects p
             WHERE p.tenant_id=$1::uuid AND p.season_id=$2
@@ -399,21 +404,28 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     cur = ledger_core.resolve_report_currency(
         [r["currency"] for r in [*currencies, *rows]], requested
     )
-    # to_jsonb also covers rolling upgrades where v331 has not yet been applied.
-    pending = await conn.fetchval(
-        """SELECT EXISTS (
-              SELECT 1 FROM harvest_lots l JOIN custody_chain_events e USING(tenant_id,harvest_lot_id)
-               WHERE l.tenant_id=$1::uuid AND l.season_id=$2 AND l.field_id=$3 AND e.event_type='sales'
-                 AND NOT EXISTS (SELECT 1 FROM farm_revenue_records r
-                   WHERE r.tenant_id=l.tenant_id AND r.season_id=l.season_id AND r.field_id=l.field_id
-                     AND to_jsonb(r)->>'custody_event_id'=e.custody_event_id::text)
-           )""",
+    # A sealed season's sales are priced one by one, so one left without a receipt withholds the
+    # margin. Before the seal, or while the income is typed by hand, nobody posts receipts and the
+    # number of sales without one is only stated.
+    sales = await conn.fetchrow(
+        """SELECT count(*) FILTER (WHERE r.revenue_id IS NULL) AS unpriced,
+                  count(r.revenue_id) AS posted, bool_or(s.harvest_digest IS NOT NULL) AS sealed,
+                  EXISTS (SELECT 1 FROM farm_revenue_records m WHERE m.tenant_id=$1::uuid
+                             AND m.season_id=$2 AND m.custody_event_id IS NULL) AS typed
+             FROM harvest_lots l JOIN custody_chain_events e USING(tenant_id,harvest_lot_id)
+             JOIN seasons s USING(tenant_id,season_id,field_id)
+             LEFT JOIN LATERAL (SELECT p.revenue_id FROM farm_revenue_records p
+                WHERE p.tenant_id=l.tenant_id AND p.season_id=l.season_id AND p.field_id=l.field_id
+                  AND p.custody_event_id=e.custody_event_id LIMIT 1) r ON true
+            WHERE l.tenant_id=$1::uuid AND l.season_id=$2 AND l.field_id=$3
+              AND e.event_type='sales'""",
         tenant,
         season_id,
         scope["field_id"],
     )
+    pending = sales["unpriced"] and sales["sealed"] and (sales["posted"] or not sales["typed"])
     selected = [r for r in rows if r["currency"] == cur]
-    income = SeasonIncome(cur)
+    income = SeasonIncome(cur, unpriced_sales=sales["unpriced"])
     if pending:
         income = replace(income, reason="unpriced_custody")
     elif len({r["source"] for r in rows}) > 1:
@@ -425,7 +437,9 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     else:
         amount, source = float(selected[0]["amount"]), selected[0]["source"]
         income = replace(income, amount=amount, source=source)
-    counted = (farm, scope["field_id"]) if income.source == "farm_ledger_entries" else None
+    counted = None
+    if income.source == "farm_ledger_entries":
+        counted = (farm, scope["field_id"], cur)
     outside = await season_book_totals(conn, tenant, season_id, counted)
     if income.reason is None and any(float(t["expense"]) for t in outside):
         income = replace(income, amount=None, source=None, reason="book_expenses")

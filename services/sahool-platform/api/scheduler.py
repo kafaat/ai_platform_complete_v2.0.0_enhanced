@@ -467,15 +467,19 @@ def declare_restricted_role_zero(role_row: Any, *, sweep: str) -> bool:
     return True
 
 
+SEASON_REFRESH_PER_TENANT = 8
+
+
 async def run_season_learning_refresh(jobs_pool: Any) -> int:
     """Discover pending tenant IDs on the jobs pool, then switch to tenant RLS.
 
-    One request per tenant per tick. The cursor orders tenants by oldest pending
-    work, so neither an empty tenant nor a very busy one monopolizes the tick.
+    A few requests per tenant per tick, each in its own transaction. The cursor orders tenants by
+    oldest pending work, so neither an empty tenant nor a very busy one monopolizes the tick. A
+    request that fails goes to the back of its tenant's queue and does not hold the others.
     """
     from core.canonical_schemas import UserRole, UserSchema
 
-    from api.learning_feedback import process_pending_season_refresh
+    from api.learning_feedback import defer_season_refresh, process_pending_season_refresh
     from api.platform_runtime import tenant_connection
 
     if jobs_pool is None:
@@ -499,11 +503,19 @@ async def run_season_learning_refresh(jobs_pool: Any) -> int:
             name_ar="نظام الجدولة",
         )
         try:
-            async with tenant_connection(user) as conn:
-                result = await process_pending_season_refresh(conn, tenant_id=tenant_id)
-            processed += int(result is not None)
+            for _ in range(SEASON_REFRESH_PER_TENANT):
+                async with tenant_connection(user) as conn:
+                    result = await process_pending_season_refresh(conn, tenant_id=tenant_id)
+                if result is None:
+                    break
+                processed += 1
         except Exception as exc:
             failed += 1
+            try:
+                async with tenant_connection(user) as conn:
+                    await defer_season_refresh(conn, tenant_id=tenant_id)
+            except Exception as again:
+                logger.warning("season refresh not deferred: %s", type(again).__name__)
             logger.warning(
                 "season learning refresh deferred for %s: %s", tenant_id, type(exc).__name__
             )

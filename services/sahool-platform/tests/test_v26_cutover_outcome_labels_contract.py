@@ -153,18 +153,12 @@ async def test_cutover_forwards_the_owner_season_instead_of_a_missing_mobile_hin
         {"match_count": 2},
         {"owner_season": None},
         {"field_id": "f2"},
-        {"farm_id": "farm-2"},
         {"crop": "barley"},
         {"season_crops": '["coffee"]'},
-        {"season_crops": "[]"},
-        {"season_crops": "not-json"},
-        {"sealed_season": None, "valid_window": False},
-        {"valid_window": False},
-        {"sealed_season": None, "overlapping_season": True},
         {"delivered": False},
     ],
 )
-async def test_outcome_refuses_unverifiable_season_scope(change):
+async def test_outcome_refuses_a_scope_the_records_contradict(change):
     from unittest.mock import AsyncMock
 
     from api.routers import recommendations as r
@@ -176,6 +170,33 @@ async def test_outcome_refuses_unverifiable_season_scope(change):
     with pytest.raises(r.HTTPException) as exc:
         await r._server_outcome_labels(conn, req)
     assert exc.value.status_code == 422
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        ({"farm_id": "farm-2"}, "field_moved_farm"),
+        ({"season_crops": "[]"}, "season_crops_missing"),
+        ({"season_crops": "not-json"}, "season_crops_invalid"),
+        ({"sealed_season": None, "valid_window": False}, "season_issuance_unverified"),
+        ({"valid_window": False}, "season_issuance_unverified"),
+        ({"sealed_season": None, "overlapping_season": True}, "ambiguous_legacy_season"),
+    ],
+)
+async def test_a_season_the_records_cannot_prove_is_left_out_not_refused(change, reason):
+    """The farmer's answer is kept. With no season it never reaches learning."""
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    req = r.OutcomeRecordRequest(
+        field_id="f1", crop="wheat", recommendation_id="r1", season_id="s1"
+    )
+    conn = AsyncMock(fetchrow=AsyncMock(return_value=_sealed_row(**change)))
+    labels = await r._server_outcome_labels(conn, req)
+    assert labels["season_id"] is None and labels["season_unverified_reason"] == reason
 
 
 @pytest.mark.unit

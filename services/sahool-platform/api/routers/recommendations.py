@@ -24,10 +24,6 @@ from api.connection_lease import TenantConnectionLease
 from api.decision_service_client import (
     record_recommendation_outcome as _mirror_recommendation_outcome_to_service,
 )
-
-# ApiRequest/handle_recommendation_request تُستورَدان مباشرةً من core.api_adapter —
-# نفس الرمزين اللذين كان main يستوردهما (نُقل استيرادهما هنا لإزالة F401 من main
-# بعد نقل دالّتي التوصية).
 from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
@@ -35,6 +31,7 @@ from api.decision_sor_mode import (
 from api.farm_scope import on_the_fields_farm
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
+from api.harvest_models import attach_yield_forecast
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.learning_feedback import lock_existing_outcome, require_outcome_farm
 from api.learning_feedback import server_outcome_labels as _server_outcome_labels
@@ -84,10 +81,7 @@ def _numeric_indicator_map(raw: dict | None) -> dict:
 async def _persist_recommendation_on_connection(
     conn, user: UserSchema, req: RecommendationRequest, enriched: dict
 ) -> bool:
-    """Persist one recommendation and its outbox event on an existing connection.
-
-    Returns whether a row was written (``False`` only when there is no ``rec_id``).
-    """
+    """Persist the recommendation and its outbox event when a rec_id exists."""
     rec_id = enriched.get("rec_id")
     if not rec_id:
         return False
@@ -371,6 +365,9 @@ async def recommendations_for_field(
                     ),
                 }
                 _record_canonical_context(enriched, canonical_context)
+                await attach_yield_forecast(
+                    conn, user, req, enriched, canonical_context["season_id"]
+                )
                 # Same connection ⇒ the recommendation row and its outbox event commit
                 # with the snapshot the lineage above was read from.
                 persisted = await _persist_recommendation(user, req, enriched, conn=conn)
@@ -384,6 +381,10 @@ async def recommendations_for_field(
         content = with_persisted_flag(resp.body, persisted)
         if persisted and issued_season and isinstance(content, dict):
             content["season_id"] = issued_season
+            if enriched.get("delivered") and "yield_forecast" in (
+                enriched.get("base_recommendation") or {}
+            ):
+                content["recommendation"] = enriched["base_recommendation"]
         return JSONResponse(status_code=resp.status_code, content=content)
     return JSONResponse(status_code=resp.status_code, content=resp.body)
 
@@ -612,12 +613,17 @@ async def record_recommendation_outcome(
             async def _work():
                 return await _record_platform_outcome(conn, req, user, service_payload)
 
+            async def _present(cached):
+                await require_outcome_farm(conn, user, req.field_id, cached.get("farm_id"))
+                return cached
+
             if idem:
                 result = await _idempotent(
                     CommandStore(get_pool(), conn=conn),
                     idem,
                     _work,
                     command_type="recommendation.outcome.record",
+                    present_replay=_present,
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"field_id": req.field_id, "crop": req.crop},
@@ -661,11 +667,10 @@ async def _record_platform_outcome(
     action = recommendation_outcome_write_action(existing, actual_yield_t_ha=req.actual_yield_t_ha)
     if existing:
         try:
-            reconcile_existing_outcome_identity(
-                dict(existing), labels, field_id=req.field_id, crop=req.crop
-            )
+            harvest = measured_at is not None
+            labels = reconcile_existing_outcome_identity(existing, labels, req, harvest=harvest)
             if action == "replay":
-                labels = verified_replay_labels(existing, labels, harvest=measured_at is not None)
+                labels = verified_replay_labels(existing, labels, harvest=harvest)
         except OutcomeLabelConflict as exc:
             raise HTTPException(status_code=409, detail=exc.detail) from exc
     if service_payload is not None:
@@ -770,7 +775,7 @@ async def get_recommendation(
             rec_id,
         )
         if row:
-            await require_outcome_farm(conn, user, row["field_id"])
+            await require_outcome_farm(conn, user, row["field_id"], row["farm_id"])
     if row is None:
         raise HTTPException(status_code=404, detail="recommendation not found")
     return {

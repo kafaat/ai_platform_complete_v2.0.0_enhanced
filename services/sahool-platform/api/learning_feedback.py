@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from core.outcome_reconciler import (
     OutcomeLabelConflict,
+    find_stored_value,
     reconcile_recommendation_outcome_labels,
     resolve_outcome_identity,
 )
@@ -716,6 +717,18 @@ async def process_pending_season_refresh(conn, *, tenant_id: str) -> dict | None
     )
 
 
+async def defer_season_refresh(conn, *, tenant_id: str) -> None:
+    """Send the tenant's oldest request, which has just failed, behind the ones waiting."""
+    await conn.execute(
+        """UPDATE season_learning_refresh_requests SET queued_at=clock_timestamp()
+            WHERE (tenant_id,field_id,season_id) = (
+              SELECT tenant_id,field_id,season_id FROM season_learning_refresh_requests
+               WHERE tenant_id=$1::uuid AND request_id IS NOT NULL
+               ORDER BY queued_at, request_id LIMIT 1 FOR UPDATE SKIP LOCKED)""",
+        tenant_id,
+    )
+
+
 async def process_season_closed_event(
     conn,
     *,
@@ -985,7 +998,10 @@ async def existing_recommendation_outcome(conn, tenant_id: str, recommendation_i
 
 
 async def lock_existing_outcome(conn, tenant: str, req: OutcomeRecordRequest):
-    """Reuse a previously bound season only after independently checking it again."""
+    """Lock the recommendation, and check the season its stored outcome names once more.
+
+    That season is not a claim of this caller, so it is left out of ``model_fields_set``.
+    """
     existing = None
     if req.recommendation_id:
         await conn.execute(
@@ -994,7 +1010,9 @@ async def lock_existing_outcome(conn, tenant: str, req: OutcomeRecordRequest):
         )
         existing = await existing_recommendation_outcome(conn, tenant, req.recommendation_id)
         if existing and existing["season_id"] is not None and req.season_id is None:
-            req = req.model_copy(update={"season_id": existing["season_id"]})
+            sent = req.model_fields_set - {"season_id"}
+            values = {**dict(req), "season_id": existing["season_id"]}
+            req = OutcomeRecordRequest.model_construct(_fields_set=sent, **values)
 
     return req, existing
 
@@ -1038,9 +1056,15 @@ async def server_outcome_labels(
             req.recommendation_id,
             req.season_id,
         )
-        if stored is None:
-            raise HTTPException(status_code=422, detail={"code": "recommendation_unverified"})
     try:
+        if stored is not None:
+            identity = resolve_outcome_identity(
+                dict(stored),
+                field_id=req.field_id,
+                crop=req.crop,
+                season_id=req.season_id,
+                season_claimed="season_id" in req.model_fields_set,
+            )
         labels = reconcile_recommendation_outcome_labels(
             stored=dict(stored) if stored is not None else None,
             client_predicted=req.predicted_yield_t_ha,
@@ -1051,30 +1075,44 @@ async def server_outcome_labels(
             field_id=req.field_id,
         )
         if stored is None:
-            # Unlinked legacy observations cannot acquire a learning season by assertion.
+            # No stored recommendation (saving it is best effort) proves no season: the answer is
+            # kept without one, and says so. A caller's word never makes a learning season.
+            unbound = {
+                "farm_id": req.farm_id,
+                "season_id": None,
+                "season_binding_source": "unbound",
+            }
             if req.season_id is not None:
-                raise OutcomeLabelConflict("season_requires_recommendation")
-            return {**labels, "farm_id": req.farm_id, "season_id": None}
+                unbound["season_binding_source"] = "unverified"
+                unbound["season_unverified_reason"] = "recommendation_not_stored"
+            return {**labels, **unbound}
         if not stored["delivered"]:
             raise OutcomeLabelConflict("recommendation_not_delivered")
+        # A delivered explanation may carry an informational baseline while the
+        # agronomic action is blocked. It can never count as accepted advice.
+        if req.accepted and find_stored_value(stored["recommendation"], "status") == "blocked":
+            raise OutcomeLabelConflict("blocked_recommendation_not_acceptable")
+        forecast = find_stored_value(stored["recommendation"], "yield_forecast")
+        if (
+            measured_at is None
+            and req.actual_yield_t_ha is not None
+            and isinstance(forecast, dict)
+            and forecast.get("informational_only") is True
+        ):
+            raise OutcomeLabelConflict("verified_harvest_required")
         if labels["matured_within_lag"] and labels["maturity_source"] != "derived_from_timestamps":
             raise OutcomeLabelConflict("unverified_maturity")
-        return {
-            **labels,
-            **resolve_outcome_identity(
-                dict(stored),
-                field_id=req.field_id,
-                crop=req.crop,
-                farm_id=req.farm_id,
-                season_id=req.season_id,
-            ),
-        }
+        return {**labels, **identity}
     except OutcomeLabelConflict as e:
         raise HTTPException(status_code=422, detail=e.detail) from e
 
 
-async def require_outcome_farm(conn, user, field_id):
-    """Check current server grant even for cached commands, not the mobile farm hint."""
+async def require_outcome_farm(conn, user, field_id, issued_farm=None):
+    """Check current server grant even for cached commands, not the mobile farm hint.
+
+    ``issued_farm`` is the farm the record was made for. After the field moves to another farm,
+    reading that record takes a grant on both.
+    """
     from core.authorization import Permission
 
     from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
@@ -1085,7 +1123,8 @@ async def require_outcome_farm(conn, user, field_id):
         str(user.tenant_id),
         field_id,
     )
-    if field is None or not allowed_on_stored_farm(
-        user, Permission.RECOMMENDATION_REQUEST, field["farm_id"]
+    if field is None or not all(
+        allowed_on_stored_farm(user, Permission.RECOMMENDATION_REQUEST, farm)
+        for farm in {field["farm_id"], issued_farm or field["farm_id"]}
     ):
         raise HTTPException(403, "recommendation_farm_unavailable")

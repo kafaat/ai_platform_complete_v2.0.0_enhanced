@@ -763,7 +763,9 @@
 \i migrations/v331_harvest_reconciliation.sql
 \echo '═══ 309. v332_harvest_outcome_links.sql ═══'
 \i migrations/v332_harvest_outcome_links.sql
-\echo '═══ 310. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 310. v333_harvest_farm_snapshot.sql ═══'
+\i migrations/v333_harvest_farm_snapshot.sql
+\echo '═══ 311. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 311. v206_rls_final_hardening.sql ═══'
+\echo '═══ 312. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

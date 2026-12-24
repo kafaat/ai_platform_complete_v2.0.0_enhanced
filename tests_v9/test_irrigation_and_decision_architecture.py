@@ -35,7 +35,13 @@ class Conn:
     async def fetchrow(self, sql, *args):
         self.calls.append(("fetchrow", sql, args))
         if "decision_learning_runs" in sql and self.replay:
-            return {"evaluation": {"status": "review_ready"}}
+            return {
+                "evaluation": {"status": "review_ready"},
+                "field_id": "fld-1",
+                "season_id": "ssn-1",
+            }
+        if "season_learning_refresh_requests" in sql:
+            return {"latest_learning_digest": None, "request_id": None}
         return None
 
     async def fetch(self, sql, *args):
@@ -372,7 +378,13 @@ class _RawJsonbConn(Conn):
     async def fetchrow(self, sql, *args):
         self.calls.append(("fetchrow", sql, args))
         if "decision_learning_runs" in sql:
-            return {"evaluation": '{"status": "review_ready", "outcome_count": 3}'}
+            return {
+                "evaluation": '{"status": "review_ready", "outcome_count": 3}',
+                "field_id": "fld-1",
+                "season_id": "ssn-1",
+            }
+        if "season_learning_refresh_requests" in sql:
+            return {"latest_learning_digest": None, "request_id": None}
         return None
 
 
@@ -408,7 +420,8 @@ class _DigestCollisionConn(Conn):
 @pytest.mark.asyncio
 async def test_second_close_of_the_same_season_is_a_replay_not_a_poison_message():
     """`ON CONFLICT (tenant_id,event_id)` وحده كان يترك UNIQUE(tenant_id,learning_digest)
-    يرفع على الإغلاق الثاني ⇒ NAK إلى الأبد. الإدراج الآن بلا هدف ويُعاد كإعادة صامتة."""
+    يرفع على الإغلاق الثاني ⇒ NAK إلى الأبد. الهدف الآن هو البصمة نفسها ويُعاد كإعادة صامتة؛
+    وتكرار event_id يُحسَم قبل الإدراج، تحت قفله، بفحص الإعادة."""
     mod = _load("services/sahool-platform/api/learning_feedback.py", "learning_feedback_digest")
     conn = _DigestCollisionConn(outcomes=[])
     result = await mod.process_season_closed_event(
@@ -422,6 +435,10 @@ async def test_second_close_of_the_same_season_is_a_replay_not_a_poison_message(
     assert result["replay_reason"] == "LEARNING_DIGEST_ALREADY_RECORDED"
     insert_sql = next(c[1] for c in conn.calls if "INSERT INTO decision_learning_runs" in c[1])
     conflict = insert_sql.split("ON CONFLICT", 1)[1].split("RETURNING", 1)[0]
-    assert conflict.strip() == "DO NOTHING", "هدفُ تعارضٍ واحد يترك القيد الفريد الآخر يرفع"
+    assert conflict.split() == ["(tenant_id,learning_digest)", "DO", "NOTHING"]
+    seen = [c[1] for c in conn.calls]
+    lock = next(i for i, s in enumerate(seen) if "hashtext($1)" in s and "advisory" in s)
+    replay = next(i for i, s in enumerate(seen) if "WHERE event_id=$1" in s)
+    assert lock < replay < seen.index(insert_sql)
     assert not any("emit_event" in c[1] for c in conn.calls)
     assert not any("governed_model_promotion_candidates" in c[1] for c in conn.calls)

@@ -17,8 +17,10 @@ ALTER TABLE farm_revenue_records
     ADD COLUMN IF NOT EXISTS harvest_reversed_by text,
     ADD COLUMN IF NOT EXISTS harvest_reversal_reason text;
 
+-- One posting in force per sale. A reversed one stays as history beside its correction.
 CREATE UNIQUE INDEX IF NOT EXISTS farm_revenue_one_custody_sale
-    ON farm_revenue_records(tenant_id,custody_event_id) WHERE custody_event_id IS NOT NULL;
+    ON farm_revenue_records(tenant_id,custody_event_id)
+    WHERE custody_event_id IS NOT NULL AND harvest_reversal_ref IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS farm_revenue_one_receipt_line
     ON farm_revenue_records(tenant_id,harvest_receipt_line) WHERE harvest_receipt_line IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS farm_revenue_one_reversal

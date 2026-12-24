@@ -1916,6 +1916,11 @@
       "evidence": "/api/v1/gis/validate"
     },
     {
+      "endpoint": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
+      "audience": "manager",
+      "evidence": "/harvest-reconciliation"
+    },
+    {
       "endpoint": "/api/v1/harvest-lots",
       "audience": "manager",
       "evidence": "/api/v1/harvest-lots"
