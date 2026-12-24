@@ -2,7 +2,8 @@
 // نماذج الأنشطة كما يردّها الخادم:
 //  * ActivitySummary (api_models.py:74): activity_id, field_id, season_id,
 //    activity_type, title_ar, details{notes?}, scheduled_for, performed_on
-//    (YYYY-MM-DD), status(done/planned), created_at.
+//    (YYYY-MM-DD), status, created_at، و(v319) version لدورة الحياة على الصفّ نفسه:
+//    planned → in_progress → done، وplanned|in_progress → cancelled.
 //  * الخطّ الزمنيّ الموحّد (field_workspace_timeline.py:31 + field_timeline.py):
 //    {events:[{timestamp, event_type, category, summary_ar, actor_id, payload}],
 //     total_events, category_counts, degraded, note_ar?/error?}.
@@ -43,6 +44,7 @@ class FieldActivity {
     this.scheduledFor,
     this.performedOn,
     this.createdAt,
+    this.version,
     this.pendingSync = false,
   });
 
@@ -50,7 +52,7 @@ class FieldActivity {
   final String fieldId;
   final String type;
 
-  /// done / planned (كما يحسبه الخادم من performed_on).
+  /// planned / in_progress / done / cancelled (أو skipped القديم).
   final String status;
   final String? seasonId;
   final String? titleAr;
@@ -61,10 +63,19 @@ class FieldActivity {
   final String? performedOn;
   final DateTime? createdAt;
 
+  /// نسخة الصفّ للتزامن المتفائل (null من خادمٍ أقدم: لا إكمال على الصفّ).
+  final int? version;
+
   /// محفوظ في صندوق الإرسال ولم يصل الخادم بعد.
   final bool pendingSync;
 
   bool get isDone => status == 'done';
+
+  /// نشاطٌ مفتوح يُكمَل على صفّه (لا صفّ ثانٍ): مُجدوَل أو قيد التنفيذ، من الخادم.
+  bool get canComplete =>
+      !pendingSync &&
+      version != null &&
+      (status == 'planned' || status == 'in_progress');
 
   /// مفتاح الترتيب: تاريخ التنفيذ ثمّ الجدولة ثمّ الإنشاء.
   String get sortKey =>
@@ -89,6 +100,7 @@ class FieldActivity {
       scheduledFor: _str(j['scheduled_for']),
       performedOn: _str(j['performed_on']),
       createdAt: DateTime.tryParse(_str(j['created_at']) ?? ''),
+      version: j['version'] is num ? (j['version'] as num).toInt() : null,
     );
   }
 

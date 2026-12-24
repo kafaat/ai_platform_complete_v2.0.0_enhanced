@@ -1,8 +1,10 @@
 // SAHOOL — features/activities/data/activities_api.dart
 // نقاط الأنشطة الزراعيّة. يملكه وكيل ميزة الأنشطة.
 //
-//   POST /api/v1/fields/{id}/activities   (fields.py:2905) — field:edit، 201،
-//        Idempotency-Key (UUID) يمنع تكرار التسجيل عند إعادة الموبايل.
+//   POST /api/v1/fields/{id}/activities   (fields.py create_activity) — field:edit، 201،
+//        Idempotency-Key (UUID) يمنع تكرار التسجيل عند إعادة الموبايل. والجسم الذي يحمل
+//        activity_id أمرُ دورة حياة على الصفّ نفسه (200): complete/start/cancel/correct
+//        مع expected_version (409 activity_version_conflict إن سبقه جهازٌ آخر).
 //   GET  /api/v1/fields/{id}/activities   (fields.py:3043) — الأحدث أوّلاً، limit/offset
 //        (الافتراضيّ أحدث 100).
 //   GET  /api/v1/fields/{id}/unified-timeline (field_workspace_timeline.py:31) —
@@ -24,6 +26,21 @@ class ActivitiesApi {
 
   /// يسجّل نشاطاً بجسم ActivityCreateRequest ويُرجِع ما خزّنه الخادم.
   Future<FieldActivity> createActivity(
+    String fieldId,
+    Map<String, dynamic> body, {
+    IdempotencyKey? idempotencyKey,
+  }) async => FieldActivity.fromJson(
+    asJsonMap(
+      await _client.post(
+        activitiesPath(fieldId),
+        data: body,
+        idempotencyKey: idempotencyKey,
+      ),
+    ),
+  );
+
+  /// أمر دورة حياة على نشاطٍ قائم (الصفّ نفسه، لا صفّ ثانٍ) ويُرجِع الصفّ بعده.
+  Future<FieldActivity> transitionActivity(
     String fieldId,
     Map<String, dynamic> body, {
     IdempotencyKey? idempotencyKey,

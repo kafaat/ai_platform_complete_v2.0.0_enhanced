@@ -3,7 +3,7 @@
 قبل v18 كان emit_event(p_entity_id UUID) يرفض معرّفات الحقول النصّيّة
 ("fld_demo_001" — fields.field_id VARCHAR) بخطأ cast، فكلّ أحداث الحقول
 (trueup وغيرها) مكسورة. هذا الاختبار يُثبت حيّاً (على قاعدة CI بعد تطبيق
-MANIFEST حتى v18): الإصدار ينجح، outbox يُملأ، والـdedup يعمل.
+MANIFEST): الإصدار ينجح، outbox يُملأ، وهويّةُ الحدث هي الأمر لا اليوم (v318، ADR-0050).
 
 ملاحظة: events جدول append-only (v9_append_only يمنع DELETE) ⇒ لا تنظيف؛
 نستعمل معرّفاً نصّيّاً فريداً لكلّ تشغيل ليبقى الاختبار idempotent.
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import time
+import uuid
 
 import pytest
 
@@ -77,8 +78,9 @@ def test_emit_event_accepts_text_field_id():
             )
             assert outbox == 1, "outbox لم يُملأ (atomicity)"
 
-            # ③ dedup: نفس الحدث في نفس اليوم ⇒ NULL (لا تكرار)
-            dup = await c.fetchval(
+            # ③ v318: بلا معرّف أمر كلُّ نداءٍ حدثٌ — النداءُ نفسُه في اليوم نفسه حدثٌ ثانٍ
+            # (كان v18 يُرجِع NULL هنا فيضيع «فتحٌ» ثانٍ مشروع).
+            again = await c.fetchval(
                 "SELECT emit_event($1,$2,$3,$4::uuid,$5::jsonb,$6)",
                 "trueup.applied",
                 "field",
@@ -87,7 +89,40 @@ def test_emit_event_accepts_text_field_id():
                 '{"k_new": 1.05}',
                 "system",
             )
-            assert dup is None, "dedup انكسر بعد v18"
+            assert again is not None and again != event_id, "حدثٌ مشروع ثانٍ أُسقِط في يومه"
+
+            # ④ وبمعرّف الأمر نفسه: الحدثُ نفسه مُعاداً ⇒ مرّة واحدة، ولو اختلفت الحمولة واليوم.
+            command = uuid.uuid4()
+            await c.execute(
+                "INSERT INTO commands (command_id, command_type, actor_id, tenant_id, payload,"
+                " source, status) VALUES ($1, 'trueup.apply', 'itest', $2::uuid, '{}'::jsonb,"
+                " 'web', 'succeeded')",
+                command,
+                _TENANT,
+            )
+            by_command = [
+                await c.fetchval(
+                    "SELECT emit_event($1,$2,$3,$4::uuid,$5::jsonb,$6,NULL,$7,"
+                    " now() + make_interval(days => $8))",
+                    "trueup.applied",
+                    "field",
+                    _FIELD,
+                    _TENANT,
+                    payload,
+                    "system",
+                    command,
+                    day,
+                )
+                for payload, day in (('{"k_new": 1.05}', 0), ('{"k_new": 1.06}', 1))
+            ]
+            assert by_command[0] is not None and by_command[1] is None, by_command
+            stored = await c.fetch(
+                "SELECT e.command_id, o.event_id IS NOT NULL AS in_outbox FROM events e"
+                " LEFT JOIN event_outbox o USING (event_id) WHERE e.entity_id = $1 ORDER BY e.seq",
+                _FIELD,
+            )
+            assert [r["command_id"] for r in stored] == [None, None, command], stored
+            assert all(r["in_outbox"] for r in stored), stored
         finally:
             await c.close()
 
