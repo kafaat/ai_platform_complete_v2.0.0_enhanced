@@ -102,7 +102,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
     # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
     # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
-    "services/sahool-platform/api/routers/decision_review.py": 850,
+    "services/sahool-platform/api/routers/decision_review.py": 847,
 }
 
 

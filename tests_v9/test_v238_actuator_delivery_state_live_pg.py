@@ -434,7 +434,7 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
             receipts.append(json_body["receipt_status"])
         return _Resp(200)
 
-    async def device_ok(_tenant, _device, field_id):
+    async def device_ok(_tenant, _device, field_id, _command=None):
         return True, "ok", field_id
 
     async def clear(*_a, **_k):
@@ -522,7 +522,7 @@ def dispatch_case(runtime, monkeypatch):
             )
         if path.endswith("/receipt"):
             receipts.append(json_body)
-        return SimpleNamespace(status_code=200)
+        return SimpleNamespace(status_code=200, json=dict)
 
     class Broker:
         def __init__(self, *args, **kwargs):
@@ -598,6 +598,13 @@ async def test_queue_gate_id_conflict_preserves_row(dispatch_case, tenants, chan
     elif changed == "field":
         command["field_id"] = "field-b"
     await c.run(a)
+    if changed == "command":
+        # It is now a stop: the id conflict protects the recorded row, never an open valve.
+        assert [m["cmd"] for m in c.messages] == ["OPEN", "CLOSE"]
+        assert c.messages[1]["id"].startswith("safestop_v1_")
+        assert c.receipts[-1]["receipt_status"] == "accepted"
+        assert dict(await _row(a, c.cid)) == before
+        return
     assert len(c.messages) == 1
     assert c.receipts[-1]["receipt_status"] == "failed"
     assert c.receipts[-1]["receipt_payload"]["reason"] == "command_id_conflict"

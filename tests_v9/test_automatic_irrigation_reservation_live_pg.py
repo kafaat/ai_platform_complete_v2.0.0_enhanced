@@ -1,0 +1,1458 @@
+"""ADR-0058 — automatic irrigation holds and settles a well's water, live PostgreSQL.
+
+Drives the REAL execute route (``POST /api/v1/dispatch-authorizations/{id}/execute``) and the REAL
+as-applied producer over the REAL tables as a NOSUPERUSER/NOBYPASSRLS role. Only decision-service
+is replaced (``Owner``), by the rules its ``create_execution_request`` enforces: one request per
+authorization, exact replay by idempotency key, refusal outside the plan's window. Budgets are the
+``cert-fixture:`` approved rows of ``test_aquifer_budget_live_pg.py``; no real aquifer share or
+field measurement is certified here.
+
+Requires (env): TEST_DATABASE_URL (restricted app role), TEST_DATABASE_ADMIN_URL (owner DSN,
+seeding only), migrations through v316 applied. AQUIFER_BUDGET_CERTIFICATION_REQUIRED=1 turns
+every skip into a failure.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import HTTPException
+from test_aquifer_budget_live_pg import (
+    _insert_budget,
+    _scope,
+    _seed_governed_path,
+    _seed_tenant,
+)
+from test_manual_irrigation_reservation_live_pg import (
+    AUTHORITY,
+    HOUR,
+    _approved_and_started,
+    _balance,
+    _budget,
+    _confirm,
+    _execution,
+    _install,
+    _transition,
+    _user,
+    manual_live,  # noqa: F401 — the fixture this module builds on
+)
+
+pytestmark = pytest.mark.integration
+
+OTHER_AQUIFER = "cert-fixture:aquifer-automatic-other"
+FLAG = "AUTOMATIC_IRRIGATION_RESERVATION_ENABLED"
+MINUTE = timedelta(minutes=1)
+AREA_HA = 2.0  # 30 mm over 2 ha is 600 m3
+D = "e" * 64
+
+
+class Owner:
+    """decision-service as the platform sees it: the plan it approved and the one request."""
+
+    def __init__(self, ctx, pool):
+        self.ctx, self.pool = ctx, pool
+        self.plans: dict[str, dict] = {}
+        self.requests: dict[str, dict] = {}
+        self.plan_reads = 0
+        self.asked: list[tuple[str, list[str]]] = []
+        self.before = None  # async hook, run before the owner decides
+        self.reading = asyncio.Lock()
+        self.one_at_a_time = True  # False when a test runs two executes at once
+        self.lose_answer = False  # the request is created, the answer never arrives
+
+    def authorize(self, field, *, mm: float | None = 30, tenant=None, **plan) -> str:
+        now = datetime.now(UTC)
+        authorization = f"auth-{uuid4().hex[:12]}"
+        self.plans[authorization] = {
+            "authoritative": True,
+            "tenant_id": str(tenant or self.ctx["tenant"]),
+            "execution_plan_id": f"plan-{uuid4().hex[:12]}",
+            "decision_id": f"dec-{uuid4().hex[:8]}",
+            "dispatch_authorization_id": authorization,
+            "operation_type": "irrigation",
+            "planned_start": (now - HOUR).isoformat(),
+            "planned_end": (now + 5 * HOUR).isoformat(),
+            "field_id": field,
+            "season_id": "season-1",
+            "target_zone_ids": [field],
+            "required_resources": [{"target_id": "valve-1"}],
+            "constraints": {} if mm is None else {"max_irrigation_mm": mm},
+            **plan,
+        }
+        return authorization
+
+    async def get_execution_plan_state(self, plan_id, *, tenant_id=None):
+        self.plan_reads += 1
+        for authorization, plan in self.plans.items():
+            if plan["execution_plan_id"] == plan_id and plan["tenant_id"] == tenant_id:
+                request = self.requests.get(authorization)
+                return {
+                    "execution_request": request and {"execution_request_id": request["id"]}
+                } | plan
+        raise HTTPException(404, detail={"detail": "execution plan not found"})
+
+    async def create_execution_request(
+        self, authorization, payload, *, tenant_id=None, requested_by=None
+    ):
+        # The reservation must be committed, and no connection held, when the owner is asked.
+        idle = self.pool.get_idle_size() == self.pool.get_size()
+        assert idle or not self.one_at_a_time, "a database connection is held during the owner call"
+        async with self.reading:  # one admin connection, possibly two executes
+            self.asked.append((authorization, await _states(self.ctx, authorization)))
+        if self.before is not None:
+            await self.before(payload)
+        plan = self.plans.get(authorization)
+        if plan is None or plan["tenant_id"] != tenant_id:
+            raise HTTPException(404, detail={"detail": "dispatch authorization not found"})
+        prior = self.requests.get(authorization)
+        if prior is not None and prior["key"] == payload["idempotency_key"]:
+            return self._answer(authorization, payload, requested_by, replay=True)
+        if plan["planned_end"] and datetime.now(UTC) > datetime.fromisoformat(plan["planned_end"]):
+            raise HTTPException(409, detail={"detail": "plan_expired"})
+        if prior is not None:
+            raise HTTPException(409, detail={"detail": "execution_request_already_exists"})
+        self.requests[authorization] = {
+            "id": f"exec-{uuid4().hex[:10]}",
+            "key": payload["idempotency_key"],
+        }
+        if self.lose_answer:
+            raise HTTPException(502, detail="decision-service timeout")
+        return self._answer(authorization, payload, requested_by, replay=False)
+
+    def _answer(self, authorization, payload, requested_by, *, replay):
+        return {
+            "authoritative": True,
+            "persisted": True,
+            "tenant_id": self.plans[authorization]["tenant_id"],
+            "execution_request_id": self.requests[authorization]["id"],
+            "dispatch_authorization_id": authorization,
+            **{
+                key: payload[key]
+                for key in (
+                    "execution_plan_id",
+                    "decision_id",
+                    "target_type",
+                    "target_id",
+                    "operation_type",
+                )
+            },
+            "execution_state": "queued",
+            "requested_by": requested_by,
+            "requested_at": datetime.now(UTC).isoformat(),
+            "replay": replay,
+        }
+
+
+@pytest.fixture
+async def auto(manual_live, monkeypatch):  # noqa: F811
+    ctx = manual_live
+    from api import decision_service_client, platform_runtime
+    from api.routers import decision_review
+
+    monkeypatch.setenv(FLAG, "true")
+    monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", ctx["pool"])
+    owner = Owner(ctx, ctx["pool"])
+    for name in ("get_execution_plan_state", "create_execution_request"):
+        monkeypatch.setattr(decision_service_client, name, getattr(owner, name))
+    ctx["dry"] = f"aq-dry-{uuid4()}"  # a field with no well (and no governed path)
+    for key in ("f1", "f2", "dry"):
+        await ctx["admin"].execute(
+            "INSERT INTO fields (field_id, name, tenant_id, lat, lon, crop, area_ha,"
+            " irrigation_efficiency_pct) VALUES ($1, $1, $2, 15.3, 44.2, 'wheat', $3, 80)",
+            ctx[key],
+            ctx["tenant"],
+            AREA_HA,
+        )
+    ctx["owner"], ctx["route"] = owner, decision_review
+    return ctx
+
+
+def _request(ctx, authorization, *, key="k1", command="open_valve", **over):
+    plan = ctx["owner"].plans[authorization]
+    wire = {"execution_plan_id": plan["execution_plan_id"], "duration_sec": 900, "amount_mm": 1}
+    body = {
+        "dispatch_authorization_id": authorization,
+        "execution_plan_id": plan["execution_plan_id"],
+        "decision_id": plan["decision_id"],
+        "target_type": "equipment",
+        "target_id": "valve-1",
+        "operation_type": plan["operation_type"],
+        "command_payload": {"device_id": "valve-1", "command": command, "payload": wire},
+        "idempotency_key": key,
+    }
+    return ctx["route"].ExecutionRequest(**(body | over))
+
+
+async def _execute(ctx, authorization, *, user=None, **kw):
+    return await ctx["route"].create_authorized_execution_request(
+        authorization, _request(ctx, authorization, **kw), user=user or _user(ctx)
+    )
+
+
+async def _refused(ctx, authorization, **kw) -> tuple[int, str]:
+    with pytest.raises(HTTPException) as err:
+        await _execute(ctx, authorization, **kw)
+    detail = err.value.detail
+    while isinstance(detail, dict):
+        detail = detail["detail"]
+    return err.value.status_code, detail
+
+
+async def _rows(ctx, authorization):
+    await _scope(ctx["admin"], ctx["tenant"])
+    return await ctx["admin"].fetch(
+        "SELECT * FROM irrigation_resource_reservations WHERE tenant_id=$1 AND"
+        " execution_ref_type='execution_request' AND execution_ref_id=$2"
+        " ORDER BY created_at, reservation_id",
+        ctx["tenant"],
+        authorization,
+    )
+
+
+async def _states(ctx, authorization):
+    return [row["state"] for row in await _rows(ctx, authorization)]
+
+
+async def _plan_of(ctx, authorization, *, actuator="act-1"):
+    """The as-applied producer's plan of the same dispatch, as the settlement sweep builds it."""
+    from api import canonical_as_applied_irrigation as aa
+    from api import irrigation_closed_loop_runtime as rt
+
+    plan = ctx["owner"].plans[authorization]
+    return aa.build_authorized_irrigation_plan(
+        tenant_id=str(ctx["tenant"]),
+        field_id=plan["field_id"],
+        season_id="season-1",
+        machine_id=str(uuid4()),
+        controller_id=rt.actuator_controller_uuid(str(ctx["tenant"]), actuator),
+        decision_id=plan["decision_id"],
+        authorization_id=authorization,
+        execution_plan_id=plan["execution_plan_id"],
+        planned_start_at=datetime.fromisoformat(plan["planned_start"]),
+        planned_end_at=datetime.fromisoformat(plan["planned_end"]),
+        planned_depth_mm=30,
+        planned_volume_m3=600,
+        planned_area_ha=AREA_HA,
+        irrigation_capability_digest=D,
+        commissioning_certification_digest=D,
+        decision_content_digest=D,
+        application_profile=aa.PROFILE_FIXED_BLOCK_VALVE,
+    )
+
+
+class Run:
+    """One dispatched valve run and the device evidence actuator-service would have written."""
+
+    def __init__(self, ctx, authorization):
+        self.ctx, self.authorization = ctx, authorization
+        self.actuator = f"act-{uuid4().hex[:8]}"
+        self.meter = f"wm-{uuid4().hex[:8]}"
+        self.opened = datetime.now(UTC) - 20 * MINUTE
+        self.closed = self.opened + 15 * MINUTE
+
+    async def start(self, state="device_acked", *, close=True):
+        admin, field = self.ctx["admin"], self.ctx["owner"].plans[self.authorization]["field_id"]
+        for device, kind, meta in (
+            (self.actuator, "actuator", {}),
+            (self.meter, "water_meter", {"measures_actuator": self.actuator}),
+        ):
+            await admin.execute(
+                "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id, metadata)"
+                " VALUES ($1, $2, $1, $3, $4, $5::jsonb)",
+                device,
+                self.ctx["tenant"],
+                kind,
+                field,
+                json.dumps(meta),
+            )
+        self.open_id = await self.command("open_valve", self.opened, state)
+        self.close_id = await self.command("close", self.closed, "device_acked") if close else None
+        self.plan = await _plan_of(self.ctx, self.authorization, actuator=self.actuator)
+        return self
+
+    async def command(self, verb, at, state):
+        command_id = f"cmd-{uuid4().hex[:12]}"
+        plan_id = self.ctx["owner"].plans[self.authorization]["execution_plan_id"]
+        inserted = state if state in ("queued", "publish_failed", "simulated") else "published"
+        await self.ctx["admin"].execute(
+            "INSERT INTO device_commands_log (tenant_id, device_id, command, payload, status,"
+            " triggered_by, command_id, delivery_state, queued_at, published_at, ack_deadline)"
+            " VALUES ($1, $2, $3, $4::jsonb, 'x', 'decision_dispatch', $5, $6, $7::timestamptz,"
+            " $7::timestamptz, $7::timestamptz + interval '2 minutes')",
+            self.ctx["tenant"],
+            self.actuator,
+            verb,
+            json.dumps({"execution_plan_id": plan_id, "duration_sec": 900}),
+            command_id,
+            inserted,
+            at,
+        )
+        if state != inserted:
+            await self.ctx["admin"].execute(
+                "UPDATE device_commands_log SET delivery_state=$2,"
+                " device_acked_at=CASE WHEN $2='device_acked' THEN $3::timestamptz END,"
+                " device_rejected_at=CASE WHEN $2='device_rejected' THEN $3::timestamptz END,"
+                " expired_at=CASE WHEN $2='expired' THEN $3::timestamptz END WHERE command_id=$1",
+                command_id,
+                state,
+                at,
+            )
+        return command_id
+
+    async def metered(self, volume_m3: float, *, end: bool = True):
+        readings = (
+            (1000.0, self.opened - MINUTE),
+            (1000.0 + volume_m3, self.closed + MINUTE),
+        )
+        for value, at in readings if end else readings[:1]:
+            await self.ctx["admin"].execute(
+                "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit,"
+                " recorded_at) VALUES ($1, $2, 'water_meter_total', $3, 'm3', $4)",
+                self.ctx["tenant"],
+                self.meter,
+                value,
+                at,
+            )
+
+    async def record(self, now=None):
+        from api.irrigation_closed_loop_runtime import record_automatic_irrigation_as_applied
+        from api.platform_runtime import tenant_connection
+
+        async with tenant_connection(_user(self.ctx)) as conn:
+            return await record_automatic_irrigation_as_applied(
+                conn,
+                plan=self.plan,
+                actuator_device_id=self.actuator,
+                open_command_id=self.open_id,
+                close_command_id=self.close_id,
+                now=now,
+            )
+
+
+async def _dispatched(ctx, field="f1", **kw) -> str:
+    authorization = ctx["owner"].authorize(ctx[field], **kw)
+    await _execute(ctx, authorization)
+    return authorization
+
+
+# ── reserve before the owner is asked ───────────────────────────────────────────────────────
+async def test_an_open_on_a_well_field_is_asked_only_with_its_committed_reservation(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    out = await _execute(ctx, authorization)
+    held = out["water_reservation"]
+    # Volume and window are the plan's (30 mm x 2 ha), not the body's 1 mm / 900 s.
+    assert Decimal("600") <= Decimal(held["reserved_m3"]) < Decimal("601")
+    assert held["reserved_until"] == ctx["owner"].plans[authorization]["planned_end"]
+    assert held["reused"] is False and out["state"] == "queued"
+    ((asked, states),) = ctx["owner"].asked
+    assert asked == authorization and states == ["reserved", "reserved"]  # source and valve
+    used, unsettled, _ = await _balance(ctx)
+    assert used == 0 and round(unsettled, 3) == Decimal(held["reserved_m3"])
+
+
+async def test_flag_off_is_todays_path_no_plan_read_no_row_no_field(auto, monkeypatch):
+    ctx = auto
+    monkeypatch.setenv(FLAG, "false")
+    authorization = ctx["owner"].authorize(ctx["f1"], mm=None)  # nothing reservable, no budget
+    out = await _execute(ctx, authorization)
+    assert set(out) == {
+        "correlation_id",
+        "execution_request_id",
+        "dispatch_authorization_id",
+        "execution_plan_id",
+        "decision_id",
+        "target_type",
+        "target_id",
+        "operation_type",
+        "state",
+        "replay",
+        "requested_at",
+    }
+    assert ctx["owner"].plan_reads == 0 and await _rows(ctx, authorization) == []
+
+
+async def test_a_field_without_a_well_is_requested_exactly_as_before(auto):
+    ctx = auto
+    authorization = ctx["owner"].authorize(ctx["dry"], mm=None, planned_end=None)
+    out = await _execute(ctx, authorization)
+    assert "water_reservation" not in out and await _rows(ctx, authorization) == []
+
+
+@pytest.mark.parametrize("command", ["close", "close_valve", "stop", "stop_irrigation", " OFF "])
+async def test_a_close_touches_neither_the_plan_nor_the_database(auto, monkeypatch, command):
+    ctx = auto
+    from api import platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    authorization = ctx["owner"].authorize(ctx["f1"])  # a well field without any budget
+    assert (await _execute(ctx, authorization, command=command))["state"] == "queued"
+    assert ctx["owner"].plan_reads == 0
+
+
+async def test_a_decoy_close_beside_an_open_is_an_open(auto):
+    ctx = auto
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    payload = _request(ctx, authorization).command_payload
+    payload = {**payload, "command": "close", "payload": {**payload["payload"], "cmd": "open"}}
+    assert await _refused(ctx, authorization, command_payload=payload) == (
+        409,
+        "AQUIFER_APPROVED_BUDGET_REQUIRED",
+    )
+    assert ctx["owner"].asked == []
+
+
+@pytest.mark.parametrize(
+    ("plan", "expected"),
+    [
+        ({"mm": None}, "AQUIFER_PLANNED_VOLUME_UNPROVEN"),
+        ({"constraints": {"max_irrigation_mm": True}}, "AQUIFER_PLANNED_VOLUME_UNPROVEN"),
+        ({"constraints": {"max_duration_sec": 900}}, "AQUIFER_PLANNED_VOLUME_UNPROVEN"),
+        ({"planned_end": None}, "EXECUTION_WINDOW_UNBOUNDED"),
+        ({"planned_end": "2026-01-01T00:00:00+00:00"}, "EXECUTION_WINDOW_EXPIRED"),
+        ({"field_id": None, "target_zone_ids": ["nowhere"]}, "AQUIFER_TARGET_FIELD_UNRESOLVED"),
+        ({"field_id": None, "target_zone_ids": []}, "AQUIFER_TARGET_FIELD_UNRESOLVED"),
+    ],
+)
+async def test_what_the_plan_does_not_prove_is_a_named_refusal(auto, plan, expected):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"], **plan)
+    assert await _refused(ctx, authorization) == (409, expected)
+    assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+
+
+async def test_missing_quota_target_area_or_settlement_migration_refuses_the_open(
+    auto, monkeypatch
+):
+    ctx = auto
+    admin, owner = ctx["admin"], ctx["owner"]
+    from api import irrigation_automatic_reservation as mod
+
+    authorization = owner.authorize(ctx["f1"])
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_APPROVED_BUDGET_REQUIRED")
+    await _budget(ctx, "2500")
+    await admin.execute("UPDATE fields SET area_ha=NULL WHERE field_id=$1", ctx["f1"])
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_FIELD_AREA_UNPROVEN")
+    await admin.execute("UPDATE fields SET area_ha=2 WHERE field_id=$1", ctx["f1"])
+    await admin.execute(
+        "UPDATE irrigation_target_bindings SET valid_to=now() - interval '1 minute'"
+        " WHERE tenant_id=$1 AND target_id=$2",
+        ctx["tenant"],
+        ctx["f1"],
+    )
+    assert await _refused(ctx, authorization) == (
+        409,
+        "AQUIFER_AUTOMATIC_HYDRAULIC_TARGET_UNBOUND",
+    )
+    monkeypatch.setattr(mod, "_SCHEMA_READY_SQL", "SELECT false")
+    assert await _refused(ctx, authorization) == (
+        409,
+        "AQUIFER_RESERVATION_SCHEMA_V298_V316_REQUIRED",
+    )
+    assert owner.asked == [] and await _rows(ctx, authorization) == []
+    dry = owner.authorize(ctx["dry"])  # the same database still serves a field with no well
+    assert (await _execute(ctx, dry))["state"] == "queued"
+
+
+async def test_an_older_owner_or_another_plan_is_refused_before_any_command(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    owner = ctx["owner"]
+    old, other = owner.authorize(ctx["f1"]), owner.authorize(ctx["f1"])
+    borrowed = owner.plans[other]["execution_plan_id"]
+    assert await _refused(ctx, old, execution_plan_id=borrowed) == (
+        409,
+        "execution_plan_id_mismatch",
+    )
+    del owner.plans[old]["constraints"]
+    assert await _refused(ctx, old) == (503, "AQUIFER_PLAN_STATE_INCOMPLETE")
+    assert owner.asked == []
+
+
+async def test_a_command_that_does_not_name_its_plan_could_never_be_settled(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    payload = {"device_id": "valve-1", "command": "open", "payload": {"duration_sec": 900}}
+    assert await _refused(ctx, authorization, command_payload=payload) == (
+        409,
+        "AQUIFER_COMMAND_NOT_BOUND_TO_PLAN",
+    )
+    assert await _rows(ctx, authorization) == []
+
+
+async def test_a_zone_plan_resolves_its_field_from_the_owner_records(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(None, target_zone_ids=[ctx["f1"]])
+    assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is False
+
+
+@pytest.mark.parametrize(
+    ("operation", "outcome"),
+    [
+        ("irrigation", "AQUIFER_TASK_IRRIGATION_USES_MANUAL_PATH"),
+        ("manual_irrigation", None),
+        ("inspection", None),
+    ],
+)
+async def test_only_an_irrigation_task_on_a_well_field_is_sent_to_the_manual_path(
+    auto, operation, outcome
+):
+    ctx = auto
+    authorization = ctx["owner"].authorize(ctx["f1"], operation_type=operation)
+    kw = {"target_type": "task", "command_payload": {}}
+    if outcome:
+        assert await _refused(ctx, authorization, **kw) == (409, outcome)
+        assert ctx["owner"].asked == []
+    else:
+        assert (await _execute(ctx, authorization, **kw))["state"] == "queued"
+
+
+async def test_an_exhausted_budget_refuses_and_the_owner_is_never_asked(auto):
+    ctx = auto
+    await _budget(ctx, "599")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    status, reason = await _refused(ctx, authorization)
+    assert status == 409 and "VOLUME" in reason
+    assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+
+
+async def test_two_fields_on_one_aquifer_at_once_share_what_is_left(auto):
+    ctx = auto
+    await _budget(ctx, "1000")  # room for one 600 m3 run, not two
+    ctx["owner"].one_at_a_time = False
+    pair = [ctx["owner"].authorize(ctx[f]) for f in ("f1", "f2")]
+    results = await asyncio.gather(*(_execute(ctx, a) for a in pair), return_exceptions=True)
+    refused = [r for r in results if isinstance(r, HTTPException)]
+    assert len(refused) == 1 and refused[0].status_code == 409, results
+    assert len(ctx["owner"].requests) == 1
+    assert sorted([len(await _rows(ctx, a)) for a in pair]) == [0, 2]
+
+
+async def test_manual_and_automatic_irrigation_draw_on_one_share(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "1000")
+    manual = _install(monkeypatch, ctx)
+    await _transition(manual, ctx, await _execution(ctx, "f2"), "approved")
+    _use_owner(ctx, monkeypatch)
+    status, reason = await _refused(ctx, ctx["owner"].authorize(ctx["f1"]))
+    assert status == 409 and "VOLUME" in reason
+
+
+def _use_owner(ctx, monkeypatch):
+    from api import decision_service_client
+
+    monkeypatch.setattr(
+        decision_service_client, "get_execution_plan_state", ctx["owner"].get_execution_plan_state
+    )
+
+
+# ── the owner's answer decides what happens to the reservation ───────────────────────────────
+async def _owner_says(ctx, status, detail):
+    async def refuse(_payload):
+        raise HTTPException(status, detail=detail)
+
+    ctx["owner"].before = refuse
+
+
+@pytest.mark.parametrize(
+    ("status", "detail"),
+    [(409, {"detail": "target_mismatch"}), (404, {"detail": "x"}), (403, "no"), (422, [{}])],
+)
+async def test_a_definite_refusal_returns_the_water_and_a_later_execute_reserves_again(
+    auto, status, detail
+):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, status, detail)
+    with pytest.raises(HTTPException) as err:
+        await _execute(ctx, authorization)
+    assert (err.value.status_code, err.value.detail) == (status, detail)
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
+    assert (await _balance(ctx))[1] == 0
+    ctx["owner"].before = None
+    assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is False
+    assert await _states(ctx, authorization) == ["cancelled"] * 2 + ["reserved"] * 2
+
+
+@pytest.mark.parametrize("status", [502, 503, 504, 500, 429])
+async def test_an_unknown_outcome_keeps_the_water_and_the_retry_reuses_it(auto, status):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, status, "unknown")
+    code, _ = await _refused(ctx, authorization)
+    assert code == (503 if status in (502, 503, 504) else status)
+    before = [r["reservation_id"] for r in await _rows(ctx, authorization)]
+    ctx["owner"].before = None
+    out = await _execute(ctx, authorization)
+    assert out["water_reservation"]["reused"] is True
+    assert [r["reservation_id"] for r in await _rows(ctx, authorization)] == before
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_a_lost_answer_is_replayed_and_never_reserves_twice(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    ctx["owner"].lose_answer = True
+    assert (await _refused(ctx, authorization))[0] == 503
+    ctx["owner"].lose_answer = False
+    for _ in range(2):
+        out = await _execute(ctx, authorization)
+        assert out["replay"] is True and "water_reservation" not in out
+    # Another key for the same authorization is refused; the request it names keeps its water.
+    assert await _refused(ctx, authorization, key="k2") == (
+        409,
+        "execution_request_already_exists",
+    )
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_two_concurrent_executes_hold_one_reservation(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    both = asyncio.Barrier(2)
+
+    async def together(_payload):
+        await asyncio.wait_for(both.wait(), 10)
+
+    ctx["owner"].before, ctx["owner"].one_at_a_time = together, False
+    results = await asyncio.gather(
+        _execute(ctx, authorization, key="k1"),
+        _execute(ctx, authorization, key="k2"),
+        return_exceptions=True,
+    )
+    lost = [r for r in results if isinstance(r, HTTPException)]
+    assert len(lost) == 1 and lost[0].status_code == 409, results
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_a_refused_attempt_never_drops_the_water_another_attempt_relies_on(auto):
+    """A's answer is lost while B, on the same reservation, is refused for its own reason."""
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+
+    async def answer(payload):
+        if payload["idempotency_key"] == "A":
+            raise HTTPException(504, detail="lost")
+        raise HTTPException(409, detail={"detail": "target_mismatch"})
+
+    ctx["owner"].before = answer
+    assert (await _refused(ctx, authorization, key="A"))[0] == 503
+    assert await _refused(ctx, authorization, key="B") == (409, "target_mismatch")
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_a_request_made_beside_this_attempt_keeps_the_water(auto):
+    """A replica with the flag still off creates the request first: this one holds its water."""
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+
+    async def other_replica(_payload):
+        ctx["owner"].requests[authorization] = {"id": "exec-other", "key": "other"}
+
+    ctx["owner"].before = other_replica
+    assert await _refused(ctx, authorization) == (409, "execution_request_already_exists")
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_reuse_waits_for_a_release_of_the_same_authorization_to_finish(auto):
+    """Otherwise an execute could reuse water that a refused one is returning, then open dry."""
+    from api.irrigation_automatic_reservation import _cancel_group, _lock_authorization
+
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, 503, "lost")
+    await _refused(ctx, authorization)
+    ctx["owner"].before = None
+    tenant = str(ctx["tenant"])
+    async with ctx["app"].transaction():
+        await ctx["app"].execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+        await _lock_authorization(ctx["app"], tenant, authorization)
+        waiting = asyncio.create_task(_execute(ctx, authorization))
+        await asyncio.sleep(0.5)
+        assert not waiting.done() and len(ctx["owner"].asked) == 1
+        await _cancel_group(
+            ctx["app"], tenant_id=tenant, dispatch_authorization_id=authorization, reason="refused"
+        )
+    assert (await waiting)["water_reservation"]["reused"] is False
+    assert await _states(ctx, authorization) == ["cancelled"] * 2 + ["reserved"] * 2
+
+
+async def test_a_crash_between_reserving_and_asking_is_recovered_by_the_same_authorization(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+
+    async def die(_payload):
+        raise asyncio.CancelledError
+
+    ctx["owner"].before = die
+    with pytest.raises(asyncio.CancelledError):
+        await _execute(ctx, authorization)
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    assert ctx["owner"].requests == {}
+    ctx["owner"].before = None
+    assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is True
+    assert len(await _rows(ctx, authorization)) == 2
+
+
+async def test_a_crashed_reservation_is_released_once_no_request_can_ever_exist(auto, monkeypatch):
+    from api import irrigation_automatic_reservation as mod
+
+    ctx = auto
+    await _budget(ctx, "2500")
+    soon = (datetime.now(UTC) + timedelta(seconds=2)).isoformat()
+    authorization = ctx["owner"].authorize(ctx["f1"], mm=0.05, planned_end=soon)
+
+    async def die(_payload):
+        raise asyncio.CancelledError
+
+    ctx["owner"].before = die
+    with pytest.raises(asyncio.CancelledError):
+        await _execute(ctx, authorization)
+    ctx["owner"].before = None
+    await asyncio.sleep(2.2)
+    # The window has closed, but not beyond the clock margin: not proven yet, so still held.
+    assert await _refused(ctx, authorization) == (409, "plan_expired")
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    monkeypatch.setattr(mod, "_PLAN_CLOCK_SKEW", timedelta(0))
+    assert await _refused(ctx, authorization) == (409, "plan_expired")
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
+
+
+# ── settlement from the as-applied record ────────────────────────────────────────────────────
+async def test_measured_water_settles_the_reservation_once_and_returns_the_rest(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.metered(450)
+    out = await run.record()
+    water = out["water_reservation"]
+    assert (water["status"], Decimal(water["proven_m3"])) == ("settled", 450)
+    assert Decimal(water["released_unused_m3"]) >= 150 and water["flags"] == []
+    assert await _states(ctx, authorization) == ["released", "released"]
+    assert await _balance(ctx) == (450, 0, 2050)
+    for again in (await run.record(), *await asyncio.gather(run.record(), run.record())):
+        assert again["water_reservation"]["status"] == "replayed"
+    assert await _balance(ctx) == (450, 0, 2050)
+    # The settled authorization can neither reserve nor drop anything again.
+    assert (await _execute(ctx, authorization))["replay"] is True
+    assert len(await _rows(ctx, authorization)) == 2
+
+
+async def test_two_first_settlements_at_once_book_the_water_once(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await run.metered(450)
+    outs = await asyncio.gather(run.record(), run.record())
+    assert sorted(o["water_reservation"]["status"] for o in outs) == ["replayed", "settled"]
+    assert await _balance(ctx) == (450, 0, 2050)
+
+
+async def test_an_overrun_is_booked_in_full_and_flagged_on_the_reservation(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.metered(700)
+    water = (await run.record())["water_reservation"]
+    assert water["status"] == "settled" and Decimal(water["proven_m3"]) == 700
+    assert water["flags"] == ["AUTOMATIC_USE_EXCEEDED_RESERVATION"]
+    assert 99 < Decimal(water["overrun_m3"]) <= 100
+    assert await _balance(ctx) == (700, 0, 1800)
+    (event,) = await _flag_events(ctx, authorization)
+    assert (event["measured_m3"], event["settlement"]) == ("700.0", "settled")
+
+
+async def _flag_events(ctx, authorization):
+    rows = await ctx["admin"].fetch(
+        "SELECT e.payload FROM irrigation_resource_reservation_events e"
+        " JOIN irrigation_resource_reservations r USING (tenant_id, reservation_id)"
+        " WHERE r.execution_ref_id=$1 AND e.payload ? 'flags'",
+        authorization,
+    )
+    return [json.loads(row["payload"]) for row in rows]
+
+
+async def test_use_above_the_share_is_held_and_on_record_never_booked_as_less(auto):
+    ctx = auto
+    await _budget(ctx, "650")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.metered(700)
+    for _ in range(2):
+        water = (await run.record())["water_reservation"]
+        assert water["status"] == "pending_share_exceeded" and water["reservation_held"] is True
+        assert "AQUIFER_SHARE_EXCEEDED" in water["flags"] and Decimal(water["measured_m3"]) == 700
+    assert await _states(ctx, authorization) == ["active", "active"]
+    used, _, left = await _balance(ctx)
+    assert used == 0 and left == 0  # 700 of 650 are gone, not the 600 that were reserved
+    assert len(await _flag_events(ctx, authorization)) == 1
+
+
+async def test_a_provisional_run_books_nothing_until_a_late_measurement_settles_it(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    water = (await run.record())["water_reservation"]
+    assert water["status"] == "provisional_unconfirmed" and water["reservation_held"] is True
+    assert water["quality"] == "estimated_provisional"
+    assert await _states(ctx, authorization) == ["active", "active"]
+    assert (await _balance(ctx))[0] == 0 and (await _balance(ctx))[1] >= 600
+    await run.metered(580)
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    assert await _balance(ctx) == (580, 0, 1920)
+
+
+async def test_a_measurement_after_the_window_expired_still_settles(auto):
+    from api.irrigation_reservation_lifecycle import expire_due, held_for_reconciliation
+
+    ctx = auto
+    await _budget(ctx, "2500")
+    soon = (datetime.now(UTC) + timedelta(seconds=2)).isoformat()
+    authorization = await _dispatched(ctx, mm=0.05, planned_end=soon)  # 1 m3
+    await asyncio.sleep(2.2)
+    app = ctx["app"]
+    async with app.transaction():
+        await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(ctx["tenant"]))
+        assert (
+            await expire_due(app, tenant_id=ctx["tenant"]) == 1
+        )  # the valve's flow, not the water
+        (held,) = await held_for_reconciliation(app, tenant_id=ctx["tenant"])
+    assert sorted(await _states(ctx, authorization)) == ["expired", "reserved"]
+    run = await Run(ctx, authorization).start()
+    await run.metered(3)
+    water = (await run.record())["water_reservation"]
+    assert water["status"] == "settled" and water["aquifer_reservation_id"] == str(held)
+    assert (await _balance(ctx))[:2] == (3, 0)
+
+
+async def test_turning_the_flag_off_never_hides_water_already_reserved(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await run.metered(450)
+    monkeypatch.setenv(FLAG, "false")
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+
+
+async def test_a_run_without_a_reservation_is_said_and_only_when_the_flag_is_on(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "2500")
+    monkeypatch.setenv(FLAG, "false")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await run.metered(450)
+    assert "water_reservation" not in await run.record()
+    monkeypatch.setenv(FLAG, "true")
+    water = (await run.record())["water_reservation"]
+    assert water["status"] == "use_unbooked_no_live_reservation"
+    assert water["flags"] == ["AQUIFER_USE_WITHOUT_LIVE_RESERVATION"]
+    dry = await Run(ctx, await _dispatched(ctx, "dry")).start()
+    await dry.metered(10)
+    assert "water_reservation" not in await dry.record()
+
+
+async def test_a_settlement_fault_keeps_the_as_applied_evidence_and_the_water_held(
+    auto, monkeypatch
+):
+    from api import irrigation_source_binding as binding
+
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.metered(450)
+    real = binding.settle_aquifer_reservation
+
+    async def fault(conn, **_):
+        await conn.execute("SELECT 1/0")
+
+    monkeypatch.setattr(binding, "settle_aquifer_reservation", fault)
+    out = await run.record()
+    assert out["volume_quality"] == "measured_meter"
+    assert out["water_reservation"]["status"] == "settlement_refused"
+    assert out["water_reservation"]["reason"] == "22012"
+    truths = await ctx["admin"].fetchval(
+        "SELECT count(*) FROM irrigation_water_ledger_reconciliations WHERE tenant_id=$1",
+        ctx["tenant"],
+    )
+    assert truths == 1 and "reserved" in await _states(ctx, authorization)
+    monkeypatch.setattr(binding, "settle_aquifer_reservation", real)
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+
+
+async def test_the_excess_a_share_refused_still_reduces_what_others_may_reserve(auto):
+    """600 m3 reserved, 800 drawn: a share of 900 leaves the next field 100, not 300."""
+    ctx = auto
+    await _budget(ctx, "750")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.metered(800)
+    assert (await run.record())["water_reservation"]["status"] == "pending_share_exceeded"
+    share = "UPDATE irrigation_water_allocations SET daily_allocation_m3 = $2, budget_version = $3 WHERE tenant_id = $1"
+    await ctx["admin"].execute(share, ctx["tenant"], 900, "v2")
+    assert 99 < (await _balance(ctx))[2] <= 100
+    over = ctx["owner"].authorize(ctx["f2"], mm=10)  # 200 m3
+    status, reason = await _refused(ctx, over)
+    assert status == 409 and "VOLUME" in reason
+    assert (await _execute(ctx, ctx["owner"].authorize(ctx["f2"], mm=4)))["state"] == "queued"
+    # Once the share takes it, it is booked, and the excess is counted once, not twice.
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    used, unsettled, left = await _balance(ctx)
+    assert used == 800 and 80 <= unsettled < 81 and 19 < left <= 20
+
+
+async def _reassign(ctx, at, *, field="f1", budget=True):
+    """The field moves to the well of another aquifer (and that aquifer has a budget)."""
+    if budget:
+        await _insert_budget(
+            ctx["app"],
+            ctx,
+            share="1000",
+            source=ctx["other_source"],
+            kind="approved",
+            aquifer=OTHER_AQUIFER,
+            authority=AUTHORITY,
+            valid_from=ctx["period"][0],
+            valid_to=ctx["period"][1] + 24 * HOUR,
+            period=ctx["period"],
+        )
+    await ctx["admin"].execute(
+        "UPDATE field_irrigation_source_assignments SET valid_to = $3"
+        " WHERE tenant_id = $1 AND field_id = $2",
+        ctx["tenant"],
+        ctx[field],
+        at,
+    )
+    await ctx["admin"].execute(
+        "INSERT INTO field_irrigation_source_assignments"
+        " (tenant_id, field_id, water_source_id, valid_from) VALUES ($1, $2, $3, $4)",
+        ctx["tenant"],
+        ctx[field],
+        ctx["other_source"],
+        at,
+    )
+
+
+async def test_a_run_on_another_aquifers_well_is_never_booked_to_the_reserved_one(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await _reassign(ctx, run.opened - 2 * MINUTE)
+    await run.metered(450)
+    for _ in range(2):
+        water = (await run.record())["water_reservation"]
+        assert water["status"] == "held_source_changed" and water["reservation_held"] is True
+        assert water["drawn_from_aquifers"] == [OTHER_AQUIFER]
+        assert "AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION" in water["flags"]
+    assert await _states(ctx, authorization) == ["active", "active"]
+    used, unsettled, _ = await _balance(ctx)
+    assert used == 0 and 600 <= unsettled < 601  # nothing booked here, and still held
+    # The water left the other aquifer: 1000 - 450, whoever plans from it.
+    used, _, left = await _balance(ctx, "other")
+    assert (used, left) == (0, 550)
+    (event,) = await _flag_events(ctx, authorization)
+    assert (event["aquifer_id"], event["measured_m3"]) == (OTHER_AQUIFER, "450.0")
+
+
+async def test_an_unmeasured_run_on_another_aquifer_counts_as_planned_until_measured(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await _reassign(ctx, run.opened - 2 * MINUTE)
+    water = (await run.record())["water_reservation"]
+    assert (water["status"], water["measured_m3"]) == ("held_source_changed", None)
+    assert 399 < (await _balance(ctx, "other"))[2] <= 400  # 600 planned, of 1000
+    await run.metered(450)
+    await run.record()
+    assert (await _balance(ctx, "other"))[2] == 550
+    assert (await _balance(ctx))[0] == 0
+
+
+async def test_a_run_across_a_change_of_well_is_held_not_split(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await _reassign(ctx, run.opened + 5 * MINUTE)
+    await run.metered(450)
+    assert (await run.record())["water_reservation"]["status"] == "held_source_changed"
+    assert (await _balance(ctx))[0] == 0 and (await _balance(ctx, "other"))[2] == 550
+
+
+async def test_a_run_whose_field_left_its_well_is_flagged_even_with_no_aquifer_to_name(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await _reassign(ctx, run.opened - 2 * MINUTE, budget=False)
+    await run.metered(450)
+    water = (await run.record())["water_reservation"]
+    assert (water["status"], water["drawn_from_aquifers"]) == ("held_source_changed", [None])
+    (event,) = await _flag_events(ctx, authorization)
+    assert (event["aquifer_id"], event["measured_m3"]) == (None, "450.0")
+    assert (await _balance(ctx))[0] == 0
+
+
+async def test_a_change_of_well_after_the_run_changes_nothing(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await _reassign(ctx, run.closed + MINUTE)
+    await run.metered(450)
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    assert await _balance(ctx) == (450, 0, 2050)
+
+
+async def test_a_retry_after_the_field_changed_wells_asks_for_no_command(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, 503, "decision-service timeout")
+    await _refused(ctx, authorization)
+    ctx["owner"].before = None
+    asked = len(ctx["owner"].asked)
+    await _reassign(ctx, datetime.now(UTC))
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION")
+    assert len(ctx["owner"].asked) == asked
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_a_run_that_ended_after_its_window_is_settled_and_flagged(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    now = datetime.now(UTC)
+    ends = (now + timedelta(seconds=2)).isoformat()
+    authorization = await _dispatched(ctx, mm=0.05, planned_end=ends)  # 1 m3
+    await asyncio.sleep(2.2)
+    run = Run(ctx, authorization)
+    run.opened, run.closed = now - MINUTE, now + 4 * MINUTE
+    await run.start()
+    await run.metered(3)
+    water = (await run.record(now=now + 10 * MINUTE))["water_reservation"]
+    assert (water["status"], Decimal(water["proven_m3"])) == ("settled", 3)
+    assert water["flags"] == [
+        "AUTOMATIC_USE_EXCEEDED_RESERVATION",
+        "AQUIFER_USE_OUTSIDE_RESERVED_WINDOW",
+    ]
+    assert await _balance(ctx) == (3, 0, 2497)
+
+
+async def test_a_run_is_settled_although_the_budget_was_revoked_meanwhile(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await run.metered(450)
+    await _scope(ctx["approver"], ctx["tenant"])
+    await ctx["approver"].execute(
+        "UPDATE irrigation_water_allocations SET budget_revoked_at = now(),"
+        " budget_revocation_reason = 'test' WHERE tenant_id = $1",
+        ctx["tenant"],
+    )
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    used = "SELECT daily_used_m3 FROM irrigation_water_allocations WHERE tenant_id = $1"
+    assert await ctx["admin"].fetchval(used, ctx["tenant"]) == 450
+
+
+async def test_water_drawn_on_a_cancelled_reservation_still_counts(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    for row in await _rows(ctx, authorization):
+        await ctx["admin"].execute(
+            "SELECT transition_irrigation_reservation($1, $2, 'cancelled', 'test', NULL, $3)",
+            ctx["tenant"],
+            row["reservation_id"],
+            uuid4(),
+        )
+    assert await _balance(ctx) == (0, 0, 1000)
+    run = await Run(ctx, authorization).start()
+    await run.metered(450)
+    for _ in range(2):
+        water = (await run.record())["water_reservation"]
+        assert water["status"] == "use_unbooked_no_live_reservation"
+    used, _, left = await _balance(ctx)
+    assert (used, left) == (0, 550)
+    assert len(await _flag_events(ctx, authorization)) == 1
+
+
+async def _flow(run, *samples: tuple[int, float]):
+    for minute, m3h in samples:
+        await run.ctx["admin"].execute(
+            "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit,"
+            " recorded_at) VALUES ($1, $2, 'water_flow_rate', $3, 'm3/h', $4)",
+            run.ctx["tenant"],
+            run.meter,
+            m3h,
+            run.opened + minute * MINUTE,
+        )
+
+
+@pytest.mark.parametrize(
+    ("evidence", "status", "flag"),
+    [
+        ("flow_gaps_read_zero", "zero_use_not_proven", "AQUIFER_ZERO_USE_NOT_PROVEN"),
+        (
+            "a_still_meter_beside_a_flow",
+            "held_measurement_refused",
+            "AQUIFER_MEASUREMENT_REFUSED",
+        ),
+    ],
+)
+async def test_an_opened_valve_is_not_proven_dry_by_gaps_or_a_still_meter(
+    auto, evidence, status, flag
+):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    if evidence == "flow_gaps_read_zero":
+        await _flow(run, *((m, 0.0) for m in (1, 2, 3, 12, 13, 14)))
+    else:
+        await run.metered(0)
+        await _flow(run, *((m, 30.0) for m in range(15)))
+    for _ in range(2):
+        out = await run.record()
+        water = out["water_reservation"]
+        assert out["reconciliation"]["truth"]["actual_volume_m3"] == 0, out["volume_quality"]
+        assert water["status"] == status and water["reservation_held"] is True
+        assert flag in water["flags"]
+    assert await _states(ctx, authorization) == ["active", "active"]
+    assert (await _balance(ctx))[1] >= 600
+
+
+async def test_an_uncontradicted_totalizer_does_prove_that_nothing_flowed(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await run.metered(0)
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    assert await _balance(ctx) == (0, 0, 1000)
+
+
+@pytest.mark.parametrize("gap", ["no_close", "no_end_reading", "meter_reset"])
+async def test_an_interrupted_run_is_held_never_zero(auto, gap):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start(close=gap != "no_close")
+    if gap == "meter_reset":
+        await run.metered(-400)
+    elif gap == "no_end_reading":
+        await run.metered(100, end=False)
+    else:
+        await run.metered(100)
+    water = (await run.record())["water_reservation"]
+    assert water["status"] == "provisional_unconfirmed" and water["reservation_held"] is True
+    assert await _states(ctx, authorization) == ["active", "active"]
+    assert (await _balance(ctx))[1] >= 600
+
+
+async def test_a_weaker_estimate_after_the_meter_settled_is_named_not_counted(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.metered(80)
+    await _flow(run, *((m, 1000.0) for m in range(15)))  # 250 m3; the meter wins
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    await ctx["admin"].execute(  # a reading that resets the totalizer inside the bracket
+        "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit, recorded_at)"
+        " VALUES ($1, $2, 'water_meter_total', 5, 'm3', $3)",
+        ctx["tenant"],
+        run.meter,
+        run.opened + 7 * MINUTE,
+    )
+    correction = (await run.record())["water_reservation"]["correction"]
+    assert correction["later_quality"] == "derived_flow_time"
+    assert Decimal(correction["later_m3"]) > 200
+    assert await _balance(ctx) == (80, 0, 920)
+
+
+# ── proven never to have run ─────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("state", ["simulated", "device_rejected"])
+async def test_a_command_proven_never_to_have_run_returns_its_water(auto, state):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start(state, close=False)
+    assert (await run.record())["water_reservation"]["status"] == "released_never_ran"
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
+    assert (await _balance(ctx))[1] == 0
+
+
+@pytest.mark.parametrize("state", ["queued", "published", "publish_failed", "expired"])
+async def test_a_command_not_proven_unrun_keeps_its_water(auto, state):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start(state, close=False)
+    water = (await run.record())["water_reservation"]
+    assert water["status"] == "held_start_not_confirmed" and water["reservation_held"] is True
+    assert (await _refused(ctx, ctx["owner"].authorize(ctx["f2"])))[0] == 409
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_proven_unused_water_is_freed_for_the_next_field_without_an_operator(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    unused = await _dispatched(ctx)
+    await Run(ctx, unused).start("device_rejected", close=False)
+    assert (await _execute(ctx, ctx["owner"].authorize(ctx["f2"])))["state"] == "queued"
+    assert await _states(ctx, unused) == ["cancelled", "cancelled"]
+
+
+async def test_a_second_open_of_the_plan_is_no_proof_that_nothing_ran(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start("device_rejected", close=False)
+    await run.command("open", run.opened, "published")
+    assert (await run.record())["water_reservation"]["status"] == "held_start_not_confirmed"
+
+
+# ── the proof the last check before a publish asks for ───────────────────────────────────────
+async def _preopen(ctx, authorization, *, tenant=None, user=None, **over):
+    """As a pre-open route would ask: one read-only, repeatable-read tenant snapshot."""
+    from api.irrigation_automatic_reservation import automatic_reservation_blocker
+
+    ask = {
+        "tenant_id": str(tenant or ctx["tenant"]),
+        "dispatch_authorization_id": authorization,
+        "field_id": ctx["f1"],
+        "device_id": "valve-1",
+        "duration_ms": 900_000,
+    }
+    async with ctx["pool"].acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            await conn.execute(
+                "SELECT set_config('app.current_tenant', $1, true)",
+                str((user or _user(ctx)).tenant_id),
+            )
+            return await automatic_reservation_blocker(conn, **(ask | over))
+
+
+async def test_the_preopen_proof_is_for_this_opening_only(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    never_asked = ctx["owner"].authorize(ctx["f1"])
+    assert await _preopen(ctx, never_asked) == "automatic_well_reservation_required"
+    authorization = await _dispatched(ctx)
+    now = datetime.now(UTC)
+    assert await _preopen(ctx, authorization) is None
+    ends = datetime.fromisoformat(ctx["owner"].plans[authorization]["planned_end"])
+    for over, reason in (
+        ({"field_id": ctx["f2"]}, "automatic_well_reservation_not_for_this_opening"),
+        ({"device_id": "valve-2"}, "automatic_well_reservation_not_for_this_opening"),
+        ({"now": ends - 5 * MINUTE}, "automatic_well_reservation_outside_window"),
+        ({"now": now - HOUR}, "automatic_well_reservation_outside_window"),
+        ({"dispatch_authorization_id": "auth-other"}, "automatic_well_reservation_required"),
+    ):
+        assert await _preopen(ctx, authorization, **over) == reason, over
+    stranger = _user({"tenant": uuid4()})
+    assert await _preopen(ctx, authorization, user=stranger) is not None  # RLS, whatever is named
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]  # it changed nothing
+
+
+async def test_the_preopen_proof_ends_with_the_reservation(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.record()
+    assert await _states(ctx, authorization) == ["active", "active"]
+    assert await _preopen(ctx, authorization) is None
+    await run.metered(450)
+    await run.record()
+    assert await _preopen(ctx, authorization) == "automatic_well_reservation_settled"
+
+    refused = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, 409, {"detail": "target_mismatch"})
+    await _refused(ctx, refused)
+    assert await _preopen(ctx, refused) == "automatic_well_reservation_required"
+
+
+async def test_the_preopen_proof_needs_the_whole_path_and_the_same_well(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    moved = "UPDATE field_irrigation_source_assignments SET valid_to = $3 WHERE tenant_id = $1 AND field_id = $2"
+    await ctx["admin"].execute(moved, ctx["tenant"], ctx["f1"], datetime.now(UTC) + MINUTE)
+    assert await _preopen(ctx, authorization) == "automatic_well_reservation_source_changed"
+    await ctx["admin"].execute(moved, ctx["tenant"], ctx["f1"], None)
+    assert await _preopen(ctx, authorization) is None
+    valve = next(r for r in await _rows(ctx, authorization) if r["resource_node_id"] == ctx["nv"])
+    await ctx["admin"].execute(
+        "SELECT transition_irrigation_reservation($1, $2, 'cancelled', 'test', NULL, $3)",
+        ctx["tenant"],
+        valve["reservation_id"],
+        uuid4(),
+    )
+    assert await _preopen(ctx, authorization) == "automatic_well_reservation_not_live"
+
+
+# ── isolation ────────────────────────────────────────────────────────────────────────────────
+async def test_another_tenant_neither_sees_nor_uses_nor_settles_the_reservation(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    from api.irrigation_automatic_reservation import (
+        release_proven_never_ran,
+        settle_automatic_irrigation,
+    )
+    from api.platform_runtime import tenant_connection
+
+    stranger = _user({"tenant": uuid4()})
+    assert (await _refused(ctx, authorization, user=stranger))[0] == 404
+    run = await Run(ctx, authorization).start("device_rejected", close=False)
+    async with tenant_connection(stranger) as conn:
+        assert await release_proven_never_ran(conn, tenant_id=str(stranger.tenant_id)) == []
+        assert await release_proven_never_ran(conn, tenant_id=str(ctx["tenant"])) == []
+        out = await settle_automatic_irrigation(
+            conn,
+            plan=run.plan,
+            opened=True,
+            reconciliation={"applied_volume_m3": 5},
+            volume_quality="measured_meter",
+        )
+    assert out is None
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_the_same_authorization_id_in_two_tenants_is_two_reservations(auto):
+    """One id string, two tenants: neither the lock nor the key nor the rows are shared."""
+    ctx = auto
+    await _budget(ctx, "2500")
+    other = await _seed_tenant(ctx["admin"], uuid4())
+    other.update({k: ctx[k] for k in ("app", "admin", "approver", "period", "now", "route")})
+    await _seed_governed_path(other, ("field", other["f1"]))
+    await ctx["admin"].execute(
+        "INSERT INTO fields (field_id, name, tenant_id, lat, lon, crop, area_ha)"
+        " VALUES ($1, $1, $2, 15.3, 44.2, 'wheat', 2)",
+        other["f1"],
+        other["tenant"],
+    )
+    await _budget(other, "2500")
+    authorization = await _dispatched(ctx)
+    mine = ctx["owner"].plans[authorization]
+    first_request = ctx["owner"].requests.pop(authorization)
+    ctx["owner"].plans[authorization] = {
+        **mine,
+        "tenant_id": str(other["tenant"]),
+        "field_id": other["f1"],
+    }
+    other["owner"] = ctx["owner"]
+    out = await _execute(other, authorization)
+    assert out["water_reservation"]["reused"] is False and first_request
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    assert await _states(other, authorization) == ["reserved", "reserved"]
+
+
+async def test_a_caller_without_the_farm_cannot_hold_its_water(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "2500")
+    farm = f"farm-{uuid4().hex[:8]}"
+    await ctx["admin"].execute(
+        "INSERT INTO farms (farm_id, name, tenant_id) VALUES ($1, $1, $2)", farm, ctx["tenant"]
+    )
+    await ctx["admin"].execute("UPDATE fields SET farm_id=$2 WHERE field_id=$1", ctx["f1"], farm)
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_FIELD_AREA_UNPROVEN")
+    assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+    await ctx["admin"].execute(
+        "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+        " VALUES ($1, 'u-operator', $2, 'cert')",
+        ctx["tenant"],
+        farm,
+    )
+    assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is False
+
+
+# ── the other platform path, and the manual path beside this one ─────────────────────────────
+async def test_the_phase9_queue_refuses_irrigation_of_a_well_field(auto, monkeypatch):
+    from types import SimpleNamespace
+
+    from api import phase9_autonomous_farm_os as phase9
+
+    ctx = auto
+    well_field, dry_field = str(uuid4()), str(uuid4())
+    await ctx["admin"].execute(
+        "INSERT INTO field_irrigation_source_assignments (tenant_id, field_id, water_source_id,"
+        " valid_from) VALUES ($1, $2, $3, now() - interval '1 day')",
+        ctx["tenant"],
+        well_field,
+        ctx["source"],
+    )
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(db_pool=ctx["pool"])),
+        headers={"x-tenant-id": str(ctx["tenant"])},
+        state=SimpleNamespace(),
+    )
+
+    async def simulate(field, operation="apply_irrigation"):
+        plan = {
+            "status": "dispatch_ready",
+            "execution_id": f"x-{uuid4().hex[:8]}",
+            "field_id": field,
+            "commands": [
+                {
+                    "command_id": "c1",
+                    "target_id": "valve-1",
+                    "idempotency_key": "i1",
+                    "protocol": "mqtt",
+                    "command": {"operation": operation},
+                }
+            ],
+        }
+        body = phase9.IotDispatchRequest(execution_plan=plan)
+        await phase9.simulate_iot_dispatch(body, request)
+
+    async def queued(field):
+        return await ctx["admin"].fetchval(
+            "SELECT count(*) FROM iot_command_dispatch WHERE field_id=$1", UUID(field)
+        )
+
+    with pytest.raises(HTTPException) as err:
+        await simulate(well_field)
+    assert (err.value.status_code, err.value.detail) == (
+        409,
+        "AQUIFER_IRRIGATION_REQUIRES_DISPATCH_AUTHORIZATION",
+    )
+    assert await queued(well_field) == 0
+    await simulate(dry_field)
+    await simulate(well_field, "create_manual_task")
+    assert (await queued(dry_field), await queued(well_field)) == (1, 1)
+    monkeypatch.setenv(FLAG, "false")
+    await simulate(well_field)
+    assert await queued(well_field) == 2
+
+
+async def test_a_manual_run_beside_an_automatic_one_settles_its_own_reservation(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    manual = _install(monkeypatch, ctx)
+    execution = await _approved_and_started(manual, ctx, "f2")
+    out = await _confirm(manual, ctx, execution, meter="500")
+    assert out.aquifer_settlement["status"] == "settled"
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]

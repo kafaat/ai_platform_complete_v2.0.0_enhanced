@@ -342,6 +342,7 @@ class _ClaimConn:
             "execution_plan_id": "plan_1",
             "status": "queued",
             "target_type": "equipment",
+            "command_payload": {"command": "close"},
             "requested_at": requested_at,
         }
         self.plan = (

@@ -366,19 +366,15 @@ async def create_authorized_execution_request(
     req: ExecutionRequest,
     user: UserSchema = Depends(require_permission(Permission.DECISION_EXECUTE)),
 ):
-    """WX-10.11a thin BFF; persists one queued task/equipment execution request."""
-    from api.decision_service_client import create_execution_request as ds_create_execution_request
+    """WX-10.11a thin BFF; persists one queued task/equipment execution request.
+
+    ADR-0058: behind its flag, a well field's opening command first holds its aquifer water."""
+    from api.irrigation_automatic_reservation import execute_dispatch_authorization
 
     await refuse_opening_on_blocked_water(req, user)
-    try:
-        result = await ds_create_execution_request(
-            dispatch_authorization_id,
-            req.model_dump(),
-            tenant_id=str(user.tenant_id) if user.tenant_id else None,
-            requested_by=user.user_id,
-        )
-    except HTTPException as exc:
-        _reraise(exc, "decision-service execution unavailable")
+    result = await execute_dispatch_authorization(
+        dispatch_authorization_id, req.model_dump(), user=user
+    )
     require_authoritative_response(
         result,
         tenant_id=str(user.tenant_id),
@@ -405,6 +401,7 @@ async def create_authorized_execution_request(
         "state": "queued",
         "replay": bool(result.get("replay", False)),
         "requested_at": result["requested_at"],
+        **({"water_reservation": held} if (held := result.get("water_reservation")) else {}),
     }
 
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, timedelta
-from decimal import ROUND_CEILING, Decimal
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any
 
@@ -433,31 +433,6 @@ class ManualExecutionConfirmRequest(BaseModel):
 #   no stop  → the reservation stays ``active`` and counted (budgeted rows never expire)
 MANUAL_RESERVATION_REF_TYPE = "manual_execution"
 MANUAL_RESERVATION_MODEL_VERSION = "manual-irrigation-reservation/1"
-MANUAL_RESERVATION_FLOW_PLACES = Decimal("0.0001")  # irrigation_resource_reservations numeric(14,4)
-
-FIELD_TARGET_BINDING_SQL = """
-SELECT DISTINCT project_id, target_version_id FROM irrigation_target_bindings
-WHERE tenant_id = $1::uuid AND target_type = 'field' AND target_id = $2
-  AND valid_from < $4 AND (valid_to IS NULL OR valid_to > $3)
-LIMIT 2
-"""
-
-# The execution's reservation rows, locked in a stable order, with the aquifer each was charged.
-MANUAL_RESERVATIONS_SQL = """
-SELECT r.reservation_id, r.evaluation_id, r.state, r.reserved_flow_m3h,
-       lower(r.active_interval) AS starts_at, upper(r.active_interval) AS ends_at,
-       r.aquifer_settled_proven_m3, r.aquifer_settled_budget_id,
-       e.derating_factors -> 'period_volume_budgets'
-         -> (r.resource_node_id::text) ->> 'shared_resource_id' AS shared_resource_id
-FROM irrigation_resource_reservations r
-JOIN hydraulic_capacity_evaluations e
-  ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
-WHERE r.tenant_id = $1::uuid AND r.execution_ref_type = 'manual_execution'
-  AND r.execution_ref_id = $2
-ORDER BY r.reservation_id
-FOR UPDATE OF r
-"""
-
 MEASURED_QUALITIES = frozenset({"measured_meter", "measured_flow"})
 
 
@@ -487,43 +462,19 @@ class ManualExecutionTransitionRequest(BaseModel):
     ) = None
 
 
-class ManualExecutionReservationPort:
-    """The reservation adapter's request port for a MANUAL execution.
-
-    Manual irrigation is not a machine dispatch (owner decision 2026-10-06), so no outbox intent
-    is written and no execution request is created. The returned reference names the manual
-    execution that will consume the reservation.
-    """
-
-    async def request_dispatch(self, conn: Any, *, execution_ref_id: str, **_: Any) -> str:
-        return f"manual-execution:{execution_ref_id}"
-
-    async def mark_dispatch_failed(self, conn: Any, **_: Any) -> None:
-        return None
-
-
 def manual_reservation_window(row: Any, now: datetime) -> tuple[datetime, datetime, Decimal]:
     """The reserved interval and flow: the remaining approved window carries the planned volume.
 
     The flow is the planned volume spread over the window, rounded UP to the column's precision,
     so the reserved volume is never below the plan (and exceeds it by < 1e-4 m³/h × window).
     """
+    from api.irrigation_execution_reservation import flow_over_window
+
     start = max(now, row["valid_from"])
     end = row["valid_until"]
     if end <= start:
         raise ManualReservationRefused("EXECUTION_WINDOW_EXPIRED")
-    hours = Decimal(str((end - start).total_seconds())) / Decimal(3600)
-    flow = (Decimal(str(row["target_volume_m3"])) / hours).quantize(
-        MANUAL_RESERVATION_FLOW_PLACES, rounding=ROUND_CEILING
-    )
-    return start, end, flow
-
-
-def _reserved_m3(reservation: Any) -> Decimal:
-    seconds = Decimal(str((reservation["ends_at"] - reservation["starts_at"]).total_seconds()))
-    return (Decimal(str(reservation["reserved_flow_m3h"])) * seconds / Decimal(3600)).quantize(
-        Decimal("0.001")
-    )
+    return start, end, flow_over_window(row["target_volume_m3"], start, end)
 
 
 async def reserve_manual_execution(
@@ -544,66 +495,42 @@ async def reserve_manual_execution(
     """
     from uuid import UUID
 
-    from api.irrigation_authoritative_reservation import reserve_authoritative_intent
-    from api.irrigation_reservation_adapter import CapacityNotAdmissible
-    from api.irrigation_source_binding import remaining_aquifer_allocation
+    from api.irrigation_execution_reservation import (
+        ExecutionReservationPort,
+        reserve_field_volume,
+    )
 
     start, end, flow = manual_reservation_window(row, now)
-    field_id = row["field_id"]
-    targets = await conn.fetch(FIELD_TARGET_BINDING_SQL, str(tenant_id), field_id, start, end)
-    if len(targets) != 1:
-        raise ManualReservationRefused(
-            "AQUIFER_MANUAL_HYDRAULIC_TARGET_UNBOUND"
-            if not targets
-            else "AQUIFER_MANUAL_HYDRAULIC_TARGET_AMBIGUOUS"
-        )
-    digest_source = "planned"
-    try:
-        if not (isinstance(aquifer_budget_digest, str) and aquifer_budget_digest.strip()):
-            view = await remaining_aquifer_allocation(
-                conn, tenant_id=str(tenant_id), field_id=field_id, start=start, end=end
-            )
-            if view is None or not view.operational_authority:
-                raise ManualReservationRefused("AQUIFER_APPROVED_BUDGET_REQUIRED")
-            aquifer_budget_digest = view.budget_digest
-            digest_source = "read_at_reservation"
-        outcome = await reserve_authoritative_intent(
-            conn,
-            tenant_id=UUID(str(tenant_id)),
-            project_id=targets[0]["project_id"],
-            target_type="field",
-            target_id=field_id,
-            target_version_id=targets[0]["target_version_id"],
-            requested_start=start,
-            requested_end=end,
-            requested_flow_m3h=flow,
-            execution_ref_type=MANUAL_RESERVATION_REF_TYPE,
-            execution_ref_id=str(row["execution_id"]),
-            calculation_model_version=MANUAL_RESERVATION_MODEL_VERSION,
-            execution_port=ManualExecutionReservationPort(),
-            correlation_id=UUID(str(row["execution_id"])),
-            activation_guard=activation_guard,
-            aquifer_budget_digest=aquifer_budget_digest,
-        )
-    except CapacityNotAdmissible as exc:
-        raise ManualReservationRefused(
-            exc.admission.blocking_code or "CAPACITY_NOT_ADMISSIBLE"
-        ) from exc
-    except ValueError as exc:
-        raise ManualReservationRefused(str(exc)) from exc
-    return {
-        "evaluation_id": outcome.evaluation_id,
-        "reservation_ids": list(outcome.reservation_ids),
-        "reserved_from": start.isoformat(),
-        "reserved_until": end.isoformat(),
-        "reserved_flow_m3h": str(flow),
-        "aquifer_budget_digest": aquifer_budget_digest,
-        "aquifer_budget_digest_source": digest_source,
-    }
+    return await reserve_field_volume(
+        conn,
+        tenant_id=str(tenant_id),
+        field_id=row["field_id"],
+        start=start,
+        end=end,
+        flow=flow,
+        execution_ref_type=MANUAL_RESERVATION_REF_TYPE,
+        execution_ref_id=str(row["execution_id"]),
+        correlation_id=UUID(str(row["execution_id"])),
+        calculation_model_version=MANUAL_RESERVATION_MODEL_VERSION,
+        # Manual irrigation is not a machine dispatch (owner decision 2026-10-06): no outbox
+        # intent is written and no execution request is created.
+        execution_port=ExecutionReservationPort("manual-execution"),
+        refusal=ManualReservationRefused,
+        reason_prefix="AQUIFER_MANUAL",
+        aquifer_budget_digest=aquifer_budget_digest,
+        activation_guard=activation_guard,
+    )
 
 
 async def _manual_reservations(conn: Any, tenant_id: str, execution_id: str) -> list[Any]:
-    return list(await conn.fetch(MANUAL_RESERVATIONS_SQL, str(tenant_id), str(execution_id)))
+    from api.irrigation_execution_reservation import execution_reservations
+
+    return await execution_reservations(
+        conn,
+        tenant_id=str(tenant_id),
+        execution_ref_type=MANUAL_RESERVATION_REF_TYPE,
+        execution_ref_id=str(execution_id),
+    )
 
 
 def _charged(rows: list[Any]) -> Any | None:
@@ -630,6 +557,7 @@ async def activate_manual_reservation(
     """
     from uuid import UUID
 
+    from api.irrigation_execution_reservation import reserved_m3
     from api.irrigation_reservation_lifecycle import transition
 
     rows = await _manual_reservations(conn, tenant_id, execution_id)
@@ -658,7 +586,7 @@ async def activate_manual_reservation(
         "aquifer_reservation_id": str(charged["reservation_id"]),
         "shared_resource_id": aquifer,
         "activated_reservation_ids": [str(r["reservation_id"]) for r in live],
-        "reserved_m3": str(_reserved_m3(charged)),
+        "reserved_m3": str(reserved_m3(charged)),
     }
 
 
@@ -790,8 +718,7 @@ async def settle_manual_execution(
     """
     from uuid import UUID
 
-    from api.irrigation_reservation_lifecycle import transition
-    from api.irrigation_source_binding import settle_aquifer_reservation
+    from api.irrigation_execution_reservation import reserved_m3, settle_measured_use
 
     volume = Decimal(str(as_applied.actual_volume_m3))
     measured = as_applied.quality in MEASURED_QUALITIES
@@ -815,7 +742,7 @@ async def settle_manual_execution(
             **drawn,
             "flags": ["AQUIFER_EMERGENCY_UNRESERVED_USE"],
         }
-    reserved = _reserved_m3(charged)
+    reserved = reserved_m3(charged)
     base = {
         "aquifer_reservation_id": str(charged["reservation_id"]),
         "evaluation_id": str(charged["evaluation_id"]),
@@ -872,46 +799,19 @@ async def settle_manual_execution(
             "reservation_held": True,
             "flags": flags,
         }
-    try:
-        settled = await settle_aquifer_reservation(
-            conn,
-            tenant_id=str(tenant_id),
-            reservation_id=charged["reservation_id"],
-            proven_m3=volume,
-            correlation_id=UUID(str(execution_id)),
-        )
-    except ValueError as exc:
-        if str(exc) != "AQUIFER_PROVEN_USE_EXCEEDS_SHARE":
-            raise ManualReservationRefused(str(exc)) from exc
-        return {
-            **base,
-            "status": "pending_share_exceeded",
-            "measured_m3": str(volume),
-            "reservation_held": True,
-            "flags": [*flags, "AQUIFER_SHARE_EXCEEDED"],
-        }
-    for reservation in rows:
-        if (
-            reservation["state"] == "active"
-            and reservation["reservation_id"] != charged["reservation_id"]
-        ):
-            await transition(
-                conn,
-                tenant_id=UUID(str(tenant_id)),
-                reservation_id=reservation["reservation_id"],
-                target_state="released",
-                reason="manual_execution_settled",
-                correlation_id=UUID(str(execution_id)),
-            )
     return {
         **base,
-        "status": "settled",
-        "proven_m3": str(settled.proven_m3),
-        "budget_id": settled.budget_id,
-        "budget_used_m3_after": str(settled.used_m3_after),
-        "released_unused_m3": str(max(Decimal(0), reserved - volume)),
-        "overrun_m3": str(max(Decimal(0), volume - reserved)),
-        "flags": flags,
+        **await settle_measured_use(
+            conn,
+            tenant_id=str(tenant_id),
+            rows=rows,
+            charged=charged,
+            volume=volume,
+            flags=flags,
+            correlation_id=UUID(str(execution_id)),
+            release_reason="manual_execution_settled",
+            refusal=ManualReservationRefused,
+        ),
     }
 
 

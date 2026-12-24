@@ -1,0 +1,1226 @@
+"""Automatic irrigation holds and settles aquifer water through the manual path's authority.
+
+ADR-0058 (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01, owner DECISION-01). The platform turns a
+dispatch authorization into a machine command at one point, ``POST
+/api/v1/dispatch-authorizations/{id}/execute``. With ``AUTOMATIC_IRRIGATION_RESERVATION_ENABLED``
+on, a command that may open water on a well field is asked of decision-service only while a live
+reservation of its planned volume is held; with it off nothing here runs.
+
+Reservation rows are linked by ``execution_ref_type='execution_request'`` and
+``execution_ref_id=<dispatch authorization id>``: decision-service allows one execution request
+per authorization, and the request's own id does not exist until the reservation is committed.
+
+  execute              → reserved (volume and window from the owner's plan, never the body)
+  owner's definite no  → cancelled, once every attempt that relied on it was refused
+  timeout / 5xx        → stays reserved; the same authorization reuses it, never a second one
+  device-acked OPEN    → active
+  measured as-applied  → released through ``settle_aquifer_reservation``: remainder back to the
+                         share, overrun booked in full and flagged
+  provisional volume   → stays active and visible; nothing booked
+  proven never to run  → cancelled (simulated, or refused by the device's signed answer)
+  later better reading → refused by name once settled: v298 writes a settlement once
+  anything not proven  → stays held (budgeted rows never expire) and is listed by
+                         ``held_for_reconciliation``
+
+A CLOSE or stop never enters this module: it is recognised before any read and passed through.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_CEILING, Decimal
+from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+from fastapi import HTTPException
+
+from api.canonical_as_applied_irrigation import LEDGER_ELIGIBLE_VOLUME_QUALITIES
+from api.irrigation_execution_reservation import (
+    ExecutionReservationPort,
+    execution_reservations,
+    flow_over_window,
+    reserve_field_volume,
+    reserved_m3,
+    settle_measured_use,
+)
+from shared.runtime_worker_contracts import env_bool
+
+logger = logging.getLogger("sahool.irrigation.automatic_reservation")
+
+RESERVATION_FLAG = "AUTOMATIC_IRRIGATION_RESERVATION_ENABLED"
+AUTOMATIC_RESERVATION_REF_TYPE = "execution_request"
+AUTOMATIC_RESERVATION_MODEL_VERSION = "automatic-irrigation-reservation/1"
+
+_ENGINE_DOWN_CODES = frozenset({502, 503, 504})
+# A 4xx of the owner proves this attempt created nothing, except the ones that say "try later".
+_INCONCLUSIVE_CLIENT_CODES = frozenset({408, 425, 429})
+# The owner holds a request for this authorization: its reservation must stay.
+_REQUEST_EXISTS_REASON = "execution_request_already_exists"
+# decision-service refuses a request after the plan's window; allow for the two clocks.
+_PLAN_CLOCK_SKEW = timedelta(seconds=60)
+# Terminal delivery states in which the device never opened. ``publish_failed`` is not one: the
+# publish may have reached the broker before its acknowledgement was lost.
+_NEVER_RAN_DELIVERY_STATES = ("simulated", "device_rejected")
+
+_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
+# v195 table, v298 settlement columns and trigger, v316 as-applied producer.
+_SCHEMA_READY_SQL = """
+SELECT to_regclass('irrigation_resource_reservations') IS NOT NULL
+   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_aquifer_reservation_settlement'
+                 AND NOT tgisinternal)
+   AND EXISTS (SELECT 1 FROM pg_attribute
+                WHERE attrelid = to_regclass('as_applied_irrigation_runs')
+                  AND attname = 'application_profile' AND NOT attisdropped)
+"""
+_ZONE_FIELDS_SQL = """
+SELECT z.zone, COALESCE(
+         (SELECT f.field_id::text FROM fields f WHERE f.field_id::text = z.zone),
+         (SELECT min(m.field_id::text) FROM management_zones m
+           WHERE m.tenant_id = $1::uuid AND m.zone_id::text = z.zone
+          HAVING count(DISTINCT m.field_id) = 1)) AS field_id
+  FROM unnest($2::text[]) AS z(zone)
+"""
+_FIELD_AREA_SQL = "SELECT area_ha FROM fields WHERE field_id = $1"
+# Attempts are appended to the reservation's own append-only event log (event_type 'reserved',
+# one causation id each): which executes relied on this reservation, and which were refused.
+_RECORD_EVENT_SQL = """
+INSERT INTO irrigation_resource_reservation_events
+    (tenant_id, reservation_id, event_type, causation_id, correlation_id, payload)
+VALUES ($1, $2, $3, $4, $5, $6::jsonb) ON CONFLICT DO NOTHING
+"""
+_UNRESOLVED_ATTEMPTS_SQL = """
+SELECT count(*) FROM irrigation_resource_reservation_events e
+ WHERE e.tenant_id = $1 AND e.reservation_id = $2 AND e.event_type = 'reserved'
+   AND e.payload ->> 'attempt_state' = 'requested'
+   AND NOT EXISTS (
+       SELECT 1 FROM irrigation_resource_reservation_events d
+        WHERE d.tenant_id = e.tenant_id AND d.reservation_id = e.reservation_id
+          AND d.event_type = 'reserved' AND d.payload ->> 'attempt_state' = 'refused'
+          AND d.payload ->> 'attempt_id' = e.payload ->> 'attempt_id')
+"""
+# Automatic reservations still 'reserved' whose plan's dispatched OPEN ended in a state that
+# proves the device never opened, with no other OPEN of that plan in any other state.
+_NEVER_RAN_SQL = """
+SELECT DISTINCT r.execution_ref_id
+  FROM irrigation_resource_reservations r
+  JOIN irrigation_resource_reservation_events e
+    ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
+   AND e.event_type = 'reserved' AND e.payload ->> 'attempt_state' = 'requested'
+ WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request' AND r.state = 'reserved'
+   AND ($4::text IS NULL OR r.execution_ref_id = $4)
+   AND EXISTS (
+       SELECT 1 FROM device_commands_log l
+        WHERE l.tenant_id = r.tenant_id AND l.triggered_by = 'decision_dispatch'
+          AND l.payload ->> 'execution_plan_id' = e.payload ->> 'execution_plan_id'
+          AND lower(btrim(l.command)) = ANY($2::text[]) AND l.delivery_state = ANY($3::text[]))
+   AND NOT EXISTS (
+       SELECT 1 FROM device_commands_log l
+        WHERE l.tenant_id = r.tenant_id
+          AND l.payload ->> 'execution_plan_id' = e.payload ->> 'execution_plan_id'
+          AND lower(btrim(l.command)) = ANY($2::text[])
+          AND NOT COALESCE(l.delivery_state = ANY($3::text[]), false))
+ ORDER BY r.execution_ref_id
+"""
+# The attempt event sits on the charged row, so this names the water one plan still holds.
+_HELD_FOR_PLAN_SQL = """
+SELECT DISTINCT r.reservation_id, r.state
+  FROM irrigation_resource_reservations r
+  JOIN irrigation_resource_reservation_events e
+    ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
+   AND e.event_type = 'reserved' AND e.payload ->> 'attempt_state' = 'requested'
+ WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request'
+   AND r.state IN ('reserved', 'active') AND e.payload ->> 'execution_plan_id' = $2
+"""
+# The wells the field draws on in a window: is each the charged one, and whose aquifer is it?
+_FIELD_WELLS_SQL = """
+SELECT DISTINCT COALESCE(a.water_source_id = n.water_source_id, false) AS charged,
+       (SELECT b.shared_resource_ref FROM irrigation_water_allocations b
+         WHERE b.tenant_id = a.tenant_id AND b.water_source_id = a.water_source_id
+           AND b.budget_kind IS NOT NULL AND b.quota_period @> $4::timestamptz) AS aquifer_id
+  FROM irrigation_resource_reservations r
+  JOIN irrigation_hydraulic_nodes n ON n.tenant_id = r.tenant_id AND n.id = r.resource_node_id
+  JOIN field_irrigation_source_assignments a
+    ON a.tenant_id = r.tenant_id AND a.field_id = $3 AND a.status = 'active'
+   AND a.valid_from <= $5 AND (a.valid_to IS NULL OR a.valid_to > $4)
+  JOIN irrigation_water_sources s
+    ON s.tenant_id = a.tenant_id AND s.id = a.water_source_id AND s.source_type = 'well'
+ WHERE r.tenant_id = $1 AND r.reservation_id = $2
+ ORDER BY 2
+"""
+# Real use the budget row does not hold, per aquifer: see ``unbooked_automatic_use_m3``.
+_UNBOOKED_USE_SQL = """
+SELECT COALESCE(sum(GREATEST(used.m3 - CASE
+         WHEN r.aquifer_settled_proven_m3 IS NOT NULL
+           THEN CASE WHEN charge.aquifer_id = $2 THEN r.aquifer_settled_proven_m3 ELSE used.m3 END
+         WHEN charge.aquifer_id = $2 AND r.state IN ('reserved', 'active')
+           THEN r.reserved_flow_m3h * extract(epoch FROM
+                upper(r.active_interval) - lower(r.active_interval))::numeric / 3600
+         ELSE 0 END, 0)), 0)
+  FROM (SELECT v.reservation_id, COALESCE(max((v.payload ->> 'measured_m3')::numeric),
+                                          max((v.payload ->> 'estimated_m3')::numeric)) AS m3
+          FROM irrigation_resource_reservation_events v
+         WHERE v.tenant_id = $1 AND v.event_type = 'activated' AND v.payload ->> 'aquifer_id' = $2
+           AND (v.payload ->> 'counts_at')::timestamptz >= $3
+           AND (v.payload ->> 'counts_at')::timestamptz < $4
+         GROUP BY v.reservation_id) used
+  JOIN irrigation_resource_reservations r
+    ON r.tenant_id = $1 AND r.reservation_id = used.reservation_id
+  JOIN hydraulic_capacity_evaluations e
+    ON e.tenant_id = r.tenant_id AND e.evaluation_id = r.evaluation_id
+ CROSS JOIN LATERAL (SELECT e.derating_factors -> 'period_volume_budgets'
+         -> (r.resource_node_id::text) ->> 'shared_resource_id' AS aquifer_id) charge
+"""
+_APPROVAL_NOT_STANDING = "AQUIFER_USE_APPROVAL_NOT_STANDING"
+_APPROVAL_FLAG_SQL = """
+SELECT EXISTS (SELECT 1 FROM irrigation_resource_reservation_events
+                WHERE tenant_id = $1 AND reservation_id = $2 AND payload -> 'flags' ? $3)
+"""
+# Read only, for the last check before a publish: no row lock, so it runs in a read-only snapshot.
+_PREOPEN_SQL = """
+SELECT r.evaluation_id, r.state, lower(r.active_interval) AS starts_at,
+       upper(r.active_interval) AS ends_at, r.aquifer_settled_proven_m3,
+       e.derating_factors -> 'period_volume_budgets'
+         -> (r.resource_node_id::text) ->> 'shared_resource_id' AS shared_resource_id,
+       EXISTS (
+           SELECT 1 FROM irrigation_resource_reservation_events q
+            WHERE q.tenant_id = r.tenant_id AND q.reservation_id = r.reservation_id
+              AND q.event_type = 'reserved' AND q.payload ->> 'attempt_state' = 'requested'
+              AND q.payload ->> 'field_id' = $3 AND q.payload ->> 'target_id' = $4
+              AND NOT EXISTS (
+                  SELECT 1 FROM irrigation_resource_reservation_events d
+                   WHERE d.tenant_id = q.tenant_id AND d.reservation_id = q.reservation_id
+                     AND d.payload ->> 'attempt_state' = 'refused'
+                     AND d.payload ->> 'attempt_id' = q.payload ->> 'attempt_id')
+       ) AS for_this_opening,
+       EXISTS (
+           SELECT 1 FROM irrigation_hydraulic_nodes n
+             JOIN field_irrigation_source_assignments a
+               ON a.tenant_id = n.tenant_id AND a.water_source_id = n.water_source_id
+            WHERE n.tenant_id = r.tenant_id AND n.id = r.resource_node_id
+              AND a.field_id = $3 AND a.status = 'active'
+              AND a.valid_from <= $5 AND (a.valid_to IS NULL OR a.valid_to >= $6)
+       ) AS from_the_fields_well
+  FROM irrigation_resource_reservations r
+  JOIN hydraulic_capacity_evaluations e
+    ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
+ WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request'
+   AND r.execution_ref_id = $2
+"""
+
+
+class AutomaticReservationRefused(Exception):  # noqa: N818 — a refusal with a named reason
+    """The automatic command may not be requested; ``str(exc)`` is the named reason."""
+
+    def __init__(self, reason: str, status_code: int = 409) -> None:
+        super().__init__(reason)
+        self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class HeldReservation:
+    """The live reservation one execute attempt relies on."""
+
+    tenant_id: str
+    dispatch_authorization_id: str
+    execution_plan_id: str
+    attempt_id: UUID
+    window_ends_at: datetime
+    evidence: dict[str, Any]
+
+
+def automatic_reservation_enabled() -> bool:
+    return env_bool(RESERVATION_FLAG, False)
+
+
+# ── what the request is, decided without any read ───────────────────────────────────────────
+def _command_layers(command_payload: Any) -> list[dict[str, Any]]:
+    """The command envelope and its nested ``payload``: the two places the actuator reads."""
+    if not isinstance(command_payload, dict):
+        return []
+    inner = command_payload.get("payload")
+    return [command_payload, inner] if isinstance(inner, dict) else [command_payload]
+
+
+def may_open_water(command_payload: Any) -> bool:
+    """False only when every command named in the envelope is a close/stop (both keys and layers).
+
+    The same rule as decision-service's ``_opens_water``: an unknown or missing command may open.
+    """
+    from shared.actuation_killswitch import is_safe_direction
+
+    commands = [
+        layer[key]
+        for layer in _command_layers(command_payload)
+        for key in ("command", "cmd")
+        if layer.get(key) not in (None, "")
+    ]
+    return not commands or not all(is_safe_direction(command) for command in commands)
+
+
+def reservation_applies(request: dict[str, Any]) -> bool:
+    """Can this execution request put water on a field? Decided from the request alone.
+
+    A machine request applies unless it only closes. A human task moves no valve; only an
+    ``irrigation`` task is looked at (``manual_irrigation`` has its own governed path).
+    decision-service refuses a request whose operation is not the plan's, so the caller cannot
+    rename one to slip past.
+    """
+    if str(request.get("target_type") or "") == "task":
+        return str(request.get("operation_type") or "").strip().lower() == "irrigation"
+    return may_open_water(request.get("command_payload"))
+
+
+# ── the owner's plan ────────────────────────────────────────────────────────────────────────
+def _instant(value: Any) -> datetime | None:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def approved_depth_mm(constraints: Any) -> Decimal | None:
+    """The most the plan approved, in mm: the tightest limit decision-service enforces."""
+    limits = []
+    for key in ("max_irrigation_mm", "max_amount_mm"):
+        value = (constraints or {}).get(key) if isinstance(constraints, dict) else None
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        number = Decimal(str(value))
+        if not number.is_finite() or number <= 0:
+            return None
+        limits.append(number)
+    return min(limits) if limits else None
+
+
+def planned_volume_m3(constraints: Any, area_ha: Any) -> Decimal:
+    """Approved depth over the registered field area (1 mm on 1 ha is 10 m³), rounded up."""
+    depth = approved_depth_mm(constraints)
+    if depth is None:
+        raise AutomaticReservationRefused("AQUIFER_PLANNED_VOLUME_UNPROVEN")
+    area = Decimal(str(area_ha)) if area_ha is not None else Decimal(0)
+    if not area.is_finite() or area <= 0:
+        raise AutomaticReservationRefused("AQUIFER_FIELD_AREA_UNPROVEN")
+    return (depth * area * 10).quantize(Decimal("0.001"), rounding=ROUND_CEILING)
+
+
+def _authorization_correlation(tenant_id: str, dispatch_authorization_id: str) -> UUID:
+    return uuid5(NAMESPACE_URL, f"dispatch-authorization:{tenant_id}:{dispatch_authorization_id}")
+
+
+async def _lock_authorization(conn: Any, tenant_id: str, dispatch_authorization_id: str) -> None:
+    await conn.execute(
+        _LOCK_SQL, f"automatic-irrigation-reservation:{tenant_id}:{dispatch_authorization_id}"
+    )
+
+
+async def _groups(conn: Any, tenant_id: str, dispatch_authorization_id: str) -> list[list[Any]]:
+    """The authorization's reservations, one list per evaluation (one hydraulic path)."""
+    groups: dict[Any, list[Any]] = {}
+    for row in await execution_reservations(
+        conn,
+        tenant_id=tenant_id,
+        execution_ref_type=AUTOMATIC_RESERVATION_REF_TYPE,
+        execution_ref_id=dispatch_authorization_id,
+    ):
+        groups.setdefault(row["evaluation_id"], []).append(row)
+    return list(groups.values())
+
+
+def _charged(rows: list[Any]) -> Any | None:
+    charged = [row for row in rows if row["shared_resource_id"]]
+    if len(charged) > 1:
+        raise AutomaticReservationRefused("AQUIFER_AUTOMATIC_RESERVATION_AMBIGUOUS")
+    return charged[0] if charged else None
+
+
+def _current_group(groups: list[list[Any]]) -> tuple[list[Any], Any] | None:
+    """The one group that holds, or was settled for, this authorization's water."""
+    current = []
+    for rows in groups:
+        charged = _charged(rows)
+        if charged is not None and (
+            charged["state"] in ("reserved", "active")
+            or charged["aquifer_settled_proven_m3"] is not None
+        ):
+            current.append((rows, charged))
+    if len(current) > 1:
+        raise AutomaticReservationRefused("AQUIFER_AUTOMATIC_RESERVATION_AMBIGUOUS")
+    return current[0] if current else None
+
+
+async def _field_wells(
+    conn: Any, tenant_id: str, charged: Any, field_id: str, *, start: datetime, end: datetime
+) -> list[Any]:
+    """Only the charged well, once, means the field draws on what was reserved."""
+    return list(
+        await conn.fetch(
+            _FIELD_WELLS_SQL, UUID(tenant_id), charged["reservation_id"], field_id, start, end
+        )
+    )
+
+
+async def _record_event(
+    conn: Any,
+    held: HeldReservation,
+    reservation_id: Any,
+    *,
+    causation_id: UUID,
+    payload: dict[str, Any],
+) -> None:
+    await conn.execute(
+        _RECORD_EVENT_SQL,
+        UUID(held.tenant_id),
+        reservation_id,
+        "reserved",
+        causation_id,
+        _authorization_correlation(held.tenant_id, held.dispatch_authorization_id),
+        json.dumps(
+            {
+                "attempt_id": str(held.attempt_id),
+                "dispatch_authorization_id": held.dispatch_authorization_id,
+                "execution_plan_id": held.execution_plan_id,
+                **payload,
+            }
+        ),
+    )
+
+
+# ── reserve before asking the owner ─────────────────────────────────────────────────────────
+async def _plan_fields(conn: Any, tenant_id: str, plan: dict[str, Any]) -> list[str]:
+    """The plan's field: the decision's, or what its approved zones resolve to. Never the body."""
+    if plan.get("field_id"):
+        return [str(plan["field_id"])]
+    zones = sorted({str(z).strip() for z in plan.get("target_zone_ids") or [] if z})
+    rows = await conn.fetch(_ZONE_FIELDS_SQL, tenant_id, zones) if zones else []
+    if not rows or any(row["field_id"] is None for row in rows):
+        raise AutomaticReservationRefused("AQUIFER_TARGET_FIELD_UNRESOLVED")
+    return sorted({row["field_id"] for row in rows})
+
+
+async def _hold_water(
+    conn: Any,
+    *,
+    tenant_id: str,
+    dispatch_authorization_id: str,
+    request: dict[str, Any],
+    plan: dict[str, Any],
+    now: datetime,
+) -> HeldReservation | None:
+    """Reserve, or reuse, the authorization's water; ``None`` when the field draws on no well."""
+    from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+    from api.irrigation_activation_gate import IrrigationActivationNotEnabled
+    from api.irrigation_source_binding import aquifer_allocation_blocker
+
+    fields = await _plan_fields(conn, tenant_id, plan)
+    planned_start, planned_end = (
+        _instant(plan.get("planned_start")),
+        _instant(plan.get("planned_end")),
+    )
+    start = max(now, planned_start) if planned_start is not None else now
+    # A closed or open-ended window still has to be classified: is this a well field at all?
+    until = planned_end if planned_end is not None and planned_end > start else start + timedelta(1)
+    on_well = False
+    for field_id in fields:
+        blocker = await aquifer_allocation_blocker(
+            conn,
+            field_id,
+            tenant_id=tenant_id,
+            season_id=plan.get("season_id"),
+            start=start,
+            end=until,
+        )
+        if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
+            on_well = True
+        elif blocker is not None:
+            raise AutomaticReservationRefused(blocker)
+    schema_ready = await conn.fetchval(_SCHEMA_READY_SQL)
+    current = None
+    if schema_ready:
+        await _lock_authorization(conn, tenant_id, dispatch_authorization_id)
+        groups = await _groups(conn, tenant_id, dispatch_authorization_id)
+        current = _current_group(groups)
+    if current is None and not on_well:
+        return None
+    if not schema_ready:
+        raise AutomaticReservationRefused("AQUIFER_RESERVATION_SCHEMA_V298_V316_REQUIRED")
+    if str(request.get("target_type")) == "task":
+        # Nothing measures a task's water, so a reservation could never be settled.
+        raise AutomaticReservationRefused("AQUIFER_TASK_IRRIGATION_USES_MANUAL_PATH")
+    if len(fields) != 1:
+        raise AutomaticReservationRefused("AQUIFER_TARGET_FIELD_AMBIGUOUS")
+    plan_id = str(plan["execution_plan_id"])
+    named = [
+        layer.get("execution_plan_id") for layer in _command_layers(request["command_payload"])
+    ]
+    if len(named) < 2 or named[1] != plan_id:
+        # The as-applied producer binds a command to its plan by the wire payload; without it
+        # the water could never be attributed and the reservation never settled.
+        raise AutomaticReservationRefused("AQUIFER_COMMAND_NOT_BOUND_TO_PLAN")
+
+    reused = current is not None
+    if reused:
+        rows, charged = current
+        if charged["state"] != "reserved":
+            # Already started or settled: its request exists, the owner answers the replay.
+            return None
+        if charged["ends_at"] > now and any(row["state"] != "reserved" for row in rows):
+            raise AutomaticReservationRefused("AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
+        if charged["ends_at"] > now:
+            wells = await _field_wells(
+                conn, tenant_id, charged, fields[0], start=now, end=charged["ends_at"]
+            )
+            if [well["charged"] for well in wells] != [True]:
+                raise AutomaticReservationRefused("AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION")
+        evidence = {
+            "evaluation_id": str(charged["evaluation_id"]),
+            "reservation_ids": [str(row["reservation_id"]) for row in rows],
+            "reserved_from": charged["starts_at"].isoformat(),
+            "reserved_until": charged["ends_at"].isoformat(),
+            "reserved_flow_m3h": str(charged["reserved_flow_m3h"]),
+        }
+    else:
+        await release_proven_never_ran(conn, tenant_id=tenant_id)
+        if planned_end is None:
+            raise AutomaticReservationRefused("EXECUTION_WINDOW_UNBOUNDED")
+        if planned_end <= start:
+            raise AutomaticReservationRefused("EXECUTION_WINDOW_EXPIRED")
+        volume = planned_volume_m3(
+            plan.get("constraints"), await conn.fetchval(_FIELD_AREA_SQL, fields[0])
+        )
+        try:
+            evidence = await reserve_field_volume(
+                conn,
+                tenant_id=tenant_id,
+                field_id=fields[0],
+                start=start,
+                end=planned_end,
+                flow=flow_over_window(volume, start, planned_end),
+                execution_ref_type=AUTOMATIC_RESERVATION_REF_TYPE,
+                execution_ref_id=dispatch_authorization_id,
+                correlation_id=_authorization_correlation(tenant_id, dispatch_authorization_id),
+                calculation_model_version=AUTOMATIC_RESERVATION_MODEL_VERSION,
+                # The request goes through the governed execute route, not the outbox relay.
+                execution_port=ExecutionReservationPort("dispatch-authorization"),
+                refusal=AutomaticReservationRefused,
+                reason_prefix="AQUIFER_AUTOMATIC",
+                # A released reservation keeps its key forever (v195): number the next one.
+                idempotency_key=(
+                    f"{AUTOMATIC_RESERVATION_REF_TYPE}:{dispatch_authorization_id}:{len(groups)}"
+                ),
+            )
+        except IrrigationActivationNotEnabled as exc:
+            raise AutomaticReservationRefused("IRR_F01_RESERVATION_NOT_ACTIVATED", 403) from exc
+        current = _current_group(await _groups(conn, tenant_id, dispatch_authorization_id))
+        if current is None:
+            raise AutomaticReservationRefused("AQUIFER_AUTOMATIC_RESERVATION_NOT_CHARGED")
+        _, charged = current
+    held = HeldReservation(
+        tenant_id=tenant_id,
+        dispatch_authorization_id=dispatch_authorization_id,
+        execution_plan_id=plan_id,
+        attempt_id=uuid4(),
+        window_ends_at=charged["ends_at"],
+        evidence={**evidence, "reserved_m3": str(reserved_m3(charged)), "reused": reused},
+    )
+    await _record_event(
+        conn,
+        held,
+        charged["reservation_id"],
+        causation_id=held.attempt_id,
+        payload={
+            "attempt_state": "requested",
+            # What the water was held for: the owner's plan field, and the machine it will move.
+            "field_id": fields[0],
+            "target_id": str(request.get("target_id") or "").strip(),
+        },
+    )
+    return held
+
+
+async def _reserve_for_execute(
+    dispatch_authorization_id: str, request: dict[str, Any], *, user: Any
+) -> HeldReservation | None:
+    import asyncpg
+
+    from api.decision_service_client import get_execution_plan_state
+    from api.platform_runtime import tenant_connection
+
+    tenant_id = str(user.tenant_id) if user.tenant_id else None
+    plan = await get_execution_plan_state(request["execution_plan_id"], tenant_id=tenant_id)
+    if not {"field_id", "constraints", "dispatch_authorization_id", "execution_request"} <= set(
+        plan
+    ):
+        # An older decision-service: it cannot say which field or how much was approved.
+        raise AutomaticReservationRefused("AQUIFER_PLAN_STATE_INCOMPLETE", 503)
+    if plan["dispatch_authorization_id"] != dispatch_authorization_id:
+        raise AutomaticReservationRefused("execution_plan_id_mismatch")
+    if plan["execution_request"]:
+        return None  # The command already exists: this call can only replay or be refused.
+    try:
+        async with tenant_connection(user) as conn:
+            return await _hold_water(
+                conn,
+                tenant_id=str(tenant_id),
+                dispatch_authorization_id=dispatch_authorization_id,
+                request=request,
+                plan=plan,
+                now=datetime.now(UTC),
+            )
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
+        logger.exception("automatic irrigation reservation unavailable")
+        raise AutomaticReservationRefused("AQUIFER_RESERVATION_UNAVAILABLE", 503) from exc
+
+
+# ── after the owner answered ────────────────────────────────────────────────────────────────
+def _refusal_reason(detail: Any) -> str:
+    while isinstance(detail, dict):
+        detail = detail.get("detail") or detail.get("reason")
+    return str(detail or "")
+
+
+async def _cancel_group(
+    conn: Any, *, tenant_id: str, dispatch_authorization_id: str, reason: str
+) -> list[str]:
+    """Release the authorization's water if it is still only ``reserved``. Idempotent."""
+    from api.irrigation_reservation_lifecycle import transition
+
+    current = _current_group(await _groups(conn, tenant_id, dispatch_authorization_id))
+    if current is None or current[1]["state"] != "reserved":
+        return []
+    released = []
+    for row in current[0]:
+        if row["state"] == "reserved":
+            await transition(
+                conn,
+                tenant_id=UUID(tenant_id),
+                reservation_id=row["reservation_id"],
+                target_state="cancelled",
+                reason=reason[:200],
+                correlation_id=_authorization_correlation(tenant_id, dispatch_authorization_id),
+            )
+            released.append(str(row["reservation_id"]))
+    return released
+
+
+async def _after_refusal(held: HeldReservation, exc: HTTPException, *, user: Any) -> None:
+    """Release the water of a definitely refused execute; keep it whenever a command may exist.
+
+    The refused attempt created nothing, but another attempt may rely on the same reservation
+    (a concurrent execute, or one whose answer was lost). It is released only when every
+    attempt was refused, or when the window has closed and the owner holds no request: the owner
+    refuses any request after the window, so none can appear later.
+    """
+    from api.decision_service_client import get_execution_plan_state
+    from api.platform_runtime import tenant_connection
+
+    reason = _refusal_reason(exc.detail)
+    if not 400 <= exc.status_code < 500 or exc.status_code in _INCONCLUSIVE_CLIENT_CODES:
+        return
+    if reason == _REQUEST_EXISTS_REASON:
+        return
+    tenant_id, authorization = held.tenant_id, held.dispatch_authorization_id
+    release_reason = f"dispatch_refused:{reason or exc.status_code}"
+    async with tenant_connection(user) as conn:
+        await _lock_authorization(conn, tenant_id, authorization)
+        current = _current_group(await _groups(conn, tenant_id, authorization))
+        if current is None or current[1]["state"] != "reserved":
+            return
+        reservation_id = current[1]["reservation_id"]
+        await _record_event(
+            conn,
+            held,
+            reservation_id,
+            causation_id=uuid5(held.attempt_id, "refused"),
+            payload={"attempt_state": "refused", "reason": reason or str(exc.status_code)},
+        )
+        unresolved = await conn.fetchval(_UNRESOLVED_ATTEMPTS_SQL, UUID(tenant_id), reservation_id)
+        if not unresolved:
+            await _cancel_group(
+                conn,
+                tenant_id=tenant_id,
+                dispatch_authorization_id=authorization,
+                reason=release_reason,
+            )
+            return
+    if datetime.now(UTC) <= held.window_ends_at + _PLAN_CLOCK_SKEW:
+        return
+    plan = await get_execution_plan_state(held.execution_plan_id, tenant_id=tenant_id)
+    if plan.get("dispatch_authorization_id") != authorization or plan.get("execution_request"):
+        return
+    async with tenant_connection(user) as conn:
+        await _lock_authorization(conn, tenant_id, authorization)
+        await _cancel_group(
+            conn,
+            tenant_id=tenant_id,
+            dispatch_authorization_id=authorization,
+            reason="window_closed_without_execution_request",
+        )
+
+
+async def execute_dispatch_authorization(
+    dispatch_authorization_id: str, request: dict[str, Any], *, user: Any
+) -> dict[str, Any]:
+    """Ask decision-service for the execution request, holding the well's water when it needs it.
+
+    With the flag off, or for a CLOSE/stop, this is the owner call and nothing else. The
+    reservation is committed before the call and no connection is held while it runs.
+    """
+    from api.decision_service_client import create_execution_request
+
+    held = None
+    if automatic_reservation_enabled() and reservation_applies(request):
+        try:
+            held = await _reserve_for_execute(dispatch_authorization_id, request, user=user)
+        except AutomaticReservationRefused as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        except HTTPException as exc:
+            if exc.status_code in _ENGINE_DOWN_CODES:
+                raise HTTPException(
+                    status_code=503, detail="decision-service execution unavailable"
+                ) from exc
+            raise
+    try:
+        result = await create_execution_request(
+            dispatch_authorization_id,
+            request,
+            tenant_id=str(user.tenant_id) if user.tenant_id else None,
+            requested_by=user.user_id,
+        )
+    except HTTPException as exc:
+        if held is not None:
+            try:
+                await _after_refusal(held, exc, user=user)
+            except Exception:  # noqa: BLE001 — the water stays held; the owner's answer stands
+                logger.exception("automatic irrigation reservation kept after a refused dispatch")
+        if exc.status_code in _ENGINE_DOWN_CODES:
+            raise HTTPException(
+                status_code=503, detail="decision-service execution unavailable"
+            ) from exc
+        raise
+    return result if held is None else {**result, "water_reservation": held.evidence}
+
+
+# ── proven never to have run ────────────────────────────────────────────────────────────────
+async def release_proven_never_ran(
+    conn: Any, *, tenant_id: str, dispatch_authorization_id: str | None = None
+) -> list[str]:
+    """Release the tenant's automatic reservations whose command provably never opened a valve.
+
+    Proof is the actuator's own record: the plan's only dispatched OPEN ended ``simulated`` or
+    ``device_rejected`` (a signed device answer). No row, ``publish_failed``, ``expired`` and
+    every other state prove nothing and keep the water held. Runs before a new reservation, so
+    unused water is never the reason another field is refused. With an authorization it looks at
+    that one only: a caller that already holds one authorization's rows must not wait for others.
+    """
+    from api.irrigation_closed_loop_runtime import OPEN_COMMANDS
+
+    released: list[str] = []
+    for row in await conn.fetch(
+        _NEVER_RAN_SQL,
+        UUID(tenant_id),
+        sorted(OPEN_COMMANDS),
+        list(_NEVER_RAN_DELIVERY_STATES),
+        dispatch_authorization_id,
+    ):
+        released += await _cancel_group(
+            conn,
+            tenant_id=tenant_id,
+            dispatch_authorization_id=row["execution_ref_id"],
+            reason="command_never_ran",
+        )
+    return released
+
+
+# ── settlement: called right after the as-applied row is written ────────────────────────────
+async def _settle(
+    conn: Any,
+    *,
+    tenant_id: str,
+    dispatch_authorization_id: str,
+    field_id: str,
+    planned_start: datetime,
+    planned_end: datetime,
+    opened: bool,
+    reconciliation: dict[str, Any],
+    quality: str | None,
+) -> dict[str, Any] | None:
+    from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+    from api.irrigation_reservation_lifecycle import transition
+    from api.irrigation_source_binding import aquifer_allocation_blocker
+
+    if not await conn.fetchval(_SCHEMA_READY_SQL):
+        return None
+    applied = reconciliation.get("applied_volume_m3")
+    truth = reconciliation.get("truth") or {}
+    # "blocked": the as-applied record refuses the figure (ADR-0049's named holds), whatever it is.
+    refused = reconciliation.get("status") == "blocked"
+    measured = quality in LEDGER_ELIGIBLE_VOLUME_QUALITIES
+    volume = Decimal(str(applied)) if measured and not refused and applied is not None else None
+    ran = (_instant(truth.get("actual_start_at")), _instant(truth.get("actual_end_at")))
+    correlation = _authorization_correlation(tenant_id, dispatch_authorization_id)
+    await _lock_authorization(conn, tenant_id, dispatch_authorization_id)
+    groups = await _groups(conn, tenant_id, dispatch_authorization_id)
+    current = _current_group(groups)
+    if current is None:
+        if not opened:
+            return None
+        if not groups:
+            # No reservation was ever made: only a well field's use is an exception.
+            if not automatic_reservation_enabled():
+                return None
+            blocker = await aquifer_allocation_blocker(
+                conn, field_id, tenant_id=tenant_id, start=planned_start, end=planned_end
+            )
+            if blocker != AQUIFER_ALLOCATION_UNVERIFIED:
+                return None
+        outcome = {
+            "status": "use_unbooked_no_live_reservation",
+            "volume_m3": None if volume is None else str(volume),
+            "quality": quality,
+            "reservation_held": False,
+            "flags": ["AQUIFER_USE_WITHOUT_LIVE_RESERVATION"],
+        }
+        cancelled = [charged for rows in groups if (charged := _charged(rows)) is not None]
+        if cancelled:
+            # Its reservation is gone but the water was drawn: it still counts on the aquifer.
+            charged = cancelled[-1]
+            others, at = await _drawn_elsewhere(conn, tenant_id, charged, field_id, ran)
+            for aquifer in [charged["shared_resource_id"]] if others is None else others:
+                await _record_use(
+                    conn, tenant_id, charged, correlation, outcome, volume, aquifer=aquifer, at=at
+                )
+        return outcome
+    rows, charged = current
+    reserved = reserved_m3(charged)
+    base = {
+        "aquifer_reservation_id": str(charged["reservation_id"]),
+        "evaluation_id": str(charged["evaluation_id"]),
+        "shared_resource_id": charged["shared_resource_id"],
+        "reserved_m3": str(reserved),
+        "quality": quality,
+    }
+    if charged["aquifer_settled_proven_m3"] is not None:
+        return {
+            **base,
+            "status": "replayed",
+            "proven_m3": str(charged["aquifer_settled_proven_m3"]),
+            "budget_id": str(charged["aquifer_settled_budget_id"]),
+        }
+    if charged["state"] == "reserved":
+        if not opened:
+            released = await release_proven_never_ran(
+                conn, tenant_id=tenant_id, dispatch_authorization_id=dispatch_authorization_id
+            )
+            status = "released_never_ran" if released else "held_start_not_confirmed"
+            flags = [] if released else ["AQUIFER_SETTLEMENT_REQUIRED"]
+            return {**base, "status": status, "reservation_held": not released, "flags": flags}
+        # The device confirmed the OPEN, however late it is known: past the window the charged
+        # row is still held (budgeted rows never expire) and its use is still real. Path members
+        # that charged nothing may have expired with the window and are left as they are.
+        for row in rows:
+            if row["state"] == "reserved":
+                await transition(
+                    conn,
+                    tenant_id=UUID(tenant_id),
+                    reservation_id=row["reservation_id"],
+                    target_state="active",
+                    reason="automatic_irrigation_started",
+                    correlation_id=correlation,
+                )
+        rows, charged = _current_group(await _groups(conn, tenant_id, dispatch_authorization_id))
+    others, at = await _drawn_elsewhere(conn, tenant_id, charged, field_id, ran)
+    if others is not None:
+        # The water did not come (only) from the well it was reserved on: nothing is booked to
+        # that aquifer, and what was measured counts against the one the field draws on.
+        outcome = {
+            **base,
+            "status": "held_source_changed",
+            "measured_m3": None if volume is None else str(volume),
+            "drawn_from_aquifers": others,
+            "reservation_held": True,
+            "flags": ["AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION", "AQUIFER_SETTLEMENT_REQUIRED"],
+        }
+        for aquifer in others or [None]:
+            await _record_use(
+                conn, tenant_id, charged, correlation, outcome, volume, aquifer=aquifer, at=at
+            )
+        return outcome
+    if volume is None and measured and truth.get("actual_volume_m3") is not None:
+        return {
+            **base,
+            "status": "held_measurement_refused",
+            "refused_m3": str(truth["actual_volume_m3"]),
+            "refused_reasons": truth.get("blocking_reasons") or [reconciliation.get("reason")],
+            "reservation_held": True,
+            "flags": ["AQUIFER_MEASUREMENT_REFUSED", "AQUIFER_SETTLEMENT_REQUIRED"],
+        }
+    if volume is None:
+        return {
+            **base,
+            "status": "provisional_unconfirmed",
+            "estimated_m3": reconciliation.get("provisional_volume_m3"),
+            "reservation_held": True,
+            "flags": [],
+        }
+    if volume == 0 and quality != "measured_meter":
+        # The valve opened. Only a totalizer proves that nothing flowed; flow samples of zero may
+        # be the gaps. (A still meter beside a measured flow is refused before it gets here.)
+        return {
+            **base,
+            "status": "zero_use_not_proven",
+            "reservation_held": True,
+            "flags": ["AQUIFER_ZERO_USE_NOT_PROVEN", "AQUIFER_SETTLEMENT_REQUIRED"],
+        }
+    flags = ["AUTOMATIC_USE_EXCEEDED_RESERVATION"] if volume > reserved else []
+    if ran[1] is not None and ran[1] > charged["ends_at"]:
+        flags.append("AQUIFER_USE_OUTSIDE_RESERVED_WINDOW")
+    settled = await settle_measured_use(
+        conn,
+        tenant_id=tenant_id,
+        rows=rows,
+        charged=charged,
+        volume=volume,
+        flags=flags,
+        correlation_id=correlation,
+        release_reason="automatic_irrigation_settled",
+        refusal=AutomaticReservationRefused,
+    )
+    if settled["flags"]:
+        # An overrun is booked in full or, above the share, refused by v170 and still held.
+        await _record_use(
+            conn,
+            tenant_id,
+            charged,
+            correlation,
+            settled,
+            volume,
+            aquifer=charged["shared_resource_id"],
+            at=charged["starts_at"],
+        )
+    return {**base, **settled}
+
+
+async def _drawn_elsewhere(
+    conn: Any,
+    tenant_id: str,
+    charged: Any,
+    field_id: str,
+    ran: tuple[datetime | None, datetime | None],
+) -> tuple[list[str | None] | None, datetime]:
+    """``None`` when the run drew on the charged well alone, else the other aquifers (sorted;
+    ``None`` in the list is a well without a budget), and the instant its use belongs to."""
+    start = ran[0] or charged["starts_at"]
+    end = ran[1] or max(start, charged["ends_at"])
+    wells = await _field_wells(conn, tenant_id, charged, field_id, start=start, end=end)
+    if [well["charged"] for well in wells] == [True]:
+        return None, charged["starts_at"]
+    return [well["aquifer_id"] for well in wells if not well["charged"]], start
+
+
+async def _record_use(
+    conn: Any,
+    tenant_id: str,
+    charged: Any,
+    correlation: UUID,
+    outcome: dict[str, Any],
+    volume: Decimal | None,
+    *,
+    aquifer: str | None,
+    at: datetime,
+    status: str | None = None,
+) -> None:
+    """Put a flagged use on the reservation's own append-only log, once.
+
+    The one place where automatic use that no budget row holds is recorded: ``aquifer_id`` names
+    the aquifer it came from (``null``: unknown, or not to be counted), ``counts_at`` its period.
+    A run nothing measured yet counts as the volume reserved for it until a measurement replaces it.
+    """
+    from api.irrigation_reservation_adapter import ADVISORY_XACT_LOCK_SQL
+    from api.irrigation_source_binding import aquifer_lock_key
+
+    if aquifer is not None:  # a reservation deciding on this aquifer sees it, or waits
+        await conn.execute(ADVISORY_XACT_LOCK_SQL, aquifer_lock_key(tenant_id, aquifer))
+    status = status or outcome["status"]
+    reserved = str(reserved_m3(charged))
+    used = {"estimated_m3": reserved} if volume is None else {"measured_m3": str(volume)}
+    await conn.execute(
+        _RECORD_EVENT_SQL,
+        UUID(tenant_id),
+        charged["reservation_id"],
+        "activated",
+        uuid5(correlation, f"{status}:{volume}:{aquifer}"),
+        correlation,
+        json.dumps(
+            {
+                **used,
+                "reserved_m3": reserved,
+                "settlement": status,
+                "aquifer_id": aquifer,
+                "counts_at": at.isoformat(),
+                "flags": outcome["flags"],
+            }
+        ),
+    )
+
+
+async def unbooked_automatic_use_m3(
+    conn: Any,
+    *,
+    tenant_id: str,
+    shared_resource_id: str,
+    period_start: datetime,
+    period_end: datetime,
+) -> Decimal:
+    """Automatic use of an aquifer that neither its budget nor a live reservation counts.
+
+    Subtract it from the share beside ``daily_used_m3`` and the outstanding reservations. For each
+    recorded use (``_record_use``) it is what exceeds the amount already counted: the settled
+    volume, or the reserved volume while held, or nothing (cancelled, or another aquifer's
+    reservation). A later settlement of that use takes it back to zero by itself.
+    """
+    return await conn.fetchval(
+        _UNBOOKED_USE_SQL, UUID(str(tenant_id)), shared_resource_id, period_start, period_end
+    )
+
+
+async def _refuse_correction(
+    conn: Any, *, plan: Any, outcome: dict[str, Any], late: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Name what a better reading says about water already settled, and that it changes nothing.
+
+    v298 (``guard_aquifer_reservation_settlement``) refuses any second write of a settlement, so
+    neither a correction nor a top-up exists: the budget keeps the settled figure, and the later
+    one and their difference are recorded beside the reservation and returned.
+    """
+    later = (late or {}).get("later_volume_m3")
+    if later is None or outcome.get("proven_m3") is None:
+        return outcome
+    later, settled = Decimal(str(later)), Decimal(outcome["proven_m3"])
+    if later == settled:
+        return outcome
+    flags = [*outcome.get("flags", []), "AQUIFER_SETTLEMENT_CORRECTION_REFUSED"]
+    refused = late.get("later_refused") or []
+    if (
+        not refused
+        and later > Decimal(outcome["reserved_m3"])
+        and "AUTOMATIC_USE_EXCEEDED_RESERVATION" not in flags
+    ):
+        flags.append("AUTOMATIC_USE_EXCEEDED_RESERVATION")
+    outcome = {
+        **outcome,
+        "flags": flags,
+        "correction": {
+            "status": "refused",
+            "reason": "AQUIFER_SETTLEMENT_WRITTEN_ONCE",
+            "settled_m3": str(settled),
+            "later_m3": str(later),
+            "later_quality": late.get("later_quality"),
+            "difference_m3": str(later - settled),
+            "later_refused": refused,
+        },
+    }
+    tenant_id, authorization = str(plan.tenant_id), str(plan.authorization_id)
+    _, charged = _current_group(await _groups(conn, tenant_id, authorization))
+    await _record_use(
+        conn,
+        tenant_id,
+        charged,
+        _authorization_correlation(tenant_id, authorization),
+        outcome,
+        later,
+        # A meter above the settled figure is real use; a weaker later estimate, or a reading the
+        # as-applied record itself refuses, is not counted.
+        aquifer=charged["shared_resource_id"]
+        if late.get("later_quality") == "measured_meter" and not refused
+        else None,
+        at=charged["starts_at"],
+        status="correction_refused",
+    )
+    return outcome
+
+
+async def settle_automatic_irrigation(
+    conn: Any,
+    *,
+    plan: Any,
+    opened: bool,
+    reconciliation: dict[str, Any],
+    volume_quality: str | None,
+    late_evidence: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """What the as-applied record just written does to the dispatch's water reservation.
+
+    ``None`` when the dispatch holds none and needs none. Reservations made while the flag was
+    on are settled whatever the flag says now: turning it off never hides real use. Runs in a
+    savepoint; a settlement fault never loses the as-applied evidence — it is returned, the
+    reservation stays counted, and the sweep tries again while a booked run still holds water.
+    One figure settles: the one the water ledger booked (``late_evidence`` never replaces it).
+    """
+    import asyncpg
+
+    try:
+        async with conn.transaction():
+            outcome = await _settle(
+                conn,
+                tenant_id=str(plan.tenant_id),
+                dispatch_authorization_id=str(plan.authorization_id),
+                field_id=plan.field_id,
+                planned_start=_instant(plan.planned_start_at),
+                planned_end=_instant(plan.planned_end_at),
+                opened=opened,
+                reconciliation=reconciliation,
+                quality=volume_quality,
+            )
+            if outcome is not None:
+                outcome = await _refuse_correction(
+                    conn, plan=plan, outcome=outcome, late=late_evidence
+                )
+                held_id = outcome.get("aquifer_reservation_id")
+                if held_id and await conn.fetchval(
+                    _APPROVAL_FLAG_SQL,
+                    UUID(str(plan.tenant_id)),
+                    UUID(held_id),
+                    _APPROVAL_NOT_STANDING,
+                ):
+                    outcome["flags"] = [*outcome.get("flags", []), _APPROVAL_NOT_STANDING]
+    except (AutomaticReservationRefused, ValueError, asyncpg.PostgresError) as exc:
+        reason = getattr(exc, "sqlstate", None) or str(exc)
+        outcome = {
+            "status": "settlement_refused",
+            "reason": reason,
+            "reservation_held": True,
+            "flags": ["AQUIFER_SETTLEMENT_REQUIRED"],
+        }
+    return outcome
+
+
+async def note_approval_not_standing(conn: Any, *, plan: Any, state: dict[str, Any] | None) -> None:
+    """The valve ran, but the owner no longer stands by the plan: keep that on the reservation.
+
+    Its water settles like any other run's; the flag stays with every later answer about it.
+    """
+    if not state or state.get("bound") is not False or not await conn.fetchval(_SCHEMA_READY_SQL):
+        return
+    tenant_id, authorization = str(plan.tenant_id), str(plan.authorization_id)
+    correlation = _authorization_correlation(tenant_id, authorization)
+    await _lock_authorization(conn, tenant_id, authorization)
+    for rows in await _groups(conn, tenant_id, authorization):
+        if (charged := _charged(rows)) is not None:
+            await conn.execute(
+                _RECORD_EVENT_SQL,
+                UUID(tenant_id),
+                charged["reservation_id"],
+                "activated",
+                uuid5(correlation, _APPROVAL_NOT_STANDING),
+                correlation,
+                json.dumps(
+                    {
+                        "flags": [_APPROVAL_NOT_STANDING],
+                        "plan_state": state.get("plan_state"),
+                        "review_state": state.get("review_state"),
+                    }
+                ),
+            )
+
+
+async def water_held_by_unrecorded_run(
+    conn: Any, *, tenant_id: str, execution_plan_id: str | None
+) -> dict[str, Any] | None:
+    """The water a dispatched run still holds although no as-applied record could be made of it."""
+    rows = await conn.fetch(_HELD_FOR_PLAN_SQL, UUID(tenant_id), execution_plan_id)
+    if not rows:
+        return None
+    return {
+        "status": "held_run_not_recorded",
+        "aquifer_reservation_id": str(rows[0]["reservation_id"]),
+        "state": rows[0]["state"],
+        "reservation_held": True,
+        "flags": ["AQUIFER_SETTLEMENT_REQUIRED"],
+    }
+
+
+async def return_unused_water(conn: Any, *, tenant_id: str) -> None:
+    """The sweep's housekeeping: ``release_proven_never_ran`` that never breaks its caller."""
+    import asyncpg
+
+    try:
+        async with conn.transaction():
+            released = await release_proven_never_ran(conn, tenant_id=tenant_id)
+    except (AutomaticReservationRefused, ValueError, asyncpg.PostgresError):
+        logger.exception("unused automatic irrigation water stays held")
+    else:
+        if released:
+            logger.info("automatic irrigation water returned, never ran: %s", released)
+
+
+# ── the proof another gate can ask for ──────────────────────────────────────────────────────
+async def automatic_reservation_blocker(
+    conn: Any,
+    *,
+    tenant_id: str,
+    dispatch_authorization_id: str,
+    field_id: str,
+    device_id: str,
+    duration_ms: int,
+    now: datetime | None = None,
+) -> str | None:
+    """``None`` when this opening's water is held right now; otherwise the named reason it is not.
+
+    For a field that draws on a well (``aquifer_allocation_blocker`` says so); it does not ask
+    that itself. Read only: no lock and no write, so it runs inside a ``read_snapshot`` transaction
+    under the tenant's RLS. The id is the dispatch authorization's, as decision-service returns it
+    with the claimed request, never one named in the command payload. Database errors propagate:
+    the caller holds the valve when it cannot read.
+
+    It proves a live reservation for the whole duration, not that the valve's flow stays within
+    the reserved volume.
+    """
+    now = now or datetime.now(UTC)
+    until = now + timedelta(milliseconds=duration_ms)
+    rows = await conn.fetch(
+        _PREOPEN_SQL,
+        UUID(str(tenant_id)),
+        dispatch_authorization_id,
+        field_id,
+        device_id,
+        now,
+        until,
+    )
+    charged = [row for row in rows if row["shared_resource_id"]]
+    if any(row["aquifer_settled_proven_m3"] is not None for row in charged):
+        return "automatic_well_reservation_settled"
+    live = [row for row in charged if row["state"] in ("reserved", "active")]
+    if not live:
+        return "automatic_well_reservation_required"
+    path = [row for row in rows if row["evaluation_id"] == live[0]["evaluation_id"]]
+    if len(live) > 1 or any(row["state"] not in ("reserved", "active") for row in path):
+        return "automatic_well_reservation_not_live"
+    if not live[0]["for_this_opening"]:
+        return "automatic_well_reservation_not_for_this_opening"
+    if not live[0]["from_the_fields_well"]:
+        return "automatic_well_reservation_source_changed"
+    if not (live[0]["starts_at"] <= now and until <= live[0]["ends_at"]):
+        return "automatic_well_reservation_outside_window"
+    return None
+
+
+# ── the other platform path that can name an irrigation command ─────────────────────────────
+async def refuse_ungoverned_irrigation(conn: Any, *, tenant_id: str, field_id: str) -> None:
+    """Phase 9's IoT queue carries no authorization or volume: a well field may not use it."""
+    from api.irrigation_source_binding import aquifer_allocation_blocker
+
+    now = datetime.now(UTC)
+    blocker = await aquifer_allocation_blocker(
+        conn, field_id, tenant_id=tenant_id, start=now, end=now + timedelta(days=1)
+    )
+    if blocker is not None:
+        raise AutomaticReservationRefused("AQUIFER_IRRIGATION_REQUIRES_DISPATCH_AUTHORIZATION")

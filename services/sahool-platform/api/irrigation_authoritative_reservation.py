@@ -115,12 +115,15 @@ async def reserve_authoritative_intent(
     correlation_id: UUID,
     activation_guard=None,
     aquifer_budget_digest: str | None = None,
+    idempotency_key: str | None = None,
 ) -> ReservationOutcome:
     """Reserve one target's resolved path; a well field also charges its aquifer share.
 
     ``aquifer_budget_digest`` is the ``budget_digest`` of the ``remaining_aquifer_allocation``
     view the plan was made from. It is required when the field draws on a well
     (``AQUIFER_BUDGET_DIGEST_REQUIRED``) and ignored otherwise.
+    ``idempotency_key`` defaults to the adapter's ``<ref type>:<ref id>``; a caller that may
+    reserve again for one execution after an earlier reservation was released names its own.
     Unless explicitly injected by an internal test, use the existing owner activation
     adapter; it reads the enforcement flag fresh and refuses before reservation writes.
     """
@@ -197,6 +200,7 @@ async def reserve_authoritative_intent(
         calculation_model_version=calculation_model_version,
         execution_port=execution_port,
         correlation_id=correlation_id,
+        idempotency_key=idempotency_key,
         canonical_hydraulic_capability_id=resolved.capability_id,
         capability_digest=resolved.capability_digest,
         activation_guard=(
