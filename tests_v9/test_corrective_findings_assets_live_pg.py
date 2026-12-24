@@ -1188,18 +1188,44 @@ def test_a_row_registered_at_a_farm_the_caller_cannot_see_is_still_taken(monkeyp
                 "asset_reference_already_registered",
             )
             await s.post("manager", there, pump(s.equipment2))
-            # The caller's own scope is back after the check: this farm stays closed to it.
-            await s.sql_refused(
-                "manager",
-                "42501",
-                "INSERT INTO farm_assets (tenant_id, farm_id, kind, client_operation_id,"
-                " request_digest, registered_by) VALUES ($1::uuid, $2, 'road', gen_random_uuid(),"
-                " repeat('a', 64), $3)",
-                s.tenant,
-                s.farm,
-                manager,
-                enforce=True,
+            # The caller's own scope is back after the check, within the statement and after a
+            # refusal: the first farm stays closed to it.
+            insert = (
+                "INSERT INTO farm_assets (tenant_id, farm_id, kind, equipment_id,"
+                " client_operation_id, request_digest, registered_by) SELECT $1::uuid, $2, 'pump',"
+                " $4, gen_random_uuid(), repeat('a', 64), $3"
             )
+            look = "SELECT current_setting('app.enforce_farm_scope'), array_agg(farm_id) FROM farms"
+            scoped = ("on", [s.farm2])
+            conn = await asyncpg.connect(DSN)
+            try:
+                tx = conn.transaction()
+                await tx.start()
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true),"
+                    " set_config('app.current_user_id', $2, true),"
+                    " set_config('app.current_role', 'manager', true),"
+                    " set_config('app.enforce_farm_scope', 'on', true)",
+                    s.tenant,
+                    manager,
+                )
+                put = await conn.fetchrow(
+                    f"{insert} RETURNING current_setting('app.enforce_farm_scope')",
+                    *(s.tenant, s.farm2, manager, None),
+                )
+                assert put[0] == "on" and tuple(await conn.fetchrow(look)) == scoped
+                for farm, equipment, code in (
+                    (s.farm2, s.equipment, "SH030"),
+                    (s.farm, None, "42501"),
+                ):
+                    with pytest.raises(asyncpg.PostgresError) as err:
+                        async with conn.transaction():
+                            await conn.execute(insert, s.tenant, farm, manager, equipment)
+                    assert err.value.sqlstate == code
+                    assert tuple(await conn.fetchrow(look)) == scoped
+                await tx.rollback()
+            finally:
+                await conn.close()
 
     run(target())
 

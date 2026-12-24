@@ -99,7 +99,8 @@ What it did not hold:
 - Raw SQL only: a measured value stored without its `value` object passes the comparison check. The
   routes don't write one.
 - An asset's row is checked against every farm of the tenant, also with `SAHOOL_FARM_SCOPE_ENFORCE`
-  on. So a caller can learn that a row is registered at a farm they cannot see, but not at which.
+  on. So a caller can learn that a row is registered at, or belongs to, a farm they cannot see, but
+  not which farm.
 - With that switch on, some refusals read 404 instead of 403, because the caller no longer sees the
   row. The switch is off by default, and this service's live suite runs with it off but for one test.
 - `maintenance_id` has no foreign key: the platform owns that table and may delete a record. The

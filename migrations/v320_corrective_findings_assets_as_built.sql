@@ -438,15 +438,18 @@ $$;
 -- and one row stands behind one asset that is not retired. The advisory lock serialises two
 -- registrations.
 -- This guard alone reads across the tenant's farms: a row that stands behind an asset of a farm the
--- caller cannot see is taken all the same. The caller's own scope is back when it returns, so the
--- insert itself is still checked against it. Tenant isolation is not touched.
+-- caller cannot see is taken all the same. It puts the caller's own scope back before it returns, so
+-- the insert itself is still checked against it, and a refusal undoes the change with the rest of the
+-- statement. Tenant isolation is not touched. (A setting on the function would need a superuser.)
 CREATE OR REPLACE FUNCTION farm_asset_guard() RETURNS trigger LANGUAGE plpgsql
-    SET search_path = pg_catalog, pg_temp SET app.enforce_farm_scope = 'off' AS $$
+    SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
+    v_scope text := COALESCE(current_setting('app.enforce_farm_scope', true), '');
     v_place record;
     v_node text;
 BEGIN
     NEW.registered_at := clock_timestamp();
+    PERFORM set_config('app.enforce_farm_scope', 'off', true);
     IF NEW.hydraulic_node_id IS NOT NULL THEN
         SELECT node_type INTO v_node FROM public.irrigation_hydraulic_nodes
          WHERE tenant_id = NEW.tenant_id AND id = NEW.hydraulic_node_id;
@@ -476,6 +479,7 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'asset_reference_already_registered' USING ERRCODE = 'SH030';
     END IF;
+    PERFORM set_config('app.enforce_farm_scope', v_scope, true);
     RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS farm_asset_guard ON farm_assets;
