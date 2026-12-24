@@ -597,6 +597,19 @@ def rests_on(row, day_before, auto_created_by: str = AUTO_CREATED_BY) -> bool | 
     return abs(again["depletion_mm"] - stored) <= SAME_BALANCE_MM
 
 
+def stands_too_low(row, day_before, auto_created_by: str = AUTO_CREATED_BY) -> bool:
+    """Does ``day_before`` give a drier balance than the one stored on ``row``?
+
+    The day before was corrected upwards and the days after it were not computed again. The
+    stored balance is no upper bound then, and a zero that follows from it is not exact.
+    """
+    again = _rebuilt_on(row, day_before, auto_created_by)
+    stored = _finite(row["depletion_mm"])
+    if again is None or stored is None:
+        return False
+    return again["depletion_mm"] - stored > SAME_BALANCE_MM
+
+
 #: What ended the carry of a person's balance: a day with a start of its own.
 CARRY_ENDED_BY_PERSON = "person_entry"
 CARRY_ENDED_BY_MEASUREMENT = "calibrated_measurement"

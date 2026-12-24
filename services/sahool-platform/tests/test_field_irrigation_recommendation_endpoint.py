@@ -1098,6 +1098,32 @@ async def test_unknown_applied_water_declares_absence_not_a_forward_depletion(mo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_a_held_field_is_told_why_and_what_frees_it(monkeypatch):
+    from api import water_ledger_auto
+
+    reasons = ["entry_order_not_kept:2026-11-05", "irrigation_run:7"]
+
+    async def runs(_conn, _field_id):
+        return {"blocking": reasons, "carried_unmeasured": []}
+
+    monkeypatch.setattr(water_ledger_auto, "provisional_automatic_runs", runs)
+    _patch(monkeypatch, _FakeConn(depletion_mm=60.0, decision="auto:daily_balance"))
+    held = await field_irrigation_recommendation("fld_1", _REQ, user=object())
+    assert held["status"] == "insufficient_data" and held["recommendation"] is None
+    assert held["inputs"]["applied_water_status"] == "volume_untracked"
+    hold = held["inputs"]["applied_water_hold"]
+    assert hold["field_id"] == "fld_1" and hold["freed_by"] == "new_depletion_entry"
+    assert [r["code"] for r in hold["reasons"]] == ["entry_order_not_kept", "water_not_in_balance"]
+    assert any(hold["message_ar"] in lim for lim in held["limitations"])
+
+    reasons.clear()
+    _patch(monkeypatch, _FakeConn(depletion_mm=60.0, decision="auto:daily_balance"))
+    free = await field_irrigation_recommendation("fld_1", _REQ, user=object())
+    assert free["inputs"]["applied_water_hold"] is None and free["recommendation"] is not None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_a_recorded_day_over_unrecorded_days_inherits_the_unknown(monkeypatch):
     """العلَمُ يوميٌّ لا يرث — يومٌ مُسجَّلٌ فوق أيّامٍ بلا سجلّ يبقى استنزافُه حدّاً أعلى."""
     _patch(

@@ -390,7 +390,8 @@ SELECT 'farm', 'farm_operation:' || o.operation_id, FALSE, w.record_date, w.reco
 """
 
 _LEDGER_ROWS_SQL = (
-    "SELECT ledger_date, depletion_mm, decision, created_by, created_at, irrigation_reported_by,"
+    "SELECT ledger_date, depletion_mm, decision, created_by, created_at, updated_at,"
+    " irrigation_reported_by,"
     " irrigation_source, etc_mm, rain_mm, rain_source, irrigation_mm, taw_mm, raw_mm"
     " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2"
 )
@@ -401,42 +402,32 @@ _NOT_ENDED = _dt.datetime(9000, 1, 1, tzinfo=_dt.UTC)
 #: Two sums of the same stored depths differ by rounding only (mm).
 _SAME_DEPTH_MM = 0.005
 
-#: When this tenant's ledger began to keep the time of a report. ``created_at`` of a day whose
-#: total a person reported is when they reported it only since then; in an older row it is when
-#: the row was opened, usually by the day's first pass, before any of its water. The setting is
-#: written once, by the first pass of the worker, or with a person's first entry when that comes
-#: before it, and only its own ``created_at`` counts. It says when this code began to run, which is
-#: one moment for all the tenant's fields, so whatever writes it first writes it for all of them.
+#: When this tenant's ledger began to keep the time of an entry. Since then ``created_at`` of a row
+#: a person wrote is when they stated its balance, or its total when it has none. In an older row it
+#: is when the row was opened, which is the earliest that entry can have been. The setting is written
+#: once, with the first entry a person makes through this code, and only its own ``created_at``
+#: counts. Without it every row is an older one.
 REPORT_TIMES_SETTING = "water_report_times_since"
+
+#: ``<this>:<day>``: a day whose balance and irrigation a person entered through code that did not
+#: keep which came first. The irrigation may be missing from the balance.
+ENTRY_ORDER_NOT_KEPT = "entry_order_not_kept"
+
 _REPORT_TIMES_SQL = (
     "SELECT s.created_at FROM fields f JOIN settings s ON s.tenant_id = f.tenant_id"
     " WHERE f.field_id = $1 AND s.scope = 'irrigation' AND s.key = $2"
 )
 _KEEP_REPORT_TIMES_SQL = (
     "INSERT INTO settings (setting_id, tenant_id, scope, key, updated_by, created_at, updated_at)"
-    " SELECT 'set_' || substr(md5(tenant_id::text || $1), 1, 32), tenant_id, 'irrigation', $1,"
-    " $2, now(), now() FROM ({tenants}) t"
+    " SELECT 'set_' || substr(md5(tenant_id::text || $2), 1, 32), tenant_id, 'irrigation', $2,"
+    " $3, now(), now() FROM fields WHERE field_id = $1"
     " ON CONFLICT (tenant_id, scope, key) DO NOTHING"
 )
-_TENANT_OF_FIELD_SQL = "SELECT tenant_id FROM fields WHERE field_id = $3"
-#: In one order, so that two passes at once wait for each other and never both ways.
-_TENANTS_WITH_FIELDS_SQL = (
-    "SELECT DISTINCT tenant_id FROM fields WHERE tenant_id IS NOT NULL ORDER BY tenant_id"
-)
 
 
-async def keep_report_times(conn, field_id: str | None = None) -> None:
-    """From now on ``created_at`` of a reported day is the time of the report.
-
-    For the tenant of ``field_id``; without one, for every tenant the connection can see.
-    """
-    tenants = _TENANTS_WITH_FIELDS_SQL if field_id is None else _TENANT_OF_FIELD_SQL
-    await conn.execute(
-        _KEEP_REPORT_TIMES_SQL.format(tenants=tenants),
-        REPORT_TIMES_SETTING,
-        AUTO_CREATED_BY,
-        *(() if field_id is None else (field_id,)),
-    )
+async def keep_report_times(conn, field_id: str) -> None:
+    """From now on ``created_at`` of a person's entry is the time of the entry."""
+    await conn.execute(_KEEP_REPORT_TIMES_SQL, field_id, REPORT_TIMES_SETTING, AUTO_CREATED_BY)
 
 
 def ledger_anchor(rows) -> tuple[_dt.date | None, _dt.datetime | None, list[str]]:
@@ -451,23 +442,26 @@ def ledger_anchor(rows) -> tuple[_dt.date | None, _dt.datetime | None, list[str]
       it was computed from another start, or it rests on a balance that is no upper bound;
     * a person's depletion, zero included, when every later balance is the one it gives.
     """
-    from api.water_ledger_inputs import measured_start, rests_on
+    from api.water_ledger_inputs import measured_start, rests_on, stands_too_low
 
     if not rows:
         return None, None, []
     unbounded = False  # does the row stand on a balance whose error has no known direction?
     bounded: list[bool] = []
+    before = None
     for row in reversed(rows):
         notes = ledger_notes_from_decision(row["decision"]) or []
-        if DIRECTION_UNKNOWN_NOTE in notes:
+        if DIRECTION_UNKNOWN_NOTE in notes or stands_too_low(row, before):
             unbounded = True
         elif (
             row["created_by"] != AUTO_CREATED_BY
             or _BOOTSTRAP_NOTE in notes
             or measured_start(row) is not None
+            or stated_over(row)
         ):
             unbounded = False  # a start of its own
         bounded.append(not unbounded)
+        before = row
     bounded.reverse()
 
     missing: list[str] = []
@@ -480,7 +474,8 @@ def ledger_anchor(rows) -> tuple[_dt.date | None, _dt.datetime | None, list[str]
             if link is False:
                 missing.append(f"ledger_day_not_recomputed:{day}")
             zero = float(row["depletion_mm"]) <= 0 and sound
-            if _BOOTSTRAP_NOTE in notes or (zero and link is not False):
+            starts = _BOOTSTRAP_NOTE in notes and not stated_over(row)
+            if starts or (zero and link is not False):
                 return day, None, missing
             rests = rests and link is True
         elif row["decision"] in _LEGACY_AS_APPLIED_DECISIONS:
@@ -508,6 +503,13 @@ class _Balance:
         self.days = {row["ledger_date"]: row for row in rows}
         balances = [row for row in rows if row["depletion_mm"] is not None]
         self.anchor, self.stated_at, self.missing = ledger_anchor(balances)
+        self.missing += [
+            f"{ENTRY_ORDER_NOT_KEPT}:{row['ledger_date']}"
+            for row in balances
+            if (self.anchor is None or row["ledger_date"] >= self.anchor)
+            and not self._entry_times_kept(row)
+            and self._order_unknown(row)
+        ]
         self.balance_days = sorted(row["ledger_date"] for row in balances)
         self.newest = self.balance_days[-1] if balances else None
         self.stated = [row for row in balances if self._persons(row)]
@@ -530,6 +532,14 @@ class _Balance:
             and row["decision"] not in _LEGACY_AS_APPLIED_DECISIONS
         )
 
+    def _order_unknown(self, row) -> bool:
+        """May the irrigation of this older row have been entered after the balance beside it?"""
+        if not row["irrigation_mm"] or row["updated_at"] <= row["created_at"]:
+            return False
+        if self._persons(row):
+            return row["irrigation_reported_by"] is None and row["irrigation_source"] is None
+        return stated_over(row) and row["irrigation_reported_by"] is not None
+
     def _persons(self, row) -> bool:
         return self._owned(row) and row["depletion_mm"] is not None
 
@@ -545,18 +555,16 @@ class _Balance:
         # An entry may be dated ahead of the day it was made on.
         return min(self.anchor, self.stated_at.astimezone(ZoneInfo(self.tz)).date())
 
-    def _reported_at(self, row) -> _dt.datetime:
-        """When a person said how much water the day of ``row`` had.
+    def _entry_times_kept(self, row) -> bool:
+        """Is ``created_at`` when a person stated what is in ``row``?"""
+        return self.times_since is not None and row["created_at"] >= self.times_since
 
-        A row from before report times were kept does not say (without the setting every row is
-        one). The report was the day's total then too, and the worker took it so: the water of
-        that day counts as reported by its end.
+    def _reported_by(self, row) -> _dt.datetime:
+        """The latest a person can have said how much water the day of ``row`` had: not after the
+        row was last written, nor after entry times were kept, unless ``created_at`` is that time.
         """
-        since = self.times_since or _NOT_ENDED
-        if row["created_at"] >= since:
-            return row["created_at"]
-        day_ends = self._day_starts(row["ledger_date"] + _dt.timedelta(days=1))
-        return max(row["created_at"], min(day_ends, since))
+        latest = min(row["updated_at"], self.times_since or _NOT_ENDED)
+        return max(row["created_at"], latest)
 
     def _read_before(self, day: _dt.date, ended: _dt.datetime) -> bool:
         """Did the balance start from a reading taken before this older water had ended?"""
@@ -592,7 +600,8 @@ class _Balance:
             return water["last_day"] <= day  # stated after it ended: ``reaches`` asked
         if row is not None and is_persons_total(row):
             # The day's whole water, as a person knew it when they reported it.
-            return self._reported_at(row) >= water["ended"]
+            # ``created_at`` is that time, or in an older row the earliest it can have been.
+            return row["created_at"] >= water["ended"]
         if water["source"] == "farm":
             return row is not None and row["irrigation_source"] == "farm_ledger"
         if water["source"] != "run":
@@ -625,11 +634,26 @@ class _Balance:
                 name = f"irrigation_reported_after_balance:{day}"
                 if not self.followed(day, day_ends) and name not in self.missing:
                     out.append(name)
-            elif row["irrigation_mm"] and (is_persons_total(row) or self._owned(row)):
-                ended = min(row["created_at"], day_ends)
+            elif f"{ENTRY_ORDER_NOT_KEPT}:{day}" in self.missing:
+                continue  # named already
+            elif row["irrigation_mm"] and (
+                # A farm record has a time of its own, and is asked for by it.
+                is_persons_total(row) or self._owned(row) and row["irrigation_source"] is None
+            ):
+                ended = min(self._reported_by(row), day_ends)
                 if not self.followed(day, ended) and not self.reaches(day, ended):
                     out.append(f"irrigation_reported_not_in_balance:{day}")
         return out
+
+
+def stated_over(row) -> bool:
+    """A worker's computed row whose balance a person replaced before that took the row over."""
+    return (
+        row["created_by"] == AUTO_CREATED_BY
+        and row["depletion_mm"] is not None
+        and row["taw_mm"] is None
+        and ledger_notes_from_decision(row["decision"]) is not None
+    )
 
 
 def is_persons_total(row) -> bool:
@@ -641,6 +665,50 @@ def is_persons_total(row) -> bool:
         and not reporter.startswith(("as_applied:", "manual_as_applied:"))
         and row["irrigation_source"] is None
     )
+
+
+#: What a held field's reasons say to a person. Any other name is a record of water by its id.
+_HOLD_REASON_AR = {
+    ENTRY_ORDER_NOT_KEPT: (
+        "أُدخل ليوم {day} استنزافٌ وريٌّ قبل أن يحفظ النظامُ وقتَ الإدخال، فقد يكون الريُّ بعد "
+        "الاستنزاف وغيرَ محسوبٍ فيه"
+    ),
+    "irrigation_reported_after_balance": "سُجِّل ريٌّ ليوم {day} بعد إدخال استنزافه، فهو ليس محسوباً فيه",
+    "irrigation_reported_not_in_balance": "الريُّ المسجَّل ليوم {day} ليس في الاستنزاف الحاليّ",
+    "ledger_day_not_recomputed": "تغيّر ماضي الدفتر ولم يُعَد حسابُ يوم {day} عليه",
+}
+_WATER_NOT_IN_BALANCE = "water_not_in_balance"
+_WATER_NOT_IN_BALANCE_AR = "ماءٌ مسجَّل ({record}) لا يثبت أنّه محسوبٌ في الاستنزاف"
+
+
+async def applied_water_hold(conn, field_id, status) -> dict | None:
+    """Why the field's balance is not stated as recorded, and what frees it, for a person to read.
+
+    ``None``: no water is missing from the balance (``status`` alone says what is unknown).
+    """
+    if status == APPLIED_WATER_RECORDED:
+        return None
+    reasons = []
+    for name in (await provisional_automatic_runs(conn, field_id))["blocking"]:
+        code, _, day = name.partition(":")
+        if code in _HOLD_REASON_AR:
+            text = _HOLD_REASON_AR[code].format(day=day)
+            reasons.append({"code": code, "ledger_date": day, "text_ar": text})
+        else:
+            text = _WATER_NOT_IN_BALANCE_AR.format(record=name)
+            reasons.append({"code": _WATER_NOT_IN_BALANCE, "record": name, "text_ar": text})
+    if not reasons:
+        return None
+    return {
+        "field_id": field_id,
+        "reasons": reasons,
+        "freed_by": "new_depletion_entry",
+        "message_ar": (
+            f"الحقل {field_id}: رصيدُ الماء موقوفٌ ولا يُعتمَد للريّ الآليّ، لأنّ ماءً قد لا يكون محسوباً فيه. "
+            "أغلِق أيَّ صمّامٍ مفتوح، ثمّ أدخِل استنزافَ اليوم (depletion_mm) بعد انتهاء كلّ ريّ، فيُحرَّر الحقلُ فوراً. "
+            "وإن كان الرقمُ هو المسجَّلَ لليوم نفسه فأدخِل استنزافَ اليوم التالي."
+        ),
+    }
 
 
 async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
@@ -771,10 +839,12 @@ _APPLIED_WATER_LIMITATION = {
 }
 
 
-def applied_water_limitation_notes(status: str | None) -> list[str]:
+def applied_water_limitation_notes(status: str | None, hold: dict | None = None) -> list[str]:
     """قيدُ المخرَج الذي يُسمّي **لماذا** الاستنزافُ حدٌّ أعلى (لا خصمَ ثانٍ من الثقة)."""
-    note = _APPLIED_WATER_LIMITATION.get(status)
-    return [note] if note else []
+    notes = [_APPLIED_WATER_LIMITATION.get(status)]
+    if hold:
+        notes.append(f"applied_water_hold — {hold['message_ar']}")
+    return [note for note in notes if note]
 
 
 def compute_daily_ledger_entry(

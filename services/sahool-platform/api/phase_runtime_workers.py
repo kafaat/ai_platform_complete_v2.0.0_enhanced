@@ -621,12 +621,13 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
     from api.soil_enrichment import extract_texture, latest_lab_texture_row
     from api.water_ledger_auto import (
         AUTO_CREATED_BY,
+        applied_water_hold,
         compute_daily_ledger_entry,
         forecast_day_for_ledger_date,
         gap_irrigation_by_day,
-        keep_report_times,
         manual_entry_takes_precedence,
         reported_irrigation,
+        resolve_applied_water_status,
     )
     from api.water_ledger_compute import catch_up_past_days, lock_field_ledger
     from api.water_ledger_inputs import (
@@ -656,14 +657,6 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
     today = _dt.datetime.now(ZoneInfo(ledger_tz)).date()
     processed = 0
     async with pool.acquire() as conn:
-        # Before any field: a pass can take long, and water applied until this is stored counts as
-        # part of a day's total that a person entered before this code ran.
-        try:
-            await keep_report_times(conn)
-        except Exception as exc:  # noqa: BLE001 — older totals keep counting as the whole day's
-            logging.getLogger(__name__).warning(
-                "start of report times not stored: %s", type(exc).__name__
-            )
         # DAILY-WATER-LEDGER-FIRST-50-FIELDS-ONLY-01: كان ``LIMIT 50`` بلا ترتيب يُعالج أوّل خمسين
         # حقلاً كيفما اتّفق، وتبقى البقيّةُ بلا دفترٍ بلا مؤشّر. صار تقسيماً بالمفتاح على ``field_id``
         # حتّى تُستنفَد الحقول، وموسمٌ نشطٌ واحدٌ لكلّ حقل (الأحدث زراعةً) — موسمان نشطان كانا
@@ -1125,8 +1118,19 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             continue  # الإنسان سيّد الدفتر — كُتِب القيد بعد قراءتنا.
                         processed += 1
                     # Governed bridge: candidate creation is deterministic and default-off.
-                    from api.water_decision_bridge import process_water_deficit
+                    from api.water_decision_bridge import bridge_enabled, process_water_deficit
 
+                    applied_hold = None
+                    if bridge_enabled():
+                        # The day's own notes do not know water that is in no row, and the bridge
+                        # approves only a balance that is stated as recorded.
+                        async with conn.transaction():
+                            await _set_tenant(conn, row["tenant_id"])
+                            applied_status = await resolve_applied_water_status(
+                                conn, field_id, entry
+                            )
+                            applied_hold = await applied_water_hold(conn, field_id, applied_status)
+                        entry = {**entry, "applied_water_status": applied_status}
                     bridge_result = await process_water_deficit(
                         tenant_id=str(row["tenant_id"]),
                         field_id=field_id,
@@ -1158,6 +1162,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                     {
                                         **bridge_result,
                                         "field_id": field_id,
+                                        "applied_water_hold": applied_hold,
                                         "season_id": str(row["season_id"])
                                         if row["season_id"]
                                         else None,

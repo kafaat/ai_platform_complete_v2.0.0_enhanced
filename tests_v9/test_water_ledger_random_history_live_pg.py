@@ -927,12 +927,13 @@ class Corrected(Older):
         # On the bootstrap day, after its last pass: 25 mm where the worker itself writes 6.9.
         "a balance on the first day": {0: [(1350, "states", 25.0, 0)]},
     }
-    #: How far the balance is from the truth at the switch, with nothing that shows it.
+    #: How far the balance is from the truth at the switch, and what says that it may be.
     WRONG = {
-        "water after a balance": 4.3,
-        "water after a balance for tomorrow": 4.3,
-        "a balance the worker wrote over": 5 * 6.9 - 30.0,
-        "a balance on the first day": 0.0,
+        "water after a balance": (4.3, "entry_order_not_kept"),
+        "water after a balance for tomorrow": (4.3, "irrigation_reported_not_in_balance"),
+        # Known limit: what the older worker wrote over is gone, and nothing shows it.
+        "a balance the worker wrote over": (5 * 6.9 - 30.0, None),
+        "a balance on the first day": (0.0, None),
     }
 
     def plan(self):
@@ -970,7 +971,6 @@ async def _written_before(monkeypatch, field: Older):
         before.setattr(router, "day_before_entry", _nothing)
         before.setattr(router, "carry_entry", _nothing)
         before.setattr(router, "keep_report_times", _nothing)
-        before.setattr(field.live.auto, "keep_report_times", _nothing)
         before.setattr(compute, "catch_up_past_days", _nothing)
         await field.run()
 
@@ -981,7 +981,7 @@ async def _written_before(monkeypatch, field: Older):
 async def test_a_ledger_from_before_past_days_were_settled_recovers_by_itself(monkeypatch, kind):
     """The day this code is first deployed, for every field that has a ledger."""
     from_before = ("ledger_day_not_recomputed:", "irrigation_run:")
-    held_at_first = 0
+    held_at_first = freed = 0
     async with Live(monkeypatch) as live:
         for seed in range(_FIRST_SEED, _FIRST_SEED + 4):
             field = Older(live, seed, kind)
@@ -992,7 +992,7 @@ async def test_a_ledger_from_before_past_days_were_settled_recovers_by_itself(mo
                 await History.check(field)
                 assert all(name.startswith(from_before) for name in held), held
                 held_at_first += bool(held)
-                if kind in ("same day", "metered"):  # no water came after the day's last pass
+                if kind == "same day":
                     assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
 
                 # One pass of the worker, and nobody has touched the past.
@@ -1001,6 +1001,18 @@ async def test_a_ledger_from_before_past_days_were_settled_recovers_by_itself(mo
                 await field.worker()
                 status, held, off = await field.reads()
                 await History.check(field)
+                if kind == "metered" and held:
+                    # Each total was entered after its day's run, but the older code did not keep
+                    # that: only a new balance says so.
+                    assert all(name.startswith("irrigation_run:") for name in held), held
+                    assert abs(off) <= _ROUNDING_MM and status != "recorded"
+                    field.model.stated[field.today] = (off := 17.0, field.now)
+                    await field.post(field.today, depletion_mm=off)
+                    held, freed = await field.held(), freed + 1
+                    field.now = field.midnight(field.days + 1) + 60 * _MIN
+                    await live.set_clock(field)
+                    await field.worker()
+                    _status, _held, off = await field.reads()
                 assert held == [], held
                 if kind == "unmeasured":  # nobody knows how much: still said, and still so
                     assert status != "recorded" and off > 1
@@ -1018,6 +1030,7 @@ async def test_a_ledger_from_before_past_days_were_settled_recovers_by_itself(mo
                 await live.forget(field)
     if kind in ("late", "long ago", "after the pass"):
         assert held_at_first, "none of these ledgers needed settling"
+    assert bool(freed) == (kind == "metered")
 
 
 @pytest.mark.parametrize("kind", sorted(Corrected.ENTRIES))
@@ -1036,19 +1049,22 @@ async def test_a_new_balance_ends_what_an_older_ledger_cannot_say(monkeypatch, k
         try:
             await _written_before(monkeypatch, field)
             status, held, off = await field.reads()
-            assert (status, held) == ("recorded", []), "nothing in the ledger shows it"
             if kind == "a correction of an earlier day":
+                # Its zero follows from the balance before the correction, so it is no proof.
                 newest = (await field.rows())[field.today]
                 assert newest["depletion_mm"] == 0.0 and off < -10
+                assert status != "recorded"
+                assert held and all(h.startswith("ledger_day_not_recomputed:") for h in held), held
                 # The correction is still in the ledger: the next pass carries it.
                 status, held, off = await next_day(field.days)
                 assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
             else:
-                # Known limit: the older code kept no trace of it, and waiting does not end it.
-                wrong = pytest.approx(field.WRONG[kind], abs=_ROUNDING_MM)
-                assert off == wrong
-                status, held, off = await next_day(field.days)
-                assert (status, held) == ("recorded", []) and off == wrong
+                wrong, name = field.WRONG[kind]
+                for _day in range(2):  # and waiting does not end it
+                    assert off == pytest.approx(wrong, abs=_ROUNDING_MM)
+                    assert [h.split(":")[0] for h in held] == ([name] if name else []), held
+                    assert (status == "recorded") == (name is None), status
+                    status, held, off = await next_day(field.days)
             field.now += _MIN
             await live.set_clock(field)
             await field.states(18.0)
@@ -1095,49 +1111,10 @@ class Upgraded(Older):
         )
 
 
-async def test_water_after_the_first_pass_is_not_in_a_total_from_before_it(monkeypatch):
-    """The lab's seeds 1303 and 1494: 5.0 mm reported, the upgrade, 8.7 mm two hours after it.
-    It was read as part of the 5.0, and the balance lacked it with nothing that said so."""
-    async with Live(monkeypatch) as live:
-        field = Upgraded(live, _FIRST_SEED)
-        try:
-            await _written_before(monkeypatch, field)
-            # None of this may keep the pass from saying since when: a field without a tenant, one
-            # the worker skips, and a past that cannot be settled.
-            await field.planted("INSERT INTO fields (field_id, name) VALUES ($1, $1)", "wl-nobody")
-            await field.planted(
-                "UPDATE fields SET elevation_m = NULL WHERE field_id = $1", field.field
-            )
-            await field.on(field.days - 1, 1239)
-            upgraded = field.now
-            await field.worker()
-            assert await field.since() == upgraded
-            await field.planted(
-                "UPDATE fields SET elevation_m = 2250 WHERE field_id = $1", field.field
-            )
-
-            await field.on(field.days - 1, 1358)
-            await field.valve_run(True)
-            for _pass in range(2):
-                status, held, _off = await field.reads()
-                assert status == "volume_untracked", status
-                assert [name.split(":")[0] for name in held] == ["irrigation_run"], held
-                await History.check(field)
-                await field.worker()
-            assert await field.since() == upgraded  # once
-            await field.on(field.days, 60)
-            field.model.stated[field.today] = (20.0, field.now)
-            await field.post(field.today, depletion_mm=20.0)
-            await field.worker()
-            assert await field.held() == []
-            await History.check(field)
-        finally:
-            await field.planted("DELETE FROM fields WHERE field_id = 'wl-nobody'")
-            await live.forget(field)
-
-
-async def test_without_the_worker_the_first_entry_speaks_for_every_field_of_the_tenant(monkeypatch):
-    """The moment is when this code began to run, not when somebody wrote about a field."""
+async def test_a_total_from_before_the_upgrade_does_not_hold_the_water_after_it(monkeypatch):
+    """The older code did not keep when a day's total was entered, so it speaks for no water that
+    ended after its row was opened, whoever writes to the tenant first and whenever: 5.0 mm
+    reported, 8.7 mm by a valve two hours later, status ``recorded`` in the lab's histories."""
     async with Live(monkeypatch) as live:
         quiet = Upgraded(live, _FIRST_SEED)
         written = Upgraded(live, _FIRST_SEED + 1, quiet.tenant)
@@ -1153,25 +1130,108 @@ async def test_without_the_worker_the_first_entry_speaks_for_every_field_of_the_
         try:
             for field in fields:
                 await _written_before(monkeypatch, field)
-            # Known limit: what flows between the upgrade and that entry is in no balance unnamed.
-            assert await valve_runs(1210) == [0, 0, 0]
+                status, held, off = await field.reads()
+                assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+            assert await valve_runs(1210) == [1, 1, 1]
             await written.on(written.days - 1, 1230)
             first_entry = written.now
             await written.post(written.today, irrigation_mm=9.0)
+            # One moment for the tenant, and none for another: a new total speaks for the water
+            # before it, and says nothing about the field beside it.
             assert [await field.since() for field in fields] == [first_entry, first_entry, None]
+            assert await valve_runs(1300) == [2, 1, 2]
+            for field in fields:
+                await field.worker()
+            assert await stranger.since() is None, "only an entry starts it"
+            assert await valve_runs(1400) == [3, 2, 3]
 
-            # Nobody wrote to the quiet field since: its next water is named all the same.
-            assert await valve_runs(1300) == [1, 1, 0]
-            await stranger.worker()  # the first pass of the worker, late: its own tenant only
-            assert [await field.since() for field in fields] == [
-                first_entry,
-                first_entry,
-                stranger.now,
-            ]
-            assert await valve_runs(1400) == [2, 2, 1]
+            # One new balance, and the field is free at once.
+            for field in fields:
+                await field.on(field.days, 60)
+                field.model.stated[field.today] = (20.0, field.now)
+                await field.post(field.today, depletion_mm=20.0)
+                assert await field.held() == []
+            for field in fields:  # one pass computes every field that is due
+                await field.on(field.days + 1, 60)
+                await field.post(field.today, irrigation_mm=0)
+                await field.worker()
+                status, held, off = await field.reads()
+                assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+            assert await quiet.since() == first_entry  # once
         finally:
             for field in fields:
                 await live.forget(field)
+
+
+async def test_a_new_tenant_and_a_field_without_an_older_entry_are_not_held(monkeypatch):
+    async with Live(monkeypatch) as live:
+        untouched = Upgraded(live, _FIRST_SEED)
+        untouched.total = _nothing  # its worker ran before the upgrade, and nobody entered anything
+        beside = Upgraded(live, _FIRST_SEED + 1, untouched.tenant)
+        new = Upgraded(live, _FIRST_SEED + 2)
+        try:
+            for field in (untouched, beside):
+                await _written_before(monkeypatch, field)
+            await new.run()  # on this code from its first day
+            for field in (untouched, new):
+                await field.on(field.days - 1, 1210)
+                await field.valve_run(True)
+                await field.worker()
+                if field is new:  # its total came first, and this code knows that
+                    assert [h.split(":")[0] for h in await field.held()] == ["irrigation_run"]
+                await field.on(field.days - 1, 1230)
+                if field is new:
+                    await field.post(field.today, irrigation_mm=9.0)
+                    await field.worker()
+                status, held, _off = await field.reads()
+                assert held == [], (field is new, status, held)
+        finally:
+            for field in (untouched, beside, new):
+                await live.forget(field)
+
+
+async def test_the_deficit_event_says_why_a_field_is_held(monkeypatch):
+    """The bridge read the day's own flags, which do not know water that is in no row."""
+    from api import water_decision_bridge as bridge
+
+    entries = []
+
+    async def candidate(*, entry, **_kwargs):
+        entries.append(entry)
+        return {"status": "candidate_created"}
+
+    monkeypatch.setattr(bridge, "process_water_deficit", candidate)
+    async with Live(monkeypatch) as live:
+        monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "true")
+        field = Upgraded(live, _FIRST_SEED)
+
+        async def next_event(day: int):
+            await field.on(day, 60)
+            await field.post(field.today, irrigation_mm=0)
+            await field.worker()
+            payload = await live.admin.fetchval(
+                "SELECT payload FROM events WHERE entity_id = $1 AND tenant_id = $2::uuid"
+                " AND event_type = 'decision.water_deficit' ORDER BY occurred_at DESC LIMIT 1",
+                field.field,
+                field.tenant,
+            )
+            return entries[-1], json.loads(payload)["applied_water_hold"]
+
+        try:
+            await _written_before(monkeypatch, field)
+            await field.on(field.days - 1, 1210)
+            await field.valve_run(True)
+            entry, hold = await next_event(field.days)
+            assert not bridge.applied_water_is_recorded(entry)
+            assert hold["field_id"] == field.field and hold["freed_by"] == "new_depletion_entry"
+            assert [r["record"].split(":")[0] for r in hold["reasons"]] == ["irrigation_run"]
+
+            await field.post(field.today, depletion_mm=20.0)
+            entry, hold = await next_event(field.days + 1)
+            assert bridge.applied_water_is_recorded(entry) and hold is None
+        finally:
+            await field.planted("DELETE FROM events WHERE tenant_id = $1::uuid", field.tenant)
+            await live.forget(field)
 
 
 async def test_a_past_that_cannot_be_settled_costs_today_nothing(monkeypatch):
@@ -1190,7 +1250,6 @@ async def test_a_past_that_cannot_be_settled_costs_today_nothing(monkeypatch):
                 await field.worker()
             row = (await field.rows())[field.today]
             assert row["created_by"] == "water-balance-auto" and row["depletion_mm"] is not None
-            assert await field.since() == field.now
         finally:
             await live.forget(field)
 
