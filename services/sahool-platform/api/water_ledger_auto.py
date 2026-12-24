@@ -22,6 +22,7 @@ from __future__ import annotations
 import datetime as _dt
 import math
 from collections.abc import Mapping, Sequence
+from zoneinfo import ZoneInfo
 
 from api.water_balance import _effective_rain
 
@@ -179,17 +180,33 @@ def _carries_unknown_applied_water(prev_status: str | None, prev_depletion_mm: f
     return prev_status in _APPLIED_WATER_UNKNOWN and prev_depletion_mm > 0.0
 
 
+def _zero_is_exact(older) -> bool:
+    """A computed zero is exact unless it rests on a balance that may be too low."""
+    from api.water_ledger_inputs import measured_start
+
+    for row in older:
+        notes = ledger_notes_from_decision(row.get("decision"))
+        if notes is not None and DIRECTION_UNKNOWN_NOTE in notes:
+            return False
+        if notes is None or _BOOTSTRAP_NOTE in notes or measured_start(row) is not None:
+            return True  # a start of its own
+    return True
+
+
 def ledger_chain_applied_water_status(rows) -> str | None:
     """حالةُ الماء المضاف **للسلسلة** التي يقوم عليها أحدثُ قيد — لا ليومه وحدَه.
 
     ``rows``: قيودُ الدفتر للحقل، الأحدثُ أوّلاً، كلٌّ بمفتاحَي ``decision`` و``depletion_mm``.
-    يمشي إلى الخلف حتّى مرساة: قيدٌ يدويّ (الإنسان سيّد الدفتر) · استنزافٌ صفر (مضبوط) ·
+    يمشي إلى الخلف حتّى مرساة: قيدٌ يدويّ (الإنسان سيّد الدفتر) · استنزافٌ صفر (مضبوط، إلّا
+    فوق قيدٍ مجهول الاتّجاه: ``_zero_is_exact``) ·
     تهيئةٌ بريٍّ مقيس. قيدٌ ريُّه مجهولٌ قبل المرساة ⇒ ``inherited_unknown``. **ونفادُ النافذة
     بلا مرساة ⇒ ``inherited_unknown``**: لا دليلَ أنّ السلسلة بدأت من حالةٍ معلومة، والغيابُ
     لا يُقرأ «مُسجَّلاً».
 
     ``None`` حين لا قيد أو حين أحدثُ قيدٍ يدويّ/قديم — لا يُدَّعى عنه ما لم يُعلِنه.
     """
+    # A row without a balance (a skipped day's report) holds water and anchors nothing.
+    rows = [r for r in rows if r.get("decision") is not None or r.get("depletion_mm") is not None]
     if not rows:
         return None
     head = ledger_notes_from_decision(rows[0].get("decision"))
@@ -198,13 +215,16 @@ def ledger_chain_applied_water_status(rows) -> str | None:
     own = applied_water_status(head)
     if own != APPLIED_WATER_RECORDED:
         return own
-    for row in rows:
+    for at, row in enumerate(rows):
         notes = ledger_notes_from_decision(row.get("decision"))
         depletion = row.get("depletion_mm")
         if notes is not None and DIRECTION_UNKNOWN_NOTE in notes:
             return APPLIED_WATER_INHERITED_UNKNOWN  # no known beginning, whatever its figure
-        if notes is None or (depletion is not None and float(depletion) <= 0.0):
+        if notes is None:
             return APPLIED_WATER_RECORDED
+        if depletion is not None and float(depletion) <= 0.0:
+            exact = _zero_is_exact(rows[at + 1 :])
+            return APPLIED_WATER_RECORDED if exact else APPLIED_WATER_INHERITED_UNKNOWN
         if applied_water_status(notes) != APPLIED_WATER_RECORDED:
             return APPLIED_WATER_INHERITED_UNKNOWN
         if _BOOTSTRAP_NOTE in notes:
@@ -243,12 +263,12 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
         )
         status = ledger_chain_applied_water_status([dict(r) for r in chain])
     if (
-        status == APPLIED_WATER_RECORDED
+        latest_row
+        and status in (None, APPLIED_WATER_RECORDED)
         and (await provisional_automatic_runs(conn, field_id))["blocking"]
     ):
-        # A device-confirmed automatic run whose water is still an estimate: irrigation happened
-        # and its amount is unknown. The balance lacks it, so it is an upper bound until the
-        # measurement is booked (APPLIED-IRRIGATION-NEVER-MEASURED-01).
+        # Applied water no balance holds, a person's newest one included (None): it is an upper
+        # bound until the water is booked or re-anchored (APPLIED-IRRIGATION-NEVER-MEASURED-01).
         status = APPLIED_WATER_VOLUME_UNTRACKED
     return status
 
@@ -262,55 +282,392 @@ _V316_PROFILE_COLUMN_SQL = (
     " to_regclass('as_applied_irrigation_runs') AND attname = 'application_profile'"
     " AND NOT attisdropped"
 )
-#: How long an unmeasured automatic run holds the field's applied water at ``volume_untracked``.
-#: After it the run is carried as "unmeasured, upper-bound estimate" (named, not blocking): a
-#: run that ended on the device's own timer has no confirmed close and may never be measured,
-#: and it must not freeze the field's recommendation for a season.
-PROVISIONAL_RUN_BLOCKING_HOURS = 72
-#: Valve runs with a device-confirmed open whose water is not booked ('reconciled' only — a
-#: 'persisted' reconciliation is verified water that did NOT enter the balance). A run stops
-#: blocking once (a) its water is booked, (b) the ledger re-anchors after it (a person's entry,
-#: a zero depletion or a bootstrap row dated after the run, the chain's own anchor rule), or
-#: (c) PROVISIONAL_RUN_BLOCKING_HOURS have passed; (b) and (c) leave it listed as carried.
-_PROVISIONAL_AUTOMATIC_RUNS_SQL = (
-    "SELECT r.execution_plan_id, c.opened,"
-    " c.opened >= now() - make_interval(hours => $2) AS recent,"
-    " EXISTS (SELECT 1 FROM water_ledger l WHERE l.field_id = r.field_id"
-    " AND l.ledger_date > (c.opened AT TIME ZONE $3)::date"
-    " AND (l.created_by IS DISTINCT FROM $4 OR l.depletion_mm <= 0"
-    " OR l.decision LIKE '%bootstrap_assumed_field_capacity%')) AS anchored"
-    " FROM as_applied_irrigation_runs r"
-    " JOIN LATERAL (SELECT min(x.observed_at) AS opened FROM as_applied_irrigation_receipts x"
-    " WHERE x.run_id = r.id AND x.tenant_id = r.tenant_id"
-    " AND x.state IN ('accepted', 'running')) c ON c.opened IS NOT NULL"
-    " WHERE r.field_id = $1 AND r.application_profile = 'fixed_block_valve'"
-    " AND NOT EXISTS (SELECT 1 FROM irrigation_water_ledger_reconciliations w"
-    " WHERE w.run_id = r.id AND w.tenant_id = r.tenant_id AND w.status = 'reconciled')"
-    " ORDER BY r.execution_plan_id"
+
+
+def run_closed_sql(run: str) -> str:
+    """When valve run ``run`` (an alias of ``irrigation_runs``) without a stop time ended, or NULL.
+
+    An older CLOSE ended the newest run of its valve only and left the others ``running``. The
+    valve is one thing: the CLOSE that ended a run opened later ended this one too, and so did the
+    one that left the valve recorded closed. The earliest of them is when the water stopped. A
+    run's age says nothing, and a valve still recorded open ends nothing.
+    """
+    return (
+        "(SELECT min(c.closed) FROM ("
+        "SELECT v.last_changed_at AS closed FROM irrigation_valves v"
+        f" WHERE v.valve_id = {run}.valve_id AND v.tenant_id = {run}.tenant_id"
+        " AND v.status = 'closed'"
+        " UNION ALL"
+        " SELECT n.stopped_at FROM irrigation_runs n"
+        f" WHERE n.valve_id = {run}.valve_id AND n.tenant_id = {run}.tenant_id"
+        f" AND n.status = 'completed' AND n.started_at > {run}.started_at) c"
+        f" WHERE c.closed > {run}.started_at)"
+    )
+
+
+#: Every water the platform has evidence of since ``$3``, whatever became of it. Python decides
+#: which of it today's balance holds (:class:`_Balance`). ``day`` is the ledger day whose row would
+#: hold it, ``last_day`` the local day it ended on, ``booked`` a verified booking into that row.
+#:
+#: * a registered valve run with a device-confirmed open (booked: 'reconciled' only, a 'persisted'
+#:   reconciliation is verified water that did NOT enter the balance);
+#: * a dispatched OPEN no run holds as its confirmed open, unless the log shows that it cannot have
+#:   run: refused by the device or before dispatch, or simulated. ``publish_failed`` shows no such
+#:   thing (actuator-service writes it for a broker that was down and for a lost PUBACK alike), and
+#:   nor does ``expired`` (no answer, or an answer that came too late). The field is the command's
+#:   own (the valve may be moved, unassigned or deleted since), or the device's when it names none.
+#:   It needs neither the settlement task nor decision-service;
+#: * a manual irrigation that was started, whatever state it is in since;
+#: * a valve run of the platform's own table: a completed one of a stored 0 mm is no water (the
+#:   worker reads it so too), one without a volume is an unmeasured irrigation, and one that
+#:   nobody stopped ends when its valve is known to have closed (:func:`run_closed_sql`), or never;
+#: * a completed operation of the farm ledger. It has a day and no time: it ended with its day, or
+#:   on the day of a person's own balance when it was recorded.
+_WATER_SQL = f"""
+SELECT 'automatic' AS source, r.execution_plan_id AS name, TRUE AS registered,
+       w.ledger_date AS day, (c.ended AT TIME ZONE $2)::date AS last_day, c.ended,
+       w.ledger_date IS NOT NULL AS booked, NULL::float8 AS volume_mm, TRUE AS completed
+  FROM as_applied_irrigation_runs r
+  CROSS JOIN LATERAL (
+       SELECT COALESCE(max(x.observed_at) FILTER (WHERE x.state <> ALL($7::text[])),
+                       min(x.observed_at) FILTER (WHERE x.state = ANY($7::text[]))
+                         + make_interval(secs => $6)) AS ended,
+              count(*) FILTER (WHERE x.state = ANY($7::text[])) AS opens
+         FROM as_applied_irrigation_receipts x
+        WHERE x.run_id = r.id AND x.tenant_id = r.tenant_id) c
+  LEFT JOIN irrigation_water_ledger_reconciliations w
+         ON w.run_id = r.id AND w.tenant_id = r.tenant_id AND w.status = 'reconciled'
+ WHERE r.field_id = $1 AND r.application_profile = 'fixed_block_valve' AND c.opens > 0
+   AND (w.ledger_date IS NULL OR w.ledger_date >= $3::date - 1)
+UNION ALL
+SELECT 'automatic', COALESCE(x.payload ->> 'execution_plan_id', x.command_id, x.log_id::text),
+       FALSE, NULL, (e.ended AT TIME ZONE $2)::date, e.ended, FALSE, NULL, TRUE
+  FROM fields f JOIN device_commands_log x
+    ON x.tenant_id = f.tenant_id
+   AND x.sent_at >= ($3::date::timestamp AT TIME ZONE $2) - interval '1 day'
+ CROSS JOIN LATERAL (
+       SELECT COALESCE(x.device_acked_at, x.published_at, x.sent_at)
+              + make_interval(secs => $6) AS ended) e
+ WHERE f.field_id = $1
+   AND x.triggered_by = $4 AND lower(btrim(x.command)) = ANY($5::text[])
+   AND COALESCE(NULLIF(x.payload ->> 'field_id', ''), (SELECT d.field_id FROM iot_devices d
+        WHERE d.device_id = x.device_id AND d.tenant_id = x.tenant_id)) = $1
+   AND COALESCE(x.delivery_state, x.status, 'untracked')
+       NOT IN ('device_rejected', 'simulated', 'blocked', 'rejected')
+   AND NOT EXISTS (
+       SELECT 1 FROM as_applied_irrigation_runs r
+         JOIN as_applied_irrigation_receipts y ON y.run_id = r.id AND y.tenant_id = r.tenant_id
+        WHERE r.tenant_id = x.tenant_id
+          AND r.execution_plan_id = x.payload ->> 'execution_plan_id'
+          AND y.receipt_id = 'cmd:' || x.command_id AND y.state = ANY($7::text[]))
+UNION ALL
+SELECT 'manual', 'manual:' || m.execution_id, FALSE, w.ledger_date,
+       (e.ended AT TIME ZONE $2)::date, e.ended, w.ledger_date IS NOT NULL, NULL, TRUE
+  FROM irrigation_manual_executions m
+ CROSS JOIN LATERAL (SELECT COALESCE(m.stopped_at, $9::timestamptz) AS ended) e
+  LEFT JOIN irrigation_manual_ledger_reconciliations w
+         ON w.execution_id = m.execution_id AND w.tenant_id = m.tenant_id
+ WHERE m.field_id = $1 AND m.started_at IS NOT NULL
+   AND (w.ledger_date IS NULL OR w.ledger_date >= $3::date - 1)
+UNION ALL
+SELECT 'run', 'irrigation_run:' || i.id, FALSE, (i.started_at AT TIME ZONE $2)::date,
+       (e.ended AT TIME ZONE $2)::date, e.ended, FALSE, i.volume_mm::float8,
+       i.status = 'completed'
+  FROM irrigation_runs i
+ CROSS JOIN LATERAL (
+       SELECT COALESCE(i.stopped_at, {run_closed_sql("i")}, $9::timestamptz) AS ended) e
+ WHERE i.field_id = $1
+   AND (e.ended >= $3::date::timestamp AT TIME ZONE $2
+        OR i.started_at >= $3::date::timestamp AT TIME ZONE $2)
+   AND NOT (i.status = 'completed' AND i.volume_mm IS NOT DISTINCT FROM 0)
+UNION ALL
+SELECT 'farm', 'farm_operation:' || o.operation_id, FALSE, w.record_date, w.record_date,
+       GREATEST(w.created_at, o.updated_at), FALSE, NULL, TRUE
+  FROM farm_water_records w JOIN farm_operation_ledger o
+    ON o.operation_id = w.operation_id AND o.tenant_id = w.tenant_id
+ WHERE w.field_id = $1 AND w.record_date >= $3::date AND w.record_date <= $8::date
+   AND o.status = 'completed' AND w.water_volume_m3 IS DISTINCT FROM 0
+"""
+
+_LEDGER_ROWS_SQL = (
+    "SELECT ledger_date, depletion_mm, decision, created_by, created_at, irrigation_reported_by,"
+    " irrigation_source, etc_mm, rain_mm, rain_source, irrigation_mm, taw_mm, raw_mm"
+    " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2"
+)
+
+#: The end of water that nobody saw stop: after every entry, and a time every driver can read.
+_NOT_ENDED = _dt.datetime(9000, 1, 1, tzinfo=_dt.UTC)
+
+#: Two sums of the same stored depths differ by rounding only (mm).
+_SAME_DEPTH_MM = 0.005
+
+#: When this tenant's ledger began to keep the time of a report. ``created_at`` of a day whose
+#: total a person reported is when they reported it only since then; in an older row it is when
+#: the row was opened, usually by the day's first pass, before any of its water. The setting is
+#: written once, with the first entry a person makes through this code, and only its own
+#: ``created_at`` counts.
+REPORT_TIMES_SETTING = "water_report_times_since"
+_REPORT_TIMES_SQL = (
+    "SELECT s.created_at FROM fields f JOIN settings s ON s.tenant_id = f.tenant_id"
+    " WHERE f.field_id = $1 AND s.scope = 'irrigation' AND s.key = $2"
+)
+_KEEP_REPORT_TIMES_SQL = (
+    "INSERT INTO settings (setting_id, tenant_id, scope, key, updated_by, created_at, updated_at)"
+    " SELECT 'set_' || substr(md5(tenant_id::text || $2), 1, 32), tenant_id, 'irrigation', $2,"
+    " $3, now(), now() FROM fields WHERE field_id = $1"
+    " ON CONFLICT (tenant_id, scope, key) DO NOTHING"
 )
 
 
-async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
-    """The field's automatic runs whose applied water is still provisional.
+async def keep_report_times(conn, field_id: str) -> None:
+    """From now on ``created_at`` of a reported day is the time of the report."""
+    await conn.execute(_KEEP_REPORT_TIMES_SQL, field_id, REPORT_TIMES_SETTING, AUTO_CREATED_BY)
 
-    ``blocking``: recent and not re-anchored — the balance is an upper bound because of them.
-    ``carried_unmeasured``: older or re-anchored — named as unmeasured estimates, not blocking.
+
+def ledger_anchor(rows) -> tuple[_dt.date | None, _dt.datetime | None, list[str]]:
+    """The newest day today's balance rests on that owes nothing to the days before it.
+
+    ``rows``: the field's balances, newest first. Returns the day, when a person stated it
+    (``None`` for the worker's own) and the days since whose stored water is not in the balance:
+    reported after a person stated it, or after the worker computed it and not computed since. An
+    anchor is:
+
+    * a worker's bootstrap, or its zero (an upper bound of zero is exact) unless the row shows that
+      it was computed from another start, or it rests on a balance that is no upper bound;
+    * a person's depletion, zero included, when every later balance is the one it gives.
+    """
+    from api.water_ledger_inputs import measured_start, rests_on
+
+    if not rows:
+        return None, None, []
+    unbounded = False  # does the row stand on a balance whose error has no known direction?
+    bounded: list[bool] = []
+    for row in reversed(rows):
+        notes = ledger_notes_from_decision(row["decision"]) or []
+        if DIRECTION_UNKNOWN_NOTE in notes:
+            unbounded = True
+        elif (
+            row["created_by"] != AUTO_CREATED_BY
+            or _BOOTSTRAP_NOTE in notes
+            or measured_start(row) is not None
+        ):
+            unbounded = False  # a start of its own
+        bounded.append(not unbounded)
+    bounded.reverse()
+
+    missing: list[str] = []
+    rests = True
+    for row, before, sound in zip(rows, [*rows[1:], None], bounded, strict=True):
+        day = row["ledger_date"]
+        if row["created_by"] == AUTO_CREATED_BY:
+            notes = ledger_notes_from_decision(row["decision"]) or []
+            link = rests_on(row, before)
+            if link is False:
+                missing.append(f"ledger_day_not_recomputed:{day}")
+            zero = float(row["depletion_mm"]) <= 0 and sound
+            if _BOOTSTRAP_NOTE in notes or (zero and link is not False):
+                return day, None, missing
+            rests = rests and link is True
+        elif row["decision"] in _LEGACY_AS_APPLIED_DECISIONS:
+            rests = False
+        else:
+            if row["irrigation_reported_by"] is not None:
+                missing.append(f"irrigation_reported_after_balance:{day}")
+            if rests:
+                return day, row["created_at"], missing
+    return None, None, missing
+
+
+class _Balance:
+    """Which water the field's newest balance holds: read from the ledger's rows, never guessed.
+
+    It rests on ``anchor`` (:func:`ledger_anchor`) and on the rows since. Water is in it when the
+    anchor followed it, or when the row of its day since the anchor holds it and no person has
+    stated a later day's balance before that water ended.
+    """
+
+    def __init__(self, rows, today: _dt.date, tz: str, times_since: _dt.datetime | None = None):
+        from api.water_ledger_inputs import measured_start
+
+        self.today, self.tz, self.times_since = today, tz, times_since
+        self.days = {row["ledger_date"]: row for row in rows}
+        balances = [row for row in rows if row["depletion_mm"] is not None]
+        self.anchor, self.stated_at, self.missing = ledger_anchor(balances)
+        self.balance_days = sorted(row["ledger_date"] for row in balances)
+        self.newest = self.balance_days[-1] if balances else None
+        self.stated = [row for row in balances if self._persons(row)]
+        #: The newest measured start since the anchor, and its day: what is older reached the
+        #: balance through the reading alone.
+        self.measured = next(
+            (
+                (row["ledger_date"], start.observed_at)
+                for row in balances
+                if (self.anchor is None or row["ledger_date"] > self.anchor)
+                and (start := measured_start(row)) is not None
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _owned(row) -> bool:
+        return (
+            row["created_by"] != AUTO_CREATED_BY
+            and row["decision"] not in _LEGACY_AS_APPLIED_DECISIONS
+        )
+
+    def _persons(self, row) -> bool:
+        return self._owned(row) and row["depletion_mm"] is not None
+
+    def _day_starts(self, day: _dt.date) -> _dt.datetime:
+        return _dt.datetime.combine(day, _dt.time(), ZoneInfo(self.tz))
+
+    def since(self) -> _dt.date:
+        """The first day whose water may be missing."""
+        if self.anchor is None:
+            return self.today - _dt.timedelta(days=LEDGER_CHAIN_WINDOW)
+        if self.stated_at is None:
+            return self.anchor
+        # An entry may be dated ahead of the day it was made on.
+        return min(self.anchor, self.stated_at.astimezone(ZoneInfo(self.tz)).date())
+
+    def _reported_at(self, row) -> _dt.datetime:
+        """When a person said how much water the day of ``row`` had.
+
+        A row from before report times were kept does not say (without the setting every row is
+        one). The report was the day's total then too, and the worker took it so: the water of
+        that day counts as reported by its end.
+        """
+        since = self.times_since or _NOT_ENDED
+        if row["created_at"] >= since:
+            return row["created_at"]
+        day_ends = self._day_starts(row["ledger_date"] + _dt.timedelta(days=1))
+        return max(row["created_at"], min(day_ends, since))
+
+    def _read_before(self, day: _dt.date, ended: _dt.datetime) -> bool:
+        """Did the balance start from a reading taken before this older water had ended?"""
+        return self.measured is not None and day < self.measured[0] and ended > self.measured[1]
+
+    def followed(self, last_day: _dt.date, ended: _dt.datetime) -> bool:
+        """Was the anchor of a later day (the worker's), or stated once the water had ended?"""
+        if self.anchor is None or self._read_before(last_day, ended):
+            return False
+        if self.stated_at is None:
+            return self.anchor > last_day
+        return self.anchor >= last_day and self.stated_at >= ended
+
+    def reaches(self, day: _dt.date, ended: _dt.datetime) -> bool:
+        """Does what the row of ``day`` holds go on into the newest balance?"""
+        if self.newest is None or day > self.newest:
+            return False
+        if (self.anchor is not None and day < self.anchor) or self._read_before(day, ended):
+            return False
+        return all(row["created_at"] >= ended for row in self.stated if row["ledger_date"] >= day)
+
+    def holds(self, water, runs) -> bool:
+        """``runs``: the known depth of the completed valve runs of each day."""
+        day, ended = water["day"], water["ended"]
+        row = self.days.get(day)
+        if water["source"] == "farm" and not (row and self._persons(row)):
+            ended = min(ended, self._day_starts(day + _dt.timedelta(days=1)))
+        if self.followed(water["last_day"], ended):
+            return True
+        if day is None or not self.reaches(day, ended):
+            return False
+        if row is not None and self._persons(row):
+            return water["last_day"] <= day  # stated after it ended: ``reaches`` asked
+        if row is not None and is_persons_total(row):
+            # The day's whole water, as a person knew it when they reported it.
+            return self._reported_at(row) >= water["ended"]
+        if water["source"] == "farm":
+            return row is not None and row["irrigation_source"] == "farm_ledger"
+        if water["source"] != "run":
+            return True  # it has a day because it is booked on it
+        if not water["completed"] or (row is not None and row["irrigation_reported_by"]):
+            return False  # the worker sums completed runs, and none on a day with a report
+        return self._run_counted(water, row, runs)
+
+    def _run_counted(self, run, row, runs) -> bool:
+        if row is not None and row["depletion_mm"] is not None:
+            if run["volume_mm"] is None:
+                return "irrigation_volume_untracked" in (
+                    ledger_notes_from_decision(row["decision"]) or []
+                )
+            return abs(float(row["irrigation_mm"] or 0) - runs[run["day"]]) <= _SAME_DEPTH_MM
+        # A skipped day: the next balance counted it if it had ended when that day began.
+        after = min(d for d in self.balance_days if d > run["day"])
+        return self._persons(self.days[after]) or run["ended"] <= self._day_starts(after)
+
+    def reports_not_reached(self) -> list[str]:
+        """Days whose reported water is in a row the newest balance does not rest on."""
+        out = []
+        for day, row in sorted(self.days.items()):
+            if day > self.today:
+                continue
+            day_ends = self._day_starts(day + _dt.timedelta(days=1))
+            if self._persons(row) and row["irrigation_reported_by"] is not None:
+                # Reported after that day's balance, and an entry dated ahead was stated before
+                # the day was over. (The rows since the anchor are in ``missing``.)
+                name = f"irrigation_reported_after_balance:{day}"
+                if not self.followed(day, day_ends) and name not in self.missing:
+                    out.append(name)
+            elif row["irrigation_mm"] and (is_persons_total(row) or self._owned(row)):
+                ended = min(row["created_at"], day_ends)
+                if not self.followed(day, ended) and not self.reaches(day, ended):
+                    out.append(f"irrigation_reported_not_in_balance:{day}")
+        return out
+
+
+def is_persons_total(row) -> bool:
+    """A worker's day whose water a person reported: the day's whole water when they did."""
+    reporter = row["irrigation_reported_by"]
+    return (
+        row["created_by"] == AUTO_CREATED_BY
+        and reporter is not None
+        and not reporter.startswith(("as_applied:", "manual_as_applied:"))
+        and row["irrigation_source"] is None
+    )
+
+
+async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
+    """The field's applied water that is not in the balance, by plan id or by its own record.
+
+    ``blocking``: not re-anchored since — the balance is an upper bound because of it.
+    ``carried_unmeasured``: valve runs re-anchored since — unmeasured estimates, not blocking.
     """
     out: dict[str, list[str]] = {"blocking": [], "carried_unmeasured": []}
     if not await conn.fetch(_V316_PROFILE_COLUMN_SQL):  # no row: v316 not applied
         return out
-    from api.water_ledger_compute import ledger_timezone
+    from api import irrigation_closed_loop_runtime as loop
+    from api.water_ledger_compute import ledger_timezone, ledger_today
 
-    rows = await conn.fetch(
-        _PROVISIONAL_AUTOMATIC_RUNS_SQL,
+    rows = await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW)
+    kept = await conn.fetch(_REPORT_TIMES_SQL, field_id, REPORT_TIMES_SETTING)
+    since = kept[0]["created_at"] if kept else None
+    balance = _Balance(rows, ledger_today(), ledger_timezone(), since)
+    waters = await conn.fetch(
+        _WATER_SQL,
         field_id,
-        PROVISIONAL_RUN_BLOCKING_HOURS,
-        ledger_timezone(),
-        AUTO_CREATED_BY,
+        balance.tz,
+        balance.since(),
+        loop._DISPATCH_TRIGGERED_BY,
+        sorted(loop.OPEN_COMMANDS),
+        float(loop.ACTUATOR_MAX_OPEN_SECONDS),
+        sorted(loop.START_RECEIPT_STATES),
+        balance.today,
+        _NOT_ENDED,
     )
-    for r in rows:
-        key = "blocking" if r["recent"] and not r["anchored"] else "carried_unmeasured"
-        out[key].append(str(r["execution_plan_id"]))
+    runs: dict[_dt.date, float] = {}
+    for w in waters:
+        if w["source"] == "run" and w["completed"]:
+            runs[w["day"]] = runs.get(w["day"], 0.0) + (w["volume_mm"] or 0.0)
+    held, anchored = set(), set()
+    for w in waters:
+        if not balance.holds(w, runs):
+            held.add(w["name"])
+        elif w["registered"] and not w["booked"]:
+            anchored.add(w["name"])
+    out["blocking"] = [*balance.missing, *balance.reports_not_reached(), *sorted(held)]
+    out["carried_unmeasured"] = sorted(anchored - held)
     return out
 
 
@@ -385,11 +742,16 @@ _APPLIED_WATER_LIMITATION = {
     ),
     APPLIED_WATER_VOLUME_UNTRACKED: (
         "applied_water_volume_untracked — رُصدت ريّةٌ بلا حجم: الماءُ المضاف أدنى "
-        "تقدير، فالاستنزافُ وكمّيّةُ الريّ الموصى بها حدٌّ أعلى."
+        "تقدير، فالاستنزافُ وكمّيّةُ الريّ الموصى بها حدٌّ أعلى. ينتهي ذلك بحجز الماء المقيس "
+        "أو بإدخال استنزاف اليوم بعد انتهاء الماء؛ فإن كان صمّامٌ في الحقل ما زال مسجَّلاً مفتوحاً "
+        "فأغلِقه أوّلاً. وريّةُ الصمّام تنتهي أيضاً بتسجيل كمّيّتها كلّها في يوم بدئها بعد إغلاقه. والرقمُ نفسُه إن أُعيد لليوم نفسه لا يُثبت أنّه "
+        "بعد الماء: إن لم يتغيّر الاستنزافُ حقّاً فأدخِل استنزاف اليوم التالي."
     ),
     APPLIED_WATER_INHERITED_UNKNOWN: (
         "applied_water_inherited_unknown — ريُّ يوم القيد مُسجَّل، لكنّ الاستنزافَ موروثٌ من "
-        "أيّامٍ بلا سجلّ ريّ: الريُّ فيها مجهولٌ لا صفر، فالاستنزافُ حدٌّ أعلى."
+        "أيّامٍ بلا سجلّ ريّ: الريُّ فيها مجهولٌ لا صفر، فالاستنزافُ حدٌّ أعلى. وإن خُفِّض بلاغُ ريٍّ سابقٌ أو غُيِّر "
+        "استنزافُ يومٍ سابقٍ ولم يبلغه التصحيح فقد يكون الاستنزافُ أعلى من هذا الرقم. ينتهي ذلك "
+        "بإدخال استنزاف اليوم."
     ),
 }
 

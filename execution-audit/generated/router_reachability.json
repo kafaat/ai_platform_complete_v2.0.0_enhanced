@@ -1414,7 +1414,7 @@
     },
     {
       "kind": "router",
-      "line": 58,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.irrigation",
       "node_id": "services.sahool-platform.api.routers.irrigation:router",
       "route_count": 10,
@@ -2053,7 +2053,7 @@
     },
     {
       "kind": "router",
-      "line": 56,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.water_ledger",
       "node_id": "services.sahool-platform.api.routers.water_ledger:router",
       "route_count": 3,
@@ -3423,7 +3423,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "b4c4502be49528045ebece3b470cd7e34bda822b33e0ce88beb917ffedae668a",
+  "inventory_sha256": "58b598ef2951705a20b9accbb5b053b2d2e095b180065678e35bdaa5e51fa43e",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -4689,7 +4689,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 58,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.irrigation",
       "node_id": "services.sahool-platform.api.routers.irrigation:router",
       "route_count": 10,
@@ -5399,7 +5399,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 56,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.water_ledger",
       "node_id": "services.sahool-platform.api.routers.water_ledger:router",
       "route_count": 3,

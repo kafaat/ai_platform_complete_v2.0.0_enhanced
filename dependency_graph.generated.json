@@ -1,5 +1,5 @@
 {
-  "edge_count": 1406,
+  "edge_count": 1420,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2712,6 +2712,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_irrigation_capability_graphs",
+      "to": "db://canonical_irrigation_capability_graphs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3013,6 +3023,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://device_commands_log",
+      "to": "db://device_commands_log",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3562,6 +3582,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_operation_ledger",
+      "to": "db://farm_operation_ledger",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/water_ledger_compute.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3673,6 +3703,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/farm_operations_ledger.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_water_records",
+      "to": "db://farm_water_records",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4712,6 +4752,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/water_ledger_compute.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5212,6 +5262,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_governance_modules.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5239,6 +5299,16 @@
       "relation": "READS",
       "resource": "db://irrigation_closed_loop_records",
       "to": "db://irrigation_closed_loop_records",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_commissioning_certificates_v2",
+      "to": "db://irrigation_commissioning_certificates_v2",
       "to_kind": "resource"
     },
     {
@@ -5452,6 +5522,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_manual_executions",
+      "to": "db://irrigation_manual_executions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/irrigation_engineering.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5473,6 +5553,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/task_irrigation_observations.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_manual_executions",
+      "to": "db://irrigation_manual_executions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5513,6 +5603,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/irrigation_engineering.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_manual_ledger_reconciliations",
+      "to": "db://irrigation_manual_ledger_reconciliations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5632,7 +5732,17 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/irrigation.py",
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_runs",
+      "to": "db://irrigation_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_compute.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5753,6 +5863,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/operations.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_valves",
+      "to": "db://irrigation_valves",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6933,6 +7053,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/tenant.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://settings",
+      "to": "db://settings",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12892,6 +13022,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/water_ledger_auto.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://settings",
+      "to": "db://settings",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/sharing.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -14080,9 +14220,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 785,
+    "READS": 798,
     "ROUTES_TO": 86,
-    "WRITES": 460
+    "WRITES": 461
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -14097,8 +14237,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1247,
-      "resolved": 1245,
+      "observed": 1261,
+      "resolved": 1259,
       "unresolved_component_paths": 0
     }
   }

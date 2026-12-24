@@ -6788,7 +6788,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 108,
+    "line": 126,
     "method": "POST",
     "path": "/api/v1/irrigation/valves",
     "handler": "register_valve",
@@ -6797,7 +6797,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 166,
+    "line": 184,
     "method": "GET",
     "path": "/api/v1/irrigation/valves",
     "handler": "list_valves",
@@ -6806,7 +6806,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 188,
+    "line": 206,
     "method": "POST",
     "path": "/api/v1/irrigation/valves/{valve_id}/state",
     "handler": "set_valve_state",
@@ -6815,7 +6815,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 318,
+    "line": 337,
     "method": "POST",
     "path": "/api/v1/irrigation/schedules",
     "handler": "create_schedule",
@@ -6824,7 +6824,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 412,
+    "line": 431,
     "method": "GET",
     "path": "/api/v1/irrigation/schedules",
     "handler": "list_schedules",
@@ -6833,7 +6833,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 462,
+    "line": 481,
     "method": "DELETE",
     "path": "/api/v1/irrigation/schedules/{schedule_id}",
     "handler": "delete_schedule",
@@ -6842,7 +6842,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 477,
+    "line": 496,
     "method": "GET",
     "path": "/api/v1/irrigation/soil-types",
     "handler": "irrigation_soil_types_endpoint",
@@ -6851,7 +6851,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 483,
+    "line": 502,
     "method": "GET",
     "path": "/api/v1/irrigation/moisture-decision",
     "handler": "irrigation_moisture_decision_endpoint",
@@ -6860,7 +6860,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 502,
+    "line": 521,
     "method": "POST",
     "path": "/api/v1/irrigation/water-analysis",
     "handler": "irrigation_water_analysis",
@@ -6869,7 +6869,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 532,
+    "line": 551,
     "method": "POST",
     "path": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
     "handler": "record_water_quality_sample",
@@ -8498,7 +8498,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/water_ledger.py",
-    "line": 83,
+    "line": 85,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/water-ledger",
     "handler": "upsert_water_ledger",
@@ -8507,7 +8507,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/water_ledger.py",
-    "line": 153,
+    "line": 162,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/water-ledger",
     "handler": "list_water_ledger",
@@ -8516,7 +8516,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/water_ledger.py",
-    "line": 205,
+    "line": 214,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/water-efficiency",
     "handler": "field_water_efficiency",

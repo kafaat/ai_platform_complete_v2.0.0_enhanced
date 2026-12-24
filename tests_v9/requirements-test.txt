@@ -128,3 +128,8 @@ python-multipart==0.0.31
 # needs psycopg. Without the pin its `importorskip` reads green without running (dormancy guard);
 # the live-server parity file is `-m integration` and runs in Live PG Proofs, never here.
 psycopg[binary]==3.3.6  # = services/knowledge-graph/requirements.txt:4
+# test_automatic_settlement_sweep_live_pg.py starts the real decision-service process with uvicorn.
+# The file is `-m integration`, but its `importorskip` would read green without running wherever
+# uvicorn is missing (dormancy guard). Same version as the platform, which the Integration Tests
+# job installs beside this file.
+uvicorn==0.30.6  # = services/sahool-platform/api/requirements.txt:7

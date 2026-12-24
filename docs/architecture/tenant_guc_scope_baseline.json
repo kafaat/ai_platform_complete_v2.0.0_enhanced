@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "84f02111e7cd19e4c43641dc2b4d9ead8b4a2a0d",
+  "measured_on": "f3aac41ca99b99e1a0636622499f775d57276256",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "72cdd4c6a7b0684e4065d14f98aa2e204e3ec4113f93022368eb9e159882f6b5",
+  "measurement_input_digest": "59b721c557e71c3621e8674864477ab4e96d5e68152baa4b57bf580650a70e32",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "d2c5f99a8a72ec42c59b19178be5a12d882cc213bab6a7e7f6d46cd145702786",
+  "measurement_basis_digest": "8ccb1652d0f5722b1d2c821c64ee539724e8f100c7c048ad9b588c8e187cb462",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -76,7 +76,7 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "0ce3b008646c5d7777a2d31ee102807e2ef283de09cfdbfe17ff69da2b117751"
+      "sha256": "94f9696591ea5bf28fb76eaeee3ab47db2c9360b022ee193878699c2076afd4a"
     },
     {
       "path": "services/field-management-service/fm_gateway.py",
@@ -192,7 +192,7 @@
     },
     {
       "path": "services/sahool-platform/api/phase_runtime_workers.py",
-      "sha256": "a17fce93dab9cac3cb381dd40d3046712ac721641110bcd67e5320b6ac9caf8e"
+      "sha256": "672ce985fc3a84d1f4725809e68d7dff68bd532a9c7742ed86819d1b819795de"
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",

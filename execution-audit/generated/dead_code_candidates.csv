@@ -49,7 +49,7 @@ low,sahool-platform,function,_stub_field_state_refresh,services/sahool-platform/
 low,sahool-platform,function,_reset_breaker,services/sahool-platform/tests/test_openmeteo_circuit.py,21,0,review_before_delete,False,False,True
 low,sahool-platform,function,_service_env,services/sahool-platform/tests/test_pest_guardrails_gate.py,67,0,review_before_delete,False,False,True
 low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_profit_aware_decision_endpoint.py,25,0,review_before_delete,False,False,True
-low,sahool-platform,function,isolate_downstream,services/sahool-platform/tests/test_reconciliation_scope_lock.py,53,0,review_before_delete,False,False,True
+low,sahool-platform,function,isolate_downstream,services/sahool-platform/tests/test_reconciliation_scope_lock.py,54,0,review_before_delete,False,False,True
 low,sahool-platform,function,_soil_env,services/sahool-platform/tests/test_soil_plan_origin_client.py,35,0,review_before_delete,False,False,True
 low,sahool-platform,function,_unobserved_weather_service,services/sahool-platform/tests/test_weather_client_routing_w1_22.py,26,0,review_before_delete,False,False,True
 low,sahool-platform,function,_unobserved_weather_service,services/sahool-platform/tests/test_weather_engine_v20_readiness_selftest.py,12,0,review_before_delete,False,False,True
@@ -73,7 +73,7 @@ medium,ai-agronomist,class,InMemoryFeedbackRepository,services/ai_agronomist/fee
 medium,ai-agronomist,function,new_feedback_id,services/ai_agronomist/feedback_repository.py,73,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,select_backend_name,services/ai_agronomist/field_boundary_backends.py,317,0,review_before_delete,False,False,False
 medium,ai-agronomist,class,PolicyEngine,services/ai_agronomist/policy_engine.py,11,0,review_before_delete,False,False,False
-medium,ai-agronomist,function,tool_allowed,services/ai_agronomist/policy_envelope.py,218,0,review_before_delete,False,False,False
+medium,ai-agronomist,function,tool_allowed,services/ai_agronomist/policy_envelope.py,219,0,review_before_delete,False,False,False
 medium,auth,function,verify_recovery_code,services/auth/mfa_crypto.py,209,0,review_before_delete,False,False,False
 medium,auth,function,register_failure,services/auth/mfa_crypto.py,222,0,review_before_delete,False,False,False
 medium,auth,function,consume_refresh_token,services/auth/session_tokens.py,142,0,review_before_delete,False,False,False
@@ -166,7 +166,6 @@ medium,sahool-platform,class,IPMStage,services/sahool-platform/api/ipm_advisor.p
 medium,sahool-platform,function,supported_pests,services/sahool-platform/api/ipm_advisor.py,332,0,review_before_delete,False,False,False
 medium,sahool-platform,function,reserve_and_request_dispatch,services/sahool-platform/api/irrigation_capacity_reservation.py,316,0,review_before_delete,False,False,False
 medium,sahool-platform,function,certify_irrigation_production_runtime,services/sahool-platform/api/irrigation_closed_loop_learning.py,397,0,review_before_delete,False,False,False
-medium,sahool-platform,function,record_automatic_irrigation_as_applied,services/sahool-platform/api/irrigation_closed_loop_runtime.py,1449,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_commissioning_evidence,services/sahool-platform/api/irrigation_commissioning_certification.py,123,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_irrigation_commissioning_certification,services/sahool-platform/api/irrigation_commissioning_certification.py,163,0,review_before_delete,False,False,False
 medium,sahool-platform,function,apply_commissioning_executability_gate,services/sahool-platform/api/irrigation_commissioning_certification.py,368,0,review_before_delete,False,False,False
