@@ -471,9 +471,11 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
     - *It is also sent late.* When the service or the database was away at the end, however long (up to
       seven days), the next process that finds the opening sends the CLOSE then. A valve that nobody
       ended may still be open, and a CLOSE to a closed one changes nothing. The database is asked for a
-      newer OPEN right before. On a v2 device the counter protects a newer opening as well. A v1 device
-      has no counter: an OPEN queued by another path between that question and the CLOSE can be ended
-      early. That is the side on which this decision errs.
+      newer OPEN right before. An OPEN queued between that question and the CLOSE's arrival (another
+      path, or a slow connection to the broker) is protected on a v2 device only while the CLOSE carries
+      the counter next to its own OPEN's. With a present counter (after a minute of trying, or a refusal)
+      the CLOSE can end a newer dispatched OPEN, and on a v1 device, which has no counter, any newer one.
+      That is the side on which this decision errs.
     - *After a restart* only the tenants listed in `ACTUATOR_END_CLOSE_TENANT_IDS` or
       `ACTUATOR_DISPATCH_TENANT_IDS` are covered, because row-level security lets the service read a
       tenant only by name. An OPEN for any other tenant is logged as such.
@@ -495,7 +497,8 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
       alert of the process before it. With the feature off the number is 0.
     - Four rules are in `prometheus/alerts.yml`: unconfirmed, given up, openings not read, and the
       service gone. The first and the third use the last value of the past seven days, so they do not
-      resolve because the service died. **Who receives them is the owner's decision and is open.**
+      resolve because the service died. The third also fires when the feature is on and no number was
+      reported for ten minutes, as when the service keeps restarting with the database down. **Who receives them is the owner's decision and is open.**
 25. **The kill switch is read again after an OPEN was published**, on all four paths. It may have been
     engaged during the connection to the broker. If so the valve is closed at once. If it cannot be
     read, the check is owed (point 18) and asked until it is answered; an outage alone closes nothing.
@@ -545,8 +548,12 @@ Limits of addendum 4:
   second one if its slot is the lower one, with or without this CLOSE, or if it is among the few slots
   that the repeats of the CLOSE have used.
 - A CLOSE rule that does not fire (its own cooldown, daily limit or time window) is no CLOSE for point 27.
-- The alert rules were read by a test, not evaluated: no `promtool` was at hand. A valve whose CLOSE is
-  confirmed while Prometheus does not scrape stays in the alert until the next scrape.
+- A device that was removed or replaced keeps the alarm until its last such OPEN is seven days old. There
+  is no way to clear it by hand.
+- The scenarios of the alert rules (`prometheus/tests/valves.test.yml`) passed with `promtool` 2.53.0.
+  CI does not have that tool and skips them. An alert keeps the last value of a scrape target that was
+  renamed for up to seven days, and `SahoolValveOpeningsNotRead` does not see a single tenant or replica
+  that cannot read while another one reports a number and restarts keep its age low.
 - A device with protocol v1 has no counter. A repeated or late CLOSE that arrives after a newer OPEN ends
   that opening early. The same holds for v2 once the CLOSE carries a present counter.
 - The CLOSE at a present counter makes a v2 device refuse an OPEN requested before it (as with any

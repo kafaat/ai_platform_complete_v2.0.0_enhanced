@@ -279,15 +279,21 @@ groups:
           description: "No device acknowledged a CLOSE after these openings. Whether the valves are closed is not known. List them with GET /v1/openings/unconfirmed-closes (actuator-service) or by its UNCONFIRMED CLOSE log lines, and check them on site. If the service is down, this is the last number it reported."
 
       - alert: SahoolValveOpeningsNotRead
-        # The second half bridges a restart, after which the age counts from zero again.
-        expr: max(last_over_time(sahool_actuator_openings_read_age_seconds[7d])) > 300 or max(max_over_time(sahool_actuator_openings_read_age_seconds[10m])) > 300
+        # After a restart the age counts from zero again. The second part bridges one restart. The
+        # third is for a service that restarts before the age gets high: the end CLOSE is on, but no
+        # process has reported a number of valves for ten minutes, so none has read them.
+        expr: >-
+          max(last_over_time(sahool_actuator_openings_read_age_seconds[7d])) > 300
+          or max(max_over_time(sahool_actuator_openings_read_age_seconds[10m])) > 300
+          or (max(last_over_time(sahool_actuator_end_close_enabled[7d])) > 0
+          unless on() count(count_over_time(sahool_actuator_unconfirmed_closes[10m])))
         for: 1m
         labels:
           severity: warning
           domain: iot
         annotations:
-          summary: "actuator-service has not read its valve openings for {{ $value | humanizeDuration }}"
-          description: "While this lasts SahoolValveCloseUnconfirmed covers only the openings that this process sent or had read. Those are still closed at their end; those of another process are not found."
+          summary: "actuator-service is not reading its valve openings"
+          description: "Not read for more than five minutes, or no number of valves reported in the past ten. While this lasts SahoolValveCloseUnconfirmed covers only the openings that this process sent or had read. Those are still closed at their end; those of another process are not found."
 
       - alert: SahoolValveServiceDown
         expr: up{job="actuator-service"} == 0 or absent(up{job="actuator-service"})
@@ -296,8 +302,8 @@ groups:
           severity: critical
           domain: iot
         annotations:
-          summary: "actuator-service cannot be scraped: nobody sends the CLOSE at the end of an opening"
-          description: "Only the timer of each device ends its opening now, and nobody notices if it does not. Once the service is back it looks for the openings of the past seven days that nobody ended, sends their CLOSE and reports those not confirmed."
+          summary: "actuator-service cannot be scraped: if it is down, no valve command goes out, a CLOSE included"
+          description: "While it is down, only the timer of each device ends an opening, and this service does not notice if it does not. With FEATURE_ACTUATOR_END_CLOSE on, once it is back it sends the CLOSE it missed at the end of an opening (listed tenants, past seven days) and reports those not confirmed. With it off (the default) it does neither."
 
       - alert: SahoolValveCloseGivenUp
         expr: sum(increase(sahool_actuator_end_closes_given_up_total[1h])) > 0

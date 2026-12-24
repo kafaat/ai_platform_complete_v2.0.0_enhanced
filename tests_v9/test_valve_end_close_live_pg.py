@@ -957,6 +957,25 @@ async def test_an_opening_from_before_the_feature_that_it_tried_to_end_stays_cou
     assert _gauge(service, "unconfirmed_closes") == 1
 
 
+async def test_an_opening_from_before_the_feature_does_not_hide_a_later_one(
+    service, world, monkeypatch
+):
+    """The same valve, both over for more than an hour and tried by nobody. The older one raises no
+    alarm and has waited longer; the later one was queued with the feature on and must raise it."""
+    tenant, _field, device = world
+    monkeypatch.setattr(service, "FEATURE_ACTUATOR_END_CLOSE", None)
+    before = await _open_row(service, tenant, device, 60, "published")
+    monkeypatch.setattr(service, "FEATURE_ACTUATOR_END_CLOSE", "true")
+    await harness._age(tenant, before, 9000)
+    later = await _open_row(service, tenant, device, 60, "published")
+    await harness._age(tenant, later, 7200)
+    service._openings.clear()  # only the database knows
+    await service._find_unconfirmed(tenant)
+    assert _gauge(service, "unconfirmed_closes") == 1
+    listed = {item["opening_command_id"]: item["raises_alarm"] for item in await _listed(tenant)}
+    assert listed == {before: False, later: True}
+
+
 async def test_a_process_that_has_not_looked_yet_reports_no_number(
     service, world, running, monkeypatch
 ):

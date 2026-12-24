@@ -334,7 +334,7 @@ def test_postgres_down_alert_still_keys_on_pg_up():
 
 
 # ── the valve alerts (ADR-0048, addendum 4) ──
-# Static: no promtool here, so this reads the expressions and does not evaluate them.
+# These read the expressions. test_valve_alert_rules_promtool.py evaluates them.
 def _valve_rules() -> dict[str, dict]:
     groups = yaml.safe_load(ALERTS.read_text(encoding="utf-8"))["groups"]
     [valves] = [group for group in groups if group["name"] == "valves"]
@@ -362,6 +362,14 @@ def test_a_service_that_is_gone_and_a_close_given_up_raise_alerts_of_their_own()
     assert "actuator-service" in {row[0] for row in _scrape_targets()}
 
 
+def test_the_down_alert_is_true_with_the_end_close_off_too():
+    """``up`` does not know the feature flag, so what depends on it is said with its condition."""
+    text = _valve_rules()["SahoolValveServiceDown"]["annotations"]
+    assert "nobody sends the CLOSE at the end" not in text["summary"]
+    condition = text["description"].index("With FEATURE_ACTUATOR_END_CLOSE on")
+    assert text["description"].index("end of an opening") > condition
+
+
 def test_every_metric_of_the_valve_alerts_is_one_the_service_reports():
     source = (ROOT / "services/actuator-service/actuator_runtime.py").read_text(encoding="utf-8")
     used = {
@@ -369,4 +377,4 @@ def test_every_metric_of_the_valve_alerts_is_one_the_service_reports():
         for rule in _valve_rules().values()
         for name in re.findall(r"sahool_actuator_(\w+)", rule["expr"])
     }
-    assert len(used) == 3 and all(f'"{name}"' in source for name in used), used
+    assert len(used) == 4 and all(f'"{name}"' in source for name in used), used
