@@ -15064,10 +15064,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_soil_moisture_calibration_live_pg.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_soil_moisture_eligibility_policy.py",
     "kind": "tests"
   },
@@ -15553,10 +15549,6 @@
   },
   {
     "path": "tests_v9/test_water_ledger_age_limit.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py",
     "kind": "tests"
   },
   {

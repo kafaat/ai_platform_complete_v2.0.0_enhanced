@@ -379,9 +379,9 @@
     "baseline_source": "docs/capability-registry/reconciliation_drift_baseline.json",
     "classes": {
       "evidence_maturity": {
-        "baseline_count": 41,
+        "baseline_count": 40,
         "new": [],
-        "observed_count": 41,
+        "observed_count": 40,
         "stale": []
       },
       "registry_reconciliation": {

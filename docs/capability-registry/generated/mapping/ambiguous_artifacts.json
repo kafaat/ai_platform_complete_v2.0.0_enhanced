@@ -5376,6 +5376,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/water_ledger_inputs.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SOIL-005",
+        "score": 12,
+        "signals": [
+          "content:field capacity",
+          "content:wilting point"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 10,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/core/agronomic_state_engine.py",
     "kind": "backend",
     "candidates": [
@@ -6572,6 +6594,28 @@
         "signals": [
           "content:field boundary",
           "content:field workspace"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "PA-004",
+        "score": 14,
+        "signals": [
+          "path:as applied",
+          "content:as applied"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 12,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
         ]
       }
     ]
