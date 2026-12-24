@@ -954,6 +954,11 @@ v315_field_task_event_outbox.sql
 # v317: append-only specialty grants, server-side, owner-inserted, no self-grant (F180-N04). v316 is
 #   reserved for the water carrier.
 v317_user_specialty_grants.sql
+# v318: event identity is a caller command id (plus the transition it caused), never a calendar
+#   day; events gain correlation_id and causation_id; emit_event_with_threads (12 args) stores them
+#   and v18's 9-arg emit_event wraps it. Only held outbox rows are updated (aggregate_key). Takes
+#   ACCESS EXCLUSIVE on events and event_outbox: apply it with a small backlog. Before v240.
+v318_event_identity_and_trace_threads.sql
 # v309: weather registrations unique per (cell, field), so per tenant; the answer no longer
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.

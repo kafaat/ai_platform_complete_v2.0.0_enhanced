@@ -213,22 +213,26 @@ async def acknowledge_alert(
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
-                "UPDATE alerts SET status = 'acknowledged' WHERE alert_id = $1 "
-                "RETURNING alert_id, field_id, alert_type, severity, title_ar, "
-                "message_ar, status, created_at",
+                "WITH prev AS (SELECT status FROM alerts WHERE alert_id = $1 FOR UPDATE) "
+                "UPDATE alerts a SET status = 'acknowledged' FROM prev WHERE a.alert_id = $1 "
+                "RETURNING a.alert_id, a.field_id, a.alert_type, a.severity, a.title_ar, "
+                "a.message_ar, a.status, a.created_at, prev.status AS previous_status",
                 alert_id,
             )
             # حدث الإقرار (تفاعليّ): يُمكّن المستهلكين من تتبّع دورة حياة التنبيه.
-            # داخل المعاملة وفقط عند وجود الصفّ (مرشَّح بالمستأجِر عبر RLS).
+            # داخل المعاملة وفقط عند وجود الصفّ (مرشَّح بالمستأجِر عبر RLS)، وعند **انتقالٍ**
+            # فعليّ إلى acknowledged فقط: إعادةُ الإقرار لا تُصدِر حدثاً ثانياً
+            # (OUTBOX-EVENT-INTEGRITY-01 أزال إخمادَ التكرار باليوم؛ الهويّةُ هنا الانتقال).
             if row is not None:
-                await _emit_domain_event(
-                    conn,
-                    user,
-                    "ALERT_ACKNOWLEDGED",
-                    "alert",
-                    alert_id,
-                    {"field_id": row["field_id"], "severity": row["severity"]},
-                )
+                if row["previous_status"] != "acknowledged":
+                    await _emit_domain_event(
+                        conn,
+                        user,
+                        "ALERT_ACKNOWLEDGED",
+                        "alert",
+                        alert_id,
+                        {"field_id": row["field_id"], "severity": row["severity"]},
+                    )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001

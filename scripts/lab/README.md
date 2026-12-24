@@ -109,19 +109,20 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 46. Canonical observations store (W1-11, v286, restricted role)
 47. Install pinned nats-server for the W3-01 outbox proof
 48. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
-49. Work order creates its field task and records the close outcome (G3, real-PG)
-50. Field task on an API-created field (G3, real-PG)
-51. Field task owner authority and outbox (DATA-01, restricted role)
-52. Governed learning proposals are reviewed under RLS (G14, real-PG)
-53. Weather save refuses a point outside the field (G1, real-PG)
-54. Farm ledger deducts a named inventory batch once (G6, real-PG)
-55. Equipment maintenance schedule (real-PG, restricted role)
-56. Feasibility from a stored hourly schedule (real-PG, restricted role)
-57. Owner-bound irrigation graph publication (real-PG, restricted role)
-58. Aquifer budget allocation (restricted role)
-59. Recommendation policy read rolls back to a savepoint (restricted role)
-60. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
-61. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
+49. Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
+50. Work order creates its field task and records the close outcome (G3, real-PG)
+51. Field task on an API-created field (G3, real-PG)
+52. Field task owner authority and outbox (DATA-01, restricted role)
+53. Governed learning proposals are reviewed under RLS (G14, real-PG)
+54. Weather save refuses a point outside the field (G1, real-PG)
+55. Farm ledger deducts a named inventory batch once (G6, real-PG)
+56. Equipment maintenance schedule (real-PG, restricted role)
+57. Feasibility from a stored hourly schedule (real-PG, restricted role)
+58. Owner-bound irrigation graph publication (real-PG, restricted role)
+59. Aquifer budget allocation (restricted role)
+60. Recommendation policy read rolls back to a savepoint (restricted role)
+61. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+62. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path
@@ -142,11 +143,11 @@ from `pg_roles`; either of the first two true fails the run. Steps, exit codes,
 switches, suites and role flags are recorded under `ci_certification_steps` in
 `lab_evidence.json`, and the verdict is `PASS` only when all of them pass.
 
-Step 45 downloads nats-server v2.15.0 from github.com into
+Step 50 downloads nats-server v2.15.0 from github.com into
 `/tmp/sahool-nats-server-v2.15.0/` and checks the sha256 that
 `notification-rollout.yml` pins. Without network to github.com, place the release
 tarball there as `nats-server.tar.gz` first: it is used only if it matches that
-digest, otherwise the step fails (and step 46 fails rather than skips).
+digest, otherwise the step fails (and steps 51 and 52 fail rather than skips).
 
 ## What it does not cover
 
