@@ -5016,6 +5016,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/ai_agronomist/advisor_metrics.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/ai_agronomist/advisor_request.py",
     "kind": "backend"
   },
@@ -11024,6 +11028,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/supervisor-agent/routers/agriai.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/supervisor-agent/routers/health.py",
     "kind": "backend"
   },
@@ -11977,6 +11985,10 @@
   },
   {
     "path": "tests_v9/test_agriai_engine_hardening_adr0056.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_agriai_owner_scope.py",
     "kind": "tests"
   },
   {

@@ -5,9 +5,9 @@
     "mapped_routes": 631,
     "surface_routes": 631
   },
-  "inventory_sha256": "f9d1336ee6aab151c8e425afd9d32aeddcbaad368c0b67cd3e4587a901aabf6a",
+  "inventory_sha256": "458663762bde799ee9bc854c6657c0a539586ee2cccc9ee3970c6e1812473aab",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "d289898c033edca5346305d2dbcb7bc8ba7cb59efcb425ce26650d69754d54f4",
+  "map_sha256": "2fcdffc6682f69e39ad06d664835b95c42f03246039263da73c1ef99632057ba",
   "routes": [
     {
       "classification": null,
@@ -4551,7 +4551,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/internal_service.py",
       "function": "internal_field_state",
-      "line": 76,
+      "line": 81,
       "method": "GET",
       "owner": "field-management-service",
       "owner_type": "system-of-record-target",
@@ -8121,7 +8121,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/internal_service.py",
       "function": "internal_ai_advice_event",
-      "line": 248,
+      "line": 264,
       "method": "POST",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",

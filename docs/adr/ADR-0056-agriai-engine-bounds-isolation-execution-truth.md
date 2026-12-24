@@ -313,6 +313,8 @@ farm-scope rollout flag is off. A non-owner without verifiable farm grants canno
 The response contains the authorized `scope`, `basis: "caller_scenario"`,
 `actionable: false`, and the engine's `result`, including its original output hash. The input
 allowlist permits scenario parameters for each operation. Owner context and evidence fields are
-kept on trusted internal paths. The engine's recommendation and stateless hash verification
+kept on trusted internal paths. When `AGRIAI_STRICT_CONTEXT` requires owner context, the
+engine returns its normal 422 response for these scenario requests. The engine's recommendation
+and stateless hash verification
 routes remain internal. The v9 liveness alias remains private and carries no service token.
 The legacy unified gateway does not expose AgriAI.

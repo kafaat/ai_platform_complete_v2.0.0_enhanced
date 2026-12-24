@@ -146,7 +146,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 170,
+    "line": 194,
     "method": "GET",
     "path": "/healthz",
     "function": "healthz"
@@ -154,7 +154,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 180,
+    "line": 204,
     "method": "GET",
     "path": "/healthz/ai-provider",
     "function": "ai_provider_snapshot"
@@ -162,7 +162,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 191,
+    "line": 215,
     "method": "GET",
     "path": "/v1/approvals/pending",
     "function": "list_pending_approvals"
@@ -170,7 +170,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 212,
+    "line": 236,
     "method": "POST",
     "path": "/v1/approvals/approve",
     "function": "approve_tool_request"
@@ -178,7 +178,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 261,
+    "line": 285,
     "method": "POST",
     "path": "/v1/approvals/deny",
     "function": "deny_tool_request"
@@ -186,7 +186,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 305,
+    "line": 329,
     "method": "POST",
     "path": "/v1/approvals/resume",
     "function": "resume_approved_tool"
@@ -194,7 +194,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 382,
+    "line": 406,
     "method": "POST",
     "path": "/v1/prescription/export-preview",
     "function": "prescription_export_preview"
@@ -202,7 +202,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 398,
+    "line": 422,
     "method": "GET",
     "path": "/metrics",
     "function": "metrics"
@@ -210,7 +210,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 460,
+    "line": 482,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"
@@ -218,7 +218,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 529,
+    "line": 553,
     "method": "POST",
     "path": "/v1/query",
     "function": "query"
@@ -226,7 +226,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 549,
+    "line": 573,
     "method": "POST",
     "path": "/v1/chat",
     "function": "chat"
@@ -234,7 +234,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 569,
+    "line": 593,
     "method": "POST",
     "path": "/v1/explain",
     "function": "explain"
@@ -242,7 +242,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 589,
+    "line": 613,
     "method": "POST",
     "path": "/v1/recommend",
     "function": "recommend"
@@ -5970,7 +5970,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 77,
+    "line": 82,
     "method": "GET",
     "path": "/internal/fields/{field_id}/state",
     "function": "internal_field_state"
@@ -5978,7 +5978,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 249,
+    "line": 265,
     "method": "POST",
     "path": "/internal/events/ai-advice",
     "function": "internal_ai_advice_event"
@@ -8942,6 +8942,14 @@
     "method": "GET",
     "path": "/v1/agent/actuator-audit",
     "function": "get_actuator_audit"
+  },
+  {
+    "service": "supervisor-agent",
+    "file": "services/supervisor-agent/routers/agriai.py",
+    "line": 99,
+    "method": "POST",
+    "path": "/v1/agriai/{operation}",
+    "function": "evaluate_agriai_scenario"
   },
   {
     "service": "supervisor-agent",

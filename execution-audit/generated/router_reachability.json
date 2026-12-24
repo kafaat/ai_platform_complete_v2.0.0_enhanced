@@ -33,7 +33,7 @@
     "services.video-processor.main:app",
     "services.weather-service.main:app"
   ],
-  "definition_count": 278,
+  "definition_count": 279,
   "definitions": [
     {
       "kind": "app",
@@ -82,7 +82,7 @@
     },
     {
       "kind": "app",
-      "line": 118,
+      "line": 121,
       "module": "services.ai_agronomist.main",
       "node_id": "services.ai_agronomist.main:app",
       "route_count": 13,
@@ -1378,7 +1378,7 @@
     },
     {
       "kind": "router",
-      "line": 23,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
       "route_count": 2,
@@ -2387,6 +2387,15 @@
     {
       "kind": "router",
       "line": 17,
+      "module": "services.supervisor-agent.routers.agriai",
+      "node_id": "services.supervisor-agent.routers.agriai:router",
+      "route_count": 1,
+      "statically_reachable": false,
+      "symbol": "router"
+    },
+    {
+      "kind": "router",
+      "line": 17,
       "module": "services.supervisor-agent.routers.health",
       "node_id": "services.supervisor-agent.routers.health:router",
       "route_count": 6,
@@ -2551,7 +2560,7 @@
     },
     {
       "expression": "scouting_drafts.router",
-      "line": 136,
+      "line": 160,
       "module": "services/ai_agronomist/main.py",
       "prefix": null,
       "resolved": true,
@@ -3352,7 +3361,7 @@
     },
     {
       "expression": "_tmp",
-      "line": 145,
+      "line": 146,
       "module": "services/supervisor-agent/router_registry.py",
       "prefix": null,
       "resolved": false,
@@ -3414,8 +3423,8 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ba680d8fb4630085014fc28453c578c3670ffb54733faa04d7c0320e3c0cb3b9",
-  "orphan_candidate_count": 239,
+  "inventory_sha256": "b4c4502be49528045ebece3b470cd7e34bda822b33e0ce88beb917ffedae668a",
+  "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
       "classification": "review_only_not_statically_reachable",
@@ -4640,7 +4649,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 23,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
       "route_count": 2,
@@ -5681,6 +5690,16 @@
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
       "line": 17,
+      "module": "services.supervisor-agent.routers.agriai",
+      "node_id": "services.supervisor-agent.routers.agriai:router",
+      "route_count": 1,
+      "safe_to_delete": false,
+      "symbol": "router"
+    },
+    {
+      "classification": "review_only_not_statically_reachable",
+      "kind": "router",
+      "line": 17,
       "module": "services.supervisor-agent.routers.health",
       "node_id": "services.supervisor-agent.routers.health:router",
       "route_count": 6,
@@ -5811,7 +5830,7 @@
   "production_certified": false,
   "reachable_node_count": 39,
   "resolved_include_edge_count": 9,
-  "router_with_routes_count": 248,
+  "router_with_routes_count": 249,
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
@@ -6468,7 +6487,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/supervisor-agent/router_registry.py",
-      "line": 145,
+      "line": 146,
       "module": "services.supervisor-agent.router_registry",
       "source": null,
       "target_expression": "_tmp"

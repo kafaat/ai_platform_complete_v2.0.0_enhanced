@@ -15498,6 +15498,7 @@
         "services/sahool-platform/api/routers/farms.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/fields.py",
+        "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/reports.py",
         "services/sahool-platform/api/routers/simple_farm_book.py",
         "services/sahool-platform/core/farm_operations_ledger.py"

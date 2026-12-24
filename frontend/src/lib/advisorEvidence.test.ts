@@ -58,10 +58,10 @@ describe('advisoryNotices', () => {
 
   it('translates known codes and keeps unknown ones visible', () => {
     const notices = advisoryNotices({
-      limitations: ['low_confidence', 'new_code'],
+      limitations: ['low_confidence', 'tool_audit_unconfirmed', 'new_code'],
       evidence_missing: ['no_grounding_evidence', 'gap:soil_ph', 'context_pack:weather_history_absent'],
     });
-    expect(notices.limitations).toEqual(['جودة دليل منخفضة', 'new_code']);
+    expect(notices.limitations).toEqual(['جودة دليل منخفضة', 'لم يتأكّد حفظ سجلّ تدقيق الأدوات.', 'new_code']);
     expect(notices.evidenceMissing).toEqual([
       'لا دليل مرجعيّ يسند الإجابة',
       'فجوة معرفة: soil_ph',

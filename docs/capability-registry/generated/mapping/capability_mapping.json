@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 49,
-    "files_scanned": 8326,
+    "files_scanned": 8329,
     "files_by_kind": {
-      "backend": 1354,
+      "backend": 1356,
       "database": 410,
       "governance": 92,
       "mobile": 429,
       "other": 2369,
-      "tests": 3045,
+      "tests": 3046,
       "web": 627
     },
-    "unmapped_artifacts": 3950,
+    "unmapped_artifacts": 3953,
     "ambiguous_artifacts": 305,
     "files_by_reading": {
-      "python_functional": 4607,
+      "python_functional": 4610,
       "raw": 3719
     },
-    "test_dependency_files": 2373,
-    "test_dependency_edges": 7665,
+    "test_dependency_files": 2374,
+    "test_dependency_edges": 7672,
     "test_dependency_bounded_files": 1373,
     "test_dependency_unresolved_relations": 26
   },
@@ -233,55 +233,55 @@
       ],
       "routes": [
         {
-          "value": "/healthz @ services/ai_agronomist/main.py:169",
+          "value": "/healthz @ services/ai_agronomist/main.py:193",
           "score": 9
         },
         {
-          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:179",
+          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:203",
           "score": 9
         },
         {
-          "value": "/metrics @ services/ai_agronomist/main.py:397",
+          "value": "/metrics @ services/ai_agronomist/main.py:421",
           "score": 9
         },
         {
-          "value": "/readyz @ services/ai_agronomist/main.py:459",
+          "value": "/readyz @ services/ai_agronomist/main.py:481",
           "score": 9
         },
         {
-          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:211",
+          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:235",
           "score": 9
         },
         {
-          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:260",
+          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:284",
           "score": 9
         },
         {
-          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:190",
+          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:214",
           "score": 9
         },
         {
-          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:304",
+          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:328",
           "score": 9
         },
         {
-          "value": "/v1/chat @ services/ai_agronomist/main.py:548",
+          "value": "/v1/chat @ services/ai_agronomist/main.py:572",
           "score": 9
         },
         {
-          "value": "/v1/explain @ services/ai_agronomist/main.py:568",
+          "value": "/v1/explain @ services/ai_agronomist/main.py:592",
           "score": 9
         },
         {
-          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:381",
+          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:405",
           "score": 9
         },
         {
-          "value": "/v1/query @ services/ai_agronomist/main.py:528",
+          "value": "/v1/query @ services/ai_agronomist/main.py:552",
           "score": 9
         },
         {
-          "value": "/v1/recommend @ services/ai_agronomist/main.py:588",
+          "value": "/v1/recommend @ services/ai_agronomist/main.py:612",
           "score": 9
         }
       ],
@@ -14273,11 +14273,11 @@
           "score": 20
         },
         {
-          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:248",
+          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:264",
           "score": 20
         },
         {
-          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:76",
+          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:81",
           "score": 20
         }
       ],
@@ -14344,7 +14344,7 @@
           "score": 20
         },
         {
-          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:612",
+          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:628",
           "score": 20
         },
         {
@@ -16882,7 +16882,7 @@
           "score": 8
         },
         {
-          "value": "/healthz @ services/ai_agronomist/main.py:169",
+          "value": "/healthz @ services/ai_agronomist/main.py:193",
           "score": 8
         },
         {
@@ -16890,7 +16890,7 @@
           "score": 8
         },
         {
-          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:179",
+          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:203",
           "score": 8
         },
         {
@@ -16946,11 +16946,11 @@
           "score": 8
         },
         {
-          "value": "/metrics @ services/ai_agronomist/main.py:397",
+          "value": "/metrics @ services/ai_agronomist/main.py:421",
           "score": 8
         },
         {
-          "value": "/readyz @ services/ai_agronomist/main.py:459",
+          "value": "/readyz @ services/ai_agronomist/main.py:481",
           "score": 8
         },
         {
@@ -16966,39 +16966,39 @@
           "score": 8
         },
         {
-          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:211",
+          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:235",
           "score": 8
         },
         {
-          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:260",
+          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:284",
           "score": 8
         },
         {
-          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:190",
+          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:214",
           "score": 8
         },
         {
-          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:304",
+          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:328",
           "score": 8
         },
         {
-          "value": "/v1/chat @ services/ai_agronomist/main.py:548",
+          "value": "/v1/chat @ services/ai_agronomist/main.py:572",
           "score": 8
         },
         {
-          "value": "/v1/explain @ services/ai_agronomist/main.py:568",
+          "value": "/v1/explain @ services/ai_agronomist/main.py:592",
           "score": 8
         },
         {
-          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:381",
+          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:405",
           "score": 8
         },
         {
-          "value": "/v1/query @ services/ai_agronomist/main.py:528",
+          "value": "/v1/query @ services/ai_agronomist/main.py:552",
           "score": 8
         },
         {
-          "value": "/v1/recommend @ services/ai_agronomist/main.py:588",
+          "value": "/v1/recommend @ services/ai_agronomist/main.py:612",
           "score": 8
         }
       ],
@@ -27789,7 +27789,7 @@
           "score": 16
         },
         {
-          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:410",
+          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:408",
           "score": 10
         },
         {
@@ -41635,6 +41635,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/ai_agronomist/advisor_metrics.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/ai_agronomist/advisor_request.py",
       "kind": "backend"
     },
@@ -47643,6 +47647,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/supervisor-agent/routers/agriai.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/supervisor-agent/routers/health.py",
       "kind": "backend"
     },
@@ -48596,6 +48604,10 @@
     },
     {
       "path": "tests_v9/test_agriai_engine_hardening_adr0056.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_agriai_owner_scope.py",
       "kind": "tests"
     },
     {
@@ -82267,6 +82279,11 @@
           "line": 57
         },
         {
+          "source": "services/supervisor-agent/routers/agriai.py",
+          "kind": "import",
+          "line": 57
+        },
+        {
           "source": "services/supervisor-agent/routers/health.py",
           "kind": "import",
           "line": 57
@@ -86310,6 +86327,11 @@
           "line": 12
         },
         {
+          "source": "services/ai_agronomist/advisor_metrics.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
           "source": "services/ai_agronomist/advisor_request.py",
           "kind": "import",
           "line": 12
@@ -86317,12 +86339,17 @@
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "import",
-          "line": 15
+          "line": 16
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
           "line": 13
+        },
+        {
+          "source": "services/ai_agronomist/approval_receipts.py",
+          "kind": "import",
+          "line": 21
         },
         {
           "source": "services/ai_agronomist/main.py",
@@ -86915,6 +86942,26 @@
           "source": "services/supervisor-agent/skills/crop_model_skill.py",
           "kind": "source_read",
           "line": 1220
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_agriai_owner_scope.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "services/supervisor-agent/main.py",
+          "kind": "loader",
+          "line": 22
+        },
+        {
+          "source": "tests_v9/service_module.py",
+          "kind": "import",
+          "line": 8
         }
       ],
       "unresolved": []
@@ -94710,7 +94757,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 410
+          "line": 408
         },
         {
           "source": "services/auth/routers/mfa.py",
@@ -94740,17 +94787,17 @@
         {
           "source": "services/sahool-platform/api/routers/pest_escalation.py",
           "kind": "source_read",
-          "line": 284
+          "line": 280
         },
         {
           "source": "services/sahool-platform/api/routers/service_proxy.py",
           "kind": "source_read",
-          "line": 386
+          "line": 376
         },
         {
           "source": "shared/security/forwarded_client.py",
           "kind": "source_read",
-          "line": 387
+          "line": 377
         }
       ],
       "unresolved": []
@@ -113303,9 +113350,19 @@
           "line": 393
         },
         {
+          "source": "services/sahool-platform/api/service_token_auth.py",
+          "kind": "import",
+          "line": 745
+        },
+        {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
           "line": 91
+        },
+        {
+          "source": "shared/security/tenant_assertion_headers.py",
+          "kind": "import",
+          "line": 747
         },
         {
           "source": "tests_v9/field_task_owner_inprocess.py",

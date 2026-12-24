@@ -3,7 +3,7 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `9eb6da467a768efdc25d79731cf79d3a697c7b6eb4a566a480dd5356350649c7`
+- fingerprint: `9164f08281cd1d4470c42324a27e07fb83d4ba83e3909f88afe819f708a1672a`
 - components: **37** (backend: 33)
 - route rows: **1196** → unique method/path: **1072**
 - capabilities (derived, uncurated): **855**

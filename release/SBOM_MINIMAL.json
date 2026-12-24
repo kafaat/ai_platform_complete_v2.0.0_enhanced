@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "722912f3c64650c50aceedca25372d5094ccb3d1a94adf7fc54495432dacdc16"
+          "content": "0a603334cdbc3d32f313c6fd632f9030dc11a9f8b0718b4a2c123debe33fb5ba"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -4095,7 +4095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ef29bf7384e3eb132a337ed73efa2c114798126780b145bbc67aac618dd399e4"
+          "content": "510afd1f626e5c5890c42867fb361d8c78d0d187c53903e0a9446314ac7dabb4"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.test.ts",
@@ -4105,7 +4105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "300f6451d5012bf373f37488ef9d428571840a98fed5e3c87f1445e48fb0f07d"
+          "content": "a47f66ca86111d4741099a5bbf9a94797de1e8a734ff4988d8d071a128bca5a3"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.ts",
@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7ec62fb70e300c8a09ff4e0382bba49c966109dd5e059d11452237a7a767d3d0"
+          "content": "9cadaca90ce334179c103fdf246b0be2f7bbb8241259e3a89b62624e79ff794a"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -14105,7 +14105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5dd499dcac6bad66585c29ec63bb5361aff9df2d6454705c433295788c989d70"
+          "content": "309e5eb3da69b86354b4d479d0b698ccb272951c37a5f0d198ce07257ac364cc"
         }
       ],
       "name": "mobile/sahool_app/lib/features/advisor/data/advisor_models.dart",
@@ -17995,7 +17995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "971aada57ffa120c423d6abe0907117291e8fa7bbd4fc28d1798325a00a8557b"
+          "content": "0370d4636680a86e93ef6037bf0bd18f3ac94d3f3265b0042d1678f2551fecc6"
         }
       ],
       "name": "mobile/sahool_app/test/features/advisor/advisor_models_test.dart",
@@ -20005,6 +20005,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "2860b5436f46b5f1b0c28aa2b7abd6be46a16cf75b6d9abbc457ff0c24fb341b"
+        }
+      ],
+      "name": "services/ai_agronomist/advisor_metrics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "7abeebaff9dfcfc11ce1b37da68e5aa1a27e9ccb3cd2f694f46a28610c789ffc"
         }
       ],
@@ -20015,7 +20025,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dfb1ca57e8c18d2f151e475ac7d219fb9dcf0fd085ee964443cd3447916554b5"
+          "content": "6bfccb50b0abbe57a85052b33b9a8f16ef65371bb073e20e5c36990983f72863"
         }
       ],
       "name": "services/ai_agronomist/advisory_contract.py",
@@ -20035,7 +20045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cee888f83e11ccd3c9ce9a991bf26d5b879e5367b4bf8ec9ad636807fdb16eb1"
+          "content": "0a2ac8f54c318f5c73e9adb19a39edaa5b36988904482d04fe65e42f651b263c"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -20055,7 +20065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f12b7a0c5dd2f66427fb4fba2958670a4b6ed9a41aaf2293fda733369efddf4f"
+          "content": "3c4d9137ca9b871301972a599cc6cb40e885966a905960d5289f8f72e522e530"
         }
       ],
       "name": "services/ai_agronomist/approval.py",
@@ -20085,7 +20095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "991c0e5e6f44057523efe994d32f5456bf6dffe22e42bc9000576a154b4453d4"
+          "content": "7a170bca74866e70783a126b830f7b5d7012a773034a0b285ea3e2ec88484e0f"
         }
       ],
       "name": "services/ai_agronomist/approval_receipts.py",
@@ -20185,7 +20195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "794d5c954404d93b6e4302eb6a75bed9fc0b0f2f2bae6e13c68d7f0ef9414bd2"
+          "content": "2b3fbfc76a5f0f77577a6eaec3aff2b5bdaf4935424a4751eccc7a35992b6181"
         }
       ],
       "name": "services/ai_agronomist/harness_transparency.py",
@@ -20205,7 +20215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "63557cdd2eea683eb247ad1b56a60c289e633213907274660e3b03215aa2ce15"
+          "content": "7a6b38ef51eea5549bf17572f88783021a7766aa174269d7e840a6270e745111"
         }
       ],
       "name": "services/ai_agronomist/main.py",
@@ -20255,7 +20265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1de92441c8610c3ba43239dde76d9be53097d72a65a83fcf405e5d547ea2ef7f"
+          "content": "51d7d249993bb98e781949afd2f569084381fc9f6ca8a9ebc9b11ec25cedeade"
         }
       ],
       "name": "services/ai_agronomist/policy_envelope.py",
@@ -20445,7 +20455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "16a8dff00d5c3285d18681f0675fd7696a0d32384be9760a9edab93431508532"
+          "content": "540f19cfd8955e6d55b59f678def9492c25c5b8b12d0553efbea67dca82acc15"
         }
       ],
       "name": "services/ai_agronomist/tool_loop.py",
@@ -30575,7 +30585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d1bd30f925df022c749c07ea4b3cdeca695e6226759b74f0a112fe9603d596a2"
+          "content": "3ad5a1dbb9b4591fc8e2235ad5914a50140d23859f4e5b327e7e302e2b12b109"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -32145,7 +32155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "58ad119a73c3409e039fecfd30a5afce6ccfd48a7b34d90df6d9a90ad397195f"
+          "content": "5580b9e6f2149b2d699287b25367c758e4acfbba6facc6095dc3ca23d44662a6"
         }
       ],
       "name": "services/sahool-platform/core/ai_policy_envelope.py",
@@ -43405,7 +43415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e0707a27b4e01b190c6f921d7d9bfc100028f508676636421e1792b223356cde"
+          "content": "352c5ab129011af4ef15cadd73b1179c79f61c166fe69caa34de25010e44863a"
         }
       ],
       "name": "services/supervisor-agent/router_registry.py",
@@ -43429,6 +43439,16 @@
         }
       ],
       "name": "services/supervisor-agent/routers/agent.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "50f663a9c5a7492ec422b08d86b892dea3f51d953b3874558af7749ea2de9ec5"
+        }
+      ],
+      "name": "services/supervisor-agent/routers/agriai.py",
       "type": "file"
     },
     {

@@ -226,6 +226,7 @@ const Map<String, String> kLimitationLabels = {
   'confidence_unavailable': 'جودة الدليل غير متاحة',
   'low_confidence': 'جودة دليل منخفضة',
   'tool_calls_truncated': 'اقتُطعت استدعاءات الأدوات',
+  'tool_audit_unconfirmed': 'لم يتأكّد حفظ سجلّ تدقيق الأدوات.',
 };
 
 /// الأدلّة الناقصة كما يرمّزها المظروف (advisory_contract.evidence_missing).
