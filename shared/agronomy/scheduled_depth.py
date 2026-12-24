@@ -9,7 +9,8 @@ depth, and the schedule states it in ``application`` so that no reader derives i
 
 ``gross_irrigation_mm`` is null when the efficiency is unknown or implausible: the volumes are
 then net too (``volume_basis`` "net", named in the schedule's limitations). A schedule stored
-before these keys existed has net volumes as well. Both are read against the net depth.
+before these keys existed has net volumes as well. Both are read against the net depth. An
+``application`` that is present but is not an object is a contradiction, never a net record.
 """
 
 from __future__ import annotations
@@ -47,7 +48,11 @@ def depth_behind_volume(schedule: dict[str, Any]) -> float | None:
     """Volume = this depth x 10 x area. ``ValueError`` when the record contradicts itself."""
     net = _number(schedule.get("scheduled_irrigation_mm"))
     application = schedule.get("application")
-    stated = application.get("gross_irrigation_mm") if isinstance(application, dict) else None
+    if application is None:
+        return net
+    if not isinstance(application, dict):
+        raise ValueError("application: must be an object")
+    stated = application.get("gross_irrigation_mm")
     if stated is None:
         return net
     gross = _number(stated)
@@ -71,6 +76,8 @@ def depth_behind_volume(schedule: dict[str, Any]) -> float | None:
 # payload hides its row, it does not fail the query.
 DEPTH_BEHIND_VOLUME_SQL = """
 (CASE
+   WHEN coalesce(jsonb_typeof(s.payload->'application'), 'null') NOT IN ('null', 'object')
+     THEN NULL
    WHEN coalesce(jsonb_typeof(s.payload#>'{application,gross_irrigation_mm}'), 'null') = 'null'
      THEN s.scheduled_irrigation_mm::numeric
    WHEN jsonb_typeof(s.payload#>'{application,gross_irrigation_mm}') = 'number'

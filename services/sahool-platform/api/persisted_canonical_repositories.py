@@ -8,6 +8,7 @@ identifiers only; canonical objects are reconstructed from persisted rows.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -25,6 +26,9 @@ from api.canonical_nutrient_ledger import (
 )
 from api.canonical_phenology_state import CanonicalPhenologyState, PhenologyObservation
 from api.canonical_salinity_state import CanonicalSalinityState
+from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
+
+logger = logging.getLogger(__name__)
 
 
 def decode_jsonb(value: Any, default: Any) -> Any:
@@ -967,3 +971,40 @@ async def booked_expenses(conn, tenant_id: str, scope: ExpenseScope) -> dict:
     return await read_booked_expenses(
         conn, tenant_id, field_id=scope.field_id, season_id=scope.season_id
     )
+
+
+# The stored hourly schedules ``DEPTH_BEHIND_VOLUME_SQL`` hides, among the digests
+# asked for or the field's current ones.
+_CONTRADICTING_SCHEDULES_SQL = (
+    """
+SELECT s.schedule_digest
+  FROM hourly_irrigation_mpc_schedules s
+ WHERE s.tenant_id = $1::uuid
+   AND ($2::text[] IS NULL OR s.schedule_digest = ANY($2::text[]))
+   AND ($3::text IS NULL OR (
+        s.field_id = $3::text
+        AND s.horizon_start + make_interval(hours => s.horizon_hours) > now()))
+   AND s.scheduled_irrigation_mm IS NOT NULL
+   AND """
+    + DEPTH_BEHIND_VOLUME_SQL
+    + """ IS NULL
+ ORDER BY s.created_at DESC
+ LIMIT 10
+"""
+)
+
+
+async def log_contradicting_schedules(
+    conn, *, tenant_id: str, digests: list[str] | None = None, field_id: str | None = None
+) -> None:
+    """Name in the log each stored schedule a reader withholds because it contradicts itself.
+
+    The caller's answer does not change: to it the schedule stays unknown.
+    """
+    for row in await conn.fetch(_CONTRADICTING_SCHEDULES_SQL, tenant_id, digests, field_id):
+        logger.warning(
+            "stored hourly schedule withheld: its application record contradicts its depth "
+            "(schedule_digest=%s tenant_id=%s)",
+            str(row["schedule_digest"]).strip(),
+            tenant_id,
+        )

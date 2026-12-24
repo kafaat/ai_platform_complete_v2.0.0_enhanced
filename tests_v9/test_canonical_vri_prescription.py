@@ -124,8 +124,12 @@ def test_the_machine_applies_the_gross_depth_of_the_schedule():
     assert result.prescribed_volume_m3 == pytest.approx(5000.0)
 
     schedule["application"]["gross_irrigation_mm"] = 12.0  # contradicts the net depth
-    blocked = _build(hourly_mpc_schedule=schedule, management_zones=zones)
-    assert blocked.blocking_reasons == ["VALID_HOURLY_MPC_WATER_BUDGET_REQUIRED"]
+    # An application that is not an object is refused too: it does not mean "net volumes".
+    for application in (schedule["application"], "net", [], 0.8, False):
+        blocked = _build(
+            hourly_mpc_schedule={**schedule, "application": application}, management_zones=zones
+        )
+        assert blocked.blocking_reasons == ["VALID_HOURLY_MPC_WATER_BUDGET_REQUIRED"], application
 
 
 def test_excluded_zone_receives_zero_application():

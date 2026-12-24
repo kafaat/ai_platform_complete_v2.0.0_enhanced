@@ -35,7 +35,11 @@ from api.farm_economics import (
     feasibility,
 )
 from api.feasibility_models import FeasibilityRequest, canonical_digest
-from api.persisted_canonical_repositories import booked_expenses, stored_nutrient_seasons
+from api.persisted_canonical_repositories import (
+    booked_expenses,
+    log_contradicting_schedules,
+    stored_nutrient_seasons,
+)
 from api.platform_runtime import get_current_user
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
@@ -145,13 +149,16 @@ async def load_stored_mpc_schedules(
     Unknown digests and schedules of a
     field outside the caller's farms are both absent, so they answer alike.
     """
-    rows = await conn.fetch(_VISIBLE_MPC_SCHEDULES_SQL, str(UUID(str(tenant_id))), digests)
+    tenant_id = str(UUID(str(tenant_id)))
+    rows = await conn.fetch(_VISIBLE_MPC_SCHEDULES_SQL, tenant_id, digests)
     stored: dict[str, dict[str, Any]] = {}
     for row in rows:
         payload = row["payload"]
         stored[str(row["schedule_digest"]).strip()] = (
             json.loads(payload) if isinstance(payload, str) else dict(payload)
         )
+    if hidden := [digest for digest in digests if digest not in stored]:
+        await log_contradicting_schedules(conn, tenant_id=tenant_id, digests=hidden)
     return stored
 
 

@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from api import api_models, platform_runtime, soil_hydraulic_client
 from api.connection_lease import TenantConnectionLease, released
 from api.farm_scope import enforcement_requested
+from api.persisted_canonical_repositories import log_contradicting_schedules
 from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
@@ -567,6 +568,7 @@ async def load_stored_engine_proposals(conn, *, tenant_id: str, field_id: str) -
         return review.disabled_envelope(tenant_id=tenant_id, field_id=field_id)
     tenant_id = str(UUID(str(tenant_id)))
     rows = await conn.fetch(_STORED_IRRIGATION_PROPOSALS_SQL, tenant_id, field_id)
+    await log_contradicting_schedules(conn, tenant_id=tenant_id, field_id=field_id)
     return review.build_review(rows, tenant_id=tenant_id, field_id=field_id, now=datetime.now(UTC))
 
 
