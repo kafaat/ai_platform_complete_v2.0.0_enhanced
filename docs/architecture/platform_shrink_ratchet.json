@@ -275,7 +275,6 @@
       "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
       "services/sahool-platform/api/irrigation_commissioning_certification.py",
       "services/sahool-platform/api/irrigation_commissioning_runtime.py",
-      "services/sahool-platform/api/irrigation_dispatch_relay.py",
       "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
       "services/sahool-platform/api/irrigation_engineering_contracts.py",
       "services/sahool-platform/api/irrigation_engineering_workspace.py",
