@@ -1714,6 +1714,35 @@ async def test_the_same_figure_entered_again_is_refused_by_name_and_the_named_ex
     assert (await _execute(ctx, await fresh()))["state"] == "queued"
 
 
+async def test_a_decision_made_right_after_the_entry_is_told_to_wait_a_minute(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    first = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, first)
+    await (await Run(ctx, first).start()).record()
+    window = {
+        "planned_start": (datetime.now(UTC) + 6 * HOUR).isoformat(),
+        "planned_end": (datetime.now(UTC) + 9 * HOUR).isoformat(),
+    }
+    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx), **window)
+    assert await _refused(ctx, fresh) == UNBOOKED
+    assert "دقيقة" in ctx["said"]["message_ar"]
+    await _enter(ctx, "f1", 12.0)
+    decided = datetime.now(UTC)
+    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=decided.isoformat(), **window)
+    assert await _refused(ctx, fresh) == STALE
+    assert "دقيقة" in ctx["said"]["message_ar"]
+    entered = datetime.fromisoformat(ctx["said"]["since"])
+    assert timedelta(0) <= decided - entered < MINUTE
+    # The wait it asks for is enough.
+    await ctx["admin"].execute(
+        "UPDATE water_ledger SET created_at = created_at - interval '1 minute' WHERE field_id = $1",
+        ctx["f1"],
+    )
+    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=decided.isoformat(), **window)
+    assert (await _execute(ctx, fresh))["state"] == "queued"
+
+
 async def test_a_note_goes_with_the_figure_it_was_written_for(auto):
     ctx = auto
 

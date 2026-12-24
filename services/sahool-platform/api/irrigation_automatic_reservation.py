@@ -877,11 +877,15 @@ def held_water_to_do(field_id: str, plan_id: str, since: datetime, tz: str) -> d
 
 
 def stale_decision_to_do(field_id: str, plan_id: str, since: datetime, tz: str) -> dict[str, Any]:
-    """Pure: beside ``AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED``."""
+    """Pure: beside ``AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED``.
+
+    A decision made within ``_PLAN_CLOCK_SKEW`` after ``since`` is refused too, so it says to wait.
+    """
     return {
         "message_ar": (
             f"اتُّخذ هذا القرار قبل أن يُعرف ماء آخر ريّة آليّة لهذا الحقل (الخطّة {plan_id}، عُرف في "
-            f"{_local(since, tz)}). أعِد حساب التوصية واعتمِد قراراً جديداً."
+            f"{_local(since, tz)}). انتظر دقيقة على الأقلّ بعد ذلك الوقت، ثمّ أعِد حساب التوصية "
+            "واعتمِد قراراً جديداً: القرار الأقرب إليه من دقيقة يُرفض بالسبب نفسه."
         ),
         "field_id": field_id,
         "execution_plan_id": plan_id,
@@ -911,7 +915,8 @@ def unbooked_run_to_do(
         said.append("ولم يؤكِّد صمّامها الإغلاق: أغلِقه وتحقّق منه أوّلاً.")
     said.append(
         "لتحرير الحقل أدخِل الآن استنزافه (depletion_mm) في دفتر الماء ليوم "
-        f"{ended.astimezone(ZoneInfo(tz)).date()} أو ليوم بعده، ثمّ اعتمِد قراراً جديداً."
+        f"{ended.astimezone(ZoneInfo(tz)).date()} أو ليوم بعده، وانتظر دقيقة على الأقلّ، ثمّ أعِد "
+        "حساب التوصية واعتمِد قراراً جديداً."
     )
     if before is not None:
         said.append(
