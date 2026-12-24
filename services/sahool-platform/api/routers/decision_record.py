@@ -59,6 +59,16 @@ from api.platform_runtime import (
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+# The farm questions about the two tables, asked here for every module: they move with the tables.
+ON_VISIBLE_DECISION = farm_scope.on_visible_field("decision_record.field_id")
+# An outcome that names no field is on its decision's field.
+ON_VISIBLE_OUTCOME = farm_scope.on_visible_field(
+    "COALESCE(outcome_record.field_id, (SELECT d.field_id FROM decision_record d "
+    "WHERE d.decision_id = outcome_record.decision_id))"
+)
+# Whether the caller may see the row $1; NULL when there is none.
+DECISION_SEEN = f"(SELECT {ON_VISIBLE_DECISION} FROM decision_record WHERE decision_id = $1)"
+OUTCOME_SEEN = f"(SELECT {ON_VISIBLE_OUTCOME} FROM outcome_record WHERE outcome_id = $1)"
 
 
 async def _mirror_to_decision_service(fn, payload: dict, *, tenant_id: str, label: str) -> None:
@@ -375,17 +385,16 @@ async def record_decision(
         field_id=req.field_id,
         beside=req.beside("decision_value"),
     )
-    service_payload = {
-        "decision_id": did,
-        "field_id": req.field_id,
-        "decision_type": req.decision_type,
-        "region": req.region,
-        "stage": lineage["stage"],
-        "decision_value": decision_value,
-        "confidence": req.confidence,
-        "created_by": str(user.user_id),
-    }
-    service_payload = AdviceChecked(service_payload)
+    service_payload = AdviceChecked(
+        decision_id=did,
+        field_id=req.field_id,
+        decision_type=req.decision_type,
+        region=req.region,
+        stage=lineage["stage"],
+        decision_value=decision_value,
+        confidence=req.confidence,
+        created_by=str(user.user_id),
+    )
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
         await farm_scope.refuse_ungranted_write(user, field_id=req.field_id)
@@ -393,9 +402,7 @@ async def record_decision(
             service_payload, tenant_id=str(user.tenant_id)
         )
         if not owner_write_confirmed(service_result, decision_id=did, tenant=str(user.tenant_id)):
-            raise HTTPException(
-                status_code=503, detail="decision-service لم يثبت كتابة القرار السلطوية"
-            )
+            raise HTTPException(503, "decision-service لم يثبت كتابة القرار السلطوية")
         return {
             "decision_id": did,
             "lineage": lineage,
@@ -538,9 +545,7 @@ async def record_outcome(
             service_payload, tenant_id=str(user.tenant_id)
         )
         if not owner_write_confirmed(service_result, decision_id=did, tenant=str(user.tenant_id)):
-            raise HTTPException(
-                status_code=503, detail="decision-service لم يثبت كتابة النتيجة السلطوية"
-            )
+            raise HTTPException(503, "decision-service لم يثبت كتابة النتيجة السلطوية")
         canonical_outcome_id = service_result.get("outcome_id")
         if not canonical_outcome_id:
             raise HTTPException(status_code=503, detail="decision-service لم يُعد outcome_id")
@@ -604,7 +609,7 @@ async def record_outcome(
             if inserted is None and req.idempotency_key is not None:
                 existing = await conn.fetchrow(
                     "SELECT * FROM outcome_record WHERE idempotency_key = $1 "
-                    f"AND {farm_scope.ON_VISIBLE_OUTCOME} ORDER BY created_at ASC LIMIT 1",
+                    f"AND {ON_VISIBLE_OUTCOME} ORDER BY created_at ASC LIMIT 1",
                     req.idempotency_key,
                 )
                 if existing is not None:
@@ -615,8 +620,7 @@ async def record_outcome(
                         field_id=out["field_id"],
                         region=out["region"],
                     )
-                    out["persisted"] = True
-                    out["replayed"] = True  # صدق: أُعيد القياس القائم — لم تُكرَّر العيّنة
+                    out |= {"persisted": True, "replayed": True}  # صدق: لم تُكرَّر العيّنة
                     return out
                 raise HTTPException(409, "idempotency_key_in_use")  # نتيجةُ مزرعةٍ غير ممنوحة
             await _emit_domain_event(
@@ -672,13 +676,11 @@ async def get_decision_lineage(
     try:
         async with tenant_connection(user) as conn:
             drow = await conn.fetchrow(
-                "SELECT * FROM decision_record WHERE decision_id = $1 "
-                f"AND {farm_scope.ON_VISIBLE_DECISION}",
+                f"SELECT * FROM decision_record WHERE decision_id = $1 AND {ON_VISIBLE_DECISION}",
                 decision_id,
             )
             orows = await conn.fetch(
-                "SELECT * FROM outcome_record WHERE decision_id = $1 "
-                f"AND {farm_scope.ON_VISIBLE_OUTCOME} "
+                f"SELECT * FROM outcome_record WHERE decision_id = $1 AND {ON_VISIBLE_OUTCOME} "
                 "ORDER BY created_at ASC LIMIT $2",
                 decision_id,
                 limit,
@@ -717,7 +719,7 @@ async def list_decision_records(
         params = {"field_id": field_id, "decision_type": decision_type, "limit": limit}
         read = farm_scope.visible_lineage(user, read_decision_owner)
         return await read("/v1/decisions", user, params, decode_decisions=True)
-    clauses, args = [farm_scope.ON_VISIBLE_DECISION], []
+    clauses, args = [ON_VISIBLE_DECISION], []
     if field_id:
         args.append(field_id)
         clauses.append(f"field_id = ${len(args)}")
@@ -775,15 +777,14 @@ async def get_field_lineage(
     try:
         async with tenant_connection(user) as conn:
             drows = await conn.fetch(
-                "SELECT * FROM decision_record WHERE field_id = $1 "
-                f"AND {farm_scope.ON_VISIBLE_DECISION} "
+                f"SELECT * FROM decision_record WHERE field_id = $1 AND {ON_VISIBLE_DECISION} "
                 "ORDER BY created_at DESC LIMIT $2",
                 field_id,
                 limit,
             )
             orows = await conn.fetch(
-                f"SELECT * FROM outcome_record WHERE field_id = $1 AND "
-                f"{farm_scope.ON_VISIBLE_OUTCOME} ORDER BY created_at ASC",
+                f"SELECT * FROM outcome_record WHERE field_id = $1 AND {ON_VISIBLE_OUTCOME} "
+                "ORDER BY created_at ASC",
                 field_id,
             )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق

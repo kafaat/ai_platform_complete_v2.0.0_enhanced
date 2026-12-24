@@ -12889,3 +12889,8 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - **درس:** بوّابة الأداة الشاملة قد تنتهي بـ0 وفيها خطوة فاشلة؛ يُقرأ رمز كلّ خطوة.
 - **قياس:** *Integration Tests* بعد [#2039](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2039): 21:30 على رأسه الأوّل `acba00d5` و22:54 على `79678b0c`، و35:15 على رأس [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038) على مشغِّل أبطأ، فلا تُقارَن مباشرة؛ السقف 45.
 - **مفتوح للمتابعة، ولا يمنع:** سجلّ `application` غير كائن يعطي 500 بدل رفض مسمّى في [`persistence.py`](../services/decision-service/persistence.py) ولا تُكتب خطّة؛ واختبار `test_a_worker_never_uses_the_database_of_another` علّق مرّة عند المختبر ولم يتكرّر في 25 جولة، والسبب غير معروف؛ واختبارا A22 وW10 الناقصان من إيصال الأحداث.
+
+## 2026-12-24 — نطاق المزرعة لا يضيف قارئاً لجداول القرار المُجمَّدة (#2042)
+- **الفشل:** بعد توليد كامل رفض `s5_exec_01_edge_freeze.py --check` الفرع: صار [`farm_scope.py`](../services/sahool-platform/api/farm_scope.py) قارئاً جديداً لـ`decision_record` و`outcome_record` و`dispatch_decisions`، والمُجمَّد 31 (25 قراءة و6 كتابات). لم يظهر في CI لأنّ `dependency_graph.generated.json` على الفرع قديم.
+- **العلاج:** سؤال كلّ جدول في وحدة تقرؤه أصلاً على main: [`decision_record.py`](../services/sahool-platform/api/routers/decision_record.py) و[`decision_dispatch.py`](../services/sahool-platform/api/routers/decision_dispatch.py)؛ والتجميد وبصمته وأعداده كما هي.
+- **درس:** حارسٌ يقرأ ملفّاً مولَّداً لا يرى ما بعد آخر توليد. [`test_s5_exec_01_edge_freeze.py`](../tests_v9/test_s5_exec_01_edge_freeze.py) يقيس الآن مصادر المنصّة نفسها، ويحمرّ على الشيفرة السابقة والملفّ المولَّد قديم.

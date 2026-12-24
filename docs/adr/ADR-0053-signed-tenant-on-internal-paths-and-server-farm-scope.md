@@ -334,6 +334,12 @@ One rule, asked of the row's field in `api/farm_scope.py` with the checks this A
 - a row whose field cannot be resolved is the owner's; the owner keeps every farm; with the switch off
   nothing is asked, locked or changed.
 
+The decision tables are moving to decision-service, and the platform's reads of them are frozen
+(S5-EXEC-01: 25 reads, 6 writes). The scope adds no reader: the question about `decision_record` and
+`outcome_record` is asked in `api/routers/decision_record.py`, the one about `dispatch_decisions` in
+`api/routers/decision_dispatch.py`, which read those tables before it, and `api/farm_scope.py` and the
+other routers use what they ask. When a table moves, its question changes in one place.
+
 | Route | With the switch on |
 |---|---|
 | `GET /api/v1/irrigation/engineering/manual-executions` | list |

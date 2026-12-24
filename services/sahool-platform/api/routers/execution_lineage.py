@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from api.execution_lineage import lineage_link_row
-from api.farm_scope import LINK_IS_VISIBLE, ON_VISIBLE_LINK
+from api.farm_scope import link_is_visible, on_visible_link
 from api.platform_runtime import (
     _db_unavailable,
     _emit_domain_event,
@@ -83,7 +83,7 @@ async def link_lineage_ref(
         async with tenant_connection(user) as conn:
             # للمرجع رابطٌ واحد لا يُستبدَل: لا يأخذه إلّا من يرى مزرعته (F180-N06، ADR-0053).
             if user.farm_scope_loaded and not await conn.fetchval(
-                LINK_IS_VISIBLE, link["ref_type"], link["ref_id"]
+                link_is_visible(), link["ref_type"], link["ref_id"]
             ):
                 raise HTTPException(status_code=404, detail="LINEAGE_REF_NOT_FOUND")
             # كلّ مرجع يُربَط مرّةً (UNIQUE tenant,ref_type,ref_id) — ربط متكرّر آمن.
@@ -142,7 +142,7 @@ async def get_lineage_chain(
     try:
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
-                f"SELECT * FROM lineage_link WHERE lineage_id = $1 AND {ON_VISIBLE_LINK} "
+                f"SELECT * FROM lineage_link WHERE lineage_id = $1 AND {on_visible_link()} "
                 "ORDER BY ref_type ASC, created_at ASC",
                 lineage_id,
             )

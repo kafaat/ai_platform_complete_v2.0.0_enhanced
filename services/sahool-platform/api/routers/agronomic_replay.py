@@ -23,8 +23,8 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.agronomic_replay import build_agronomic_replay, historical_weather_replay_row
-from api.farm_scope import ON_VISIBLE_DECISION, ON_VISIBLE_OUTCOME
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
+from api.routers.decision_record import ON_VISIBLE_DECISION, ON_VISIBLE_OUTCOME
 
 router = APIRouter()
 
