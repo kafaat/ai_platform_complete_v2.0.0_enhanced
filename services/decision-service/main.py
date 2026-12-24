@@ -1399,14 +1399,19 @@ async def list_decisions(
     field_id: str | None = None,
     decision_type: str | None = None,
     limit: int = Query(50, ge=1, le=200),
+    outcome_id: str | None = None,
     x_tenant_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    """``outcome_id``: only the decision that outcome is of. It is named back in the answer, so a
+    caller can tell this filter from a service that ignored it."""
     tenant = _tenant(x_tenant_id)
     if sor_enabled():
+        named = {"outcome_id": outcome_id} if outcome_id is not None else {}
         data = await list_decision_records(
-            tenant_id=tenant, field_id=field_id, decision_type=decision_type, limit=limit
+            tenant_id=tenant, field_id=field_id, decision_type=decision_type, limit=limit, **named
         )
         return {
+            **named,
             "tenant_id": tenant,
             "field_id": field_id,
             "decision_type": decision_type,

@@ -42,6 +42,7 @@ from api.canonical_well_capability import (
     evaluate_water_salinity_gate,
 )
 from api.connection_lease import TenantConnectionLease
+from api.farm_scope import on_granted_farm
 from api.irrigation_mpc import ForecastDay
 from api.irrigation_runtime_orchestrator import orchestrate_irrigation_recommendation
 from api.irrigation_source_binding import (
@@ -690,7 +691,10 @@ async def irrigation_mpc_recommendation(
         out["emit"] = {"status": "disabled"}
     elif req.submit:
         cultivar = await _season_cultivar(user, canonical.season_id)  # W2-02: AC-1 identity
-        out["emit"] = await emit_mpc_candidate(decision, tenant_id=tenant_id, cultivar_id=cultivar)
+        async with on_granted_farm(user, field_id=field_id):
+            out["emit"] = await emit_mpc_candidate(
+                decision, tenant_id=tenant_id, cultivar_id=cultivar
+            )
     return out
 
 

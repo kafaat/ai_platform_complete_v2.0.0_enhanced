@@ -1707,7 +1707,8 @@ async def read_learning_inputs(*, tenant_id: str) -> dict[str, Any]:
         async with conn.transaction(isolation="repeatable_read", readonly=True):
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
             decisions = await conn.fetch(
-                "SELECT tenant_id, region, created_at FROM decision_record WHERE tenant_id=$1::uuid",
+                "SELECT tenant_id, field_id, region, created_at FROM decision_record "
+                "WHERE tenant_id=$1::uuid",
                 tenant_id,
             )
             outcomes = await conn.fetch(
@@ -1807,7 +1808,12 @@ async def list_dispatch_decisions(
 
 
 async def list_decision_records(
-    *, tenant_id: str, field_id: str | None, decision_type: str | None, limit: int
+    *,
+    tenant_id: str,
+    field_id: str | None,
+    decision_type: str | None,
+    limit: int,
+    outcome_id: str | None = None,
 ) -> dict[str, Any]:
     conn = await _connect()
     try:
@@ -1822,6 +1828,9 @@ async def list_decision_records(
                  WHERE tenant_id = $1::uuid
                    AND ($2::text IS NULL OR field_id = $2)
                    AND ($3::text IS NULL OR decision_type = $3)
+                   AND ($5::text IS NULL OR decision_id = (
+                        SELECT decision_id FROM outcome_record
+                         WHERE tenant_id = $1::uuid AND outcome_id = $5))
                  ORDER BY created_at DESC
                  LIMIT $4
                 """,
@@ -1829,6 +1838,7 @@ async def list_decision_records(
                 field_id,
                 decision_type,
                 limit,
+                outcome_id,
             )
             decisions = [dict(row) for row in rows]
             return {"decisions": decisions, "count": len(decisions)}

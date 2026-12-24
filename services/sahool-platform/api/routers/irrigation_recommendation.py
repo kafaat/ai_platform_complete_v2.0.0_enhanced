@@ -21,6 +21,7 @@ from core.canonical_schemas import UserSchema
 from core.season_phenology import resolve_crop_id, stage_kc
 from fastapi import APIRouter, Depends, HTTPException
 
+from api import farm_scope
 from api.canonical_spectral_state import resolve_canonical_spectral_state
 from api.canonical_water_stress import (
     SPECTRAL_MAX_AGE_DAYS,
@@ -652,10 +653,9 @@ async def field_irrigation_recommendation(
     ):
         approval_state, submit_limitation = ac1.blocked_state()
     elif req.submit_to_decision:
-        # **عقدُ التسجيل هو عقدُ `crop_decision_bridge` نفسُه.** كان هذا المسار يرسل
-        # `recommendation` و`status` — حقلين لا يقرؤهما المُسجِّل — فتُحفَظ قيمةٌ فارغة،
-        # ثمّ يُستنتَج `pending_approval` **محلّيّاً** من غياب استثناء. أي إعلانُ نجاحٍ
-        # بلا شاهدٍ عليه، في مسارٍ يقود إلى ماءٍ يُصرَف.
+        # **عقدُ التسجيل هو عقدُ `crop_decision_bridge` نفسُه.** كان هذا المسار يرسل `recommendation`
+        # و`status` — حقلين لا يقرؤهما المُسجِّل — فتُحفَظ قيمةٌ فارغة، ثمّ يُستنتَج `pending_approval`
+        # محلّيّاً من غياب استثناء: إعلانُ نجاحٍ بلا شاهد، في مسارٍ يقود إلى ماءٍ يُصرَف.
         candidate = irrigation_candidate_record(
             rec,
             field_id=field_id,
@@ -686,9 +686,9 @@ async def field_irrigation_recommendation(
                 )
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
-            # Persist the declared specification before submission. It is not an approval;
-            # decision-service reviews the exact source, including declaration provenance.
+            # Saved before submission, not an approval: decision-service reviews the exact source.
             async with tenant_connection(user) as conn:
+                await farm_scope.refuse_ungranted_field(conn, user, field_id)
                 await persist_manual_specification(conn, source, str(user.user_id))
             candidate["manual_execution_source"] = source
         # IRRIGATION-CANDIDATE-HAS-NO-LINEAGE-01: بلا `candidate_lineage_id` كان الاعتمادُ يفشل دائماً
@@ -709,7 +709,7 @@ async def field_irrigation_recommendation(
             **ac1.record_fields,
         }
         try:
-            res = await _submit_candidate_to_decision(
+            res = await farm_scope.granted(user, _submit_candidate_to_decision, field_id=field_id)(
                 record_payload, getattr(user, "tenant_id", None)
             )
             decision_id = res.get("decision_id") or res.get("id")

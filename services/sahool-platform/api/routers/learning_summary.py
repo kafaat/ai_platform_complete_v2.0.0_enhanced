@@ -28,6 +28,13 @@ from pydantic import AwareDatetime, BaseModel, StrictBool, ValidationError
 
 from api.decision_service_client import decision_get_json
 from api.decision_sor_mode import get_platform_decision_sor_mode
+from api.farm_scope import (
+    ON_VISIBLE_DECISION,
+    ON_VISIBLE_DISPATCH,
+    ON_VISIBLE_OUTCOME,
+    on_visible_field,
+    visible_fields,
+)
 from api.learning_summary import summarize_learning_with_reconciled_outcomes
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
@@ -50,6 +57,7 @@ def _loads(v):
 
 class _DecisionRow(BaseModel):
     tenant_id: str
+    field_id: str | None = None  # absent from an older decision-service: not shown to a non-owner
     region: str | None
     created_at: AwareDatetime
 
@@ -131,6 +139,12 @@ async def _owner_summary(user: UserSchema) -> dict:
         ),
         tenant,
     )
+    named = [*snapshot.decisions, *snapshot.outcomes, *snapshot.recommendations]
+    seen = await visible_fields(user, [row.field_id for row in named])
+    if seen is not None:
+        for name in ("decisions", "outcomes", "recommendations"):
+            rows = [row for row in getattr(snapshot, name) if row.field_id in seen]
+            setattr(snapshot, name, rows)
     fields = sorted({row.field_id for row in snapshot.recommendations if row.field_id})
     regions: dict[str, str | None] | None = None
     if fields:
@@ -167,10 +181,12 @@ async def get_learning_summary(
         return await _owner_summary(user)
     try:
         async with tenant_connection(user) as conn:
-            drows = await conn.fetch("SELECT region, created_at FROM decision_record")
+            drows = await conn.fetch(
+                f"SELECT region, created_at FROM decision_record WHERE {ON_VISIBLE_DECISION}"
+            )
             orows = await conn.fetch(
                 "SELECT outcome_id, tenant_id, field_id, region, decision_id, success, metrics, "
-                "planned, actual, stage, created_at FROM outcome_record"
+                f"planned, actual, stage, created_at FROM outcome_record WHERE {ON_VISIBLE_OUTCOME}"
             )
             # Optional v49/v66 bridge: these tables may be absent in partial deployments.
             # Absence must not hide outcome_record evidence or turn the dashboard into 503.
@@ -188,14 +204,16 @@ async def get_learning_summary(
                         "ro.recommendation_id, ro.predicted_yield_t_ha, ro.actual_yield_t_ha, "
                         "ro.accepted, ro.matured_within_lag, ro.issued_at, ro.outcome_recorded_at, "
                         "f.region AS region FROM recommendation_outcomes ro "
-                        "LEFT JOIN fields f ON f.field_id = ro.field_id"
+                        "LEFT JOIN fields f ON f.field_id = ro.field_id "
+                        f"WHERE {on_visible_field('ro.field_id')}"
                     )
             except Exception:  # noqa: BLE001 — optional bridge table; absence ⇒ zero yield-learning rows
                 rorows = []
             try:
                 async with conn.transaction():
                     dispatch_rows = await conn.fetch(
-                        "SELECT recommendation_id, decision_id FROM dispatch_decisions"
+                        "SELECT recommendation_id, decision_id FROM dispatch_decisions "
+                        f"WHERE {ON_VISIBLE_DISPATCH}"
                     )
             except Exception:  # noqa: BLE001 — optional link table; absence ⇒ no soft linking
                 dispatch_rows = []

@@ -304,3 +304,65 @@ candidate whose builder was only declared: the two could be one person.
   working when the retry comes, the retry's own decision can stay without a task.
 - **Key rotation in Helm.** Each receiver can take its hop's previous key
   (`global.optionalSecretRefs`, empty by default), as in compose.
+
+## Decisions, their review and manual irrigation follow the farm grants (2026-12-24)
+
+Measured by a reviewer on the carrier (#2038, `d0eea6ed3`) with `SAHOOL_FARM_SCOPE_ENFORCE` on: a manager
+granted only farm A could, on farm B of the same tenant, record a decision, see it in the review queue,
+approve it, plan it, and create, start, stop, confirm and verify its manual irrigation. The tables of
+decisions and of manual irrigation carry tenant RLS only, and decision-service writes and reads with a
+connection of its own. The owner's decision F180-N06 covers them too.
+
+One rule, asked of the row's field in `api/farm_scope.py` with the checks this ADR already has:
+
+- a **read** follows the v287 policy on `fields`: a list leaves the row out before its limit and its count,
+  one row that is not visible answers the route's own "not found";
+- a **write** follows `refuse_unwritable_field` (same lock of the field row, same `sc_field_writable`) before
+  its first row: 404, the route's own, for a farm that was not granted, 403 `farm_access_denied` for a field
+  with no farm. When decision-service is the writer, the lock is held until it has answered;
+- a row whose field cannot be resolved is the owner's; the owner keeps every farm; with the switch off
+  nothing is asked, locked or changed.
+
+| Route | With the switch on |
+|---|---|
+| `GET /api/v1/irrigation/engineering/manual-executions` | list |
+| `POST .../manual-executions` (reserves nothing yet) | write, on the plan's field |
+| `POST .../manual-executions/{id}/transition` (approve books the well reservation, start, stop, cancel) | write, before the reservation |
+| `POST .../manual-executions/{id}/confirm` (settles the reservation), `/verify`, `/reconcile` | write, also on a replayed booking |
+| `GET /api/v1/decisions/review-queue` | list, from decision-service's longest page (200) |
+| `GET /api/v1/decisions/{id}/agronomic-evidence` | one row |
+| `POST /api/v1/decisions/{id}/review` (approve, reject), `/execution-plan` | write; not found before its kind or the specialty it needs is told |
+| `POST /api/v1/execution-plans/{id}/authorize-dispatch` | write |
+| `POST /api/v1/dispatch-authorizations/{id}/execute` (first call and replay) | write; the water check before it is not asked about a field that is not visible |
+| `POST /api/v1/execution-requests/{id}/verify-outcome`, `POST /api/v1/outcomes/{id}/learning-attribution` | write |
+| `POST /api/v1/decision/record`, `POST /api/v1/outcome/record` (both stores) | write; a reused key of the other farm is 409 and names nothing |
+| `GET /api/v1/decision/records`, `/decision/{id}/lineage`, `/field/{id}/lineage`, `/decision/{id}/explain` | list or one row (both stores) |
+| `POST /api/v1/decision/dispatch/execute`, `/dispatch/consume`, `POST /api/v1/decision/ledger` | write; the queue consumer takes only rows it may write |
+| `GET /api/v1/decision/dispatch/decisions`, `/dispatch/queue`, `/decision/ledger`, `/decision/impact`, `/decision/economics` | list; totals from the rows left |
+| `GET /api/v1/decision/learning`, `GET /api/v1/learning/calibration-dataset` | list; totals recomputed, no fingerprint of a cut set |
+| `GET /api/v1/learning/summary`, `/execution/feedback`, `/operations/summary`, `/fields/{id}/agronomic-replay`, `/fields/{id}/decision-confidence`, `GET /api/v1/events/{type}/{id}` | list; totals from the rows left |
+| `POST /api/v1/outcome/measure` | only runs that are visible are evidence |
+| `POST /api/v1/fields/{id}/irrigation-recommendation`, `/irrigation/mpc/recommendation`, `POST /api/v1/crop-twin/decision-candidate` | write, when they submit a decision |
+| `POST /api/v1/weather/recommendations/from-operation-plan` | write |
+| `GET /api/v1/evidence/map`, `/fields/{id}/twin`, `/fields/{id}/input-traceability`, `/fields/{id}/seasons/{id}/state` | already through `fields` or `seasons` (v287) |
+
+**Not covered, open before the switch goes on:**
+
+- `GET /api/v1/irrigation/schedules` without a field, `DELETE` of a schedule, the valve routes, and the
+  schedule and valve counts of the operations summary: tenant-wide;
+- `recommendations` and `recommendation_outcomes` in `routers/recommendations.py` and `routers/learning.py`,
+  regional calibration evidence (`routers/calibration.py`) and the offline journal `POST /api/v1/sync`: tenant-wide;
+- the review queue is cut by decision-service at 200 decisions of the tenant, before the farm is asked: with
+  more than 200 pending on other farms a manager may not see all of his own. The same holds for the
+  records read from decision-service, and the calibration dataset is cut at the caller's limit;
+- in strict mode the learning summary leaves an outcome that names no field to the owner;
+- `POST /api/v1/irrigation-plan` names no field: its decision is stored and only the owner sees it.
+
+**Tenant-wide on purpose:** model evaluation, promotion, activation and rollback (one model per tenant).
+**Service-to-service, no user named:** `GET /internal/fields/{id}/state`, the outbox relay and
+the phase workers, the reservation lifecycle worker, and decision-service's own routes behind the service key.
+
+**Deploy decision-service with the platform.** An outcome's farm is asked through a new optional filter,
+`GET /v1/decisions?outcome_id=`, which names the filter back. A decision-service without it is not believed:
+with the switch on, a non-owner's learning attribution, and a repeated outcome record in strict mode,
+answer 503. The other routes do not need it.

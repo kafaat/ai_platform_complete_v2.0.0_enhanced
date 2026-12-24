@@ -11331,3 +11331,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** المسار `POST /api/v1/irrigation/water-sources/{source_id}/quality-samples` في `services/sahool-platform/api/routers/irrigation.py` (كاتب WAT-11 المخوَّل، #2001). لا مستدعٍ له في `frontend/src` ولا في `mobile`.
 - **الأثر:** نتيجة المختبر تُسجَّل اليوم عبر الواجهة البرمجيّة وحدها، فلا يستطيع المهندس الزراعيّ إدخالها من الواجهة.
 - **شرط القبول:** نموذج في صفحة مصدر الماء يرسل العيّنة ويعرض رفض الخادم (تعارض SAR، أو تاريخ غير معقول، أو درجة قرار بلا مختبر وتقرير) كما هو، مع اختبار واجهة.
+
+## F180-N06 — تحديث 2026-12-24: القرارات ومراجعتها والريّ اليدويّ
+
+- **الحالة:** open — مُنفَّذ في الشيفرة على فرع محلّيّ غير مدموج، والمفتاح مطفأ، ولم يُقَس في الإنتاج. المسارات وجوابُ كلٍّ منها في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md).
+- **المصدر:** قياس مراجع [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038) على `d0eea6ed3`، والشاهد `tests_v9/test_farm_scope_decisions_live_pg.py`.
+- **يبقى مفتوحاً قبل تشغيل المفتاح:** جداول الريّ والصمّامات، و`recommendations`/`recommendation_outcomes`، وأدلّة المعايرة الإقليميّة، ودفتر المزامنة، وقصّ `decision-service` عند 200 قرار قبل سؤال المزرعة.

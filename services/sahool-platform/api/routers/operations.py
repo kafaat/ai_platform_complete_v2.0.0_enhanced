@@ -24,6 +24,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.farm_scope import ON_VISIBLE_DECISION
 from api.operations_summary import shape_operations_summary
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
@@ -71,7 +72,7 @@ async def _last_activity(conn) -> str | None:
     candidates: list = []
     for sql in (
         "SELECT MAX(created_at) FROM alerts",
-        "SELECT MAX(created_at) FROM decision_record",
+        f"SELECT MAX(created_at) FROM decision_record WHERE {ON_VISIBLE_DECISION}",
     ):
         try:
             ts = await conn.fetchval(sql)
@@ -107,7 +108,9 @@ async def operations_summary_endpoint(
                 "alerts_active": await _alerts_by_severity(conn),
                 "equipment": await _scalar(conn, "SELECT COUNT(*) FROM equipment"),
                 "iot_devices": await _scalar(conn, "SELECT COUNT(*) FROM iot_devices"),
-                "decision_records": await _scalar(conn, "SELECT COUNT(*) FROM decision_record"),
+                "decision_records": await _scalar(
+                    conn, f"SELECT COUNT(*) FROM decision_record WHERE {ON_VISIBLE_DECISION}"
+                ),
                 "irrigation_valves": await _scalar(conn, "SELECT COUNT(*) FROM irrigation_valves"),
                 "irrigation_schedules": await _scalar(
                     conn, "SELECT COUNT(*) FROM irrigation_schedules"

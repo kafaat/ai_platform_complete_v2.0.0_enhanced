@@ -22,6 +22,7 @@ from core.authorization import (
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from api.farm_scope import require_visible_decision
 from api.platform_runtime import _is_production, require_permission, tenant_connection
 from shared.security.gateway_deps import VerifiedIdentity, signed_identity, verified_approver
 from shared.security.specialty_authority import (
@@ -308,6 +309,7 @@ async def signed_review_approver(
     forward: decision-service verifies the same signature and does not take our word for who."""
     approver = _approver_identity(request, user)
     if action == "approve" and specialty_enforcement_requested():
+        await require_visible_decision(user, decision_id)  # 404 before its type is told
         await _require_specialist_approval(decision_id, user, approver)
     token = request.headers.get("authorization") if request is not None else None
     return approver, ({"approver_authorization": token} if token else {})

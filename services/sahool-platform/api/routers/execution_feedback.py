@@ -20,6 +20,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.execution_feedback import shape_execution_feedback
+from api.farm_scope import ON_VISIBLE_DECISION
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
@@ -62,7 +63,7 @@ async def execution_feedback_endpoint(
             decisions = await _rows(
                 conn,
                 "SELECT decision_id, decision_type, field_id, created_at FROM decision_record "
-                f"ORDER BY created_at DESC LIMIT {_MAX_DECISIONS}",
+                f"WHERE {ON_VISIBLE_DECISION} ORDER BY created_at DESC LIMIT {_MAX_DECISIONS}",
             )
             ledger = await _rows(
                 conn,

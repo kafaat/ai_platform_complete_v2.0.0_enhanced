@@ -33,6 +33,7 @@ from core.outcome_reconciler import OutcomeLabelConflict, reconcile_planned_with
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from api import farm_scope
 from api.api_models import DecisionRecordRequest
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.decision_service_client import (
@@ -176,10 +177,6 @@ async def _assert_field_ownership(user: UserSchema, field_id: str | None) -> Non
 _REPLAY_CONFLICT_DETAIL = "decision_id_payload_mismatch: القرار مُسجَّل بمحتوى مختلف"
 
 
-class _DecisionReplayConflict(Exception):
-    """`decision_id` قائم بمحتوى مختلف — يُرفَع داخل المعاملة ويُترجَم 409 خارجها."""
-
-
 async def stored_decision(conn, decision_id: str):
     """The stored decision this tenant may see (RLS): the one reader behind every replay check."""
     sql = "SELECT field_id, decision_type, stage, decision_value FROM decision_record "
@@ -243,6 +240,8 @@ async def persist_decision_if_enabled(
     try:
         async with tenant_connection(user) as conn:
             assert_platform_may_write_decision_sor("decision_record")
+            if field_id is not None:
+                await farm_scope.refuse_ungranted_field(conn, user, field_id)
             inserted = await conn.fetchval(
                 """INSERT INTO decision_record
                     (decision_id, tenant_id, field_id, decision_type, region,
@@ -389,10 +388,10 @@ async def record_decision(
     service_payload = AdviceChecked(service_payload)
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
-        service_result = await _mirror_decision_to_service(
-            service_payload,
-            tenant_id=str(user.tenant_id),
-        )
+        async with farm_scope.on_granted_farm(user, field_id=req.field_id):
+            service_result = await _mirror_decision_to_service(
+                service_payload, tenant_id=str(user.tenant_id)
+            )
         if not owner_write_confirmed(service_result, decision_id=did, tenant=str(user.tenant_id)):
             raise HTTPException(
                 status_code=503, detail="decision-service لم يثبت كتابة القرار السلطوية"
@@ -408,6 +407,7 @@ async def record_decision(
     try:
         async with tenant_connection(user) as conn:
             assert_platform_may_write_decision_sor("decision_record")
+            await farm_scope.refuse_ungranted_field(conn, user, req.field_id)
             inserted = await conn.fetchval(
                 """INSERT INTO decision_record
                     (decision_id, tenant_id, field_id, decision_type, region,
@@ -431,7 +431,7 @@ async def record_decision(
                 decision_type=req.decision_type,
                 stage=lineage["stage"],
             ):
-                raise _DecisionReplayConflict(did)
+                raise HTTPException(status_code=409, detail=_REPLAY_CONFLICT_DETAIL)
             if inserted is not None:  # إعادةٌ مطابقة ⇒ لا كتابة ⇒ لا حدث
                 await _emit_domain_event(
                     conn,
@@ -447,8 +447,8 @@ async def record_decision(
                     },
                     critical=True,  # رأس سلسلة النَّسَب — fail-closed
                 )
-    except _DecisionReplayConflict as e:  # إعادةٌ بمحتوى مختلف ليست عطل قاعدة
-        raise HTTPException(status_code=409, detail=_REPLAY_CONFLICT_DETAIL) from e
+    except HTTPException:  # إعادةٌ بمحتوى مختلف، أو مزرعةٌ غير ممنوحة، ليست عطل قاعدة
+        raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("إدامة القرار", e) from e
 
@@ -533,10 +533,10 @@ async def record_outcome(
     }
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
-        service_result = await _mirror_outcome_to_service(
-            service_payload,
-            tenant_id=str(user.tenant_id),
-        )
+        async with farm_scope.on_granted_farm(user, req.decision_id and did, req.field_id):
+            service_result = await _mirror_outcome_to_service(
+                service_payload, tenant_id=str(user.tenant_id)
+            )
         if not owner_write_confirmed(service_result, decision_id=did, tenant=str(user.tenant_id)):
             raise HTTPException(
                 status_code=503, detail="decision-service لم يثبت كتابة النتيجة السلطوية"
@@ -544,6 +544,8 @@ async def record_outcome(
         canonical_outcome_id = service_result.get("outcome_id")
         if not canonical_outcome_id:
             raise HTTPException(status_code=503, detail="decision-service لم يُعد outcome_id")
+        if service_result.get("replayed"):
+            await farm_scope.refuse_hidden_replay(user, canonical_outcome_id)
         return {
             "outcome_id": canonical_outcome_id,
             "decision_id": did,
@@ -558,12 +560,11 @@ async def record_outcome(
     try:
         async with tenant_connection(user) as conn:
             assert_platform_may_write_decision_sor("outcome_record")
+            stored = await farm_scope.decision_of_outcome(
+                conn, user, req.decision_id and did, req.field_id
+            )
             if req.decision_id:
                 # F4: «المُخطَّط» تسميةُ تعلّم — يُقرأ من القرار المُدام، ومخالفةُ العميل له 422.
-                stored = await conn.fetchrow(
-                    "SELECT field_id, decision_value FROM decision_record WHERE decision_id = $1",
-                    did,
-                )
                 try:
                     planned, planned_sources = reconcile_planned_with_decision(
                         stored=dict(stored) if stored is not None else None,
@@ -603,7 +604,7 @@ async def record_outcome(
             if inserted is None and req.idempotency_key is not None:
                 existing = await conn.fetchrow(
                     "SELECT * FROM outcome_record WHERE idempotency_key = $1 "
-                    "ORDER BY created_at ASC LIMIT 1",
+                    f"AND {farm_scope.ON_VISIBLE_OUTCOME} ORDER BY created_at ASC LIMIT 1",
                     req.idempotency_key,
                 )
                 if existing is not None:
@@ -617,6 +618,7 @@ async def record_outcome(
                     out["persisted"] = True
                     out["replayed"] = True  # صدق: أُعيد القياس القائم — لم تُكرَّر العيّنة
                     return out
+                raise HTTPException(409, "idempotency_key_in_use")  # نتيجةُ مزرعةٍ غير ممنوحة
             await _emit_domain_event(
                 conn,
                 user,
@@ -665,14 +667,18 @@ async def get_decision_lineage(
     """
     if get_platform_decision_sor_mode().strict_decision_service_required:
         path = f"/v1/decisions/{quote(decision_id, safe='')}/lineage"
-        return await read_decision_owner(path, user, {"limit": limit}, decision_id=decision_id)
+        read = farm_scope.visible_lineage(user, read_decision_owner)
+        return await read(path, user, {"limit": limit}, decision_id=decision_id)
     try:
         async with tenant_connection(user) as conn:
             drow = await conn.fetchrow(
-                "SELECT * FROM decision_record WHERE decision_id = $1", decision_id
+                "SELECT * FROM decision_record WHERE decision_id = $1 "
+                f"AND {farm_scope.ON_VISIBLE_DECISION}",
+                decision_id,
             )
             orows = await conn.fetch(
                 "SELECT * FROM outcome_record WHERE decision_id = $1 "
+                f"AND {farm_scope.ON_VISIBLE_OUTCOME} "
                 "ORDER BY created_at ASC LIMIT $2",
                 decision_id,
                 limit,
@@ -709,15 +715,16 @@ async def list_decision_records(
     """
     if get_platform_decision_sor_mode().strict_decision_service_required:
         params = {"field_id": field_id, "decision_type": decision_type, "limit": limit}
-        return await read_decision_owner("/v1/decisions", user, params, decode_decisions=True)
-    clauses, args = [], []
+        read = farm_scope.visible_lineage(user, read_decision_owner)
+        return await read("/v1/decisions", user, params, decode_decisions=True)
+    clauses, args = [farm_scope.ON_VISIBLE_DECISION], []
     if field_id:
         args.append(field_id)
         clauses.append(f"field_id = ${len(args)}")
     if decision_type:
         args.append(decision_type)
         clauses.append(f"decision_type = ${len(args)}")
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    where = " WHERE " + " AND ".join(clauses)
     args.append(limit)
     try:
         async with tenant_connection(user) as conn:
@@ -763,17 +770,20 @@ async def get_field_lineage(
     """
     if get_platform_decision_sor_mode().strict_decision_service_required:
         path = f"/v1/fields/{quote(field_id, safe='')}/lineage"
-        return await read_decision_owner(path, user, {"limit": limit}, field_id=field_id)
+        read = farm_scope.visible_lineage(user, read_decision_owner)
+        return await read(path, user, {"limit": limit}, field_id=field_id)
     try:
         async with tenant_connection(user) as conn:
             drows = await conn.fetch(
                 "SELECT * FROM decision_record WHERE field_id = $1 "
+                f"AND {farm_scope.ON_VISIBLE_DECISION} "
                 "ORDER BY created_at DESC LIMIT $2",
                 field_id,
                 limit,
             )
             orows = await conn.fetch(
-                "SELECT * FROM outcome_record WHERE field_id = $1 ORDER BY created_at ASC",
+                f"SELECT * FROM outcome_record WHERE field_id = $1 AND "
+                f"{farm_scope.ON_VISIBLE_OUTCOME} ORDER BY created_at ASC",
                 field_id,
             )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق

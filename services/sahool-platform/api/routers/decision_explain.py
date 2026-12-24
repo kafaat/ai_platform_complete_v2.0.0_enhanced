@@ -31,6 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from api.decision_explain import explain_decision
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.evidence_registry import evidence_from_persisted_outcomes
+from api.farm_scope import ON_VISIBLE_DECISION, ON_VISIBLE_OUTCOME
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.routers.decision_record import (
     _shape_decision_row,
@@ -101,10 +102,11 @@ async def explain_decision_endpoint(
         try:
             async with tenant_connection(user) as conn:
                 drow = await conn.fetchrow(
-                    "SELECT * FROM decision_record WHERE decision_id = $1", decision_id
+                    f"SELECT * FROM decision_record WHERE decision_id = $1 AND {ON_VISIBLE_DECISION}",
+                    decision_id,
                 )
                 orows = await conn.fetch(
-                    "SELECT * FROM outcome_record WHERE decision_id = $1 "
+                    f"SELECT * FROM outcome_record WHERE decision_id = $1 AND {ON_VISIBLE_OUTCOME} "
                     "ORDER BY created_at ASC LIMIT $2",
                     decision_id,
                     limit,

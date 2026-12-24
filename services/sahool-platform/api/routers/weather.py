@@ -2745,11 +2745,13 @@ async def weather_recommendation_from_operation_plan(
     try:
         import json as _json
 
+        from api.farm_scope import refuse_unwritable_field
         from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
 
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
+            await refuse_unwritable_field(conn, user, req.field_id)  # it stores a decision
             await conn.execute(
                 """INSERT INTO recommendations
                     (rec_id, tenant_id, farm_id, field_id, crop, delivered, reason_ar,
