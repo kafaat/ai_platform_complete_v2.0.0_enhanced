@@ -12882,3 +12882,24 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - متابعة بعد قياس المختبر: طلبُ مستأجِرٍ آخر يذكر معرّف الصمّام لا يمسّ سجلَّ مالكه في الذاكرة ([`actuator_runtime.py`](../services/actuator-service/actuator_runtime.py) `_remember_device`)؛ درس: «لا صفّ» تحت RLS جوابٌ عن السائل لا عن المالك. واختبارُ ساعةٍ متقدّمة ومتأخّرة ثانيتين ([`test_actuator_open_duration_live_pg.py`](../tests_v9/test_actuator_open_duration_live_pg.py)).
 - متابعة بعد مراجعة `8e964c83`: إغلاقٌ طُلِب ولم يُكرَّر إرسالُه كان في الذاكرة وحدها، فمحاه طلبُ مستأجِرٍ آخر بـ4200 معرّفٍ مختلَق أو إعادةُ تشغيل، ففُتِح الصمّام بعده بفتحٍ أقدم. صار له صفٌّ واحد لكلّ جهاز ([`actuator_runtime.py`](../services/actuator-service/actuator_runtime.py) `_ask_again`)، والذاكرةُ تُخلي من أكثر المستأجِرين مداخلَ. درس: ما يمنع فتحاً لاحقاً يُسجَّل حيث يُسجَّل الفتح، لا في ذاكرةٍ يملؤها غيرُ صاحبها.
 - متابعة بعد مراجعة `42d7c8f6`: اختبارٌ يضع فتحَ نسخةٍ أخرى بعد السؤال مباشرةً ([`test_actuator_open_duration_live_pg.py`](../tests_v9/test_actuator_open_duration_live_pg.py))، فيسقط دمجُ خطوتَي `_ask_again` في معاملةٍ واحدة. درس: تداخلُ نسختين يُختبَر عند كلّ حدٍّ بين خطوتين، لا عند أوّلها وحده.
+## 2026-12-24 — جلسة الجسر: الحوامل من [#2022](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2022) إلى [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038)
+
+كلّ دمج squash مثبّت على الرأس المذكور، وشجرته تساوي دمج الرأس على أبيه.
+
+| الحامل | الرأس | الدمج في `main` | المصادر |
+|---|---|---|---|
+| الحلقة الذكيّة [#2022](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2022) | `7eeda8b4` | `ab4c884d` · 12-23 20:26Z | 2007 · 2008 · 2009 |
+| الصلاحيّات [#2025](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2025) | `d3ebe11d` | `5ac7fce2` · 12-23 22:35Z | في متن الطلب |
+| الثقة [#2027](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2027) | `5951ad18` | `04561a65` · 12-24 00:30Z | في متن الطلب |
+| المتابعات [#2030](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2030) | `a4428bc2` | `21730e44` · 12-24 01:27Z | في متن الطلب |
+| المياه [#2033](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2033) | `7e5f322a` | `01fb8001` · 12-24 04:02Z | في متن الطلب |
+| الأحداث [#2035](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2035) | `1369b810` | `d1304f32` · 12-24 05:41Z | في متن الطلب |
+| الصمامات [#2037](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2037) | `fa2ef3c1` | `4acef527` · 12-24 10:39Z | 2012 · 2017 (دمجته جلسة المستشفى) |
+| نطاق المزرعة والري [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038) | `6b08dd2f` | `97817335` · 12-24 12:19Z | 2028 · 2036 · 2039 |
+
+- **إيصالات المختبر:** `main-5ac7fce2-post-v1` **راسب** بخطر مرتفع بعد [#2025](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2025): خمسة فحوص (K4 وF5 وF10 وP3 وP7) كان يمكن حذفها بلا اختبار يفشل؛ عولجت في [#2028](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2028) وإيصاله `2028-v1` ناجح، ودخل `main` مع [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038). ونجحت `2020-v1` و`main-04561a65-post-v1` و`main-21730e44-post-v1` و`main-01fb8001-post-v1` و`main-d1304f32-post-v1`؛ `2037-v1` ناجح على `fa2ef3c1`؛ `2038-v1` ناجح على `13693267`، ثمّ `2038-v2` ناجح (خطر مرتفع) على `6b08dd2f` بعد النقل فوق `4acef527` وضمّ [#2039](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2039). `main-4acef527-post-v1` **راسب** بخطر منخفض: وظيفة *Integration Tests* أُلغيت عند 45 دقيقة، بلا اختبار فاشل.
+- **خطأ وتصحيحه:** أعلن الجسر CI أخضر على `d0eea6ed` من [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038) بينما *Integration Tests* ملغاة، لأنّ أداته كانت تُسقط الحالات الملغاة. كشفه المستشفى قبل أيّ دمج. الأداة صارت تأخذ آخر تشغيل لكلّ فحص وتعرض كلّ ما ليس success أو skipped، وأُعيد بها فحص رؤوس الحوامل المدموجة: كلّها ناجحة.
+- **درس:** `cancelled` ليس نجاحاً ولا يُستثنى من فحص الجاهزيّة. وظيفةٌ تبلغ سقفها تظهر ملغاة لا فاشلة.
+- **درس:** بوّابة الأداة الشاملة قد تنتهي بـ0 وفيها خطوة فاشلة؛ يُقرأ رمز كلّ خطوة.
+- **قياس:** *Integration Tests* بعد [#2039](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2039): 21:30 على رأسه الأوّل `acba00d5` و22:54 على `79678b0c`، و35:15 على رأس [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038) على مشغِّل أبطأ، فلا تُقارَن مباشرة؛ السقف 45.
+- **مفتوح للمتابعة، ولا يمنع:** سجلّ `application` غير كائن يعطي 500 بدل رفض مسمّى في [`persistence.py`](../services/decision-service/persistence.py) ولا تُكتب خطّة؛ واختبار `test_a_worker_never_uses_the_database_of_another` علّق مرّة عند المختبر ولم يتكرّر في 25 جولة، والسبب غير معروف؛ واختبارا A22 وW10 الناقصان من إيصال الأحداث.
