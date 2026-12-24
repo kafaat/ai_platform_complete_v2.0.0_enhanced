@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 49,
-    "files_scanned": 8314,
+    "files_scanned": 8318,
     "files_by_kind": {
       "backend": 1354,
       "database": 410,
       "governance": 92,
       "mobile": 429,
-      "other": 2365,
-      "tests": 3037,
+      "other": 2367,
+      "tests": 3039,
       "web": 627
     },
-    "unmapped_artifacts": 3946,
+    "unmapped_artifacts": 3947,
     "ambiguous_artifacts": 303,
     "files_by_reading": {
-      "python_functional": 4597,
-      "raw": 3717
+      "python_functional": 4600,
+      "raw": 3718
     },
-    "test_dependency_files": 2367,
-    "test_dependency_edges": 7610,
+    "test_dependency_files": 2369,
+    "test_dependency_edges": 7622,
     "test_dependency_bounded_files": 1373,
     "test_dependency_unresolved_relations": 22
   },
@@ -392,6 +392,10 @@
       ],
       "routes": [
         {
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:2824",
+          "score": 8
+        },
+        {
           "value": "/v1/execution-requests/{execution_request_id}/remote-sensing-outcome @ services/vegetation-analysis-service/routers/outcomes.py:65",
           "score": 8
         },
@@ -599,6 +603,14 @@
             "content:Execution request",
             "dedup:Execution request=execution request"
           ]
+        },
+        {
+          "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+          "score": 8,
+          "signals": [
+            "content:Execution request",
+            "dedup:Execution request=execution request"
+          ]
         }
       ],
       "governance": [],
@@ -636,12 +648,12 @@
       "production_certified": false,
       "evidence_counts": {
         "backend": 6,
-        "routes": 5,
+        "routes": 6,
         "database": 16,
         "events": 5,
         "web": 0,
         "mobile": 0,
-        "tests": 10,
+        "tests": 11,
         "governance": 0,
         "other_evidence": 3
       },
@@ -48402,6 +48414,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_actuator_open_requires_duration.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_actuator_token_revocation.py",
       "kind": "tests"
     },
@@ -60067,7 +60083,7 @@
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 588
+          "line": 626
         }
       ],
       "unresolved": []
@@ -60133,7 +60149,7 @@
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 632
+          "line": 634
         }
       ],
       "unresolved": []
@@ -60227,7 +60243,7 @@
         {
           "source": "shared/actuation_killswitch.py",
           "kind": "import",
-          "line": 518
+          "line": 519
         }
       ],
       "unresolved": []
@@ -60886,17 +60902,22 @@
         {
           "source": "services/decision-service/main.py",
           "kind": "loader",
-          "line": 206
+          "line": 212
         },
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 206
+          "line": 212
         },
         {
           "source": "services/decision-service/persistence.py",
           "kind": "import",
-          "line": 93
+          "line": 96
+        },
+        {
+          "source": "shared/actuation_killswitch.py",
+          "kind": "import",
+          "line": 461
         }
       ],
       "unresolved": []
@@ -85707,6 +85728,87 @@
           "source": "shared/actuator_mode.py",
           "kind": "import",
           "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_actuator_open_duration_live_pg.py",
+      "external_imports": [
+        "asyncpg"
+      ],
+      "bounded": false,
+      "unbounded_reasons": [
+        "dynamic_loader"
+      ],
+      "edges": [
+        {
+          "source": "services/actuator-service/actuator_runtime.py",
+          "kind": "loader",
+          "line": 160
+        },
+        {
+          "source": "services/actuator-service/cmd_signing_v2.py",
+          "kind": "import",
+          "line": 2706
+        },
+        {
+          "source": "services/actuator-service/routers/commands.py",
+          "kind": "import",
+          "line": 729
+        },
+        {
+          "source": "services/decision-service/main.py",
+          "kind": "source_read",
+          "line": 2823
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_actuator_open_requires_duration.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "dynamic_loader",
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/actuator-service/actuator_runtime.py",
+          "kind": "loader",
+          "line": 116
+        },
+        {
+          "source": "services/actuator-service/routers/commands.py",
+          "kind": "import",
+          "line": 337
+        },
+        {
+          "source": "services/decision-service/persistence.py",
+          "kind": "loader",
+          "line": 396
+        },
+        {
+          "source": "services/sahool-platform/api/phase_runtime_workers.py",
+          "kind": "source_read",
+          "line": 562
+        },
+        {
+          "source": "shared/actuation_duration.py",
+          "kind": "import",
+          "line": 162
+        },
+        {
+          "source": "shared/actuation_killswitch.py",
+          "kind": "import",
+          "line": 327
+        },
+        {
+          "source": "shared/nats_stream_contract.py",
+          "kind": "source_read",
+          "line": 565
         }
       ],
       "unresolved": []
@@ -112575,12 +112677,12 @@
         {
           "source": "services/actuator-service/main.py",
           "kind": "loader",
-          "line": 138
+          "line": 139
         },
         {
           "source": "services/actuator-service/main.py",
           "kind": "source_read",
-          "line": 129
+          "line": 130
         },
         {
           "source": "tests_v9/actuator_route_source.py",
@@ -112590,7 +112692,7 @@
         {
           "source": "tests_v9/raster_route_source.py",
           "kind": "import",
-          "line": 81
+          "line": 82
         }
       ],
       "unresolved": []

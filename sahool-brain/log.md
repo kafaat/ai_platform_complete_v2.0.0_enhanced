@@ -12790,3 +12790,38 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 مراجعة مستقلّة أسقطت الطلب بنقطة: مدير يتجاوز بوّابة PHI بتصحيح تاريخ الرشّة (كان 200 ثمّ يكتمل الحصاد). صار التصحيح الذي يُنهي الحجب أبكر يحتاج سلطة التجاوز نفسها (المالك) قبل أيّ كتابة، ونقل الرشّة للأمام لا يُحرِّر أيّاماً كانت محجوبة، والقيد يحمل التاريخين. ومعها: خصم ما صُحِّح من صفر، ورفض الكمّيّة والكلفة السالبة وغير المحدودة، وبقاء القائمة والإنشاء بلا v319، وحفظ سجلّ التجاوز، و`lock_timeout` في v319 وحرّاسها على الصفّ المُنفَّذ (`tests_v9/test_activity_lifecycle_live_pg.py`، ADR-0051). لا تغيير في حالة الفجوة، ولا دمج ولا تطبيق للهجرة (#2015).
 
 **2026-12-24 — إصلاح ما وجدته المراجعة المستقلّة على [#2033](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2033) في الريّ اليدويّ (DECISION-01، فرع محلّيّ).** استهلاكٌ حقيقيّ كان يُمحى أو يعلق أو يُوعَد به مرّتين: قراءةُ عدّادٍ بعد بدءٍ طارئ تمحو الطارئ، وحقلٌ نُقل إلى خزّانٍ آخر يبدأ على حجز الخزّان القديم، وتشغيلٌ تجاوز نافذته أو سُحبت موافقتُه لا يُؤكَّد ولا يُلغى، والماءُ فوق الحصّة والماءُ الطارئ لا يُنقصان المتبقّي. الآن يُقرأ البدءُ من انتقال `approved→started` وحده، ويُطابَق خزّانُ الحجز داخل القفل، ويُسجَّل الماء الحقيقيّ بأسماء مخالفاته ([`irrigation_manual_execution.py`](../services/sahool-platform/api/irrigation_manual_execution.py))، ويُطرَح غيرُ المقيَّد في الميزانيّة من الحصّة باسم `unbooked_use_m3` ([`irrigation_source_binding.py`](../services/sahool-platform/api/irrigation_source_binding.py)). جدولُ المخالفات والحدودُ الخمسة المفتوحة في [ADR-0046](../docs/adr/ADR-0046-manual-irrigation-reservation-and-settlement.md). لا هجرة ولا مسار جديد، وفي إيداعٍ ثانٍ: كشفُ `v316` يقرأ الكتالوج لا `information_schema`، فجدولٌ لا يقرؤه الدور يرفع خطأً ولا يُقرأ «مُسجَّلاً» ([`water_ledger_auto.py`](../services/sahool-platform/api/water_ledger_auto.py))؛ وتصفيرُ الأيّام المتخطّاة بعد قراءة المجسّ صار له اختبارٌ على الرقم. ولم يُقَس شيء في الإنتاج.
+## 2026-12-23 — فتح الصمّام بمدّة محدودة فقط (ADR-0048)، على فرع محلّيّ
+
+- تعليمات المالك: «ابدأ … وفتح الصمامات بمدة». الفرع المحلّيّ `claude/valve-open-requires-duration-20261223`، بلا دفع ولا طلب دمج.
+- حُدِّث بالإلحاق: `gaps/registry.md` (ACTUATOR-OPEN-WITHOUT-DURATION-01 وACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01؛ كلاهما يبقى open حتّى الدمج)، و[ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md).
+- حاجز التوليد (قرار المالك): لم يُشغَّل `verify_all_generated` ولا preflight الكامل ولا جناح الوحدة الكامل في هذه الشجرة. التوليد والتحقّق الشامل مرّةً واحدة لكلّ حزمة تكامل.
+
+## 2026-12-23 — مسار الإغلاق، والفتح الثاني، وربط الخطّة (فرع محلّيّ فوق #2012)
+
+- بناءً على المراجعة المستقلّة لـ#2012: الفرع `claude/valve-close-path-safety-20261223`، بلا دفع. إضافة [ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md) (البنود 7–11)، وتحديث ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01 بالإلحاق.
+- N4 من مراجعة #2010: الأمر المسجَّل يحمل `execution_plan_id` من الطلب المُطالَب به، وdecision-service يرفض خطّةً مخالفة (`command_plan_mismatch`).
+- حاجز التوليد: لم يُعَد توليد شيء. وانجراف `api_versioning_inventory` أرقامُ أسطرٍ فقط من `routers/commands.py`.
+
+## 2026-12-23 — #2017 بعد المراجعة المستقلّة: السباق، والمسافات، والإغلاق المرفوض
+
+- الأعطال الثلاثة أُعيد إنتاجها على PostgreSQL 16 بالدور المقيَّد ثمّ أُصلحت: [`actuator_runtime.py`](../services/actuator-service/actuator_runtime.py) و[`command_delivery.py`](../services/actuator-service/command_delivery.py) و[`routers/commands.py`](../services/actuator-service/routers/commands.py). والقرار وسببه في [ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md) البند 8.
+- درس: قفلُ معاملةٍ يحمي ما بداخلها فقط. إن بقي الأثر (النشر) بعدها، فالصفّ المُلتزَم هو الحارس، ويجب أن يُحسَب في حالته الوسيطة (`queued`).
+- درس: ادّعاءات القاعدة في [`test_actuator_open_requires_duration.py`](../tests_v9/test_actuator_open_requires_duration.py) نُقلت إلى [`test_actuator_open_duration_live_pg.py`](../tests_v9/test_actuator_open_duration_live_pg.py) باتّصالاتٍ حقيقيّة. والاختبار الحيّ كشف 404 على كلّ أمرٍ يدويّ لم تره البدائل.
+- حاجز التوليد: أُعيد توليد أساس `tenant_guc_scope_guard.py` وحده بأمره الموثَّق (`--generate`): تحرّك مرساةٍ واحدة، والدَّين 13 كما كان.
+- وأُعيد ربط مرساة طفرةٍ واحدة في [`guard_mutation_registry.json`](../docs/architecture/guard_mutation_registry.json) بعد زيادة وسيطٍ إلى نداء النشر اليدويّ، وشُغّلت الطفرة فما زالت تُسقِط اختبارها.
+
+## 2026-12-23 — #2017 بعد المراجعة المستقلّة الثانية: قاعدةٌ صامتة، وطابورٌ ممتلئ
+
+- أُعيد إنتاج الملاحظات بوسيطٍ صامت أمام PostgreSQL حقيقيّ ثمّ أُصلحت: [`actuator_runtime.py`](../services/actuator-service/actuator_runtime.py) و[`persistence.py`](../services/decision-service/persistence.py) و[`actuation_killswitch.py`](../shared/actuation_killswitch.py). والقرار في [ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md) البنود 12–17.
+- درس: `asyncio.timeout` حول asyncpg لا يحدّ شيئاً حين يصمت الخادم؛ يُلغي الاستعلام مرّةً ثمّ ينتظر تأكيد الإلغاء بلا سقف. الحدّ الحقيقيّ قطعُ الاتّصال، ولا يكشفه إلّا وسيطٌ يُبقي المقبس مفتوحاً ولا يجيب.
+- درس: قائمةٌ «الأقدم أوّلاً» بحدٍّ، وفيها ما قد يبقى محجوباً، تُجوّع ما وراءها. أمرُ السلامة يُرتَّب أوّلاً في الاستعلام نفسه.
+- حاجز التوليد: أُعيد توليد أساس `tenant_guc_scope_guard.py` وحده بأمره الموثَّق.
+
+## 2026-12-23 — #2017 بعد المراجعة المستقلّة الثالثة: الترتيب عبر الصفحات، وإغلاقٌ لا يُترك
+
+- أُعيد إنتاج الانحدار (130 فتحاً ثمّ إغلاق) بخدمة القرار الحقيقيّة ثمّ أُصلح: [`actuator_runtime.py`](../services/actuator-service/actuator_runtime.py) و[`persistence.py`](../services/decision-service/persistence.py). والقرار في [ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md) البنود 18–22، وفيه تصحيح حدٍّ كان مكتوباً خطأً.
+- درس: تقديمُ أمرٍ على غيره يكسر الترتيب الذي كان يحمي منه. ما قُورن داخل الصفحة وحدها لا يرى الصفحة التالية ولا إعادة التشغيل ولا نسخةً أخرى؛ المقارنة تُبنى على الصفوف لا على الدفعة.
+- درس: فحصٌ ثمّ نشرٌ بلا قفلٍ يترك نافذة. حين لا يجوز للإغلاق أن ينتظر، يعود المُرسِل الآخر فيفحص بعد نشره.
+- درس: إيصالُ الفشل نهائيّ. لا يُكتب لأمر سلامةٍ إلّا إذا استحال إرساله، وغيابه هو ما يُبقيه في قائمة الاسترداد.
+- درس: ثوابتُ الإنتاج التي تستبدلها الاختبارات تبقى بلا اختبار؛ ثمانية طفراتٍ نجت لهذا السبب، وصار لكلّ ثابتٍ اختبارٌ بقيمته الحقيقيّة.
+- حاجز التوليد: أُعيد توليد أساس `tenant_guc_scope_guard.py` وحده بأمره الموثَّق.

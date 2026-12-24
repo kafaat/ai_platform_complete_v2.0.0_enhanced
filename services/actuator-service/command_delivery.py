@@ -83,6 +83,8 @@ ACK_RESULTS: dict[str, str | None] = {
     "unknown_command": DEVICE_REJECTED,
     "rejected": None,
 }
+#: The message was handed to the broker and no confirmation came: it may have been delivered.
+OUTCOME_UNKNOWN = "publish_outcome_unknown"
 UNRESOLVED_ACK_REASON = "device_refusal_does_not_settle_outcome"
 
 
@@ -113,8 +115,15 @@ def resolve_ack_timeout(env_value: str | None) -> float:
     return min(max(seconds, ACK_TIMEOUT_MIN_SECONDS), ACK_TIMEOUT_MAX_SECONDS)
 
 
-def state_after_publish(sent: bool, actuator_mode: str) -> str:
-    """Outcome of the publish step. Simulation is never ``published`` (no device will ack)."""
+def state_after_publish(sent: bool | None, actuator_mode: str) -> str:
+    """Outcome of the publish step. Simulation is never ``published`` (no device will ack).
+
+    ``None`` (outcome unknown) is not a failure: the command stays ``queued`` and its deadline
+    makes it ``expired`` / ``publication_unconfirmed``. ``publish_failed`` therefore always means
+    the message did not reach the broker.
+    """
+    if sent is None:
+        return QUEUED
     if not sent:
         return PUBLISH_FAILED
     return PUBLISHED if actuator_mode == "real" else SIMULATED

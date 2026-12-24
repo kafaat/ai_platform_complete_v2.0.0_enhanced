@@ -2554,7 +2554,7 @@
       "kind": "lineage_stage",
       "stage": "plan",
       "order": 5,
-      "evidence_count": 58,
+      "evidence_count": 59,
       "owners": [
         "actuator-service",
         "database",
@@ -2575,6 +2575,7 @@
         "migrations/v307_r27_owner_write_functions.sql",
         "migrations/v310_staging_ownership_sync.sql",
         "migrations/v51_review_round2_fixes.sql",
+        "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/decision-service/main.py",
         "services/decision-service/migrations/003_execution_plan.sql",
@@ -4139,6 +4140,7 @@
         "migrations/v190_irrx1_authoritative_recommendation_provenance_lock.sql",
         "migrations/v307_r27_owner_write_functions.sql",
         "migrations/v51_review_round2_fixes.sql",
+        "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/decision-service/main.py",
         "services/decision-service/migrations/003_execution_plan.sql",
@@ -4177,7 +4179,7 @@
         "shared/test_marketplace_plugin_runtime.py"
       ],
       "source_evidence_count": 514,
-      "target_evidence_count": 58,
+      "target_evidence_count": 59,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4190,6 +4192,7 @@
         "migrations/v178_canonical_as_applied_irrigation_truth.sql",
         "migrations/v181_irrigation_closed_loop_learning_production_certification.sql",
         "migrations/v235_decision_chain_correlation.sql",
+        "services/actuator-service/actuator_runtime.py",
         "services/decision-service/main.py",
         "services/decision-service/migrations/004_dispatch_authorization.sql",
         "services/decision-service/migrations/005_execution_request.sql",
@@ -4226,7 +4229,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "shared/iot_execution_runtime.py"
       ],
-      "source_evidence_count": 58,
+      "source_evidence_count": 59,
       "target_evidence_count": 333,
       "static_supported": true,
       "runtime_verified": false
@@ -4404,5 +4407,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "7f058a50aeb0b72b4379075a74d5094a2b0537d67d972f3965b608b83ed6623f"
+  "content_sha256": "a1bb73df4133579651239ec025100faf9c51855ba3e8bc67894c5943ff6e84c2"
 }
