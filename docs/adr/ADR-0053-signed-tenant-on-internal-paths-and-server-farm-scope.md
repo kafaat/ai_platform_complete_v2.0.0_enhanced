@@ -270,12 +270,11 @@ candidate whose builder was only declared: the two could be one person.
   3. fields, tasks and ledger entries with no farm have one, or it is accepted that only the owner
      writes on them;
   4. the modules that set the tenant themselves, listed in `services/sahool-platform/api/farm_scope.py`, and the
-     service-to-service scouting path above are moved under the scope or declared tenant-wide. So are these
-     routes, which go through `tenant_connection` but read or write tables without a farm policy. With the
-     switch on, a manager granted farm A alone could, on farm B: list, approve and verify a manual irrigation
-     (`GET /manual-executions`, `POST /manual-executions/{id}/transition` and `/verify` in
-     `api/routers/irrigation_engineering.py`), record a decision (`POST /api/v1/decision/record`) and see a
-     pending decision (`GET /api/v1/decisions/review-queue`);
+     service-to-service scouting path above are moved under the scope or declared tenant-wide. So are **all**
+     manual irrigation routes, and decisions: recording, reviewing and approving them, and their review
+     queue. With the switch on, a manager granted farm A alone could do these on farm B. Their tables have no
+     farm policy, or the answer comes from decision-service, which applies none. The full list belongs to the
+     follow-up that puts them under the scope, and the switch stays off until that follow-up is deployed;
   5. the six preconditions of #1579 hold (legacy farm-less rows, no automatic grants, backfill as the
      migration owner, colliding grant keys, the non-composite foreign key, the owner-only bypass).
 
