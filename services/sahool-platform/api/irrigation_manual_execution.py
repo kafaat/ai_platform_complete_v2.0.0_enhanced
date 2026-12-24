@@ -468,7 +468,7 @@ def manual_reservation_window(row: Any, now: datetime) -> tuple[datetime, dateti
     The flow is the planned volume spread over the window, rounded UP to the column's precision,
     so the reserved volume is never below the plan (and exceeds it by < 1e-4 m³/h × window).
     """
-    from api.irrigation_execution_reservation import flow_over_window
+    from api.irrigation_authoritative_reservation import flow_over_window
 
     start = max(now, row["valid_from"])
     end = row["valid_until"]
@@ -495,7 +495,7 @@ async def reserve_manual_execution(
     """
     from uuid import UUID
 
-    from api.irrigation_execution_reservation import (
+    from api.irrigation_authoritative_reservation import (
         ExecutionReservationPort,
         reserve_field_volume,
     )
@@ -523,7 +523,7 @@ async def reserve_manual_execution(
 
 
 async def _manual_reservations(conn: Any, tenant_id: str, execution_id: str) -> list[Any]:
-    from api.irrigation_execution_reservation import execution_reservations
+    from api.irrigation_authoritative_reservation import execution_reservations
 
     return await execution_reservations(
         conn,
@@ -557,7 +557,7 @@ async def activate_manual_reservation(
     """
     from uuid import UUID
 
-    from api.irrigation_execution_reservation import reserved_m3
+    from api.irrigation_authoritative_reservation import reserved_m3
     from api.irrigation_reservation_lifecycle import transition
 
     rows = await _manual_reservations(conn, tenant_id, execution_id)
@@ -718,7 +718,7 @@ async def settle_manual_execution(
     """
     from uuid import UUID
 
-    from api.irrigation_execution_reservation import reserved_m3, settle_measured_use
+    from api.irrigation_authoritative_reservation import reserved_m3, settle_measured_use
 
     volume = Decimal(str(as_applied.actual_volume_m3))
     measured = as_applied.quality in MEASURED_QUALITIES

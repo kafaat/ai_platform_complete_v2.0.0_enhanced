@@ -187,6 +187,77 @@ async def test_a_run_whose_approval_was_withdrawn_is_settled_and_stays_flagged(w
     assert await _balance(well.ctx) == (80, 0, 920)
 
 
+async def test_a_withdrawn_run_is_noted_in_the_lock_order_of_every_sweep(well):
+    """Run first, reservation second: another sweep holds the run when this one arrives."""
+    from api.irrigation_automatic_reservation import _lock_authorization
+
+    await _budget(well.ctx, "1000")
+    run, _ = await well.irrigate(_ago(60))
+    await well.sweep()
+    command = await well.admin.fetchrow(
+        "SELECT command_id, device_id, device_acked_at, payload ->> 'field_id' AS field_id,"
+        " payload ->> 'execution_plan_id' AS execution_plan_id FROM device_commands_log"
+        " WHERE command_id = $1",
+        run["command_id"],
+    )
+    run_id = await well.admin.fetchval(
+        "SELECT id::text FROM as_applied_irrigation_runs WHERE execution_plan_id = $1",
+        command["execution_plan_id"],
+    )
+    state = await well.rt._read_plan_state(command["execution_plan_id"], tenant_id=well.tenant)
+    sweep = None
+    async with well.admin.transaction():
+        await well.admin.execute(
+            "SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{run_id}"
+        )
+        sweep = asyncio.create_task(
+            well.rt.settle_dispatched_command(
+                well._user(),
+                {**command, "run_id": None},
+                state={**state, "bound": False},
+                now=_ago(0),
+            )
+        )
+        await asyncio.sleep(0.7)
+        assert not sweep.done()
+        await _lock_authorization(well.admin, well.tenant, run["authorization_id"])
+    water = (await asyncio.wait_for(sweep, 20))["water_reservation"]
+    assert water["flags"] == ["AQUIFER_USE_APPROVAL_NOT_STANDING"]
+
+
+async def test_with_the_flag_off_settlement_does_not_need_the_reservations_table(well, monkeypatch):
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", "false")
+    run, _ = await well.irrigate(_ago(60))
+    await well.metered(_ago(62), _ago(38), 80.0)
+    role = await well.ctx["app"].fetchval("SELECT current_user")
+    table = "irrigation_resource_reservations"
+    await well.admin.execute(f'REVOKE SELECT ON {table} FROM "{role}"')
+    try:
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await well.ctx["app"].fetch(f"SELECT 1 FROM {table}")
+        item = _one(await well.sweep(), run)
+    finally:
+        await well.admin.execute(f'GRANT SELECT ON {table} TO "{role}"')
+    assert item["outcome"] == "settled" and "water_reservation" not in item
+    assert [b["m3"] for b in await well.booked(run)] == [80.0]
+
+
+async def test_a_meter_read_after_an_unreserved_run_was_booked_counts_above_it(well, monkeypatch):
+    flag = "AUTOMATIC_IRRIGATION_RESERVATION_ENABLED"
+    await _budget(well.ctx, "1000")
+    opened = _ago(60)
+    monkeypatch.setenv(flag, "false")
+    run, _ = await well.irrigate(opened)
+    monkeypatch.setenv(flag, "true")
+    await well.flow(opened)
+    await well.sweep()
+    assert 989 < (await _balance(well.ctx))[2] < 991  # 10 m3 from flow and time
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 120.0)
+    await well.sweep()
+    assert [b["m3"] < 11 for b in await well.booked(run)] == [True]  # written once
+    assert (await _balance(well.ctx))[2] == 880
+
+
 async def test_a_first_measurement_after_a_provisional_pass_settles_it(well):
     await _budget(well.ctx, "1000")
     run, _ = await well.irrigate(_ago(60))

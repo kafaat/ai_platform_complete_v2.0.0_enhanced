@@ -4,10 +4,10 @@
   accepted until the owner approves it, it is merged, and a lab receipt covers the resulting tree.
 - **Date:** 2026-12-24
 - **Scope:** `services/sahool-platform/api/irrigation_automatic_reservation.py` (new) and
-  `api/irrigation_execution_reservation.py` (new: what the manual path already did, extracted). One call each from
-  the execute route in `api/routers/decision_review.py`, from `record_automatic_irrigation_as_applied`
-  and from the Phase 9 dispatch route. `services/decision-service` returns more of a plan it already
-  stores. No new route, table, column or migration.
+  `api/irrigation_authoritative_reservation.py` (the steps the manual path already did around the
+  authority, now shared). One call each from the execute route in `api/routers/decision_review.py`,
+  from `record_automatic_irrigation_as_applied` and from the Phase 9 dispatch route; two from
+  ADR-0049's sweep. No new route, table, column or migration.
 - **Gap:** `IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01`.
 
 ## Context
@@ -51,7 +51,7 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    | measured or derived volume | settled; the remainder returns to the share |
    | measured above the reservation | settled in full and flagged `AUTOMATIC_USE_EXCEEDED_RESERVATION` |
    | measured above what the share can take | held, flagged `AQUIFER_SHARE_EXCEEDED`, volume recorded |
-   | the field no longer drew on the reserved well during the run | held, `AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION`; nothing booked to the reserved aquifer, and the use counts against the other one, as planned until it is measured |
+   | the field no longer drew on the reserved well during the run | held, `AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION`; nothing booked to the reserved aquifer. If the other aquifer has a budget, the use counts against it, as planned until it is measured; if it has none, the use is recorded and flagged with no aquifer named, and no share is reduced |
    | ended after the window, or the owner no longer stands by the plan | settled as usual, flagged `AQUIFER_USE_OUTSIDE_RESERVED_WINDOW` or `AQUIFER_USE_APPROVAL_NOT_STANDING` |
    | zero, from flow samples | held, `AQUIFER_ZERO_USE_NOT_PROVEN`; only a totalizer proves zero |
    | a figure ADR-0049 refuses: above the hardware limit, a still meter beside a measured flow, a meter shared with another open valve, a manual irrigation at the same time | held as `held_measurement_refused` with the refused figure and its reasons, `AQUIFER_MEASUREMENT_REFUSED`; the reserved volume keeps counting |
@@ -68,7 +68,12 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    Reservations already made are settled whatever the flag says later.
 5. **Fail closed for OPEN only.** On a well field a missing budget, binding, field area, bounded
    window, depth limit, v298 or v316 is a named refusal and no command is requested. A close or stop
-   is recognised before any read and never enters this code. A field with no well is served as before.
+   is recognised before any read and never enters this code. 
+   A field whose recorded source is not a well is served as before. So is a field with **no recorded
+   source at all**, because no record says it draws on a well; but its opening is marked
+   `WATER_SOURCE_NOT_ON_RECORD`: in the execute answer, in the log, and in the `limitations` of the
+   run's as-applied truth. If it does draw on a well, its use reduces no share. The mark makes such
+   openings countable; it does not stop them. See "Before enabling".
 6. **Other ways in.** An `irrigation` *task* on a well field is refused: nothing would measure or
    settle it, and `manual_irrigation` already has its governed path. Phase 9's IoT dispatch route
    refuses `apply_irrigation` on a well field: it carries no authorization and no volume.
@@ -77,10 +82,60 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    append-only log (`aquifer_id`, `measured_m3` or `estimated_m3`, `counts_at`). `unbooked_automatic_use_m3` gives the
    part that neither the budget row nor a live reservation counts. The planning read and the
    reservation both subtract it (`_unbooked_use_m3`), and a later settlement takes it back to zero.
+   A run that opened with **no reservation at all**, because the flag was off, has no such log. It
+   needs no copy either: while the flag is on, the same function reads its as-applied record and
+   subtracts the measured volume, or the planned one until it is measured, once per run and aquifer,
+   in the period it opened in. Its account says `AQUIFER_USE_WITHOUT_LIVE_RESERVATION` and names the
+   aquifers it counted on. Such a run is never booked to the budget row.
 8. **One proof for a later gate.** `automatic_reservation_blocker` answers, read only, whether this
    authorization's water is held right now for this field, device and whole duration, or names why
    not. A check just before the publish can call it. It takes the dispatch authorization id that
    decision-service returns with the claimed request, never an id from the command payload.
+
+## Before enabling
+
+Run both as a role that sees every tenant, and settle what they list first.
+
+1. **Fields with a valve and no recorded water source.** Each opens without a reservation (§5).
+   Record its source, a well or not.
+
+   ```sql
+   SELECT f.tenant_id, f.field_id, f.name
+     FROM fields f
+    WHERE EXISTS (SELECT 1 FROM iot_devices d
+                   WHERE d.tenant_id = f.tenant_id AND d.field_id = f.field_id AND d.type = 'actuator')
+      AND NOT EXISTS (SELECT 1 FROM field_irrigation_source_assignments a
+                       WHERE a.tenant_id = f.tenant_id AND a.field_id = f.field_id
+                         AND a.status = 'active' AND a.valid_from <= now()
+                         AND (a.valid_to IS NULL OR a.valid_to > now()))
+    ORDER BY 1, 2;
+   ```
+
+   After enabling, the openings themselves:
+
+   ```sql
+   SELECT tenant_id, run_id, snapshot ->> 'field_id' AS field_id, created_at
+     FROM canonical_as_applied_irrigation_truths
+    WHERE limitations ? 'WATER_SOURCE_NOT_ON_RECORD' ORDER BY created_at;
+   ```
+
+2. **Openings in flight without a reservation.** Their water counts from the moment the sweep
+   records the run (§7). Until then nothing here knows its volume, so enable when this is empty, and
+   when decision-service holds no queued irrigation request.
+
+   ```sql
+   SELECT l.tenant_id, l.command_id, l.device_id, l.delivery_state, l.queued_at
+     FROM device_commands_log l
+    WHERE l.triggered_by = 'decision_dispatch'
+      AND lower(btrim(l.command)) IN ('irrigate', 'on', 'open', 'open_valve', 'start', 'start_irrigation')
+      AND l.delivery_state NOT IN ('simulated', 'device_rejected')
+      AND l.queued_at > now() - interval '7 days'
+      AND NOT EXISTS (SELECT 1 FROM as_applied_irrigation_runs r
+                       WHERE r.tenant_id = l.tenant_id
+                         AND r.execution_plan_id = l.payload ->> 'execution_plan_id');
+   ```
+
+The other preconditions are in `.env.example`.
 
 ## Alternatives considered
 
@@ -96,6 +151,11 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
   accepts `execution_request`, and its append-only events record each attempt.
 - **Send the reservation id to decision-service.** Not needed. The authorization id is already the
   link, and the request digest and its idempotency stay untouched.
+- **Refuse to enable while openings without a reservation are in flight.** Not needed for runs that
+  are recorded: their as-applied record is an honest place to count them from. The gap that remains,
+  an opening not recorded yet, is the second query above.
+- **Copy an unreserved run's use into the reservation log.** Rejected. The log requires a
+  reservation, so it would need a made-up one or a migration.
 - **Correct or top up a settled reservation.** v298 forbids it: its trigger refuses any second write
   of a settlement. Changing that needs a migration and an owner decision, so a later reading is
   recorded beside the settled figure and never replaces it.
@@ -105,8 +165,15 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
 
 ## Consequences and what remains
 
-- **Order of rollout.** Deploy decision-service first: without the wider plan state every open on a
-  well field answers `AQUIFER_PLAN_STATE_INCOMPLETE`. The other preconditions are in `.env.example`.
+- **Order of rollout.** This depends on the wiring change of ADR-0049, in which decision-service
+  returns the full plan state. Without it every open on a well field answers
+  `AQUIFER_PLAN_STATE_INCOMPLETE`.
+- **With the flag off** nothing is reserved. Settlement of runs goes on, and reservations made
+  earlier are still settled and released; where none exists or the table cannot be read, the sweep
+  skips that part.
+- **An aquifer has one budget row at a time** (v293). A second well of the same aquifer has no row
+  of its own, so automatic irrigation from it is refused, and an earlier unreserved run from it alone
+  is flagged but counted nowhere.
 - **Commands must name their plan.** `payload.execution_plan_id` is required on a well field, because
   the as-applied producer attributes water by it. PR #2017 makes actuator-service record it.
 - **Zone plans stay held.** The sweep records only whole-field plans (`PLAN_ZONE_AREA_UNKNOWN`), so a
@@ -116,8 +183,9 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
   open).
 - **A held run is retried for seven days.** After that the sweep asks again only about booked or
   verified water; a run with no accepted measurement keeps its reservation and waits for a person.
-- **Two new platform modules.** `platform_shrink_ratchet.json` lists each as a dated identity
-  exception: they write the platform's own reservation tables inside its transaction.
+- **One new platform module.** `platform_shrink_ratchet.json` lists it as a dated identity
+  exception, pending the owner: it writes the platform's own reservation tables inside its
+  transaction.
 - **Outside this gate.** actuator-service's own `POST /v1/command` and automation rules publish
   without an authorization. Both are off by default (`FEATURE_MANUAL_ACTUATOR_COMMANDS`,
   `FEATURE_AUTOMATION_RULES_ACTUATION`); switching either on for a well field bypasses the

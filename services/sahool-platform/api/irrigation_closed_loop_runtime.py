@@ -29,6 +29,7 @@ from api.canonical_as_applied_irrigation import (
     PROFILE_SWEPT_CONTROLLER,
     START_RECEIPT_STATES,
     TERMINAL_RECEIPT_STATES,
+    WATER_SOURCE_NOT_ON_RECORD,
     as_applied_truth_to_water_ledger_event,
     build_as_applied_observation,
     build_authorized_irrigation_plan,
@@ -1347,6 +1348,8 @@ _COMMAND_SENT_SQL = (
 
 async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:
     """What else is on record about the time this valve was open: the builder's named holds."""
+    from api.irrigation_automatic_reservation import opened_without_a_recorded_source
+
     # Read from the run's own OPEN, so every reconcile of the run (not only the producer's) knows
     # when the valve could first have opened and whether flow x time may measure it.
     open_id = await conn.fetchval(_RUN_OPEN_RECEIPT_SQL, run_id, sorted(START_RECEIPT_STATES))
@@ -1376,6 +1379,7 @@ async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:
         "flow_time_excluded": ending.get("flow_excluded"),
         "shared_meter_intervals": shared,
         "manual_intervals": [(m["started_at"], m["stopped_at"]) for m in manual],
+        "water_source_unrecorded": await opened_without_a_recorded_source(conn, plan=plan),
     }
 
 
@@ -1928,10 +1932,9 @@ _FIRST_TENANT = 0  # where the next pass starts, so no tenant is always last
 
 # Unsettled: no reconciliation yet, or verified water that could not be booked ('persisted',
 # however old), or a booked run whose bound meter delivered a reading after the booking, or whose
-# field got a manual booking for the same time after it, or one whose aquifer reservation is not
-# settled yet (ADR-0058: a fault, or a share since raised; however old). Recent commands are read
-# per registered device, which idx_devcmd_device (device_id, sent_at DESC) serves; older ones of a
-# run whose water is still unbooked or still reserved, by that run's device.
+# field got a manual booking for the same time after it. Recent commands are read per registered
+# device, which idx_devcmd_device (device_id, sent_at DESC) serves; older ones of a run whose water
+# is still unbooked, by that run's device.
 _UNSETTLED_DISPATCHES_SQL = """
 WITH l AS (
     SELECT x.* FROM iot_devices d JOIN device_commands_log x
@@ -1943,12 +1946,7 @@ WITH l AS (
       JOIN device_commands_log x
         ON x.tenant_id = q.tenant_id AND x.device_id = q.actuator_device_id
        AND x.payload ->> 'execution_plan_id' = q.execution_plan_id
-     WHERE x.sent_at < $3::timestamptz - interval '1 day'
-       AND (p.status = 'persisted' OR (p.status = 'reconciled' AND EXISTS (
-            SELECT 1 FROM irrigation_resource_reservations h
-             WHERE h.tenant_id = q.tenant_id AND h.execution_ref_type = 'execution_request'
-               AND h.execution_ref_id = q.authorization_id
-               AND h.state IN ('reserved', 'active'))))
+     WHERE p.status = 'persisted' AND x.sent_at < $3::timestamptz - interval '1 day'
 )
 SELECT l.command_id, l.device_id, l.device_acked_at,
        l.payload ->> 'execution_plan_id' AS execution_plan_id, l.payload ->> 'field_id' AS field_id,
@@ -1961,11 +1959,7 @@ SELECT l.command_id, l.device_id, l.device_acked_at,
  WHERE l.triggered_by = $1 AND l.delivery_state = 'device_acked'
    AND l.device_acked_at IS NOT NULL AND l.command_id IS NOT NULL
    AND lower(btrim(l.command)) = ANY($2::text[])
-   AND (w.status = 'persisted' OR (w.status = 'reconciled' AND EXISTS (
-        SELECT 1 FROM irrigation_resource_reservations q
-         WHERE q.tenant_id = r.tenant_id AND q.execution_ref_type = 'execution_request'
-           AND q.execution_ref_id = r.authorization_id AND q.state IN ('reserved', 'active')))
-        OR (l.device_acked_at >= $3 AND (w.run_id IS NULL OR EXISTS (
+   AND (w.status = 'persisted' OR (l.device_acked_at >= $3 AND (w.run_id IS NULL OR EXISTS (
         SELECT 1 FROM irrigation_manual_ledger_reconciliations b JOIN irrigation_manual_executions m
           ON m.tenant_id = b.tenant_id AND m.execution_id = b.execution_id
          WHERE b.tenant_id = r.tenant_id AND b.field_id = r.field_id
@@ -2139,7 +2133,11 @@ async def _read_plan_state(plan_id: str, *, tenant_id: str) -> dict[str, Any]:
 
 
 # Limitations of a booked truth a person should see beside the booking.
-_SHOWN_WHEN_SETTLED = (METER_FLOW_CONFLICT_METER_WINS, HARDWARE_LIMIT_NOT_ON_RECORD)
+_SHOWN_WHEN_SETTLED = (
+    METER_FLOW_CONFLICT_METER_WINS,
+    HARDWARE_LIMIT_NOT_ON_RECORD,
+    WATER_SOURCE_NOT_ON_RECORD,
+)
 
 
 def _settlement_outcome(command: dict[str, Any], result: dict[str, Any], *, waiting: str | None):
@@ -2192,6 +2190,7 @@ async def settle_dispatched_command(
     user, command: dict[str, Any], *, state: dict[str, Any] | None, now: datetime
 ) -> dict[str, Any]:
     """Settle one dispatched OPEN in its own tenant transaction: all of its rows, or none."""
+    from api.irrigation_automatic_reservation import note_approval_not_standing
     from api.platform_runtime import tenant_connection
 
     async with tenant_connection(user) as conn:
@@ -2217,9 +2216,6 @@ async def settle_dispatched_command(
                 device_id=str(command["device_id"]),
                 inputs=dispatched_plan_inputs(state or {}, command),
             )
-            from api.irrigation_automatic_reservation import note_approval_not_standing
-
-            await note_approval_not_standing(conn, plan=plan, state=state)
         ending = await closing_command(conn, command["command_id"])
         close_id, waiting = ending.get("command_id"), None
         around = timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES)
@@ -2239,6 +2235,10 @@ async def settle_dispatched_command(
             open_command_id=str(command["command_id"]),
             close_command_id=close_id,
             now=now,
+        )
+        # After the settlement: the run's lock is always taken before the reservation's.
+        await note_approval_not_standing(
+            conn, plan=plan, state=state, water=result.get("water_reservation")
         )
         outcome = _settlement_outcome(command, result, waiting=waiting)
         if outcome["outcome"] == "settled" and await manual_irrigation_overlaps(
@@ -2273,7 +2273,7 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
     No connection is held while decision-service is asked.
     """
     from api.irrigation_automatic_reservation import (
-        return_unused_water,
+        sweep_held_water,
         water_held_by_unrecorded_run,
     )
     from api.platform_runtime import tenant_connection
@@ -2281,7 +2281,7 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
     now = now or datetime.now(UTC)
     current = _PASS.get() or _Pass()
     async with tenant_connection(user) as conn:
-        await return_unused_water(conn, tenant_id=str(user.tenant_id))
+        still_held = await sweep_held_water(conn, tenant_id=str(user.tenant_id))
         rows = await conn.fetch(
             _UNSETTLED_DISPATCHES_SQL,
             _DISPATCH_TRIGGERED_BY,
@@ -2293,6 +2293,8 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
                 + (CLOSE_SEARCH_MARGIN_MINUTES + METER_BRACKET_TOLERANCE_MINUTES) * 60
             ),
         )
+    found = {row["command_id"] for row in rows}
+    rows = [*rows, *(row for row in still_held if row["command_id"] not in found)]
     tenant_id = str(user.tenant_id)
     current.unsettled[tenant_id] = {row["command_id"] for row in rows}
     before = _TRIED.pop(tenant_id, {})
