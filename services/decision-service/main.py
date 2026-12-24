@@ -1041,6 +1041,8 @@ async def review_candidate(
         decision_value_digest=payload.decision_value_digest,
         self_approval_acknowledged=payload.self_approval_acknowledged,
         self_approval_reason=payload.self_approval_reason,
+        # Verified above by _signed_reviewer; a header alone never counts as a signed person.
+        reviewer_signed=signed_identity(request, token_header=APPROVER_TOKEN_HEADER) is not None,
     )
     status = result.get("status")
     if status == "ok":

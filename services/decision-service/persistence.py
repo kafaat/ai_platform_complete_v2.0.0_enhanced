@@ -20,8 +20,12 @@ import os
 import re
 import uuid
 import weakref
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from fractions import Fraction
 from typing import Any
+
+from shared import automatic_irrigation_run as automatic_run
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +196,7 @@ SELF_APPROVAL_EXCLUDED_TYPE_FRAGMENTS = (
 # Evidence keys that mean the candidate itself carries a physical-effect specification.
 SELF_APPROVAL_EXCLUDED_VALUE_KEYS = (
     "manual_execution_source",
+    automatic_run.SOURCE_KEY,
     "command",
     "command_payload",
     "actuator_command",
@@ -535,6 +540,8 @@ async def persist_decision_record(
     embedded_season = (payload.decision_value or {}).get("season_id")
     if season_id is not None and embedded_season is not None and season_id != embedded_season:
         return {"status": "rejected", "reason": "decision_season_mismatch"}
+    if automatic_problem := automatic_candidate_refusal(payload, tenant_id):
+        return {"status": "rejected", "reason": automatic_problem}
     conn = await _connect()
     import asyncpg  # lazy like _connect(): only reachable when SoR/asyncpg is available
 
@@ -1359,6 +1366,7 @@ async def review_decision(
     decision_value_digest: str | None,
     self_approval_acknowledged: bool = False,
     self_approval_reason: str | None = None,
+    reviewer_signed: bool = False,
 ) -> dict[str, Any]:
     """WX-10.7 — atomic ``pending_approval -> approved|rejected`` transition owned by
     decision-service, in ONE transaction: conditional UPDATE of the dedicated ``review_state``
@@ -1373,6 +1381,10 @@ async def review_decision(
     Separation of duties refuses a creator reviewing their own candidate unless the tenant-scoped
     single-operator exception (``evaluate_self_approval``) allows it; such an approval persists
     its audit marker in the review ``reason``, which the request_hash binds.
+
+    A decision that carries an automatic run is approved only by a signed person other than its
+    creator (``automatic_approval_refusal``). ``reviewer_signed`` says the reviewer comes from a
+    verified access token; it defaults to no.
     """
     try:
         import asyncpg  # type: ignore
@@ -1499,6 +1511,24 @@ async def review_decision(
                     "refusal": verdict["refusal"],
                     "message": verdict["message"],
                 }
+
+            # (1c) An automatic run (ADR-0060): read inside this transaction, whatever the
+            # separation-of-duties switch says. It touches no other decision.
+            if action == "approve":
+                sealed = await conn.fetchrow(
+                    "SELECT created_by, decision_value FROM decision_record "
+                    "WHERE decision_id = $1 AND tenant_id = $2::uuid AND stage = 'candidate'",
+                    decision_id,
+                    tenant_id,
+                )
+                refusal = sealed and automatic_approval_refusal(
+                    sealed["decision_value"],
+                    creator=sealed["created_by"],
+                    reviewer=reviewed_by,
+                    signed=reviewer_signed,
+                )
+                if refusal:
+                    return {"status": "forbidden", "reason": refusal}
 
             # (2) Atomic conditional transition on the dedicated review_state column. Evidence
             # (decision_value) untouched.
@@ -2140,6 +2170,338 @@ def normalize_operation_type(value: Any) -> str:
     return str(value or "").strip().lower()
 
 
+# ── Automatic run (ADR-0060): the sealed source, recomputed here with this service's own code ──
+_AUTOMATIC_AMOUNTS = (
+    "net_depth_mm",
+    "application_efficiency",
+    "irrigated_area_ha",
+    "proven_flow_m3_h",
+)
+_AUTOMATIC_COUNTS = ("opening_count", "opening_duration_sec", "run_duration_sec")
+_AUTOMATIC_RESULTS = (
+    "target_depth_mm",
+    "target_volume_m3",
+    "planned_volume_m3",
+    "volume_shortfall_m3",
+)
+# The evidence bodies: a plan may leave them out, because it carries what they prove.
+_AUTOMATIC_EVIDENCE = ("flow_evidence", "soak_evidence", "water_truth")
+_AUTOMATIC_REQUIRED = (
+    "schema_version",
+    "tenant_id",
+    "field_id",
+    "season_id",
+    "efficiency_source",
+    "area_source",
+    "valve_id",
+    "actuator_device_id",
+    "soak_sec",
+    "valid_from",
+    "valid_until",
+    "flow_evidence_digest",
+    "water_truth_digest",
+    *_AUTOMATIC_AMOUNTS,
+    *_AUTOMATIC_COUNTS,
+    *_AUTOMATIC_RESULTS,
+)
+
+
+def _automatic_run_expected(
+    net_mm: float, efficiency: float, area_ha: float, flow_m3_h: float, soak_sec: int | None
+) -> dict[str, Any] | None:
+    """The run these inputs allow, computed apart from the platform; None below one second.
+
+    Whole seconds are cut down, never up, and shared equally between the fewest openings the
+    device allows, so what is poured cannot exceed the approved volume.
+    """
+    net, eff, area, flow = (
+        Fraction(Decimal(str(value))) for value in (net_mm, efficiency, area_ha, flow_m3_h)
+    )
+    seconds = (36000 * net * area) // (eff * flow)
+    if seconds < 1:
+        return None
+    openings = -(-seconds // automatic_run.MAX_OPEN_DURATION_SEC)
+    each = seconds // openings
+    asked = 10 * net * area / eff
+    poured = openings * each * flow / 3600
+    return {
+        "target_depth_mm": float(net / eff),
+        "target_volume_m3": float(asked),
+        "opening_count": openings,
+        "opening_duration_sec": each,
+        "run_duration_sec": openings * each + (openings - 1) * (soak_sec or 0),
+        "planned_volume_m3": float(poured),
+        "volume_shortfall_m3": float(asked - poured),
+    }
+
+
+def _aware_datetime(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return moment if moment.utcoffset() is not None else None
+
+
+def _text(value: Any) -> str | None:
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def _evidence_digest(value: Any) -> str | None:
+    try:
+        blob = json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+            default=str,
+        )
+    except (TypeError, ValueError):
+        return None
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def _automatic_flow_violation(source: dict[str, Any], valid_until: datetime) -> str | None:
+    """The flow must be what a recent metered run of this very valve delivered."""
+    evidence = source["flow_evidence"]
+    if not isinstance(evidence, dict):
+        return "automatic_irrigation_source_flow_unproven"
+    volume, minutes = _number(evidence.get("volume_m3")), _number(evidence.get("runtime_minutes"))
+    measured_at = _aware_datetime(evidence.get("measured_at"))
+    if (
+        evidence.get("kind") not in automatic_run.FLOW_EVIDENCE_KINDS
+        or evidence.get("volume_quality") != automatic_run.FLOW_VOLUME_QUALITY
+        or evidence.get("field_id") != source["field_id"]
+        or evidence.get("actuator_device_id") != source["actuator_device_id"]
+        or measured_at is None
+        or volume is None
+        or minutes is None
+        or volume <= 0
+        or minutes <= 0
+    ):
+        return "automatic_irrigation_source_flow_unproven"
+    try:
+        hourly = float(60 * Fraction(Decimal(str(volume))) / Fraction(Decimal(str(minutes))))
+    except OverflowError:
+        return "automatic_irrigation_source_flow_unproven"
+    if hourly != source["proven_flow_m3_h"]:
+        return "automatic_irrigation_source_flow_unproven"
+    if valid_until - measured_at > timedelta(days=automatic_run.FLOW_EVIDENCE_MAX_AGE_DAYS):
+        return automatic_run.FLOW_EVIDENCE_STALE
+    return None
+
+
+def _automatic_soak_violation(source: dict[str, Any]) -> str | None:
+    """Several openings carry the soak a named person set for this field; one opening, none."""
+    soak, evidence = source["soak_sec"], source["soak_evidence"]
+    if source["opening_count"] == 1:
+        proven = soak is None and evidence is None
+    else:
+        proven = (
+            type(soak) is int
+            and soak >= 0
+            and isinstance(evidence, dict)
+            and type(evidence.get("soak_sec")) is int
+            and evidence["soak_sec"] == soak
+            and evidence.get("field_id") == source["field_id"]
+            and _text(evidence.get("set_by")) is not None
+            and _aware_datetime(evidence.get("set_at")) is not None
+        )
+    return None if proven else "automatic_irrigation_source_soak_unproven"
+
+
+def _automatic_source_violation(value: dict[str, Any], field_id: Any, tenant_id: Any) -> str | None:
+    """Why the sealed run does not hold up, whatever the clock says now — or None."""
+    source = value[automatic_run.SOURCE_KEY]
+    if not isinstance(source, dict) or source.get("schema_version") != automatic_run.SCHEMA_VERSION:
+        return "automatic_irrigation_source_invalid"
+    if any(key not in source for key in (*_AUTOMATIC_REQUIRED, *_AUTOMATIC_EVIDENCE)):
+        return "automatic_irrigation_source_incomplete"
+    water = source["water_truth"]
+    canonical = water.get("canonical") if isinstance(water, dict) else None
+    if not isinstance(canonical, dict):
+        return "automatic_irrigation_source_water_not_operational"
+    if (
+        _text(source["field_id"]) is None
+        or _text(source["season_id"]) is None
+        or value.get("season_id") != source["season_id"]
+        or any(
+            scope.get("tenant_id") != str(tenant_id)
+            or scope.get("field_id") != field_id
+            or scope.get("season_id") != source["season_id"]
+            for scope in (source, canonical)
+        )
+    ):
+        return "automatic_irrigation_source_scope_mismatch"
+    if (
+        canonical.get("operational_eligible") is not True
+        or water.get("applied_water_status") != "recorded"
+    ):
+        return "automatic_irrigation_source_water_not_operational"
+    if _text(source["valve_id"]) is None or _text(source["actuator_device_id"]) is None:
+        return "automatic_irrigation_source_valve_missing"
+    if (source["efficiency_source"], source["area_source"]) != (
+        automatic_run.EFFICIENCY_SOURCE,
+        automatic_run.AREA_SOURCE,
+    ):
+        return "automatic_irrigation_source_origin_unknown"
+    amounts = [_number(source[key]) for key in _AUTOMATIC_AMOUNTS]
+    if (
+        any(amount is None or amount <= 0 for amount in amounts)
+        or any(_number(source[key]) is None for key in _AUTOMATIC_RESULTS)
+        or any(type(source[key]) is not int for key in _AUTOMATIC_COUNTS)
+    ):
+        return "automatic_irrigation_source_amount_invalid"
+    net, efficiency = amounts[:2]
+    if not _plausible_application_efficiency(efficiency):
+        return "automatic_irrigation_source_efficiency_invalid"
+    recommendation = value.get("recommendation") or {}
+    if (
+        recommendation.get("should_irrigate") is not True
+        or value.get("requires_expert_review")
+        or recommendation.get("requires_expert_review")
+    ):
+        return "decision_does_not_recommend_irrigation"
+    if _number(recommendation.get("target_refill_mm")) != net:
+        return "automatic_irrigation_source_net_mismatch"
+    advised = recommendation.get("application") or {}
+    if _number(advised.get("application_efficiency")) != efficiency:
+        return "automatic_irrigation_source_efficiency_mismatch"
+    start, end = _aware_datetime(source["valid_from"]), _aware_datetime(source["valid_until"])
+    if start is None or end is None or end <= start:
+        return "automatic_irrigation_source_window_invalid"
+    if end - start > timedelta(seconds=automatic_run.MAX_WINDOW_SEC):
+        return automatic_run.WINDOW_TOO_LONG
+    water_until = _aware_datetime(canonical.get("valid_until"))
+    if water_until is None or end > water_until:
+        return "automatic_irrigation_source_water_validity_exceeded"
+    if problem := _automatic_flow_violation(source, end) or _automatic_soak_violation(source):
+        return problem
+    try:
+        expected = _automatic_run_expected(*amounts, source["soak_sec"])
+    except OverflowError:
+        return "automatic_irrigation_source_amount_invalid"
+    if expected is None:
+        return automatic_run.RUN_TOO_SHORT
+    if any(source[key] != number for key, number in expected.items()):
+        return "automatic_irrigation_source_amount_mismatch"
+    if timedelta(seconds=expected["run_duration_sec"]) > end - start:
+        return automatic_run.RUN_DOES_NOT_FIT_WINDOW
+    for body in ("flow_evidence", "water_truth"):
+        digest = _evidence_digest(source[body])
+        if digest is None or digest != source[f"{body}_digest"]:
+            return "automatic_irrigation_source_evidence_digest_mismatch"
+    return None
+
+
+def _decision_value(value: Any) -> dict[str, Any]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+def automatic_candidate_refusal(payload: Any, tenant_id: str) -> str | None:
+    """Why a decision that carries an automatic source may not be stored. None without one."""
+    value = _decision_value(payload.decision_value)
+    if automatic_run.SOURCE_KEY not in value:
+        return None
+    if not automatic_run.automatic_runs_enabled():
+        return automatic_run.DISABLED
+    if payload.stage != "candidate":
+        return "automatic_run_must_be_a_candidate"
+    if payload.decision_type != "irrigation":
+        return "automatic_run_requires_irrigation_decision"
+    if "manual_execution_source" in value:
+        return "automatic_run_and_manual_source_together"
+    return _automatic_source_violation(value, payload.field_id, tenant_id)
+
+
+def automatic_approval_refusal(
+    decision_value: Any, *, creator: Any, reviewer: str, signed: bool
+) -> str | None:
+    """Why this reviewer may not approve a decision that carries an automatic source.
+
+    Only a signed person who did not create it: not a policy actor, which holds no signed access
+    token, and not the creator, whatever the separation-of-duties switch says. None without a
+    source: every other decision keeps its own rules.
+    """
+    if automatic_run.SOURCE_KEY not in _decision_value(decision_value):
+        return None
+    if not automatic_run.automatic_runs_enabled():
+        return automatic_run.DISABLED
+    if signed is not True:
+        return "automatic_run_needs_a_signed_person"
+    if not str(creator or "").strip():
+        return "automatic_run_creator_unknown"
+    if same_actor(creator, reviewer):
+        return "automatic_run_needs_another_approver"
+    return None
+
+
+def _same_json(first: Any, second: Any) -> bool:
+    """Equal as JSON: ``true`` is not 1, while 4 and 4.0 are the same number."""
+    if isinstance(first, bool) or isinstance(second, bool):
+        return first is second
+    if isinstance(first, dict) and isinstance(second, dict):
+        return first.keys() == second.keys() and all(
+            _same_json(item, second[key]) for key, item in first.items()
+        )
+    if isinstance(first, list) and isinstance(second, list):
+        return len(first) == len(second) and all(map(_same_json, first, second))
+    return first == second
+
+
+def _automatic_irrigation_plan_violation(decision: Any, payload: Any) -> str | None:
+    """Why a plan is not the automatic run a person approved — or None."""
+    value = _decision_value(decision["decision_value"])
+    if automatic_run.SOURCE_KEY not in value:
+        return "automatic_irrigation_source_missing"
+    if not automatic_run.automatic_runs_enabled():
+        return automatic_run.DISABLED
+    if normalize_operation_type(payload.operation_type) != automatic_run.OPERATION:
+        return "automatic_run_needs_automatic_irrigation_plan"
+    if decision["decision_type"] != "irrigation":
+        return "automatic_run_requires_irrigation_decision"
+    if problem := _automatic_source_violation(value, decision["field_id"], decision["tenant_id"]):
+        return problem
+    source = value[automatic_run.SOURCE_KEY]
+    constraints = payload.constraints or {}
+    if any(key not in constraints for key in _AUTOMATIC_REQUIRED):
+        return "automatic_irrigation_source_incomplete"
+    if any(
+        key not in source or not _same_json(source[key], term) for key, term in constraints.items()
+    ):
+        return "plan_constraints_differ_from_approved_source"
+    if payload.target_zone_ids:
+        return "automatic_irrigation_zone_plan_refused"
+    signed = {
+        "device_id": source["actuator_device_id"],
+        "target_id": source["actuator_device_id"],
+        "valve_id": source["valve_id"],
+    }
+    resources = payload.required_resources or []
+    named = resources[0] if len(resources) == 1 and isinstance(resources[0], dict) else {}
+    if not {"device_id", "target_id"} & named.keys() or any(
+        signed.get(key) != name for key, name in named.items()
+    ):
+        return "automatic_irrigation_plan_valve_mismatch"
+    start, end = _aware_datetime(source["valid_from"]), _aware_datetime(source["valid_until"])
+    if payload.planned_start != start or payload.planned_end != end:
+        return "plan_window_differs_from_approved_source"
+    now = datetime.now(UTC)
+    if end <= now:
+        return "automatic_irrigation_source_expired"
+    if _aware_datetime(source["flow_evidence"]["measured_at"]) > now:
+        return "automatic_irrigation_source_flow_unproven"
+    if timedelta(seconds=source["run_duration_sec"]) > end - max(start, now):
+        return automatic_run.RUN_DOES_NOT_FIT_WINDOW
+    return None
+
+
 def _manual_irrigation_plan_violation(decision: Any, payload: Any) -> str | None:
     """Why a manual-irrigation plan does not match the approved decision — or None."""
     if decision["decision_type"] != "irrigation":
@@ -2189,8 +2551,15 @@ def _plan_operation_violation(decision: Any, operation_type: Any, payload: Any) 
     """Operation-specific binding of a plan to its approved decision — or None.
 
     Keyed on the canonical operation, never the raw spelling, so a padded or case-variant
-    ``manual_irrigation`` cannot skip the manual-irrigation binding.
+    ``manual_irrigation`` cannot skip the manual-irrigation binding. A decision that carries an
+    automatic source accepts that run's plan and no other, whatever operation the caller names.
     """
+    if normalize_operation_type(
+        operation_type
+    ) == automatic_run.OPERATION or automatic_run.SOURCE_KEY in _decision_value(
+        dict(decision).get("decision_value")
+    ):
+        return _automatic_irrigation_plan_violation(decision, payload)
     if normalize_operation_type(operation_type) == MANUAL_IRRIGATION_OPERATION:
         return _manual_irrigation_plan_violation(decision, payload)
     return None
@@ -3044,6 +3413,10 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
         return "operation_type_mismatch"
 
     layers = _command_layers(payload.command_payload)
+    # ADR-0060: a sealed run is several openings with soaks. Nothing executes one yet, so no
+    # single command may open the valve in its name; a close stays free.
+    if plan_operation == automatic_run.OPERATION and _opens_water(layers):
+        return "automatic_run_has_no_runner"
     # N4: the actuator records the claimed request's plan id; a command naming another plan's id
     # in either layer is refused rather than recorded beside it.
     command_plans = {str(v).strip() for v in _layer_values(layers, ("execution_plan_id",))}

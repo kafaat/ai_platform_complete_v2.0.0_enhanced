@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 
 from fastapi import HTTPException
 
+from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
 
@@ -343,6 +345,86 @@ async def persist_manual_specification(conn, source: dict, user_id: str) -> None
         source["specification_digest"],
         user_id,
     )
+
+
+@contextmanager
+def named_conflict():
+    """A ``ValueError`` that names an evidence problem is this request's 409, under that name."""
+    try:
+        yield
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+# ── Automatic run (ADR-0060): what the records hold about the field, its valve and its flow ──
+_FIELD_AREA_SQL = "SELECT area_ha FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid"
+_FIELD_VALVES_SQL = """
+SELECT v.valve_id, v.device_id,
+       (SELECT count(*) FROM irrigation_valves o
+         WHERE o.tenant_id = v.tenant_id AND o.device_id = v.device_id)::int AS valves_on_device
+  FROM irrigation_valves v
+ WHERE v.field_id = $1 AND v.tenant_id = $2::uuid
+ ORDER BY v.valve_id
+"""
+# The newest metered run of this very actuator. ``irrigation_valves.flow_rate_lpm`` and
+# ``fields.flow_rate_m3h`` are typed by hand and prove nothing, so they are never read here. The
+# volume is read from the snapshot: the truth's ``actual_volume_m3`` column is not written.
+_VALVE_METERED_RUN_SQL = """
+SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
+       t.snapshot->>'volume_quality' AS volume_quality,
+       (t.snapshot->>'actual_volume_m3')::float8 AS volume_m3,
+       t.actual_runtime_minutes AS runtime_minutes, t.actual_end_at AS measured_at,
+       t.as_applied_digest::text AS as_applied_digest
+  FROM canonical_as_applied_irrigation_truths t
+  JOIN as_applied_irrigation_runs r ON r.tenant_id = t.tenant_id AND r.id = t.run_id
+ WHERE t.tenant_id = $1::uuid AND r.field_id = $2 AND r.actuator_device_id = $3
+   AND r.application_profile = 'fixed_block_valve'
+   AND t.status = 'verified' AND t.verification_status = 'verified'
+   AND t.snapshot->>'volume_quality' = $4 AND t.actual_end_at IS NOT NULL
+ ORDER BY t.actual_end_at DESC, t.created_at DESC
+ LIMIT 1
+"""
+
+
+async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
+    """The recorded efficiency, area, valves and flow evidence; nothing assumed for what is absent.
+
+    ``soak_evidence`` is always None: no table records the soak an agronomist set for a field, so
+    a run of several openings is refused by name (``automatic_soak_missing``) until one does.
+    """
+    area = await conn.fetchval(_FIELD_AREA_SQL, field_id, tenant_id)
+    valves = [dict(row) for row in await conn.fetch(_FIELD_VALVES_SQL, field_id, tenant_id)]
+    evidence = None
+    if len(valves) == 1 and valves[0]["device_id"]:
+        run = await conn.fetchrow(
+            _VALVE_METERED_RUN_SQL,
+            tenant_id,
+            field_id,
+            valves[0]["device_id"],
+            automatic_run.FLOW_VOLUME_QUALITY,
+        )
+        if run is not None:
+            measured_at = run["measured_at"].isoformat()
+            evidence = {"kind": "metered_run", **dict(run), "measured_at": measured_at}
+    return {
+        "application_efficiency": await field_application_efficiency(conn, field_id),
+        "irrigated_area_ha": None if area is None else float(area),
+        "valves": valves,
+        "flow_evidence": evidence,
+        "soak_evidence": None,
+    }
+
+
+async def seal_automatic_source(connect, intent, *, tenant_id: str, field_id: str, **water) -> dict:
+    """Read the run's equipment and seal its numbers, or refuse by name (409)."""
+    from api.irrigation_engineering_workspace import build_automatic_source
+
+    async with connect() as conn:
+        equipment = await recorded_run_equipment(conn, tenant_id, field_id)
+    with named_conflict():
+        return build_automatic_source(
+            intent=intent, tenant_id=tenant_id, field_id=field_id, equipment=equipment, **water
+        )
 
 
 #: Half the last digit of ``fields.irrigation_efficiency_pct`` (NUMERIC(5,2) percent), as a
