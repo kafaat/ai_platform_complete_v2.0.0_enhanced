@@ -120,6 +120,9 @@ append-only events of one record: `recorded`, `approved`, `withdrawn`.
    TRUNCATE. A session's own temporary tables do not stand in for the real ones (`pg_temp` is searched
    last). The specialty is checked by the route only. The database's clock decides what is in the
    future, and the measured volume is kept to its last digit.
+   The database takes the author from the session setting `app.current_user_id`, which the platform sets.
+   Someone who runs raw SQL as the application role can set it to another person's id, so these rules
+   protect against a faulty route, not against a person holding the database password.
 6. **Written through an existing route**, `POST /api/v1/irrigation/engineering/commissioning/certificates`,
    whose body may now name a `record`: `valve_flow_test`, `valve_flow_approval`, `field_soak` or
    `withdrawal`. An `Idempotency-Key` is required. `GET /api/v1/irrigation/valves` shows the test that
