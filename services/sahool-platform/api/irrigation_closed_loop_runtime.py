@@ -2216,6 +2216,9 @@ async def settle_dispatched_command(
                 device_id=str(command["device_id"]),
                 inputs=dispatched_plan_inputs(state or {}, command),
             )
+            from api.irrigation_automatic_reservation import note_approval_not_standing
+
+            await note_approval_not_standing(conn, plan=plan, state=state)
         ending = await closing_command(conn, command["command_id"])
         close_id, waiting = ending.get("command_id"), None
         around = timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES)
