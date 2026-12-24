@@ -1,11 +1,13 @@
 service,file,line,method,path,handler,classification
 actuator-service,services/actuator-service/routers/commands.py,50,POST,/v1/command,send_command,versioned
-actuator-service,services/actuator-service/routers/commands.py,170,GET,/v1/commands,list_commands,versioned
-actuator-service,services/actuator-service/routers/commands.py,196,GET,/v1/commands/{command_id},get_command,versioned
+actuator-service,services/actuator-service/routers/commands.py,172,GET,/v1/commands,list_commands,versioned
+actuator-service,services/actuator-service/routers/commands.py,198,GET,/v1/commands/{command_id},get_command,versioned
+actuator-service,services/actuator-service/routers/commands.py,223,GET,/v1/openings/unconfirmed-closes,list_unconfirmed_closes,versioned
 actuator-service,services/actuator-service/routers/health.py,21,GET,/healthz,health,infra
 actuator-service,services/actuator-service/routers/health.py,21,GET,/health,health,infra
 actuator-service,services/actuator-service/routers/health.py,33,GET,/readyz,readyz,infra
-actuator-service,services/actuator-service/routers/metrics.py,18,GET,/v1/idempotency/metrics,idempotency_metrics,versioned
+actuator-service,services/actuator-service/routers/metrics.py,19,GET,/v1/idempotency/metrics,idempotency_metrics,versioned
+actuator-service,services/actuator-service/routers/metrics.py,35,GET,/metrics,prometheus_metrics,infra
 agriai-engine,services/agriai-engine/main.py,143,GET,/healthz,healthz,infra
 agriai-engine,services/agriai-engine/main.py,148,GET,/health,legacy_health,infra
 agriai-engine,services/agriai-engine/main.py,153,GET,/readyz,readyz,infra
