@@ -701,7 +701,7 @@ async def field_irrigation_recommendation(
             "decision_type": "irrigation",
             "stage": CANDIDATE_STAGE,
             "decision_value": candidate,
-            "created_by": getattr(user, "username", None) or getattr(user, "user_id", None),
+            "created_by": getattr(user, "user_id", None),  # what an approver is compared with
             "provenance": irrigation_decision_provenance(rec, evidence_refs=evidence_ids),
             **ac1.record_fields,
         }

@@ -48,6 +48,7 @@ def enabled(monkeypatch):
 def sealed(net, efficiency, area, volume, minutes, soak, tested=False):
     now = datetime.now(UTC)
     evidence = {
+        "valve_id": "v",
         "field_id": "f",
         "actuator_device_id": "act",
         "volume_m3": volume,
@@ -57,7 +58,6 @@ def sealed(net, efficiency, area, volume, minutes, soak, tested=False):
         evidence |= {
             "kind": "commissioning_test",
             "test_id": "t",
-            "valve_id": "v",
             "instrument": "meter",
             "duration_sec": int(minutes * 60),
             "recorded_by": "technician",
@@ -134,8 +134,8 @@ def test_whatever_the_platform_seals_the_owner_accepts():
             round(rng.uniform(0.1, 90), 3),
             rng.choice([1.0, 0.2, rng.randint(2000, 10000) / 10000]),
             round(10 ** rng.uniform(-2, 3), 2) or 0.01,
-            round(rng.uniform(0.5, 500), 3),
-            rng.uniform(0.5, 60),
+            round(rng.uniform(1, 500), 3),
+            rng.uniform(10, 60),
         )
         tested = rng.random() < 0.5
         try:

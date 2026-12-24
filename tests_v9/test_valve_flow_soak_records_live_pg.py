@@ -272,11 +272,14 @@ async def test_the_newest_approved_test_counts_and_an_older_one_never_returns(mo
             content_digest=wrong["content_digest"],
         )
         assert refused == {"error": "commissioning_record_withdrawn"}
-        # The newest withdrawn: the older ones do not come back, but a newer metered run counts.
+        # The newest withdrawn: nothing older comes back, neither a test nor a metered run. Somebody
+        # measured again after that run, perhaps because the valve was changed. A newer run counts.
         await farm.record("withdrawal", record_id=new["record_id"], reason="the pump was throttled")
         assert await _proof(farm, field) is None
         assert (await _equipment(farm, field))["flow_evidence"] is None
         await farm.metered_run(field, device, days_ago=3)
+        assert (await _equipment(farm, field))["flow_evidence"] is None
+        await farm.metered_run(field, device, days_ago=1)
         assert (await _equipment(farm, field))["flow_evidence"]["kind"] == "metered_run"
         latest = await farm.flow_test(valve, m3=62.0)
         assert await _proof(farm, field) == latest["record_id"]

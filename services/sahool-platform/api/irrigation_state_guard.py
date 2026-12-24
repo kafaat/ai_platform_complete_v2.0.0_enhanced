@@ -369,7 +369,9 @@ SELECT v.valve_id, v.device_id,
  WHERE v.field_id = $1 AND v.tenant_id = $2::uuid
  ORDER BY v.valve_id
 """
-# The newest metered run of this very actuator since it moves this valve. ``irrigation_valves.flow_rate_lpm`` and
+# The newest metered run of this valve: its actuator, on its field, begun after the two were joined
+# (a run names the actuator, which may have moved another valve before), and long enough to show a
+# flow. ``irrigation_valves.flow_rate_lpm`` and
 # ``fields.flow_rate_m3h`` are typed by hand and prove nothing, so they are never read here. The
 # volume is read from the snapshot: the truth's ``actual_volume_m3`` column is not written.
 _VALVE_METERED_RUN_SQL = """
@@ -385,6 +387,7 @@ SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
    AND t.status = 'verified' AND t.verification_status = 'verified'
    AND t.snapshot->>'volume_quality' = $4 AND t.actual_end_at IS NOT NULL
    AND t.actual_start_at > $5
+   AND t.actual_runtime_minutes >= $6 AND (t.snapshot->>'actual_volume_m3')::float8 >= $7
  ORDER BY t.actual_end_at DESC, t.created_at DESC
  LIMIT 1
 """
@@ -409,11 +412,11 @@ async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
             valves[0]["device_id"],
             automatic_run.FLOW_VOLUME_QUALITY,
             valves[0]["bound_since"],
+            automatic_run.FLOW_RUN_MIN_MINUTES,
+            automatic_run.FLOW_RUN_MIN_M3,
         )
-        if run is not None:
-            proofs.append({"kind": "metered_run", **dict(run)})
         test = records["flow"].get(valves[0]["valve_id"])
-        if test is not None and test.state == "in_force":
+        if test is not None:
             proofs.append(
                 {
                     "kind": "commissioning_test",
@@ -428,9 +431,16 @@ async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
                     "recorded_by": test.recorded_by,
                     "approved_by": test.approved_by,
                     "test_digest": test.content_digest,
+                    "in_force": test.state == "in_force",
                 }
             )
+        if run is not None:
+            proofs.append({"kind": "metered_run", "valve_id": valves[0]["valve_id"], **dict(run)})
+    # The newest one speaks. A withdrawn test newer than a metered run leaves no proof: that run is
+    # what somebody chose to measure again, perhaps after the valve was changed.
     evidence = max(proofs, key=lambda proof: proof["measured_at"], default=None)
+    if evidence is not None and not evidence.pop("in_force", True):
+        evidence = None
     if evidence is not None:
         evidence["measured_at"] = evidence["measured_at"].isoformat()
     soak = records["soak"].get(field_id)

@@ -46,6 +46,7 @@ def decision_value():
     flow = {
         "kind": "metered_run",
         "run_id": "run-1",
+        "valve_id": "v-1",
         "field_id": "f",
         "actuator_device_id": "act-1",
         "volume_quality": "measured_meter",
@@ -204,6 +205,9 @@ def test_an_equal_looking_boolean_is_not_the_signed_number():
     assert violation(value, plan) == "plan_constraints_differ_from_approved_source"
     source["opening_count"] = True
     assert recorded(value) == "automatic_irrigation_source_amount_invalid"
+    # Nothing was soaked, so no digest may claim otherwise.
+    source.update(opening_count=1, soak_evidence_digest=canonical_digest(None))
+    assert recorded(value) == "automatic_irrigation_source_evidence_digest_mismatch"
 
 
 def test_a_plan_may_not_add_its_own_terms():
@@ -378,6 +382,10 @@ def test_the_evidence_behind_the_numbers_is_checked(path, new, reason):
     assert recorded(mutate(path, new)) == reason
 
 
+UNKNOWN = "automatic_irrigation_source_unknown_key"
+INVISIBLE = "\u200b\u2060\ufeff"
+
+
 def with_flow_test(**changes):
     """The same run proven by an approved commissioning test of the valve: 60 m3 in 15 minutes."""
     value = decision_value()
@@ -417,15 +425,24 @@ def test_an_approved_commissioning_test_proves_the_flow_and_nothing_less_does():
         {"duration_sec": 901},
         {"duration_sec": 900.0},
         {"duration_sec": 0},
-        {"kind": "metered_run"},
         {"kind": "design"},
-        {"duration_sec": None, "runtime_minutes": 15.0, "volume_quality": "measured_meter"},
+        {"kind": ["commissioning_test"]},
+        {"kind": " commissioning_test"},
+        {"approved_by": INVISIBLE},
+        {"recorded_by": INVISIBLE},
         # Dated after the decision was sealed for.
         {"measured_at": (datetime.now(UTC) + timedelta(days=2)).isoformat()},
     ):
         assert recorded(with_flow_test(**changes)) == "automatic_irrigation_source_flow_unproven", (
             changes
         )
+    # The terms of one kind do not travel with the other, nor any term of neither.
+    for changes in (
+        {"kind": "metered_run"},
+        {"runtime_minutes": 15.0, "volume_quality": "measured_meter"},
+        {"max_irrigation_mm": 640.0},
+    ):
+        assert recorded(with_flow_test(**changes)) == UNKNOWN, changes
     old = (datetime.now(UTC) - timedelta(days=179, hours=23)).isoformat()
     assert recorded(with_flow_test(measured_at=old)) == "automatic_valve_flow_evidence_stale"
 
@@ -441,10 +458,140 @@ def test_evidence_changed_after_sealing_is_caught_by_its_digest():
     for path in (
         (SRC, "flow_evidence", "run_id"),
         (SRC, "soak_evidence", "reason"),
-        (SRC, "water_truth", "weather"),
+        (SRC, "water_truth", "canonical", "valid_until"),
     ):
-        value = mutate(path, "changed", again=False)
+        later = (datetime.now(UTC) + timedelta(days=3)).isoformat()
+        value = mutate(path, later, again=False)
         assert recorded(value) == "automatic_irrigation_source_evidence_digest_mismatch"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        (),
+        ("flow_evidence",),
+        ("soak_evidence",),
+        ("water_truth",),
+        ("water_truth", "canonical"),
+        ("water_truth", "weather"),
+        ("water_truth", "et0"),
+    ],
+)
+def test_a_key_nobody_checks_is_refused_wherever_it_hides(path):
+    """A reservation reads ``max_irrigation_mm``: ten times the dose must not travel beside it."""
+    value = decision_value()
+    node = value[SRC]
+    for step in path:
+        node = node[step]
+    node["max_irrigation_mm"] = 640.0
+    redigest(value[SRC])
+    assert recorded(value) == UNKNOWN
+    assert violation(value) == UNKNOWN
+
+
+def test_evidence_that_is_no_mapping_is_refused_by_name():
+    for path, new, reason in (
+        ((SRC, "water_truth", "weather"), "text", UNKNOWN),
+        ((SRC, "water_truth", "et0"), [1], UNKNOWN),
+        (
+            (SRC, "water_truth", "canonical"),
+            "x",
+            "automatic_irrigation_source_water_not_operational",
+        ),
+        ((SRC, "water_truth"), "x", "automatic_irrigation_source_water_not_operational"),
+        (("recommendation",), "irrigate", "decision_does_not_recommend_irrigation"),
+        (("recommendation",), [True], "decision_does_not_recommend_irrigation"),
+        (
+            ("recommendation", "application"),
+            "0.8",
+            "automatic_irrigation_source_efficiency_mismatch",
+        ),
+        (("recommendation", "application"), 0.8, "automatic_irrigation_source_efficiency_mismatch"),
+    ):
+        value = mutate(path, new, again=path[0] == SRC and len(path) > 1)
+        assert recorded(value) == reason, path
+        assert violation(value) == reason, path
+
+
+@pytest.mark.parametrize("bad", ["\ud800", "a\x00b", float("nan"), float("inf")])
+def test_what_postgres_cannot_store_is_refused_by_name(bad):
+    source, mismatch = "automatic_irrigation_source_", "evidence_digest_mismatch"
+    for path, reason in (
+        ((SRC, "flow_evidence", "run_id"), source + mismatch),
+        ((SRC, "water_truth", "weather", "source"), source + mismatch),
+        ((SRC, "season_id"), source + "scope_mismatch"),
+        (("note",), "automatic_irrigation_decision_unstorable"),
+        (("recommendation", "note"), "automatic_irrigation_decision_unstorable"),
+    ):
+        assert recorded(mutate(path, bad, again=False)) == reason
+    value = decision_value()
+    value["list"] = [{bad: 1}]
+    assert recorded(value) == "automatic_irrigation_decision_unstorable"
+
+
+@pytest.mark.parametrize("number", [-0.0, 1e16, -2.5e17])
+def test_a_number_postgres_gives_back_differently_is_refused_before_anyone_signs(number):
+    """jsonb returns 0.0 for -0.0 and an integer for 1e16: the digest would no longer match."""
+    path = (SRC, "water_truth", "weather", "rain_recent_mm")
+    assert recorded(mutate(path, number)) == "automatic_irrigation_source_number_unstable"
+    assert recorded(mutate(path, 1e-7)) is None
+    assert recorded(mutate(path, 0.0)) is None
+
+
+def test_a_name_has_to_be_visible():
+    for path, reason in (
+        ((SRC, "soak_evidence", "set_by"), "automatic_irrigation_source_soak_unproven"),
+        ((SRC, "valve_id"), "automatic_irrigation_source_valve_missing"),
+        ((SRC, "actuator_device_id"), "automatic_irrigation_source_valve_missing"),
+    ):
+        for blank in (INVISIBLE, "\u3164", "\u2800", " \t", ""):
+            assert recorded(mutate(path, blank)) == reason, (path, blank)
+
+
+def test_the_soak_is_whole_seconds_that_fit_a_window_and_was_set_in_the_past():
+    unproven = "automatic_irrigation_source_soak_unproven"
+    for soak in (-1, 24 * 3600 + 1, 10**18):
+        value = decision_value()
+        value[SRC]["soak_sec"] = value[SRC]["soak_evidence"]["soak_sec"] = soak
+        value[SRC]["run_duration_sec"] = 22 * 1745 + 21 * soak
+        redigest(value[SRC])
+        assert recorded(value) == unproven, soak
+    for set_at in (
+        None,
+        "",
+        "2026-12-01T00:00:00",
+        (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+    ):
+        assert recorded(mutate((SRC, "soak_evidence", "set_at"), set_at)) == unproven, set_at
+
+
+def test_a_flow_measured_in_the_future_is_refused_when_stored_and_when_planned():
+    ahead = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    value = mutate((SRC, "flow_evidence", "measured_at"), ahead)
+    assert recorded(value) == "automatic_irrigation_source_flow_unproven"
+    assert violation(value) == "automatic_irrigation_source_flow_unproven"
+
+
+def test_the_metered_run_is_of_this_valve_and_long_enough_to_mean_something():
+    for changes in (
+        {"valve_id": "v-2"},
+        {"valve_id": None},
+        # The same 240 m3/h, over 1.5 ms, over just under ten minutes, or under one cubic metre.
+        {"runtime_minutes": 0.000025, "volume_m3": 0.0001},
+        {"runtime_minutes": 9.99, "volume_m3": 39.96},
+    ):
+        value = decision_value()
+        value[SRC]["flow_evidence"].update(changes)
+        redigest(value[SRC])
+        assert recorded(value) == "automatic_irrigation_source_flow_unproven", changes
+    value = decision_value()
+    value[SRC]["flow_evidence"].update(runtime_minutes=10.0, volume_m3=40.0)
+    redigest(value[SRC])
+    assert recorded(value) is None
+    value[SRC]["flow_evidence"].update(runtime_minutes=30.0, volume_m3=0.9)
+    value[SRC]["proven_flow_m3_h"] = 1.8
+    redigest(value[SRC])
+    assert recorded(value) == "automatic_irrigation_source_flow_unproven"
 
 
 def test_an_implausible_efficiency_is_refused_even_when_it_adds_up():

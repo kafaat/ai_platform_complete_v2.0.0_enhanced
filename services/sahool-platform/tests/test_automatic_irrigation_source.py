@@ -52,6 +52,7 @@ def flow_evidence(**changes):
     data = {
         "kind": "metered_run",
         "run_id": "run-1",
+        "valve_id": "v-1",
         "field_id": "fld_1",
         "actuator_device_id": "act-1",
         "volume_quality": "measured_meter",
@@ -294,6 +295,25 @@ def test_the_source_states_every_number_and_where_it_came_from():
     json.dumps(value, allow_nan=False)
 
 
+def test_only_named_evidence_is_sealed_and_only_numbers_postgres_gives_back():
+    """decision-service refuses a key it does not know, and a digest that jsonb would break."""
+    extra = {"max_irrigation_mm": 640.0}
+    value = source(
+        canonical=canonical(**extra, depletion_mm=-0.0, forecast=[{"rain_mm": -0.0, "x": 1e16}]),
+        weather={"rain_recent_mm": -0.0, **extra},
+        et0={"et0_mm": 5, "snapshot_source": "s", "added_by_weather_service": 1},
+        equipment=equipment(flow_evidence=flow_evidence(**extra), soak_evidence={**SOAK, **extra}),
+    )
+    assert "max_irrigation_mm" not in json.dumps(value)
+    water = value["water_truth"]
+    assert water["et0"] == {"et0_mm": 5, "snapshot_source": "s"}
+    assert "-0.0" not in json.dumps(value) and "e+" not in json.dumps(value)
+    assert water["canonical"]["forecast"] == [{"rain_mm": 0.0, "x": 10**16}]
+    assert type(water["canonical"]["forecast"][0]["x"]) is int
+    assert value["water_truth_digest"] == digest(water)
+    assert value["flow_evidence_digest"] == digest(value["flow_evidence"])
+
+
 def refused(name, **changes):
     with pytest.raises(ValueError, match=f"^{name}$"):
         source(**changes)
@@ -360,6 +380,11 @@ def test_an_unproven_flow_is_refused():
     for changes in (
         {"kind": "design"},
         {"kind": "declared"},
+        {"valve_id": "v-2"},
+        {"valve_id": None},
+        {"runtime_minutes": 0.000025, "volume_m3": 0.0001},  # 240 m3/h over 1.5 ms
+        {"runtime_minutes": 9.99, "volume_m3": 39.96},
+        {"runtime_minutes": 30.0, "volume_m3": 0.99},
         {"volume_quality": "derived_flow_time"},
         {"actuator_device_id": "act-2"},
         {"field_id": "fld_2"},

@@ -217,6 +217,9 @@ def test_legacy_refill_tolerance_is_preserved():
         ({"application_efficiency": 0.8}, None, "plan_amount_diverges_from_decision"),
         ({"application_efficiency": 1.0}, 10, None),
         ({"application_efficiency": None}, 10, "decision_application_efficiency_unknown"),
+        ("0.8", 12.5, "decision_application_efficiency_unknown"),
+        ([0.8], 12.5, "decision_application_efficiency_unknown"),
+        (0.8, 12.5, "decision_application_efficiency_unknown"),
         ({"application_efficiency": 80}, 12.5, "decision_application_efficiency_implausible"),
         ({"application_efficiency": 0}, 12.5, "decision_application_efficiency_implausible"),
         ({"application_efficiency": 0.01}, 1000, "decision_application_efficiency_implausible"),
@@ -234,6 +237,16 @@ def test_a_plan_without_a_source_states_the_gross_depth(application, depth, reas
     decision["decision_value"]["recommendation"]["application"] = application
     payload.constraints = {"field_id": "f", "target_depth_mm": depth}
     assert _manual_irrigation_plan_violation(decision, payload) == reason
+
+
+@pytest.mark.parametrize("malformed", ["irrigate", ["irrigate"], 1, None])
+def test_a_malformed_recommendation_is_refused_by_name(malformed):
+    decision, payload = fixture()
+    decision["decision_value"]["recommendation"] = malformed
+    assert (
+        _manual_irrigation_plan_violation(decision, payload)
+        == "decision_does_not_recommend_irrigation"
+    )
 
 
 def test_expired_approved_source_cannot_create_a_new_plan():
