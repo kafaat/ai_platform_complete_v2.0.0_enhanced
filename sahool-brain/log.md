@@ -12960,3 +12960,5 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - `allowed_providers` قائمةٌ واحدة لإذنين: مزوّد النصّ، ومزوّد الصوت الخارجيّ بصيغة `tts:<الاسم>`. بعد [#2048](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2048) كان مستأجرٌ لا يذكر إلّا مزوّد صوت يفقد نصّ المستشار كلّه. الإصلاح الأوّل من فرع #2048 نفسه (`f3aac41ca`).
 - وضُيِّق: لا يُستثنى من القيد إلّا اسم صوتٍ تعرفه المنصّة (`EXTERNAL_TTS_PROVIDERS`). فالخانة `tts:edge_tts,vllm` المكتوبة خطأً تُغلق النصّ ولا تفتحه لكلّ المزوّدين. القاعدة في [`shared/ai/provider_contract.py`](../shared/ai/provider_contract.py) تقرؤها المنصّة والمستشار معاً.
 - **مفتوح:** مساعد SQL (`services/sahool-platform/api/routers/nl_sql.py`) ما زال يرفض قائمةً ليس فيها إلّا مزوّد صوت. الرفض آمن؛ وفتحه يُخرج أسئلةً إلى مزوّد خارجيّ، فلم يُغيَّر هنا.
+
+- 2026-12-24 — فرع حصاد الموسم (`claude/p0-season-harvest-sales-20261224`): سُجّل في `docs/architecture/platform_shrink_ratchet.json` استثناء المالك المؤقّت لثلاثة جداول، والسبب والبدائل في `decisions/ledger.md`.
