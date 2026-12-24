@@ -22,7 +22,9 @@ from core.authorization import (
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from api.farm_scope import require_visible_decision
 from api.platform_runtime import _is_production, require_permission, tenant_connection
+from shared import automatic_irrigation_run as automatic_run
 from shared.security.gateway_deps import VerifiedIdentity, signed_identity, verified_approver
 from shared.security.specialty_authority import (
     require_distinct_approver,
@@ -217,17 +219,8 @@ async def require_specialist_approver(conn, user, specialty: str, recorded_by: o
 # Beside the grants it reads, and out of decision_review.py (router size ratchet).
 
 
-async def _require_specialist_approval(
-    decision_id: str, user: UserSchema, approver: UserSchema | VerifiedIdentity
-) -> None:
-    """F180-N04 (ADR-0052), only while SAHOOL_SPECIALTY_ENFORCE is on: before an approval is
-    forwarded, read the candidate from its owner; if its decision type needs a specialty, the
-    approver must hold it (server-side grant, v317) and must not be the candidate's creator.
-
-    A type that needs no specialty is left to the role permission above and to decision-service's
-    own separation of duties (with its single-operator exception). A specialist sign-off has no
-    such exception: it is independent or it is not a sign-off. Unknown creator: refused. A decision
-    type outside the policy (shared.security.specialty_authority) is refused, never waved through."""
+async def _decision_under_review(decision_id: str, user: UserSchema) -> dict:
+    """The candidate, read from its owner before an approval is forwarded; 503 when unproven."""
     from api.decision_service_client import (
         get_decision_agronomic_evidence as ds_get_decision_evidence,
     )
@@ -254,6 +247,44 @@ async def _require_specialist_approval(
         raise HTTPException(
             status_code=503, detail="non-authoritative candidate read — approval not applied"
         )
+    return decision
+
+
+async def _require_run_evidence_in_force(decision: dict, user: UserSchema) -> None:
+    """ADR-0060: an automatic run is approved only while its valve, flow, soak, area and efficiency
+    are what the records say now. An approval already given is decision-service's to answer."""
+    from api import irrigation_state_guard
+
+    value = decision.get("decision_value")
+    source = value.get(automatic_run.SOURCE_KEY) if isinstance(value, dict) else None
+    if (
+        source is None
+        or not automatic_run.automatic_runs_enabled()
+        or decision.get("review_state") != "pending_approval"
+    ):
+        return
+    changed = await irrigation_state_guard.changed_run_evidence(
+        lambda: tenant_connection(user),
+        source,
+        tenant_id=str(user.tenant_id),
+        field_id=decision["field_id"],
+    )
+    if changed:
+        detail = {"error": "automatic_run_evidence_not_in_force", "changed": changed}
+        raise HTTPException(status_code=409, detail=detail)
+
+
+async def _require_specialist_approval(
+    decision: dict, user: UserSchema, approver: UserSchema | VerifiedIdentity
+) -> None:
+    """F180-N04 (ADR-0052), only while SAHOOL_SPECIALTY_ENFORCE is on: if the candidate's
+    decision type needs a specialty, the approver must hold it (server-side grant, v317) and must
+    not be the candidate's creator.
+
+    A type that needs no specialty is left to the role permission above and to decision-service's
+    own separation of duties (with its single-operator exception). A specialist sign-off has no
+    such exception: it is independent or it is not a sign-off. Unknown creator: refused. A decision
+    type outside the policy (shared.security.specialty_authority) is refused, never waved through."""
     try:
         required = specialty_for_decision(
             decision.get("decision_type"), decision.get("decision_value")
@@ -307,7 +338,12 @@ async def signed_review_approver(
     """Who reviews ``decision_id``, after every platform check, and the approver's own token to
     forward: decision-service verifies the same signature and does not take our word for who."""
     approver = _approver_identity(request, user)
-    if action == "approve" and specialty_enforcement_requested():
-        await _require_specialist_approval(decision_id, user, approver)
+    specialty = specialty_enforcement_requested()
+    if action == "approve" and (specialty or automatic_run.automatic_runs_enabled()):
+        await require_visible_decision(user, decision_id)  # 404 before its type is told
+        decision = await _decision_under_review(decision_id, user)
+        if specialty:
+            await _require_specialist_approval(decision, user, approver)
+        await _require_run_evidence_in_force(decision, user)
     token = request.headers.get("authorization") if request is not None else None
     return approver, ({"approver_authorization": token} if token else {})

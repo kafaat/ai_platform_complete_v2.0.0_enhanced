@@ -1110,7 +1110,7 @@ jobs:
             run_group services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py
             run_group services/ai_agronomist/test_ai_field_memory_v49.py services/ai_agronomist/test_ai_outcome_loop.py
             run_group services/auth/tests/test_router_decomposition_guard.py
-            run_group services/decision-service/tests/test_correlation_http_projection.py services/decision-service/tests/test_decision_provenance_integrity.py services/decision-service/tests/test_eligibility_assessment_policy.py services/decision-service/tests/test_execution_plan_boundary_normalisation.py services/decision-service/tests/test_manual_irrigation_source_binding.py services/decision-service/tests/test_migration_runner_readonly.py services/decision-service/tests/test_outcome_reconcile.py services/decision-service/tests/test_specialist_review_separation.py services/decision-service/tests/test_tenant_boundary_migration_static.py services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py services/decision-service/tests/test_tenant_binding_force_rls.py services/decision-service/tests/test_advice_receipt_gate.py
+            run_group services/decision-service/tests/test_correlation_http_projection.py services/decision-service/tests/test_decision_provenance_integrity.py services/decision-service/tests/test_eligibility_assessment_policy.py services/decision-service/tests/test_execution_plan_boundary_normalisation.py services/decision-service/tests/test_manual_irrigation_source_binding.py services/decision-service/tests/test_automatic_irrigation_source_binding.py services/decision-service/tests/test_migration_runner_readonly.py services/decision-service/tests/test_outcome_reconcile.py services/decision-service/tests/test_specialist_review_separation.py services/decision-service/tests/test_tenant_boundary_migration_static.py services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py services/decision-service/tests/test_tenant_binding_force_rls.py services/decision-service/tests/test_advice_receipt_gate.py
             # edge-inference: عقود AI-02/AI-03 (المصادقة قبل التحقّق · إيقاف مهمّة المزامنة)؛ كانت
             # تُشغَّل في `runtime-real-smoke.yml` وحدها وهي ليست فحصاً مطلوباً ⇒ تحمرّ ولا تحجب.
             run_group services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py services/edge-inference/tests/test_entrypoint_validation_lifecycle.py services/edge-inference/tests/test_model_artifact_gate_endpoints.py
@@ -1905,6 +1905,21 @@ jobs:
           WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_irrigation_measured_evidence_journey_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # ADR-0060: an automatic run is sealed from records, recomputed by decision-service, approved
+      # by a signed person and planned unchanged. Its flow and soak come from records (v321). Real
+      # platform routes, as-applied producer and decision-service process. The flag turns any skip
+      # into a failure.
+      - name: Automatic irrigation run, from records to a plan (ADR-0060, real-PG)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          AUTOMATIC_RUN_SOURCE_CERTIFICATION_REQUIRED: "1"
+          # The harness modules read their own switches; they must be strict here too.
+          MEASURED_EVIDENCE_JOURNEY_CERTIFICATION_REQUIRED: "1"
+          WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
+          AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_automatic_run_source_live_pg.py tests_v9/test_valve_flow_soak_records_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # F-D04 (v288): a model promotion writes its serving alias pending_external_ack, never
       # active, and the model worker claims each promotion once (requested | blocked | skipped),
       # so the default disabled configuration does not re-pick it every cycle. Real writer on a
@@ -2196,6 +2211,14 @@ jobs:
           SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_server_farm_scope_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # F180-N06: with SAHOOL_FARM_SCOPE_ENFORCE on, decisions, their review and manual irrigation follow the caller's farm grants (real platform app, real decision-service). The flag turns any skip into a failure.
+      - name: Decisions and manual irrigation follow the farm grants (F180-N06, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          FARM_SCOPE_DECISIONS_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_farm_scope_decisions_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W0-11: the yield estimate refuses another tenant's field. The flag turns any skip into a failure (lab receipt on 0f746db).
       - name: Yield estimate is tenant-checked (W0-11, restricted role)
         env:
@@ -2975,6 +2998,7 @@ jobs:
           pytest -q -p no:cacheprovider
           tests/test_execution_outcome_receipt_gate.py
           tests/test_execution_request_plan_binding.py
+          tests/test_automatic_irrigation_source_binding.py
           tests/test_model_promotion_guardrail_direction.py
       # AC-9→terminal lineage static contracts (pure token checks, no DB).
       - name: agronomic lineage chain static tests

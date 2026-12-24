@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "7d2577df4fb747be0752e1d0547bfb1b30627eccd448320c9a4c478e6ebc2b70",
+  "inventory_sha256": "d70406b53e65fd2553747c0ca0a494e5fa2abe3da010e8e1cf468bc9983fcf4c",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "eda0d5348af8aa8a1949dfaa241f75b47653ea71f11f5ed3b09a0db67b3703eb"
+    "policy_sha256": "5011886da45cf95e2cfd99b6d2d35649830549a25473fa40f8233e175d27510b"
   },
   "routes": [
     {
@@ -66,7 +66,7 @@
     {
       "classification": "domain",
       "function": "delete_schedule",
-      "line": 480,
+      "line": 486,
       "method": "DELETE",
       "path": "/api/v1/irrigation/schedules/{schedule_id}",
       "source": "api/routers/irrigation.py"
@@ -610,7 +610,7 @@
     {
       "classification": "domain",
       "function": "list_dispatch_decisions",
-      "line": 468,
+      "line": 483,
       "method": "GET",
       "path": "/api/v1/decision/dispatch/decisions",
       "source": "api/routers/decision_dispatch.py"
@@ -618,7 +618,7 @@
     {
       "classification": "domain",
       "function": "list_dispatch_queue",
-      "line": 500,
+      "line": 518,
       "method": "GET",
       "path": "/api/v1/decision/dispatch/queue",
       "source": "api/routers/decision_dispatch.py"
@@ -626,7 +626,7 @@
     {
       "classification": "domain",
       "function": "get_decision_economics",
-      "line": 180,
+      "line": 185,
       "method": "GET",
       "path": "/api/v1/decision/economics",
       "source": "api/routers/decision_impact.py"
@@ -650,7 +650,7 @@
     {
       "classification": "domain",
       "function": "get_impact",
-      "line": 98,
+      "line": 103,
       "method": "GET",
       "path": "/api/v1/decision/impact",
       "source": "api/routers/decision_impact.py"
@@ -658,7 +658,7 @@
     {
       "classification": "domain",
       "function": "get_learning",
-      "line": 114,
+      "line": 119,
       "method": "GET",
       "path": "/api/v1/decision/learning",
       "source": "api/routers/decision_impact.py"
@@ -666,7 +666,7 @@
     {
       "classification": "domain",
       "function": "list_execution_ledger",
-      "line": 653,
+      "line": 676,
       "method": "GET",
       "path": "/api/v1/decision/ledger",
       "source": "api/routers/decision_dispatch.py"
@@ -682,7 +682,7 @@
     {
       "classification": "domain",
       "function": "list_decision_records",
-      "line": 698,
+      "line": 706,
       "method": "GET",
       "path": "/api/v1/decision/records",
       "source": "api/routers/decision_record.py"
@@ -690,7 +690,7 @@
     {
       "classification": "domain",
       "function": "explain_decision_endpoint",
-      "line": 75,
+      "line": 77,
       "method": "GET",
       "path": "/api/v1/decision/{decision_id}/explain",
       "source": "api/routers/decision_explain.py"
@@ -698,7 +698,7 @@
     {
       "classification": "domain",
       "function": "get_decision_lineage",
-      "line": 655,
+      "line": 661,
       "method": "GET",
       "path": "/api/v1/decision/{decision_id}/lineage",
       "source": "api/routers/decision_record.py"
@@ -706,7 +706,7 @@
     {
       "classification": "domain",
       "function": "get_decision_review_queue",
-      "line": 59,
+      "line": 63,
       "method": "GET",
       "path": "/api/v1/decisions/review-queue",
       "source": "api/routers/decision_review.py"
@@ -714,7 +714,7 @@
     {
       "classification": "domain",
       "function": "get_decision_agronomic_evidence_boundary",
-      "line": 83,
+      "line": 87,
       "method": "GET",
       "path": "/api/v1/decisions/{decision_id}/agronomic-evidence",
       "source": "api/routers/decision_review.py"
@@ -842,7 +842,7 @@
     {
       "classification": "domain",
       "function": "entity_events",
-      "line": 29,
+      "line": 30,
       "method": "GET",
       "path": "/api/v1/events/{entity_type}/{entity_id}",
       "source": "api/routers/events.py"
@@ -866,7 +866,7 @@
     {
       "classification": "domain",
       "function": "execution_feedback_endpoint",
-      "line": 45,
+      "line": 46,
       "method": "GET",
       "path": "/api/v1/execution/feedback",
       "source": "api/routers/execution_feedback.py"
@@ -1026,7 +1026,7 @@
     {
       "classification": "domain",
       "function": "get_field_lineage",
-      "line": 752,
+      "line": 761,
       "method": "GET",
       "path": "/api/v1/field/{field_id}/lineage",
       "source": "api/routers/decision_record.py"
@@ -1058,7 +1058,7 @@
     {
       "classification": "domain",
       "function": "agronomic_replay_endpoint",
-      "line": 53,
+      "line": 54,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/agronomic-replay",
       "source": "api/routers/agronomic_replay.py"
@@ -1074,7 +1074,7 @@
     {
       "classification": "domain",
       "function": "field_alerts_derived",
-      "line": 3707,
+      "line": 3686,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/alerts/derived",
       "source": "api/routers/fields.py"
@@ -1106,7 +1106,7 @@
     {
       "classification": "domain",
       "function": "decision_confidence_endpoint",
-      "line": 84,
+      "line": 85,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/decision-confidence",
       "source": "api/routers/decision_confidence.py"
@@ -1306,7 +1306,7 @@
     {
       "classification": "domain",
       "function": "field_canonical_state",
-      "line": 3679,
+      "line": 3658,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/state",
       "source": "api/routers/fields.py"
@@ -1314,7 +1314,7 @@
     {
       "classification": "domain",
       "function": "field_state_full",
-      "line": 3733,
+      "line": 3712,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/state/full",
       "source": "api/routers/fields.py"
@@ -1370,7 +1370,7 @@
     {
       "classification": "domain",
       "function": "field_water_stress_spectral",
-      "line": 3647,
+      "line": 3626,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/water-stress-spectral",
       "source": "api/routers/fields.py"
@@ -1626,7 +1626,7 @@
     {
       "classification": "domain",
       "function": "irrigation_moisture_decision_endpoint",
-      "line": 501,
+      "line": 507,
       "method": "GET",
       "path": "/api/v1/irrigation/moisture-decision",
       "source": "api/routers/irrigation.py"
@@ -1634,7 +1634,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_capabilities",
-      "line": 180,
+      "line": 181,
       "method": "GET",
       "path": "/api/v1/irrigation/mpc/capabilities",
       "source": "api/routers/irrigation_mpc.py"
@@ -1642,7 +1642,7 @@
     {
       "classification": "domain",
       "function": "list_schedules",
-      "line": 430,
+      "line": 436,
       "method": "GET",
       "path": "/api/v1/irrigation/schedules",
       "source": "api/routers/irrigation.py"
@@ -1650,7 +1650,7 @@
     {
       "classification": "domain",
       "function": "irrigation_soil_types_endpoint",
-      "line": 495,
+      "line": 501,
       "method": "GET",
       "path": "/api/v1/irrigation/soil-types",
       "source": "api/routers/irrigation.py"
@@ -1658,7 +1658,7 @@
     {
       "classification": "domain",
       "function": "list_valves",
-      "line": 183,
+      "line": 184,
       "method": "GET",
       "path": "/api/v1/irrigation/valves",
       "source": "api/routers/irrigation.py"
@@ -1682,7 +1682,7 @@
     {
       "classification": "domain",
       "function": "read_calibration_dataset_boundary",
-      "line": 523,
+      "line": 505,
       "method": "GET",
       "path": "/api/v1/learning/calibration-dataset",
       "source": "api/routers/decision_review.py"
@@ -1706,7 +1706,7 @@
     {
       "classification": "domain",
       "function": "get_learning_summary",
-      "line": 151,
+      "line": 168,
       "method": "GET",
       "path": "/api/v1/learning/summary",
       "source": "api/routers/learning_summary.py"
@@ -1714,7 +1714,7 @@
     {
       "classification": "domain",
       "function": "entity_lineage",
-      "line": 26,
+      "line": 27,
       "method": "GET",
       "path": "/api/v1/lineage/{entity_type}/{entity_id}",
       "source": "api/routers/lineage.py"
@@ -1722,7 +1722,7 @@
     {
       "classification": "domain",
       "function": "get_lineage_chain",
-      "line": 121,
+      "line": 127,
       "method": "GET",
       "path": "/api/v1/lineage/{lineage_id}",
       "source": "api/routers/execution_lineage.py"
@@ -1802,7 +1802,7 @@
     {
       "classification": "domain",
       "function": "operations_summary_endpoint",
-      "line": 88,
+      "line": 89,
       "method": "GET",
       "path": "/api/v1/operations/summary",
       "source": "api/routers/operations.py"
@@ -1938,7 +1938,7 @@
     {
       "classification": "domain",
       "function": "rbac_permission_matrix",
-      "line": 52,
+      "line": 54,
       "method": "GET",
       "path": "/api/v1/rbac/permission-matrix",
       "source": "api/routers/rbac.py"
@@ -1946,7 +1946,7 @@
     {
       "classification": "domain",
       "function": "rbac_preview_role_change",
-      "line": 62,
+      "line": 64,
       "method": "GET",
       "path": "/api/v1/rbac/preview-role-change",
       "source": "api/routers/rbac.py"
@@ -1954,7 +1954,7 @@
     {
       "classification": "domain",
       "function": "rbac_who_can",
-      "line": 36,
+      "line": 38,
       "method": "GET",
       "path": "/api/v1/rbac/who-can",
       "source": "api/routers/rbac.py"
@@ -2306,7 +2306,7 @@
     {
       "classification": "domain",
       "function": "weather_action_recommendation",
-      "line": 2396,
+      "line": 2355,
       "method": "GET",
       "path": "/api/v1/weather/action-recommendation",
       "source": "api/routers/weather.py"
@@ -2314,7 +2314,7 @@
     {
       "classification": "domain",
       "function": "weather_alerts",
-      "line": 2461,
+      "line": 2420,
       "method": "GET",
       "path": "/api/v1/weather/alerts",
       "source": "api/routers/weather.py"
@@ -2322,7 +2322,7 @@
     {
       "classification": "domain",
       "function": "weather_current",
-      "line": 1944,
+      "line": 1903,
       "method": "GET",
       "path": "/api/v1/weather/current",
       "source": "api/routers/weather.py"
@@ -2330,7 +2330,7 @@
     {
       "classification": "domain",
       "function": "weather_env_doctor",
-      "line": 1923,
+      "line": 1882,
       "method": "GET",
       "path": "/api/v1/weather/env-doctor",
       "source": "api/routers/weather.py"
@@ -2338,7 +2338,7 @@
     {
       "classification": "domain",
       "function": "weather_field_summary",
-      "line": 2338,
+      "line": 2297,
       "method": "GET",
       "path": "/api/v1/weather/field-weather-summary",
       "source": "api/routers/weather.py"
@@ -2346,7 +2346,7 @@
     {
       "classification": "domain",
       "function": "weather_forecast",
-      "line": 1950,
+      "line": 1909,
       "method": "GET",
       "path": "/api/v1/weather/forecast",
       "source": "api/routers/weather.py"
@@ -2354,7 +2354,7 @@
     {
       "classification": "domain",
       "function": "weather_health",
-      "line": 1812,
+      "line": 1771,
       "method": "GET",
       "path": "/api/v1/weather/health",
       "source": "api/routers/weather.py"
@@ -2362,7 +2362,7 @@
     {
       "classification": "domain",
       "function": "weather_historical",
-      "line": 1956,
+      "line": 1915,
       "method": "GET",
       "path": "/api/v1/weather/historical",
       "source": "api/routers/weather.py"
@@ -2386,7 +2386,7 @@
     {
       "classification": "domain",
       "function": "weather_layers_manifest",
-      "line": 1967,
+      "line": 1926,
       "method": "GET",
       "path": "/api/v1/weather/layers",
       "source": "api/routers/weather.py"
@@ -2394,7 +2394,7 @@
     {
       "classification": "domain",
       "function": "weather_metrics_prometheus",
-      "line": 2197,
+      "line": 2156,
       "method": "GET",
       "path": "/api/v1/weather/metrics.prom",
       "source": "api/routers/weather.py"
@@ -2402,7 +2402,7 @@
     {
       "classification": "domain",
       "function": "weather_observability",
-      "line": 2166,
+      "line": 2125,
       "method": "GET",
       "path": "/api/v1/weather/observability",
       "source": "api/routers/weather.py"
@@ -2410,7 +2410,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_plan",
-      "line": 2382,
+      "line": 2341,
       "method": "GET",
       "path": "/api/v1/weather/operation-plan",
       "source": "api/routers/weather.py"
@@ -2418,7 +2418,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_tile_data",
-      "line": 2272,
+      "line": 2231,
       "method": "GET",
       "path": "/api/v1/weather/operation-tile-data/{z}/{x}/{y}",
       "source": "api/routers/weather.py"
@@ -2426,7 +2426,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_window",
-      "line": 2324,
+      "line": 2283,
       "method": "GET",
       "path": "/api/v1/weather/operation-window",
       "source": "api/routers/weather.py"
@@ -2434,7 +2434,7 @@
     {
       "classification": "domain",
       "function": "weather_probe",
-      "line": 2291,
+      "line": 2250,
       "method": "GET",
       "path": "/api/v1/weather/probe",
       "source": "api/routers/weather.py"
@@ -2442,7 +2442,7 @@
     {
       "classification": "domain",
       "function": "weather_rate_limit_backend",
-      "line": 2153,
+      "line": 2112,
       "method": "GET",
       "path": "/api/v1/weather/rate-limit/backend",
       "source": "api/routers/weather.py"
@@ -2450,7 +2450,7 @@
     {
       "classification": "domain",
       "function": "weather_readyz",
-      "line": 1829,
+      "line": 1788,
       "method": "GET",
       "path": "/api/v1/weather/readyz",
       "source": "api/routers/weather.py"
@@ -2458,7 +2458,7 @@
     {
       "classification": "domain",
       "function": "weather_runtime_contract",
-      "line": 1910,
+      "line": 1869,
       "method": "GET",
       "path": "/api/v1/weather/runtime-contract",
       "source": "api/routers/weather.py"
@@ -2466,7 +2466,7 @@
     {
       "classification": "domain",
       "function": "weather_runtime_smoke_plan",
-      "line": 1936,
+      "line": 1895,
       "method": "GET",
       "path": "/api/v1/weather/runtime-smoke-plan",
       "source": "api/routers/weather.py"
@@ -2474,7 +2474,7 @@
     {
       "classification": "domain",
       "function": "weather_self_test",
-      "line": 1843,
+      "line": 1802,
       "method": "GET",
       "path": "/api/v1/weather/self-test",
       "source": "api/routers/weather.py"
@@ -2482,7 +2482,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_backend",
-      "line": 2146,
+      "line": 2105,
       "method": "GET",
       "path": "/api/v1/weather/tile-cache/backend",
       "source": "api/routers/weather.py"
@@ -2490,7 +2490,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_stats",
-      "line": 2160,
+      "line": 2119,
       "method": "GET",
       "path": "/api/v1/weather/tile-cache/stats",
       "source": "api/routers/weather.py"
@@ -2498,7 +2498,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_data",
-      "line": 2249,
+      "line": 2208,
       "method": "GET",
       "path": "/api/v1/weather/tile-data/{z}/{x}/{y}",
       "source": "api/routers/weather.py"
@@ -2506,7 +2506,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_series",
-      "line": 2809,
+      "line": 2770,
       "method": "GET",
       "path": "/api/v1/weather/tile-series/{z}/{x}/{y}",
       "source": "api/routers/weather.py"
@@ -2514,7 +2514,7 @@
     {
       "classification": "domain",
       "function": "weather_wind_source_selftest",
-      "line": 1853,
+      "line": 1812,
       "method": "GET",
       "path": "/api/v1/weather/wind-source-selftest",
       "source": "api/routers/weather.py"
@@ -2570,7 +2570,7 @@
     {
       "classification": "domain",
       "function": "get_current_commissioning_certificate",
-      "line": 152,
+      "line": 160,
       "method": "GET",
       "path": "/commissioning/systems/{system_id}/current",
       "source": "api/routers/irrigation_engineering.py"
@@ -2602,7 +2602,7 @@
     {
       "classification": "domain",
       "function": "internal_field_state",
-      "line": 97,
+      "line": 81,
       "method": "GET",
       "path": "/internal/fields/{field_id}/state",
       "source": "api/routers/internal_service.py"
@@ -2610,7 +2610,7 @@
     {
       "classification": "domain",
       "function": "list_manual_executions",
-      "line": 208,
+      "line": 212,
       "method": "GET",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -3122,7 +3122,7 @@
     {
       "classification": "domain",
       "function": "compose_crop_twin",
-      "line": 251,
+      "line": 252,
       "method": "POST",
       "path": "/api/v1/crop-twin/compose",
       "source": "api/routers/crop_twin.py"
@@ -3130,7 +3130,7 @@
     {
       "classification": "domain",
       "function": "crop_decision_endpoint",
-      "line": 497,
+      "line": 501,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision",
       "source": "api/routers/crop_twin.py"
@@ -3138,7 +3138,7 @@
     {
       "classification": "domain",
       "function": "crop_decision_candidate_endpoint",
-      "line": 309,
+      "line": 310,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision-candidate",
       "source": "api/routers/crop_twin.py"
@@ -3146,7 +3146,7 @@
     {
       "classification": "domain",
       "function": "profit_aware_decision_endpoint",
-      "line": 624,
+      "line": 628,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision/profit-aware",
       "source": "api/routers/crop_twin.py"
@@ -3162,7 +3162,7 @@
     {
       "classification": "domain",
       "function": "consume_dispatch_queue",
-      "line": 420,
+      "line": 430,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/consume",
       "source": "api/routers/decision_dispatch.py"
@@ -3170,7 +3170,7 @@
     {
       "classification": "domain",
       "function": "evaluate_dispatch_endpoint",
-      "line": 212,
+      "line": 221,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/evaluate",
       "source": "api/routers/decision_dispatch.py"
@@ -3178,7 +3178,7 @@
     {
       "classification": "domain",
       "function": "execute_dispatch_endpoint",
-      "line": 260,
+      "line": 269,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/execute",
       "source": "api/routers/decision_dispatch.py"
@@ -3186,7 +3186,7 @@
     {
       "classification": "domain",
       "function": "record_execution_outcome",
-      "line": 557,
+      "line": 579,
       "method": "POST",
       "path": "/api/v1/decision/ledger",
       "source": "api/routers/decision_dispatch.py"
@@ -3210,7 +3210,7 @@
     {
       "classification": "domain",
       "function": "record_decision",
-      "line": 359,
+      "line": 368,
       "method": "POST",
       "path": "/api/v1/decision/record",
       "source": "api/routers/decision_record.py"
@@ -3218,7 +3218,7 @@
     {
       "classification": "domain",
       "function": "unified_decision_endpoint",
-      "line": 143,
+      "line": 152,
       "method": "POST",
       "path": "/api/v1/decision/unified",
       "source": "api/routers/decision_dispatch.py"
@@ -3226,7 +3226,7 @@
     {
       "classification": "domain",
       "function": "create_decision_execution_plan",
-      "line": 194,
+      "line": 199,
       "method": "POST",
       "path": "/api/v1/decisions/{decision_id}/execution-plan",
       "source": "api/routers/decision_review.py"
@@ -3234,7 +3234,7 @@
     {
       "classification": "domain",
       "function": "review_decision_candidate",
-      "line": 115,
+      "line": 120,
       "method": "POST",
       "path": "/api/v1/decisions/{decision_id}/review",
       "source": "api/routers/decision_review.py"
@@ -3266,7 +3266,7 @@
     {
       "classification": "domain",
       "function": "create_authorized_execution_request",
-      "line": 363,
+      "line": 338,
       "method": "POST",
       "path": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
       "source": "api/routers/decision_review.py"
@@ -3354,7 +3354,7 @@
     {
       "classification": "domain",
       "function": "authorize_execution_plan_dispatch",
-      "line": 317,
+      "line": 291,
       "method": "POST",
       "path": "/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch",
       "source": "api/routers/decision_review.py"
@@ -3362,7 +3362,7 @@
     {
       "classification": "domain",
       "function": "verify_execution_outcome_boundary",
-      "line": 423,
+      "line": 402,
       "method": "POST",
       "path": "/api/v1/execution-requests/{execution_request_id}/verify-outcome",
       "source": "api/routers/decision_review.py"
@@ -3602,7 +3602,7 @@
     {
       "classification": "domain",
       "function": "field_irrigation_recommendation",
-      "line": 203,
+      "line": 207,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation-recommendation",
       "source": "api/routers/irrigation_recommendation.py"
@@ -3610,7 +3610,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_hourly_recommendation",
-      "line": 714,
+      "line": 716,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation",
       "source": "api/routers/irrigation_mpc.py"
@@ -3618,7 +3618,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_recommendation",
-      "line": 433,
+      "line": 434,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation",
       "source": "api/routers/irrigation_mpc.py"
@@ -3634,7 +3634,7 @@
     {
       "classification": "domain",
       "function": "create_pin",
-      "line": 3582,
+      "line": 3561,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/pins",
       "source": "api/routers/fields.py"
@@ -3706,7 +3706,7 @@
     {
       "classification": "domain",
       "function": "field_walk_plan",
-      "line": 3604,
+      "line": 3583,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/walk-plan",
       "source": "api/routers/fields.py"
@@ -3714,7 +3714,7 @@
     {
       "classification": "domain",
       "function": "field_walk_plan_pdf",
-      "line": 3614,
+      "line": 3593,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/walk-plan/pdf",
       "source": "api/routers/fields.py"
@@ -3778,7 +3778,7 @@
     {
       "classification": "domain",
       "function": "field_zones",
-      "line": 3633,
+      "line": 3612,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/zones",
       "source": "api/routers/fields.py"
@@ -3882,7 +3882,7 @@
     {
       "classification": "domain",
       "function": "irrigation_recommendation",
-      "line": 108,
+      "line": 112,
       "method": "POST",
       "path": "/api/v1/irrigation-recommendation",
       "source": "api/routers/irrigation_recommendation.py"
@@ -3890,7 +3890,7 @@
     {
       "classification": "domain",
       "function": "reconcile_irrigation_execution",
-      "line": 758,
+      "line": 760,
       "method": "POST",
       "path": "/api/v1/irrigation/executions/reconcile",
       "source": "api/routers/irrigation_mpc.py"
@@ -3898,7 +3898,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_plan",
-      "line": 113,
+      "line": 114,
       "method": "POST",
       "path": "/api/v1/irrigation/mpc/plan",
       "source": "api/routers/irrigation_mpc.py"
@@ -3906,7 +3906,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_simulate",
-      "line": 400,
+      "line": 401,
       "method": "POST",
       "path": "/api/v1/irrigation/mpc/simulate",
       "source": "api/routers/irrigation_mpc.py"
@@ -3922,7 +3922,7 @@
     {
       "classification": "domain",
       "function": "create_schedule",
-      "line": 336,
+      "line": 342,
       "method": "POST",
       "path": "/api/v1/irrigation/schedules",
       "source": "api/routers/irrigation.py"
@@ -3930,7 +3930,7 @@
     {
       "classification": "domain",
       "function": "register_valve",
-      "line": 125,
+      "line": 126,
       "method": "POST",
       "path": "/api/v1/irrigation/valves",
       "source": "api/routers/irrigation.py"
@@ -3938,7 +3938,7 @@
     {
       "classification": "domain",
       "function": "set_valve_state",
-      "line": 205,
+      "line": 211,
       "method": "POST",
       "path": "/api/v1/irrigation/valves/{valve_id}/state",
       "source": "api/routers/irrigation.py"
@@ -3946,7 +3946,7 @@
     {
       "classification": "domain",
       "function": "irrigation_water_analysis",
-      "line": 520,
+      "line": 526,
       "method": "POST",
       "path": "/api/v1/irrigation/water-analysis",
       "source": "api/routers/irrigation.py"
@@ -3954,7 +3954,7 @@
     {
       "classification": "domain",
       "function": "record_water_quality_sample",
-      "line": 550,
+      "line": 556,
       "method": "POST",
       "path": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
       "source": "api/routers/irrigation.py"
@@ -3994,7 +3994,7 @@
     {
       "classification": "domain",
       "function": "claim_registry_activation_command_bff",
-      "line": 755,
+      "line": 737,
       "method": "POST",
       "path": "/api/v1/learning/activation-commands/{activation_command_id}/claim",
       "source": "api/routers/decision_review.py"
@@ -4002,7 +4002,7 @@
     {
       "classification": "domain",
       "function": "record_registry_activation_receipt_bff",
-      "line": 792,
+      "line": 774,
       "method": "POST",
       "path": "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
       "source": "api/routers/decision_review.py"
@@ -4010,7 +4010,7 @@
     {
       "classification": "domain",
       "function": "create_registry_rollback_command_bff",
-      "line": 827,
+      "line": 809,
       "method": "POST",
       "path": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
       "source": "api/routers/decision_review.py"
@@ -4018,7 +4018,7 @@
     {
       "classification": "domain",
       "function": "register_model_activation_request_boundary",
-      "line": 661,
+      "line": 643,
       "method": "POST",
       "path": "/api/v1/learning/activation-requests",
       "source": "api/routers/decision_review.py"
@@ -4026,7 +4026,7 @@
     {
       "classification": "domain",
       "function": "review_model_activation_request_boundary",
-      "line": 705,
+      "line": 687,
       "method": "POST",
       "path": "/api/v1/learning/activation-requests/{activation_request_id}/review",
       "source": "api/routers/decision_review.py"
@@ -4034,7 +4034,7 @@
     {
       "classification": "domain",
       "function": "register_model_evaluation_boundary",
-      "line": 573,
+      "line": 555,
       "method": "POST",
       "path": "/api/v1/learning/evaluation-runs",
       "source": "api/routers/decision_review.py"
@@ -4058,7 +4058,7 @@
     {
       "classification": "domain",
       "function": "register_model_promotion_decision_boundary",
-      "line": 620,
+      "line": 602,
       "method": "POST",
       "path": "/api/v1/learning/promotion-decisions",
       "source": "api/routers/decision_review.py"
@@ -4074,7 +4074,7 @@
     {
       "classification": "domain",
       "function": "link_lineage_ref",
-      "line": 60,
+      "line": 61,
       "method": "POST",
       "path": "/api/v1/lineage/link",
       "source": "api/routers/execution_lineage.py"
@@ -4138,7 +4138,7 @@
     {
       "classification": "domain",
       "function": "measure_decision_outcome",
-      "line": 71,
+      "line": 72,
       "method": "POST",
       "path": "/api/v1/outcome/measure",
       "source": "api/routers/outcome.py"
@@ -4146,7 +4146,7 @@
     {
       "classification": "domain",
       "function": "record_outcome",
-      "line": 501,
+      "line": 508,
       "method": "POST",
       "path": "/api/v1/outcome/record",
       "source": "api/routers/decision_record.py"
@@ -4154,7 +4154,7 @@
     {
       "classification": "domain",
       "function": "create_learning_attribution_boundary",
-      "line": 477,
+      "line": 459,
       "method": "POST",
       "path": "/api/v1/outcomes/{outcome_id}/learning-attribution",
       "source": "api/routers/decision_review.py"
@@ -4402,7 +4402,7 @@
     {
       "classification": "domain",
       "function": "weather_alerts_notify",
-      "line": 2530,
+      "line": 2489,
       "method": "POST",
       "path": "/api/v1/weather/alerts/notify",
       "source": "api/routers/weather.py"
@@ -4418,7 +4418,7 @@
     {
       "classification": "domain",
       "function": "weather_recommendation_from_operation_plan",
-      "line": 2708,
+      "line": 2667,
       "method": "POST",
       "path": "/api/v1/weather/recommendations/from-operation-plan",
       "source": "api/routers/weather.py"
@@ -4426,7 +4426,7 @@
     {
       "classification": "domain",
       "function": "weather_create_task_from_operation_plan",
-      "line": 2620,
+      "line": 2579,
       "method": "POST",
       "path": "/api/v1/weather/tasks/from-operation-plan",
       "source": "api/routers/weather.py"
@@ -4434,7 +4434,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_prune",
-      "line": 2213,
+      "line": 2172,
       "method": "POST",
       "path": "/api/v1/weather/tile-cache/prune",
       "source": "api/routers/weather.py"
@@ -4450,7 +4450,7 @@
     {
       "classification": "domain",
       "function": "calculate_engineering",
-      "line": 75,
+      "line": 82,
       "method": "POST",
       "path": "/calculate",
       "source": "api/routers/irrigation_engineering.py"
@@ -4466,7 +4466,7 @@
     {
       "classification": "domain",
       "function": "evaluate_execution_authorization",
-      "line": 171,
+      "line": 175,
       "method": "POST",
       "path": "/commissioning/authorize",
       "source": "api/routers/irrigation_engineering.py"
@@ -4474,7 +4474,7 @@
     {
       "classification": "domain",
       "function": "issue_commissioning_certificate",
-      "line": 129,
+      "line": 136,
       "method": "POST",
       "path": "/commissioning/certificates",
       "source": "api/routers/irrigation_engineering.py"
@@ -4626,7 +4626,7 @@
     {
       "classification": "domain",
       "function": "calculate_interactive_engineering",
-      "line": 86,
+      "line": 93,
       "method": "POST",
       "path": "/interactive-calculate",
       "source": "api/routers/irrigation_engineering.py"
@@ -4634,7 +4634,7 @@
     {
       "classification": "domain",
       "function": "internal_ai_advice_event",
-      "line": 300,
+      "line": 264,
       "method": "POST",
       "path": "/internal/events/ai-advice",
       "source": "api/routers/internal_service.py"
@@ -4698,7 +4698,7 @@
     {
       "classification": "domain",
       "function": "create_manual_execution",
-      "line": 246,
+      "line": 250,
       "method": "POST",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -4706,7 +4706,7 @@
     {
       "classification": "domain",
       "function": "confirm_manual_execution",
-      "line": 451,
+      "line": 453,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/confirm",
       "source": "api/routers/irrigation_engineering.py"
@@ -4714,7 +4714,7 @@
     {
       "classification": "domain",
       "function": "reconcile_manual_execution_to_water_ledger",
-      "line": 651,
+      "line": 643,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/reconcile",
       "source": "api/routers/irrigation_engineering.py"
@@ -4722,7 +4722,7 @@
     {
       "classification": "domain",
       "function": "transition_manual_execution_endpoint",
-      "line": 367,
+      "line": 374,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/transition",
       "source": "api/routers/irrigation_engineering.py"
@@ -4730,7 +4730,7 @@
     {
       "classification": "domain",
       "function": "verify_manual_execution",
-      "line": 542,
+      "line": 539,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/verify",
       "source": "api/routers/irrigation_engineering.py"
@@ -4794,7 +4794,7 @@
     {
       "classification": "domain",
       "function": "calculate_network_engineering",
-      "line": 99,
+      "line": 106,
       "method": "POST",
       "path": "/network-calculate",
       "source": "api/routers/irrigation_engineering.py"
@@ -4914,7 +4914,7 @@
     {
       "classification": "domain",
       "function": "publish_capability_graph",
-      "line": 112,
+      "line": 119,
       "method": "POST",
       "path": "/projects/{project_id}/capability-graph",
       "source": "api/routers/irrigation_engineering.py"

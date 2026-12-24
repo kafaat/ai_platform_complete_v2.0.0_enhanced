@@ -308,6 +308,7 @@
       "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
       "v316_automatic_as_applied_producer.sql",
+      "v321_valve_flow_and_field_soak_records.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9517,6 +9518,7 @@
       "v319_activity_lifecycle.sql",
       "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
+      "v321_valve_flow_and_field_soak_records.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9571,6 +9573,7 @@
       "v316_automatic_as_applied_producer.down.sql",
       "v317_user_specialty_grants.down.sql",
       "v320_corrective_findings_assets_as_built.down.sql",
+      "v321_valve_flow_and_field_soak_records.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -9889,6 +9892,7 @@
       "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
       "v316_automatic_as_applied_producer.sql",
+      "v321_valve_flow_and_field_soak_records.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10044,25 +10048,26 @@
       "v310_staging_ownership_sync.down.sql",
       "v316_automatic_as_applied_producer.down.sql",
       "v320_corrective_findings_assets_as_built.down.sql",
+      "v321_valve_flow_and_field_soak_records.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 308,
+    "manifest_entries": 309,
     "manifest_missing_count": 0,
     "policies": 254,
     "policy_declarations": 254,
     "production_certified": false,
-    "rls_enabled": 245,
-    "rls_forced": 228,
+    "rls_enabled": 246,
+    "rls_forced": 229,
     "runtime_verified": false,
-    "sql_files": 351,
+    "sql_files": 353,
     "surviving_policies": 247,
     "tables": 377,
     "tenant_column_unknown": 0,
-    "tenant_rls_gaps": 139,
+    "tenant_rls_gaps": 138,
     "tenant_tables": 360,
     "unlisted_sql_count": 0
   },
@@ -12822,6 +12827,7 @@
       "code_readers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_inputs.py"
       ],
@@ -13317,6 +13323,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/water_ledger_inputs.py"
       ],
       "code_writers": [
@@ -13771,7 +13778,8 @@
       "code_readers": [
         "services/sahool-platform/api/command_store.py",
         "services/sahool-platform/api/data_lineage.py",
-        "services/sahool-platform/api/event_replay.py"
+        "services/sahool-platform/api/event_replay.py",
+        "services/sahool-platform/api/farm_scope.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/command_store.py"
@@ -14727,6 +14735,7 @@
         "services/sahool-platform/api/data_lineage.py",
         "services/sahool-platform/api/event_bus.py",
         "services/sahool-platform/api/event_replay.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/irrigation_execution_request_port.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
@@ -14830,6 +14839,7 @@
     {
       "code_readers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/routers/decision_dispatch.py",
         "services/sahool-platform/api/routers/decision_impact.py",
         "services/sahool-platform/api/routers/execution_feedback.py",
@@ -15666,6 +15676,7 @@
     {
       "code_readers": [
         "services/field-management-service/fm_farm_scope.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/routers/farms.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/fields.py",
@@ -16488,6 +16499,7 @@
         "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+        "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/api/main.py",
         "services/sahool-platform/api/onboarding.py",
@@ -16530,13 +16542,13 @@
         "services/sahool-platform/api/routers/seasons.py",
         "services/sahool-platform/api/routers/simple_farm_book.py",
         "services/sahool-platform/api/routers/water_twin.py",
-        "services/sahool-platform/api/routers/weather.py",
         "services/sahool-platform/api/routers/yield_analysis.py",
         "services/sahool-platform/api/routers/yield_map_ingestion.py",
         "services/sahool-platform/api/scheduler.py",
         "services/sahool-platform/api/scouting_pins.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
+        "services/sahool-platform/api/weather_advice.py",
         "services/sahool-platform/api/weather_service_client.py",
         "services/sahool-platform/api/yield_heuristics.py",
         "services/sahool-platform/core/farm_operations_ledger.py",
@@ -17492,8 +17504,12 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
+      ],
       "created_in": "v186_irrx1_digital_commissioning_runtime.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -17501,8 +17517,8 @@
       "manifest_position": 191,
       "policy_count": 0,
       "policy_declaration_count": 0,
-      "rls_enabled": false,
-      "rls_forced": false,
+      "rls_enabled": true,
+      "rls_forced": true,
       "surviving_policy_count": 0,
       "table": "irrigation_commissioning_tests_v2",
       "tenant_column_history": [
@@ -17515,7 +17531,7 @@
         }
       ],
       "tenant_id_add_declarations": [],
-      "tenant_rls_gap": true,
+      "tenant_rls_gap": false,
       "write_policy_with_check": false
     },
     {
@@ -18070,11 +18086,11 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/decision_review.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/decision_review.py"
+        "services/sahool-platform/api/farm_scope.py"
       ],
       "created_in": "v190_irrx1_authoritative_recommendation_provenance_lock.sql",
       "has_tenant_id": true,
@@ -18102,6 +18118,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py",
         "services/sahool-platform/api/routers/outcome.py",
@@ -18600,6 +18617,8 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py",
+        "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/routers/irrigation.py",
         "services/sahool-platform/api/routers/operations.py",
         "services/sahool-platform/api/water_ledger_auto.py",

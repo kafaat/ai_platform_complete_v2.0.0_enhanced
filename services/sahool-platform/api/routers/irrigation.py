@@ -31,6 +31,7 @@ from api.canonical_well_capability import (
 )
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
+from api.irrigation_commissioning_runtime import newest_commissioning_records
 from api.irrigation_models import (
     ScheduleRequest,
     ValveRequest,
@@ -187,6 +188,8 @@ async def list_valves(user: UserSchema = Depends(require_permission(Permission.I
             "SELECT valve_id, name, field_id, device_id, valve_type, status, flow_rate_lpm, "
             "last_changed_at FROM irrigation_valves ORDER BY name"
         )
+        # ADR-0060: what an automatic run would need of each valve, and what waits for approval.
+        records = await newest_commissioning_records(conn, str(user.tenant_id))
     return [
         {
             "valve_id": r["valve_id"],
@@ -197,6 +200,9 @@ async def list_valves(user: UserSchema = Depends(require_permission(Permission.I
             "status": r["status"],
             "flow_rate_lpm": float(r["flow_rate_lpm"]) if r["flow_rate_lpm"] is not None else None,
             "last_changed_at": r["last_changed_at"].isoformat() if r["last_changed_at"] else None,
+            "flow_test": records["flow"].get(r["valve_id"]),
+            "flow_test_waiting": records["waiting"].get(r["valve_id"]),
+            "field_soak": records["soak"].get(r["field_id"]),
         }
         for r in rows
     ]

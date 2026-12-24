@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.decision_confidence import fuse_decision_confidence
 from api.evidence_map import EVALUATED_OUTCOME_PREDICATE, EVIDENCE_VERIFIED_MIN_SAMPLES
+from api.farm_scope import on_visible_field
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import latest_index_points
 from api.sensor_confidence import shape_device_twin
@@ -165,6 +166,7 @@ async def decision_confidence_endpoint(
 async def _scalar(conn, table: str, field_id: str, *, predicate: str | None = None) -> int:
     """عدّ صفوف جدول لحقل best-effort — 0 عند تعذّره (جدول غائب). ``predicate`` شرطُ SQL ثابت إضافيّ."""
     where = f"field_id = $1{' AND ' + predicate if predicate else ''}"
+    where += f" AND {on_visible_field(table + '.field_id')}"
     try:
         val = await conn.fetchval(
             f"SELECT COUNT(*) FROM {table} WHERE {where}",  # noqa: S608 — table/predicate ثابتان داخليّان لا من مدخل

@@ -24,6 +24,7 @@ from core.economic_intelligence import summarize_economics
 from core.impact_measurement import ImpactRecord, measure_impact
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from api.farm_scope import on_visible_field, visible_dataset
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
@@ -48,6 +49,9 @@ def _loads(v):
     return _json.loads(v) if isinstance(v, str) else v
 
 
+_ON_VISIBLE = on_visible_field("l.field_id")
+
+
 async def _collect_impact_records(conn, field_id: str | None, limit: int) -> list[ImpactRecord]:
     """يقرأ سجلّ التنفيذ + يربطه بقرار التوزيع لاستخراج كمّيّات الماء (نقيّ التجميع).
 
@@ -56,11 +60,11 @@ async def _collect_impact_records(conn, field_id: str | None, limit: int) -> lis
     """
     if field_id:
         rows = await conn.fetch(
-            """
+            f"""
             SELECT l.outcome, l.action_type, l.detail, d.command
             FROM execution_ledger l
             LEFT JOIN dispatch_decisions d ON d.decision_id = l.decision_id
-            WHERE l.field_id = $1
+            WHERE l.field_id = $1 AND {_ON_VISIBLE}
             ORDER BY l.recorded_at DESC LIMIT $2
             """,
             field_id,
@@ -68,10 +72,11 @@ async def _collect_impact_records(conn, field_id: str | None, limit: int) -> lis
         )
     else:
         rows = await conn.fetch(
-            """
+            f"""
             SELECT l.outcome, l.action_type, l.detail, d.command
             FROM execution_ledger l
             LEFT JOIN dispatch_decisions d ON d.decision_id = l.decision_id
+            WHERE {_ON_VISIBLE}
             ORDER BY l.recorded_at DESC LIMIT $1
             """,
             limit,
@@ -132,7 +137,7 @@ async def get_learning(
     _require_enabled()
     from api.decision_service_client import get_calibration_dataset
 
-    dataset = await get_calibration_dataset(
+    dataset = await visible_dataset(user, get_calibration_dataset)(
         model_id=model_id,
         feature_set_id=feature_set_id,
         field_id=field_id,
