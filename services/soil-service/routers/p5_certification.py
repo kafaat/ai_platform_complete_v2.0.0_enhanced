@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import UTC, datetime
 
 import main
 import p4_store
 import sensor_calibration
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from p5_certification import build_calibration, build_learning_manifest, certify, evaluate_promotion
 from pydantic import ValidationError
 
@@ -16,6 +17,13 @@ from shared.contracts.soil.p5 import (
     FieldValidationRecord,
     ProductionCertificationRecord,
     RegionalCalibrationArtifact,
+)
+from shared.security.gateway_deps import signed_identity, verified_approver
+from shared.security.specialty_authority import (
+    AuthorityRefused,
+    require_specialty,
+    same_actor,
+    specialty_enforcement_requested,
 )
 
 router = APIRouter()
@@ -308,6 +316,32 @@ async def _evaluate_owner_calibration(artifact, t):
 # platform's water balance applies only an approved version (api/water_ledger_inputs.py).
 
 
+def _signed_person_required() -> bool:
+    """Always in production, and wherever ``SOIL_REQUIRE_SIGNED_APPROVER`` is on (compose, Helm)."""
+    flag = os.getenv("SOIL_REQUIRE_SIGNED_APPROVER", "").strip().lower()
+    return os.getenv("SAHOOL_ENV", os.getenv("ENVIRONMENT", "")).strip().lower() in {
+        "prod",
+        "production",
+    } or flag in {"1", "true", "yes", "on"}
+
+
+def _calibration_person(request: Request, tenant: str, declared) -> tuple[str | None, str]:
+    """Who builds or approves a calibration, and how that is known (ADR-0053).
+
+    The person's access token, verified here and bound to ``tenant``, decides; a name in the body
+    that contradicts it is refused. Where a signed person is required a request without one is
+    401; elsewhere the declared name is kept and recorded as unverified.
+    """
+    if signed_identity(request) is None:
+        if _signed_person_required():
+            raise HTTPException(401, "verified_approver_required")
+        return declared, sensor_calibration.DECLARED_IDENTITY
+    person = verified_approver(request, tenant=tenant)
+    if declared is not None and not same_actor(declared, person.user_id):
+        raise HTTPException(403, "approver_identity_mismatch")
+    return person.user_id, sensor_calibration.SIGNED_IDENTITY
+
+
 async def _sensor_calibration(calibration_id: str, tenant_id: str):
     async with main._pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
@@ -346,15 +380,19 @@ async def _save_sensor_calibration(
 
 
 @router.post("/v1/soil/fields/{field_id}/sensor-calibrations", status_code=201)
-async def build_sensor_calibration(field_id: str, payload: dict, x_agent_token: str = Header(None)):
+async def build_sensor_calibration(
+    request: Request, field_id: str, payload: dict, x_agent_token: str = Header(None)
+):
     """Fit a candidate from oven-dry reference samples taken beside the probe."""
     t = await _ctx(field_id, x_agent_token)
+    built_by, identity = _calibration_person(request, t, payload.get("built_by"))
     try:
         record = sensor_calibration.candidate(
             calibration_id="smc_" + uuid.uuid4().hex[:20],
             field_id=field_id,
-            request=payload,
+            request={**payload, "built_by": built_by},
             now=datetime.now(UTC),
+            identity=identity,
         )
     except sensor_calibration.CalibrationRefused as exc:
         raise HTTPException(422, exc.code) from exc
@@ -365,10 +403,22 @@ async def build_sensor_calibration(field_id: str, payload: dict, x_agent_token: 
     "/v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve", status_code=201
 )
 async def approve_sensor_calibration(
-    field_id: str, calibration_id: str, payload: dict, x_agent_token: str = Header(None)
+    request: Request,
+    field_id: str,
+    calibration_id: str,
+    payload: dict,
+    x_agent_token: str = Header(None),
 ):
     """A specialist approves a candidate for a validity window; a new approved row is written."""
     t = await _ctx(field_id, x_agent_token)
+    approved_by, identity = _calibration_person(request, t, payload.get("approved_by"))
+    if specialty_enforcement_requested():
+        # ADR-0052: specialties are read by the platform only, so this service cannot prove one;
+        # while they are enforced the approval is refused, never assumed.
+        try:
+            require_specialty(None, "soil")
+        except AuthorityRefused as exc:
+            raise HTTPException(403, exc.detail()) from exc
     stored = await _sensor_calibration(calibration_id, t)
     if stored is None or stored.get("field_id") != field_id:
         raise HTTPException(404, "calibration not found")
@@ -381,10 +431,11 @@ async def approve_sensor_calibration(
     try:
         record = sensor_calibration.approved(
             stored,
-            approved_by=payload.get("approved_by"),
+            approved_by=approved_by,
             valid_from=payload.get("valid_from"),
             valid_until=payload.get("valid_until"),
             now=datetime.now(UTC),
+            identity=identity,
         )
     except sensor_calibration.CalibrationRefused as exc:
         raise HTTPException(422, exc.code) from exc

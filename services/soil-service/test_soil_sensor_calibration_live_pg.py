@@ -225,3 +225,117 @@ def test_two_concurrent_approvals_write_one_row_and_one_is_refused(monkeypatch):
         assert "candidate_already_approved" in loser.text
         winner = next(r for r in replies if r.status_code == 201)
         assert stored == [winner.json()["approved_by"]]  # one row, and it is the winner's
+
+
+# ── ADR-0053: the builder and the approver are the signed people, never names in the body ──────
+JWT_KEY = uuid.uuid4().hex * 2
+
+
+def _bearer(user: str, tenant: str, **changes) -> dict:
+    import time
+
+    import jwt
+
+    now = int(time.time())
+    claims = {
+        "sub": user,
+        "role": "agronomist",
+        "tenant_id": tenant,
+        "jti": uuid.uuid4().hex,
+        "iss": "sahool-auth",
+        "aud": "sahool",
+        "iat": now,
+        "nbf": now,
+        "exp": now + 600,
+        **changes,
+    }
+    return {"Authorization": "Bearer " + jwt.encode(claims, JWT_KEY, algorithm="HS256")}
+
+
+@pytest.fixture
+def signed_soil(monkeypatch):
+    tenant = str(uuid.uuid4())
+
+    async def owner(_field_id):
+        return tenant
+
+    monkeypatch.setattr(main, "AGENT_TOKEN", TOKEN)
+    monkeypatch.setattr(main, "DATABASE_URL", APP_DSN)
+    monkeypatch.setenv("SOIL_PROJECTION_WORKER_ENABLED", "false")
+    monkeypatch.setenv("SOIL_REQUIRE_SIGNED_APPROVER", "true")
+    monkeypatch.setenv("JWT_SECRET", JWT_KEY)
+    monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv("SAHOOL_SPECIALTY_ENFORCE", raising=False)
+    monkeypatch.setattr(main, "_field_owner", owner)
+    field = f"f-{uuid.uuid4().hex[:10]}"
+    base = f"/v1/soil/fields/{field}/sensor-calibrations"
+    with TestClient(main.app) as client:
+
+        def post(path, body, person=None, person_tenant=None, **claims):
+            headers = {"X-Agent-Token": TOKEN, "X-Tenant-Id": tenant}
+            if person:
+                headers |= _bearer(person, person_tenant or tenant, **claims)
+            return client.post(base + path, json=body, headers=headers)
+
+        yield post
+
+
+BUILD = {"source_id": "probe-7", "depth_from_cm": 10, "depth_to_cm": 30, "samples": SAMPLES}
+WINDOW = {"valid_from": "2026-12-01T00:00:00+03:00", "valid_until": "2027-03-01T00:00:00+03:00"}
+
+
+def test_the_signed_people_build_and_approve_and_the_body_cannot_name_another(signed_soil):
+    post = signed_soil
+    assert post("", {**BUILD, "built_by": "technician-3"}).status_code == 401
+    lied = post("", {**BUILD, "built_by": "someone-else"}, "tech-1")
+    assert (lied.status_code, lied.json()["detail"]) == (403, "approver_identity_mismatch")
+    built = post("", BUILD, "tech-1")
+    assert built.status_code == 201, built.text
+    assert built.json()["built_by"] == "tech-1"
+    assert built.json()["builder_identity"] == "signed_access_token"
+    approve = f"/{built.json()['calibration_id']}/approve"
+
+    refusals = {
+        "no signed person": (post(approve, {**WINDOW, "approved_by": "agro-1"}), 401),
+        "a name in the body that is not the signed one": (
+            post(approve, {**WINDOW, "approved_by": "agro-1"}, "tech-1"),
+            403,
+        ),
+        "the builder": (post(approve, WINDOW, "TECH-1 "), 422),
+        "another tenant's token": (post(approve, WINDOW, "agro-1", str(uuid.uuid4())), 403),
+        "an expired token": (post(approve, WINDOW, "agro-1", exp=1), 401),
+    }
+    assert {why: r.status_code for why, (r, _) in refusals.items()} == {
+        why: code for why, (_, code) in refusals.items()
+    }
+    # None of them consumed the candidate: the independent signed approver still can.
+    done = post(approve, WINDOW, "agro-1")
+    assert done.status_code == 201, done.text
+    assert done.json()["approved_by"] == "agro-1"
+    assert done.json()["approver_identity"] == "signed_access_token"
+
+
+def test_a_candidate_whose_builder_was_only_declared_is_not_approved_by_a_signed_person(
+    signed_soil, monkeypatch
+):
+    monkeypatch.setenv("SOIL_REQUIRE_SIGNED_APPROVER", "false")  # development
+    built = signed_soil("", {**BUILD, "built_by": "technician-3"})
+    assert built.status_code == 201 and built.json()["builder_identity"] == "declared_unverified"
+    refused = signed_soil(f"/{built.json()['calibration_id']}/approve", WINDOW, "agro-1")
+    assert refused.status_code == 422 and "candidate_builder_unverified" in refused.text
+
+
+def test_production_needs_a_signed_person_whatever_the_switch_says(signed_soil, monkeypatch):
+    monkeypatch.setenv("SOIL_REQUIRE_SIGNED_APPROVER", "false")
+    monkeypatch.setenv("SAHOOL_ENV", "production")
+    assert signed_soil("", {**BUILD, "built_by": "technician-3"}).status_code == 401
+
+
+def test_enforced_specialties_refuse_the_approval_this_service_cannot_prove(
+    signed_soil, monkeypatch
+):
+    built = signed_soil("", BUILD, "tech-1").json()
+    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "1")
+    refused = signed_soil(f"/{built['calibration_id']}/approve", WINDOW, "agro-1")
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == {"error": "specialty_not_loaded", "specialty": "soil"}

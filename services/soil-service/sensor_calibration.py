@@ -25,7 +25,10 @@ GRAVIMETRIC_RANGE = (0.0, 0.8)  # g/g
 
 
 #: How the approver is known: by the name the calling service declares, not verified here.
-APPROVER_IDENTITY = "declared_unverified"
+# How ``built_by`` and ``approved_by`` were known: from the person's signed access token (ADR-0053),
+# or only as the calling service declared them (development).
+SIGNED_IDENTITY = "signed_access_token"
+DECLARED_IDENTITY = "declared_unverified"
 
 
 def approved_id(candidate_id: str) -> str:
@@ -84,7 +87,14 @@ def fit(samples: list[dict]) -> dict:
     }
 
 
-def candidate(*, calibration_id: str, field_id: str, request: dict, now: datetime) -> dict:
+def candidate(
+    *,
+    calibration_id: str,
+    field_id: str,
+    request: dict,
+    now: datetime,
+    identity: str = DECLARED_IDENTITY,
+) -> dict:
     """The candidate record (status ``candidate``); nothing uses it until it is approved."""
     source_id = str(request.get("source_id") or "").strip()
     if not source_id:
@@ -109,13 +119,26 @@ def candidate(*, calibration_id: str, field_id: str, request: dict, now: datetim
         "depth_to_cm": depth_to,
         "samples": request["samples"],
         "built_by": built_by.strip(),
+        "builder_identity": identity,
         "built_at": now.isoformat(),
         **line,
     }
 
 
-def approved(candidate_payload: dict, *, approved_by: str, valid_from, valid_until, now) -> dict:
-    """The approved version of a candidate: same coefficients, plus approver and validity."""
+def approved(
+    candidate_payload: dict,
+    *,
+    approved_by: str,
+    valid_from,
+    valid_until,
+    now,
+    identity: str = DECLARED_IDENTITY,
+) -> dict:
+    """The approved version of a candidate: same coefficients, plus approver and validity.
+
+    A signed approver is compared with a signed builder only: a name the builder merely declared
+    could hide that both are one person.
+    """
     if candidate_payload.get("status") != "candidate":
         raise CalibrationRefused("only_a_candidate_can_be_approved")
     if not isinstance(approved_by, str) or not approved_by.strip():
@@ -123,6 +146,8 @@ def approved(candidate_payload: dict, *, approved_by: str, valid_from, valid_unt
     builder = str(candidate_payload.get("built_by") or "").strip()
     if not builder:
         raise CalibrationRefused("candidate_builder_unknown")
+    if identity == SIGNED_IDENTITY and candidate_payload.get("builder_identity") != SIGNED_IDENTITY:
+        raise CalibrationRefused("candidate_builder_unverified")
     if approved_by.strip().casefold() == builder.casefold():
         raise CalibrationRefused("approver_is_builder")
     try:
@@ -138,10 +163,7 @@ def approved(candidate_payload: dict, *, approved_by: str, valid_from, valid_unt
         "status": "approved",
         "candidate_id": candidate_payload["calibration_id"],
         "approved_by": approved_by.strip(),
-        # Both names are as the calling service declared them: this service receives no signed
-        # user identity (X-Agent-Token + X-Tenant-Id only), so the four-eyes check is on declared
-        # names and says so. A verified approver needs the owner's decision (DECISION-02).
-        "approver_identity": APPROVER_IDENTITY,
+        "approver_identity": identity,
         "approved_at": now.isoformat(),
         "valid_from": start.isoformat(),
         "valid_until": end.isoformat(),
