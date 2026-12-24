@@ -11,6 +11,16 @@ The state machine (only the listed edges exist; everything else is refused)::
        │   ──publish failed────────▶ publish_failed
        └──deadline passed──────────▶ expired ◀──deadline passed── published
 
+``delivery_reason`` says what is known of the publish (ADR-0048, addendum 4):
+
+    publish_failed  not_handed_to_broker          the broker was never given the message
+    publish_failed  (none)                        written by an earlier version: may have been sent
+    queued          publish_outcome_unknown       handed over, no confirmation: may have been sent
+    queued          (none)                        on its way, or the process died: may have been sent
+    expired         publication_unconfirmed       as the two above, past its ack deadline
+    expired         no_device_ack_before_deadline the broker confirmed it, the device did not
+    expired         ack_after_expiry              the device answered, too late to settle it: sent
+
 * ``device_acked`` / ``device_rejected`` are reachable **only** from ``published`` and **only**
   with cause ``device_ack`` — i.e. a signed ack from the device that names this command id.
 * A signed ``rejected`` ack does **not** settle the command. The firmware sends it both for an
@@ -83,6 +93,11 @@ ACK_RESULTS: dict[str, str | None] = {
     "unknown_command": DEVICE_REJECTED,
     "rejected": None,
 }
+#: The message was handed to the broker and no confirmation came: it may have been delivered.
+OUTCOME_UNKNOWN = "publish_outcome_unknown"
+#: ``delivery_reason`` of ``publish_failed``: the broker was never given the message. Without this
+#: reason the row is an earlier version's, which used the state for a lost confirmation as well.
+NOT_HANDED_TO_BROKER = "not_handed_to_broker"
 UNRESOLVED_ACK_REASON = "device_refusal_does_not_settle_outcome"
 
 
@@ -113,8 +128,15 @@ def resolve_ack_timeout(env_value: str | None) -> float:
     return min(max(seconds, ACK_TIMEOUT_MIN_SECONDS), ACK_TIMEOUT_MAX_SECONDS)
 
 
-def state_after_publish(sent: bool, actuator_mode: str) -> str:
-    """Outcome of the publish step. Simulation is never ``published`` (no device will ack)."""
+def state_after_publish(sent: bool | None, actuator_mode: str) -> str:
+    """Outcome of the publish step. Simulation is never ``published`` (no device will ack).
+
+    ``None`` (outcome unknown) is not a failure: the command stays ``queued`` and its deadline
+    makes it ``expired`` / ``publication_unconfirmed``. ``publish_failed`` therefore always means
+    the message did not reach the broker.
+    """
+    if sent is None:
+        return QUEUED
     if not sent:
         return PUBLISH_FAILED
     return PUBLISHED if actuator_mode == "real" else SIMULATED
@@ -182,6 +204,7 @@ def evaluate_ack(
     secret: str = "",
     device_key: str = "",
     legacy_v1: bool = False,
+    publish_unrecorded: bool = False,
 ) -> AckDecision:
     """Decide what a device ack may do to the command ``record`` it names.
 
@@ -193,6 +216,11 @@ def evaluate_ack(
     ``v2ack|tenant|device|id|result|ctr``, and its signed ``tenant`` must equal the topic tenant
     (and so the command row's). A v1 ack (shared ``secret``) is accepted only when the device is
     listed in ``ACTUATOR_LEGACY_V1_DEVICES`` (``legacy_v1``).
+
+    ``publish_unrecorded``: the caller does not expect the publish of a queued command to be
+    recorded any more (the broker's confirmation was lost). The device's signature over the
+    command's own id then proves the publish, and the command counts as published. The caller
+    records that edge before the one returned here.
     """
     if not isinstance(ack, dict):
         return AckDecision(False, "malformed_ack")
@@ -240,7 +268,9 @@ def evaluate_ack(
     if effective_state(record, now) == EXPIRED and current in (QUEUED, PUBLISHED):
         return AckDecision(False, "ack_after_expiry", target=EXPIRED)
     if current == QUEUED:
-        return AckDecision(False, "not_yet_published")
+        if not publish_unrecorded:
+            return AckDecision(False, "not_yet_published")
+        current = transition(QUEUED, PUBLISHED, cause=CAUSE_PUBLISH)
     if target is None:
         if current == PUBLISHED:
             # Authentic, but not evidence of non-execution: leave the command pending.

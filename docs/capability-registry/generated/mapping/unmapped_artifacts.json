@@ -3172,6 +3172,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v319_activity_lifecycle.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -4832,6 +4836,10 @@
     "kind": "tests"
   },
   {
+    "path": "prometheus/tests/valves.test.yml",
+    "kind": "tests"
+  },
+  {
     "path": "scripts/ci/test_impact.py",
     "kind": "tests"
   },
@@ -5566,10 +5574,6 @@
   {
     "path": "services/edge-inference/tests/test_onnx_batch_contract.py",
     "kind": "tests"
-  },
-  {
-    "path": "services/field-management-service/fm_gateway.py",
-    "kind": "backend"
   },
   {
     "path": "services/field-management-service/fm_task_costs.py",
@@ -6712,10 +6716,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/canonical_well_capability.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/chat_proxy_reference.py",
     "kind": "backend"
   },
@@ -7400,10 +7400,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/routers/irrigation.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/routers/irrigation_engineering.py",
     "kind": "backend"
   },
@@ -7716,19 +7712,11 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/water_ledger_inputs.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/water_twin.py",
     "kind": "backend"
   },
   {
     "path": "services/sahool-platform/api/water_twin_seed.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/weather_advice.py",
     "kind": "backend"
   },
   {
@@ -10460,10 +10448,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_water_ledger_inputs.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_water_twin_sensor_join.py",
     "kind": "tests"
   },
@@ -10764,6 +10748,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/sensor_calibration.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/soil_science.py",
     "kind": "backend"
   },
@@ -10965,6 +10953,10 @@
   },
   {
     "path": "services/soil-service/test_soil_router_decomposition_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_sensor_calibration_live_pg.py",
     "kind": "tests"
   },
   {
@@ -11812,6 +11804,10 @@
     "kind": "database"
   },
   {
+    "path": "tests_v9/fixtures/water_ledger_upsert_before_carry.sql",
+    "kind": "database"
+  },
+  {
     "path": "tests_v9/golden_advisor/test_advisor_golden_eval.py",
     "kind": "tests"
   },
@@ -11837,6 +11833,10 @@
   },
   {
     "path": "tests_v9/test_activity_execution_truth.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_activity_lifecycle_live_pg.py",
     "kind": "tests"
   },
   {
@@ -11869,6 +11869,10 @@
   },
   {
     "path": "tests_v9/test_actuator_mode.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_actuator_open_requires_duration.py",
     "kind": "tests"
   },
   {
@@ -13472,6 +13476,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_hourly_schedule_readers_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_imagery_automation_item_id_and_bands_20261015.py",
     "kind": "tests"
   },
@@ -13828,6 +13836,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_manual_irrigation_reservation_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_manual_measurement_evidence_binding.py",
     "kind": "tests"
   },
@@ -14109,6 +14121,10 @@
   },
   {
     "path": "tests_v9/test_otp.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_outbox_integrity_shards.py",
     "kind": "tests"
   },
   {
@@ -15096,6 +15112,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_soil_sensor_calibration.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_soil_service_tests_are_wired.py",
     "kind": "tests"
   },
@@ -15433,6 +15453,14 @@
   },
   {
     "path": "tests_v9/test_v9_internal_tls_inventory.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_valve_alert_rules_promtool.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_valve_end_close_live_pg.py",
     "kind": "tests"
   },
   {

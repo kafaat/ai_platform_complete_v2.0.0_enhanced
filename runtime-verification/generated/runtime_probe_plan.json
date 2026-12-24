@@ -1,6 +1,6 @@
 {
   "fail_closed": true,
-  "plan_sha256": "a349b61fd0c084567b7b8066250ef53e0a34134d15184a5ece1ee936c153112f",
+  "plan_sha256": "4b80a3e4d2866076c78235b0da877d5e2d47c15c47bd2a39a6c4333c010d5082",
   "schema_version": "1.0",
   "services": [
     {
@@ -15,6 +15,11 @@
           "kind": "health",
           "method": "GET",
           "path": "/healthz"
+        },
+        {
+          "kind": "metrics",
+          "method": "GET",
+          "path": "/metrics"
         },
         {
           "kind": "metrics",
@@ -1132,5 +1137,5 @@
       "source_service": "weather-signal-engine"
     }
   ],
-  "source_contract_sha256": "665bf12e6e9c8da26e30de013f4bcba0ea91df1d30aa14bc59b9688df92f85dd"
+  "source_contract_sha256": "4493daf4f5903452d6d356a8a8e1649e0fd68760b334eda78a4f43694b380ee9"
 }

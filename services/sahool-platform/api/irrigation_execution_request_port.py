@@ -45,8 +45,8 @@ SELECT emit_event(
 # The fine-grained meaning lives in event_type (irrigation.reservation.dispatch_requested).
 _ENTITY_TYPE = "operation"
 
-# emit_event deduplicates by day. A dispatch intent belongs to an evaluation,
-# not to a calendar day. Read all its tenant-bound intents before emitting;
+# Without a command id emit_event suppresses nothing (v318), so this readback is what
+# keeps one intent per evaluation. Read all its tenant-bound intents before emitting;
 # filtering by payload here would hide a conflicting prior intent. LEFT JOIN
 # also exposes an orphaned event.
 _DISPATCH_INTENT_READBACK_SQL = """
@@ -175,7 +175,7 @@ class EmitEventExecutionRequestPort:
         if event_id is not None:
             return event_id
 
-        # A same-day dedup conflict still requires persisted owner readback.
+        # NULL means emit_event suppressed it: the persisted intent has to be read back.
         existing = await readback()
         if existing is None:
             raise ValueError("DISPATCH_INTENT_READBACK_UNVERIFIED")

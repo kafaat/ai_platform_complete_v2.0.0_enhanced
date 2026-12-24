@@ -57,7 +57,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # → 3883 (PERF-03): the paged field list is read by api.field_models.read_field_list.
     # 3883 → 3874 (orphan remediation 2026-12-01): unconsumed private helpers removed.
     # 3872 → 3866: merge/split geometry validation moved to api.field_models.
-    "services/sahool-platform/api/routers/fields.py": 3866,
+    "services/sahool-platform/api/routers/fields.py": 3864,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
@@ -101,7 +101,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 907 → 901: tenant-bound verified-outcome and learning-attribution proof reuse.
     # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
     # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
-    "services/sahool-platform/api/routers/decision_review.py": 859,
+    # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
+    "services/sahool-platform/api/routers/decision_review.py": 850,
 }
 
 

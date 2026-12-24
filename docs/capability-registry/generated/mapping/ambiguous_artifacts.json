@@ -744,7 +744,7 @@
     "candidates": [
       {
         "capability_id": "FM-002",
-        "score": 18,
+        "score": 19,
         "signals": [
           "path:farm",
           "content:farm",
@@ -918,20 +918,19 @@
         ]
       },
       {
-        "capability_id": "IRR-002",
-        "score": 11,
-        "signals": [
-          "content:water quality",
-          "content:Water quality samples",
-          "content:water sample"
-        ]
-      },
-      {
         "capability_id": "FM-003",
         "score": 11,
         "signals": [
           "content:field boundary",
           "content:field geometry"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "content:farm",
+          "content:farms"
         ]
       }
     ]
@@ -3439,19 +3438,19 @@
     "kind": "other",
     "candidates": [
       {
+        "capability_id": "INT-002",
+        "score": 10,
+        "signals": [
+          "content:jetstream",
+          "content:nats"
+        ]
+      },
+      {
         "capability_id": "SEC-001",
         "score": 9,
         "signals": [
           "content:rls",
           "content:tenant isolation"
-        ]
-      },
-      {
-        "capability_id": "INT-002",
-        "score": 9,
-        "signals": [
-          "content:jetstream",
-          "content:nats"
         ]
       }
     ]
@@ -4748,6 +4747,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/canonical_well_capability.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "IRR-002",
+        "score": 12,
+        "signals": [
+          "content:water quality",
+          "content:Water quality samples"
+        ]
+      },
+      {
+        "capability_id": "IRR-009",
+        "score": 9,
+        "signals": [
+          "content:salinity",
+          "content:sodium adsorption ratio"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/data_readiness.py",
     "kind": "backend",
     "candidates": [
@@ -5350,6 +5371,28 @@
         "signals": [
           "content:cultivar",
           "content:variety"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/api/water_ledger_inputs.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SOIL-005",
+        "score": 12,
+        "signals": [
+          "content:field capacity",
+          "content:wilting point"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 10,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
         ]
       }
     ]
@@ -6556,6 +6599,50 @@
     ]
   },
   {
+    "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:row level security"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "PA-004",
+        "score": 14,
+        "signals": [
+          "path:as applied",
+          "content:as applied"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 12,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_automation_register_tenant_isolation.py",
     "kind": "tests",
     "candidates": [
@@ -7014,6 +7101,37 @@
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_irrigation_measured_evidence_journey_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "WX-002",
+        "score": 9,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
+        "capability_id": "IRR-005",
+        "score": 8,
+        "signals": [
+          "content:Irrigation recommendation",
+          "dedup:Irrigation recommendation=irrigation recommendation"
+        ]
+      },
+      {
+        "capability_id": "IRR-002",
+        "score": 8,
+        "signals": [
+          "content:water quality",
+          "content:Water quality samples"
         ]
       }
     ]

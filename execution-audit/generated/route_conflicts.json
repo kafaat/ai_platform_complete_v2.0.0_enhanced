@@ -499,6 +499,14 @@
       "path": "/metrics",
       "registrations": [
         {
+          "function": "prometheus_metrics",
+          "line": 35,
+          "method": "GET",
+          "module": "services/actuator-service/routers/metrics.py",
+          "path": "/metrics",
+          "receiver": "router"
+        },
+        {
           "function": "metrics",
           "line": 183,
           "method": "GET",
@@ -1214,8 +1222,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1173,
-  "route_inventory_sha256": "9d9762c034d48c4bec1afdb58ad58a996f740510e8bea689afa6c22e6840da76",
+  "route_count": 1179,
+  "route_inventory_sha256": "9cb18aa6f6a2138386092889b9e1c6bdc8140982188c937f51da202a4d17b0c0",
   "runtime_verified": false,
   "schema_version": 1
 }

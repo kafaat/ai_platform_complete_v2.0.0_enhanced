@@ -268,3 +268,32 @@ def test_evidence_cap_truncation_is_declared_not_silent() -> None:
         assert sat3.get("evidence_truncated", {}).get("tests", 0) > 0, (
             "SAT-003.tests عند السقف بلا إعلان قصّ في المصنوعة المشحونة"
         )
+
+
+def test_repeats_of_one_file_never_push_another_file_out_of_the_capped_evidence() -> None:
+    """150 mentions in one file outranked the event contract file, and the impact gate then
+    no longer tied a change of that contract to INT-002."""
+    import importlib.util as ilu
+
+    spec = ilu.spec_from_file_location(
+        "capability_mapping_engine_cap", ROOT / "scripts/ci/capability_mapping_engine.py"
+    )
+    assert spec is not None and spec.loader is not None
+    eng = ilu.module_from_spec(spec)
+    spec.loader.exec_module(eng)
+
+    noisy = [{"value": f"sahool.x @ tests_v9/t.py:{i:03}", "score": 9} for i in range(150)]
+    by_path = [{"path": f"migrations/v{i}.sql", "score": 5} for i in (1, 2)]
+    contract = {"value": "sahool.y @ event_publish_contracts.yaml:53", "score": 3}
+    rec = {k: [] for k in eng.EVIDENCE_DIMENSIONS}
+    rec["events"] = [*noisy, *by_path, contract]
+    eng.cap_evidence_dimensions(rec, lambda items, key: list(items))
+
+    # The cap and the rank order stay; only repeats give way.
+    assert rec["events"] == [*noisy[:97], *by_path, contract]
+    assert rec["evidence_truncated"] == {"events": 53}
+
+    # More files than the cap: the best ranked ones stay, as before.
+    rec["events"] = [{"path": f"m/{i:03}.sql", "score": 1} for i in range(150)]
+    eng.cap_evidence_dimensions(rec, lambda items, key: list(items))
+    assert rec["events"] == [{"path": f"m/{i:03}.sql", "score": 1} for i in range(100)]

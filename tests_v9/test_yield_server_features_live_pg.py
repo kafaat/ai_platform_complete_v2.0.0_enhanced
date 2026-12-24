@@ -301,9 +301,10 @@ async def _journey(monkeypatch) -> dict:
         try:
             # events is append-only (immutable audit): its rows carry fresh random tenants
             # and are left in place, as every other live test that emits events does.
+            # activities go with their fields (ON DELETE CASCADE): v319 refuses deleting an
+            # executed activity on its own.
             for table in (
                 "scouting_pins",
-                "activities",
                 "alerts",
                 "seasons",
                 "fields",

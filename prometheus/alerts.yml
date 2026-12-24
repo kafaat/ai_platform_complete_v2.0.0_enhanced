@@ -186,24 +186,36 @@ groups:
           description: "AI advice must fail closed/degraded when RAG, KG, guardrails, or ai-agronomist is unavailable."
 
       - alert: SahoolOutboxBacklogGrowing
-        expr: increase(sahool_outbox_pending_total[10m]) > 100
-        for: 10m
+        # Held on purpose while the relay is off (FEATURE_NATS_PUBLISHERS), so only with it on.
+        expr: sahool_platform_outbox_oldest_held_age_seconds > 300 and sahool_platform_nats_publishers_enabled == 1
+        for: 5m
         labels:
           severity: warning
           domain: events
         annotations:
-          summary: "Outbox backlog growing"
-          description: "The event outbox backlog has increased by more than 100 entries over 10 minutes. Check NATS and publisher workers."
+          summary: "Outbox events are held and not leaving"
+          description: "The oldest held event has waited more than 5 minutes with the relay enabled. Nothing is lost: check NATS, the sahool stream and the relay (outbox and nats in /readyz)."
+
+      - alert: SahoolOutboxSubjectNotCovered
+        # The number is what the relay found at its last check (45 s at most), so only with it on.
+        expr: sahool_platform_outbox_held_subject_not_covered > 0 and sahool_platform_nats_publishers_enabled == 1
+        for: 2m
+        labels:
+          severity: critical
+          domain: events
+        annotations:
+          summary: "The sahool stream does not take some event subjects"
+          description: "At the relay's last check, less than a minute ago, held events were waiting for the stream's subjects to be corrected to the declared ones (python -m shared.nats_stream_contract plan). No attempt is spent and they are delivered in order once it takes them."
 
       - alert: SahoolOutboxPublishFailures
-        expr: rate(sahool_outbox_failed_total[5m]) > 0
+        expr: sahool_platform_outbox_dead_letter > 0
         for: 5m
         labels:
           severity: critical
           domain: events
         annotations:
-          summary: "Outbox publish failures detected"
-          description: "Outbox publish failures are non-zero. Verify NATS, idempotency keys, and dead-letter handling."
+          summary: "Outbox events in the dead letter"
+          description: "Events exhausted their attempts for a reason of their own (an outage never does that). Read last_error in /api/v1/admin/events/dead-letter, correct the cause and requeue them."
 
       - alert: SahoolPluginSandboxViolation
         expr: rate(sahool_plugin_sandbox_violations_total[5m]) > 0
@@ -245,3 +257,59 @@ groups:
           summary: "Model promotion failure"
           description: "Phase 10 model promotion failed. Verify model registry, serving alias, rollback history, and approval gates."
 
+
+  # ── Valves (ADR-0048, addendum 4) ────────────────────────────────
+  # Who receives these is not decided here: alertmanager.yml routes by severity today, and the
+  # person on site for a valve is the owner's decision.
+  #
+  # A number that stops coming is not a zero. The first two rules ask for the last value of the
+  # past seven days (`last_over_time`; the service looks back as far), so they stay as they were
+  # while the service is gone, and until its next process has read the openings. The third says
+  # that it is gone.
+  - name: valves
+    rules:
+      - alert: SahoolValveCloseUnconfirmed
+        expr: max(last_over_time(sahool_actuator_unconfirmed_closes[7d])) > 0
+        for: 1m
+        labels:
+          severity: critical
+          domain: iot
+        annotations:
+          summary: "{{ $value }} valve(s) with an opening past its end and no acknowledged CLOSE since"
+          description: "No device acknowledged a CLOSE after these openings. Whether the valves are closed is not known. List them with GET /v1/openings/unconfirmed-closes (actuator-service) or by its UNCONFIRMED CLOSE log lines, and check them on site. If the service is down, this is the last number it reported."
+
+      - alert: SahoolValveOpeningsNotRead
+        # After a restart the age counts from zero again. The second part bridges one restart. The
+        # third is for a service that restarts before the age gets high: the end CLOSE is on, but no
+        # process has reported a number of valves for ten minutes, so none has read them.
+        expr: >-
+          max(last_over_time(sahool_actuator_openings_read_age_seconds[7d])) > 300
+          or max(max_over_time(sahool_actuator_openings_read_age_seconds[10m])) > 300
+          or (max(last_over_time(sahool_actuator_end_close_enabled[7d])) > 0
+          unless on() count(count_over_time(sahool_actuator_unconfirmed_closes[10m])))
+        for: 1m
+        labels:
+          severity: warning
+          domain: iot
+        annotations:
+          summary: "actuator-service is not reading its valve openings"
+          description: "Not read for more than five minutes, or no number of valves reported in the past ten. While this lasts SahoolValveCloseUnconfirmed covers only the openings that this process sent or had read. Those are still closed at their end; those of another process are not found."
+
+      - alert: SahoolValveServiceDown
+        expr: up{job="actuator-service"} == 0 or absent(up{job="actuator-service"})
+        for: 2m
+        labels:
+          severity: critical
+          domain: iot
+        annotations:
+          summary: "actuator-service cannot be scraped: if it is down, no valve command goes out, a CLOSE included"
+          description: "While it is down, only the timer of each device ends an opening, and this service does not notice if it does not. With FEATURE_ACTUATOR_END_CLOSE on, once it is back it sends the CLOSE it missed at the end of an opening (listed tenants, past seven days) and reports those not confirmed. With it off (the default) it does neither."
+
+      - alert: SahoolValveCloseGivenUp
+        expr: sum(increase(sahool_actuator_end_closes_given_up_total[1h])) > 0
+        labels:
+          severity: critical
+          domain: iot
+        annotations:
+          summary: "actuator-service stopped repeating the CLOSE of a valve"
+          description: "It was sent for an hour and no device acknowledged it. It is not sent again unless the service restarts. Check the valve on site. The log line that says 'no longer repeated' names it."

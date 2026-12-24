@@ -379,6 +379,7 @@ class TrueUpEngine:
                 source=EventSource.SYSTEM,
                 actor_id=actor_id,
                 command_id=command_id,
+                dedup_scope=input_data.operation_id,  # أمرٌ واحد قد يصحّح أكثر من عمليّة
             )
 
         return result

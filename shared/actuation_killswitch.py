@@ -44,6 +44,30 @@ def is_safe_direction(command: Any) -> bool:
     return command.strip().lower() in SAFE_DIRECTION_COMMANDS
 
 
+#: Every character ``str.strip`` removes (a test derives the same set). SQL ``btrim`` removes
+#: only the characters it is given.
+STRIPPED_CHARS = (
+    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
+    "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+_SQL_STRIPPED_CHARS = "E'" + "".join(f"\\u{ord(c):04X}" for c in STRIPPED_CHARS) + "'"
+
+
+def sql_canonical_command(expression: str) -> str:
+    """The SQL twin of ``is_safe_direction``'s normalisation (``strip().lower()``)."""
+    return f"lower(btrim({expression}, {_SQL_STRIPPED_CHARS}))"
+
+
+def sql_is_safe_direction(payload: str, commands: str) -> str:
+    """SQL condition: does the jsonb command ``payload`` name a CLOSE/stop command?
+
+    Reads ``command``, or ``cmd`` when it is absent or empty, as the actuator does. ``commands``
+    is the placeholder bound to ``SAFE_DIRECTION_COMMANDS``. Never NULL, so it can order rows.
+    """
+    command = f"COALESCE(NULLIF({payload} ->> 'command', ''), {payload} ->> 'cmd')"
+    return f"(({sql_canonical_command(command)} = ANY({commands}::text[])) IS TRUE)"
+
+
 def match_killswitch(
     switches: Iterable[Mapping[str, Any]],
     *,

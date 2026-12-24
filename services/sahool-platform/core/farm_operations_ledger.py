@@ -635,6 +635,44 @@ async def apply_inventory_deduction(
     return receipts
 
 
+_RETURN_BATCH_SQL = """UPDATE inventory_batches SET quantity = quantity + $3::numeric
+   WHERE batch_id = $1 AND tenant_id = $2::uuid
+   RETURNING quantity"""
+
+
+async def apply_inventory_return(
+    conn, *, tenant_id: str, operation_id: str, line: InventoryDeductionLine
+) -> dict[str, Any]:
+    """Return ``line.quantity`` to a batch: a correction that lowers an executed quantity.
+
+    Same lock, tenant, item and unit checks as a deduction, inside the caller's transaction.
+    """
+    row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id)
+    if row is None:
+        raise InventoryDeductionRefused(
+            404, "inventory_batch_not_found_for_tenant", batch_id=line.batch_id
+        )
+    if line.item_id and line.item_id != row["item_id"]:
+        raise InventoryDeductionRefused(
+            409, "inventory_batch_item_mismatch", batch_id=line.batch_id
+        )
+    if _unit_key(line.unit) != _unit_key(row["unit"]):
+        raise InventoryDeductionRefused(
+            409, "inventory_batch_unit_mismatch", batch_id=line.batch_id, unit=row["unit"]
+        )
+    qty = Decimal(str(line.quantity)).quantize(_STOCK_QUANTUM)
+    after = await conn.fetchval(_RETURN_BATCH_SQL, line.batch_id, tenant_id, qty)
+    return {
+        "operation_id": operation_id,
+        "batch_id": line.batch_id,
+        "item_id": row["item_id"],
+        "unit": row["unit"],
+        "quantity_returned": float(qty),
+        "quantity_before": float(Decimal(row["quantity"])),
+        "quantity_after": float(after),
+    }
+
+
 async def fetch_budget_and_actual(conn, tenant_id: str, season_id: str, currency=None):
     """بنود ميزانيّة الموسم وتكاليفه **الفعليّة** فقط (منجَزة وبتاريخٍ لا يتجاوز اليوم).
 

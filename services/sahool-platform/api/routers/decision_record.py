@@ -47,6 +47,7 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
+from api.outcome_measurement import derive_success as _derive_success
 from api.outcome_measurement import measure_outcome
 from api.platform_runtime import (
     _db_unavailable,
@@ -179,10 +180,10 @@ class _DecisionReplayConflict(Exception):
     """`decision_id` قائم بمحتوى مختلف — يُرفَع داخل المعاملة ويُترجَم 409 خارجها."""
 
 
-_STORED_DECISION_SQL = (
-    "SELECT field_id, decision_type, stage, decision_value FROM decision_record "
-    "WHERE decision_id = $1"
-)
+async def stored_decision(conn, decision_id: str):
+    """The stored decision this tenant may see (RLS): the one reader behind every replay check."""
+    sql = "SELECT field_id, decision_type, stage, decision_value FROM decision_record "
+    return await conn.fetchrow(sql + "WHERE decision_id = $1", decision_id)
 
 
 def _replayed_decision_matches(
@@ -258,27 +259,28 @@ async def persist_decision_if_enabled(
                 str(user.user_id),
             )
             if inserted is None and not _replayed_decision_matches(
-                await conn.fetchrow(_STORED_DECISION_SQL, decision_id),
+                await stored_decision(conn, decision_id),
                 decision_value=decision_value,
                 field_id=field_id,
                 decision_type=decision_type,
                 stage="decision",
             ):
                 raise HTTPException(status_code=409, detail=_REPLAY_CONFLICT_DETAIL)
-            await _emit_domain_event(
-                conn,
-                user,
-                "DECISION_RECORDED",
-                "decision_record",
-                decision_id,
-                {
-                    "decision_type": decision_type,
-                    "field_id": field_id,
-                    "region": region,
-                    "confidence": conf,
-                },
-                critical=True,  # رأس سلسلة النَّسَب — fail-closed
-            )
+            if inserted is not None:  # إعادةٌ مطابقة ⇒ لا كتابة ⇒ لا حدث
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "DECISION_RECORDED",
+                    "decision_record",
+                    decision_id,
+                    {
+                        "decision_type": decision_type,
+                        "field_id": field_id,
+                        "region": region,
+                        "confidence": conf,
+                    },
+                    critical=True,  # رأس سلسلة النَّسَب — fail-closed
+                )
         # الجسر الانتقاليّ: كتابة المنصّة أعلاه موثوقة ومحفوظة؛ نعكسها best-effort فقط.
         await _mirror_to_decision_service(
             _mirror_decision_to_service,
@@ -308,20 +310,6 @@ async def persist_decision_if_enabled(
         # استشاريّ: أثر جانبيّ — فشل الإدامة لا يكسر إصدار القرار.
         logger.warning("auto-persist decision %s تخطّي: %s", decision_id, e)
         return False
-
-
-# حالات المقاييس السلبيّة (انحراف عن هدف القرار) — أيّ مقياس مُقيَّم فيها ⇒ ليس نجاحاً.
-# المحايد/الإيجابيّ: followed | better | as_predicted | above | met | within.
-_NEGATIVE_STATUSES = frozenset({"under", "over", "worse", "below", "exceeded"})
-
-
-def _derive_success(metrics: list[dict]) -> bool | None:
-    """خلاصة نجاح صادقة من المقاييس: None إن لا مقياس مُقيَّم (لا حكم مُختلق)، وإلا
-    True إن لم ينحرف أيّ مقياس مُقيَّم سلبيّاً عن هدف القرار."""
-    evaluated = [m["status"] for m in metrics if m.get("status") != "needs_data"]
-    if not evaluated:
-        return None
-    return all(s not in _NEGATIVE_STATUSES for s in evaluated)
 
 
 def _shape_decision_row(row) -> dict:
@@ -437,27 +425,28 @@ async def record_decision(
                 str(user.user_id),
             )
             if inserted is None and not _replayed_decision_matches(
-                await conn.fetchrow(_STORED_DECISION_SQL, did),
+                await stored_decision(conn, did),
                 decision_value=decision_value,
                 field_id=req.field_id,
                 decision_type=req.decision_type,
                 stage=lineage["stage"],
             ):
                 raise _DecisionReplayConflict(did)
-            await _emit_domain_event(
-                conn,
-                user,
-                "DECISION_RECORDED",
-                "decision_record",
-                did,
-                {
-                    "decision_type": req.decision_type,
-                    "field_id": req.field_id,
-                    "region": req.region,
-                    "confidence": req.confidence,
-                },
-                critical=True,  # رأس سلسلة النَّسَب — fail-closed
-            )
+            if inserted is not None:  # إعادةٌ مطابقة ⇒ لا كتابة ⇒ لا حدث
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "DECISION_RECORDED",
+                    "decision_record",
+                    did,
+                    {
+                        "decision_type": req.decision_type,
+                        "field_id": req.field_id,
+                        "region": req.region,
+                        "confidence": req.confidence,
+                    },
+                    critical=True,  # رأس سلسلة النَّسَب — fail-closed
+                )
     except _DecisionReplayConflict as e:  # إعادةٌ بمحتوى مختلف ليست عطل قاعدة
         raise HTTPException(status_code=409, detail=_REPLAY_CONFLICT_DETAIL) from e
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق

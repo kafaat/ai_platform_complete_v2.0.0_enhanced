@@ -27,13 +27,18 @@ from shared.broker_url import MSG_ID_HEADER, make_jetstream_publisher
 
 pytestmark = pytest.mark.unit
 
+#: The publisher takes event subjects only (ADR-0050).
+_SUBJECT = "sahool.events.field.created"
+
 
 class _RecordingJetStream:
     """Records every ``publish`` call and returns a configurable PubAck (or raises)."""
 
     def __init__(self, ack=None, error: Exception | None = None) -> None:
         self.calls: list[tuple[tuple, dict]] = []
-        self._ack = ack if ack is not None else SimpleNamespace(seq=7, duplicate=False)
+        self._ack = (
+            ack if ack is not None else SimpleNamespace(stream="sahool", seq=7, duplicate=False)
+        )
         self._error = error
 
     async def publish(self, *args, **kwargs):
@@ -81,7 +86,7 @@ def test_a_uuid_event_id_is_sent_as_its_string_form():
     event_id = UUID("12345678-1234-5678-1234-567812345678")
     js = _RecordingJetStream()
 
-    asyncio.run(_publisher(js)("s", b"p", msg_id=event_id))
+    asyncio.run(_publisher(js)(_SUBJECT, b"p", msg_id=event_id))
 
     assert js.calls[0][1]["headers"] == {"Nats-Msg-Id": str(event_id)}
 
@@ -90,8 +95,8 @@ def test_the_same_event_id_gives_the_same_header_on_every_retry():
     js = _RecordingJetStream()
     publish = _publisher(js)
 
-    asyncio.run(publish("s", b"p", msg_id="e-1"))
-    asyncio.run(publish("s", b"p", msg_id="e-1"))
+    asyncio.run(publish(_SUBJECT, b"p", msg_id="e-1"))
+    asyncio.run(publish(_SUBJECT, b"p", msg_id="e-1"))
 
     assert js.calls[0][1]["headers"] == js.calls[1][1]["headers"] == {"Nats-Msg-Id": "e-1"}
 
@@ -112,9 +117,9 @@ def test_a_duplicate_puback_is_accepted():
     That is a stored message, so the row may be marked ``sent``; refusing it would leave
     the row retrying forever against a message that is already durable.
     """
-    js = _RecordingJetStream(ack=SimpleNamespace(seq=7, duplicate=True))
+    js = _RecordingJetStream(ack=SimpleNamespace(stream="sahool", seq=7, duplicate=True))
 
-    asyncio.run(_publisher(js)("s", b"p", msg_id="e-1"))
+    asyncio.run(_publisher(js)(_SUBJECT, b"p", msg_id="e-1"))
 
     assert len(js.calls) == 1
 
@@ -123,7 +128,7 @@ def test_a_publish_error_still_raises_with_an_id():
     js = _RecordingJetStream(error=RuntimeError("nats: no response from stream"))
 
     with pytest.raises(RuntimeError, match="no response from stream"):
-        asyncio.run(_publisher(js)("s", b"p", msg_id="e-1"))
+        asyncio.run(_publisher(js)(_SUBJECT, b"p", msg_id="e-1"))
 
 
 @pytest.mark.parametrize("ack", [SimpleNamespace(seq=0), SimpleNamespace(seq=None)])
@@ -132,7 +137,7 @@ def test_a_missing_puback_still_raises(ack, kwargs):
     js = _RecordingJetStream(ack=ack)
 
     with pytest.raises(RuntimeError, match="JETSTREAM_PUBACK_MISSING"):
-        asyncio.run(_publisher(js)("s", b"p", **kwargs))
+        asyncio.run(_publisher(js)(_SUBJECT, b"p", **kwargs))
 
 
 def test_a_none_puback_still_raises_with_an_id():
@@ -142,4 +147,4 @@ def test_a_none_puback_still_raises_with_an_id():
             return None
 
     with pytest.raises(RuntimeError, match="JETSTREAM_PUBACK_MISSING"):
-        asyncio.run(_publisher(_NoneAck())("s", b"p", msg_id="e-1"))
+        asyncio.run(_publisher(_NoneAck())(_SUBJECT, b"p", msg_id="e-1"))

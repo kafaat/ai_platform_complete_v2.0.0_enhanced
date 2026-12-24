@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 from api import irrigation_closed_loop_runtime as mod
@@ -52,13 +53,18 @@ class GateConn:
 @pytest.fixture(autouse=True)
 def isolate_downstream(monkeypatch):
     async def load_plan(conn, run_id):
-        return object()
+        return SimpleNamespace(field_id="field")
 
     async def stop(*args, **kwargs):
         raise DownstreamReached
 
     monkeypatch.setattr(mod, "_load_plan", load_plan)
+
+    async def no_overlap(conn, field_id, truth):
+        return False
+
     monkeypatch.setattr(mod, "_load_receipts", stop)
+    monkeypatch.setattr(mod, "manual_irrigation_overlaps", no_overlap)
     monkeypatch.setattr(mod, "_retry_unbooked_reconciliation", stop)
 
 

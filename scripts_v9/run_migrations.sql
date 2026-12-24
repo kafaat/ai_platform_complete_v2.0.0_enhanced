@@ -747,11 +747,17 @@
 \i migrations/v315_field_task_event_outbox.sql
 \echo '═══ 301. v317_user_specialty_grants.sql ═══'
 \i migrations/v317_user_specialty_grants.sql
-\echo '═══ 302. v320_corrective_findings_assets_as_built.sql ═══'
+\echo '═══ 302. v318_event_identity_and_trace_threads.sql ═══'
+\i migrations/v318_event_identity_and_trace_threads.sql
+\echo '═══ 303. v319_activity_lifecycle.sql ═══'
+\i migrations/v319_activity_lifecycle.sql
+\echo '═══ 304. v320_corrective_findings_assets_as_built.sql ═══'
 \i migrations/v320_corrective_findings_assets_as_built.sql
-\echo '═══ 303. v309_weather_registration_per_tenant.sql ═══'
+\echo '═══ 305. v309_weather_registration_per_tenant.sql ═══'
 \i migrations/v309_weather_registration_per_tenant.sql
-\echo '═══ 304. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 306. v316_automatic_as_applied_producer.sql ═══'
+\i migrations/v316_automatic_as_applied_producer.sql
+\echo '═══ 307. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 305. v206_rls_final_hardening.sql ═══'
+\echo '═══ 308. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

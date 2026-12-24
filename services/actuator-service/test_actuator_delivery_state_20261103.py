@@ -459,7 +459,7 @@ class _Conn:
         self.t = table
         self.tenant: str | None = None
 
-    def transaction(self):
+    def transaction(self, **_options):
         class _Tx:
             async def __aenter__(self):
                 return self
@@ -473,6 +473,8 @@ class _Conn:
         now = datetime.now(UTC)
         if sql == "SET LOCAL synchronous_commit = on":
             return "SET"
+        if "pg_advisory_xact_lock" in sql:  # case 9: serialises two OPENs to one device
+            return "SELECT 1"
         if "set_config('app.current_tenant'" in sql:
             self.tenant = args[0]
             return "SELECT 1"
@@ -519,7 +521,11 @@ class _Conn:
                 if row["delivery_state"] != "queued":
                     return "UPDATE 0"
                 self.t.move(
-                    row, args[6], status=args[5], published_at=args[7], ack_deadline=args[8]
+                    row,
+                    args[6],
+                    status=args[5],
+                    published_at=now if args[6] == "published" else None,
+                    ack_deadline=args[7],
                 )
                 return "UPDATE 1"
             target = re.search(r"SET delivery_state = '(\w+)'", sql).group(1)
@@ -548,6 +554,38 @@ class _Conn:
 
     async def fetch(self, sql, *args):
         return [dict(r) for r in self.t.visible(args[0])][: args[1]]
+
+    async def fetchval(self, sql, *args):
+        """Case 9 (`_STILL_OPEN_SQL`): an OPEN on the wire whose duration has not elapsed."""
+        if "pg_advisory" in sql or "device_already_open" in sql:
+            return None
+        if "close_requested_us" in sql:  # the latest CLOSE on record: proved on PostgreSQL
+            return None
+        tenant, device, opens, closes, command_id = args
+        now = datetime.now(UTC)
+        for o in self.t.visible(tenant):
+            if (
+                o.get("device_id") != device
+                or o.get("command_id") == command_id
+                or str(o.get("command", "")).strip().lower() not in opens
+                or o.get("delivery_state") not in ("published", "device_acked", "expired")
+                or o.get("published_at") is None
+            ):
+                continue
+            duration = (o.get("payload") or {}).get("duration_sec")
+            seconds = min(float(duration), 1800.0) if isinstance(duration, int | float) else 1800.0
+            if (o["published_at"] - now).total_seconds() + seconds <= 0:
+                continue
+            closed = any(
+                c.get("device_id") == device
+                and str(c.get("command", "")).strip().lower() in closes
+                and c.get("status") == "sent"
+                and (c.get("published_at") or c.get("sent_at")) >= o["published_at"]
+                for c in self.t.visible(tenant)
+            )
+            if not closed:
+                return True
+        return False
 
 
 class _Pool:
@@ -833,7 +871,7 @@ def _run_dispatch(act, monkeypatch, *, command="open_valve"):
             receipts.append(json_body)
         return _Resp(200)
 
-    async def device_ok(_tenant, _device, field_id):
+    async def device_ok(_tenant, _device, field_id, _command=None):
         return True, "ok", field_id
 
     async def clear(*_a, **_k):

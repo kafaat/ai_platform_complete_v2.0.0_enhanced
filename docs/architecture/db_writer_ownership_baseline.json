@@ -11,7 +11,6 @@
       "autonomous_recommendations::sahool-platform",
       "boundary_extraction_jobs::sahool-platform",
       "connector_registry::sahool-platform",
-      "device_commands_log::sahool-platform",
       "digital_twin_scenarios::sahool-platform",
       "distributed_raster_jobs::sahool-platform",
       "equipment_telemetry_frames::sahool-platform",
@@ -80,7 +79,6 @@
       "soil_readings::sahool-platform",
       "soil_reclamation_assessments::sahool-platform",
       "soil_reclamation_economics::sahool-platform",
-      "soil_regional_calibrations::sahool-platform",
       "soil_runtime_certification_evidence::sahool-platform",
       "soil_runtime_certification_runs::sahool-platform",
       "soil_salinity_products::sahool-platform",
@@ -104,9 +102,6 @@
     ],
     "declared_writer_unobserved": [
       "actuation_killswitch::sahool-platform",
-      "as_applied_irrigation_observations::sahool-platform",
-      "as_applied_irrigation_receipts::sahool-platform",
-      "as_applied_irrigation_runs::sahool-platform",
       "automation_rules::sahool-platform",
       "backfill_run_items::sahool-platform",
       "backfill_runs::sahool-platform",
@@ -160,7 +155,6 @@
       "irrigation_pumps::sahool-platform",
       "irrigation_sprinkler_packages::sahool-platform",
       "irrigation_target_bindings::sahool-platform",
-      "irrigation_water_quality_samples::sahool-platform",
       "irrigation_water_sources::sahool-platform",
       "irrigation_wells::sahool-platform",
       "machine_control_profiles::sahool-platform",
@@ -213,24 +207,6 @@
       "actuation_killswitch": {
         "measured_readers": [
           "shared"
-        ],
-        "table_name_value_sites": []
-      },
-      "as_applied_irrigation_observations": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "as_applied_irrigation_receipts": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "as_applied_irrigation_runs": {
-        "measured_readers": [
-          "sahool-platform"
         ],
         "table_name_value_sites": []
       },
@@ -397,12 +373,6 @@
         ],
         "table_name_value_sites": []
       },
-      "irrigation_water_quality_samples": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
       "irrigation_water_sources": {
         "measured_readers": [
           "sahool-platform"
@@ -487,6 +457,7 @@
       },
       "soil_regional_calibrations": {
         "measured_readers": [
+          "sahool-platform",
           "soil-service"
         ],
         "table_name_value_sites": [
@@ -835,12 +806,6 @@
         "table_name_value_sites": [
           "services/sahool-platform/api/phase9_autonomous_farm_os.py"
         ]
-      },
-      "canonical_as_applied_irrigation_truths": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
       },
       "canonical_root_zone_profiles": {
         "measured_writers": [

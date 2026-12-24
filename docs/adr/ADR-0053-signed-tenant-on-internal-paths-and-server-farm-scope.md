@@ -223,4 +223,84 @@ its reviewer from `X-Reviewed-By`; the owner decision covers decision approvals.
 **Before deployment** (each is a refusal if missed, never a widening): the two hop keys and two Redis
 passwords; `JWT_PUBLIC_KEY` reachable by the advisor, the graph and decision-service; v313, v314, v315
 and v317 applied; and farm grants filled in (`scripts/ops/farm_access_backfill.py`), since a non-owner
-without a grant now reaches no farm on any path.
+without a grant reaches no farm **on the converted paths**: the regional bulletin, the farm book and
+the two recommendation routes.
+
+**The other paths follow `SAHOOL_FARM_SCOPE_ENFORCE`, which is off by default.** With it off a manager
+without a grant still lists every farm and field of the tenant and can create a weather task on a farm
+they were not granted, as before this ADR.
+
+## Carrier wiring (C-F180-02, 2026-12-23)
+
+Building and approving a probe calibration (`soil-service`, SM-03) take the person from their
+access token in `Authorization`; that header is free on this hop, where the service credential is
+`X-Agent-Token`. `built_by` and `approved_by` in the body may only repeat the signed person (else
+403). `SOIL_REQUIRE_SIGNED_APPROVER` (on in compose and Helm, implied by production) makes a request
+without one 401. The record says how each person was known, and a signed approver never approves a
+candidate whose builder was only declared: the two could be one person.
+
+## Follow-up to the carrier's independent review (2026-12-23)
+
+- **Who checks the farm scope of a task.** Tasks are written by their owner, field-management-service.
+  In the carrier alone, with `SAHOOL_FARM_SCOPE_ENFORCE` on, that service enforced no farm scope, so a
+  manager could have a task created on a field with no farm (through the platform) or on any farm (through
+  the owner's public routes). Every path now, all on the rule of v287 (`sc_field_writable`):
+
+  | Path that creates or changes a task | Check before the first write |
+  |---|---|
+  | `POST /api/v1/weather/tasks/from-operation-plan` | platform, `refuse_unwritable_field` |
+  | `POST /api/v1/work-orders/from-recommendation` with `create_field_task` | platform, the same check, on the work order and again on its task |
+  | `PATCH /api/v1/tasks/{id}` | platform, `_refuse_invisible_task` (visible and writable, else 404) |
+  | `/api/v1/field-tasks/...` pin assignment, accept, reassign, finding | field-management-service, `fm_gateway.refuse_unwritable_field`, in a transaction that has the scope on |
+  | field-management-service `/internal/field-tasks/tasks` (create, change) | none of its own: its only caller is the platform, which checked above |
+  | `POST /internal/field-tasks/scouting` (from vegetation-analysis-service) | **none**: a service asks, no user is named; tenant-wide |
+
+  The answer is 403 `farm_access_denied` on a field with no farm, and 404 for a farm the caller was not
+  granted. The field's row is locked from the check until the write is done, so it cannot move to another
+  farm in between; a grant revoked in that moment still counts. The platform holds that lock while the
+  task's owner answers, so with the switch on an edit of the field waits for that answer (at most the
+  platform's 15 s limit on the call, more when other requests for the field follow at once). A request for
+  a task waits at most 2 s for an edit that is still open, then answers the same 503 as below.
+- **Before `SAHOOL_FARM_SCOPE_ENFORCE` is switched on** (the owner's decision; off by default). All of:
+  1. this follow-up is deployed in **both** sahool-platform and field-management-service, and the switch
+     has one value in both: `SAHOOL_FARM_SCOPE_ENFORCE` in compose, `global.farmScopeEnforce` in Helm;
+  2. v287 is applied (without it the switch does nothing but log) and the grants are filled in, for
+     field workers too: assigning an inspection does not check that the assignee has a grant, and one
+     without it cannot accept or report. `scripts/ops/farm_access_diff.py` exits 0;
+  3. fields, tasks and ledger entries with no farm have one, or it is accepted that only the owner
+     writes on them;
+  4. the modules that set the tenant themselves, listed in `services/sahool-platform/api/farm_scope.py`, and the
+     service-to-service scouting path above are moved under the scope or declared tenant-wide. So are **all**
+     manual irrigation routes, and decisions: recording, reviewing and approving them, and their review
+     queue. With the switch on, a manager granted farm A alone could do these on farm B. Their tables have no
+     farm policy, or the answer comes from decision-service, which applies none. The full list belongs to the
+     follow-up that puts them under the scope, and the switch stays off until that follow-up is deployed;
+  5. the six preconditions of #1579 hold (legacy farm-less rows, no automatic grants, backfill as the
+     migration owner, colliding grant keys, the non-composite foreign key, the owner-only bypass).
+
+  To go back: switch it off in both services before v287 is taken down, and restart them.
+- **A field the server cannot find is refused for non-owners only.** On the two recommendation routes a
+  non-owner who names an unknown field, or another tenant's, gets 404. The tenant's owner gets 200, and
+  the recommendation is stored in the owner's own tenant under that `field_id`; nothing of the other
+  tenant is read or written.
+- **One decision record per weather task, and it is the task's own.** The id is derived from the
+  tenant, the request, the user and the decision itself, so the same request on the same forecast is one
+  record, and a newer forecast never answers with an older record. A decision is recorded only while the
+  request has no task (requests with one key take turns). The task's owner keeps the decision id the task was
+  created from and returns it to a replay, which answers with that record. An id that already names
+  another record is refused (409 `decision_id_conflict`; decision-service's own 409 in strict mode).
+- **Equal requests take turns, for a bounded time, also with `SAHOOL_FARM_SCOPE_ENFORCE` off.** The first
+  request of a key holds its lock, and a database connection, until the task's owner has answered. An equal
+  one waits for it at most 2 s (`LOCK_WAIT_S` in `api/idempotency.py`), then answers 503 `write_in_progress` with
+  `Retry-After` and writes nothing; its retry gets the first one's task, or creates it if that one
+  failed. Once the task exists its replays do not wait for one another. Measured with 20 equal requests and an owner that takes 1.5 s: 32.9 s before
+  the bound, 3.4 s after.
+- **Limits of the decision record.** A task created before this release, or by a field-management-service
+  older than it, carries no decision id: its replay answers `weather_decision_id: null` with no reason, and
+  records nothing. Decision-service commits before the task is created, so an attempt whose task fails leaves a
+  decision without a task there (or in its mirror). If the owner created the task but its answer was lost,
+  the platform's row was rolled back: a retry on the same forecast records it again, and one on a newer
+  forecast answers `weather_decision_id: null`. If that answer was lost by a timeout and the owner is still
+  working when the retry comes, the retry's own decision can stay without a task.
+- **Key rotation in Helm.** Each receiver can take its hop's previous key
+  (`global.optionalSecretRefs`, empty by default), as in compose.

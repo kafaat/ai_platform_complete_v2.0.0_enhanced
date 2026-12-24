@@ -22,6 +22,13 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import WaterAnalysisRequest
+from api.canonical_well_capability import (
+    WQ_DECISION_GRADE_QUALITIES,
+    WaterQualityRefused,
+    WaterQualitySampleRequest,
+    record_water_quality,
+    water_quality_sample_problem,
+)
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.irrigation_models import (
@@ -42,21 +49,43 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
+from api.routers.rbac import require_current_specialty
 from api.soil_moisture_advisor import (
     irrigation_guidance,
     list_soil_types,
 )
+from api.water_ledger_auto import run_closed_sql
 
 router = APIRouter()
 
 _log = logging.getLogger("sahool.irrigation")
 
 
+async def _end_known_runs(conn, user, valve_id: str) -> None:
+    """Store the end of the valve's ``running`` runs that already had one (``run_closed_sql``).
+
+    Before the valve's own row changes: ``last_changed_at`` may be the only record of that end, and
+    a later CLOSE must not move it. Best effort, as :func:`_record_run_ledger`.
+    """
+    ended = run_closed_sql("i")
+    try:
+        async with conn.transaction():
+            await conn.execute(
+                f"UPDATE irrigation_runs i SET stopped_at = {ended}, status = 'completed'"
+                " WHERE i.tenant_id = $1::uuid AND i.valve_id = $2 AND i.status = 'running'"
+                f" AND {ended} IS NOT NULL",
+                str(user.tenant_id),
+                valve_id,
+            )
+    except Exception:  # noqa: BLE001 — as below
+        _log.warning("irrigation_runs known ends not stored (valve=%s)", valve_id)
+
+
 async def _record_run_ledger(conn, user, valve_id: str, field_id, req: ValveStateRequest) -> None:
     """أثر جانبيّ best-effort (v29.5-op-2): يُدوّن حدث تشغيل الريّ في ``irrigation_runs``.
 
-    فتح ⇒ صفّ تشغيل جديد ('running'). إغلاق ⇒ إغلاق أحدث تشغيل جارٍ للصمّام (stopped_at
-    + status='completed'). داخل savepoint (``conn.transaction()``)
+    فتح ⇒ صفّ تشغيل جديد ('running'). إغلاق ⇒ إغلاق كلّ تشغيلٍ جارٍ للصمّام (stopped_at
+    + status='completed'): الصمّامُ شيءٌ واحد، وما بقي جارياً حجب الحقل بلا نهاية. داخل savepoint (``conn.transaction()``)
     كي لا يكسر فشل الدفتر عمليّة الصمّام نفسها (fail-safe) مع البقاء ضمن معاملة الطلب.
 
     The close never writes the client's ``volume_l``/``volume_mm``: this route records an
@@ -79,17 +108,14 @@ async def _record_run_ledger(conn, user, valve_id: str, field_id, req: ValveStat
                     field_id,
                     valve_id,
                 )
-            else:  # close_run — أحدث تشغيل جارٍ للصمّام (RLS يقصره على المستأجِر الحاليّ)
+            else:  # close_run — كلّ تشغيلٍ جارٍ لهذا الصمّام وحده
                 await conn.execute(
                     """UPDATE irrigation_runs
                           SET stopped_at = NOW(),
                               status     = 'completed'
-                        WHERE id = (
-                            SELECT id FROM irrigation_runs
-                             WHERE valve_id = $1 AND status = 'running'
-                             ORDER BY started_at DESC
-                             LIMIT 1
-                        )""",
+                        WHERE tenant_id = $1::uuid AND valve_id = $2
+                          AND status = 'running'""",
+                    str(user.tenant_id),
                     valve_id,
                 )
     except Exception:  # noqa: BLE001 — best-effort: فشل الدفتر لا يكسر عمليّة الصمّام
@@ -190,6 +216,7 @@ async def set_valve_state(
     async with tenant_connection(user) as conn:
 
         async def _work():
+            await _end_known_runs(conn, user, valve_id)
             updated = await conn.fetchrow(
                 "UPDATE irrigation_valves SET status = $1, last_changed_at = NOW() "
                 "WHERE valve_id = $2 RETURNING valve_id, field_id, last_changed_at",
@@ -222,7 +249,7 @@ async def set_valve_state(
                 if conflict:
                     raise HTTPException(status_code=422, detail=conflict)
             # دفتر التشغيل الفيزيائيّ (v29.5-op-2): فتح ⇒ صفّ تشغيل جديد، إغلاق ⇒ إغلاق
-            # أحدث تشغيل جارٍ. best-effort داخل savepoint — لا يكسر عمليّة الصمّام.
+            # كلّ تشغيلٍ جارٍ للصمّام. best-effort داخل savepoint — لا يكسر عمليّة الصمّام.
             await _record_run_ledger(conn, user, valve_id, updated["field_id"], req)
             out = {"valve_id": valve_id, "status": req.status, "message_ar": "سُجّلت حالة الصمّام"}
             if req.volume_l is not None or req.volume_mm is not None:
@@ -517,3 +544,89 @@ def irrigation_water_analysis(
         }
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+# WAT-11: record an observed water quality sample (rules in api.canonical_well_capability).
+@router.post("/api/v1/irrigation/water-sources/{source_id}/quality-samples", status_code=201)
+async def record_water_quality_sample(
+    source_id: str,
+    req: WaterQualitySampleRequest,
+    idem: str | None = Depends(_idem_key),
+    user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
+):
+    """Append one observed sample to a water source of the caller's tenant. A decision-grade
+    sample also needs DECISION_APPROVE, a laboratory and a report reference. DECISION-02: a
+    high-risk one waits for a second specialist, who approves it here with
+    ``approves_sample_id`` (rules in api.canonical_well_capability)."""
+    import uuid
+    from datetime import UTC, datetime
+
+    import asyncpg
+    from core.authorization import has_permission
+
+    try:
+        # One spelling per source: the lock key, the comparisons and the idempotency digest.
+        source_id = str(uuid.UUID(source_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="water source not found") from None
+    decides = (
+        req.quality in WQ_DECISION_GRADE_QUALITIES
+        or req.approves_sample_id is not None
+        or req.rejects_sample_id is not None
+    )
+    if decides and not has_permission(user, Permission.DECISION_APPROVE):
+        raise HTTPException(
+            status_code=403,
+            detail={"error": "water_quality_decision_grade_needs_decision_approve"},
+        )
+    now = datetime.now(UTC)
+    problem = water_quality_sample_problem(req, now)
+    if problem is not None:
+        raise HTTPException(status_code=422, detail={"error": problem})
+
+    try:
+        async with tenant_connection(user) as conn:
+
+            async def _work():
+                if decides:
+                    await require_current_specialty(conn, user, "water_quality")
+                try:
+                    return await record_water_quality(
+                        conn,
+                        req,
+                        tenant_id=str(user.tenant_id),
+                        source_id=source_id,
+                        # The person in the signed access token (the route's user is its claims).
+                        actor_id=str(user.user_id),
+                        now=now,
+                    )
+                except WaterQualityRefused as refused:
+                    if refused.status == 404 and refused.error == "water source not found":
+                        raise HTTPException(status_code=404, detail=refused.error) from None
+                    raise HTTPException(
+                        status_code=refused.status, detail={"error": refused.error}
+                    ) from None
+
+            if idem:
+                return await _idempotent(
+                    CommandStore(get_pool(), conn=conn),
+                    idem,
+                    _work,
+                    command_type="water_quality_sample.record",
+                    actor_id=str(user.user_id),
+                    tenant_id=str(user.tenant_id),
+                    payload={"water_source_id": source_id},
+                    # The source is part of the request: one key reused on another source is
+                    # a 409 payload mismatch, never A's sample returned for B.
+                    request_digest=model_digest(req, source_id),
+                )
+            return await _work()
+    except HTTPException:
+        raise
+    except asyncpg.UndefinedColumnError as exc:
+        # v312 (ion columns) not applied on this database: only a sample with ions is refused.
+        raise HTTPException(
+            status_code=503, detail={"error": "water_quality_ion_columns_not_migrated"}
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _db_unavailable("تسجيل عيّنة جودة المياه", exc) from exc

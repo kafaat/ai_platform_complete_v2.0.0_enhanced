@@ -1437,8 +1437,8 @@ jobs:
         run: |
           bash scripts/ci/apply_migration_manifest.sh \
             --port 5433 --user sahool_test --db sahool_test
-      # تشخيصٌ لا يحجب (طلبُ المالك بعد التشغيل 38092839653، #1160): psql هنا غلافُ حاويةٍ من
-      # provision_pg_client.sh يمرّر PGPASSWORD/PGHOST/PGPORT/PGUSER/PGDATABASE ولا يمرّر PGOPTIONS،
+      # تشخيصٌ لا يحجب (طلبُ المالك بعد التشغيل 38092839653، #1160): psql هنا غلافٌ من
+      # provision_pg_client.sh (عميلُ الصورة منسوخاً أو حاويتُها) يمرّر PGPASSWORD/PGHOST/PGPORT/PGUSER/PGDATABASE ولا يمرّر PGOPTIONS،
       # فمسارُ PGOPTIONS يُعيد off بينما مسارُ SET داخل الجلسة يُعيد on. يُطبَع المساران ليبقى السببُ
       # مقيساً في السجلّ؛ العقدُ الحاجب هو الاختبارُ الحيّ (tests_v9/test_apply_in_compose_live_pg.py).
       - name: Read-only session diagnostic — PGOPTIONS route vs in-session SET route (report-only)
@@ -1628,7 +1628,8 @@ jobs:
             services/soil-service/test_soil_p5_history.py \
             services/soil-service/test_p4_owner_measurement_pg.py \
             services/soil-service/test_soil_p5_dataset_readback.py \
-            services/soil-service/test_soil_p4_learning_owner.py
+            services/soil-service/test_soil_p4_learning_owner.py \
+            services/soil-service/test_soil_sensor_calibration_live_pg.py
       - name: IRR-F01 fresh-schema certification (Gate A + Gate B1)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
@@ -1851,6 +1852,44 @@ jobs:
           WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_water_ledger_et0_provenance_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # SM-01..08: the approved soil-moisture calibration reaches the platform's water ledger through
+      # the real worker, as the restricted role. These files skip without a database, so the step
+      # fails on any skip (the market MCP pattern) instead of passing green on nothing.
+      - name: Soil moisture calibration into the water ledger (SM-01..08, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SOIL_CALIBRATION_CERTIFICATION_REQUIRED: "1"
+          # The worker test's harness module reads its own switch; it must be strict here too.
+          WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          pytest -v -m integration -rs --cov=services --cov-config=config/coverage-live-integration.rc \
+            --cov-append --cov-report= \
+            tests_v9/test_soil_moisture_calibration_live_pg.py \
+            tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
+            --junitxml="$RUNNER_TEMP/soil-calibration.xml"
+          python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
+          import sys
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              raise SystemExit("Soil calibration certification requires executed tests without skips")
+          PYRESULT
+      # A measured soil profile keeps the daily ledger running, a declared manual system gets its
+      # gross volume, a manual plan states the depth to pump and books what the soil kept, and the
+      # advice names a water source that would refuse the start. Real platform routes, daily worker
+      # and decision-service process. The flag turns any skip into a failure.
+      - name: Irrigation with measured evidence, from ledger to booked manual run (real-PG)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          MEASURED_EVIDENCE_JOURNEY_CERTIFICATION_REQUIRED: "1"
+          # The harness module reads its own switch; it must be strict here too.
+          WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_irrigation_measured_evidence_journey_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # F-D04 (v288): a model promotion writes its serving alias pending_external_ack, never
       # active, and the model worker claims each promotion once (requested | blocked | skipped),
       # so the default disabled configuration does not re-pick it every cycle. Real writer on a
@@ -1953,6 +1992,17 @@ jobs:
           AUTH_AUDIT_LOG_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_auth_audit_log_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # WAT-11 (#2001): the authorized water-quality writer over HTTP into the platform app, as the
+      # restricted role, and the source-binding reader that consumes it. The flag turns any skip
+      # into a failure (lab receipt 2001-v1: the owner DSN made every test skip); the owner URL
+      # seeds the source and its binding only.
+      - name: Water quality writer (WAT-11, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          WATER_QUALITY_WRITER_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_water_quality_writer_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # Carrier C3 (#1757, #1758, #1763): the harvest lot list filters season/status in SQL
       # before LIMIT/OFFSET, and automation re-reads the current persisted commissioning
       # certificate (no fall-back to an older pass, no request-supplied snapshot). Both drive the
@@ -2034,6 +2084,20 @@ jobs:
           FARM_WATER_LEDGER_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_water_ledger_projection_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # APPLIED-IRRIGATION-NEVER-MEASURED-01 (v316, ADR-0049): the automatic as-applied producer
+      # writes measured / derived / provisional water from device acks and meter telemetry, replay
+      # safe and tenant scoped; the next decision and the outcome read it. Restricted role.
+      # The second file runs the whole loop: a decision-service process, the actuator's dispatch
+      # and ack code, then the platform scheduler's settlement task (ADR-0049). The third file
+      # checks `recorded` against its own water balance over seeded random histories
+      # (RANDOM_WATER_HISTORIES runs more).
+      - name: Automatic as-applied measurement (v316, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_automatic_as_applied_producer_live_pg.py tests_v9/test_automatic_settlement_sweep_live_pg.py tests_v9/test_water_ledger_random_history_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-14/W1-12: the ledger accepts a same-tenant season from seasons or farm_season_projects
       # (v281 trigger), reports refuse to sum currencies, and the pesticide gate reads its farm
       # context from the ledger. The flag turns any skip into a failure.
@@ -2119,6 +2183,22 @@ jobs:
           ACTUATOR_DELIVERY_STATE_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_v238_actuator_delivery_state_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # ACTUATOR-OPEN-WITHOUT-DURATION-01 (ADR-0048): a rule that opens without a bounded duration is recorded rejected and never queued or published; a bounded one reaches the device with payload.duration_ms; under an engaged switch a close passes and an open is held. The flag turns any skip into a failure.
+      - name: Actuator rules refuse an opening without a bounded duration (ADR-0048, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          ACTUATOR_OPEN_DURATION_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_actuator_open_duration_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # ADR-0048, addendum 4: the service sends CLOSE at the end of an opening, repeats it until the device acknowledges one, and counts the ones nobody acknowledged; across restart, two replicas and a silent database. Also the kill switch after an OPEN, CLOSE deduplication, readings side by side, the plan window at dispatch and the reasons of a failed publish. The flag turns any skip into a failure.
+      - name: Valves are closed at the end of an opening (ADR-0048 addendum 4, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          VALVE_END_CLOSE_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_valve_end_close_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # LIVE-SUITES-OWNER-URL-SEEDING-01: the Field and Water twins read the active season, not
       # fields.crop, and judge NDVI by its own time; another tenant's field is 404. The owner URL
       # seeds rows only; the routers run on the restricted role. The flag turns any skip into a failure.
@@ -2208,6 +2288,52 @@ jobs:
           NATS_OUTBOX_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_nats_outbox_staging_enablement_live.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # OUTBOX-EVENT-INTEGRITY-01 (F180-N01, P0): events survive a broker outage. Two same-day
+      # opens are two events, a command is one, a replay after PubAck is stored once
+      # (Nats-Msg-Id = event_id), a 90 s outage spends no attempt and recovery keeps order per
+      # aggregate, a poison event dead-letters with its reason while the rest flow; the stored
+      # messages carry correlation, causation and schema version. With nats/nats.conf's own
+      # permissions, a `sahool` stream that is away beside another one loses nothing. The relay drains every
+      # tenant's held rows, so the proof runs on its own database (manifest applied, the same
+      # grants as the pre-v292 step); the module refuses a database holding foreign events.
+      # The cases mostly wait (90 s and 100 s outages), so four workers run them, each on its own
+      # copy of the prepared database; the one that measures CPU cost then runs alone. The floors
+      # add up to every case of the file (tests_v9/test_outbox_integrity_shards.py), and a shard
+      # that passes fewer is a failure.
+      - name: Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
+        env:
+          PGPASSWORD: test_password
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_outbox_integrity
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_outbox_integrity
+          NATS_SERVER_BIN: /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server
+          OUTBOX_EVENT_INTEGRITY_CERTIFICATION_REQUIRED: "1"
+          PYTHONPATH: .
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE IF EXISTS sahool_outbox_integrity" \
+            -c "CREATE DATABASE sahool_outbox_integrity OWNER sahool_test TEMPLATE template0"
+          bash scripts/ci/apply_migration_manifest.sh --root . \
+            --host localhost --port 5433 --user sahool_test --db sahool_outbox_integrity
+          psql -h localhost -p 5433 -U sahool_test -d sahool_outbox_integrity -v ON_ERROR_STOP=1 <<'SQL'
+          GRANT CONNECT ON DATABASE sahool_outbox_integrity TO sahool_app_test;
+          GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
+          SQL
+          for worker in gw0 gw1 gw2 gw3; do
+            psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+              -c "DROP DATABASE IF EXISTS sahool_outbox_integrity_$worker" \
+              -c "CREATE DATABASE sahool_outbox_integrity_$worker OWNER sahool_test TEMPLATE sahool_outbox_integrity"
+          done
+          pytest -v -m integration -rs tests_v9/test_outbox_event_integrity_live.py \
+            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 36 \
+            --deselect tests_v9/test_outbox_event_integrity_live.py::test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order \
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+          pytest -v -m integration -rs -p tests_v9.required_passes --required-passes 1 \
+            tests_v9/test_outbox_event_integrity_live.py::test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order \
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # Wave 3 (#1587, CI-LIVE-PG-COVERAGE-UNREPORTED-01): the platform journeys below ran only in the shared run, which collects no coverage, so the code they reach read as uncovered on codecov/patch. Each now also runs here with its switch (a skip is a failure) and appends to the job coverage. Each module connects as the schema owner from TEST_DATABASE_ADMIN_URL and serves requests through a throwaway NOBYPASSRLS role it creates.
       # G3 (F-D06, F-D09): a work order creates its one field task behind its flag, and closing the task records an attributed outcome.
       - name: Work order creates its field task and records the close outcome (G3, real-PG)
@@ -2256,6 +2382,18 @@ jobs:
           FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_ledger_inventory_deduction_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # ACTIVITY-LIFECYCLE-CREATE-ONLY-01 (v319): completing an activity updates its own row
+      # (no second row), a replay or a second device consumes inputs once, done does not move
+      # back, a cancelled activity consumes nothing and a correction moves ledger and stock by the
+      # delta. The platform pool starts through api.main._init_db_pool as the restricted role
+      # (its RLS role guard refuses a bypassing role); the owner URL only seeds and reads back.
+      - name: Activity lifecycle on its own row (v319, restricted role)
+        env:
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          ACTIVITY_LIFECYCLE_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_activity_lifecycle_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       - name: Equipment maintenance schedule (real-PG, restricted role)
         env:
@@ -2286,13 +2424,26 @@ jobs:
       # of one aquifer cannot exceed its share, concurrent reservations serialize on the aquifer,
       # settlement counts use once, revoked/expired/re-versioned budgets block, RLS isolates
       # tenants and the database refuses forbidden shapes. Needs the restricted role (RLS).
+      # DECISION-01: manual irrigation reserves and settles through the same authority
+      # (test_manual_irrigation_reservation_live_pg.py drives the real routes on the same role).
       - name: Aquifer budget allocation (restricted role)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           AQUIFER_BUDGET_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py tests_v9/test_hourly_mpc_owner_scope_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py tests_v9/test_hourly_mpc_owner_scope_live_pg.py tests_v9/test_manual_irrigation_reservation_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
+      # What the hourly route stores (net depths, pumped volumes) is read back by the economics
+      # reader, F8's reader and the feasibility route; a row that contradicts itself is hidden
+      # and logged. Real rows and the platform's own pool throughout, no stand-in connection.
+      - name: Stored hourly schedule readers (real-PG, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          HOURLY_SCHEDULE_READERS_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_hourly_schedule_readers_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # The optional recommendation-policy read in field_context runs inside a savepoint, so a
       # failed read leaves the request transaction usable (FIELD-CONTEXT-POLICY-READ-NO-SAVEPOINT-01).

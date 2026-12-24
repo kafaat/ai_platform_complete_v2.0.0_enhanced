@@ -69,6 +69,17 @@ def _body(name: str) -> str:
     return source[start:nxt]
 
 
+def _claim_sql(keyed: bool) -> str:
+    import sys
+
+    platform = str(ROOT / "services" / "sahool-platform")
+    if platform not in sys.path:
+        sys.path.insert(0, platform)
+    from api.event_bus import _outbox_claim_sql
+
+    return _outbox_claim_sql(keyed, False)
+
+
 def test_the_publish_call_is_not_inside_a_transaction_block():
     """**الخاصّيّةُ التي خرقها العطل، مقروءةً من البنية لا موصوفة.**
 
@@ -86,7 +97,7 @@ def test_the_publish_call_is_not_inside_a_transaction_block():
 def test_the_batch_closes_its_transaction_before_sending():
     """حلقةُ الإرسال خارج كتلة المعاملة في `_process_batch` — لا مجرّد داخل دالّةٍ أخرى."""
     lines = _code_lines(_body("_process_batch"))
-    send_idx = next(i for i, ln in enumerate(lines) if "await self._send_one(" in ln)
+    send_idx = next(i for i, ln in enumerate(lines) if "await self._send_batch(" in ln)
     txn_idx = [i for i, ln in enumerate(lines[:send_idx]) if "conn.transaction()" in ln]
     assert txn_idx, "المقدّمة: توجد معاملةٌ في الدُّفعة"
     assert _block_ended(lines, txn_idx[-1]) <= send_idx, "الإرسالُ ما زال داخل معاملة الدُّفعة"
@@ -106,10 +117,13 @@ def test_an_expired_lease_is_recapturable_but_a_stale_finisher_cannot_write():
     الالتقاطُ يشترط انقضاءَ الإجارة، والإنهاءُ يشترط **الرمزَ نفسَه** — فعاملٌ فقد
     إجارتَه أثناء النشر لا يسم صفّاً صار لغيره.
     """
-    batch = _body("_process_batch")
-    assert "o.lease_until IS NULL OR o.lease_until <= NOW()" in batch, (
-        "الالتقاطُ لا يحترم إجارةً قائمة"
-    )
+    # جملةُ الالتقاط نفسُها بصيغتيها (مع v318 وبدونها): مرّةً في «جاهز» ومرّةً عند القفل،
+    # فصفٌّ أُجِّر بين اللقطة والقفل لا يُؤخَذ.
+    for keyed in (True, False):
+        claim = _claim_sql(keyed)
+        assert claim.count("o.lease_until IS NULL OR o.lease_until <= NOW()") == 2, (
+            "الالتقاطُ لا يحترم إجارةً قائمة"
+        )
     # **مسارُ الإنهاء يمتدّ إلى دالّتين** منذ أن وُحِّد وسمُ `'sent'` في
     # `_mark_sent_if_lease_held` (التكرارُ كان يُعمي مرساةَ الطفرة). فالنطاقُ
     # المقيس هو المسارُ كلُّه لا دالّةٌ بعينها — وإلّا قاس الاختبارُ **موضعَ**
@@ -350,6 +364,8 @@ class _OutboxConn:
 
     async def fetch(self, sql: str, *args):
         db = self.db
+        if "o.claim_token = $2" in sql:  # بعد TX-1: صفوفُ الدُّفعة المُؤجَّرة برمزها
+            return [dict(db.rows[i]) for i in args[0] if db.rows[i]["claim_token"] == args[1]]
         assert "FOR UPDATE OF o SKIP LOCKED" in sql, sql
         free = [
             r
@@ -358,7 +374,10 @@ class _OutboxConn:
             and r["retry_count"] < args[0]
             and (r["lease_until"] is None or r["lease_until"] <= db.now)
         ]
-        return [dict(r) for r in sorted(free, key=lambda r: r["outbox_id"])[: args[1]]]
+        return [
+            {"outbox_id": r["outbox_id"], "aggregate": r["entity_id"], "missing": 0}
+            for r in sorted(free, key=lambda r: r["outbox_id"])[: args[1]]
+        ]
 
     async def fetchval(self, sql: str, *args):
         if "FROM processed_events" in sql:
@@ -373,6 +392,8 @@ class _OutboxConn:
             return f"INSERT 0 {int(new)}"
         if s.startswith("INSERT INTO outbox_delivery_attempts"):
             return "INSERT 0 1"
+        if s.startswith("SELECT set_config("):  # حدودُ معاملة المطالبة الزمنيّة
+            return "SELECT 1"
         assert s.startswith("UPDATE event_outbox"), s
         if "outbox_id = ANY(" in s:  # TX-1: منحُ الإجارة للدُّفعة
             for oid in args[3]:

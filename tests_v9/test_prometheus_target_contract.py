@@ -331,3 +331,50 @@ def test_postgres_down_alert_still_keys_on_pg_up():
     down = [rule for rule in rules if rule.get("alert") == "PostgresDown"]
     assert down and down[0]["expr"].strip() == "pg_up == 0"
     assert down[0]["labels"]["severity"] == "critical"
+
+
+# ── the valve alerts (ADR-0048, addendum 4) ──
+# These read the expressions. test_valve_alert_rules_promtool.py evaluates them.
+def _valve_rules() -> dict[str, dict]:
+    groups = yaml.safe_load(ALERTS.read_text(encoding="utf-8"))["groups"]
+    [valves] = [group for group in groups if group["name"] == "valves"]
+    return {rule["alert"]: rule for rule in valves["rules"]}
+
+
+def test_the_valve_alerts_do_not_clear_because_the_service_is_gone():
+    """A plain selector returns nothing once the target is gone, and the alert would resolve."""
+    rules = _valve_rules()
+    for alert, metric in (
+        ("SahoolValveCloseUnconfirmed", "sahool_actuator_unconfirmed_closes"),
+        ("SahoolValveOpeningsNotRead", "sahool_actuator_openings_read_age_seconds"),
+    ):
+        assert f"last_over_time({metric}[7d])" in rules[alert]["expr"], alert
+
+
+def test_a_service_that_is_gone_and_a_close_given_up_raise_alerts_of_their_own():
+    rules = _valve_rules()
+    down = rules["SahoolValveServiceDown"]
+    assert 'up{job="actuator-service"} == 0' in down["expr"]
+    assert 'absent(up{job="actuator-service"})' in down["expr"]
+    given_up = rules["SahoolValveCloseGivenUp"]
+    assert "increase(sahool_actuator_end_closes_given_up_total[" in given_up["expr"]
+    assert {down["labels"]["severity"], given_up["labels"]["severity"]} == {"critical"}
+    assert "actuator-service" in {row[0] for row in _scrape_targets()}
+
+
+def test_the_down_alert_is_true_with_the_end_close_off_too():
+    """``up`` does not know the feature flag, so what depends on it is said with its condition."""
+    text = _valve_rules()["SahoolValveServiceDown"]["annotations"]
+    assert "nobody sends the CLOSE at the end" not in text["summary"]
+    condition = text["description"].index("With FEATURE_ACTUATOR_END_CLOSE on")
+    assert text["description"].index("end of an opening") > condition
+
+
+def test_every_metric_of_the_valve_alerts_is_one_the_service_reports():
+    source = (ROOT / "services/actuator-service/actuator_runtime.py").read_text(encoding="utf-8")
+    used = {
+        name
+        for rule in _valve_rules().values()
+        for name in re.findall(r"sahool_actuator_(\w+)", rule["expr"])
+    }
+    assert len(used) == 4 and all(f'"{name}"' in source for name in used), used

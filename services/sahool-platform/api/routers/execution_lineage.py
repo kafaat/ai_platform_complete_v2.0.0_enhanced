@@ -81,29 +81,30 @@ async def link_lineage_ref(
     try:
         async with tenant_connection(user) as conn:
             # كلّ مرجع يُربَط مرّةً (UNIQUE tenant,ref_type,ref_id) — ربط متكرّر آمن.
-            await conn.execute(
+            linked = await conn.fetchval(
                 """INSERT INTO lineage_link (lineage_id, tenant_id, ref_type, ref_id)
                    VALUES ($1, $2::uuid, $3, $4)
-                   ON CONFLICT (tenant_id, ref_type, ref_id) DO NOTHING""",
+                   ON CONFLICT (tenant_id, ref_type, ref_id) DO NOTHING RETURNING lineage_id""",
                 link["lineage_id"],
                 str(user.tenant_id),
                 link["ref_type"],
                 link["ref_id"],
             )
             # تدقيق: حدث domain عبر outbox ضمن المعاملة (best-effort داخل _emit).
-            await _emit_domain_event(
-                conn,
-                user,
-                "LINEAGE_LINKED",
-                "lineage_link",
-                link["lineage_id"],
-                {
-                    "lineage_id": link["lineage_id"],
-                    "ref_type": link["ref_type"],
-                    "ref_id": link["ref_id"],
-                },
-                critical=True,  # سلامة سلسلة المساءلة — fail-closed
-            )
+            if linked is not None:  # مرجعٌ مربوطٌ من قبل ⇒ لا كتابة ⇒ لا حدث
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "LINEAGE_LINKED",
+                    "lineage_link",
+                    link["lineage_id"],
+                    {
+                        "lineage_id": link["lineage_id"],
+                        "ref_type": link["ref_type"],
+                        "ref_id": link["ref_id"],
+                    },
+                    critical=True,  # سلامة سلسلة المساءلة — fail-closed
+                )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق

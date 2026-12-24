@@ -1037,7 +1037,7 @@
       "coverage_dimensions": {
         "backend": true,
         "routes": false,
-        "database": false,
+        "database": true,
         "events": true,
         "web": false,
         "mobile": false,
@@ -1045,7 +1045,7 @@
         "governance": false,
         "other_evidence": true
       },
-      "coverage_dimension_count": 3,
+      "coverage_dimension_count": 4,
       "dependency_count": 2,
       "dependent_count": 0,
       "runtime_verified": false,

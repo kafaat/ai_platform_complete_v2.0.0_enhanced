@@ -323,6 +323,7 @@ asyncpg>=0.30.0,<0.32.0
 prometheus-client==0.20.0
 pydantic==2.13.4
 httpx>=0.27.0
+PyJWT[crypto]==2.15.0
 
 # --- services/supervisor-agent/requirements.txt ---
 fastapi==0.136.3

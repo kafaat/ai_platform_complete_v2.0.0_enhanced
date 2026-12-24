@@ -2117,6 +2117,224 @@ def test_an_expense_link_needs_the_tasks_farm_and_field():
     assert out["control"] == out["stray"]
 
 
+# ── farm scope of the gateway routes (SAHOOL_FARM_SCOPE_ENFORCE, ADR-0053) ──
+
+
+async def _open_pin(live, farm) -> tuple[str, str]:
+    """A field on ``farm`` (None: on no farm) with one scouting pin."""
+    field, pin = (f"fti-{kind}-{uuid.uuid4().hex[:8]}" for kind in ("scope", "scopepin"))
+    await live.admin.execute(
+        "INSERT INTO fields (field_id, name, farm_id, tenant_id) VALUES ($1, $1, $2, $3::uuid)",
+        field,
+        farm,
+        live.tenant,
+    )
+    await live.admin.execute(
+        "INSERT INTO scouting_pins (pin_id, tenant_id, field_id, lat, lng, issue_category)"
+        " VALUES ($1, $2::uuid, $3, 15.3, 44.2, 'pest')",
+        pin,
+        live.tenant,
+        field,
+    )
+    return field, pin
+
+
+async def _rows(live, field: str) -> tuple:
+    """What the gateway routes can write for ``field``."""
+    return tuple(
+        [
+            await live.admin.fetchval(f"SELECT count(*) FROM {table} WHERE field_id = $1", field)
+            for table in (
+                "field_tasks",
+                "inspection_handoffs",
+                "inspection_evidence_versions",
+                "task_expense_links",
+            )
+        ]
+    )
+
+
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_a_gateway_write_follows_the_callers_farm_scope(monkeypatch, flag):
+    """Assign, accept, submit, reassign and the expense link, by a manager and an inspector with a
+    grant on the field's farm, without one, and by the tenant's owner. A refusal writes nothing."""
+    if flag:
+        monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", flag)
+    else:
+        monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
+    base = "/internal/field-tasks"
+
+    async def target():
+        got: dict = {}
+        async with Live() as live:
+            sub = {name: live.users[(live.tenant, name)] for name in ("manager", "inspector")}
+
+            async def journey(farm, *, owner_assigns=False):
+                field, pin = await _open_pin(live, farm)
+                steps, detail = {}, {}
+
+                async def post(step, path, body, name, role=None):
+                    before = await _rows(live, field)
+                    res = await live.fm.post(
+                        f"{base}{path}", json=body, headers=live.headers(name, role=role)
+                    )
+                    wrote = await _rows(live, field) != before
+                    assert wrote is (res.status_code == 200), (step, res.status_code, res.text)
+                    steps[step], detail[step] = res.status_code, res.json().get("detail")
+                    return res.json()
+
+                assignment = {
+                    "assigned_to": int(sub["inspector"]),
+                    "due_at": live.due_at.isoformat(),
+                    "priority": 2,
+                }
+                path = f"/fields/{field}/pins/{pin}/inspection-task"
+                made = await post("assign", path, assignment, "manager")
+                if owner_assigns and "task" not in made:
+                    made = await post("owner", path, assignment, "reviewer", "owner")
+                if "task" not in made:
+                    return steps, detail
+                task = made["task"]["task_id"]
+                handoff = f"/fields/{field}/tasks/{task}/handoff"
+                await post("accept", f"{handoff}/accept", {"expected_revision": 0}, "inspector")
+                finding = {
+                    "expected_revision": 1,
+                    "action": "submit",
+                    "reason": "seen",
+                    "notes": "n",
+                }
+                await post("submit", f"{handoff}/finding", finding, "inspector")
+                other = {
+                    "expected_revision": 2 if steps["submit"] == 200 else 0,
+                    "assigned_to": int(live.users[(live.tenant, "inspector2")]),
+                    "reason": "another shift",
+                }
+                await post("reassign", f"{handoff}/reassign", other, "manager")
+                entry = await live.ledger(farm=farm, field=field)
+                link = f"/farm-book/entries/{entry}/task"
+                await post("expense", link, {"task_id": task}, "manager")
+                return steps, detail
+
+            got["ungranted"] = await journey(live.other_farm, owner_assigns=True)
+            for user in sub.values():
+                await live.admin.execute(
+                    "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                    " VALUES ($1::uuid, $2, $3, 'test')",
+                    live.tenant,
+                    user,
+                    live.farm,
+                )
+            got["granted"] = await journey(live.farm)
+            got["no farm"] = await journey(None, owner_assigns=True)
+        return got
+
+    got = run(target())
+    steps = ("assign", "accept", "submit", "reassign", "expense")
+    assert got["granted"][0] == dict.fromkeys(steps, 200), got
+    # An expense of a field on no farm cannot be linked by anyone, with or without the switch.
+    no_farm_expense = {"expense": 422}
+    if not flag:  # off: any manager and assignee of the tenant, as before
+        assert got["ungranted"][0] == got["granted"][0], got
+        assert got["no farm"][0] == {**got["granted"][0], **no_farm_expense}, got
+        return
+    # A farm without a grant is not visible at all; a field on no farm is read, never written.
+    assert got["ungranted"][0] == {**dict.fromkeys(steps, 404), "owner": 200}, got
+    assert got["no farm"][0] == {**dict.fromkeys(steps, 403), "owner": 200, **no_farm_expense}, got
+    refused = {step: got["no farm"][1][step] for step in steps[:-1]}
+    assert refused == dict.fromkeys(steps[:-1], "farm_access_denied"), refused
+
+
+def test_a_field_stays_on_its_farm_until_the_gateway_write_commits(monkeypatch):
+    """The farm is checked before the write: another farm's manager must not move the field in
+    between, or the write would land on a farm its author may not write."""
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+    moves = []
+
+    async def target():
+        async with Live() as live:
+            import fm_task_inspection as routes  # importable once the service is loaded
+
+            check = routes.refuse_unwritable_field
+            move = "UPDATE fields SET farm_id = $1 WHERE field_id = $2"
+
+            async def then_move_it(conn, field_id):
+                await check(conn, field_id)
+                try:
+                    async with live.admin.transaction():
+                        await live.admin.execute("SET LOCAL lock_timeout = '200ms'")
+                        moves.append(await live.admin.execute(move, live.other_farm, field_id))
+                except asyncpg.LockNotAvailableError:
+                    moves.append("waits")
+
+            for name in ("manager", "inspector"):
+                await live.admin.execute(
+                    "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                    " VALUES ($1::uuid, $2, $3, 'test')",
+                    live.tenant,
+                    live.users[(live.tenant, name)],
+                    live.farm,
+                )
+            monkeypatch.setattr(routes, "refuse_unwritable_field", then_move_it)
+            task = await live.assign()
+            for verb, name, body in (
+                ("accept", "inspector", {"expected_revision": 0}),
+                (
+                    "finding",
+                    "inspector",
+                    {"expected_revision": 1, "action": "submit", "reason": "seen", "notes": "n"},
+                ),
+            ):
+                res = await live.handoff(task, verb, name, body)
+                assert res.status_code == 200, (verb, res.text)
+            during = list(moves)
+            # Once the write has committed the same move goes through.
+            return during, await live.admin.execute(move, live.other_farm, live.field)
+
+    assert run(target()) == (["waits"] * 3, "UPDATE 1")
+
+
+def test_without_v287_the_gateway_routes_work_as_with_the_switch_off(monkeypatch):
+    """The switch on where v287 is not applied (yet, or any more): its rule does not exist, so
+    nothing is asked of it and a manager without a grant assigns as before."""
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+    down = (ROOT / "migrations/v287_farm_access_grants.down.sql").read_text(encoding="utf-8")
+    connect = asyncpg.connect
+
+    async def target():
+        async with Live() as live:
+            app_role = await live._app_role()
+            unmigrated = await connect(ADMIN_DSN)
+
+            class Shared:
+                """The service's own connection, inside a transaction that takes v287 down."""
+
+                def __getattr__(self, name):
+                    return getattr(unmigrated, name)
+
+                async def close(self):
+                    return None
+
+            async def shared(*_args, **_kwargs):
+                return Shared()
+
+            taken_down = unmigrated.transaction()
+            await taken_down.start()
+            try:
+                await unmigrated.execute(down.replace("BEGIN;", "", 1).replace("COMMIT;", ""))
+                await unmigrated.execute(f'SET LOCAL ROLE "{app_role}"')
+                with monkeypatch.context() as patch:
+                    patch.setattr(asyncpg, "connect", shared)
+                    await live.assign()
+                return await unmigrated.fetchval(
+                    "SELECT count(*) FROM field_tasks WHERE field_id = $1", live.field
+                )
+            finally:
+                await taken_down.rollback()  # v287 and its grants are back as they were
+                await unmigrated.close()
+
+    assert run(target()) == 1
+
+
 # ── inspector-only meter gate (platform, reads inspection_handoffs) ─────────
 
 

@@ -954,6 +954,15 @@ v315_field_task_event_outbox.sql
 # v317: append-only specialty grants, server-side, owner-inserted, no self-grant (F180-N04). v316 is
 #   reserved for the water carrier.
 v317_user_specialty_grants.sql
+# v318: event identity is a caller command id (plus the transition it caused), never a calendar
+#   day; events gain correlation_id and causation_id; emit_event_with_threads (12 args) stores them
+#   and v18's 9-arg emit_event wraps it. Only held outbox rows are updated (aggregate_key). Takes
+#   ACCESS EXCLUSIVE on events and event_outbox: apply it with a small backlog. Before v240.
+v318_event_identity_and_trace_threads.sql
+# v319: a field activity's lifecycle on its own row (ACTIVITY-LIFECYCLE-CREATE-ONLY-01): status
+#   in_progress/cancelled, version, who/when, actuals and an append-only input journal (one
+#   completion, then corrections); a guard trigger refuses illegal moves. No row rewritten. Before v240.
+v319_activity_lifecycle.sql
 # v320: corrective findings from reviewed inspection evidence, the farm asset register and as-built
 #   records (owner field-management-service, ADR-0057). Needs v287, v292, v295 and v185.
 v320_corrective_findings_assets_as_built.sql
@@ -961,6 +970,10 @@ v320_corrective_findings_assets_as_built.sql
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.
 v309_weather_registration_per_tenant.sql
+# v316: automatic as-applied producer (ADR-0049): valve-run profile + actuator device on
+#   as_applied_irrigation_runs, and the meter_volume observation type. Additive; no new table or
+#   writer; RLS unchanged. Before v240.
+v316_automatic_as_applied_producer.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

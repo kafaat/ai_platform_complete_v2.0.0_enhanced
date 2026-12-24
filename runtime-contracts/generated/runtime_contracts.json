@@ -26,11 +26,13 @@
         "ACTUATOR_DISPATCH_POLL_SECONDS",
         "ACTUATOR_DISPATCH_RISK_ALLOWLIST",
         "ACTUATOR_DISPATCH_TENANT_IDS",
+        "ACTUATOR_END_CLOSE_TENANT_IDS",
         "ACTUATOR_IDEMPOTENCY_MODE",
         "ACTUATOR_LEGACY_V1_DEVICES",
         "ACTUATOR_MODE",
         "DATABASE_URL",
         "DECISION_SERVICE_URL",
+        "FEATURE_ACTUATOR_END_CLOSE",
         "FEATURE_AUTOMATION_RULES_ACTUATION",
         "FEATURE_DEVICE_MESH_TELEMETRY",
         "FEATURE_DISPATCH_ACTUATOR",
@@ -56,6 +58,7 @@
           "/healthz"
         ],
         "metrics": [
+          "/metrics",
           "/v1/idempotency/metrics"
         ],
         "readiness": [
@@ -71,6 +74,7 @@
         ],
         "metrics": [],
         "routes": [
+          "services/actuator-service/actuator_runtime.py",
           "services/actuator-service/routers/commands.py",
           "services/actuator-service/routers/health.py",
           "services/actuator-service/routers/metrics.py"
@@ -699,6 +703,7 @@
         "FIELD_SERVICE_TENANT_ASSERTION_PREVIOUS_KEY_ID",
         "FM_SCOUTING_VERIFICATION_ENABLED",
         "SAHOOL_ENV",
+        "SAHOOL_FARM_SCOPE_ENFORCE",
         "SCOUTING_DRAFT_ADVISOR_URL",
         "SCOUTING_DRAFT_PLATFORM_URL",
         "SERVICE_VERSION",
@@ -1985,6 +1990,8 @@
         "APPLY_NDVI_THRESHOLDS",
         "APP_ENV",
         "AQUACROP_ENABLED",
+        "AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED",
+        "AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS",
         "CANONICAL_LEARNING_DURABLE",
         "CANONICAL_LEARNING_HANDOFF_TIMEOUT_SECONDS",
         "COMPOSE_SERVER_AUTHORITATIVE_SPECTRAL_ENABLED",
@@ -2173,6 +2180,7 @@
           "services/sahool-platform/api/idempotency.py",
           "services/sahool-platform/api/imagery_automation.py",
           "services/sahool-platform/api/irrigation_activation_gate.py",
+          "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
           "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
           "services/sahool-platform/api/irrigation_recommendation_policy.py",
           "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
@@ -2649,6 +2657,7 @@
       "configuration": [
         "DATABASE_URL",
         "DECISION_SERVICE_URL",
+        "ENVIRONMENT",
         "NATS_URL",
         "SAHOOL_ENV",
         "SAHOOL_ROUTER_LOAD_POLICY",
@@ -2663,7 +2672,8 @@
         "SOIL_PROJECTION_READY_MAX_DEAD_LETTER",
         "SOIL_PROJECTION_READY_MAX_EXPIRED_LEASES",
         "SOIL_PROJECTION_READY_MAX_LAG_SECONDS",
-        "SOIL_PROJECTION_WORKER_ENABLED"
+        "SOIL_PROJECTION_WORKER_ENABLED",
+        "SOIL_REQUIRE_SIGNED_APPROVER"
       ],
       "container": {
         "dockerfile": "services/soil-service/Dockerfile",
@@ -2692,6 +2702,7 @@
           "services/soil-service/projection_jobs.py",
           "services/soil-service/projection_observability.py",
           "services/soil-service/router_registry.py",
+          "services/soil-service/routers/p5_certification.py",
           "services/soil-service/routers/soil_profile.py",
           "services/soil-service/soilgrids_client.py",
           "services/soil-service/spatial_validation.py"

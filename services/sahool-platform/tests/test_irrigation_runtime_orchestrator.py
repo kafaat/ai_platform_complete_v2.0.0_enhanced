@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -1076,6 +1077,30 @@ async def test_hourly_schedule_without_a_cap_would_exceed_the_share(monkeypatch)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("efficiency", "status"), [(None, "degraded"), (0.01, "degraded"), (0.8, "verified")]
+)
+async def test_a_schedule_with_net_volumes_is_never_verified(monkeypatch, efficiency, status):
+    """The solver finds nothing wrong; only the missing efficiency makes the volumes net."""
+    solve = mod.solve_hourly_energy_aware_mpc
+
+    def flawless(**kwargs):
+        return replace(solve(**kwargs), status="verified", limitations=[])
+
+    monkeypatch.setattr(mod, "solve_hourly_energy_aware_mpc", flawless)
+    monkeypatch.setattr(mod, "field_application_efficiency", AsyncMock(return_value=efficiency))
+    out, _, _ = await _hourly_with_well(monkeypatch, None, well=False)
+    assert out["status"] == status, out
+    assert bool(out["limitations"]) == (status == "degraded")
+    net, application = out["scheduled_irrigation_mm"], out["application"]
+    if status == "degraded":
+        assert application["volume_basis"] == "net" and application["gross_irrigation_mm"] is None
+    else:
+        assert application["volume_basis"] == "pumped"
+        assert application["gross_irrigation_mm"] == pytest.approx(net / efficiency, abs=1e-6)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("well_graph", [False, True], ids=["assignment", "persisted-graph"])
 async def test_approved_aquifer_share_caps_the_hourly_schedule(monkeypatch, well_graph):
     plan = _hourly_aquifer_plan("300")
@@ -1343,6 +1368,9 @@ def _salinity_row(*, ec=0.8, quality="certified", sample_id="sample-a", days_old
         "sample_id": sample_id if quality is not None else None,
         "sampled_at": datetime.now(UTC) - timedelta(days=days_old),
         "non_decision_grade_sample_present": False,
+        "pending_hazard_present": False,
+        "unvalidated_hazard_present": False,
+        "late_hazard_present": False,
     }
 
 

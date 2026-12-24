@@ -1536,7 +1536,9 @@ tables:
   soil_observation_supersessions:
     owner: soil-service
     writers: [soil-service]
-    readers: []
+    # sahool-platform: the water balance leaves a superseded soil-moisture reading out of its
+    # calibrated anchor (api/water_ledger_inputs.py, SM-05, #2006).
+    readers: [sahool-platform]
     source: "migrations/v159_soil_observation_supersession_current_pointer.sql"
   soil_profile_current:
     owner: soil-service

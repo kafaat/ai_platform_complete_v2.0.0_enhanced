@@ -11,7 +11,6 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.decision_service_client import get_execution_plan_state
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
@@ -41,13 +40,19 @@ from api.irrigation_engineering_workspace import (
 from api.irrigation_manual_execution import (
     ApprovedPlanRefused,
     DeviationReasonRequired,
-    ManualAsAppliedResult,
+    ManualAsAppliedResult,  # noqa: F401 - response-schema compatibility
+    ManualConfirmationResult,
     ManualExecutionConfirmation,  # noqa: F401 - request-schema compatibility
     ManualExecutionConfirmRequest,
     ManualExecutionState,
+    ManualExecutionTransitionRequest,
     ManualRecommendationInput,
+    ManualReservationRefused,
     derive_manual_as_applied,
     live_plan_recheck,
+    manual_reservation_fields,
+    manual_transition_reservation,
+    settle_confirmed_manual_execution,
     transition_manual_execution,
 )
 from api.irrigation_manual_ledger_bridge import (
@@ -57,12 +62,12 @@ from api.irrigation_manual_ledger_bridge import (
     build_manual_water_ledger_event,
     verify_manual_as_applied,
 )
-from api.irrigation_source_binding import aquifer_allocation_blocker
 from api.persisted_canonical_repositories import (
     CapabilityInputsUnavailable,
     publish_irrigation_capability_graph,
 )
 from api.platform_runtime import require_permission, tenant_connection
+from api.routers.rbac import require_specialist_approver
 
 router = APIRouter(prefix="/api/v1/irrigation/engineering", tags=["irrigation-engineering"])
 
@@ -198,11 +203,6 @@ class ManualExecutionCreateRequest(BaseModel):
     execution_plan_id: str
     mode: str
     idempotency_key: str
-
-
-class ManualExecutionTransitionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    target_state: ManualExecutionState
 
 
 @router.get("/manual-executions")
@@ -391,32 +391,25 @@ async def transition_manual_execution_endpoint(
                 "valid_until"
             ] <= datetime.now(UTC):
                 raise HTTPException(status_code=409, detail="EXECUTION_WINDOW_EXPIRED")
+            if target == ManualExecutionState.APPROVED:
+                await require_specialist_approver(conn, user, "irrigation", row["created_by"])
             plan_recheck = (
                 await _live_plan_recheck(row, str(user.tenant_id))
                 if target == ManualExecutionState.STARTED
                 else None
             )
-            if target == ManualExecutionState.STARTED:
-                # Manual confirmation is not a machine-dispatch request. Until the
-                # governed reservation and source-meter settlement lifecycle is wired,
-                # a known well must not start by bypassing the MPC water-source gate.
-                now = datetime.now(UTC)
-                if now >= row["valid_until"]:
-                    raise HTTPException(status_code=409, detail="EXECUTION_WINDOW_EXPIRED")
-                blocker = await aquifer_allocation_blocker(
+            try:  # DECISION-01: approve reserves, start activates, cancel releases the water
+                reservation = await manual_transition_reservation(
                     conn,
-                    row["field_id"],
                     tenant_id=str(user.tenant_id),
-                    season_id=row["season_id"],
-                    start=now,
-                    end=row["valid_until"],
+                    row=row,
+                    execution_id=execution_id,
+                    current=current,
+                    target=target,
+                    req=req,
                 )
-                if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
-                    raise HTTPException(
-                        status_code=409, detail="AQUIFER_MANUAL_RESERVATION_REQUIRED"
-                    )
-                if blocker is not None:
-                    raise HTTPException(status_code=409, detail=blocker)
+            except ManualReservationRefused as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
             column = {
                 ManualExecutionState.APPROVED: "approved_at",
                 ManualExecutionState.STARTED: "started_at",
@@ -444,18 +437,23 @@ async def transition_manual_execution_endpoint(
             }
             if plan_recheck:
                 event_body["plan_recheck"] = plan_recheck
+            event_body.update(manual_reservation_fields(reservation, req.emergency_reason))
             await _append_execution_event(
                 conn, user, execution_id, current.value, target.value, event_body
             )
-    return {"execution_id": execution_id, "state": target.value}
+    return {
+        "execution_id": execution_id,
+        "state": target.value,
+        **manual_reservation_fields(reservation),
+    }
 
 
-@router.post("/manual-executions/{execution_id}/confirm", response_model=ManualAsAppliedResult)
+@router.post("/manual-executions/{execution_id}/confirm", response_model=ManualConfirmationResult)
 async def confirm_manual_execution(
     execution_id: str,
     req: ManualExecutionConfirmRequest,
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
-) -> ManualAsAppliedResult:
+) -> ManualConfirmationResult:
     async with tenant_connection(user) as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
@@ -496,6 +494,9 @@ async def confirm_manual_execution(
                 result = derive_manual_as_applied(rec, req.confirmation)
             except DeviationReasonRequired as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
+            settlement = await settle_confirmed_manual_execution(  # DECISION-01
+                conn, tenant_id=str(user.tenant_id), execution_id=execution_id, as_applied=result
+            )
             await conn.execute(
                 """UPDATE irrigation_manual_executions SET state='confirmed', confirmed_at=now(),
                    started_at=$2, stopped_at=$3, completion_ratio=$4, confirmation=$5::jsonb,
@@ -510,9 +511,7 @@ async def confirm_manual_execution(
                 result.as_applied_digest,
                 result.ledger_eligible,
             )
-            # IRRIGATION-MANUAL-CONFIRM-HAS-NO-ACTOR-01: the measurement step recorded no actor and no
-            # event — the one transition that carries the as-applied water. It now writes the
-            # append-only event with the confirming actor, the live plan re-check and the deviation.
+            # IRRIGATION-MANUAL-CONFIRM-HAS-NO-ACTOR-01: actor, plan re-check and deviation.
             event_body = {
                 "execution_id": execution_id,
                 "from": ManualExecutionState.STOPPED.value,
@@ -522,6 +521,7 @@ async def confirm_manual_execution(
                 "deviation_pct": result.deviation_pct,
                 "deviation_reason": result.deviation_reason,
                 "plan_recheck": plan_recheck,
+                **({"aquifer_settlement": settlement} if settlement is not None else {}),
             }
             await _append_execution_event(
                 conn,
@@ -531,7 +531,11 @@ async def confirm_manual_execution(
                 ManualExecutionState.CONFIRMED.value,
                 event_body,
             )
-    return result
+    return ManualConfirmationResult(
+        **result.model_dump(),
+        aquifer_settlement=settlement,
+        plan_violations=plan_recheck["violations"],
+    )
 
 
 # ── IRR-X1.3 Verified As-Applied + Water Ledger Bridge ───────────────────────

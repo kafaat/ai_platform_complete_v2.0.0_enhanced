@@ -49,11 +49,12 @@ def test_platform_domain_route_budget_remains_unchanged_after_infra_exclusion():
     # 625/621 → 623/619 (#1766, option a): POST {region}/evidence and POST {region}/adapt
     # retired (request-payload proposals that persisted nothing); the ceiling stays 623.
     # Owner-bound irrigation graph publication adds one domain route within the ceiling.
+    # WAT-11: the authorized writer of observed water quality samples.
     # DW-01/DW-02 (#1999): the platform becomes the only writer of notification_delivery and
     # market_sales_listings; the agent and the MCP server call one internal route each.
-    assert len(raw) == 626, f"raw platform routes: {len(raw)}"
+    assert len(raw) == 627, f"raw platform routes: {len(raw)}"
     assert len(infrastructure) == 4, f"infrastructure routes: {len(infrastructure)}"
-    assert len(domain) == 622, f"domain routes: {len(domain)}"
+    assert len(domain) == 623, f"domain routes: {len(domain)}"
     assert len(raw) == len(infrastructure) + len(domain)
     assert len(domain) <= budget, (
         "Platform domain-route budget exceeded:\n"

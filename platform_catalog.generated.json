@@ -70,6 +70,23 @@
     },
     {
       "approval_required": false,
+      "capability_id": "actuator-service.openings.unconfirmed-closes",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /v1/openings/unconfirmed-closes"
+      ],
+      "idempotency_required": false,
+      "kind": "query",
+      "owner": "actuator-service",
+      "producer": "actuator-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "agriai-engine.plan",
       "consumers": [],
       "curated": false,
@@ -10372,6 +10389,25 @@
     },
     {
       "approval_required": false,
+      "capability_id": "sahool-platform.irrigation.water-sources.source_id",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples"
+      ],
+      "idempotency_required": true,
+      "kind": "command",
+      "owner": "sahool-platform",
+      "producer": "sahool-platform",
+      "required_context": [
+        "tenant"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "sahool-platform.lab.samples",
       "consumers": [
         "frontend"
@@ -14380,6 +14416,26 @@
     },
     {
       "approval_required": false,
+      "capability_id": "soil-service.soil.fields.field_id",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations",
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "soil-service",
+      "producer": "soil-service",
+      "required_context": [
+        "field"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "soil-service.soil.ingest",
       "consumers": [
         "frontend"
@@ -18047,20 +18103,20 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 852,
+    "capabilities": 855,
     "capabilities_approval_gated": 6,
-    "capabilities_field_scoped": 100,
-    "capabilities_idempotent": 79,
+    "capabilities_field_scoped": 101,
+    "capabilities_idempotent": 80,
     "capabilities_season_scoped": 10,
-    "capabilities_tenant_scoped": 482,
+    "capabilities_tenant_scoped": 483,
     "components": 37,
     "cross_service_duplicate_method_paths": 12,
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1191,
-    "ui_waivers": 54,
-    "unique_method_path": 1068
+    "route_rows": 1196,
+    "ui_waivers": 55,
+    "unique_method_path": 1072
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18181,6 +18237,7 @@
       "classification": "standard_observability",
       "classified": true,
       "components": [
+        "actuator-service",
         "agriai-engine",
         "ai_agronomist",
         "auth",
@@ -18322,7 +18379,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "5edae2454b8924ab2af30bc8c4e205dee4c60587bfe7cc1a6ac7789cdd10437a",
+  "fingerprint": "769be44966c75ed09aa897cf65580314a4b6be3b408d42fdfc6e01f2bc98c936",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18376,16 +18433,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1366,
+      "edge_count": 1420,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 749,
+        "READS": 797,
         "ROUTES_TO": 87,
-        "WRITES": 455
+        "WRITES": 461
       }
     },
     "u3_wiring_ownership": {
@@ -18776,6 +18833,13 @@
       "owner": "sahool-platform",
       "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
       "waiver_id": "ui-waiver-054"
+    },
+    {
+      "endpoint": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
+      "expires_on": "2027-03-31",
+      "owner": "sahool-platform",
+      "tracking": "WAT-11-WATER-QUALITY-ENTRY-UI",
+      "waiver_id": "ui-waiver-055"
     }
   ]
 }

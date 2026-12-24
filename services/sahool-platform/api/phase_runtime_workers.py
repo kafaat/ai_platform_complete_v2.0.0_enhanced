@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import os
 from collections.abc import Iterable
 from typing import Any
@@ -626,18 +627,23 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
         manual_entry_takes_precedence,
         reported_irrigation,
     )
+    from api.water_ledger_compute import catch_up_past_days
     from api.water_ledger_inputs import (
         RAIN_RECONCILE_WINDOW_DAYS,
         RAIN_SOURCE_FORECAST,
+        balance_disagreement,
+        calibrated_sensor_prior,
         daily_kc,
         et0_product_is_reference,
         et0_weather_inputs,
         field_elevation_m,
+        irrigation_response,
         ledger_root_zone,
         observed_rain_by_date,
         rain_provenance,
         rain_reconcile_start,
         rebuild_rain_chain,
+        withdrawn_anchors,
     )
     from api.weather_service_client import (
         get_et0_product,
@@ -689,6 +695,14 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         flush=True,
                     )
                     continue
+                try:  # apart: whatever becomes of the past days, today is computed
+                    async with conn.transaction():
+                        await _set_tenant(conn, row["tenant_id"])
+                        await catch_up_past_days(conn, field_id=field_id)
+                except Exception as exc:  # noqa: BLE001 — the days stay as they were, and hold
+                    logging.getLogger(__name__).warning(
+                        "past ledger days of %s not settled: %s", field_id, type(exc).__name__
+                    )
                 try:
                     # WORKER-TENANT-GUC-SET-OUTSIDE-ANY-TRANSACTION-01: set_config(…, true) يعيش داخل
                     # معاملةٍ فقط؛ بلاها يزول قبل القراءة التالية (صفر صفوف تحت FORCE RLS). ثلاث معاملات
@@ -714,7 +728,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         # the chain from field capacity. The prior balance is the latest row that
                         # has one; an uncomputed worker row in between is a skipped day.
                         prev = await conn.fetchrow(
-                            "SELECT depletion_mm, ledger_date FROM water_ledger"
+                            "SELECT depletion_mm, ledger_date, irrigation_mm FROM water_ledger"
                             " WHERE field_id=$1 AND ledger_date < $2"
                             " AND NOT (created_by IS NOT DISTINCT FROM $3 AND decision IS NULL)"
                             " ORDER BY ledger_date DESC LIMIT 1",
@@ -735,6 +749,15 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             today,
                         )
                         reconcile_from = rain_reconcile_start(window_rows, today, AUTO_CREATED_BY)
+                        # A stored day that starts from a calibrated reading keeps that start
+                        # unless evidence that came in since shows it does not hold.
+                        withdrawn = await withdrawn_anchors(
+                            conn,
+                            tenant_id=str(row["tenant_id"]),
+                            field_id=field_id,
+                            ledger_tz=ledger_tz,
+                            rows=window_rows,
+                        )
                         # DAILY-WATER-LEDGER-SKIPPED-DAYS-DROP-CONSUMPTION-01: أيّامٌ بلا قيدٍ بين
                         # آخر قيدٍ واليوم يُقدَّر استهلاكُها ويُطرَح ريُّها المسجَّل (لا تُسقَط).
                         # يوماً بيوم (لا مجموعاً): القصُّ بعد كلّ يوم، وريٌّ مجهولٌ في يومٍ متخطّى
@@ -838,8 +861,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             flush=True,
                         )
                         continue
-                    rain_updates: list[dict] = []
-                    rebuilt_prev_depletion = None
+                    observed = {}
                     if reconcile_from is not None:
                         try:
                             observed = observed_rain_by_date(
@@ -850,9 +872,6 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                     end_date=(today - _dt.timedelta(days=1)).isoformat(),
                                     tenant_id=str(row["tenant_id"]),
                                 )
-                            )
-                            rain_updates, rebuilt_prev_depletion = rebuild_rain_chain(
-                                window_rows, observed, today, AUTO_CREATED_BY
                             )
                         except Exception as exc:  # noqa: BLE001 — أرشيفٌ غائب أو قيدٌ لا يُبنى ⇒ يبقى التوقّع معلَناً
                             # Declared, not silent: an archive that always fails would otherwise
@@ -867,7 +886,22 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                 ),
                                 flush=True,
                             )
-                            rain_updates, rebuilt_prev_depletion = [], None
+                    try:
+                        rain_updates, rebuilt_prev_depletion = rebuild_rain_chain(
+                            window_rows, observed, today, AUTO_CREATED_BY, withdrawn=withdrawn
+                        )
+                    except Exception as exc:  # noqa: BLE001 — a row that cannot be rebuilt keeps its values
+                        print(
+                            json.dumps(
+                                {
+                                    "worker": "water_ledger",
+                                    "skip": "ledger_chain_rebuild_failed",
+                                    "error": type(exc).__name__,
+                                }
+                            ),
+                            flush=True,
+                        )
+                        rain_updates, rebuilt_prev_depletion = [], None
                     t_max, t_min = day0.get("temp_max_c"), day0.get("temp_min_c")
                     # ميّز «هطول معلن = 0» عن «هطول مفقود» — الأخير يُفترَض 0 بإعلان لا صامتاً.
                     _precip = day0.get("precipitation_mm")
@@ -959,7 +993,50 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             if reported_irrigation_mm is not None
                             else float(irr["mm"] or 0.0)
                         )
+                        # SM-05: a reading from yesterday under an approved calibration is the
+                        # measured prior depletion; it replaces the carried chain and the
+                        # estimate of skipped days. Without one the chain stands, as before.
+                        sensor_prior, sensor_trace = await calibrated_sensor_prior(
+                            conn,
+                            tenant_id=str(row["tenant_id"]),
+                            field_id=field_id,
+                            ledger_date=today,
+                            ledger_tz=ledger_tz,
+                            zone=zone,
+                        )
+                        drift = {"disagrees": False}
+                        response = {"checked": False}
+                        prev_is_yesterday = bool(
+                            prev and prev["ledger_date"] == today - _dt.timedelta(days=1)
+                        )
+                        if sensor_prior is not None and prev_is_yesterday:
+                            # Yesterday's carried value, before the sensor replaces it. Only
+                            # yesterday's own row describes the moment the probe read: an older
+                            # balance has days of unbooked use between it and the reading, and
+                            # comparing the two would flag a disagreement that is only the gap.
+                            drift = balance_disagreement(
+                                prev_depletion, sensor_prior, sensor_trace.get("uncertainty_mm")
+                            )
+                            # SM-07: yesterday was irrigated, so the same comparison is the
+                            # soil's response to that water.
+                            response = irrigation_response(prev["irrigation_mm"], drift)
+                        if sensor_prior is not None:
+                            logging.getLogger(__name__).info(
+                                "water ledger %s %s: prior depletion %.2f mm from %s under %s",
+                                field_id,
+                                today,
+                                sensor_prior,
+                                sensor_trace.get("observation_id"),
+                                sensor_trace.get("calibration_id"),
+                            )
+                            prev_depletion = sensor_prior
+                            missing_days, gap_irrigation_mm = 0, []
+                            gap_unobserved = gap_untracked = False
                         entry = compute_daily_ledger_entry(
+                            prior_from_calibrated_sensor=sensor_prior is not None,
+                            calibrated_sensor_disagrees=bool(drift.get("disagrees")),
+                            irrigation_response=response.get("verdict"),
+                            calibrated_sensor_notes=sensor_trace["day_notes"],
                             prev_depletion_mm=prev_depletion,
                             taw_mm=zone["taw_mm"],
                             raw_mm=zone["raw_mm"],

@@ -123,28 +123,12 @@
       "ratchet_identity": "IRR-001:declared_above_evidence:evidence-maturity"
     },
     {
-      "assessed_maturity": 2,
-      "capability_id": "IRR-002",
-      "declared_maturity": 3,
-      "finding_id": "IRR-002:declared_above_evidence",
-      "kind": "declared_above_evidence",
-      "ratchet_identity": "IRR-002:declared_above_evidence:evidence-maturity"
-    },
-    {
       "assessed_maturity": 1,
       "capability_id": "IRR-003",
       "declared_maturity": 0,
       "finding_id": "IRR-003:evidence_above_declared",
       "kind": "evidence_above_declared",
       "ratchet_identity": "IRR-003:evidence_above_declared:evidence-maturity"
-    },
-    {
-      "assessed_maturity": 2,
-      "capability_id": "IRR-005",
-      "declared_maturity": 3,
-      "finding_id": "IRR-005:declared_above_evidence",
-      "kind": "declared_above_evidence",
-      "ratchet_identity": "IRR-005:declared_above_evidence:evidence-maturity"
     },
     {
       "assessed_maturity": 2,
@@ -387,9 +371,9 @@
     "baseline_source": "docs/capability-registry/reconciliation_drift_baseline.json",
     "classes": {
       "evidence_maturity": {
-        "baseline_count": 41,
+        "baseline_count": 39,
         "new": [],
-        "observed_count": 41,
+        "observed_count": 39,
         "stale": []
       },
       "registry_reconciliation": {
