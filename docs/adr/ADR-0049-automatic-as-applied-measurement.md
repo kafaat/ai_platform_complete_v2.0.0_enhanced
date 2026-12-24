@@ -73,9 +73,12 @@ The first version could book the wrong water, and the same water twice, as measu
   plan window, and a command confirms one run only (receipt id `cmd:<command_id>`, unique per
   actuator; reuse is `COMMAND_ALREADY_USED_BY_ANOTHER_RUN`). The plan carries its
   `application_profile` (digest-bound for a valve; the swept-controller digest is unchanged).
-- **A provisional run has exits.** It holds the field's applied water at `volume_untracked` only
-  while unbooked, not re-anchored in the ledger after it, and within
-  `PROVISIONAL_RUN_BLOCKING_HOURS` (72); after that it is listed as `carried_unmeasured`.
+- **A provisional run has exits.** It holds the field's applied water at `volume_untracked` until its
+  water is booked or the ledger re-anchors after it (a person's entry, a zero depletion or a
+  bootstrap row dated after the run); then it is listed as `carried_unmeasured`. The first version
+  also released it after 72 hours. That was wrong: the balance still lacked the water, and the
+  advice read it as `recorded`. The cost of the correction: a run nobody can measure keeps the
+  field's depletion an upper bound, and its canonical manual target refused, until such an anchor.
 - **Conflict base is the meter** (|meter − flow×time| / meter > 15 %; a zero meter against
   measured flow is a conflict of unbounded size). flow × time needs at least
   `FLOW_MIN_SAMPLES_PER_HALF` (2) samples in each half of the confirmed interval (re-review: the
@@ -129,25 +132,32 @@ The first version could book the wrong water, and the same water twice, as measu
 - **What the evidence cannot support is held.** The readings stay, nothing is booked, and the run is
   reported by name on every change:
   - `VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT`: more than `maximum_flow_lps` of the capability graph the
-    run was authorized with, times the confirmed open time, plus 15 %. With no graph (or a blocked
+    run was authorized with, from the moment the OPEN was sent (its ack may come late) to the
+    confirmed CLOSE, plus 15 %. With no graph (or a blocked
     one, flow 0) there is no invented limit: the run is booked and says
     `HARDWARE_FLOW_LIMIT_NOT_ON_RECORD`, as a warning.
-  - `METER_ZERO_WHILE_FLOW_MEASURED`: a meter that did not move is no proof of zero water. Any other
-    meter/flow conflict keeps the meter and is reported beside the booking.
+  - `METER_ZERO_WHILE_FLOW_MEASURED`: a meter that did not move while any flow reading inside the
+    open interval was positive, also when flow x time itself cannot be used. Any other meter/flow
+    conflict keeps the meter and is reported beside the booking.
   - `METER_SHARED_WITH_OVERLAPPING_VALVE`: the meter also measured another valve open in the same
     bracket. A meter row names one valve, so sharing shows in two ways: the meter was moved between
     valves (its readings are in the other valve's runs), or two meter rows report the same totals at
-    the same instants. A meter moved before any of the runs was read leaves no trace and is not seen.
+    the same instants. What cannot be detected: a meter registered to one valve that physically
+    measures another valve, or both. The platform books what the registration says. The same holds
+    for a meter moved before any of the runs was read.
   - `MANUAL_IRRIGATION_VERIFIED_FOR_SAME_WINDOW`: a verified or booked manual irrigation of the field
     overlaps the open time.
 - **Why a manual booking holds the run instead of only flagging it.** A manual execution, on `main`
   and in PR 2004 (whose reservation is keyed by `manual_execution` and the execution id), names the
   field, the start and stop and a volume. It names no valve and no meter device, so nothing on record
-  says whether it is this run's water or other water. A booked run is never undone, while a held one
-  loses nothing: the readings stay and the next advice is told that water was applied. When the
-  automatic run was booked first, the later manual booking is reported on the next pass with the same
-  name; the manual route itself is not changed here. A held run needs a person: there is no release
-  command yet.
+  says whether it is this run's water or other water. A booked run is never undone. A held one keeps
+  its readings, but its water is missing from the balance: if it was other water, the depletion is
+  too high by it, and the applied water reads `volume_untracked` until the ledger re-anchors.
+  **When the automatic run was booked first, the later manual booking is added to it**: both stand in
+  the ledger, and the next pass within 7 days only warns with the same name, because the manual route
+  is not changed here. A held run needs a person: there is no release command yet, only a ledger
+  entry dated after the run. After 7 days the sweep stops retrying a held run (verified but unbooked
+  water excepted); its hold on the applied water does not end with that.
 - **One pass is bounded.** 60 s in all, 15 s per run, 5 s per answer of decision-service, 200 runs per
   tenant. Two reads in a row without an answer end the asking for the whole pass. What is left is
   counted (`deferred`, `tenants_deferred`) and logged. Runs never tried go first, newest first, then
@@ -195,7 +205,7 @@ The first version could book the wrong water, and the same water twice, as measu
   a signed close on MQTT, timer-closed runs stay provisional.
 - A dispatched run the sweep cannot register (no plan id, season, area or approved depth, or
   decision-service unreachable) is reported but has no run row, so the applied-water status does
-  not hold the next advice for it.
+  not hold the next advice for it: that advice can still read `recorded`.
 - A plan that targets zones of a field is refused (`PLAN_ZONE_AREA_UNKNOWN`): no zone area is read.
 - The recommendation response does not yet list `carried_unmeasured` runs (its route tests use
   fakes this read would break); `provisional_automatic_runs()` returns them.
