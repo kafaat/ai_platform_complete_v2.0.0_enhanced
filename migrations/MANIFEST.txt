@@ -963,6 +963,9 @@ v318_event_identity_and_trace_threads.sql
 #   in_progress/cancelled, version, who/when, actuals and an append-only input journal (one
 #   completion, then corrections); a guard trigger refuses illegal moves. No row rewritten. Before v240.
 v319_activity_lifecycle.sql
+# v320: corrective findings from reviewed inspection evidence, the farm asset register and as-built
+#   records (owner field-management-service, ADR-0057). Needs v287, v292, v295 and v185.
+v320_corrective_findings_assets_as_built.sql
 # v309: weather registrations unique per (cell, field), so per tenant; the answer no longer
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.
