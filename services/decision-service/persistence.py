@@ -3040,10 +3040,12 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                        p.decision_value_digest AS plan_decision_value_digest,
                        p.target_zone_ids, p.required_resources, p.constraints,
                        d.review_state, d.decision_value_digest AS current_decision_value_digest,
-                       d.field_id,
+                       d.field_id, d.created_at AS decided_at,
                        COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
                        a.dispatch_authorization_id, a.authorized_at,
-                       x.execution_request_id, x.target_type, x.target_id, x.command_payload
+                       x.execution_request_id, x.target_type, x.target_id, x.command_payload,
+                       x.status AS request_state, x.receipt_status, x.receipt_payload,
+                       extract(epoch FROM now() - x.received_at)::float8 AS receipt_age_s
                   FROM decision_execution_plans p
                   JOIN decision_record d
                     ON d.tenant_id = p.tenant_id AND d.decision_id = p.decision_id
@@ -3065,6 +3067,20 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
     def _iso(v: Any) -> Any:
         return v.isoformat() if hasattr(v, "isoformat") else v
 
+    # What the adapter said about the request, and how long ago on this database's clock: a refused
+    # command leaves no other trace, and the platform returns the water it held only on this proof.
+    said = _jsonish(row["receipt_payload"])
+    said = said if isinstance(said, dict) else {}
+    receipt = (
+        {
+            "status": row["receipt_status"],
+            "reason": said.get("reason") or said.get("device_validation"),
+            "nothing_sent": said.get("nothing_sent") is True,
+            "age_s": row["receipt_age_s"],
+        }
+        if row["receipt_status"]
+        else None
+    )
     plan_digest = row["plan_decision_value_digest"]
     bound = (
         row["review_state"] == "approved"
@@ -3086,6 +3102,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
         "current_decision_value_digest": row["current_decision_value_digest"],
         "bound": bound,
         "field_id": row["field_id"],
+        "decided_at": _iso(row["decided_at"]),
         "season_id": row["season_id"],
         "target_zone_ids": _jsonish(row["target_zone_ids"]) or [],
         "required_resources": _jsonish(row["required_resources"]) or [],
@@ -3098,6 +3115,8 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                 "target_type": row["target_type"],
                 "target_id": row["target_id"],
                 "command_payload": _jsonish(row["command_payload"]) or {},
+                "state": row["request_state"],
+                "receipt": receipt,
             }
             if row["execution_request_id"]
             else None

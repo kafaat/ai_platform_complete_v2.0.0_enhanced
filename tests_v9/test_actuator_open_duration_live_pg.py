@@ -692,6 +692,46 @@ async def test_every_path_drops_an_open_past_its_publish_window(
     ]
 
 
+@pytest.mark.parametrize("stalls_at", ["_validate_dispatch_device", "_prepare_publication"])
+async def test_an_open_claimed_too_long_ago_is_not_sent(
+    runtime, world, dispatch, monkeypatch, stalls_at
+):
+    """The process froze between the claim and the broker (ADR-0058 §10): another actuator may have
+    refused the request since and its water may be back in the share."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    real = getattr(runtime, stalls_at)
+
+    async def stalled(*args, **kw):
+        answer = await real(*args, **kw)
+        await asyncio.sleep(0.6)
+        return answer
+
+    monkeypatch.setattr(runtime, stalls_at, stalled)
+    monkeypatch.setattr(runtime, "OPEN_CLAIM_MAX_AGE_SEC", 0.5)
+    monkeypatch.setattr(runtime, "FEATURE_ACTUATOR_END_CLOSE", "true")
+    [receipt] = (await dispatch(tenant, _item(device, "open", {"duration_sec": 60}))).receipts
+    assert _Broker.published == [] and receipt["receipt_status"] == "failed"
+    said, rows = receipt["receipt_payload"], await _rows(tenant)
+    if stalls_at == "_validate_dispatch_device":
+        assert (said["reason"], said["nothing_sent"], rows) == ("claim_too_old", True, [])
+    else:  # its row was there before: the row, not the receipt, says that nothing was sent
+        assert [r["delivery_state"] for r in rows] == ["publish_failed"]
+        assert "nothing_sent" not in said
+    assert not runtime._checks_owed and not runtime._openings  # nothing to close, now or at its end
+
+    closed = await dispatch(tenant, _item(device, "close", {}))  # a CLOSE has no such limit
+    assert _wire() == ["CLOSE"] and closed.receipts[0]["receipt_status"] == "accepted"
+
+
+async def test_an_open_claimed_in_time_is_sent(runtime, world, dispatch, monkeypatch):
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "OPEN_CLAIM_MAX_AGE_SEC", 10.0)
+    await dispatch(tenant, _item(device, "open", {"duration_sec": 60}))
+    assert _wire() == ["OPEN"]
+
+
 async def test_dispatch_says_so_when_the_outcome_of_an_open_is_unknown(
     runtime, world, dispatch, monkeypatch
 ):

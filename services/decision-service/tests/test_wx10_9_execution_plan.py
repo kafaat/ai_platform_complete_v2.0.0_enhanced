@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -324,8 +325,10 @@ def test_plan_state_says_what_was_approved_and_what_was_dispatched():
     """The settlement of a dispatched run (ADR-0049) has no other source for these."""
     from persistence import (
         authorize_dispatch,
+        claim_execution_request,
         create_execution_request,
         get_execution_plan_state,
+        record_execution_receipt,
     )
 
     did, rid, lin = _run(_seed())
@@ -335,6 +338,8 @@ def test_plan_state_says_what_was_approved_and_what_was_dispatched():
     assert state["required_resources"] == [{"type": "water"}]
     assert state["constraints"] == {"max_mm": 20}
     assert "field_id" in state and "season_id" in state
+    # When the decision was made: a reservation refuses one made before the field's last run was known.
+    assert datetime.fromisoformat(state["decided_at"]) <= datetime.now(UTC)
     assert state["dispatch_authorization_id"] is None and state["authorized_at"] is None
     assert state["execution_request"] is None
 
@@ -387,7 +392,31 @@ def test_plan_state_says_what_was_approved_and_what_was_dispatched():
         "target_type": "equipment",
         "target_id": "valve-1",
         "command_payload": command,
+        "state": "queued",
+        "receipt": None,
     }
+
+    # What became of it: the platform returns the water it held only on the adapter's own word.
+    request_id = request["execution_request_id"]
+    claim = {"tenant_id": TENANT, "execution_request_id": request_id, "adapter_id": "act"}
+    _run(claim_execution_request(**claim, adapter_kind="equipment", delivery_token="t-1"))
+    state = _run(get_execution_plan_state(tenant_id=TENANT, execution_plan_id=plan_id))
+    assert state["execution_request"]["state"] == "delivering"
+    assert state["execution_request"]["receipt"] is None
+    recorded = _run(
+        record_execution_receipt(
+            **claim,
+            delivery_token="t-1",
+            receipt_id="rcpt-" + uuid4().hex,
+            receipt_status="failed",
+            receipt_payload={"device_validation": "device_not_online", "nothing_sent": True},
+        )
+    )
+    assert recorded["status"] == "ok", recorded
+    state = _run(get_execution_plan_state(tenant_id=TENANT, execution_plan_id=plan_id))
+    receipt = state["execution_request"]["receipt"]
+    assert state["execution_request"]["state"] == "failed" and 0 <= receipt.pop("age_s") < 60
+    assert receipt == {"status": "failed", "reason": "device_not_online", "nothing_sent": True}
 
 
 def test_a_legacy_approval_without_a_bound_version_cannot_be_planned():
