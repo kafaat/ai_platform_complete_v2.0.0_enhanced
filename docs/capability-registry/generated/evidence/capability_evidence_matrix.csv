@@ -32,7 +32,7 @@ IRR-004,Water balance,irrigation,2,2,aligned,4,True,True,True,False,False,False,
 IRR-005,Irrigation recommendation,irrigation,3,2,declared_above_evidence,6,True,True,True,False,True,False,False,True,False,True,False,False
 IRR-006,Irrigation scheduling,irrigation,3,3,aligned,5,True,False,True,False,True,False,False,True,True,False,False,False
 IRR-007,Pump and valve control,irrigation,3,2,declared_above_evidence,5,True,False,True,True,False,False,False,True,False,True,False,False
-IRR-008,Execution verification,irrigation,3,1,declared_above_evidence,5,True,True,False,False,True,False,False,True,True,False,False,False
+IRR-008,Execution verification,irrigation,3,1,declared_above_evidence,6,True,True,False,True,True,False,False,True,True,False,False,False
 IRR-009,Water suitability multi-hazard,irrigation,2,2,aligned,7,True,True,True,True,True,True,False,True,False,False,False,False
 IRR-010,Leaching and drainage safety,irrigation,2,2,aligned,4,True,True,True,False,False,False,False,True,False,False,False,False
 OPS-001,Task management,operations,3,3,aligned,8,True,False,True,True,True,False,True,True,True,True,False,False

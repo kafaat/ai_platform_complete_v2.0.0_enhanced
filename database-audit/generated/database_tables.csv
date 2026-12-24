@@ -174,7 +174,7 @@ irrigation_learning_proposals,v181_irrigation_closed_loop_learning_production_ce
 irrigation_machine_spans,v172_irrigation_machine_capability.sql,177,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_machines,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,1,0
 irrigation_mainlines,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,0,0
-irrigation_manual_execution_events,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,4,3
+irrigation_manual_execution_events,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,6,3
 irrigation_manual_execution_sources,v190_irrx1_authoritative_recommendation_provenance_lock.sql,195,True,True,True,True,True,,1,1,1,True,False,2,1
 irrigation_manual_executions,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,5,1
 irrigation_manual_ledger_reconciliations,v188_irrx1_verified_manual_as_applied_ledger_bridge.sql,193,True,True,True,True,True,,1,1,1,True,False,3,1
@@ -201,7 +201,7 @@ irrigation_water_samples,v161_soil_p1_products.sql,166,True,True,False,False,Tru
 irrigation_water_sources,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,4,0
 irrigation_well_measurements,v170_water_source_well_digital_twin.sql,175,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_well_pumping_tests,v170_water_source_well_digital_twin.sql,175,True,True,False,False,True,,0,0,0,False,True,0,0
-irrigation_wells,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,1,0
+irrigation_wells,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,2,0
 lab_sample_custody_events,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,1,1
 lab_samples,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,2,2
 learning_drift_reports,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0

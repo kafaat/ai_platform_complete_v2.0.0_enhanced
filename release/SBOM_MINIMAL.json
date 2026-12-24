@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5bcc74550fa263b9965a340ce7eac98795d976fdaa01504eb44ddedd1358553b"
+          "content": "6ac97bcc2efe26fdb5693bb344543e8725e78f559bae76b4ac59c7b0e420a4fd"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -29015,7 +29015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "00104ce0890d89aa7a0feccbd3ba43b42d8c1d0f186686fc3b3fdc5e377f6c8e"
+          "content": "f6ac3f76f92de40d6c0ffedc410566aa9324ca1f33b7a604527686a93f898957"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
@@ -29115,7 +29115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ad452b0efa81c3eaabcf5a352ea260f873f9c563ef2d3abc60ef86f4d90c80bf"
+          "content": "f774d917c7f522990e79a22739dd9a70bca21f241f261c78e89f82a8f7f4938b"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_manual_execution.py",
@@ -29255,7 +29255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fe59dec8a98662b5b55b65e6efcdc2893d27201b0b83c3f8ae3c8007e74ecf8c"
+          "content": "172d7d833f2a80ecd4aa8a3b584a832c91489d8d7216d19ebbaa22089507e1d7"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",
@@ -30605,7 +30605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c120875621f458ab55c29bc1f2b399d6f19a13b468b64adb2661a9d5bf795c93"
+          "content": "1bc7d6e58a71b1b0e8299f399282446373e8e546c551241bd42714ed835732bf"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_engineering.py",
@@ -31795,7 +31795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "68fe34489581fbb85a6fca7036804ce75093255c9fd5da7e9a69e8da6b92e8e0"
+          "content": "694b8378a256ee3b2f5159fe36a2b3ec8aef14397d8f36f7fc703c2aad6dcd30"
         }
       ],
       "name": "services/sahool-platform/api/water_ledger_auto.py",

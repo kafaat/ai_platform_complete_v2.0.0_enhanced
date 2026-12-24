@@ -1,5 +1,5 @@
 {
-  "edge_count": 1399,
+  "edge_count": 1402,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -5332,7 +5332,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_manual_execution_events",
+      "to": "db://irrigation_manual_execution_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_manual_execution.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_manual_execution_events",
+      "to": "db://irrigation_manual_execution_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5829,6 +5849,16 @@
       "relation": "READS",
       "resource": "db://irrigation_water_sources",
       "to": "db://irrigation_water_sources",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_wells",
+      "to": "db://irrigation_wells",
       "to_kind": "resource"
     },
     {
@@ -14010,7 +14040,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 778,
+    "READS": 781,
     "ROUTES_TO": 87,
     "WRITES": 459
   },
@@ -14027,8 +14057,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1239,
-      "resolved": 1237,
+      "observed": 1242,
+      "resolved": 1240,
       "unresolved_component_paths": 0
     }
   }

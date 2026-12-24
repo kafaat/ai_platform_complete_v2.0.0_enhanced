@@ -6533,7 +6533,7 @@
       "evidence": {
         "api": false,
         "backend": true,
-        "database": false,
+        "database": true,
         "documentation": true,
         "events": true,
         "integration_tests": true,
@@ -6556,7 +6556,7 @@
           "type": "backend"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "database"
         },
@@ -6606,7 +6606,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 5,
+      "evidence_score": 6,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
