@@ -5,8 +5,7 @@ checks it before the decision is stored and before a plan is accepted. Both read
 limits. Each keeps its OWN arithmetic (``automatic_run_numbers`` on the platform,
 ``_automatic_run_expected`` in decision-service), so one mistake cannot approve itself.
 
-Each value says whether the owner decided it (2026-12-24) or it is proposed, owner to confirm.
-This file is their only home.
+The owner accepted every value here on 2026-12-24 (ADR-0060). This file is their only home.
 """
 
 from __future__ import annotations
@@ -22,26 +21,25 @@ SOURCE_KEY = "automatic_execution_source"
 SCHEMA_VERSION = "automatic-irrigation-source/v1"
 OPERATION = "automatic_irrigation"
 
-#: Owner decision: the window is at most 24 hours. Proposed: it also never outlives the evidence
+#: Owner decision: the window is at most 24 hours, and it never outlives the evidence
 #: (the water evidence's own validity, and the flow evidence's below).
 MAX_WINDOW_SEC = 24 * 3600
 #: Owner decision: a flow is proven by a commissioning test or a recent metered irrigation of that
-#: valve, never by the design figure. Nothing else is evidence. Proposed, owner to confirm: how
-#: many days each kind proves the flow, counted to the end of the window.
+#: valve, never by the design figure. Nothing else is evidence. How many
+#: days each kind proves the flow, counted to the end of the window.
 FLOW_EVIDENCE_MAX_AGE_DAYS = {"metered_run": 30, "commissioning_test": 180}
-#: Proposed, owner to confirm: the shortest metered run, in minutes and m3, that says anything about
+#: The shortest metered run, in minutes and m3, that says anything about
 #: a flow. Below them the opening and closing of the valve and the meter's last digit decide.
 FLOW_RUN_MIN_MINUTES = 10
 FLOW_RUN_MIN_M3 = 1
-#: Proposed, owner to confirm: a valve's flow test outside these limits is a mistake, not a flow.
+#: A valve's flow test outside these limits is a mistake, not a flow.
 #: Migration v321 holds the same numbers in a CHECK (tests_v9 compares them).
 FLOW_TEST_SEC = (60, 24 * 3600)
 FLOW_TEST_M3_H = (0.1, 1000)
 #: The longest soak that can be recorded: a longer one fits no window. Owner decision: the
 #: agronomist sets the soak per field (v321's field_soak records) and there is no default.
 MAX_SOAK_SEC = MAX_WINDOW_SEC
-# Proposed, owner to confirm: a single opening needs no soak; and the rounding rule, whole seconds
-# cut down (see automatic_run_numbers).
+# A single opening needs no soak. Times are cut down to whole seconds (see automatic_run_numbers).
 
 EFFICIENCY_SOURCE = "fields.irrigation_efficiency_pct"
 AREA_SOURCE = "fields.area_ha"
