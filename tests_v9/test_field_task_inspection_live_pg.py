@@ -2244,6 +2244,97 @@ def test_a_gateway_write_follows_the_callers_farm_scope(monkeypatch, flag):
     assert refused == dict.fromkeys(steps[:-1], "farm_access_denied"), refused
 
 
+def test_a_field_stays_on_its_farm_until_the_gateway_write_commits(monkeypatch):
+    """The farm is checked before the write: another farm's manager must not move the field in
+    between, or the write would land on a farm its author may not write."""
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+    moves = []
+
+    async def target():
+        async with Live() as live:
+            import fm_task_inspection as routes  # importable once the service is loaded
+
+            check = routes.refuse_unwritable_field
+            move = "UPDATE fields SET farm_id = $1 WHERE field_id = $2"
+
+            async def then_move_it(conn, field_id):
+                await check(conn, field_id)
+                try:
+                    async with live.admin.transaction():
+                        await live.admin.execute("SET LOCAL lock_timeout = '200ms'")
+                        moves.append(await live.admin.execute(move, live.other_farm, field_id))
+                except asyncpg.LockNotAvailableError:
+                    moves.append("waits")
+
+            for name in ("manager", "inspector"):
+                await live.admin.execute(
+                    "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                    " VALUES ($1::uuid, $2, $3, 'test')",
+                    live.tenant,
+                    live.users[(live.tenant, name)],
+                    live.farm,
+                )
+            monkeypatch.setattr(routes, "refuse_unwritable_field", then_move_it)
+            task = await live.assign()
+            for verb, name, body in (
+                ("accept", "inspector", {"expected_revision": 0}),
+                (
+                    "finding",
+                    "inspector",
+                    {"expected_revision": 1, "action": "submit", "reason": "seen", "notes": "n"},
+                ),
+            ):
+                res = await live.handoff(task, verb, name, body)
+                assert res.status_code == 200, (verb, res.text)
+            during = list(moves)
+            # Once the write has committed the same move goes through.
+            return during, await live.admin.execute(move, live.other_farm, live.field)
+
+    assert run(target()) == (["waits"] * 3, "UPDATE 1")
+
+
+def test_without_v287_the_gateway_routes_work_as_with_the_switch_off(monkeypatch):
+    """The switch on where v287 is not applied (yet, or any more): its rule does not exist, so
+    nothing is asked of it and a manager without a grant assigns as before."""
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+    down = (ROOT / "migrations/v287_farm_access_grants.down.sql").read_text(encoding="utf-8")
+    connect = asyncpg.connect
+
+    async def target():
+        async with Live() as live:
+            app_role = await live._app_role()
+            unmigrated = await connect(ADMIN_DSN)
+
+            class Shared:
+                """The service's own connection, inside a transaction that takes v287 down."""
+
+                def __getattr__(self, name):
+                    return getattr(unmigrated, name)
+
+                async def close(self):
+                    return None
+
+            async def shared(*_args, **_kwargs):
+                return Shared()
+
+            taken_down = unmigrated.transaction()
+            await taken_down.start()
+            try:
+                await unmigrated.execute(down.replace("BEGIN;", "", 1).replace("COMMIT;", ""))
+                await unmigrated.execute(f'SET LOCAL ROLE "{app_role}"')
+                with monkeypatch.context() as patch:
+                    patch.setattr(asyncpg, "connect", shared)
+                    await live.assign()
+                return await unmigrated.fetchval(
+                    "SELECT count(*) FROM field_tasks WHERE field_id = $1", live.field
+                )
+            finally:
+                await taken_down.rollback()  # v287 and its grants are back as they were
+                await unmigrated.close()
+
+    assert run(target()) == 1
+
+
 # ── inspector-only meter gate (platform, reads inspection_handoffs) ─────────
 
 

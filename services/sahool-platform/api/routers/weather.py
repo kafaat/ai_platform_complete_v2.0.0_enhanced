@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from pydantic import BaseModel, Field
 
 from api.platform_runtime import require_permission
-from api.routers.tasks import create_weather_task, weather_task_key
+from api.routers.tasks import create_weather_task, relay_after_owner_write, weather_task_key
 from api.service_token_auth import _require_service_token
 from api.weather_advice import (  # noqa: E402 — moved out (router size ratchet)
     _operation_plan_save_refusal,
@@ -2691,6 +2691,7 @@ async def weather_create_task_from_operation_plan(
         from api.platform_runtime import _db_unavailable
 
         raise _db_unavailable("إنشاء مهمة من خطة الطقس", e) from e
+    await relay_after_owner_write(str(user.tenant_id))  # no lock or connection held during it
     _record_weather_observation(
         "task-from-operation-plan", cache_state="created", operation=req.operation
     )

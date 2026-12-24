@@ -644,16 +644,24 @@ def _weather_runtime_smoke_plan() -> dict:
 async def task_exists_under(conn, user, key: str) -> bool:
     """Whether the task of request ``key`` exists, one request per key at a time.
 
-    The lock lasts until the caller's transaction ends, so equal requests that arrive together
-    find the first one's task instead of each recording a decision of its own.
+    The first one keeps the lock until its transaction ends, so equal requests that arrive
+    together find its task instead of each recording a decision of its own. They wait for it a
+    short time (``take_lock``: 503, nothing written), and give the lock back as soon as they see
+    the task: a replay creates nothing, so the replays need not queue behind one another.
     """
+    from api.idempotency import take_lock
     from api.routers.tasks import stored_owner_task
 
-    await conn.execute(
+    turn = conn.transaction()  # a savepoint: rolling it back releases the lock taken in it
+    await turn.start()
+    await take_lock(
+        conn,
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         f"weather-task:{user.tenant_id}:{key}",
     )
-    return await stored_owner_task(conn, user.tenant_id, key) is not None
+    exists = await stored_owner_task(conn, user.tenant_id, key) is not None
+    await (turn.rollback() if exists else turn.commit())
+    return exists
 
 
 def weather_task_decision_id(user, record: dict, key: str) -> str:

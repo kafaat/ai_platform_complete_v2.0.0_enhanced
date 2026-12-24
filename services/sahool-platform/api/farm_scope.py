@@ -142,11 +142,14 @@ async def refuse_unwritable_field(conn, user, field_id: str) -> None:
     ``sc_field_writable``, asked before anything is written. Off ``SAHOOL_FARM_SCOPE_ENFORCE``
     nothing is asked or refused. A field the caller cannot see is the caller's own 404, earlier.
     The row lock keeps the field on its farm until the caller's transaction, which ends after the
-    task's owner has answered.
+    task's owner has answered. An edit of the field that is still open is waited for, a little
+    (``idempotency.take_lock``: 503).
     """
+    from api.idempotency import take_lock
+
     if not user.farm_scope_loaded:
         return
-    await conn.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR SHARE", field_id)
+    await take_lock(conn, "SELECT 1 FROM fields WHERE field_id = $1 FOR SHARE", field_id)
     if not await conn.fetchval("SELECT public.sc_field_writable($1)", field_id):
         raise HTTPException(
             403,

@@ -248,7 +248,10 @@ they were not granted, as before this ADR.
 
   The answer is 403 `farm_access_denied` on a field with no farm, and 404 for a farm the caller was not
   granted. The field's row is locked from the check until the write is done, so it cannot move to another
-  farm in between; a grant revoked in that moment still counts.
+  farm in between; a grant revoked in that moment still counts. The platform holds that lock while the
+  task's owner answers, so with the switch on an edit of the field waits for that answer (at most the
+  platform's 15 s limit on the call, more when other requests for the field follow at once). A request for
+  a task waits at most 2 s for an edit that is still open, then answers the same 503 as below.
 - **Before `SAHOOL_FARM_SCOPE_ENFORCE` is switched on** (the owner's decision; off by default). All of:
   1. this follow-up is deployed in **both** sahool-platform and field-management-service, and the switch
      has one value in both: `SAHOOL_FARM_SCOPE_ENFORCE` in compose, `global.farmScopeEnforce` in Helm;
@@ -273,7 +276,15 @@ they were not granted, as before this ADR.
   request has no task (requests with one key take turns). The task's owner keeps the decision id the task was
   created from and returns it to a replay, which answers with that record. An id that already names
   another record is refused (409 `decision_id_conflict`; decision-service's own 409 in strict mode).
-  Limits: decision-service commits before the task is created, so an attempt whose task fails leaves a
+- **Equal requests take turns, for a bounded time, also with `SAHOOL_FARM_SCOPE_ENFORCE` off.** The first
+  request of a key holds its lock, and a database connection, until the task's owner has answered. An equal
+  one waits for it at most 2 s (`LOCK_WAIT_S` in `api/idempotency.py`), then answers 503 `write_in_progress` with
+  `Retry-After` and writes nothing; its retry gets the first one's task, or creates it if that one
+  failed. Once the task exists its replays do not wait for one another. Measured with 20 equal requests and an owner that takes 1.5 s: 32.9 s before
+  the bound, 3.4 s after.
+- **Limits of the decision record.** A task created before this release, or by a field-management-service
+  older than it, carries no decision id: its replay answers `weather_decision_id: null` with no reason, and
+  records nothing. Decision-service commits before the task is created, so an attempt whose task fails leaves a
   decision without a task there (or in its mirror). If the owner created the task but its answer was lost,
   the platform's row was rolled back: a retry on the same forecast records it again, and one on a newer
   forecast answers `weather_decision_id: null`. If that answer was lost by a timeout and the owner is still

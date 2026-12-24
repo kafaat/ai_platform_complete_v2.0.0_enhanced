@@ -20,7 +20,9 @@ role (``TEST_DATABASE_URL``):
 * a task the platform asks its owner to create (weather plan, work order) is refused before
   anything is written when the operator flag is on and the caller may not write on the field,
   as ``sc_farm_scope`` refused the platform's own INSERT; with the flag off nothing changes. A
-  work order that asks for no task keeps its own rule, and so does the change of a task.
+  work order that asks for no task keeps its own rule, and so does the change of a task;
+* a request for a task waits a short time only for an equal one, or for an open edit of its field:
+  then 503 and nothing written, and unrelated requests still get a connection.
 
 Seeded with ``TEST_DATABASE_ADMIN_URL`` (rows of random tenants, removed afterwards).
 ``SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED=1`` turns a missing dependency or database into a
@@ -493,6 +495,181 @@ def test_the_field_stays_on_its_farm_until_the_task_is_written(monkeypatch):
             assert (got, rows[0]) == (OK, 1), (path, got, rows)
         assert moves == ["waits", "waits"]
         assert await live.admin.execute(move, live.farm_b, field) == "UPDATE 1"
+
+    _run(monkeypatch, "1", case)
+
+
+async def _plan(**_kwargs):
+    return {"operations": [WINDOW], "recommended_now": [WINDOW], "top_recommendation": WINDOW}
+
+
+def _slow_owner(monkeypatch, create):
+    """The task's owner, whose create call first awaits ``create(n)`` for its n-th call."""
+    from tests_v9.field_task_owner_inprocess import install
+
+    _platform()
+    from api.routers import tasks as task_client
+    from api.routers import weather as weather_router
+
+    monkeypatch.setattr(weather_router, "weather_operation_plan", _plan)
+    monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", "1")
+    install(monkeypatch, DSN)
+    ask, calls = task_client._owner_call, []
+
+    async def slow(method, path, *args, **kwargs):
+        if (method, path) == ("POST", task_client.OWNER_TASKS_PATH):
+            calls.append(path)
+            await create(len(calls))
+        return await ask(method, path, *args, **kwargs)
+
+    monkeypatch.setattr(task_client, "_owner_call", slow)
+
+
+async def _with_equal_requests(monkeypatch, main, live, pool_size: int, case):
+    """``case(send, client, field)``: ``send()`` is one and the same weather request each time."""
+    field = f"n06-a-0-{live.tag}"
+    await live.admin.execute(
+        "UPDATE fields SET geom = ST_GeomFromText($1, 4326) WHERE field_id = $2", RING, field
+    )
+    await live.grant(f"g-{live.tag}", live.farm_a)
+    token = main.create_token(_user(live.tenant, "manager", f"g-{live.tag}"))
+    body = {"field_id": field, "lat": 15.302, "lon": 44.202, "operation": "spraying"}
+    pool = await asyncpg.create_pool(DSN, min_size=pool_size, max_size=pool_size)
+    monkeypatch.setattr(main, "_DB_POOL", pool)
+    transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://platform",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+
+            def send():
+                return client.post("/api/v1/weather/tasks/from-operation-plan", json=body)
+
+            await case(send, client, field)
+    finally:
+        await pool.close()
+
+
+def _one_task(answers) -> bool:
+    named = {(r.json()["task"]["task_id"], r.json()["weather_decision_id"]) for r in answers}
+    return len(named) == 1 and None not in named.pop()
+
+
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_replays_of_one_request_do_not_queue_behind_one_another(monkeypatch, flag):
+    """Six equal requests: the first creates, then the other five are with the owner together. In
+    a queue of one they would hold a connection each for as long as the owner takes, times six."""
+    together = asyncio.Barrier(5)
+
+    async def create(nth: int):
+        if nth == 1:
+            await asyncio.sleep(0.3)  # the others are waiting for its lock by now
+        else:
+            await asyncio.wait_for(together.wait(), 5)
+
+    _slow_owner(monkeypatch, create)
+
+    async def case(main, live):
+        async def at_once(send, _client, field):
+            answers = await asyncio.gather(*(send() for _ in range(6)))
+            assert [r.status_code for r in answers] == [200] * 6, [r.text for r in answers]
+            assert sorted(r.json()["replayed"] for r in answers) == [False] + [True] * 5
+            assert _one_task(answers)
+            assert (await _written(live, field))[:2] == (1, 1)
+
+        await _with_equal_requests(monkeypatch, main, live, 8, at_once)
+
+    _run(monkeypatch, flag, case)
+
+
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_equal_requests_wait_a_short_time_for_a_hanging_owner(monkeypatch, flag):
+    """The first request's owner does not answer. The equal ones are told to try again and write
+    nothing, a request that has nothing to do with them gets a connection, and a retry afterwards
+    is the first one's task and decision."""
+    answer_now = asyncio.Event()
+
+    async def create(nth: int):
+        if nth == 1:
+            await answer_now.wait()
+
+    _slow_owner(monkeypatch, create)
+
+    async def case(main, live):
+        async def hanging(send, client, field):
+            requests = [asyncio.create_task(send()) for _ in range(4)]  # every connection
+            try:
+                await asyncio.sleep(0.2)
+                read = await asyncio.wait_for(client.get(f"/api/v1/fields/{field}"), 6)
+                assert read.status_code == 200, read.text
+                done, waiting = await asyncio.wait(requests, timeout=6)
+                assert (len(done), len(waiting)) == (3, 1)
+                for refused in (r.result() for r in done):
+                    assert refused.status_code == 503, refused.text
+                    assert refused.json()["detail"]["reason_code"] == "write_in_progress"
+                    assert refused.headers["Retry-After"] == "2"
+                assert (await _written(live, field))[:2] == (0, 0)
+            finally:
+                answer_now.set()
+                answers = await asyncio.gather(*requests)
+            first = next(r for r in answers if r.status_code == 200)
+            retry = await send()
+            assert (first.json()["replayed"], retry.json()["replayed"]) == (False, True)
+            assert _one_task([first, retry])
+            assert (await _written(live, field))[:2] == (1, 1)
+
+        await _with_equal_requests(monkeypatch, main, live, 4, hanging)
+
+    _run(monkeypatch, flag, case)
+
+
+def test_the_bounded_wait_is_the_locking_statements_alone(monkeypatch):
+    """The rest of the transaction keeps its own limit, and another failure is not "try again"."""
+
+    async def case(_main, live):
+        from api.idempotency import take_lock
+
+        async with live.admin.transaction():
+            await take_lock(live.admin, "SELECT pg_advisory_xact_lock($1::bigint)", 1)
+            assert await live.admin.fetchval("SHOW lock_timeout") == "0"
+        with pytest.raises(asyncpg.UndefinedTableError):
+            async with live.admin.transaction():
+                await take_lock(live.admin, "SELECT 1 FROM n06_no_such_table WHERE $1", True)
+
+    _run(monkeypatch, None, case)
+
+
+@pytest.mark.parametrize("path", ["weather", "work-order"])
+def test_a_task_waits_a_short_time_for_an_open_edit_of_its_field(monkeypatch, path):
+    """The field's lock is asked for under the farm scope: an edit that stays open is a 503 that
+    can be tried again and writes nothing, on both paths; also no work order without its task."""
+
+    async def create(_nth: int):
+        return None
+
+    _slow_owner(monkeypatch, create)
+
+    async def case(main, live):
+        field = f"n06-a-0-{live.tag}"
+        await live.admin.execute(
+            "UPDATE fields SET geom = ST_GeomFromText($1, 4326) WHERE field_id = $2", RING, field
+        )
+        await live.grant(f"g-{live.tag}", live.farm_a)
+        manager = _user(live.tenant, "manager", f"g-{live.tag}")
+        editor = await asyncpg.connect(ADMIN_DSN)
+        try:
+            edit = editor.transaction()
+            await edit.start()
+            await editor.execute("UPDATE fields SET name = 'open' WHERE field_id = $1", field)
+            got = await asyncio.wait_for(_ask_for_task(main, live, manager, field, path), 8)
+            await edit.commit()
+        finally:
+            await editor.close()
+        assert got == ((503, "write_in_progress"), (0, 0, 0, 0))
+        again, rows = await _ask_for_task(main, live, manager, field, path)
+        assert (again, rows[0]) == (OK, 1)
 
     _run(monkeypatch, "1", case)
 

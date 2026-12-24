@@ -85,6 +85,7 @@ async def create_weather_task(conn, user, req, draft, idem, decision_id: str | N
     field-management-service writes the task and its TASK_CREATED event (relayed into events) and
     checks the point again. It commits on its own, so the caller does this last in its transaction:
     a failure before it leaves no task, and one here takes the platform's decision record back.
+    The caller relays the owner's event once its transaction, and the lock in it, has ended.
     """
     tenant = str(user.tenant_id)
     key = weather_task_key(req, idem, draft["recommended_date"])
@@ -125,7 +126,6 @@ async def create_weather_task(conn, user, req, draft, idem, decision_id: str | N
         replayed, made_from = True, detail.get("decision_id")
     except TaskOwnerUnavailable as unavailable:
         raise HTTPException(status_code=503, detail=str(unavailable)) from None
-    await relay_after_owner_write(tenant)
     return stored or owner_task_row(created["task"]), replayed, made_from
 
 

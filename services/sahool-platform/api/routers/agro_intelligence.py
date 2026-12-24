@@ -42,7 +42,7 @@ from pydantic import BaseModel, Field
 
 from api.api_models import WorkOrderLineageRefs
 from api.command_store import CommandStore
-from api.idempotency import _idem_key, _idempotent, request_digest
+from api.idempotency import WriteInProgress, _idem_key, _idempotent, request_digest
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _emit_domain_event,
@@ -367,7 +367,7 @@ async def _persist_work_order(
                 result = await create()
             return result["work_order_id"]
     except HTTPException as exc:
-        if exc.status_code in {403, 404, 409}:
+        if exc.status_code in {403, 404, 409} or isinstance(exc, WriteInProgress):
             raise
         logger.warning("work_order persistence unavailable: %s", exc.status_code)
         return None
