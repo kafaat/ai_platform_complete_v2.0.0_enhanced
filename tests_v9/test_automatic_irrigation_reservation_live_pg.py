@@ -933,6 +933,86 @@ async def test_a_second_open_of_the_plan_is_no_proof_that_nothing_ran(auto):
     assert (await run.record())["water_reservation"]["status"] == "held_start_not_confirmed"
 
 
+# ── the proof the last check before a publish asks for ───────────────────────────────────────
+async def _preopen(ctx, authorization, *, tenant=None, user=None, **over):
+    """As a pre-open route would ask: one read-only, repeatable-read tenant snapshot."""
+    from api.irrigation_automatic_reservation import automatic_reservation_blocker
+
+    ask = {
+        "tenant_id": str(tenant or ctx["tenant"]),
+        "dispatch_authorization_id": authorization,
+        "field_id": ctx["f1"],
+        "device_id": "valve-1",
+        "duration_ms": 900_000,
+    }
+    async with ctx["pool"].acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            await conn.execute(
+                "SELECT set_config('app.current_tenant', $1, true)",
+                str((user or _user(ctx)).tenant_id),
+            )
+            return await automatic_reservation_blocker(conn, **(ask | over))
+
+
+async def test_the_preopen_proof_is_for_this_opening_only(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    never_asked = ctx["owner"].authorize(ctx["f1"])
+    assert await _preopen(ctx, never_asked) == "automatic_well_reservation_required"
+    authorization = await _dispatched(ctx)
+    now = datetime.now(UTC)
+    assert await _preopen(ctx, authorization) is None
+    ends = datetime.fromisoformat(ctx["owner"].plans[authorization]["planned_end"])
+    for over, reason in (
+        ({"field_id": ctx["f2"]}, "automatic_well_reservation_not_for_this_opening"),
+        ({"device_id": "valve-2"}, "automatic_well_reservation_not_for_this_opening"),
+        ({"now": ends - 5 * MINUTE}, "automatic_well_reservation_outside_window"),
+        ({"now": now - HOUR}, "automatic_well_reservation_outside_window"),
+        ({"dispatch_authorization_id": "auth-other"}, "automatic_well_reservation_required"),
+    ):
+        assert await _preopen(ctx, authorization, **over) == reason, over
+    stranger = _user({"tenant": uuid4()})
+    assert await _preopen(ctx, authorization, user=stranger) is not None  # RLS, whatever is named
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]  # it changed nothing
+
+
+async def test_the_preopen_proof_ends_with_the_reservation(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.record()
+    assert await _states(ctx, authorization) == ["active", "active"]
+    assert await _preopen(ctx, authorization) is None
+    await run.metered(450)
+    await run.record()
+    assert await _preopen(ctx, authorization) == "automatic_well_reservation_settled"
+
+    refused = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, 409, {"detail": "target_mismatch"})
+    await _refused(ctx, refused)
+    assert await _preopen(ctx, refused) == "automatic_well_reservation_required"
+
+
+async def test_the_preopen_proof_needs_the_whole_path_and_the_same_well(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    moved = "UPDATE field_irrigation_source_assignments SET valid_to = $3 WHERE tenant_id = $1 AND field_id = $2"
+    await ctx["admin"].execute(moved, ctx["tenant"], ctx["f1"], datetime.now(UTC) + MINUTE)
+    assert await _preopen(ctx, authorization) == "automatic_well_reservation_source_changed"
+    await ctx["admin"].execute(moved, ctx["tenant"], ctx["f1"], None)
+    assert await _preopen(ctx, authorization) is None
+    valve = next(r for r in await _rows(ctx, authorization) if r["resource_node_id"] == ctx["nv"])
+    await ctx["admin"].execute(
+        "SELECT transition_irrigation_reservation($1, $2, 'cancelled', 'test', NULL, $3)",
+        ctx["tenant"],
+        valve["reservation_id"],
+        uuid4(),
+    )
+    assert await _preopen(ctx, authorization) == "automatic_well_reservation_not_live"
+
+
 # ── isolation ────────────────────────────────────────────────────────────────────────────────
 async def test_another_tenant_neither_sees_nor_uses_nor_settles_the_reservation(auto):
     ctx = auto

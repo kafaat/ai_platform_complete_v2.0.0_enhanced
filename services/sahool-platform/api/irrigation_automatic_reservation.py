@@ -134,6 +134,37 @@ SELECT DISTINCT r.reservation_id, r.state
  WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request'
    AND r.state IN ('reserved', 'active') AND e.payload ->> 'execution_plan_id' = $2
 """
+# Read only, for the last check before a publish: no row lock, so it runs in a read-only snapshot.
+_PREOPEN_SQL = """
+SELECT r.evaluation_id, r.state, lower(r.active_interval) AS starts_at,
+       upper(r.active_interval) AS ends_at, r.aquifer_settled_proven_m3,
+       e.derating_factors -> 'period_volume_budgets'
+         -> (r.resource_node_id::text) ->> 'shared_resource_id' AS shared_resource_id,
+       EXISTS (
+           SELECT 1 FROM irrigation_resource_reservation_events q
+            WHERE q.tenant_id = r.tenant_id AND q.reservation_id = r.reservation_id
+              AND q.event_type = 'reserved' AND q.payload ->> 'attempt_state' = 'requested'
+              AND q.payload ->> 'field_id' = $3 AND q.payload ->> 'target_id' = $4
+              AND NOT EXISTS (
+                  SELECT 1 FROM irrigation_resource_reservation_events d
+                   WHERE d.tenant_id = q.tenant_id AND d.reservation_id = q.reservation_id
+                     AND d.payload ->> 'attempt_state' = 'refused'
+                     AND d.payload ->> 'attempt_id' = q.payload ->> 'attempt_id')
+       ) AS for_this_opening,
+       EXISTS (
+           SELECT 1 FROM irrigation_hydraulic_nodes n
+             JOIN field_irrigation_source_assignments a
+               ON a.tenant_id = n.tenant_id AND a.water_source_id = n.water_source_id
+            WHERE n.tenant_id = r.tenant_id AND n.id = r.resource_node_id
+              AND a.field_id = $3 AND a.status = 'active'
+              AND a.valid_from <= $5 AND (a.valid_to IS NULL OR a.valid_to >= $6)
+       ) AS from_the_fields_well
+  FROM irrigation_resource_reservations r
+  JOIN hydraulic_capacity_evaluations e
+    ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
+ WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request'
+   AND r.execution_ref_id = $2
+"""
 
 
 class AutomaticReservationRefused(Exception):  # noqa: N818 — a refusal with a named reason
@@ -444,7 +475,12 @@ async def _hold_water(
         held,
         charged["reservation_id"],
         causation_id=held.attempt_id,
-        payload={"attempt_state": "requested"},
+        payload={
+            "attempt_state": "requested",
+            # What the water was held for: the owner's plan field, and the machine it will move.
+            "field_id": fields[0],
+            "target_id": str(request.get("target_id") or "").strip(),
+        },
     )
     return held
 
@@ -900,6 +936,57 @@ async def return_unused_water(conn: Any, *, tenant_id: str) -> None:
     else:
         if released:
             logger.info("automatic irrigation water returned, never ran: %s", released)
+
+
+# ── the proof another gate can ask for ──────────────────────────────────────────────────────
+async def automatic_reservation_blocker(
+    conn: Any,
+    *,
+    tenant_id: str,
+    dispatch_authorization_id: str,
+    field_id: str,
+    device_id: str,
+    duration_ms: int,
+    now: datetime | None = None,
+) -> str | None:
+    """``None`` when this opening's water is held right now; otherwise the named reason it is not.
+
+    For a field that draws on a well (``aquifer_allocation_blocker`` says so); it does not ask
+    that itself. Read only: no lock and no write, so it runs inside a ``read_snapshot`` transaction
+    under the tenant's RLS. The id is the dispatch authorization's, as decision-service returns it
+    with the claimed request, never one named in the command payload. Database errors propagate:
+    the caller holds the valve when it cannot read.
+
+    It proves a live reservation for the whole duration, not that the valve's flow stays within
+    the reserved volume.
+    """
+    now = now or datetime.now(UTC)
+    until = now + timedelta(milliseconds=duration_ms)
+    rows = await conn.fetch(
+        _PREOPEN_SQL,
+        UUID(str(tenant_id)),
+        dispatch_authorization_id,
+        field_id,
+        device_id,
+        now,
+        until,
+    )
+    charged = [row for row in rows if row["shared_resource_id"]]
+    if any(row["aquifer_settled_proven_m3"] is not None for row in charged):
+        return "automatic_well_reservation_settled"
+    live = [row for row in charged if row["state"] in ("reserved", "active")]
+    if not live:
+        return "automatic_well_reservation_required"
+    path = [row for row in rows if row["evaluation_id"] == live[0]["evaluation_id"]]
+    if len(live) > 1 or any(row["state"] not in ("reserved", "active") for row in path):
+        return "automatic_well_reservation_not_live"
+    if not live[0]["for_this_opening"]:
+        return "automatic_well_reservation_not_for_this_opening"
+    if not live[0]["from_the_fields_well"]:
+        return "automatic_well_reservation_source_changed"
+    if not (live[0]["starts_at"] <= now and until <= live[0]["ends_at"]):
+        return "automatic_well_reservation_outside_window"
+    return None
 
 
 # ── the other platform path that can name an irrigation command ─────────────────────────────

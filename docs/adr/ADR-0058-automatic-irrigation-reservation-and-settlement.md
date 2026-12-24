@@ -66,6 +66,10 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
 6. **Other ways in.** An `irrigation` *task* on a well field is refused: nothing would measure or
    settle it, and `manual_irrigation` already has its governed path. Phase 9's IoT dispatch route
    refuses `apply_irrigation` on a well field: it carries no authorization and no volume.
+7. **One proof for a later gate.** `automatic_reservation_blocker` answers, read only, whether this
+   authorization's water is held right now for this field, device and whole duration, or names why
+   not. A check just before the publish can call it. It takes the dispatch authorization id that
+   decision-service returns with the claimed request, never an id from the command payload.
 
 ## Alternatives considered
 
