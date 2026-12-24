@@ -30,7 +30,7 @@ from pydantic import (
     model_validator,
 )
 
-from api.farm_scope import on_visible_field, refuse_ungranted_field
+from api.farm_scope import enforcement_requested, on_visible_field, refuse_ungranted_field
 from shared import automatic_irrigation_run as automatic_run
 from shared.security.specialty_authority import (
     AuthorityRefused,
@@ -458,7 +458,8 @@ async def persist_commissioning_certificate(
     tenant_id = str(user.tenant_id)
     await refuse_ungranted_field(conn, user, certificate.field_id)
     if (
-        user.farm_scope_loaded
+        enforcement_requested()
+        and user.farm_scope_loaded
         and not user.farm_access_all
         and await conn.fetchval(_SYSTEM_OF_ANOTHER_FARM_SQL, tenant_id, certificate.system_id)
     ):
@@ -803,7 +804,7 @@ async def _write_event(conn, user, *, kind, event, field_id, subject, refers_to=
 async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
     if tested_flow_m3_h(req.measured_volume_m3, req.duration_sec) is None:
         raise _refused(422, "valve_flow_test_implausible")
-    if user.farm_scope_loaded:
+    if enforcement_requested() and user.farm_scope_loaded:
         # The field before the valve, the order in which deleting a field takes them (its foreign key
         # clears the valve's): the other way round the two wait for each other. A valve that moves
         # between this read and the lock was changed since the test, which is refused below.

@@ -30,7 +30,7 @@ from api.canonical_well_capability import (
     water_quality_sample_problem,
 )
 from api.command_store import CommandStore
-from api.farm_scope import on_visible_field, refuse_ungranted_field
+from api.farm_scope import enforcement_requested, on_visible_field, refuse_ungranted_field
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.irrigation_commissioning_runtime import newest_commissioning_records
 from api.irrigation_models import (
@@ -79,7 +79,7 @@ _NO_FIELD = "الحقل غير موجود ضمن هذا المستأجِر"
 async def _refuse_ungranted_row(conn, user, field_sql: str, row_id: str, missing: str) -> None:
     """The route's own 404 for a valve or a schedule on a farm the caller was not given, before
     anything is replayed, compared or written. Nothing is asked with the switch off."""
-    if user.farm_scope_loaded:
+    if enforcement_requested() and user.farm_scope_loaded:
         field_id = await conn.fetchval(field_sql, row_id)
         await refuse_ungranted_field(conn, user, field_id, missing)
 
