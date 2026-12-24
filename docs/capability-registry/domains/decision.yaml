@@ -422,7 +422,7 @@ capabilities:
   - type: repository
     path: services/decision-service/migrations/027_reservation_dispatch_inbox.sql
   - type: repository
-    path: services/sahool-platform/api/irrigation_dispatch_relay.py
+    path: services/sahool-platform/api/irrigation_dispatch_relay_worker.py
   rationale: 'Capability linkage generated conservatively from repository inventories: services=1, apis=18, tests=16, ui=0,
     mobile=0. Runtime and production certification remain manual evidence gates.'
   business_goal: To be completed by the domain owner; repository evidence remains authoritative.
