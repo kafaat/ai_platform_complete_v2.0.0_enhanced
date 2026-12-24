@@ -20,6 +20,7 @@ def _tool_call_view(tc: dict[str, Any]) -> dict[str, Any]:
         "capability": tc.get("capability"),
         "requires_approval": bool(tc.get("requires_approval", False)),
         "reason": tc.get("reason"),
+        **({"tool_audit_unconfirmed": True} if tc.get("tool_audit_unconfirmed") is True else {}),
     }
 
 

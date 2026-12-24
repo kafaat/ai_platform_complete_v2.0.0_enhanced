@@ -11,12 +11,14 @@ from fastapi import HTTPException
 
 from services.ai_agronomist import advisor_request, main, tool_loop
 from services.ai_agronomist import ai_evidence_runtime as runtime
+from services.ai_agronomist.advisor_metrics import AdvisorMetrics
 from services.ai_agronomist.advisor_request import AdvisorQuery
 from services.ai_agronomist.agent_stores import (
     AdvisorReplayCapacityFull,
     AdvisorReservationLost,
     ApprovalWriteUnconfirmedError,
 )
+from services.ai_agronomist.approval_receipts import HeldApprovals
 
 pytestmark = pytest.mark.unit
 
@@ -108,6 +110,90 @@ async def test_keyed_request_marks_its_effects_before_the_platform_advice_event(
     assert answer["audit_event"]["status"] == "recorded"
     assert steps.count("effects-phase") == steps.count("/internal/events/ai-advice") == 1
     assert steps[-2:] == ["effects-phase", "/internal/events/ai-advice"]
+
+
+@pytest.mark.parametrize("audit_available", [True, False])
+async def test_chat_reports_failed_tool_audit_separate_from_advice_receipt(
+    monkeypatch, set_transport, audit_available
+):
+    seen = []
+    source = _FIELD_STATE["ai_context_pack"]
+    state = {
+        **_FIELD_STATE,
+        "ai_context_pack": {
+            **source,
+            "ai_policy_envelope": {
+                **source["ai_policy_envelope"],
+                "allowed_tools": ["get_field_state"],
+            },
+        },
+    }
+
+    async def handler(request):
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=state)
+        if request.url.path == "/internal/events/ai-advice":
+            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    def save_audit(record):
+        if not audit_available:
+            raise RuntimeError("tool audit store unavailable")
+        seen.append(record)
+
+    monkeypatch.setattr(main, "_save_agent_tool_audit", save_audit)
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
+    set_transport(handler)
+    result = await main._build_evidence_response(
+        AdvisorQuery(
+            question="ما قياسات الحقل؟",
+            field_id=FIELD,
+            tool_calls=[{"tool": "get_field_state", "params": {"field_id": FIELD}}],
+        ),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        x_user_id="farmer-1",
+    )
+
+    assert result["audit_event"]["status"] == "recorded"
+    assert result["tool_calls"][0]["outcome"] == "executed"
+    assert len(seen) == int(audit_available)
+    for item in (result, result["tool_calls"][0], result["harness"]["tool_calls"][0]):
+        assert item.get("tool_audit_unconfirmed", False) is not audit_available
+    limitations = result["advisory"]["limitations"]
+    assert ("tool_audit_unconfirmed" in limitations) is not audit_available
+
+
+@pytest.mark.parametrize("owner_confirmed", [True, False])
+def test_held_approval_reports_failed_audit_after_owner_settlement(owner_confirmed):
+    stored = []
+
+    def unavailable_audit(_record):
+        raise RuntimeError("tool audit store unavailable")
+
+    held = HeldApprovals(save_audit=unavailable_audit, save_approval=stored.append)
+    answer = tool_loop.run_tool_calls(
+        [{"tool": "save_detected_boundary", "params": {"field_id": FIELD, "proposal_id": "p1"}}],
+        allowed_capabilities=["can_manage_field_boundaries"],
+        fetcher=None,
+        tenant_id=TENANT,
+        actor="fixture-user",
+        timestamp="2026-12-11T12:00:00Z",
+        approval_saver=held.approval,
+        audit_saver=held.audit,
+    )
+    assert "tool_audit_unconfirmed" not in answer["tool_calls"][0]
+    calls, pending, _ = held.settle(
+        answer["tool_calls"],
+        answer["pending_approvals"],
+        {"status": "recorded", "receipt_id": "00000000-0000-0000-0000-000000000057"}
+        if owner_confirmed
+        else {"status": "unconfirmed"},
+        field_id=FIELD,
+    )
+    assert calls[0]["tool_audit_unconfirmed"] is True
+    assert len(pending) == len(stored) == int(owner_confirmed)
+    assert calls[0]["outcome"] == ("pending_approval" if owner_confirmed else "failed")
 
 
 async def test_refused_effects_phase_stops_the_platform_advice_event(set_transport):
@@ -374,6 +460,60 @@ async def test_platform_receipt_controls_replay_settlement(
         (("request-key", "digest", "reservation-token", result), settled)
     ]
     assert not keyed_replay.released
+
+
+async def test_metrics_count_http_requests_but_not_replay_as_fresh_evaluation(
+    keyed_replay, monkeypatch
+):
+    policy_marker = "private-ledger-marker"
+    evaluation = {
+        "answer_ar": policy_marker,
+        "generation_status": "attempted_failed",
+        "generation_attempted_model": policy_marker,
+        "rag_available": False,
+        "audit_event": {"status": "recorded", "entity_id": policy_marker},
+        "tool_audit_unconfirmed": True,
+        "pending_approvals": [{"id": policy_marker}],
+    }
+
+    async def evaluate(_request, **_):
+        return evaluation
+
+    monkeypatch.setattr(main, "_METRICS", AdvisorMetrics())
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", evaluate)
+    monkeypatch.setenv("SAHOOL_ENV", "development")
+    monkeypatch.delenv("AI_AGRONOMIST_TENANT_ASSERTION_KEY", raising=False)
+    monkeypatch.delenv("AI_AGRONOMIST_TENANT_ASSERTION_PREVIOUS_KEY", raising=False)
+    headers = {"X-Tenant-Id": TENANT, "X-User-Id": "farmer-1", "Idempotency-Key": "metrics-1"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=main.app), base_url="http://advisor"
+    ) as client:
+        body = {"question": "ما قياسات الحقل؟", "field_id": FIELD}
+        response = await client.post("/v1/chat", json=body, headers=headers)
+        assert response.status_code == 200 and response.json() == evaluation
+        monkeypatch.setattr(keyed_replay, "claim", lambda *_: (evaluation, None))
+        replay = await client.post("/v1/chat", json=body, headers=headers)
+        assert replay.status_code == 200 and replay.json() == evaluation
+        invalid = await client.post("/v1/chat", json={}, headers=headers)
+        assert invalid.status_code == 422
+        metrics = await client.get("/metrics")
+
+    prefix = "sahool_ai_agronomist_"
+    assert f'{prefix}requests_total{{endpoint="chat",status_class="2xx"}} 2' in metrics.text
+    assert f'{prefix}requests_total{{endpoint="chat",status_class="4xx"}} 1' in metrics.text
+    assert f'{prefix}request_duration_seconds_bucket{{endpoint="chat",le="+Inf"}} 3' in metrics.text
+    for stage, outcome in (
+        ("generation", "attempted_failed"),
+        ("rag", "unavailable"),
+        ("owner_audit", "recorded"),
+        ("tool_audit", "unconfirmed"),
+        ("approval", "pending"),
+    ):
+        assert (
+            f'{prefix}evaluation_outcomes_total{{endpoint="chat",stage="{stage}",outcome="{outcome}"}} 1'
+            in metrics.text
+        )
+    assert policy_marker not in metrics.text and TENANT not in metrics.text
 
 
 async def test_skipped_platform_event_does_not_open_the_effects_gate(

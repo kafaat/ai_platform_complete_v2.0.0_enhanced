@@ -2068,6 +2068,9 @@ async def build_evidence_response(
         "policy_envelope_present": _envelope is not None,
         "harness": harness,
         "tool_calls": all_tool_calls,
+        "tool_audit_unconfirmed": any(
+            call.get(tool_loop.TOOL_AUDIT_UNCONFIRMED) is True for call in all_tool_calls
+        ),
         "pending_approvals": all_pending_approvals,
         **withheld,
         "tool_calls_truncated": bool(tool_result.get("truncated")) or provider_tool_truncated,

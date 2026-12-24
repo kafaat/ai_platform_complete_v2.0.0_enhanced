@@ -175,6 +175,8 @@ def _limitations(
         lim.append("low_confidence")
     if response.get("tool_calls_truncated"):
         lim.append("tool_calls_truncated")
+    if response.get("tool_audit_unconfirmed") is True:
+        lim.append("tool_audit_unconfirmed")
     lim.extend(_reference_codes(response)[:1])
     audit_code = _audit_code(response)
     if audit_code:
@@ -213,6 +215,7 @@ def build_advisory_envelope(
         or conf < confidence_floor
         or evidence_missing
         or _audit_code(r)
+        or r.get("tool_audit_unconfirmed") is True
     )
 
     return {
