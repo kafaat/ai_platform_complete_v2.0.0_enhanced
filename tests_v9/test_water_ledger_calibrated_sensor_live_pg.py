@@ -656,7 +656,8 @@ async def test_a_superseded_reading_does_not_stay_because_another_has_its_instan
 
 
 async def test_a_start_withdrawn_for_water_its_balance_lacks_reads_as_an_upper_bound(monkeypatch):
-    """What reached N-1 after N was anchored: in its balance, in its row alone, or in neither."""
+    """What reached N-1 after N was anchored. The next pass puts water of a known depth in the
+    balance of N-1, so N lacks none of it; without a depth nobody can, and N is an upper bound."""
     from api.water_ledger_auto import applied_water_status
 
     async with _Season(monkeypatch) as w:
@@ -710,8 +711,17 @@ async def test_a_start_withdrawn_for_water_its_balance_lacks_reads_as_an_upper_b
                 rows[field][_D0]["depletion_mm"] + day["etc_mm"] - 3, abs=0.011
             ), name
             assert applied_water_status(_notes(day)) == (
-                "recorded" if name == "booked run" else "inherited_unknown"
+                "inherited_unknown" if name in ("no volume", "farm irrigation") else "recorded"
             ), (name, day["decision"])
+        dry = rows[fields["no volume"]][_D0]["depletion_mm"]
+        for name, water in {
+            "edited irrigation": 12,
+            "edited rain": 20 * (125 - 0.2 * 20) / 125,  # the effective part of 20 mm
+            "late valve run": 12,
+        }.items():
+            assert rows[fields[name]][_D0]["depletion_mm"] == pytest.approx(
+                max(dry - water, 0.0), abs=0.011
+            ), name
 
 
 async def test_forecast_rain_withholds_the_anchor_until_the_archive_says_dry(monkeypatch):
@@ -1057,9 +1067,13 @@ async def test_an_unreadable_table_across_midnight_costs_no_start_and_hides_no_r
                     rows[field][_D0]["depletion_mm"] + day["etc_mm"] - 3, abs=0.011
                 )
                 assert "not_checked" not in day["decision"]
+            # The 30 mm are in the balance of N-1 since its table could be read, so N, which now
+            # starts from it, lacks no water.
+            assert rows[soaked][_D0]["irrigation_mm"] == 30.0
+            assert rows[soaked][_D0]["depletion_mm"] == 0.0
             assert (rows[soaked][_D1]["confidence"], _UPPER in _notes(rows[soaked][_D1])) == (
-                0.4,
-                True,
+                0.7,
+                False,
             )
         if table != "irrigation_runs":
             for key in ("depletion_mm", "confidence", "decision"):
