@@ -717,6 +717,43 @@ def test_a_model_dump_excluding_the_idempotency_key_is_not_detected(tmp_path, mo
     assert found["/dumped-expanded-options"] is False
 
 
+def test_a_model_imported_from_the_same_service_keeps_its_key_requirement(
+    tmp_path, monkeypatch
+) -> None:
+    """Moving a request model to another module of the service must not hide its required key."""
+    mod = _load_compiler()
+    api = tmp_path / "services" / "svc" / "api"
+    (api / "routers").mkdir(parents=True)
+    (api / "models.py").write_text(
+        "class Keyed(BaseModel):\n    idempotency_key: str\n\n\n"
+        "class Optional(BaseModel):\n    idempotency_key: str | None = None\n",
+        encoding="utf-8",
+    )
+    source = "from api.models import Keyed as Renamed, Optional\nfrom api.gone import Lost\n"
+    routes = []
+    for name in ("Renamed", "Optional", "Lost"):
+        source += "\n\n@router." + f'post("/{name}")\nasync def h_{name}(req: {name}):\n'
+        source += "    return await call(req.model_dump())\n"
+        line = source[: source.index(f"async def h_{name}")].count("\n") + 1
+        routes.append(
+            {
+                "method": "POST",
+                "path": f"/{name}",
+                "function": f"h_{name}",
+                "file": "services/svc/api/routers/r.py",
+                "line": line,
+            }
+        )
+    (api / "routers" / "r.py").write_text(source, encoding="utf-8")
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    gov = mod.scan_route_governance(routes)
+    assert {path: g["idempotency"] for (_, path, _), g in gov.items()} == {
+        "/Renamed": True,
+        "/Optional": False,
+        "/Lost": False,
+    }
+
+
 def test_a_route_genuinely_lacking_the_key_is_not_detected(tmp_path, monkeypatch) -> None:
     found = _scan_governance(tmp_path, monkeypatch)
     assert found["/lacking"] is False
