@@ -46,6 +46,7 @@ from shared import broker_url  # noqa: E402
 from shared.broker_url import (  # noqa: E402
     InvalidEventSubjectError,
     SubjectNotCoveredError,
+    SubjectUnconfirmedError,
     broker_unavailable,
     is_event_subject,
     make_jetstream_publisher,
@@ -401,6 +402,17 @@ class _Asked:
         return self.answer
 
 
+class _Silent(_Asked):
+    """The stream never answers, and the relay may try one subject anyway."""
+
+    def __init__(self):
+        super().__init__()
+        self.tried: list[str] = []
+
+    def try_anyway(self, subject):
+        self.tried.append(subject)
+
+
 class _Renewals(OutboxWorker):
     """The recheck's decisions only: which subjects would it mark again in the database?"""
 
@@ -445,6 +457,85 @@ def test_held_subjects_are_checked_with_one_question_and_never_by_publishing(mon
         asyncio.run(worker._recheck_held_subjects())
     assert waited <= 15.0, f"released {waited}s after the stream was corrected"
     assert len(ask.asked) == 3 and len(worker.renewed) == 1
+
+
+def test_without_an_answer_one_held_subject_at_a_time_is_tried(monkeypatch):
+    """A refused trial ends the turn for all of them for one interval, a delivered one lets the
+    next follow at once, and a subject with nothing to send passes its turn on."""
+    clock = [100.0]
+    monkeypatch.setattr(event_bus, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    publish = _Silent()
+    worker = _Renewals(None, publish, poll_interval_sec=1.0, outage_pause_max_sec=15.0)
+    names = [f"sahool.events.a.b{n}" for n in range(4)]
+    for name in names:
+        worker._hold_subject(name)
+
+    def on_trial():
+        asyncio.run(worker._recheck_held_subjects())
+        worker._choose_trial()
+        return [n for n in names if n not in worker.subjects_on_hold()]
+
+    assert on_trial() == [], "tried before the stream failed to answer"
+    clock[0] += 1.0
+    assert on_trial() == [names[0]] and publish.asked == [names]
+    worker._last_batch = worker.batch_size
+    assert on_trial() == [names[0]], "a full batch of older events cost it its turn"
+    worker._last_batch = 0
+    assert on_trial() == [names[1]], "a subject with nothing to send kept the turn"
+
+    worker._hold_subject(names[1])  # refused
+    clock[0] += 14.9
+    assert on_trial() == [], "a second trial within the interval"
+    clock[0] += 0.1
+    assert on_trial() == [names[2]]
+    del worker._held_subjects[names[2]]  # delivered
+    names.remove(names[2])
+    assert on_trial() == [names[2]], "the next one waited after a delivery"
+    worker._hold_subject(names[2])
+    clock[0] += 15.0
+    assert on_trial() == [names[0]], "not the least recently tried"
+    assert len(publish.asked) <= 1 + 31 / 2 and worker.renewed == []
+
+    publish.answer = frozenset(names)  # the stream answers again: no more trials
+    clock[0] += 15.0
+    worker._hold_subject(names[0])
+    assert on_trial() == [] and worker.renewed == [names]
+
+
+def test_an_unconfirmed_subject_waits_alone_and_does_not_hide_an_outage():
+    """The other rows of the batch go out, its own wait; it proves nothing about the broker, so
+    the outage pause is not reset by it."""
+    relay = _Batch({1: event_bus.OUTCOME_SUBJECT_UNCONFIRMED})
+    relay.outage_streak = 4
+    assert asyncio.run(relay._send_batch(_batch_of("a"), "tok")) == 1
+    assert relay.outage_streak == 4 and len(relay.subjects_on_hold()) == 1
+
+
+def test_the_marks_are_renewed_between_slow_publishes(monkeypatch):
+    """A batch of slow acknowledgements must not put the check off past the marks' life."""
+    clock = [0.0]
+    monkeypatch.setattr(event_bus, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    ask = _Asked()
+    ask.answer = frozenset({"sahool.events.x.held"})
+
+    class _Slow(_Renewals):
+        renewed_at: list[float] = []
+
+        async def _send_one(self, conn, row, token):
+            clock[0] += 1.2
+            return event_bus.OUTCOME_PUBLISHED
+
+        async def _release_unattempted(self, rows, token):
+            assert not rows
+
+        async def _renew_hold_marks(self, subjects):
+            self.renewed_at.append(clock[0])
+
+    worker = _Slow(None, ask, poll_interval_sec=1.0, outage_pause_max_sec=15.0)
+    worker._hold_subject("sahool.events.x.held")
+    asyncio.run(worker._send_batch(_batch_of(*(f"e{n}" for n in range(100))), "tok"))
+    at = worker.renewed_at
+    assert max(b - a for a, b in zip(at, at[1:], strict=False)) <= 15.0 + 1.2 and at[-1] > 100
 
 
 def test_the_pause_between_checks_grows_to_its_bound_and_stays_there(monkeypatch):
@@ -726,7 +817,7 @@ async def test_the_stream_the_ack_must_name_is_the_configured_one(monkeypatch):
 @pytest.mark.asyncio
 async def test_a_subject_known_to_be_excluded_is_asked_about_not_published():
     """The first refusal teaches the publisher what the stream takes. After it an excluded
-    subject costs one request, a covered one costs nothing, and a silent stream is an outage."""
+    subject costs one request and a covered one costs nothing."""
     js = _AckJs("sahool", ["sahool.events.field.>"])
     publish = make_jetstream_publisher(_Nc(js))
     held = ["sahool.events.equipment.created", "sahool.events.alert.created"]
@@ -739,17 +830,52 @@ async def test_a_subject_known_to_be_excluded_is_asked_about_not_published():
         await publish(held[0], b"{}")
     assert js.published == ["sahool.events.field.created"] and len(js.asked) == 2
 
-    js.described = _named("NotFoundError")
-    assert await publish.uncovered(held) is None
-    with pytest.raises(Exception) as caught:
-        await publish(held[0], b"{}")
-    assert broker_unavailable(caught.value), caught.value
-    assert js.published == ["sahool.events.field.created"]
-
     js.described = ["sahool.>"]
     await publish(held[0], b"{}")
     assert js.published[-1] == held[0]
     assert await publish.uncovered(held) == frozenset()
+
+
+async def test_a_stream_that_is_gone_takes_none_of_the_held_subjects():
+    """ "No such stream" is an answer, so the held subjects stay marked, and it excludes nothing
+    of its own: the acknowledgement says who took the event."""
+    js = _AckJs("sahool", ["sahool.events.field.>"])
+    publish = make_jetstream_publisher(_Nc(js))
+    held = ["sahool.events.equipment.created", "sahool.events.alert.created"]
+    assert await publish.uncovered(held) == frozenset(held)
+    js.described = _named("NotFoundError")
+    assert await publish.uncovered(held) == frozenset(held)
+    assert await publish.uncovered([]) is None
+    await publish(held[0], b"{}")
+    assert js.published == [held[0]]
+
+
+async def test_a_stream_that_cannot_be_read_stops_only_the_subjects_it_excluded():
+    """The remembered list may be out of date. It holds the subjects it excludes, without an
+    outage and without asking again before each; one tried anyway is judged by its ack."""
+    js = _AckJs("sahool", ["sahool.events.field.>"])
+    publish = make_jetstream_publisher(_Nc(js))
+    held = ["sahool.events.equipment.created", "sahool.events.alert.created"]
+    assert await publish.uncovered(held) == frozenset(held)
+    js.described = _named("TimeoutError")
+    assert await publish.uncovered(held) is None
+    asked = len(js.asked)
+    for subject in held:
+        with pytest.raises(SubjectUnconfirmedError) as caught:
+            await publish(subject, b"{}")
+        assert not broker_unavailable(caught.value)
+        assert not str(caught.value).startswith(event_bus.SUBJECT_HOLD_REASON)
+    await publish("sahool.events.field.created", b"{}")
+    assert js.published == ["sahool.events.field.created"] and len(js.asked) == asked
+
+    publish.try_anyway(held[0])
+    await publish(held[0], b"{}")
+    await publish(held[0], b"{}")  # sahool acknowledged it: no longer excluded
+    assert js.published[1:] == [held[0]] * 2
+    with pytest.raises(SubjectUnconfirmedError):
+        await publish(held[1], b"{}")
+    js.described = ["sahool.events.field.>"]  # a new description outweighs the old ack
+    assert await publish.uncovered(held) == frozenset(held)
 
 
 def test_publishers_without_a_headers_argument_still_work():

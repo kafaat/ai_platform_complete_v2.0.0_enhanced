@@ -73,7 +73,6 @@ BROKER_UNAVAILABLE_ERRORS: frozenset[str] = frozenset(
         "NoRespondersError",
         "NoStreamResponseError",
         "ServiceUnavailableError",
-        "StreamNotAnsweringError",
     }
 )
 
@@ -108,10 +107,12 @@ class SubjectNotCoveredError(RuntimeError):
     """
 
 
-class StreamNotAnsweringError(RuntimeError):
-    """The ``sahool`` stream excluded this subject when last asked, and gives no answer now.
+class SubjectUnconfirmedError(SubjectNotCoveredError):
+    """``sahool`` excluded this subject when last asked, and its description cannot be read now.
 
-    An outage (``BROKER_UNAVAILABLE_ERRORS``): publishing would only wait out its own timeout.
+    Not an outage: the other subjects may be fine. Nor a reason to hold it for good, since the
+    stream may have been corrected meanwhile: the relay tries one such subject at a time by
+    publishing, and the acknowledgement decides (ADR-0050 section 6).
     """
 
 
@@ -163,25 +164,52 @@ class _StreamMemory:
     ``sahool.events.>`` the broker has a responder to offer, sends no "no response", and the
     publish waits out its whole timeout (5 s). Remembering the description makes that cost once
     per narrowing, not once per subject and per check.
+
+    The memory can be out of date, and the stream may never describe itself again (the credential
+    lost ``STREAM.INFO``). Then an acknowledgement outweighs it, subject by subject.
     """
 
     def __init__(self, context: Any) -> None:
         self._context = context
         #: empty until the stream has described itself: nothing is excluded without an answer.
         self.subjects: list[str] = []
+        #: acknowledged by ``sahool`` since then, though the description excludes them.
+        self.acknowledged: set[str] = set()
+        #: the last question was answered with "no such stream".
+        self.missing = False
+        #: the last question got no answer: do not wait for one again before each publish.
+        self.silent = False
 
     async def publish(self, subject: str, payload: bytes, **options: Any) -> Any:
         return await self._context.publish(subject, payload, **options)
 
     async def stream_info(self, name: str) -> Any:
-        info = await self._context.stream_info(name)
-        self.subjects = list(info.config.subjects or [])
+        try:
+            info = await self._context.stream_info(name)
+        except BaseException as exc:  # a timeout reaches this as a cancellation
+            self.missing = any(k.__name__ == "NotFoundError" for k in type(exc).__mro__)
+            self.silent = not self.missing
+            if self.missing:
+                self._learn([])
+            raise
+        self.missing = self.silent = False
+        self._learn(list(info.config.subjects or []))
         return info
+
+    def _learn(self, subjects: list[str]) -> None:
+        self.subjects = subjects
+        self.acknowledged.clear()
 
     def excluded(self, subject: str) -> bool:
         from shared.nats_stream_contract import _subject_covered
 
-        return bool(self.subjects) and not _subject_covered(self.subjects, subject)
+        if not self.subjects or subject in self.acknowledged:
+            return False
+        return not _subject_covered(self.subjects, subject)
+
+    def stored(self, subject: str) -> None:
+        if self.excluded(subject):
+            self.acknowledged.add(subject)
 
 
 def _may_be_uncovered(exc: BaseException) -> bool:
@@ -235,8 +263,10 @@ def make_jetstream_publisher(nats_conn):
     sources *from* ``sahool`` never acknowledges a publish and changes nothing here.
 
     ``publish.uncovered(subjects)`` answers, with one request whatever their number, which of
-    them the stream says it does not take now (``None``: it gave no answer). The relay asks it
-    before it tries a held subject again.
+    them the stream says it does not take now: all of them when there is no such stream, ``None``
+    when it gave no answer. The relay asks it before it tries a held subject again. Without an
+    answer it may call ``publish.try_anyway(subject)``: the next publish of that subject goes out
+    although the last description excludes it.
     """
     from shared.nats_stream_contract import STREAM_NAME
 
@@ -244,8 +274,16 @@ def make_jetstream_publisher(nats_conn):
 
     async def uncovered(subjects: list[str]) -> frozenset[str] | None:
         if not subjects or await _subject_coverage(jetstream, subjects[0]) is None:
-            return None
+            return frozenset(subjects) if subjects and jetstream.missing else None
         return frozenset(s for s in subjects if jetstream.excluded(s))
+
+    regardless: set[str] = set()
+
+    def unconfirmed(subject: str) -> SubjectUnconfirmedError:
+        return SubjectUnconfirmedError(
+            f"SUBJECT_UNCONFIRMED: the sahool stream did not take {subject} when last asked, and "
+            "its description cannot be read now"
+        )
 
     async def publish(
         subject: str,
@@ -260,15 +298,18 @@ def make_jetstream_publisher(nats_conn):
         merged = {k: str(v) for k, v in (headers or {}).items() if v is not None}
         if msg_id:
             merged[MSG_ID_HEADER] = str(msg_id)
-        if jetstream.excluded(subject):
-            # Known from the last description, so ask again (milliseconds) before publishing.
-            covered = await _subject_coverage(jetstream, subject)
-            if covered is None:
-                raise StreamNotAnsweringError(f"STREAM_NOT_ANSWERING: {STREAM_NAME}")
-            if not covered:
+        if subject in regardless:
+            regardless.discard(subject)
+        elif jetstream.excluded(subject):
+            # Known from the last description, so ask again (milliseconds) before publishing. A
+            # stream that did not answer last time is asked by the relay alone, at its own pace.
+            covered = None if jetstream.silent else await _subject_coverage(jetstream, subject)
+            if covered is False:
                 raise SubjectNotCoveredError(
                     f"SUBJECT_NOT_COVERED: the sahool stream does not take {subject}"
                 )
+            if covered is None and jetstream.excluded(subject):
+                raise unconfirmed(subject)
         try:
             if merged:
                 ack = await jetstream.publish(subject, payload, headers=merged)
@@ -276,11 +317,16 @@ def make_jetstream_publisher(nats_conn):
                 ack = await jetstream.publish(subject, payload)
         except Exception as exc:
             # No PubAck is either the broker or its stream being away (everything waits) or a
-            # stream that does not take this subject (only its events wait). Ask the stream which.
+            # stream that does not take this subject (only its events wait). Ask the stream which;
+            # if it cannot say, its last description does, for a subject that one excluded.
+            if _may_be_uncovered(exc) and jetstream.silent and jetstream.excluded(subject):
+                raise unconfirmed(subject) from exc
             if _may_be_uncovered(exc) and await _subject_coverage(jetstream, subject) is False:
                 raise SubjectNotCoveredError(
                     f"SUBJECT_NOT_COVERED: the sahool stream does not take {subject}"
                 ) from exc
+            if _may_be_uncovered(exc) and jetstream.excluded(subject):
+                raise unconfirmed(subject) from exc
             raise
         # حزامٌ ثانٍ: عميلٌ يُرجِع `None` أو إقراراً بلا تسلسلٍ لا يُثبِت دواماً — وبلا
         # هذا الشرط يعود `sent` يعني «لم يُرفَع استثناء» لا «خُزِّنت».
@@ -296,8 +342,10 @@ def make_jetstream_publisher(nats_conn):
             raise SubjectNotCoveredError(
                 f"SUBJECT_NOT_COVERED: stream {taken_by!r} took {subject}, not {STREAM_NAME}"
             )
+        jetstream.stored(subject)
 
     publish.uncovered = uncovered  # type: ignore[attr-defined]
+    publish.try_anyway = regardless.add  # type: ignore[attr-defined]
     return publish
 
 

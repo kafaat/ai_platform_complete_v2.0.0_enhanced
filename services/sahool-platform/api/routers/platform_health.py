@@ -204,7 +204,7 @@ async def _w301_event_relay_gauges() -> list[str]:
         *_gauge(
             "sahool_platform_outbox_held_subject_not_covered",
             "Held event_outbox rows whose subject the live sahool stream did not take at the "
-            "relay's last check (45 s at most; 0 when nobody can check)",
+            "relay's last check (45 s at most; 0 when nobody can check, or its description cannot be read)",
             backlog["held_subject_not_covered"],
         ),
         *_gauge(

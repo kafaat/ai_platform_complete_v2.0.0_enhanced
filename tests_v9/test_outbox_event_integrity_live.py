@@ -37,6 +37,7 @@ import contextlib  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
+import signal  # noqa: E402
 import socket  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
@@ -204,6 +205,17 @@ class _Broker:
                 return
             await asyncio.sleep(0.02)
         raise AssertionError(log.read_text(encoding="utf-8", errors="replace"))
+
+    def deny_stream_info(self) -> None:
+        """A config reload that takes the ``STREAM.INFO.sahool`` grant away: from now on that
+        question is dropped without a word, and publishing goes on as before."""
+        text = self.conf.read_text(encoding="utf-8")
+        assert self.restricted and "$JS.API.STREAM.INFO.sahool" in text
+        self.conf.write_text(
+            text.replace("$JS.API.STREAM.INFO.sahool", "$JS.API.STREAM.INFO.nothing"),
+            encoding="utf-8",
+        )
+        self.proc.send_signal(signal.SIGHUP)
 
     def stop(self) -> None:
         if self.proc is not None and self.proc.poll() is None:
@@ -914,6 +926,274 @@ def test_the_uncovered_number_stays_while_it_is_true_and_ends_when_nobody_can_ch
                 )
             assert all((r["status"], r["retry_count"]) == ("sent", 0) for r in rows), rows
             assert await numbers() == (0, 0)
+
+    asyncio.run(case())
+
+
+async def _silence(s: _Stack) -> None:
+    """The relay's credential loses the stream's description for good; proven, not assumed."""
+    s.broker.deny_stream_info()
+    for _ in range(50):
+        await asyncio.sleep(0.1)
+        try:
+            await asyncio.wait_for(s.relay_nc.jetstream().stream_info("sahool"), 1.0)
+        except (TimeoutError, nats.errors.TimeoutError):
+            return
+    raise AssertionError("the platform can still read the stream's description")
+
+
+def test_a_corrected_stream_that_cannot_be_read_delivers_without_a_restart(tmp_path):
+    """The relay learnt the narrowed subjects, then lost ``STREAM.INFO`` for good. After the
+    correction every publish would be stored, but the remembered list stopped each new subject
+    and the whole relay with it: 52 events pending after 60 s, until a restart."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path, repo_permissions=True)) as s:
+            await s.js.update_stream(name="sahool", subjects=["sahool.events.irrigation.>"])
+            tenant = str(uuid.uuid4())
+            emitted: dict[str, list[str]] = {}
+
+            async def emit(entity, event):
+                ev = await s.emit(tenant, entity, {"n": len(emitted)}, event=event)
+                emitted.setdefault(entity, []).append(ev.event_id)
+
+            for _ in range(2):
+                await emit("pump-1", "EQUIPMENT_CREATED")
+            worker = s.worker(poll_interval_sec=0.2)
+            async with s.running(worker):
+                await s.settled(tenant, lambda rs: rs[0]["last_error"], timeout=15)
+                assert worker.subjects_on_hold() == ["sahool.events.equipment.created"]
+                await _silence(s)
+                await s.js.update_stream(name="sahool", subjects=["sahool.>"])
+                started = time.monotonic()
+                for n in range(50):  # a subject the remembered list does not have
+                    await emit(f"field-{n % 10}", "FIELD_CREATED")
+                rows = await s.settled(
+                    tenant, lambda rs: all(r["status"] == "sent" for r in rs), timeout=60
+                )
+                took = time.monotonic() - started
+            sent = sum(r["status"] == "sent" for r in rows)
+            print(f"{sent} of 52 sent {took:.1f}s after the correction")  # noqa: T201
+            assert all((r["status"], r["retry_count"]) == ("sent", 0) for r in rows), (sent, rows)
+            assert took < 30, took
+            stored = await s.stored(tenant)
+            assert len(stored) == 52
+            for entity, expected in emitted.items():
+                assert [b["event_id"] for _h, b in stored if b["entity_id"] == entity] == expected
+
+    asyncio.run(case())
+
+
+def test_uncovered_subjects_stay_cheap_while_the_description_cannot_be_read(tmp_path):
+    """No answer about twelve held subjects, and a subscriber that turns each uncovered publish
+    into a 5 s wait: one of them is tried per interval, for all of them together, so the healthy
+    events meet that wait at most once per interval. After the correction all are delivered."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path, repo_permissions=True)) as s:
+            await s.js.update_stream(name="sahool", subjects=["sahool.events.irrigation.>"])
+            tried: list[str] = []
+
+            async def seen(msg):
+                if not msg.subject.startswith("sahool.events.irrigation."):
+                    tried.append(msg.subject)
+
+            await s.nc.subscribe("sahool.events.>", cb=seen)
+            tenant = str(uuid.uuid4())
+            waiting: dict[str, list[str]] = {}
+
+            async def uncovered(a):
+                ev = await s.emit(tenant, f"pump-{a}", {"n": a}, event=_UNCOVERED[a])
+                waiting.setdefault(f"pump-{a}", []).append(ev.event_id)
+
+            await uncovered(0)
+            worker = s.worker(poll_interval_sec=0.2)
+            async with s.running(worker):
+                await s.settled(tenant, lambda rs: rs[0]["last_error"], timeout=15)
+                await _silence(s)
+                tried.clear()
+                for _ in range(5):  # eleven of these subjects are new to the relay
+                    for a in range(len(_UNCOVERED)):
+                        await uncovered(a)
+                healthy = []
+                started = time.monotonic()
+                while time.monotonic() - started < 50:
+                    healthy.append((await s.emit(tenant, "valve-0", {"n": 0})).event_id)
+                    await asyncio.sleep(0.25)
+                elapsed = time.monotonic() - started
+                rows = await s.settled(
+                    tenant,
+                    lambda rs: sum(r["status"] == "sent" for r in rs) >= len(healthy),
+                    timeout=20,
+                )
+                by_id = {str(r["event_id"]): r for r in rows}
+                assert all(by_id[e]["status"] == "sent" for e in healthy)
+                delays = sorted(
+                    (by_id[e]["sent_at"] - by_id[e]["created_at"]).total_seconds() for e in healthy
+                )
+                print(  # noqa: T201
+                    f"{len(tried)} uncovered publishes in {elapsed:.0f}s; healthy delay "
+                    f"p50 {delays[len(delays) // 2]:.2f}s max {delays[-1]:.2f}s"
+                )
+                assert delays[-1] < 10, delays[-5:]
+                assert 2 <= len(tried) <= 1 + elapsed / 15, tried
+                assert len(set(tried)) == len(tried), "the same subject took another one's turn"
+                held = [by_id[e] for ids in waiting.values() for e in ids]
+                assert all((r["status"], r["retry_count"]) == ("pending", 0) for r in held), held
+
+                await s.js.update_stream(name="sahool", subjects=["sahool.>"])
+                corrected = time.monotonic()
+                rows = await s.settled(
+                    tenant, lambda rs: all(r["status"] == "sent" for r in rs), timeout=60
+                )
+                recovery_s = time.monotonic() - corrected
+            print(f"held events delivered {recovery_s:.1f}s after the correction")  # noqa: T201
+            assert all((r["status"], r["retry_count"]) == ("sent", 0) for r in rows), rows
+            assert recovery_s < 35, recovery_s
+            stored = await s.stored(tenant)
+            assert len(stored) == len(rows)
+            for entity, expected in waiting.items():
+                assert [b["event_id"] for _h, b in stored if b["entity_id"] == entity] == expected
+
+    asyncio.run(case())
+
+
+def test_an_unconfirmed_subject_is_held_without_an_attempt_or_a_word_about_the_broker(tmp_path):
+    """The row keeps its attempts and says why it waits; the outage pause goes on as it was,
+    because a stream that did not answer says nothing about the broker being back."""
+    from shared.broker_url import SubjectUnconfirmedError
+
+    async def refused(subject, payload, msg_id=None, headers=None):
+        raise SubjectUnconfirmedError(f"SUBJECT_UNCONFIRMED: {subject}")
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            await s.emit(tenant, "pump-1", {"n": 1}, event="EQUIPMENT_CREATED")
+            worker = s.worker(refused)
+            worker.outage_streak = 4
+            assert await worker._process_batch() == 1
+            row = (await s.rows(tenant))[0]
+            assert (row["status"], row["retry_count"], row["claim_token"]) == ("pending", 0, None)
+            assert row["last_error"].startswith("SUBJECT_UNCONFIRMED")
+            assert worker.outage_streak == 4
+            assert worker.subjects_on_hold() == ["sahool.events.equipment.created"]
+            await s.discard(tenant)
+
+    asyncio.run(case())
+
+
+@pytest.mark.parametrize("why", ["sahool is missing", "the acks are slow"])
+def test_the_uncovered_number_does_not_drop_out_while_the_hold_is_real(tmp_path, monkeypatch, why):
+    """The alert waits for two unbroken minutes. The number fell to 0 for good when ``sahool`` was
+    gone and another stream took the event, and again and again when acks of 1.2 s made one batch
+    outlast the mark's 45 s. Scaled down here: a mark of 3 s, checks at most 1 s apart."""
+    _platform_path()
+    from api import event_bus
+
+    from shared.broker_url import make_jetstream_publisher
+
+    monkeypatch.setattr(event_bus, "OUTBOX_SUBJECT_HOLD_FRESH_SECONDS", 3.0)
+
+    async def case():
+        broker = _Broker(tmp_path)
+        async with _Stack(broker) as s:
+            if why == "sahool is missing":
+                await s.js.delete_stream("sahool")
+                await s.js.add_stream(name="renamed", subjects=["sahool.>"])
+            else:
+                await s.js.update_stream(name="sahool", subjects=["sahool.events.irrigation.>"])
+            tenant = str(uuid.uuid4())
+            for n in range(5):
+                await s.emit(tenant, f"pump-{n}", {"n": n}, event="EQUIPMENT_CREATED")
+            publish = make_jetstream_publisher(s.relay_nc)
+            if why == "the acks are slow":
+                for n in range(60):
+                    await s.emit(tenant, f"valve-{n}", {"n": n})
+
+                async def slow(subject, payload, msg_id=None, headers=None):
+                    await publish(subject, payload, msg_id=msg_id, headers=headers)
+                    await asyncio.sleep(0.2)
+
+                slow.__dict__.update(publish.__dict__)
+            else:
+                slow = publish
+            worker = s.worker(slow, poll_interval_sec=0.2, outage_pause_max_sec=1.0)
+
+            async def number():
+                b = await event_bus.outbox_backlog(s.admin, flag_enabled=True)
+                return b["held_subject_not_covered"]
+
+            async with s.running(worker):
+                await s.settled(tenant, lambda rs: any(r["last_error"] for r in rs), timeout=15)
+                samples = []
+                started = time.monotonic()
+                while time.monotonic() - started < 11:
+                    samples.append(await number())
+                    await asyncio.sleep(0.1)
+                print(f"{samples.count(0)} of {len(samples)} samples read 0")  # noqa: T201
+                assert set(samples) == {5}, f"{samples.count(0)} of {len(samples)} samples read 0"
+                broker.stop()
+                stopped = time.monotonic()
+                while await number() and time.monotonic() - stopped < 15:
+                    await asyncio.sleep(0.2)
+                assert time.monotonic() - stopped < 7, "it stands though nobody can check"
+            await s.discard(tenant)
+
+    asyncio.run(case())
+
+
+def test_renewing_the_marks_leaves_leased_locked_and_dead_rows_alone(tmp_path):
+    """One statement marks the first free live row of each subject: never the row another relay
+    is publishing, never a dead one, and it does not wait for a row somebody has locked."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            events = ("FIELD_CREATED", "EQUIPMENT_CREATED", "ALERT_CREATED", "FARM_CREATED")
+            for event in events:
+                for n in range(3):
+                    await s.emit(tenant, f"{event}-{n}", {"n": n}, event=event)
+            ids = [r["outbox_id"] for r in await s.rows(tenant)]
+            leased, dead, locked, only_leased = (ids[at : at + 3] for at in (0, 3, 6, 9))
+            await s.admin.execute(
+                "UPDATE event_outbox SET claim_token = gen_random_uuid(), "
+                "lease_until = now() + interval '60 s' WHERE outbox_id = ANY ($1::bigint[])",
+                [leased[0], *only_leased],
+            )
+            await s.admin.execute(
+                "UPDATE event_outbox SET status = 'failed', retry_count = $2, last_error = 'own' "
+                "WHERE outbox_id = $1",
+                dead[0],
+                MAX_RETRIES,
+            )
+            subjects = [
+                r["nats_subject"]
+                for r in await s.admin.fetch(
+                    "SELECT DISTINCT nats_subject FROM event_outbox WHERE outbox_id = ANY ($1)",
+                    [*leased, *dead, *locked, *only_leased],
+                )
+            ]
+            assert len(subjects) == 4
+            before = {r["outbox_id"]: r for r in await s.rows(tenant)}
+            other = await asyncpg.connect(ADMIN_DSN)
+            try:
+                tx = other.transaction()
+                await tx.start()
+                await other.execute(
+                    "SELECT 1 FROM event_outbox WHERE outbox_id = $1 FOR UPDATE", locked[0]
+                )
+                await asyncio.wait_for(s.worker(_never)._renew_hold_marks(subjects), 3)
+                await tx.rollback()
+            finally:
+                await other.close()
+            after = {r["outbox_id"]: r for r in await s.rows(tenant)}
+            changed = sorted(k for k in after if after[k] != before[k])
+            assert changed == [leased[1], dead[1]], (changed, leased, dead, locked, only_leased)
+            for k in changed:
+                assert after[k]["last_error"].startswith("SUBJECT_NOT_COVERED"), after[k]
+                assert after[k]["retry_count"] == 0 and after[k]["claim_token"] is None
+            await s.discard(tenant)
 
     asyncio.run(case())
 

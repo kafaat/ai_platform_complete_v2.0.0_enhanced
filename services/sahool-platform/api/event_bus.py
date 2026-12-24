@@ -151,6 +151,7 @@ OUTCOME_PUBLISHED = "published"
 OUTCOME_SKIPPED = "skipped"
 OUTCOME_BROKER_UNAVAILABLE = "broker_unavailable"
 OUTCOME_SUBJECT_HELD = "subject_held"
+OUTCOME_SUBJECT_UNCONFIRMED = "subject_unconfirmed"  # held too, but the stream did not answer
 
 #: ``last_error`` prefix of a row held because the stream does not take its subject. The backlog
 #: signal reads it back, so /readyz and /metrics see the hold whichever process relays.
@@ -321,6 +322,12 @@ def _subject_not_covered(exc: BaseException) -> bool:
     from shared.broker_url import SubjectNotCoveredError
 
     return isinstance(exc, SubjectNotCoveredError)
+
+
+def _subject_unconfirmed(exc: BaseException) -> bool:
+    from shared.broker_url import SubjectUnconfirmedError
+
+    return isinstance(exc, SubjectUnconfirmedError)
 
 
 def failure_disposition(
@@ -1110,7 +1117,8 @@ async def event_already_claimed(conn, event_id) -> bool:
 class _SubjectHold:
     refusals: int  # consecutive, sets the pause before the next check
     next_check: float  # time.monotonic()
-    released: bool = False  # the stream says it takes the subject again
+    released: bool = False  # the claim may take its rows: covered again, or on trial
+    tried_at: float = float("-inf")  # its last trial while the stream gave no answer
 
 
 class OutboxWorker:
@@ -1135,7 +1143,9 @@ class OutboxWorker:
         they and their successors in the same aggregate are left out of the claim until the
         stream says it takes the subject again. That question is one request for all held
         subjects, at most ``outage_pause_max_sec`` apart, so their number costs the rest
-        nothing. The same holds for a subject another stream acknowledged. Only a
+        nothing. The same holds for a subject another stream acknowledged. When the stream gives
+        no answer the acknowledgement decides instead: one held subject at a time is tried by
+        publishing it, and after a refusal the next one waits ``outage_pause_max_sec``. Only a
         subject that is not an event subject at all (``shared.broker_url.is_event_subject``)
         is the event's own fault.
       * **Order per aggregate, by outbox_id.** A row is claimed only when every earlier held
@@ -1178,6 +1188,14 @@ class OutboxWorker:
         #: which of these subjects does the stream not take? (the publisher's ``uncovered``).
         #: A publisher that cannot say has its held subjects tried again when their check is due.
         self._uncovered = getattr(nats_publish_fn, "uncovered", None)
+        self._try_anyway = getattr(nats_publish_fn, "try_anyway", None)
+        #: questions in a row the stream left unanswered, and when to ask again after one.
+        self._unanswered = 0
+        self._ask_after = float("-inf")
+        #: the held subject on trial meanwhile, and when the next trial may start.
+        self._on_trial: str | None = None
+        self._next_trial = float("-inf")
+        self._last_batch = 0  # rows claimed by the last batch
         self._publish_takes_headers = _accepts_headers(nats_publish_fn)
         self._running = False
         #: هويّةُ هذا العامل في `claimed_by` — للتشخيص لا للصحّة (الصحّةُ بالرمز).
@@ -1234,9 +1252,13 @@ class OutboxWorker:
         known = self._held_subjects.get(subject)
         refusals = known.refusals + 1 if known else 1
         pause = self._pause(refusals)
-        self._held_subjects[subject] = _SubjectHold(refusals, time.monotonic() + pause)
+        now = time.monotonic()
+        tried_at = known.tried_at if known else float("-inf")
+        self._held_subjects[subject] = _SubjectHold(refusals, now + pause, tried_at=tried_at)
+        if subject == self._on_trial:
+            self._on_trial, self._next_trial = None, now + self.outage_pause_max
         logger.warning(
-            "outbox subject held (%s): the sahool stream does not take %s; its events wait with "
+            "outbox subject held (%s): not taken by the sahool stream: %s; its events wait with "
             "their attempts kept, next check in %.1fs",
             SUBJECT_HOLD_REASON,
             subject,
@@ -1244,33 +1266,41 @@ class OutboxWorker:
         )
 
     async def _recheck_held_subjects(self) -> None:
-        """Asks the stream, once for all of them, about the held subjects whose check is due.
+        """Asks the stream, once for all of them, about the held subjects when a check is due.
+
+        Called before each claim and between the publishes of a batch, so slow acknowledgements
+        do not put it off past the life of the marks it renews.
 
         Nothing is published to find out: with anyone subscribed to ``sahool.events.>`` an
         uncovered publish waits out its 5 s timeout, and a dozen held subjects then took every
-        batch from the healthy events. No answer changes nothing but the time of the next
-        check; the healthy events meet the outage themselves.
+        batch from the healthy events. Without an answer they stay held, and ``_choose_trial``
+        takes over until there is one.
         """
-        now = time.monotonic()
-        due = sorted(
-            s for s, h in self._held_subjects.items() if not h.released and h.next_check <= now
-        )
-        if self._uncovered is None or not due:
+        if self._uncovered is None or not self._held_subjects:
             return
-        refused = await self._uncovered(due)
         now = time.monotonic()
-        still = [s for s in due if refused is None or s in refused]
-        for subject in due:
+        held = sorted(s for s, h in self._held_subjects.items() if not h.released)
+        if now < self._ask_after or all(self._held_subjects[s].next_check > now for s in held):
+            return
+        refused = await self._uncovered(held)
+        now = time.monotonic()
+        if refused is None:
+            self._unanswered += 1
+            self._ask_after = now + self._pause(self._unanswered)
+            return
+        self._unanswered, self._ask_after = 0, float("-inf")
+        still = [s for s in held if s in refused]
+        for subject in held:
             hold = self._held_subjects[subject]
-            hold.released = subject not in still
-            hold.refusals += refused is not None and subject in still
+            hold.released = subject not in refused
+            hold.refusals += subject in refused
             hold.next_check = now + self._pause(hold.refusals)
-        if len(still) < len(due):
+        if len(still) < len(held):
             logger.info(
                 "outbox subjects taken again by the sahool stream: %s",
-                ", ".join(s for s in due if s not in still),
+                ", ".join(s for s in held if s not in refused),
             )
-        if refused is None or not still:
+        if not still:
             return
         logger.warning(
             "outbox subjects still held (%s): the sahool stream does not take %s",
@@ -1278,6 +1308,33 @@ class OutboxWorker:
             ", ".join(still),
         )
         await self._renew_hold_marks(still)
+
+    def _choose_trial(self) -> None:
+        """While the stream gives no answer: which held subject may be published to find out?
+
+        One at a time, those never tried first. A delivery ends its hold and lets the next one
+        follow at once; a refusal, which can cost the publish timeout, ends the turn for all of
+        them for ``outage_pause_max``. A subject with no row to send just now (in backoff, behind
+        another held subject) passes its turn on.
+        """
+        subject = self._on_trial
+        if subject is not None:
+            hold = self._held_subjects.get(subject)
+            if hold is not None and hold.released:
+                if self._last_batch >= self.batch_size:
+                    return  # older events filled the batch; its turn is still to come
+                hold.released = not self._unanswered
+            self._on_trial = None
+        now = time.monotonic()
+        if self._try_anyway is None or not self._unanswered or now < self._next_trial:
+            return
+        waiting = [s for s, h in self._held_subjects.items() if not h.released]
+        if waiting:
+            subject = min(waiting, key=lambda s: (self._held_subjects[s].tried_at, s))
+            self._held_subjects[subject].released = True
+            self._held_subjects[subject].tried_at = now
+            self._try_anyway(subject)
+            self._on_trial = subject
 
     async def _renew_hold_marks(self, subjects: list[str]) -> None:
         async with self._borrow(None) as conn:
@@ -1304,6 +1361,8 @@ class OutboxWorker:
         (BYPASSRLS) عند نشر الدور المُقيَّد — متابعة نشر، لا تغيير سلوك هنا.
         """
         await self._recheck_held_subjects()
+        self._choose_trial()
+        self._last_batch = 0
         async with self.pool.acquire() as conn:
             token = uuid.uuid4()
             # ── TX-1: الإجارةُ تُثبَّت بـcommit، ثمّ تُغلَق المعاملة قبل أيّ شبكة ──
@@ -1384,7 +1443,9 @@ class OutboxWorker:
         stopped: set[str] = set()
         refused: set[str] = set()
         held_back = []
+        self._last_batch = len(rows)
         for index, row in enumerate(rows):
+            await self._recheck_held_subjects()
             key = _row_aggregate_key(row)
             if key in stopped or row["nats_subject"] in refused:
                 stopped.add(key)
@@ -1399,6 +1460,7 @@ class OutboxWorker:
                 return index + 1
             if outcome == OUTCOME_SUBJECT_HELD:
                 self.outage_streak = 0  # the stream answered: this is no outage
+            if outcome in (OUTCOME_SUBJECT_HELD, OUTCOME_SUBJECT_UNCONFIRMED):
                 refused.add(row["nats_subject"])
                 self._hold_subject(row["nats_subject"])
             if outcome == OUTCOME_PUBLISHED:
@@ -1569,6 +1631,8 @@ class OutboxWorker:
             if verdict is None:
                 if _subject_not_covered(e):
                     await self._hold(lent, row, claim_token, str(e))
+                    if _subject_unconfirmed(e):
+                        return OUTCOME_SUBJECT_UNCONFIRMED
                     return OUTCOME_SUBJECT_HELD
                 await self._hold(lent, row, claim_token, f"BROKER_UNAVAILABLE: {err_msg}")
                 return OUTCOME_BROKER_UNAVAILABLE

@@ -41,6 +41,7 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
+from api.outcome_measurement import derive_success as _derive_success
 from api.outcome_measurement import measure_outcome
 from api.platform_runtime import (
     _db_unavailable,
@@ -297,20 +298,6 @@ async def persist_decision_if_enabled(
         # استشاريّ: أثر جانبيّ — فشل الإدامة لا يكسر إصدار القرار.
         logger.warning("auto-persist decision %s تخطّي: %s", decision_id, e)
         return False
-
-
-# حالات المقاييس السلبيّة (انحراف عن هدف القرار) — أيّ مقياس مُقيَّم فيها ⇒ ليس نجاحاً.
-# المحايد/الإيجابيّ: followed | better | as_predicted | above | met | within.
-_NEGATIVE_STATUSES = frozenset({"under", "over", "worse", "below", "exceeded"})
-
-
-def _derive_success(metrics: list[dict]) -> bool | None:
-    """خلاصة نجاح صادقة من المقاييس: None إن لا مقياس مُقيَّم (لا حكم مُختلق)، وإلا
-    True إن لم ينحرف أيّ مقياس مُقيَّم سلبيّاً عن هدف القرار."""
-    evaluated = [m["status"] for m in metrics if m.get("status") != "needs_data"]
-    if not evaluated:
-        return None
-    return all(s not in _NEGATIVE_STATUSES for s in evaluated)
 
 
 def _shape_decision_row(row) -> dict:

@@ -78,8 +78,9 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
 6. **An uncovered subject is a topology fault: hold it, and only it.** The declared stream takes
    `sahool.>`, which contains every subject an event can have, so a live stream that refuses one
    has been narrowed; the event is healthy. Only the `sahool` stream's own description
-   (`STREAM.INFO.sahool`, the one the platform's credential may ask) can say so. No stream, no
-   answer, a refusal or a timeout is an outage (decision 3), whatever other streams exist.
+   (`STREAM.INFO.sahool`, the one the platform's credential may ask) can say so. For a subject it
+   has not refused, no stream, no answer, a refusal or a timeout is an outage (decision 3),
+   whatever other streams exist.
    - *Hold.* The row keeps its `retry_count` and status for any duration, with
      `SUBJECT_NOT_COVERED` in `last_error`. The relay leaves that subject's rows out of the claim
      until the stream says it takes the subject again: they and what follows them in their
@@ -90,18 +91,30 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
      a publish the stream does not cover waits out its whole timeout, 5 s. The relay therefore
      pays that timeout once for a narrowing. The publisher keeps the description it then reads,
      refuses every other excluded subject on it after asking again (milliseconds), and before the
-     relay tries a held subject it asks `STREAM.INFO.sahool` once for all the held subjects that
-     are due (the same doubling pause, at most 15 s). No answer keeps them held. Their number
+     relay tries a held subject it asks `STREAM.INFO.sahool` once for all the held subjects when
+     a check is due (the same doubling pause, at most 15 s). Their number
      costs the healthy events nothing: with 12 uncovered subjects and such a subscriber, 0 of 199
      healthy events were sent in 100 s before and 199 in 5.9 s now, later ones within 0.21 s; with
      500 uncovered subjects 2,000 healthy events took 16.5 s. The held events were delivered in
      order 5 to 15 s after the stream was corrected.
+   - *When the description cannot be read, the acknowledgement decides.* The last description may
+     be out of date and may never be replaced (the credential lost the `STREAM.INFO` grant), so it
+     holds only the subjects it excludes, with `SUBJECT_UNCONFIRMED` in `last_error`, and never
+     the relay. The relay then tries one held subject at a time by publishing it: a delivery lets
+     the next one follow at once, a refusal ends the turn for all of them for 15 s. Before, one
+     new subject paused the whole relay: 0 of 52 events were sent in 60 s after the stream was
+     corrected; now 52 in about 3 s, without a restart, in order and with no attempt spent. With
+     12 subjects still uncovered and a subscriber, 3 uncovered publishes went out in 50 s and the
+     healthy events waited 7.1 s at most.
    - *Visible.* `outbox.held_subject_not_covered` and a warning in `/readyz`, the gauge
      `sahool_platform_outbox_held_subject_not_covered`, the alert `SahoolOutboxSubjectNotCovered`
      (with the relay on), and log lines that name the subjects at each check and at their return.
      The number is what the relay found at its last check, and it counts for 45 s only (three
-     checks): with the broker down, the `sahool` stream away or the relay off nobody can know, so
+     checks): with the broker down, the description unreadable or the relay off nobody can know, so
      it falls to 0 and the outage's own signals speak (the preflight and the age of the backlog).
+     "No such stream" is an answer: a held subject stays counted while `sahool` is missing or
+     renamed. The check also runs between the publishes of a batch, so slow acknowledgements do
+     not let the number lapse.
    - *The event's own fault* is a subject that is no event subject at all: not a literal NATS
      subject (an empty token, a space or control character, a `*` or `>` token) or outside
      `sahool.events.>` (`shared.broker_url.is_event_subject`). No correct stream takes it and the
@@ -151,6 +164,9 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
   time and recovery would slow down with the number of subjects. One question answers for all.
 - **Count another stream's ack as an outage.** Rejected: it pauses the whole relay, and every retry
   would put a copy in the wrong stream again once its duplicate window passed.
+- **Treat a remembered refusal without an answer as an outage (the first follow-up).** Rejected by
+  its review: with `STREAM.INFO` gone for good, a corrected stream delivered nothing until a
+  restart.
 - **Pause the whole relay for an uncovered subject.** Rejected: one narrowed subject would stop
   every other aggregate.
 - **Make v18 skip its `CREATE` when the 11-argument form exists.** Rejected: v18 is history and its
@@ -170,6 +186,10 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
   what prevents starting without a stream.
 - The first uncovered subject after a narrowing still costs one 5 s publish timeout per relay
   process when someone subscribes to `sahool.events.>`; healthy events wait for it once.
+- While the description cannot be read and some held subjects are really uncovered, a corrected
+  subject waits for its turn behind them, 15 s for each refused trial. The number reads 0
+  meanwhile and `SahoolOutboxBacklogGrowing` speaks. If another stream takes these subjects it
+  gets a copy per trial of the same event (its own dedup window drops the repeats inside it).
 - If a second JetStream domain or account captures `sahool.events.>` beside `sahool` and its ack
   arrives first, `sahool` has the event but the relay does not know it: it holds the subject and
   publishes again after each pause. Not a deployed topology; remove the second capture.
