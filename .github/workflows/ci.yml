@@ -1356,6 +1356,8 @@ jobs:
     # (تشغيلان 49931347641 و49934337963 أُلغيا عند الخطوة ٦٩ بعد نجاح ٦٨ خطوة اختبار)؛
     # رفع السقف إلى ٤٥ يمنع الإلغاء الكاذب ويبقي حمايةً من التجمّد (٦ ساعات افتراضيّاً).
     timeout-minutes: 45
+    # Line coverage through sys.monitoring: the same lines, without tracing every call of the app.
+    env: {COVERAGE_CORE: sysmon}
     # ملاحظة: لا نستخدم `services:` لـPostgres/Redis لأنّ GitHub يسحب صورها عند
     # بدء المهمّة بثلاث محاولات سريعة فقط ⇒ فشل متكرّر حين يتباطأ/يُقيّد Docker Hub
     # (registry-1.docker.io: context deadline exceeded). بدلاً منها نُدير الحاويات
@@ -1378,9 +1380,12 @@ jobs:
           scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
           bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
           redis_image="$(cat "$RUNNER_TEMP/redis-id")"
+          # md5: the client derives a SCRAM key in Python on every connect (4096 rounds, ~25 ms), and
+          # this job connects thousands of times. fsync: nothing here outlives the server.
           docker run -d --name sahool-pg \
+            -e POSTGRES_INITDB_ARGS=--auth-host=md5 -e POSTGRES_HOST_AUTH_METHOD=md5 \
             -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
-            -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never "$postgis_image"
+            -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never "$postgis_image" -c fsync=off
           docker run -d --name sahool-redis -p 6380:6379 --pull=never "$redis_image"
           # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
           # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
@@ -1565,10 +1570,20 @@ jobs:
             GRANT USAGE, SELECT ON SEQUENCES TO sahool_app_test;
           ALTER DEFAULT PRIVILEGES IN SCHEMA public
             GRANT EXECUTE ON FUNCTIONS TO sahool_app_test;
+          -- As production takes them back after its broad GRANT (migrations/apply_in_compose.sh).
+          REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
+            FROM sahool_app_test;
+          REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
           SQL
           role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
             "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
           test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+          wider=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 -Atc \
+            "SELECT has_table_privilege(r, 'public.task_cost_history', w) \
+                 OR has_table_privilege(r, 'public.farm_access_grants', w) \
+                 OR has_function_privilege(r, 'public.record_field_task_cost()', 'EXECUTE') \
+               FROM (VALUES ('sahool_app_test', 'INSERT, UPDATE, DELETE, TRUNCATE')) AS v(r, w)")
+          test "$wider" = f || { echo "::error::sahool_app_test keeps rights that production revokes"; exit 1; }
       - name: Market MCP over HTTP (live PostgreSQL, restricted role)
         env:
           DATABASE_URL: postgresql://sahool_app_test:app_test_password@127.0.0.1:5433/sahool_test
@@ -1920,10 +1935,24 @@ jobs:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           FIELD_TASK_CERTIFICATION_REQUIRED: "1"
+          PGPASSWORD: test_password
+          PYTHONPATH: .
           COVERAGE_FILE: .coverage.integration-auth
+        # Four workers, each on its own copy of the database (tests_v9/test_outbox_integrity_shards.py).
         # The opt-in v289 bridge also exercises real FM PostgreSQL and the real vegetation
         # SQLite receiver via ASGI; its fixture enforces SELECT-only farm grants.
-        run: pytest -v -m integration -rs tests_v9/test_field_task_inspection_live_pg.py tests_v9/test_scouting_verification_bridge_live_pg.py tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py tests_v9/test_scouting_draft_receipts_rls_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: |
+          for worker in gw0 gw1 gw2 gw3; do
+            psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+              -c "DROP DATABASE IF EXISTS sahool_test_$worker" \
+              -c "CREATE DATABASE sahool_test_$worker OWNER sahool_test TEMPLATE sahool_test"
+          done
+          pytest -v -m integration -rs tests_v9/test_field_task_inspection_live_pg.py \
+            tests_v9/test_scouting_verification_bridge_live_pg.py \
+            tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py \
+            tests_v9/test_scouting_draft_receipts_rls_live_pg.py \
+            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 102 --database-per-worker \
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # FM-INSPECTION-PRE-V292-NO-CI-LANE-01: production runs this code before v292 is applied, so
       # the legacy journey is certified on a database migrated with the manifest minus v292 (the
       # canonical runner, every other migration in order, RLS hardening last). The switch fails
