@@ -515,7 +515,7 @@ class World(Live):
     async def manual(
         self,
         started: dt.datetime,
-        stopped: dt.datetime,
+        stopped: dt.datetime | None,
         state: str,
         booked_on: dt.date | None = None,
     ):
@@ -526,8 +526,9 @@ class World(Live):
             " system_id, recommendation_id, recommendation_digest, execution_mode, state,"
             " target_depth_mm, target_volume_m3, valid_from, valid_until, started_at, stopped_at,"
             " idempotency_key, created_by) VALUES ($1::uuid, $2::uuid, $3, $4, 's', 'r', $5,"
-            " 'manual_measured', $6, 5, 100, $7, $8, CASE WHEN $6 <> 'approved' THEN $7::timestamptz"
-            " END, $8, gen_random_uuid()::text, 'person')",
+            " 'manual_measured', $6, 5, 100, $7,"
+            " COALESCE($8, $7::timestamptz + interval '1 hour'),"
+            " CASE WHEN $6 <> 'approved' THEN $7::timestamptz END, $8, gen_random_uuid()::text, 'person')",
             execution_id,
             self.tenant,
             self.field_id,
@@ -1669,17 +1670,27 @@ async def _manual_reconcile(world):
     )
 
 
-async def _farm_record(world, day: dt.date, recorded: dt.datetime):
+async def _farm_record(
+    world,
+    day: dt.date,
+    recorded: dt.datetime,
+    *,
+    status: str = "completed",
+    completed: dt.datetime | None = None,
+):
+    """``recorded``: when the water was entered. ``completed``: when the operation last changed."""
     operation = uuid.uuid4().hex
     await world._planted(
         "INSERT INTO farm_operation_ledger (operation_id, tenant_id, field_id, operation_type,"
-        " operation_date, created_at, updated_at) VALUES ($1, $2::uuid, $3, 'irrigation', $4, $5,"
-        " $5)",
+        " operation_date, created_at, updated_at, status)"
+        " VALUES ($1, $2::uuid, $3, 'irrigation', $4, $5, $6, $7)",
         operation,
         world.tenant,
         world.field_id,
         day,
         recorded,
+        completed or recorded,
+        status,
     )
     await world._planted(
         "INSERT INTO farm_water_records (operation_id, tenant_id, field_id, record_date,"
@@ -1735,6 +1746,41 @@ async def test_water_on_a_persons_day_is_in_the_balance_or_holds_the_field(
     assert await _blocking(world) == held
     await _person_posts(world, _today(), depletion_mm=0.0)
     assert await _blocking(world) == []
+
+
+@pytest.mark.parametrize("state", ["started", "cancelled"])
+async def test_a_balance_entered_during_a_manual_irrigation_does_not_free_the_field(world, state):
+    """It has no recorded end yet: the rest of its water comes after the balance."""
+    await _worker_chain(world, 8, 60.0)
+    await world.manual(dt.datetime.now(UTC) - 30 * MIN, None, state)
+    assert [h.partition(":")[0] for h in await _blocking(world)] == ["manual"]
+    await _person_posts(world, _today(), depletion_mm=14.0)
+    assert [h.partition(":")[0] for h in await _blocking(world)] == ["manual"]
+    await world._planted(
+        "UPDATE irrigation_manual_executions SET stopped_at = started_at + interval '20 minutes',"
+        " state = CASE state WHEN 'started' THEN 'stopped' ELSE state END WHERE field_id = $1",
+        world.field_id,
+    )
+    assert await _blocking(world) == []  # it had ended before that entry
+
+
+@pytest.mark.parametrize(
+    ("status", "minutes_ago", "holds"),
+    [("completed", 5, True), ("completed", 90, False), ("planned", 5, False)],
+)
+async def test_a_farm_operation_counts_from_when_it_was_completed(
+    world, status, minutes_ago, holds
+):
+    """Its water was entered before the balance. As part of an operation not yet done it is no
+    water; once that is completed it is, and a balance entered before then may lack it."""
+    await _worker_chain(world, 8, 60.0)
+    now = dt.datetime.now(UTC)
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _entered_at(world, _days_ago(1), now - 60 * MIN)
+    completed = now - minutes_ago * MIN
+    await _farm_record(world, _days_ago(1), now - 120 * MIN, status=status, completed=completed)
+    held = [h.partition(":")[0] for h in await _blocking(world)]
+    assert held == (["farm_operation"] if holds else [])
 
 
 async def test_a_run_of_unknown_end_on_a_persons_day_holds(world):
@@ -3256,9 +3302,38 @@ async def test_the_past_is_settled_up_to_a_day_that_cannot_be_and_that_day_says_
         assert decision == "auto:irrigation_unknown_inherited"  # its figure is an upper bound
 
 
-async def test_two_people_correcting_one_day_do_not_miss_which_way_it_went(world, monkeypatch):
+async def _older_release_writes(world, day: dt.date, irrigation_mm: float):
+    """A person's report as an instance without the lock of the field writes it."""
+    from api.platform_runtime import tenant_connection
+
+    async with tenant_connection(world._user()) as conn:
+        await conn.execute(
+            "UPDATE water_ledger SET irrigation_mm = $3, updated_at = now()"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            world.field_id,
+            day,
+            irrigation_mm,
+        )
+
+
+async def _until_one_waits(world, task):
+    """Until ``task`` is done or a connection waits for a lock another one holds."""
+    waits = "SELECT count(*) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0"
+    waits += " AND datname = current_database()"
+    for _ in range(200):
+        if task.done() or await world.admin.fetchval(waits):
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("it neither ended nor waited")
+
+
+@pytest.mark.parametrize("other", ["this release", "the release before"])
+async def test_two_people_correcting_one_day_do_not_miss_which_way_it_went(
+    world, monkeypatch, other
+):
     """One reads 2 mm and is about to write 5. Another's 12 mm must not come between the two:
-    12 to 5 is drier, and the first would have called it more water."""
+    12 to 5 is drier, and the first would have called it more water. The release before, during
+    a rolling update, writes without the lock of the field: the row is locked too."""
     from api.routers import water_ledger as route
 
     await _worker_chain(world, 8, 60.0)
@@ -3269,6 +3344,8 @@ async def test_two_people_correcting_one_day_do_not_miss_which_way_it_went(world
     )
     await _set_day(world, _days_ago(4), irrigation_mm=2.0)
     await _set_day(world, _days_ago(1), decision="auto:missing_days_consumption_estimated")
+    # Two first entries of a tenant already wait for each other: both would write this.
+    await world.wla.keep_report_times(world.admin, world.field_id)
     real, has_read, may_write = route.day_before_entry, asyncio.Event(), asyncio.Event()
 
     async def pauses_after_reading(conn, **kwargs):
@@ -3281,14 +3358,13 @@ async def test_two_people_correcting_one_day_do_not_miss_which_way_it_went(world
     monkeypatch.setattr(route, "day_before_entry", pauses_after_reading)
     first = asyncio.create_task(_person_posts(world, _days_ago(4), irrigation_mm=5.0))
     await asyncio.wait_for(has_read.wait(), 10)
-    second = asyncio.create_task(_person_posts(world, _days_ago(4), irrigation_mm=12.0))
-    waits = "SELECT count(*) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0"
-    waits += " AND datname = current_database()"
+    if other == "this release":
+        second = _person_posts(world, _days_ago(4), irrigation_mm=12.0)
+    else:
+        second = _older_release_writes(world, _days_ago(4), 12.0)
+    second = asyncio.create_task(second)
     try:
-        for _ in range(200):
-            if second.done() or await world.admin.fetchval(waits):
-                break
-            await asyncio.sleep(0.05)
+        await _until_one_waits(world, second)
         assert not second.done(), "written between the first one's read and its write"
     finally:
         may_write.set()
@@ -3300,7 +3376,84 @@ async def test_two_people_correcting_one_day_do_not_miss_which_way_it_went(world
         [_days_ago(4), _days_ago(1)],
     )
     assert day["irrigation_mm"] == 12.0
-    assert after["decision"].endswith(";irrigation_unknown_inherited"), after["decision"]
+    if other == "this release":
+        assert after["decision"].endswith(";irrigation_unknown_inherited"), after["decision"]
+
+
+async def test_a_run_that_ends_while_the_pass_waits_for_the_field_is_in_the_day(world):
+    """What the pass planned before it had the field is planned again once it has it."""
+    from api.platform_runtime import tenant_connection
+    from api.water_ledger_compute import lock_field_ledger
+
+    await _worker_chain(world, 8, 60.0)
+    noon = _local_noon(2)
+    await _run_row(world, noon, noon + 20 * MIN, volume=4.0)
+    async with tenant_connection(world._user()) as conn, conn.transaction():
+        await lock_field_ledger(conn, world.field_id)
+        settles = asyncio.create_task(_writes_a_days_water(world, "worker", _days_ago(2)))
+        await _until_one_waits(world, settles)
+        assert not settles.done(), "it wrote to a field that another writer had"
+        await _run_row(world, noon + 30 * MIN, noon + 50 * MIN, volume=5.0)
+    await settles
+    found = await _balances(world)
+    assert [found[ago] for ago in (3, 2, 1)] == [42.0, 39.0, 45.0]
+
+
+#: The calls that the pass of this test makes to the database.
+_PASS_STEPS = 11
+
+
+@pytest.mark.parametrize("stated", ["irrigation_mm", "depletion_mm"])
+@pytest.mark.parametrize("step", range(_PASS_STEPS))
+async def test_what_a_person_enters_while_the_past_is_settled_stays_theirs(
+    world, monkeypatch, step, stated
+):
+    """A valve ran 4 mm on a past day. A person states 9 mm for it, or a balance, at any step of
+    the pass that settles it: before it wrote, or after it."""
+    from api.platform_runtime import tenant_connection
+    from api.water_ledger_compute import catch_up_past_days
+
+    await _worker_chain(world, 8, 60.0)
+    await world.wla.keep_report_times(world.admin, world.field_id)
+    noon = _local_noon(4)
+    await _run_row(world, noon - 30 * MIN, noon, volume=4.0)
+    value, balance = (9.0, 27.0) if stated == "irrigation_mm" else (20.0, 20.0)
+    calls, person, the_pass = 0, None, None
+
+    def meets_the_person(name):
+        """The pass's own connection: on its call number ``step`` the entry starts first."""
+        real = getattr(asyncpg.Connection, name)
+
+        async def wrapped(self, *args, **kwargs):
+            nonlocal calls, person
+            if asyncio.current_task() is the_pass:
+                calls += 1
+                if calls == step + 1:
+                    entry = _person_posts(world, _days_ago(4), **{stated: value})
+                    person = asyncio.create_task(entry)
+                    await _until_one_waits(world, person)
+            return await real(self, *args, **kwargs)
+
+        monkeypatch.setattr(asyncpg.Connection, name, wrapped)
+
+    async with tenant_connection(world._user()) as conn:
+        meets_the_person("fetch")
+        meets_the_person("execute")
+        the_pass = asyncio.current_task()
+        await catch_up_past_days(conn, field_id=world.field_id)
+        the_pass = None
+    assert person is not None, f"the pass has {calls} steps"
+    assert step < _PASS_STEPS - 1 or calls == _PASS_STEPS, "a step nobody meets"
+    await person
+    await _writes_a_days_water(world, "worker", _days_ago(4))  # its next pass
+    row = await world.admin.fetchrow(
+        f"SELECT {stated} FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",  # noqa: S608
+        world.field_id,
+        _days_ago(4),
+    )
+    assert row[stated] == value
+    found = await _balances(world)
+    assert [found[ago] for ago in (4, 3, 2, 1)] == [balance + 6.0 * days for days in range(4)]
 
 
 @pytest.mark.parametrize("status", ["completed", "aborted", "running"])

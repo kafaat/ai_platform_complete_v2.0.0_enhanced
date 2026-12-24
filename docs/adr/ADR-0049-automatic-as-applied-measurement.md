@@ -144,40 +144,62 @@ The first version could book the wrong water, and the same water twice, as measu
     nearby days could each hold the day the other waited for. PostgreSQL then ended one, and a person
     got a 503. Locking the days in date order instead was rejected: every writer would have to lock
     them all before its own, and a day that has no row yet cannot be locked.
-  - **A ledger older than this code is read by what it can say.** Before, `created_at` of a day with a
-    report was when the row was opened, not when the report was made. `water_report_times_since` in
-    `settings` (scope `irrigation`) says since when this code runs, and only rows opened since then are
-    asked for the time of their report. An older reported total counts as the whole day's up to that
-    moment, which is how the worker always used it.
-    - **Who stores it: the worker, before the first field of its first pass**, which is when its
-      container starts. A person's first entry stores it when no pass came before (the worker is
-      off, or late). It was the first entry alone, and water measured after the upgrade on a day with
-      an older total was dropped without a name until somebody wrote (the lab's seeds 1303 and 1494:
-      5.0 mm reported, the upgrade, 8.7 mm two hours later, status `recorded`). It stands apart from
-      the settling of past days, so neither a field that fails there nor a slow pass delays it.
-      Reading never stores it, and nothing is stored from what was read without it.
-    - **Scope: the tenant.** The moment is the deployment's and the same for every field, whether or
-      not somebody wrote about it, so one entry on one field speaks for all the fields of that tenant.
-      Per field was rejected: a field nobody writes to would never get one. One per deployment has no
-      place in `settings`, whose rows belong to a tenant; a pass stores the same moment for all.
-    - **Too late loses water, too early only holds.** With a moment that is too early, a total entered
-      by an instance of the old code after it (a rolling update, a rollback) is read as of the time
-      its row was opened, and the field holds by name until a balance is stated.
-    - **Known limit: water of a day whose total was entered through the older code, after that total
-      and before the moment.** It is not named, and the balance is too high by it. That is so for
-      water nobody measured, for a completed run with its volume (7.1 mm in the lab's histories), for
-      a measured farm record (5.2 mm), and for all the water of a day whose total was entered before
-      the day began (up to the moment). The same total sent again does not end it: like an unchanged
-      depletion (below) it is no new statement. One new balance per field does.
-    - Rejected: a new column (a migration), and naming every such day (each metered field held).
-  - **Known limit: what the older code lost of a person's balance.** Water reported after a balance
-    left no trace of the order, so the balance is too high by that water. A balance entered for a day
-    the worker had already computed was written over by its next pass, so the worker's own figure
-    stands. Nothing holds such a field. One new balance per field ends it; waiting does not, short of
-    a full root zone. For the first, `updated_at` later than `created_at` is the only sign, and any
-    write moves it. Holding on it was built and measured on 100 random fields whose ledgers `main`
-    wrote: it held 17, 3 of them with a sound balance, and released none in 8 days. Rejected for
-    that, in favour of the deployment step.
+  - **A ledger older than this code is read by what it can prove.** The older code did not keep when a
+    person entered a day's total or its balance: `created_at` was when the row was opened. The first
+    version took an older total as the water of its whole day, so any water that came after that
+    statement on the same day, measured or not, dropped out without a name. The lab upgraded 1,500
+    random fields from `main` ec5f41a5 (seeds 1001-1500, 2001-2500, 3001-3500): 42 showed a wrong
+    figure that nothing held, 20 of them from the upgrade on. The rule was for people to enter a new
+    balance after the deployment, and a step that people must remember is weak protection. So the
+    reader now asks for proof, and a field without it is held by name until a new balance is entered:
+    - **An older total speaks only for water that ended before its row was opened.** Any recorded water
+      after that on the same day, measured or not, holds the field: a run, a plan, a manual
+      irrigation, a farm record. When the question is whether a balance followed the total, the total
+      counts as made as late as the row's last write.
+    - **An older balance with irrigation on its day holds** (`entry_order_not_kept:<day>`) when the row
+      was written more than once: the irrigation may have been entered after it. The same goes for a
+      balance entered on a day the worker had computed. The older route left that day with the worker,
+      so its flags stayed and only the missing `taw_mm` tells it from the worker's own.
+    - **A zero is not exact when the day before it now gives a drier figure** (an earlier day was
+      corrected and nothing was carried). The next pass of the worker carries it and ends that.
+    - **What frees it: one new balance, at once,** entered after all irrigation has ended, for the
+      newest day the ledger has a balance of (today, or a later day entered ahead). So do a later
+      start of the worker's own (a bootstrap, an exact zero) and time alone, once such a start comes.
+      Nothing else does: the same total or the same depletion sent again is no new statement (below).
+    - **What is held: only days where water may be missing.** Holding every balance that rests on any
+      older entry was measured too and rejected: in 300 of these histories #2031 stated 42 fields as
+      holding all their water at the switch, 5 of them wrongly. This rule states 21 and the broad one
+      6, none wrongly.
+    - **The cost** is in held fields, not in wrong ones. All 1,500 upgrades: 0 wrong figures, with and
+      without the new balance. Without it 1,400 are held by a name at the switch; half of those are
+      free after 39 to 59 hours, 90 % after 95 to 120, all before the 8 days end, because these random
+      histories contain later balances. Where nobody enters one, 76 of 277 came free by themselves in
+      the same time and 201 stayed held (88 and 174 of 262 under #2031), so the field says what it
+      needs. With a balance entered for today, 1,161 are free at once. The other 239 have water that
+      had not ended yet (an open valve, a manual irrigation, a dispatched opening), or a balance
+      already entered for a later day; none is held after both are settled.
+    - **Who knows which entries are older:** `water_report_times_since` in `settings` (scope
+      `irrigation`), stored with the first entry a person makes through this code. Scope: the tenant.
+      Entries are the only thing it dates, so one moment is right for all the tenant's fields, and
+      before it every entry is an older one. A field without older entries is never held by this rule,
+      and neither is a new tenant. Having the worker store it on its first pass was built and
+      rejected: with this rule a moment that comes late only holds, and one that comes early loses
+      water (an entry made by an instance of the older code after it is taken as timed).
+    - **Known limit: a rolling update or a rollback.** For the same reason, an entry made through the
+      older code after a first entry through this one can hide water of its day. Deleting the tenant's
+      setting after a rollback makes every row an older one again.
+    - Rejected: a new column (a migration).
+  - **Known limit: what the older worker wrote over is gone.** A balance entered for a day the worker had
+    already computed was replaced by its next pass, within the hour. The row holds the worker's own
+    figure and no trace of the person's, so nothing can hold the field. This is why one new balance per
+    field stays a step of the deployment, and why automatic irrigation needs it first.
+  - **A held field says so in words.** `inputs.applied_water_hold` of the field's irrigation
+    recommendation carries `field_id`, `reasons` (each a `code`, its `ledger_date` or `record`, and
+    `text_ar`), `freed_by` (`new_depletion_entry`) and `message_ar`; the message is also one of
+    `limitations`. It is `null` when no water is missing. The `decision.water_deficit` event carries the
+    same object. The recommendation gives no amount for such a field, as for any unknown irrigation,
+    the calculated manual target is refused (409), and starting or recording a manual irrigation is
+    not affected.
   - **What a balance holds is read from its rows, not from its dates.** A person's day total holds
     the runs that ended before it was stated. A valve run is in a computed day only when the day's
     figure is the sum of that day's completed runs. Water on a skipped day is in the next balance if
@@ -348,8 +370,9 @@ The first version could book the wrong water, and the same water twice, as measu
   recorded; one real run compared with its meter by a person.
 - Automatic reservation settlement is not wired: no link exists from a dispatch to its reservation.
   The producer's result says the quality, which is what settlement must check.
-- The automatic water-deficit bridge reads `water_ledger_inputs` entries (owned by an open PR) and
-  does not yet see a provisional run.
+- The automatic water-deficit bridge read the newest day's own flags and did not see water that is in no
+  row, so it could approve a held field by itself. The worker now gives it the status the
+  recommendation uses: a held field goes to a person's review.
 - The firmware has no flow/meter input and closes on its timer over the mesh only; until it publishes
   a signed close on MQTT, timer-closed runs stay provisional.
 - Openings that were not dispatched from a decision (a person's direct command, an automation rule)
