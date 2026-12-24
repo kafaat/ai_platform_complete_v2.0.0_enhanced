@@ -945,9 +945,15 @@
         },
         {
           "expect": "test_evidence_cap_truncation_is_declared_not_silent",
-          "find": "        full = dedup(rec[k], \"value\")\n        rec[k] = full[:100]\n        if len(full) > 100:\n            truncated[k] = len(full) - 100",
-          "replace": "        rec[k] = dedup(rec[k], \"value\")[:100]",
+          "find": "        rec[k] = _cap_keeping_sources(full)\n        if len(full) > EVIDENCE_CAP:\n            truncated[k] = len(full) - EVIDENCE_CAP",
+          "replace": "        rec[k] = _cap_keeping_sources(full)",
           "why": "عودة القصّ الصامت عند سقف المئة: قِيس أنّ SEC-001.database كان يُسقط 743 شاهداً وSAT-003.tests يُسقط 69 بلا أثر — وإضافةُ اختبارٍ أخرجت شاهدَ اختبارٍ قائماً من مصنوعة حوكمة دون أن يعلم أحد"
+        },
+        {
+          "expect": "test_repeats_of_one_file_never_push_another_file_out_of_the_capped_evidence",
+          "find": "    return [full[i] for i in sorted((best + repeats)[:EVIDENCE_CAP])]",
+          "replace": "    return full[:EVIDENCE_CAP]",
+          "why": "عودة القصّ البسيط: مكرَّراتُ ملفّات اختبار قليلة أخرجت event_publish_contracts.yaml من INT-002.events، فصار تغييرُ عقد النشر يمرّ من بوّابة الأثر بلا إعلان INT-002"
         }
       ],
       "test": "tests/architecture/test_capability_mapping_engine.py"
