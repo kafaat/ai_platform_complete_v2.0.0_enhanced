@@ -873,7 +873,8 @@ async def manual_transition_reservation(
     """What a legal manual transition does to the execution's water reservation.
 
     approve reserves, start activates (or records the emergency exception), cancel releases;
-    every other transition leaves it. Raises :class:`ManualReservationRefused` before any write.
+    every other transition leaves it. A start is also refused while the field's water source is
+    blocked for quality. On :class:`ManualReservationRefused` the caller's transaction rolls back.
     """
     from datetime import UTC
 
@@ -905,13 +906,23 @@ async def manual_transition_reservation(
             after_start=current == ManualExecutionState.STOPPED,
         )
     if target == ManualExecutionState.STARTED:
-        return await _start_gate(
+        from api.irrigation_runtime_orchestrator import water_quality_action_blocker
+
+        reservation = await _start_gate(
             conn,
             tenant_id=tenant_id,
             row=row,
             execution_id=execution_id,
             emergency_reason=req.emergency_reason,
         )
+        # Last, after every lock wait above: a water hazard recorded since the approval stops the
+        # start. The emergency reason covers a missing reservation, never harmful water. The
+        # refusal rolls the activation back with the transition's transaction.
+        if hazard := await water_quality_action_blocker(
+            conn, tenant_id=str(tenant_id), field_id=row["field_id"]
+        ):
+            raise ManualReservationRefused(hazard)
+        return reservation
     return None
 
 

@@ -313,6 +313,58 @@ async def _approved_and_started(route, ctx, field_key="f1", **kw):
     return execution_id
 
 
+# ── ADR-0052: who may approve ─────────────────────────────────────────────────────────────────
+async def test_an_enforced_specialist_approval_needs_the_grant_and_another_person(
+    manual_live, monkeypatch
+):
+    """In the approval's own transaction: a refusal reserves no water and leaves no event."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")  # recorded by u-planner
+    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "1")
+
+    async def grant(who, specialty, action="grant"):
+        async with ctx["admin"].transaction():
+            for key, value in (
+                ("app.current_tenant", str(ctx["tenant"])),
+                ("app.current_user_id", "u-owner"),
+                ("app.current_role", "owner"),
+            ):
+                await ctx["admin"].execute("SELECT set_config($1, $2, true)", key, value)
+            await ctx["admin"].execute(
+                "INSERT INTO user_specialty_events (tenant_id, user_id, specialty, action,"
+                " actor_user_id, reason) VALUES ($1,$2,$3,$4,'u-owner','synthetic certification')",
+                ctx["tenant"],
+                who,
+                specialty,
+                action,
+            )
+
+    await grant("u-planner", "irrigation")
+    await grant("u-soil", "soil")
+    await grant("u-former", "irrigation")
+    await grant("u-former", "irrigation", "revoke")
+    await grant("u-irrigator", "irrigation")
+    for who, code in (
+        ("u-operator", "specialty_required"),
+        ("u-soil", "specialty_required"),
+        ("u-former", "specialty_required"),
+        ("u-planner", "sod_self_approval_refused"),
+    ):
+        with pytest.raises(route.HTTPException) as refused:
+            await _transition(route, ctx, execution_id, "approved", user=_user(ctx, who))
+        assert refused.value.status_code == 403
+        assert refused.value.detail["error"] == code, who
+    assert (await _row(ctx, execution_id))["state"] == "recommended"
+    assert not await _reservations(ctx, execution_id) and not await _events(ctx, execution_id)
+
+    await _transition(route, ctx, execution_id, "approved", user=_user(ctx, "u-irrigator"))
+    assert (await _row(ctx, execution_id))["state"] == "approved"
+    # Starting the approved work is not an approval: the operator needs no specialty.
+    await _transition(route, ctx, execution_id, "started")
+
+
 # ── reserve → start ───────────────────────────────────────────────────────────────────────────
 async def test_approval_reserves_through_the_governed_authority_and_start_activates(
     manual_live, monkeypatch
@@ -944,3 +996,298 @@ async def test_an_emergency_over_a_cancelled_reservation_is_labelled_unreserved(
     assert (await _events(ctx, execution_id))[-1][1]["aquifer_settlement"] == settlement
     used, unsettled, _ = await _balance(ctx)
     assert (used, unsettled) == (Decimal("0"), Decimal("0"))
+
+
+# ── DECISION-02 at the moment of action: a hazard recorded after approval stops the start ──────
+BLOCKED = (409, "water_salinity_gate_blocked")
+
+
+async def _sample(conn, ctx, ec: str, *, certified: bool, age: timedelta) -> None:
+    """2003's own writer on ``conn``, inside the caller's transaction."""
+    from api.canonical_well_capability import WaterQualitySampleRequest, record_water_quality
+
+    now = datetime.now(UTC)
+    body = {"sampled_at": now - age, "ec_ds_m": ec}
+    if certified:
+        body |= {"quality": "certified", "laboratory": "Synthetic Lab", "report_ref": "WQ-start"}
+    await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(ctx["tenant"]))
+    await record_water_quality(
+        conn,
+        WaterQualitySampleRequest(**body),
+        tenant_id=str(ctx["tenant"]),
+        source_id=str(ctx["source"]),
+        actor_id=str(uuid4()),
+        now=now,
+    )
+
+
+async def _record(ctx, ec: str, *, certified: bool, age: timedelta = timedelta(0)) -> None:
+    async with ctx["peer"].transaction():
+        await _sample(ctx["peer"], ctx, ec, certified=certified, age=age)
+
+
+async def _approved_on_clean_water(route, ctx) -> str:
+    """A limit of 3 dS/m, a certified in-limit result, and an approved (reserved) execution."""
+    await ctx["admin"].execute(
+        "UPDATE irrigation_water_sources SET maximum_allowed_ec_ds_m = 3 WHERE id = $1",
+        ctx["source"],
+    )
+    await _record(ctx, "1.2", certified=True, age=timedelta(days=1))
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    return execution_id
+
+
+async def _start_result(route, ctx, execution_id, **extra):
+    from fastapi import HTTPException
+
+    try:
+        await _transition(route, ctx, execution_id, "started", **extra)
+    except HTTPException as exc:
+        return exc.status_code, exc.detail
+    return 200, "started"
+
+
+async def _snapshot(ctx, execution_id):
+    return (
+        dict(await _row(ctx, execution_id)),
+        await _reservations(ctx, execution_id),
+        await _events(ctx, execution_id),
+    )
+
+
+async def _until_waiting(task) -> None:
+    """Return once a backend of this database waits for a lock while ``task`` is running.
+
+    On its own connection: the start's plan readback uses the fixture's admin connection."""
+    watch = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+    try:
+        for _ in range(200):
+            assert not task.done(), task.result()
+            if await watch.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()"
+                " AND wait_event_type = 'Lock')"
+            ):
+                return
+            await asyncio.sleep(0.02)
+    finally:
+        await watch.close()
+    raise AssertionError("the start never waited")
+
+
+@pytest.mark.parametrize("certified", [True, False], ids=["pending-certified", "unvalidated"])
+async def test_a_hazard_recorded_after_approval_refuses_the_start(
+    manual_live, monkeypatch, certified
+):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    execution_id = await _approved_on_clean_water(route, ctx)
+    await _record(ctx, "4.5", certified=certified)
+    before = await _snapshot(ctx, execution_id)
+    assert {r["state"] for r in before[1]} == {"reserved"}
+    assert await _start_result(route, ctx, execution_id) == BLOCKED
+    # The emergency exception covers a missing reservation, never harmful water.
+    emergency = {"emergency_reason": "frost protection, pump on site"}
+    assert await _start_result(route, ctx, execution_id, **emergency) == BLOCKED
+    assert await _snapshot(ctx, execution_id) == before
+
+
+async def test_clean_water_starts_and_a_later_hazard_never_holds_the_stop_or_the_settlement(
+    manual_live, monkeypatch
+):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    execution_id = await _approved_on_clean_water(route, ctx)
+    assert await _start_result(route, ctx, execution_id) == (200, "started")
+    await _record(ctx, "4.5", certified=True)
+    await _transition(route, ctx, execution_id, "stopped")
+    settlement = (await _confirm(route, ctx, execution_id, meter="300")).aquifer_settlement
+    assert settlement["status"] == "settled", settlement
+
+
+async def test_a_blocked_source_is_not_reserved_and_an_unreadable_one_does_not_start(
+    manual_live, monkeypatch
+):
+    from api import irrigation_runtime_orchestrator as orchestrator
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    execution_id = await _approved_on_clean_water(route, ctx)
+
+    async def unreadable(*_args, **_kwargs):
+        raise asyncpg.InterfaceError("synthetic read failure")
+
+    before = await _snapshot(ctx, execution_id)
+    with monkeypatch.context() as patch:
+        patch.setattr(orchestrator, "resolve_active_bindings", unreadable)
+        assert await _start_result(route, ctx, execution_id) == (
+            409,
+            "water_source_binding_unresolved",
+        )
+    assert await _snapshot(ctx, execution_id) == before
+
+    await _record(ctx, "4.5", certified=False)
+    second = await _execution(ctx, "f2")
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, second, "approved")
+    assert (refused.value.status_code, refused.value.detail) == BLOCKED
+    assert await _reservations(ctx, second) == []
+
+
+async def test_a_start_waits_for_a_decision_about_its_source(manual_live, monkeypatch):
+    """An in-limit result holds the source lock: the start waits, then sees the stop written since."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    execution_id = await _approved_on_clean_water(route, ctx)
+    before = await _snapshot(ctx, execution_id)
+    async with ctx["peer"].transaction():
+        await _sample(ctx["peer"], ctx, "1.1", certified=True, age=timedelta(hours=1))
+        start = asyncio.create_task(_start_result(route, ctx, execution_id))
+        await _until_waiting(start)
+        await _sample(ctx["peer"], ctx, "4.5", certified=True, age=timedelta(0))
+    assert await asyncio.wait_for(start, 20) == BLOCKED
+    assert await _snapshot(ctx, execution_id) == before
+
+
+async def test_a_reading_committed_while_the_start_waits_for_its_reservation_is_seen(
+    manual_live, monkeypatch
+):
+    """An unvalidated reading takes no lock, so the gate must read after the start's lock waits."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    execution_id = await _approved_on_clean_water(route, ctx)
+    before = await _snapshot(ctx, execution_id)
+    holder = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+    try:
+        async with holder.transaction():
+            await holder.execute(
+                "SELECT 1 FROM irrigation_resource_reservations WHERE tenant_id = $1"
+                " AND execution_ref_id = $2 FOR UPDATE",
+                ctx["tenant"],
+                execution_id,
+            )
+            start = asyncio.create_task(_start_result(route, ctx, execution_id))
+            await _until_waiting(start)
+            await _record(ctx, "4.5", certified=False)
+    finally:
+        await holder.close()
+    assert await asyncio.wait_for(start, 20) == BLOCKED
+    assert await _snapshot(ctx, execution_id) == before
+
+
+# ── the automatic path: the execute endpoint refuses to queue an opening on blocked water ───────
+async def _execute(monkeypatch, ctx, *, command="open_valve", target_type="equipment", inner=None):
+    """The real endpoint; only decision-service is replaced. Returns (outcome, requests sent)."""
+    from api import decision_service_client
+    from api.routers import decision_review
+    from fastapi import HTTPException
+
+    sent = []
+
+    async def queue(authorization_id, body, *, tenant_id, requested_by):
+        sent.append(body)
+        return {
+            **body,
+            "tenant_id": tenant_id,
+            "status": "ok",
+            "authoritative": True,
+            "persisted": True,
+            "execution_state": "queued",
+            "requested_by": requested_by,
+            "requested_at": "2026-12-23T00:00:00Z",
+            "execution_request_id": "xreq-1",
+        }
+
+    monkeypatch.setattr(decision_service_client, "create_execution_request", queue)
+    payload = {"command": command, "field_id": ctx["f1"], "duration_sec": 60}
+    req = decision_review.ExecutionRequest(
+        dispatch_authorization_id="auth-1",
+        execution_plan_id="plan-1",
+        decision_id="dec-1",
+        target_type=target_type,
+        target_id="valve-1",
+        operation_type="irrigation",
+        command_payload=payload | ({"payload": inner} if inner else {}),
+        idempotency_key="k-1",
+    )
+    try:
+        answer = await decision_review.create_authorized_execution_request(
+            "auth-1", req, user=_user(ctx)
+        )
+    except HTTPException as exc:
+        return (exc.status_code, exc.detail), len(sent)
+    return (200, answer["state"]), len(sent)
+
+
+async def test_execute_refuses_an_opening_while_the_water_is_blocked(manual_live, monkeypatch):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _approved_on_clean_water(route, ctx)
+    queued = ((200, "queued"), 1)
+    assert await _execute(monkeypatch, ctx) == queued
+    await _record(ctx, "4.5", certified=False)
+    assert await _execute(monkeypatch, ctx) == (BLOCKED, 0)
+    # A close in the outer layer does not hide an opening in the one the actuator also reads.
+    decoy = await _execute(monkeypatch, ctx, command="close_valve", inner={"cmd": "open_valve"})
+    assert decoy == (BLOCKED, 0)
+    # Closing and hand-off to a person are never held; an unnamed command may open.
+    assert await _execute(monkeypatch, ctx, command="close_valve") == queued
+    assert await _execute(monkeypatch, ctx, target_type="task") == queued
+    assert await _execute(monkeypatch, ctx, command="") == (BLOCKED, 0)
+
+
+async def test_execute_waits_for_a_decision_about_its_source(manual_live, monkeypatch):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _approved_on_clean_water(route, ctx)
+    async with ctx["peer"].transaction():
+        await _sample(ctx["peer"], ctx, "1.1", certified=True, age=timedelta(hours=1))
+        execute = asyncio.create_task(_execute(monkeypatch, ctx))
+        await _until_waiting(execute)
+        await _sample(ctx["peer"], ctx, "4.5", certified=True, age=timedelta(0))
+    assert await asyncio.wait_for(execute, 20) == (BLOCKED, 0)
+
+
+async def test_execute_refuses_unreadable_water_and_a_refusal_consumes_nothing(
+    manual_live, monkeypatch
+):
+    from api import irrigation_runtime_orchestrator as orchestrator
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _approved_on_clean_water(route, ctx)
+
+    async def unreadable(*_args, **_kwargs):
+        raise asyncpg.InterfaceError("synthetic read failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(orchestrator, "resolve_active_bindings", unreadable)
+        refused = await _execute(monkeypatch, ctx)
+    assert refused == ((409, "water_source_binding_unresolved"), 0)
+    # Readable again: the same authorization goes through, because nothing was sent before.
+    assert await _execute(monkeypatch, ctx) == ((200, "queued"), 1)
+
+
+async def test_a_missing_sample_is_named_apart_from_a_hazard(manual_live, monkeypatch):
+    """The user must know whether to take a sample or to stop using the source."""
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await ctx["admin"].execute(
+        "UPDATE irrigation_water_sources SET maximum_allowed_ec_ds_m = 3 WHERE id = $1",
+        ctx["source"],
+    )
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    missing = (409, "water_quality_sample_required")
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, execution_id, "approved")
+    assert (refused.value.status_code, refused.value.detail) == missing
+    assert await _execute(monkeypatch, ctx) == (missing, 0)
+    await _record(ctx, "1.2", certified=False)  # in limit, but no specialist validated it
+    assert await _execute(monkeypatch, ctx) == (missing, 0)
+    await _record(ctx, "4.5", certified=False)
+    assert await _execute(monkeypatch, ctx) == (BLOCKED, 0)

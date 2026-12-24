@@ -24,7 +24,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.platform_runtime import _is_production, require_permission, tenant_connection
 from shared.security.gateway_deps import VerifiedIdentity, signed_identity, verified_approver
-from shared.security.specialty_authority import require_specialty, same_actor
+from shared.security.specialty_authority import (
+    require_distinct_approver,
+    require_specialty,
+    same_actor,
+)
 
 router = APIRouter()
 
@@ -183,6 +187,30 @@ async def revoke_specialty(
     return await _write_specialty_event(
         conn, actor, subject_user_id, specialty, "revoke", reason, None
     )
+
+
+async def require_current_specialty(conn, user, specialty: str) -> None:
+    """ADR-0052, for a rule that already names its people (the water-quality second specialist,
+    ADR-0045): while SAHOOL_SPECIALTY_ENFORCE is on, ``user`` must currently hold ``specialty``."""
+    if not specialty_enforcement_requested():
+        return
+    try:
+        require_specialty(await load_specialties(conn, user), specialty)
+    except AuthorityRefused as refused:
+        raise HTTPException(status_code=403, detail=refused.detail()) from refused
+
+
+async def require_specialist_approver(conn, user, specialty: str, recorded_by: object) -> None:
+    """ADR-0052 for an approval the platform itself records, inside the caller's transaction:
+    while SAHOOL_SPECIALTY_ENFORCE is on, ``user`` must currently hold ``specialty`` and must not
+    be the person who recorded the item. Refused as 403 with the rule's code; off, nothing."""
+    await require_current_specialty(conn, user, specialty)
+    if not specialty_enforcement_requested():
+        return
+    try:
+        require_distinct_approver(recorded_by, user)
+    except AuthorityRefused as refused:
+        raise HTTPException(status_code=403, detail=refused.detail()) from refused
 
 
 # ─── the approver of a decision review ───────────────────────────────────────────────

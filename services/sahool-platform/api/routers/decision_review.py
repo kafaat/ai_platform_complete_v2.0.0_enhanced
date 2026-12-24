@@ -26,6 +26,7 @@ from api.irrigation_engineering_workspace import (
     manual_source_args,
     missing_manual_plan_constraints,
 )
+from api.irrigation_runtime_orchestrator import ExecutionRequest, refuse_opening_on_blocked_water
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.routers.rbac import signed_review_approver
 
@@ -359,17 +360,6 @@ async def authorize_execution_plan_dispatch(
     }
 
 
-class ExecutionRequest(BaseModel):
-    dispatch_authorization_id: str
-    execution_plan_id: str
-    decision_id: str
-    target_type: str
-    target_id: str
-    operation_type: str
-    command_payload: dict = {}
-    idempotency_key: str
-
-
 @router.post("/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute")
 async def create_authorized_execution_request(
     dispatch_authorization_id: str,
@@ -379,6 +369,7 @@ async def create_authorized_execution_request(
     """WX-10.11a thin BFF; persists one queued task/equipment execution request."""
     from api.decision_service_client import create_execution_request as ds_create_execution_request
 
+    await refuse_opening_on_blocked_water(req, user)
     try:
         result = await ds_create_execution_request(
             dispatch_authorization_id,

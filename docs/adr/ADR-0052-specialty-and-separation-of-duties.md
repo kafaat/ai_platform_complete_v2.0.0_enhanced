@@ -137,6 +137,12 @@ The owner chose (2026-12-23):
 - Open PRs call the helpers where they approve (listed in the carrier hand-off): #2003 second
   water-quality approval, #2004 manual-irrigation approval, #2006 soil-moisture calibration approval.
 
+- **Carrier C-F180-02 (2026-12-23).** `api.routers.rbac.require_specialist_approver` is the platform's
+  one call for approvals it records itself, inside the approval's transaction. Approving a manual
+  irrigation needs `irrigation` and a person other than its recorder. Certifying, approving or
+  rejecting a water sample needs `water_quality` (`require_current_specialty`); who the second
+  specialist may be stays ADR-0045's rule.
+
 ## Verification
 
 - Unit: `services/sahool-platform/tests/test_specialty_authority.py`.

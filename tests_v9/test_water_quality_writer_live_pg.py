@@ -1750,6 +1750,66 @@ def test_a_caller_clock_running_ahead_cannot_skip_a_block_between():
     _run(case)
 
 
+# ── ADR-0052: a decision-grade result is a specialist's ──────────────────────────────────────────
+def test_enforced_specialties_decide_who_certifies_approves_and_rejects(monkeypatch):
+    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "1")
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, _field = await seed(tenant)
+
+        async def grant(who, specialty, action="grant"):
+            async with admin.transaction():
+                for key, value in (
+                    ("app.current_tenant", tenant),
+                    ("app.current_user_id", "u-owner"),
+                    ("app.current_role", "owner"),
+                ):
+                    await admin.execute("SELECT set_config($1, $2, true)", key, value)
+                await admin.execute(
+                    "INSERT INTO user_specialty_events (tenant_id, user_id, specialty, action,"
+                    " actor_user_id, reason) VALUES ($1,$2,$3,$4,'u-owner','synthetic grant')",
+                    uuid.UUID(tenant),
+                    who,
+                    specialty,
+                    action,
+                )
+
+        now = datetime.now(UTC)
+        first = act(tenant)
+        await grant(first, "irrigation")
+        refused = await _post(client, source, _certified(now - timedelta(days=2), "4.5"))
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["detail"] == {
+            "error": "specialty_required",
+            "specialty": "water_quality",
+        }
+        # An ordinary observation is not a decision and needs no specialty.
+        plain = {"sampled_at": (now - timedelta(days=3)).isoformat(), "ec_ds_m": "1"}
+        assert (await _post(client, source, plain)).status_code == 201
+        await grant(first, "water_quality")
+        hazard = await _post(client, source, _certified(now - timedelta(days=1), "4.5"))
+        assert hazard.status_code == 201 and hazard.json()["pending_second_approval"] is True
+
+        second = act(tenant)
+        approval = {"approves_sample_id": hazard.json()["sample_id"]}
+        rejection = {"rejects_sample_id": hazard.json()["sample_id"], "reason": "synthetic reason"}
+        for change in (None, "grant", "revoke"):  # never held, or no longer held
+            if change:
+                await grant(second, "water_quality", change)
+            if change != "grant":
+                for body in (approval, rejection):
+                    no = await _post(client, source, body)
+                    assert no.status_code == 403, (body, no.text)
+                    assert no.json()["detail"]["error"] == "specialty_required"
+        assert await _decision_grade_count(admin, source) == 0
+        await grant(second, "water_quality")
+        assert (await _post(client, source, approval)).status_code == 201
+        assert await _decision_grade_count(admin, source) == 1
+
+    _run(case)
+
+
 def test_a_source_id_that_is_not_a_uuid_is_404_and_writes_nothing():
     """Lab receipt 2001-v1, W12: a malformed source id never reaches the database."""
 

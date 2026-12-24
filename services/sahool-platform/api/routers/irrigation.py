@@ -49,6 +49,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
+from api.routers.rbac import require_current_specialty
 from api.soil_moisture_advisor import (
     irrigation_guidance,
     list_soil_types,
@@ -568,14 +569,15 @@ async def record_water_quality_sample(
         async with tenant_connection(user) as conn:
 
             async def _work():
+                if decides:
+                    await require_current_specialty(conn, user, "water_quality")
                 try:
                     return await record_water_quality(
                         conn,
                         req,
                         tenant_id=str(user.tenant_id),
                         source_id=source_id,
-                        # Identity seam for the permissions carrier (owner decision 1): the
-                        # route's user_id until the signed approver identity replaces it.
+                        # The person in the signed access token (the route's user is its claims).
                         actor_id=str(user.user_id),
                         now=now,
                     )

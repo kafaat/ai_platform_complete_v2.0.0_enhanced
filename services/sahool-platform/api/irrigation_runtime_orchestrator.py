@@ -12,11 +12,21 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import asyncpg
+from fastapi import HTTPException
+from pydantic import BaseModel
+
 from api.canonical_irrigation_capability_graph import irrigation_capability_graph_blocker
 from api.canonical_water_state import _rowdict, resolve_canonical_water_state
 from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
+    WATER_QUALITY_EC_REQUIRED,
+    WATER_QUALITY_NOT_DECISION_GRADE,
+    WATER_QUALITY_REQUIRED,
+    WATER_QUALITY_STALE,
+    WATER_QUALITY_TIMESTAMP_INVALID,
     evaluate_water_salinity_gate,
+    water_quality_lock_key,
 )
 from api.connection_lease import TenantConnectionLease, released
 from api.field_context import _field_weather_context
@@ -30,7 +40,9 @@ from api.irrigation_source_binding import (
     summarize_blend_water_quality,
 )
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
+from api.platform_runtime import UserSchema, tenant_connection
 from api.weather_service_client import get_hourly_etc_product
+from shared.actuation_killswitch import is_safe_direction
 from shared.knowledge.context_resolver import ContextResolver
 from shared.knowledge.irrigation_context import IRRIGATION_RECOMMENDATION_CONTEXT
 from shared.knowledge.providers import irrigation_capability_provider
@@ -609,6 +621,57 @@ def _salinity_blocker(proof: dict[str, Any] | None) -> str | None:
     return None
 
 
+# A block for these alone says there is no usable measurement: take a sample. Any other reason
+# is about the water itself: stop using the source.
+_SAMPLE_EVIDENCE_REASONS = frozenset(
+    {
+        WATER_QUALITY_EC_REQUIRED,
+        WATER_QUALITY_NOT_DECISION_GRADE,
+        WATER_QUALITY_REQUIRED,
+        WATER_QUALITY_STALE,
+        WATER_QUALITY_TIMESTAMP_INVALID,
+    }
+)
+
+
+async def water_quality_action_blocker(
+    conn, *, tenant_id: str, field_id: str, wait_for_writers: bool = True
+) -> str | None:
+    """The planning salinity gate, read again at the moment water is about to be drawn.
+
+    A plan is approved on the evidence of its time; a hazard recorded since must stop it
+    (DECISION-02, ADR-0045). Call it inside the action's transaction as its last check: it takes
+    the sample writer's per-source locks (in key order), so a decision about the source (an
+    in-limit result, an approval, a rejection that puts a hazard back in force) is waited for,
+    and then reads in a fresh statement. A result above the limit takes no lock (ADR-0045, item
+    18), so it counts from its commit: one still uncommitted at this read comes after the action. Returns the blocking reason; a failed read blocks. Never call it to
+    stop, complete or settle: those must not wait for water evidence. A reservation only plans
+    the water (``wait_for_writers=False``, no lock); the start reads again.
+    ``water_quality_sample_required`` names a block for missing or unusable evidence alone.
+    """
+    try:
+        sources = await conn.fetch(
+            "SELECT DISTINCT water_source_id FROM field_irrigation_source_assignments "
+            "WHERE tenant_id = $1::uuid AND field_id = $2 AND status = 'active'",
+            str(tenant_id),
+            field_id,
+        )
+        keys = {water_quality_lock_key(str(tenant_id), str(s["water_source_id"])) for s in sources}
+        for key in sorted(keys) if wait_for_writers else ():
+            await conn.execute("SELECT pg_advisory_xact_lock($1)", key)
+        # The later of both clocks: a hazard dated by either is never "in the future" here.
+        now = max(datetime.now(UTC), await conn.fetchval("SELECT clock_timestamp()"))
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        return "water_source_binding_unresolved"
+    proof = await _current_salinity_proof(conn, field_id=field_id, now=now)
+    blocker = _salinity_blocker(proof)
+    if blocker == "water_salinity_gate_blocked":
+        reasons = {r for v in proof["source_verdicts"] for r in v["blocking_reasons"]}
+        if reasons <= _SAMPLE_EVIDENCE_REASONS:
+            return "water_quality_sample_required"
+    return blocker
+
+
 async def orchestrate_irrigation_recommendation(
     conn,
     *,
@@ -926,3 +989,51 @@ async def orchestrate_irrigation_recommendation(
     else:
         schedule["persistence_status"] = "not_requested"
     return schedule
+
+
+# ─── DECISION-02 (ADR-0045) at the execute endpoint: no opening is queued on blocked water ───
+class ExecutionRequest(BaseModel):
+    dispatch_authorization_id: str
+    execution_plan_id: str
+    decision_id: str
+    target_type: str
+    target_id: str
+    operation_type: str
+    command_payload: dict = {}
+    idempotency_key: str
+
+
+def water_opening_fields(req: ExecutionRequest) -> list[str]:
+    """The fields an equipment command would open water on; empty for a task, a close or a stop.
+
+    decision-service reads the same two layers and refuses an opening whose field is absent or
+    not its decision's, so a field named wrongly here opens nothing.
+    """
+    inner = req.command_payload.get("payload")
+    layers = [req.command_payload, inner if isinstance(inner, dict) else {}]
+    commands = [layer[k] for layer in layers for k in ("command", "cmd") if layer.get(k)]
+    if req.target_type == "task" or (commands and all(is_safe_direction(c) for c in commands)):
+        return []
+    return sorted({str(la["field_id"]).strip() for la in layers if la.get("field_id")})
+
+
+async def refuse_opening_on_blocked_water(req: ExecutionRequest, user: UserSchema) -> None:
+    """DECISION-02: an early 409 when the field's water source is blocked now.
+
+    The authorization is not consumed. This is not the last check: the water can change while the
+    request is queued, so automatic execution stays off until the actuator reads this again just
+    before OPEN.
+    """
+    if not (fields := water_opening_fields(req)):
+        return
+    hazard = None
+    try:
+        async with tenant_connection(user) as conn:
+            for field_id in fields:
+                hazard = hazard or await water_quality_action_blocker(
+                    conn, tenant_id=str(user.tenant_id), field_id=field_id
+                )
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        hazard = "water_source_binding_unresolved"
+    if hazard:
+        raise HTTPException(status_code=409, detail=hazard)

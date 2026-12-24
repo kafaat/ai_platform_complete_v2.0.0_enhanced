@@ -67,6 +67,7 @@ from api.persisted_canonical_repositories import (
     publish_irrigation_capability_graph,
 )
 from api.platform_runtime import require_permission, tenant_connection
+from api.routers.rbac import require_specialist_approver
 
 router = APIRouter(prefix="/api/v1/irrigation/engineering", tags=["irrigation-engineering"])
 
@@ -390,6 +391,8 @@ async def transition_manual_execution_endpoint(
                 "valid_until"
             ] <= datetime.now(UTC):
                 raise HTTPException(status_code=409, detail="EXECUTION_WINDOW_EXPIRED")
+            if target == ManualExecutionState.APPROVED:
+                await require_specialist_approver(conn, user, "irrigation", row["created_by"])
             plan_recheck = (
                 await _live_plan_recheck(row, str(user.tenant_id))
                 if target == ManualExecutionState.STARTED
