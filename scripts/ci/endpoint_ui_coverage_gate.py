@@ -56,7 +56,10 @@ PHANTOM_EVIDENCE_FILES = ("config/backendCoverageRegistry.ts",)
 _LINE_COMMENT = re.compile(r"^\s*//.*$", re.MULTILINE)
 
 
-_TOKEN_MARKERS = frozenset({"_require_service_token", "x_agent_token"})
+# The field-state dependency verifies the service credential selected by its request mode.
+_TOKEN_MARKERS = frozenset(
+    {"_require_service_token", "x_agent_token", "_require_field_state_service"}
+)
 
 
 def _identifiers(nodes: list[ast.AST]) -> set[str]:
@@ -96,7 +99,7 @@ def service_token_routes() -> set[str]:
 
     تُشتقّ من الكود بشجرة الصياغة، بأسماء مستعملة لا بنصّ: لكلّ دالّة مزخرَفة بـ
     @router.<method>("path", ...) يُعدّ المسار آليّاً إن **استُعمل** الاسم
-    `_require_service_token` أو `x_agent_token` (ast.Name / ast.Attribute، مطابقةً تامّة) في
+    `_TOKEN_MARKERS` (ast.Name / ast.Attribute، مطابقةً تامّة) في
     قيم معاملاتها الافتراضيّة أو جسمها (بلا docstring) — فيسري على كلّ مساراتها — أو في
     وسائط مُزخرِف ذلك المسار نفسه (`dependencies=`) — فيسري على مساره وحده.
 
