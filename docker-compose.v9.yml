@@ -989,6 +989,9 @@ services:
       # أن يحمي؛ و`DECISION_REQUIRE_AUTH_TOKEN` يجعل غيابَه فشلاً معلَناً لا صمتاً.
       DECISION_SERVICE_TOKEN: ${DECISION_SERVICE_AUTH_TOKEN:-}
       DECISION_REQUIRE_AUTH_TOKEN: ${DECISION_REQUIRE_AUTH_TOKEN:-false}
+      # ADR-0049: settles device-confirmed automatic irrigation. Preconditions in .env.example.
+      AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED: ${AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED:-false}
+      AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS: ${AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS:-300}
       # W2-02 (routes-3/decision-9): AC-1 is always required in production, so the server-side
       # composer must be on there or every governed candidate is blocked:lineage_missing. The
       # platform refuses to boot with AC-1 required and this off (agronomic_context_startup_error).

@@ -382,6 +382,11 @@ def register_default_tasks(
 
     register_dispatch_task(scheduler, cluster_singleton)
 
+    # ADR-0049: تسويةُ الريّ الآليّ من إيصالات الصمّام. مُطفأة افتراضاً (العلم يُقرأ في الوحدة).
+    from api.irrigation_closed_loop_runtime import register_settlement_task
+
+    register_settlement_task(scheduler, cluster_singleton)
+
 
 # ─── سرد المستأجرين لمسوح المُجدوِل الدوريّة (التنبيهات/النضارة) — عبر مسبح المهامّ ──
 # العطل (R1): المسحان كانا يسردان ``SELECT DISTINCT tenant_id FROM fields`` على مسبح
