@@ -723,7 +723,16 @@ class Commissioning:
         return self
 
     async def __aexit__(self, *exc):
-        return None
+        """v321's rollback refuses a database that still holds these, and another file tests it."""
+        async with self.w.admin.transaction():
+            await self.w.admin.execute("SET LOCAL session_replication_role = replica")
+            await self.w.admin.execute(
+                f"DELETE FROM {RECORDS} WHERE tenant_id = $1::uuid", self.w.tenant
+            )
+            await self.w.admin.execute(
+                "UPDATE irrigation_valves SET binding_changed_at = NULL WHERE tenant_id = $1::uuid",
+                self.w.tenant,
+            )
 
     async def send(self, who, record, key=None, **body):
         path = f"{ENGINEERING}/certificates"
@@ -783,7 +792,7 @@ def test_commissioning_records_are_written_on_a_granted_farm_only(monkeypatch):
                 "UPDATE irrigation_valves SET device_id = NULL WHERE valve_id = $1", c.valve["b"]
             )
             assert _said(await c.send("a", "valve_flow_test", **c.flow("b"))) == UNKNOWN_VALVE
-            for key, told in (("b", NO_SUCH_FIELD), ("none", NO_FARM)):
+            for key, told in (("b", NO_FIELD), ("none", NO_FARM)):
                 assert _said(await c.send("a", "field_soak", **c.soak(key))) == told, key
             assert await c.stored() == before
 
@@ -815,6 +824,45 @@ def test_commissioning_records_are_written_on_a_granted_farm_only(monkeypatch):
             assert (await c.ok("a", "valve_flow_approval", **seen))["state"] == "in_force"
             withdrawn = await c.ok("a", "withdrawal", record_id=soaks["a"]["record_id"], reason=why)
             assert withdrawn["state"] == "withdrawn"
+
+    _run(monkeypatch, "on", case)
+
+
+def test_a_flow_test_is_recorded_while_its_field_is_being_deleted(monkeypatch):
+    """Deleting a field takes the field's row, then the valve's (its foreign key clears it). A flow
+    test that took the valve first and then asked for the field waited for the deletion, which
+    waited for it: PostgreSQL ended one of them, and the recorder got a 500."""
+
+    async def case(w):
+        from api.field_context import delete_field_row
+
+        async with Commissioning(w) as c:
+            before = await c.stored()
+            async with w.admin.transaction():
+                # The deletion has the field's row, as its first step does, and not yet the valve's.
+                await w.admin.execute(
+                    "SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", w.field["a"]
+                )
+                sent = asyncio.create_task(c.send("a", "valve_flow_test", **c.flow("a")))
+                async with asyncio.timeout(10):  # until the recorder waits for this transaction
+                    while not await w.admin.fetchval(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity a"
+                        " WHERE pg_backend_pid() = ANY (pg_blocking_pids(a.pid)))"
+                    ):
+                        assert not sent.done(), sent.result().text
+                        await asyncio.sleep(0.01)
+                await delete_field_row(w.admin, w.field["a"], "حذف الحقل")
+            answer = await sent
+            assert answer.status_code == 404, (answer.status_code, answer.text[:200])
+            assert _said(answer) == UNKNOWN_VALVE
+            assert await c.stored() == before
+            assert (
+                await w.admin.fetchval(
+                    "SELECT count(*) FROM irrigation_valves WHERE valve_id = $1 AND field_id IS NULL",
+                    c.valve["a"],
+                )
+                == 1
+            )
 
     _run(monkeypatch, "on", case)
 

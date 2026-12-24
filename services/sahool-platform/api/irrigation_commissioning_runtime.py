@@ -803,6 +803,16 @@ async def _write_event(conn, user, *, kind, event, field_id, subject, refers_to=
 async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
     if tested_flow_m3_h(req.measured_volume_m3, req.duration_sec) is None:
         raise _refused(422, "valve_flow_test_implausible")
+    if user.farm_scope_loaded:
+        # The field before the valve, the order in which deleting a field takes them (its foreign key
+        # clears the valve's): the other way round the two wait for each other. A valve that moves
+        # between this read and the lock was changed since the test, which is refused below.
+        field_id = await conn.fetchval(
+            "SELECT field_id FROM irrigation_valves WHERE valve_id = $1 AND tenant_id = $2::uuid",
+            req.valve_id,
+            str(user.tenant_id),
+        )
+        await _refuse_ungranted_farm(conn, user, field_id, "valve_not_found")
     # The database's clock, which its own check uses too: this server's may run ahead of it.
     valve = await conn.fetchrow(
         "SELECT field_id, device_id, created_at, clock_timestamp() AS now,"
@@ -813,7 +823,6 @@ async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
     )
     if valve is None:
         raise _refused(404, "valve_not_found")
-    await refuse_ungranted_field(conn, user, valve["field_id"], {"error": "valve_not_found"})
     if valve["field_id"] is None:
         raise _refused(409, "valve_has_no_field")
     if valve["device_id"] is None:
@@ -850,10 +859,18 @@ async def _assert_field_visible(conn, field_id: str) -> None:
     await _assert_field_in_tenant(conn, field_id)
 
 
+async def _refuse_ungranted_farm(
+    conn, user, field_id: str | None, missing: str | None = None
+) -> None:
+    """A record is a write: farm scope on (ADR-0053), a field with no farm is the owner's to write,
+    and one of an ungranted farm answers as ``missing`` does. Nothing is asked with it off."""
+    await refuse_ungranted_field(conn, user, field_id, missing and {"error": missing})
+
+
 async def _record_field_soak(conn, user, req: FieldSoakRequest) -> str:
+    await _refuse_ungranted_farm(conn, user, req.field_id)
     await _require_agronomist(conn, user)
     await _assert_field_visible(conn, req.field_id)
-    await refuse_ungranted_field(conn, user, req.field_id)
     return await _write_event(
         conn,
         user,
@@ -875,8 +892,7 @@ async def _read_record(conn, user, record_id: str) -> CommissioningRecord:
 
 async def _require_own_record(conn, user, record: CommissioningRecord) -> None:
     """A record on a farm the caller was not given answers like one that does not exist."""
-    missing = {"error": "commissioning_record_not_found"}
-    await refuse_ungranted_field(conn, user, record.field_id, missing)
+    await _refuse_ungranted_farm(conn, user, record.field_id, "commissioning_record_not_found")
     await _assert_field_visible(conn, record.field_id)
 
 

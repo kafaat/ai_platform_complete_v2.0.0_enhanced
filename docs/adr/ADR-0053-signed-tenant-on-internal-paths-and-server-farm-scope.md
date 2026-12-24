@@ -459,6 +459,8 @@ does not exist was a 500.
   tenant-wide;
 - an outcome of a recommendation that is stored on another farm is 404, beside one that is not stored
   (accepted). The `farm_id` an outcome states is stored as written;
+- `GET /v1/openings/unconfirmed-closes`, `GET /v1/commands` and `GET /v1/commands/{command_id}` of
+  actuator-service: tenant-wide, internal addresses only (condition 7 above);
 - the review queue is cut by decision-service at 200 decisions of the tenant, before the farm is asked: with
   more than 200 pending on other farms a manager may not see all of his own, and the answer says `truncated`.
   The same holds for the records read from decision-service. The calibration dataset is cut at the caller's
