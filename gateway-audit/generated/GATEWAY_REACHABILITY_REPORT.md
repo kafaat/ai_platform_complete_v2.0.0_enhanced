@@ -5,10 +5,10 @@
 | Metric | Value |
 |---|---:|
 | Configurations | 4 |
-| Upstreams | 53 |
-| Proxied locations | 87 |
+| Upstreams | 52 |
+| Proxied locations | 86 |
 | Gateway-authenticated locations | 20 |
-| Authenticated + trusted tenant injection | 12 |
+| Authenticated + trusted tenant injection | 11 |
 | Hard configuration errors | 0 |
 | Review findings | 12 |
 
@@ -23,10 +23,10 @@
 
 ### `nginx/nginx.unified.conf`
 
-- Upstreams: 15
-- Proxied locations: 17
+- Upstreams: 14
+- Proxied locations: 16
 - Review findings: 2
-- Upstream hosts absent from compose inventory: actuator-service, agriai-engine, auth-service, edge-inference, erp-bridge, fastbee, frontend, local-ai-rag, market-mcp, sentinel-hub-mcp, supervisor-agent, video-processor, weather-mcp, wofost-mcp, zlmediakit
+- Upstream hosts absent from compose inventory: actuator-service, auth-service, edge-inference, erp-bridge, fastbee, frontend, local-ai-rag, market-mcp, sentinel-hub-mcp, supervisor-agent, video-processor, weather-mcp, wofost-mcp, zlmediakit
 
 ### `nginx/nginx.light.conf`
 
@@ -46,4 +46,4 @@
 
 Static Nginx and Compose evidence only. Service-level authentication and live route behavior require runtime probes.
 
-Content SHA-256: `3838c7355d48b11a9d09c8172a15136e6e6cf0864cc6387b36c7714d22782b7f`
+Content SHA-256: `8d11469b268ed03bc729fab36e40067c95a5601e837201c9a8e50a5df11280a7`

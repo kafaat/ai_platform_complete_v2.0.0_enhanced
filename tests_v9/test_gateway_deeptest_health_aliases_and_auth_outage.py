@@ -1,8 +1,7 @@
 """DT-12 / DT-13 (live deep test 2026-12-06) on the v9 gateway (``nginx/nginx.v9.conf``).
 
 * DT-13 — four service-root routes were unreachable through the gateway: the prefix blocks
-  rewrite ``/api/ai-agronomist/`` and ``/api/agriai/`` to ``/v1/`` and ``/api/indicators/``
-  to the platform, so ``/healthz/ai-provider``, ``/healthz``, ``/health`` and ``/metrics``
+  rewrite the advisor and AgriAI prefixes to versioned routes and the indicators prefix to Platform, so ``/healthz/ai-provider``, ``/healthz``, ``/health`` and ``/metrics``
   answered 404. Exact aliases now reach the service root.
 * DT-12 — when the auth service answers an ``auth_request`` subrequest with 503, nginx
   itself returned 500 (refused, but reported as a server bug). An nginx-generated 500 on the
@@ -258,6 +257,7 @@ def _free_port() -> int:
 _UPSTREAMS = (
     "ai_agronomist_backend",
     "agriai_backend",
+    "supervisor_backend",
     "indicators_backend",
     "platform_backend",
     "scout_ingest_backend",
@@ -274,11 +274,12 @@ def _real_conf(tmp: Path, port: int, ports: dict[str, int], auth_port: int) -> s
     # would make nginx -t fail. Other locations in the file do not affect this check, and
     # the kept blocks stay in file order.
     prefixes = ("/api/ai-agronomist/", "/api/agriai/", "/api/indicators/")
+    exact = {*ALIASES, "/_auth_verify"}
     named = ("^/api/v1/seasons/[^/]+/accept$", "@gateway_dependency_unavailable")
-    required = set(ALIASES) | set(prefixes) | set(named)
+    required = exact | set(prefixes) | set(named)
     wanted, seen = [], []
     for mod, pat, text in _locations(conf):
-        if (mod == "=" and pat in ALIASES) or (mod == "" and pat in prefixes) or pat in named:
+        if (mod == "=" and pat in exact) or (mod == "" and pat in prefixes) or pat in named:
             wanted.append(text)
             seen.append(pat)
     assert set(seen) == required, sorted(required - set(seen))
@@ -287,17 +288,21 @@ def _real_conf(tmp: Path, port: int, ports: dict[str, int], auth_port: int) -> s
     body = re.sub(r"\$\{[A-Z_]+\}", "stub-token", body)
     # Carry any server-level interception into the harness, so the real run sees it too (K4).
     server_level = _strip_locations(_tls_server(conf))
-    server_intercept = "\n".join(
+    server_directives = "\n".join(
         line.split("#", 1)[0].strip()
         for line in server_level.splitlines()
-        if line.split("#", 1)[0].strip().startswith(("proxy_intercept_errors", "error_page"))
+        if line.split("#", 1)[0]
+        .strip()
+        .startswith(("proxy_intercept_errors", "error_page", "set $fwd_auth "))
     )
-    stub = 'return 200 "{name} $request_uri";'
+    upstreams = "\n".join(
+        f"upstream {name} {{ server 127.0.0.1:{p}; }}" for name, p in ports.items()
+    )
     servers = "\n".join(
-        f"upstream {name} {{ server 127.0.0.1:{p}; }}\n"
         f'server {{ listen 127.0.0.1:{p}; location ~ boom {{ return 500 "upstream-500"; }} '
-        f"location / {{ {stub.format(name=name)} }} }}"
+        f'location / {{ return 200 "{name} $request_uri"; }} }}'
         for name, p in ports.items()
+        if name != "supervisor_backend"
     )
     return f"""
 daemon off;
@@ -309,21 +314,38 @@ http {{
     access_log off;
     client_body_temp_path {tmp}/cb; proxy_temp_path {tmp}/px;
     fastcgi_temp_path {tmp}/fc; uwsgi_temp_path {tmp}/uw; scgi_temp_path {tmp}/sc;
-    limit_req_zone $binary_remote_addr zone=api_limit:1m rate=6000r/m;
+    limit_req_zone $binary_remote_addr zone=api_limit:1m rate=600000r/m;
     limit_req_zone $binary_remote_addr zone=agent_limit:1m rate=6000r/m;
     {season_map}
+    {upstreams}
+    upstream auth_backend {{ server 127.0.0.1:{auth_port}; }}
     {servers}
-    server {{ listen 127.0.0.1:{auth_port}; location / {{ return 503; }} }}
     server {{
-        listen 127.0.0.1:{port};
-        {server_intercept}
-        # The auth stub answers what the test asks for, so 401/403 pass-through is measured.
-        location = /_auth_verify {{
-            internal;
+        listen 127.0.0.1:{ports["supervisor_backend"]};
+        location ~ ^/v1/agriai/(simulate|plan)$ {{
+            add_header X-Test-Saw-Authorization $http_authorization;
+            add_header X-Test-Saw-Agent-Token $http_x_agent_token;
+            add_header X-Test-Saw-Tenant $http_x_tenant_id;
+            add_header X-Test-Saw-User $http_x_user_id;
+            add_header X-Test-Saw-Cookie $http_cookie;
+            return 200 "supervisor_backend $request_method $request_uri";
+        }}
+        location / {{ return 404; }}
+    }}
+    server {{
+        listen 127.0.0.1:{auth_port};
+        # The auth stub answers what the test asks for through the real auth subrequest.
+        location = /v1/auth/verify {{
             if ($http_x_test_auth = "401") {{ return 401; }}
             if ($http_x_test_auth = "403") {{ return 403; }}
+            if ($http_x_test_auth = "503") {{ return 503; }}
             return 200;
         }}
+        location / {{ return 503; }}
+    }}
+    server {{
+        listen 127.0.0.1:{port};
+        {server_directives}
         location = /_auth_edge_sign {{ internal; proxy_pass http://127.0.0.1:{auth_port}/; }}
         {body}
     }}
@@ -355,9 +377,11 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def call(path: str, headers: dict | None = None) -> tuple[int, str, dict]:
+    def call(
+        path: str, headers: dict | None = None, *, data: bytes | None = None
+    ) -> tuple[int, str, dict]:
         req = urllib.request.Request(
-            f"http://127.0.0.1:{port}{path}", method="GET", headers=headers or {}
+            f"http://127.0.0.1:{port}{path}", data=data, headers=headers or {}
         )
         for _ in range(50):
             try:
@@ -377,6 +401,36 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
         assert call("/api/indicators/dashboard")[1] == (
             "platform_backend /api/v1/indicators/dashboard"
         )
+        # AgriAI forwards the original subject and authenticated bearer to the supervisor.
+        scope = "?field_id=field-a&farm_id=farm-a"
+        caller_headers = {
+            "Authorization": "Bearer lab-user",
+            "X-Agent-Token": "client-owned",
+            "X-Tenant-Id": "client-tenant",
+            "X-User-Id": "client-user",
+        }
+        for operation in ("simulate", "plan"):
+            path = f"/api/agriai/{operation}{scope}"
+            status, body, headers = call(path, caller_headers, data=b"{}")
+            assert (status, body) == (200, f"supervisor_backend POST /v1/agriai/{operation}{scope}")
+            assert headers.get("X-Test-Saw-Authorization") == "Bearer lab-user"
+            for name in ("X-Test-Saw-Agent-Token", "X-Test-Saw-Tenant", "X-Test-Saw-User"):
+                assert name not in headers
+            for code in (401, 403):
+                assert call(path, {"X-Test-Auth": str(code)}, data=b"{}")[0] == code
+            status, body, headers = call(path, {"X-Test-Auth": "503"}, data=b"{}")
+            assert status == 503
+            assert json.loads(body) == {"detail": "gateway_dependency_unavailable"}
+            assert headers.get("Retry-After") == "5"
+        _, _, headers = call(
+            f"/api/agriai/plan{scope}", {"Cookie": "sahool_at=lab-session"}, data=b"{}"
+        )
+        assert headers.get("X-Test-Saw-Authorization") == "Bearer lab-session"
+        assert "X-Test-Saw-Cookie" not in headers
+        assert call(f"/api/agriai/plan{scope}", data=b"x" * (1024 * 1024 + 1))[0] == 413
+        for internal in ("recommend", "replay/verify", "metrics"):
+            assert call(f"/api/agriai/{internal}{scope}", data=b"{}")[0] == 404
+
         # DT-12: auth service 503 ⇒ client 503 with a retry hint, not 500.
         status, body, headers = call("/api/v1/seasons/s1/accept")
         assert status == 503, body

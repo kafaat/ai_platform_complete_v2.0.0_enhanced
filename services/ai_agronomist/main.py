@@ -4,17 +4,20 @@ import asyncio
 import os
 import re
 from contextlib import asynccontextmanager, suppress
+from time import perf_counter
 from typing import Annotated, Any
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from starlette.middleware.base import RequestResponseEndpoint
 
 from shared.ai.rag_readiness import rag_operational_ready
 from shared.security.gateway_deps import VerifiedIdentity
 from shared.tracing import configure_tracing
 
 from . import ai_generation, approval, scouting_drafts
+from .advisor_metrics import ADVISORY_ENDPOINTS, AdvisorMetrics
 from .advisor_request import (
     AdvisorQuery,
     AdvisorReplayKey,
@@ -117,6 +120,27 @@ async def lifespan(app):
 
 app = FastAPI(title="SAHOOL AI Agronomist Runtime", version=VERSION, lifespan=lifespan)
 configure_tracing(app, "sahool-ai-agronomist")
+_METRICS = AdvisorMetrics()
+
+
+@app.middleware("http")
+async def observe_advisor_request(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    endpoint = ADVISORY_ENDPOINTS.get(request.url.path) if request.method == "POST" else None
+    if endpoint is None:
+        return await call_next(request)
+    started = perf_counter()
+    status = None
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    except Exception:
+        status = 500
+        raise
+    finally:
+        if status is not None:
+            _METRICS.observe_request(endpoint, status, perf_counter() - started)
+
 
 # V58.2 — swappable, persistent-ready approval/audit stores (memory default; Redis via
 # SAHOOL_AGENT_STORE_BACKEND=redis, fail-safe to memory). Replaces the v61.5 in-process
@@ -396,9 +420,6 @@ async def prescription_export_preview(req: ExportPreviewRequest) -> dict[str, An
 
 @app.get("/metrics")
 async def metrics() -> Response:
-    # Minimal Prometheus-compatible surface for runtime smoke checks.
-    # Detailed per-request counters belong in the gateway/OTEL layer; this keeps
-    # the service observable even in lightweight compose deployments.
     body = "\n".join(
         [
             "# HELP sahool_ai_agronomist_info Static service info",
@@ -407,6 +428,7 @@ async def metrics() -> Response:
             "# HELP sahool_ai_agronomist_evidence_only Evidence-only safety invariant",
             "# TYPE sahool_ai_agronomist_evidence_only gauge",
             "sahool_ai_agronomist_evidence_only 1",
+            *_METRICS.render(),
             "",
         ]
     )
@@ -499,7 +521,7 @@ async def _build_evidence_response(
             actor_headers["X-User-Id"] = x_user_id
 
     async def run_advisor(before_owner_write: OwnerWriteGate | None = None) -> dict[str, Any]:
-        return await _build_evidence_response_runtime(
+        result = await _build_evidence_response_runtime(
             req,
             endpoint_mode=endpoint_mode,
             x_tenant_id=x_tenant_id,
@@ -511,6 +533,8 @@ async def _build_evidence_response(
                 save_pending_approval=stamp_requester(_save_pending_approval, x_user_id),
             ),
         )
+        _METRICS.observe_evaluation(endpoint_mode, result)
+        return result
 
     return await run_advisor_request(
         req,

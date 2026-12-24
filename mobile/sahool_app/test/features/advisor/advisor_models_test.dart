@@ -61,6 +61,22 @@ void main() {
     expect(generationStatusLabel(r.generationStatus), contains('سياسة'));
   });
 
+  test('an unconfirmed tool audit has an Arabic limitation label', () {
+    final reply = AdvisorReply.fromJson(
+      chatReply(
+        extra: {
+          'advisory': {
+            'limitations': ['tool_audit_unconfirmed'],
+          },
+        },
+      ),
+    );
+    expect(
+      kLimitationLabels[reply.limitations.single],
+      'لم يتأكّد حفظ سجلّ تدقيق الأدوات.',
+    );
+  });
+
   test('missing dated measurements explain why generation was withheld', () {
     final r = AdvisorReply.fromJson(
       chatReply(generationStatus: 'insufficient_dated_evidence'),

@@ -2293,6 +2293,15 @@ def test_a_field_stays_on_its_farm_until_the_gateway_write_commits(monkeypatch):
     assert run(target()) == (["waits"] * 3, "UPDATE 1")
 
 
+V320_TABLES = (
+    "corrective_findings",
+    "corrective_finding_events",
+    "farm_assets",
+    "farm_asset_revisions",
+    "asset_as_built_versions",
+)
+
+
 def test_without_v287_the_gateway_routes_work_as_with_the_switch_off(monkeypatch):
     """The switch on where v287 is not applied (yet, or any more): its rule does not exist, so
     nothing is asked of it and a manager without a grant assigns as before."""
@@ -2320,6 +2329,10 @@ def test_without_v287_the_gateway_routes_work_as_with_the_switch_off(monkeypatch
             taken_down = unmigrated.transaction()
             await taken_down.start()
             try:
+                # v320's tables carry v287's policy too. Its own down file, which goes first in
+                # earnest, refuses while they hold a row, so only their policies are dropped here.
+                for table in V320_TABLES:
+                    await unmigrated.execute(f"DROP POLICY IF EXISTS sc_farm_scope ON {table}")
                 await unmigrated.execute(down.replace("BEGIN;", "", 1).replace("COMMIT;", ""))
                 await unmigrated.execute(f'SET LOCAL ROLE "{app_role}"')
                 with monkeypatch.context() as patch:
