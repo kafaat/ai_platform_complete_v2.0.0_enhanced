@@ -668,6 +668,8 @@ async def _record_platform_outcome(
     )
     action = recommendation_outcome_write_action(existing, actual_yield_t_ha=req.actual_yield_t_ha)
     if existing:
+        if measured_at is None and existing["match_count"] == 1:
+            await require_outcome_farm(conn, user, req.field_id, existing["farm_id"])
         labels = check_prior_outcome(existing, req, labels, action, harvest=measured_at is not None)
     if service_payload is not None and (not existing or existing["match_count"] == 1):
         service_payload["metadata"].update(labels)

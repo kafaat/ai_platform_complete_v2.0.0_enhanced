@@ -261,6 +261,64 @@ async def test_disclose_unrecognized_income_on_reconcile_and_field_state(farm):
     assert state["farm_book"] == economics["farm_book"]
 
 
+def unassigned(review):
+    return [lot["harvest_lot_id"] for lot in review["unassigned_lots"]]
+
+
+async def test_naming_a_seasonless_lot_in_the_seal_assigns_it(farm):
+    """No other route gives an older lot its season; unnamed, it still stops the seal."""
+    await farm.event(False)
+    for lot in ("older", "stranger"):
+        await farm.db.execute(
+            """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,crop,harvest_date,quantity_kg)
+             VALUES($4,$1::uuid,$2,'wheat',$3,1000)""",
+            str(farm.actor.tenant_id),
+            farm.field,
+            farm.day,
+            lot,
+        )
+
+    async def season_of(lot):
+        return await farm.db.fetchval(
+            "SELECT season_id FROM harvest_lots WHERE harvest_lot_id=$1", lot
+        )
+
+    async def seal(*lots):
+        req = hr.HarvestReconciliationRequest(harvested_area_ha=2, lot_ids=[farm.lot, *lots])
+        return await router.reconcile_field_harvest(farm.field, farm.season, req, user=farm.actor)
+
+    with pytest.raises(HTTPException, match="matching_weighed_harvest_required"):
+        await seal("older", "stranger")
+    assert await season_of("older") is None  # a refused seal assigns nothing
+    body = CustodyEventCreateRequest(
+        event_type="harvest", quantity_kg=1000, occurred_at=f"{farm.day}T08:00:00Z"
+    )
+    await router.add_custody_event("older", body, idem=None, user=farm.actor)
+    assert {
+        lot["harvest_lot_id"]: lot["weighed"] for lot in (await farm.review())["unassigned_lots"]
+    } == {
+        "older": True,
+        "stranger": False,
+    }
+    with pytest.raises(HTTPException, match="unassigned_harvest_lots_require_review"):
+        await seal("older")
+    assert await season_of("older") is None
+    await farm.db.execute("DELETE FROM harvest_lots WHERE harvest_lot_id='stranger'")
+    sealed = await seal("older")
+    assert sealed["adopted_lot_ids"] == ["older"] and sealed["quantity_kg"] == 5000
+    assert await season_of("older") == farm.season
+    again = await seal("older")
+    assert again["replayed"] and again["adopted_lot_ids"] == []
+
+
+async def test_another_farms_manager_cannot_read_the_season_result(farm):
+    manager = UserSchema(str(uuid4()), farm.actor.tenant_id, UserRole.MANAGER, "manager")
+    manager.farm_scope_loaded, manager.farm_ids_access = True, ["another-farm"]
+    with pytest.raises(HTTPException) as refused:
+        await ledger.get_season_profitability(farm.season, currency=None, user=manager)
+    assert refused.value.status_code == 403
+
+
 async def test_unassigned_lot_requires_review(farm):
     await farm.event(False)
     await farm.db.execute(
@@ -270,7 +328,7 @@ async def test_unassigned_lot_requires_review(farm):
         farm.field,
         farm.day,
     )
-    assert (await farm.review())["unassigned_lot_ids"] == ["unknown"]
+    assert unassigned(await farm.review()) == ["unknown"]
     with pytest.raises(HTTPException, match="unassigned_harvest_lots_require_review"):
         await farm.reconcile()
 
@@ -296,11 +354,53 @@ async def test_sql_seals_and_farm_grants_are_enforced(farm):
         ("UPDATE harvest_lots SET season_id=NULL WHERE harvest_lot_id=$1", farm.lot),
         ("UPDATE farm_revenue_records SET amount=1 WHERE custody_event_id=$1", eid),
         ("DELETE FROM farm_revenue_records WHERE custody_event_id=$1", eid),
+        (
+            """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,season_id,crop,
+                  harvest_date,quantity_kg)
+               SELECT 'late',tenant_id,field_id,season_id,crop,harvest_date,1
+                 FROM harvest_lots WHERE harvest_lot_id=$1""",
+            farm.lot,
+        ),
+        (
+            """INSERT INTO custody_chain_events(tenant_id,harvest_lot_id,event_type,quantity_kg,
+                  occurred_at)
+               SELECT tenant_id,harvest_lot_id,'harvest',quantity_kg,now()
+                 FROM harvest_lots WHERE harvest_lot_id=$1""",
+            farm.lot,
+        ),
     ]:
         with pytest.raises(asyncpg.PostgresError) as error:
             async with farm.db.transaction():
                 await farm.db.execute(sql, arg)
         assert error.value.sqlstate == "55000"
+
+
+async def test_reading_the_review_and_a_distinct_receipt_take_a_grant(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.reconcile(sales=[receipt(eid)])
+    tenant = str(farm.actor.tenant_id)
+    farm_id = await farm.db.fetchval("SELECT farm_id FROM fields WHERE field_id=$1", farm.field)
+    viewer = UserSchema(str(uuid4()), tenant, UserRole.VIEWER, "viewer")
+    viewer.farm_scope_loaded, viewer.farm_ids_access = True, [farm_id]
+    with pytest.raises(HTTPException) as refused:
+        await hr.read_harvest_review(
+            farm.db, user=viewer, field_id=farm.field, season_id=farm.season
+        )
+    assert refused.value.detail == "harvest_reconciliation_forbidden"
+    outsider = UserSchema(str(uuid4()), tenant, UserRole.MANAGER, "manager")
+    outsider.farm_scope_loaded, outsider.farm_ids_access = True, ["elsewhere"]
+    req = ledger.RevenueRecordIn(
+        season_id=farm.season,
+        field_id=farm.field,
+        revenue_date=farm.day,
+        amount=1200,
+        distinct_receipt_line="different",
+        distinct_from_receipt_line="invoice-A",
+    )
+    with pytest.raises(HTTPException) as refused:
+        await ledger.create_revenue_record(req, user=outsider)
+    assert refused.value.status_code == 403
 
 
 async def test_corrected_currency_and_reversal_targets_are_stable(farm):
@@ -539,11 +639,11 @@ async def test_open_end_yields_to_next_same_crop_sowing_only(farm, explicit_end)
                 await insert(new_day)
     else:
         await insert(new_day)
-        assert not (await farm.review())["unassigned_lot_ids"]
+        assert not unassigned(await farm.review())
         newest = await hr.read_harvest_review(
             farm.db, user=farm.actor, field_id=farm.field, season_id="wheat"
         )
-        assert len(newest["unassigned_lot_ids"]) == 1
+        assert len(newest["unassigned_lots"]) == 1
 
 
 async def test_planned_sowing_cannot_hide_existing_unassigned_mass(farm):
@@ -564,6 +664,6 @@ async def test_planned_sowing_cannot_hide_existing_unassigned_mass(farm):
         farm.field,
         farm.day,
     )
-    assert (await farm.review())["unassigned_lot_ids"] == ["extra"]
+    assert unassigned(await farm.review()) == ["extra"]
     with pytest.raises(HTTPException, match="unassigned_harvest_lots_require_review"):
         await farm.reconcile()

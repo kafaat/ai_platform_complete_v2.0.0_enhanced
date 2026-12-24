@@ -235,12 +235,12 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         )
         assert forged.status_code == 422, forged.text
         for change, code in (
-            ({"accepted": True}, "blocked_recommendation_not_acceptable"),
+            ({"accepted": True}, "محجوبة"),
             ({"actual_yield_t_ha": 9}, "verified_harvest_required"),
         ):
             denied = await client.post(path + "/outcomes", json={**feedback, **change})
             assert denied.status_code == 422, denied.text
-            assert denied.json()["detail"]["code"] == code
+            assert code in str(denied.json()["detail"])
         headers = {"Idempotency-Key": str(uuid4())}
         pending = await client.post(path + "/outcomes", json=feedback, headers=headers)
         assert pending.status_code == 201 and pending.json()["predicted_yield_t_ha"] == 3.6, (

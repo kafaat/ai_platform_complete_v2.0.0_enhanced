@@ -70,7 +70,7 @@ async def store(monkeypatch):
     spec.loader.exec_module(writer)
 
     def migration(number):
-        return next((SERVICE / "migrations").glob(f"{number}_*.sql")).read_text()
+        return next((SERVICE / "migrations").glob(f"{number}_*.sql")).read_text(encoding="utf-8")
 
     async with rolled_back_connection() as db:
         # Temporary tables: no migration of the service can touch a shared platform table.

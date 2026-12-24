@@ -124,9 +124,9 @@ class HarvestReview {
   HarvestReview._(this.api, HarvestRow s)
     : lots = asJsonList(s['lots']),
       sales = asJsonList(s['sales']),
-      unassigned = (s['unassigned_lot_ids'] as List? ?? const [])
-          .map(_id)
-          .toList(),
+      unassigned = asJsonList(
+        s['unassigned_lots'] ?? const [],
+      ).map((l) => _id(l['harvest_lot_id'])).toList(),
       start = _day(s['sowing_date']),
       end = s['season_end'] == null ? null : _day(s['season_end']),
       fieldArea = s['area_ha'] == null ? null : _positive(s['area_ha']),

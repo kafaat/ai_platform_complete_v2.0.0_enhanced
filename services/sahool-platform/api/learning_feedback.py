@@ -1024,6 +1024,12 @@ async def lock_existing_outcome(conn, tenant: str, req: OutcomeRecordRequest):
     return existing
 
 
+BLOCKED_ADVICE_AR = (
+    "هذه التوصية محجوبة لنقص بياناتها، فلا تُقبل للتنفيذ. "
+    "أكمِل البيانات ثم اطلب توصية جديدة؛ ويمكنك رفضها."
+)
+
+
 def _observation(farm, season=None):
     """Keep feedback even when no training label can be established."""
     return dict(
@@ -1048,7 +1054,8 @@ async def _unlinked_observation(conn, req):
         req.field_id,
         req.season_id,
     )
-    if not owner or not owner["farm_id"] or req.farm_id not in (None, owner["farm_id"]):
+    # A legacy field with no farm keeps its report: there is no farm to contradict.
+    if not owner or (owner["farm_id"] and req.farm_id not in (None, owner["farm_id"])):
         raise OutcomeLabelConflict("farm_mismatch")
     if req.season_id is not None:
         if not req.season_id.strip() or owner["season_id"] != req.season_id:
@@ -1059,6 +1066,15 @@ async def _unlinked_observation(conn, req):
 
 def check_prior_outcome(existing, req, labels, action, *, harvest):
     """Do not move historical outcomes or complete one of several matching rows."""
+    completes_observation = (
+        not harvest
+        and action == "complete"
+        and labels.get("season_binding_source") == "observation_only"
+    )
+    if completes_observation:
+        # The field changed farm after the tap. The report completes that row, under the farm
+        # it was made for, and teaches nothing.
+        labels = {**labels, "farm_id": existing["farm_id"] or labels["farm_id"]}
     try:
         reconcile_existing_outcome_identity(
             dict(existing),
@@ -1071,13 +1087,9 @@ def check_prior_outcome(existing, req, labels, action, *, harvest):
                 and ("accepted" not in req.model_fields_set or req.accepted == existing["accepted"])
             ),
             # Only clear a bad inherited reference on completion, never relabel a
-            # completed observation or elevate it to a training sample.
-            clear_unverified_season=(
-                not harvest
-                and action == "complete"
-                and req.season_id is None
-                and labels.get("season_binding_source") == "observation_only"
-            ),
+            # completed observation or elevate it to a training sample. A season the caller
+            # merely repeats from the record is cleared too; one it claims is in the labels.
+            clear_unverified_season=completes_observation,
         )
         if action == "replay":
             labels = verified_replay_labels(existing, labels, harvest=harvest)
@@ -1170,14 +1182,21 @@ async def server_outcome_labels(
             identity = _observation(row["owner_farm_id"])
         # A delivered explanation may carry an informational baseline while the
         # agronomic action is blocked. It can never count as accepted advice.
-        if req.accepted and find_stored_value(stored["recommendation"], "status") == "blocked":
-            raise OutcomeLabelConflict(
-                "blocked_recommendation_not_acceptable",
-                {
-                    "message_ar": "هذه التوصية محجوبة لنقص بياناتها، فلا تُقبل للتنفيذ. "
-                    "أكمِل البيانات ثم اطلب توصية جديدة؛ ويمكنك رفضها."
-                },
+        # The phone hides the button on the same field. An acceptance stored before this
+        # rule is not refused again: the yield reported with it would be lost.
+        if (
+            req.accepted
+            and (_json_column(stored["recommendation"]) or {}).get("status") == "blocked"
+            and not await conn.fetchval(
+                """SELECT EXISTS (SELECT FROM recommendation_outcomes
+                    WHERE tenant_id=NULLIF(current_setting('app.current_tenant', TRUE), '')::uuid
+                      AND recommendation_id=$1 AND field_id=$2 AND accepted)""",
+                req.recommendation_id,
+                req.field_id,
             )
+        ):
+            # A plain sentence: installed phones print any other detail as it is.
+            raise HTTPException(status_code=422, detail=BLOCKED_ADVICE_AR)
         if row["farm_id"] and row["farm_id"] != row["owner_farm_id"]:
             # Do not expose a prediction from the previous farm after a transfer.
             return identity

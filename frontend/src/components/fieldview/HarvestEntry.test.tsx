@@ -333,11 +333,29 @@ it('rejects a receipt that claims to credit a different sale', async () => {
   expect(screen.queryByText(/تم تسجيل الإيراد/)).toBeNull();
 });
 
-it('blocks sealing when the field has an unassigned candidate lot', async () => {
-  setup({ unassigned_lot_ids: ['hl-untagged'] });
+it('blocks sealing while a lot without a season has no weight', async () => {
+  setup({ unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', weighed: false, harvest_events: 0 }] });
   await click(openLabel);
   expect(await screen.findByText(/hl-untagged/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'استكمال الوزن' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'تثبيت الحصاد' })).toBeNull();
+});
+
+it('adds a lot without a season to the harvest only after a person confirms it', async () => {
+  const { post } = setup({ unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', quantity_kg: 1000 }] });
+  post.mockResolvedValueOnce({ data: { ...result, quantity_kg: 5000, posted_sales: [] } });
+  await click(openLabel);
+  expect(screen.queryByRole('button', { name: 'إضافة إيصال' })).toBeNull();
+  await click('تثبيت الحصاد');
+  fill(/المساحة المحصودة/, '2');
+  await review();
+  expect(screen.getByRole('alert')).toHaveTextContent('أكّد أن الدفعات');
+  fireEvent.click(screen.getByLabelText(/أؤكد أن الدفعات/));
+  await review();
+  expect(screen.getByText(/2 دفعة على 2 هكتار/)).toBeInTheDocument();
+  await confirm();
+  await screen.findByText(/تم تثبيت الحصاد/);
+  expect(post.mock.calls[0][1]).toEqual({ harvested_area_ha: '2', lot_ids: ['lot-A', 'hl-untagged'] });
 });
 
 it.each(['reversed','unpriced'])('binds %s corrections to one receipt or manual entry', async status => {

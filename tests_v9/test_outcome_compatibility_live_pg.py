@@ -121,11 +121,11 @@ async def _scenario(test, asyncpg, monkeypatch, *args):
                 matured,
             )
 
-        async def post(rid, **extra):
+        async def post(rid, user=actor, **extra):
             req = rec.OutcomeRecordRequest(
                 field_id=field, crop="wheat", recommendation_id=rid, **extra
             )
-            return await rec.record_recommendation_outcome(req, idem=None, user=actor)
+            return await rec.record_recommendation_outcome(req, idem=None, user=user)
 
         async def stored(oid):
             return await conn.fetchrow(
@@ -189,6 +189,56 @@ async def _unbound(x, reason):
     )
     assert row["predicted_yield_t_ha"] is None and not row["matured_within_lag"]
     assert x.mirror.await_args.args[0]["season_id"] is None
+
+
+@pytest.mark.parametrize("echo", [False, True])
+@pytest.mark.parametrize("change", ["farm", "season"])
+def test_yield_reported_after_the_field_changed_completes_the_tap(monkeypatch, change, echo):
+    _run(_changed, monkeypatch, change, echo)
+
+
+async def _changed(x, change, echo):
+    rid = await x.issue()
+    tap = await x.post(rid, accepted=True)
+    assert (await x.stored(tap["outcome_id"]))["season_id"] == x.season
+    if change == "farm":
+        moved = uuid4().hex
+        await x.db.execute(
+            "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2::uuid,'new')", moved, x.tenant
+        )
+        await x.db.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", moved, x.field)
+        from core.canonical_schemas import UserRole, UserSchema
+        from fastapi import HTTPException
+
+        manager = UserSchema(str(uuid4()), x.tenant, UserRole.MANAGER, "manager")
+        manager.farm_scope_loaded, manager.farm_ids_access = True, [moved]
+        with pytest.raises(HTTPException) as exc:
+            await x.post(rid, actual_yield_t_ha=4.2, user=manager)
+        assert exc.value.status_code == 403
+    else:
+        await x.db.execute("UPDATE seasons SET crops='[\"barley\"]' WHERE season_id=$1", x.season)
+    claims = {"season_id": x.season, "farm_id": x.farm} if echo else {}
+    done = await x.post(rid, actual_yield_t_ha=4.2, **claims)
+    row = await x.stored(tap["outcome_id"])
+    assert done["outcome_id"] == tap["outcome_id"] and done["completed_pending"]
+    # The row keeps the farm it was made for, and is never a training sample.
+    assert row["farm_id"] == x.farm and row["accepted"]
+    assert row["actual_yield_t_ha"] == Decimal("4.2") and not row["matured_within_lag"]
+    assert row["season_id"] is None and row["predicted_yield_t_ha"] is None
+    assert x.mirror.await_args.args[0]["metadata"]["farm_id"] == x.farm
+
+
+def test_a_field_without_a_farm_keeps_its_report(monkeypatch):
+    _run(_farmless, monkeypatch)
+
+
+async def _farmless(x):
+    await x.db.execute("UPDATE fields SET farm_id=NULL WHERE field_id=$1", x.field)
+    for rid in (None, uuid4().hex):
+        result = await x.post(rid, actual_yield_t_ha=3.0, farm_id="typed")
+        row = await x.stored(result["outcome_id"])
+        assert row["farm_id"] is None and row["actual_yield_t_ha"] == 3
+        assert not row["matured_within_lag"]
 
 
 def test_manual_season_observation_never_creates_learning_labels(monkeypatch):
@@ -300,9 +350,17 @@ async def _blocked(x, mode):
     with pytest.raises(HTTPException) as exc:
         await x.post(rid, accepted=True)
     assert exc.value.status_code == 422
-    assert exc.value.detail["code"] == "blocked_recommendation_not_acceptable"
-    assert "محجوبة" in exc.value.detail["message_ar"]
+    # Installed phones show a plain sentence and print anything else as it is.
+    assert isinstance(exc.value.detail, str) and "محجوبة" in exc.value.detail
     x.mirror.assert_not_awaited()
+    if mode == "platform_sor":
+        # Only the advice's own status counts, as on the phone's button.
+        part = await x.issue(advice={"fertilizer": {"status": "blocked"}})
+        assert (await x.post(part, accepted=True))["recorded"]
+        # An acceptance stored before this rule still takes the yield reported with it.
+        oid = await x.existing(rid, owner="previous")
+        done = await x.post(rid, accepted=True, actual_yield_t_ha=4.2)
+        assert done["outcome_id"] == oid and done["completed_pending"]
 
 
 async def _sale(x):
@@ -530,7 +588,7 @@ async def _cutover(x):
     # A fresh service-only shape is different from the platform schema. Use
     # temporary tables so no migration DDL can touch a shared platform table.
     def migration(n):
-        return next((service / "migrations").glob(f"{n}_*.sql")).read_text()
+        return next((service / "migrations").glob(f"{n}_*.sql")).read_text(encoding="utf-8")
 
     await x.db.execute("SET LOCAL search_path TO pg_temp")
     initial = migration("001").split("CREATE EXTENSION IF NOT EXISTS pgcrypto;")[1]

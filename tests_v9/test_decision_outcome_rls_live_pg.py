@@ -37,22 +37,30 @@ async def _check(driver, shared):
         await db.execute("SET LOCAL search_path TO pg_temp")
         if shared:
             await db.execute("CREATE TEMP TABLE fields(field_id text)")
-            source = (ROOT / "migrations/v49_zone_key_recommendation_outcomes.sql").read_text()
+            source = (ROOT / "migrations/v49_zone_key_recommendation_outcomes.sql").read_text(
+                encoding="utf-8"
+            )
             await db.execute(source.replace("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE"))
-            await db.execute((ROOT / "migrations/v127_evidence_context_hardening.sql").read_text())
+            await db.execute(
+                (ROOT / "migrations/v127_evidence_context_hardening.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
         else:
             source = (
                 (SERVICE / "001_decision_sor.sql")
-                .read_text()
+                .read_text(encoding="utf-8")
                 .split("CREATE EXTENSION IF NOT EXISTS pgcrypto;")[1]
             )
             await db.execute(source.replace("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE"))
-        await db.execute((SERVICE / "032_recommendation_outcomes_cutover_compat.sql").read_text())
+        await db.execute(
+            (SERVICE / "032_recommendation_outcomes_cutover_compat.sql").read_text(encoding="utf-8")
+        )
         policy_sql = """SELECT oid, polname, polpermissive, polcmd,
                        pg_get_expr(polqual,polrelid), pg_get_expr(polwithcheck,polrelid)
                 FROM pg_policy WHERE polrelid='recommendation_outcomes'::regclass"""
         original = await db.fetch(policy_sql)
-        sql = (SERVICE / "040_unlinked_outcome_observations.sql").read_text()
+        sql = (SERVICE / "040_unlinked_outcome_observations.sql").read_text(encoding="utf-8")
         await db.execute(sql)
         current = await db.fetch(policy_sql)
         assert len(current) == 1

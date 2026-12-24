@@ -88,7 +88,7 @@ class _HarvestScreenState extends State<HarvestScreen> {
                   if (r.sealed) Text('الحصاد مثبت على ${r.area} هكتار'),
                   if (r.unassigned.isNotEmpty)
                     Text(
-                      'دفعات بلا موسم تحتاج إلى مراجعة قبل التثبيت · ${r.unassigned.join('، ')}',
+                      'دفعات بلا موسم. ثبّت الحصاد من لوحة الويب بعد تأكيد أنها من هذا الموسم · ${r.unassigned.join('، ')}',
                     ),
                   if (!r.ledger)
                     const Text(

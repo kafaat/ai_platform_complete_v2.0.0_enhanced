@@ -28,7 +28,8 @@ export type HarvestReview = Scope & {
   season_end: string | null;
   area_ha: number | null;
   sealed: boolean;
-  unassigned_lot_ids?: string[];
+  /** Lots of this harvest window recorded without a season. Naming them in the seal assigns them. */
+  unassigned_lots?: Lot[];
   harvested_area_ha: number | null;
   ledger_enabled: boolean;
   lots: Lot[];
@@ -72,6 +73,8 @@ function assertMatch(ok: unknown): asserts ok {
   if (!ok) throw new Error('harvest_response_mismatch');
 }
 
+export const allLots = (s: HarvestReview) => [...s.lots, ...(s.unassigned_lots ?? [])];
+
 // Never authorize a write from an unscoped, incomplete or ambiguous response.
 export async function readHarvest(scope: Scope, expectedAuthScope: string, signal: AbortSignal) {
   assertMatch(id(scope.field_id) && id(scope.season_id));
@@ -82,11 +85,12 @@ export async function readHarvest(scope: Scope, expectedAuthScope: string, signa
     (s.season_end === null || (day(s.season_end) && s.sowing_date && s.season_end >= s.sowing_date)) &&
     (s.area_ha === null || positive(s.area_ha)) && typeof s.ledger_enabled === 'boolean' &&
     typeof s.sealed === 'boolean' && (s.sealed ? positive(s.harvested_area_ha) : s.harvested_area_ha === null) &&
-    (s.unassigned_lot_ids === undefined || (Array.isArray(s.unassigned_lot_ids) && s.unassigned_lot_ids.every(id))) &&
+    (s.unassigned_lots === undefined || Array.isArray(s.unassigned_lots)) &&
     Array.isArray(s.lots) && Array.isArray(s.sales) && s.lots.length <= 1000);
   const lotIds = new Set(s.lots.map(l => l.harvest_lot_id));
-  assertMatch(lotIds.size === s.lots.length && s.lots.every(l => id(l.harvest_lot_id) &&
-    day(l.harvest_date) && l.crop === s.crops[0] && typeof l.status === 'string' &&
+  const all = allLots(s);
+  assertMatch(new Set(all.map(l => l.harvest_lot_id)).size === all.length && all.every(l => id(l.harvest_lot_id) &&
+    day(l.harvest_date) && (l.crop === s.crops[0] || !lotIds.has(l.harvest_lot_id)) && typeof l.status === 'string' &&
     validKg(l.quantity_kg) && typeof l.weighed === 'boolean' && Number.isInteger(l.harvest_events) &&
     l.harvest_events >= 0 && (!l.weighed || l.harvest_events === 1)));
   assertMatch(new Set(s.sales.map(e => e.custody_event_id)).size === s.sales.length &&
@@ -130,7 +134,8 @@ export async function reconcileHarvest(s: HarvestReview, body: Reconciliation, e
   const unchanged = body.reversals ? r?.posted_sales : r?.reversed_sales;
   assertMatch(r?.field_id === s.field_id && r.season_id === s.season_id && r.crop === s.crops[0] &&
     r.harvested_area_ha === Number(body.harvested_area_ha) && positive(r.actual_yield_t_ha) &&
-    Math.round(r.quantity_kg * 100) === s.lots.reduce((sum, l) => sum + Math.round(l.quantity_kg * 100), 0) &&
+    Math.round(r.quantity_kg * 100) === allLots(s).filter(l => body.lot_ids.includes(l.harvest_lot_id))
+      .reduce((sum, l) => sum + Math.round(l.quantity_kg * 100), 0) &&
     typeof r.replayed === 'boolean' && /^[a-f0-9]{64}$/.test(r.harvest_digest) &&
     Array.isArray(unchanged) && unchanged.length === 0 && Array.isArray(changed) &&
     (expected && !r.replayed ? changed.length === 1 && changed[0] === expected.custody_event_id : changed.length === 0));

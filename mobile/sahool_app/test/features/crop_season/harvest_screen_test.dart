@@ -349,7 +349,9 @@ void main() {
     final a = FakeAdapter(
       (o) async => FakeReply(200, {
         ..._review,
-        'unassigned_lot_ids': ['orphan'],
+        'unassigned_lots': [
+          {'harvest_lot_id': 'orphan'},
+        ],
       }),
     );
     final r = await api(a).review();

@@ -1,3 +1,4 @@
+import { allLots } from '../services/api/harvest';
 import type { Custody, HarvestReview, Lot, Reconciliation, Sale } from '../services/api/harvest';
 
 export type Action =
@@ -30,7 +31,8 @@ const inSeason = (s: HarvestReview, date: string) => !!s.sowing_date && date >= 
   date <= today() && (!s.season_end || date <= s.season_end);
 
 export function readyToSeal(s: HarvestReview) {
-  return (s.sealed || !s.unassigned_lot_ids?.length) && s.lots.length > 0 && s.lots.every(l => l.weighed && l.crop === s.crops[0] &&
+  const lots = allLots(s);
+  return lots.length > 0 && lots.every(l => l.weighed && l.crop === s.crops[0] &&
     inSeason(s, l.harvest_date) && remainingKg(s, l) >= 0);
 }
 
@@ -74,7 +76,11 @@ export function prepare(s: HarvestReview, action: Action, form: FormData): Comma
   if (!readyToSeal(s)) throw new Error('تحقق من الدفعات وأوزانها قبل التثبيت.');
   const area = decimal(s.sealed ? String(s.harvested_area_ha) : get('area'));
   if (!s.area_ha || Number(area) > s.area_ha) throw new Error('تحقق من المساحة المحصودة وحدود الحقل.');
-  const body: Reconciliation = { harvested_area_ha: area, lot_ids: s.lots.map(l => l.harvest_lot_id) };
+  // Only a person can say that a lot recorded without a season belongs to this harvest.
+  if (s.unassigned_lots?.length && (action.kind !== 'seal' || !get('adopt'))) {
+    throw new Error('أكّد أن الدفعات المسجّلة بلا موسم من حصاد هذا الموسم.');
+  }
+  const body: Reconciliation = { harvested_area_ha: area, lot_ids: allLots(s).map(l => l.harvest_lot_id) };
   if (action.kind === 'post' || action.kind === 'reverse') {
     const { sale } = action;
     const receipt_line = get('ref');

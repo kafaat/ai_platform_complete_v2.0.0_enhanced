@@ -7,7 +7,7 @@ import { incomeNotes } from '../../lib/fieldProfitability';
 import { getAuthScope } from '../../lib/authStorage';
 import { labels, prepare, readyToSeal, remainingKg, type Action, type Command } from '../../lib/harvestEntry';
 import {
-  createLot, readHarvest, reconcileHarvest, recordCustody,
+  allLots, createLot, readHarvest, reconcileHarvest, recordCustody,
   type HarvestReview, type HarvestReceipt,
 } from '../../services/api/harvest';
 
@@ -212,7 +212,13 @@ function Inventory({ review: s, pick }: { review: HarvestReview; pick: (a: Actio
       {!s.sealed && s.lots.length < 1000 && select({ kind: 'new' })}
       {!s.sealed && ready && select({ kind: 'seal' })}
     </div>
-    {!!s.unassigned_lot_ids?.length && <p role="status">دفعات بلا موسم تحتاج إلى مراجعة قبل التثبيت · {s.unassigned_lot_ids.join('، ')}</p>}
+    {!!s.unassigned_lots?.length && <div role="status" className={panel}>
+      <p>دفعات مسجّلة بلا موسم ضمن فترة هذا الحصاد. تُضم إلى الموسم عند التثبيت بعد تأكيدك.</p>
+      {s.unassigned_lots.map(lot => <div className={row} key={lot.harvest_lot_id}>
+        <span><bdi>{lot.harvest_lot_id}</bdi> · {lot.harvest_date} · {lot.quantity_kg} كغ</span>
+        {!lot.weighed && (lot.harvest_events ? <span className="text-amber-200">تعذّر إثبات الوزن</span> : select({ kind: 'weigh', lot }))}
+      </div>)}
+    </div>}
     {!s.ledger_enabled && <p>الدفتر المالي معطّل. تُسجّل المبيعات في سلسلة الحيازة فقط.</p>}
     <div className="max-h-80 space-y-2 overflow-y-auto">
       {s.lots.map(lot => {
@@ -230,8 +236,8 @@ function Inventory({ review: s, pick }: { review: HarvestReview; pick: (a: Actio
               <span>بيع رقم {sale.custody_event_id} · {sale.quantity_kg} كغ · {new Date(sale.occurred_at).toLocaleString('ar')}</span>
               {s.ledger_enabled && <>
                 <span>{sale.status === 'unpriced' ? 'بلا إيصال' : sale.status === 'posted' ? 'مقيّد' : 'معكوس'} <bdi>{sale.receipt_line}</bdi></span>
-                {ready && (sale.status === 'unpriced' || sale.status === 'reversed') && select({ kind: 'post', sale })}
-                {ready && sale.status === 'posted' && select({ kind: 'reverse', sale })}
+                {ready && !s.unassigned_lots?.length && (sale.status === 'unpriced' || sale.status === 'reversed') && select({ kind: 'post', sale })}
+                {ready && !s.unassigned_lots?.length && sale.status === 'posted' && select({ kind: 'reverse', sale })}
               </>}
             </div>)}
         </div>;
@@ -256,6 +262,9 @@ function Inputs({ review: s, action: a }: Editing) {
         <input className={input} name="time" type="datetime-local" /></label>}
       {!physical && !s.sealed && <label>المساحة المحصودة مرة واحدة (هكتار)
         <input className={input} name="area" inputMode="decimal" /></label>}
+      {a.kind === 'seal' && !!s.unassigned_lots?.length && <label>
+        <input name="adopt" type="checkbox" /> أؤكد أن الدفعات المسجّلة بلا موسم من حصاد هذا الموسم
+        (<bdi>{s.unassigned_lots.map(l => l.harvest_lot_id).join('، ')}</bdi>)</label>}
       {'sale' in a && <label>مرجع سطر الإيصال الجديد<input className={input} name="ref" maxLength={128} /></label>}
       {a.kind === 'post' && <>
         {a.sale.status === 'unpriced' && <label>معرّف إيراد يدوي مطابق (اختياري)
@@ -277,9 +286,9 @@ function Summary({ review: s, action, command }: Editing & { command: Command })
       {action.kind === 'sale' && <p>سيُخصم الوزن من الدفعة. يُسجّل الإيراد بإيصال مستقل.</p>}
     </> : <>
       {!s.sealed && <p className="text-amber-200">سيُثبّت حصاد الموسم بالكامل. يتعذر إضافة دفعات أو تعديل المساحة بعد التأكيد.</p>}
-      <p>{s.lots.length} دفعة على {command.body.harvested_area_ha} هكتار</p>
+      <p>{command.body.lot_ids.length} دفعة على {command.body.harvested_area_ha} هكتار</p>
       <ul className="max-h-36 overflow-y-auto">
-        {s.lots.map(l => <li key={l.harvest_lot_id}><bdi>{l.harvest_lot_id}</bdi> · {l.harvest_date} · {l.quantity_kg} كغ</li>)}
+        {allLots(s).filter(l => command.body.lot_ids.includes(l.harvest_lot_id)).map(l => <li key={l.harvest_lot_id}><bdi>{l.harvest_lot_id}</bdi> · {l.harvest_date} · {l.quantity_kg} كغ</li>)}
       </ul>
       {'sale' in action && <p>بيع رقم {action.sale.custody_event_id} من <bdi>{action.sale.harvest_lot_id}</bdi> · {action.sale.quantity_kg} كغ</p>}
       {command.body.sales?.map(i => <p key={i.receipt_line}>إيصال <bdi>{i.receipt_line}</bdi> · {i.unit_price} {i.currency} لكل كغ
