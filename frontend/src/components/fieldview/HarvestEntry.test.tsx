@@ -358,6 +358,28 @@ it('adds a lot without a season to the harvest only after a person confirms it',
   expect(post.mock.calls[0][1]).toEqual({ harvested_area_ha: '2', lot_ids: ['lot-A', 'hl-untagged'] });
 });
 
+it('seals a confirmed lot that was recorded without a crop', async () => {
+  setup({ unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', crop: null }] });
+  await click(openLabel);
+  expect(await screen.findByRole('button', { name: 'تثبيت الحصاد' })).toBeInTheDocument();
+});
+
+it('keeps receipts of a sealed season open when a lot without a season turns up later', async () => {
+  const { post } = setup({ sealed: true, harvested_area_ha: 2,
+    unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-late', weighed: false, harvest_events: 0 }] });
+  post.mockResolvedValueOnce({ data: { ...result, replayed: true } });
+  await click(openLabel);
+  expect(await screen.findByText(/وُجدت بعد تثبيت الحصاد/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'استكمال الوزن' })).toBeNull();
+  await click('إضافة إيصال');
+  fill(/مرجع سطر الإيصال/, 'INV-9:1');
+  fill(/سعر الكيلوغرام/, '12');
+  fill(/رمز العملة/, 'yer');
+  await review();
+  await confirm();
+  expect(post.mock.calls[0][1]).toMatchObject({ lot_ids: ['lot-A'], sales: [{ receipt_line: 'INV-9:1' }] });
+});
+
 it.each(['reversed','unpriced'])('binds %s corrections to one receipt or manual entry', async status => {
   const reversed = status === 'reversed';
   const { post } = setup({ sealed: true, harvested_area_ha: 2,

@@ -304,7 +304,13 @@ async def test_naming_a_seasonless_lot_in_the_seal_assigns_it(farm):
         await seal("older")
     assert await season_of("older") is None
     await farm.db.execute("DELETE FROM harvest_lots WHERE harvest_lot_id='stranger'")
+    # Older rows can name no crop: adoption gives the lot the season's.
+    await farm.db.execute("UPDATE harvest_lots SET crop=' ' WHERE harvest_lot_id='older'")
     sealed = await seal("older")
+    assert (
+        await farm.db.fetchval("SELECT crop FROM harvest_lots WHERE harvest_lot_id='older'")
+        == "wheat"
+    )
     assert sealed["adopted_lot_ids"] == ["older"] and sealed["quantity_kg"] == 5000
     assert await season_of("older") == farm.season
     again = await seal("older")

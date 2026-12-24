@@ -213,10 +213,11 @@ function Inventory({ review: s, pick }: { review: HarvestReview; pick: (a: Actio
       {!s.sealed && ready && select({ kind: 'seal' })}
     </div>
     {!!s.unassigned_lots?.length && <div role="status" className={panel}>
-      <p>دفعات مسجّلة بلا موسم ضمن فترة هذا الحصاد. تُضم إلى الموسم عند التثبيت بعد تأكيدك.</p>
+      <p>{s.sealed ? 'دفعات مسجّلة بلا موسم وُجدت بعد تثبيت الحصاد. لا تدخل في الحصاد المثبّت.' :
+        'دفعات مسجّلة بلا موسم ضمن فترة هذا الحصاد. تُضم إلى الموسم عند التثبيت بعد تأكيدك.'}</p>
       {s.unassigned_lots.map(lot => <div className={row} key={lot.harvest_lot_id}>
         <span><bdi>{lot.harvest_lot_id}</bdi> · {lot.harvest_date} · {lot.quantity_kg} كغ</span>
-        {!lot.weighed && (lot.harvest_events ? <span className="text-amber-200">تعذّر إثبات الوزن</span> : select({ kind: 'weigh', lot }))}
+        {!s.sealed && !lot.weighed && (lot.harvest_events ? <span className="text-amber-200">تعذّر إثبات الوزن</span> : select({ kind: 'weigh', lot }))}
       </div>)}
     </div>}
     {!s.ledger_enabled && <p>الدفتر المالي معطّل. تُسجّل المبيعات في سلسلة الحيازة فقط.</p>}
@@ -236,8 +237,8 @@ function Inventory({ review: s, pick }: { review: HarvestReview; pick: (a: Actio
               <span>بيع رقم {sale.custody_event_id} · {sale.quantity_kg} كغ · {new Date(sale.occurred_at).toLocaleString('ar')}</span>
               {s.ledger_enabled && <>
                 <span>{sale.status === 'unpriced' ? 'بلا إيصال' : sale.status === 'posted' ? 'مقيّد' : 'معكوس'} <bdi>{sale.receipt_line}</bdi></span>
-                {ready && !s.unassigned_lots?.length && (sale.status === 'unpriced' || sale.status === 'reversed') && select({ kind: 'post', sale })}
-                {ready && !s.unassigned_lots?.length && sale.status === 'posted' && select({ kind: 'reverse', sale })}
+                {ready && (s.sealed || !s.unassigned_lots?.length) && (sale.status === 'unpriced' || sale.status === 'reversed') && select({ kind: 'post', sale })}
+                {ready && (s.sealed || !s.unassigned_lots?.length) && sale.status === 'posted' && select({ kind: 'reverse', sale })}
               </>}
             </div>)}
         </div>;

@@ -443,7 +443,9 @@ class RecommendationOutcomeIn(BaseModel):
         actual = meta.get("actual_yield_t_ha")
         if (
             not self.field_id
-            or not meta.get("farm_id")
+            # A field that belongs to no farm says so; a missing key is a caller that forgot.
+            or "farm_id" not in meta
+            or not (meta["farm_id"] is None or str(meta["farm_id"]).strip())
             or not meta.get("crop")
             or self.decision_id is not None
             or meta.get("source") is not None

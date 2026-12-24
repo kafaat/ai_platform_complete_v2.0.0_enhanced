@@ -31,9 +31,11 @@ const inSeason = (s: HarvestReview, date: string) => !!s.sowing_date && date >= 
   date <= today() && (!s.season_end || date <= s.season_end);
 
 export function readyToSeal(s: HarvestReview) {
+  // A sealed season was checked when it was sealed. Lots found later are not part of it.
+  if (s.sealed) return s.lots.length > 0;
   const lots = allLots(s);
-  return lots.length > 0 && lots.every(l => l.weighed && l.crop === s.crops[0] &&
-    inSeason(s, l.harvest_date) && remainingKg(s, l) >= 0);
+  return lots.length > 0 && lots.every(l => l.weighed && (l.crop === s.crops[0] ||
+    (!l.crop?.trim() && !!s.unassigned_lots?.includes(l))) && inSeason(s, l.harvest_date) && remainingKg(s, l) >= 0);
 }
 
 function decimal(value: string, kg = false) {
@@ -77,10 +79,10 @@ export function prepare(s: HarvestReview, action: Action, form: FormData): Comma
   const area = decimal(s.sealed ? String(s.harvested_area_ha) : get('area'));
   if (!s.area_ha || Number(area) > s.area_ha) throw new Error('تحقق من المساحة المحصودة وحدود الحقل.');
   // Only a person can say that a lot recorded without a season belongs to this harvest.
-  if (s.unassigned_lots?.length && (action.kind !== 'seal' || !get('adopt'))) {
+  if (!s.sealed && s.unassigned_lots?.length && (action.kind !== 'seal' || !get('adopt'))) {
     throw new Error('أكّد أن الدفعات المسجّلة بلا موسم من حصاد هذا الموسم.');
   }
-  const body: Reconciliation = { harvested_area_ha: area, lot_ids: allLots(s).map(l => l.harvest_lot_id) };
+  const body: Reconciliation = { harvested_area_ha: area, lot_ids: (s.sealed ? s.lots : allLots(s)).map(l => l.harvest_lot_id) };
   if (action.kind === 'post' || action.kind === 'reverse') {
     const { sale } = action;
     const receipt_line = get('ref');

@@ -334,8 +334,7 @@ def _validate_chain(lot, chain):
     return sold, sales
 
 
-def measure_harvest(season, lots, events, req):
-    """Rebuild the proof from stored facts. A sale never changes the yield digest."""
+def _single_crop(season):
     crops = season["crops"]
     if isinstance(crops, str):
         crops = json.loads(crops)
@@ -346,7 +345,12 @@ def measure_harvest(season, lots, events, req):
         and crops[0].strip(),
         "single_crop_required",
     )
-    crop = crops[0]
+    return crops[0]
+
+
+def measure_harvest(season, lots, events, req):
+    """Rebuild the proof from stored facts. A sale never changes the yield digest."""
+    crop = _single_crop(season)
     _check(
         season["status"] in ("active", "closed") and season["sowing_date"], "dated_season_required"
     )
@@ -679,12 +683,19 @@ async def _adopt_named_lots(conn, scope, season, lots, named):
     if not adopted or season["harvest_digest"]:
         return []
     ids = [lot["harvest_lot_id"] for lot in adopted]
+    crop = _single_crop(season)
+    # A lot recorded without a crop takes the season's: the window already matched it.
     await conn.execute(
-        """UPDATE harvest_lots SET season_id=$3 WHERE tenant_id=$1::uuid AND field_id=$2
+        """UPDATE harvest_lots SET season_id=$3,
+             crop=CASE WHEN btrim(coalesce(crop,''))='' THEN $5 ELSE crop END
+           WHERE tenant_id=$1::uuid AND field_id=$2
              AND harvest_lot_id=ANY($4::text[]) AND season_id IS NULL""",
         *scope,
         ids,
+        crop,
     )
+    for lot in adopted:
+        lot["crop"] = lot["crop"] if (lot["crop"] or "").strip() else crop
     season["unassigned_lots"] = [x for x in season["unassigned_lots"] if x not in adopted]
     lots.extend(adopted)
     return ids

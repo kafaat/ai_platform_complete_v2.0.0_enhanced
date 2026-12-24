@@ -357,6 +357,12 @@ async def _blocked(x, mode):
         # Only the advice's own status counts, as on the phone's button.
         part = await x.issue(advice={"fertilizer": {"status": "blocked"}})
         assert (await x.post(part, accepted=True))["recorded"]
+        # Rejecting it first opens no way to accept it.
+        refused = await x.issue(advice={"status": "blocked"})
+        await x.post(refused, accepted=False)
+        with pytest.raises(HTTPException) as exc:
+            await x.post(refused, accepted=True)
+        assert exc.value.status_code == 422
         # An acceptance stored before this rule still takes the yield reported with it.
         oid = await x.existing(rid, owner="previous")
         done = await x.post(rid, accepted=True, actual_yield_t_ha=4.2)
@@ -647,13 +653,27 @@ async def _cutover(x):
         {"source": "verified_harvest"},
         {"matured_within_lag": True},
         {"predicted_yield_t_ha": 4},
-        {"farm_id": None},
+        {"farm_id": " "},
         {"season_binding_source": "verified_season"},
     ):
         with pytest.raises(ValidationError, match="invalid_unlinked_observation"):
             endpoint.RecommendationOutcomeIn.model_validate(
                 {**payload, "metadata": {**payload["metadata"], **claim}}
             )
+    # A field with no farm still reports its yield; leaving the farm out is a caller's mistake.
+    meta = {**payload["metadata"], "farm_id": None}
+    endpoint.RecommendationOutcomeIn.model_validate({**payload, "metadata": meta})
+    del meta["farm_id"]
+    with pytest.raises(ValidationError, match="invalid_unlinked_observation"):
+        endpoint.RecommendationOutcomeIn.model_validate({**payload, "metadata": meta})
+    await x.db.execute("UPDATE fields SET farm_id=NULL WHERE field_id=$1", x.field)
+    farmless = await recommendations.record_recommendation_outcome(
+        recommendations.OutcomeRecordRequest(field_id=x.field, crop="wheat", actual_yield_t_ha=3.1),
+        idem="report-2",
+        user=x.user,
+    )
+    row = await x.stored(farmless["outcome_id"])
+    assert row["farm_id"] is None and row["actual_yield_t_ha"] == Decimal("3.1")
 
 
 @pytest.mark.parametrize("cutover", [True, False], ids=["decision_service", "platform_sor"])
