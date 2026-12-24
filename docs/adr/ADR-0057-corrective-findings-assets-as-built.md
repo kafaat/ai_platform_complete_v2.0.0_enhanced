@@ -91,6 +91,13 @@ What it did not hold:
   in v275. The database checks that the writer is the caller named there, not who that person is.
 - The recorder of the closing evidence may be the person who did the action. A different person must
   approve it, and a different person must close.
+- Closing needs someone who completed no round of the finding. Where only two people work and both
+  have completed a round, neither can close it: a third person has to.
+- One finished maintenance record may complete two different findings on the same equipment. The
+  rule against reuse holds within one finding.
+- Raw SQL only: a measured value stored without its `value` object passes the comparison check, and
+  with `app.enforce_farm_scope` on, one equipment row can stand behind assets of two farms. The
+  routes write neither.
 - `maintenance_id` has no foreign key: the platform owns that table and may delete a record. The
   record's state is checked when the event is written and shown live afterwards.
 - As-built evidence is a pin inspection on a field of the same farm. An asset outside every field
