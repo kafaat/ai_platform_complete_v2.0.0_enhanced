@@ -23,6 +23,7 @@ from api.irrigation_engineering_workspace import (
     digest,
 )
 from pydantic import ValidationError
+from test_manual_irrigation_source_boundary import source as manual_source
 
 from shared.automatic_irrigation_run import FLOW_EVIDENCE_MAX_AGE_DAYS, MAX_OPEN_DURATION_SEC
 
@@ -313,6 +314,17 @@ def test_only_named_evidence_is_sealed_and_only_numbers_postgres_gives_back():
     assert type(water["canonical"]["forecast"][0]["x"]) is int
     assert value["water_truth_digest"] == digest(water)
     assert value["flow_evidence_digest"] == digest(value["flow_evidence"])
+
+
+def test_a_manual_source_seals_no_negative_zero_either():
+    """Arithmetic only. What the database does to such a number, and that the digest holds after it,
+    is proven on a live one: tests_v9/test_automatic_run_source_live_pg.py,
+    ``test_a_manual_sources_water_digest_holds_after_the_database_gave_it_back``."""
+    plain = manual_source(weather={"rain_recent_mm": 0.0})
+    value = manual_source(weather={"rain_recent_mm": -0.0})
+    assert "-0.0" not in json.dumps(value["water_truth"])
+    assert value["water_truth_digest"] == digest(value["water_truth"])
+    assert value["water_truth"]["weather"] == plain["water_truth"]["weather"]
 
 
 def refused(name, **changes):

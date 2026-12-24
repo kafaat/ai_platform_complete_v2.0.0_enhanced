@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,7 +9,7 @@ from unittest.mock import AsyncMock
 import api.main  # noqa: F401
 import pytest
 from api.canonical_water_state import CanonicalWaterState
-from api.irrigation_engineering_workspace import ManualIrrigationIntent, build_manual_source, digest
+from api.irrigation_engineering_workspace import ManualIrrigationIntent, build_manual_source
 from api.routers import irrigation_recommendation as route
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -94,15 +93,6 @@ def source(**changes):
     )
     data.update(changes)
     return build_manual_source(**data)
-
-
-def test_the_water_digest_survives_postgres():
-    """jsonb gives -0.0 back as 0.0; such a decision could be approved and never planned."""
-    plain = source(weather={"rain_recent_mm": 0.0})
-    value = source(weather={"rain_recent_mm": -0.0})
-    assert "-0.0" not in json.dumps(value["water_truth"])
-    assert value["water_truth_digest"] == digest(value["water_truth"])
-    assert value["water_truth"]["weather"] == plain["water_truth"]["weather"]
 
 
 def test_source_distinguishes_net_gross_volume_and_declared_evidence():

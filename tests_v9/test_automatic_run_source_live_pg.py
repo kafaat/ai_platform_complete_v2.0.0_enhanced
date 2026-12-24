@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
 import uuid
 
@@ -41,6 +42,7 @@ from tests_v9.test_automatic_as_applied_producer_live_pg import (  # noqa: E402
 )
 from tests_v9.test_irrigation_measured_evidence_journey_live_pg import (  # noqa: E402
     _WHY,
+    APP_DSN,
     TOKEN,
     UTC,
     _Farm,
@@ -581,6 +583,58 @@ async def test_only_a_signed_person_other_than_the_creator_approves(
         assert "automatic_run_needs_a_signed_person" in json.dumps(unsigned)
         done = await farm.call("POST", path, review("ok"), person="reviewer")
         assert done["review_id"]
+
+
+async def test_a_manual_sources_water_digest_holds_after_the_database_gave_it_back():
+    """jsonb gives -0.0 back as 0.0. Sealed as it came, such a decision could be approved and never
+    planned: the digest of the stored water would no longer be the one that was signed."""
+    from api.irrigation_engineering_workspace import (
+        ManualIrrigationIntent,
+        build_manual_source,
+        digest,
+    )
+
+    now = dt.datetime.now(UTC)
+    scope = {"tenant_id": str(uuid.uuid4()), "field_id": "fld_1", "season_id": "s-1"}
+    until = (now + dt.timedelta(days=1)).isoformat()
+    rain = {"rain_recent_mm": -0.0}
+    source = build_manual_source(
+        intent=ManualIrrigationIntent(
+            season_id="s-1",
+            system_id="pivot-1",
+            irrigated_area_ha=4.0,
+            application_efficiency=0.8,
+            source_reference="Reviewed farm survey reference 17",
+            observed_at=now - dt.timedelta(days=1),
+            valid_from=now,
+            valid_until=now + dt.timedelta(hours=1),
+        ),
+        **scope,
+        canonical={**scope, "operational_eligible": True, "valid_until": until},
+        applied_status="recorded",
+        recommendation={"should_irrigate": True, "target_refill_mm": 10},
+        weather=rain,
+        et0={"et0_mm": 5.0},
+    )
+    conn = await asyncpg.connect(APP_DSN)
+    try:
+        await conn.execute("CREATE TEMP TABLE kept (name TEXT PRIMARY KEY, body JSONB NOT NULL)")
+
+        async def given_back(name, body):
+            await conn.execute("INSERT INTO kept VALUES ($1, $2)", name, json.dumps(body))
+            return json.loads(await conn.fetchval("SELECT body FROM kept WHERE name = $1", name))
+
+        # The fact itself: the sign is lost, and a digest taken before it with it.
+        raw = await given_back("raw", rain)
+        assert math.copysign(1, rain["rain_recent_mm"]) == -1
+        assert (raw, math.copysign(1, raw["rain_recent_mm"])) == ({"rain_recent_mm": 0.0}, 1)
+        assert digest(raw) != digest(rain)
+
+        water = await given_back("water", source["water_truth"])
+    finally:
+        await conn.close()
+    assert water["weather"] == {"rain_recent_mm": 0.0}
+    assert digest(water) == source["water_truth_digest"]
 
 
 async def test_the_owner_refuses_a_run_that_was_not_sealed_by_these_rules(
