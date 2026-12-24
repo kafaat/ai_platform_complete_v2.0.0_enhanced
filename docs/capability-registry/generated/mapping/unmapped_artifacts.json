@@ -3172,6 +3172,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v319_activity_lifecycle.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -11832,6 +11836,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_activity_lifecycle_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_activity_type_drift.py",
     "kind": "tests"
   },
@@ -11861,10 +11869,6 @@
   },
   {
     "path": "tests_v9/test_actuator_mode.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_actuator_open_requires_duration.py",
     "kind": "tests"
   },
   {

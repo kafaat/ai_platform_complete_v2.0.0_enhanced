@@ -71,7 +71,6 @@
         ],
         "metrics": [],
         "routes": [
-          "services/actuator-service/actuator_runtime.py",
           "services/actuator-service/routers/commands.py",
           "services/actuator-service/routers/health.py",
           "services/actuator-service/routers/metrics.py"

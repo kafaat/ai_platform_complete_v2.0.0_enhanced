@@ -2253,6 +2253,37 @@ jobs:
           NATS_OUTBOX_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_nats_outbox_staging_enablement_live.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # OUTBOX-EVENT-INTEGRITY-01 (F180-N01, P0): events survive a broker outage. Two same-day
+      # opens are two events, a command is one, a replay after PubAck is stored once
+      # (Nats-Msg-Id = event_id), a 90 s outage spends no attempt and recovery keeps order per
+      # aggregate, a poison event dead-letters with its reason while the rest flow; the stored
+      # messages carry correlation, causation and schema version. With nats/nats.conf's own
+      # permissions, a `sahool` stream that is away beside another one loses nothing. The relay drains every
+      # tenant's held rows, so the proof runs on its own database (manifest applied, the same
+      # grants as the pre-v292 step); the module refuses a database holding foreign events.
+      - name: Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
+        env:
+          PGPASSWORD: test_password
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_outbox_integrity
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_outbox_integrity
+          NATS_SERVER_BIN: /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server
+          OUTBOX_EVENT_INTEGRITY_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE IF EXISTS sahool_outbox_integrity" \
+            -c "CREATE DATABASE sahool_outbox_integrity OWNER sahool_test TEMPLATE template0"
+          bash scripts/ci/apply_migration_manifest.sh --root . \
+            --host localhost --port 5433 --user sahool_test --db sahool_outbox_integrity
+          psql -h localhost -p 5433 -U sahool_test -d sahool_outbox_integrity -v ON_ERROR_STOP=1 <<'SQL'
+          GRANT CONNECT ON DATABASE sahool_outbox_integrity TO sahool_app_test;
+          GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
+          SQL
+          pytest -v -m integration -rs tests_v9/test_outbox_event_integrity_live.py \
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # Wave 3 (#1587, CI-LIVE-PG-COVERAGE-UNREPORTED-01): the platform journeys below ran only in the shared run, which collects no coverage, so the code they reach read as uncovered on codecov/patch. Each now also runs here with its switch (a skip is a failure) and appends to the job coverage. Each module connects as the schema owner from TEST_DATABASE_ADMIN_URL and serves requests through a throwaway NOBYPASSRLS role it creates.
       # G3 (F-D06, F-D09): a work order creates its one field task behind its flag, and closing the task records an attributed outcome.
       - name: Work order creates its field task and records the close outcome (G3, real-PG)
@@ -2301,6 +2332,18 @@ jobs:
           FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_ledger_inventory_deduction_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # ACTIVITY-LIFECYCLE-CREATE-ONLY-01 (v319): completing an activity updates its own row
+      # (no second row), a replay or a second device consumes inputs once, done does not move
+      # back, a cancelled activity consumes nothing and a correction moves ledger and stock by the
+      # delta. The platform pool starts through api.main._init_db_pool as the restricted role
+      # (its RLS role guard refuses a bypassing role); the owner URL only seeds and reads back.
+      - name: Activity lifecycle on its own row (v319, restricted role)
+        env:
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          ACTIVITY_LIFECYCLE_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_activity_lifecycle_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       - name: Equipment maintenance schedule (real-PG, restricted role)
         env:

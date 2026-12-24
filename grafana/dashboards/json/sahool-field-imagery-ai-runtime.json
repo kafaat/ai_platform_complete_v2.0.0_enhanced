@@ -61,12 +61,13 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Outbox Backlog / Failures",
+      "title": "Outbox Held / Dead Letter",
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 12},
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
       "targets": [
-        {"expr": "sum(sahool_outbox_pending_total)", "legendFormat": "pending"},
-        {"expr": "sum(rate(sahool_outbox_failed_total[5m]))", "legendFormat": "failed/sec"}
+        {"expr": "max(sahool_platform_outbox_held)", "legendFormat": "held"},
+        {"expr": "max(sahool_platform_outbox_held_subject_not_covered)", "legendFormat": "held: subject not covered"},
+        {"expr": "max(sahool_platform_outbox_dead_letter)", "legendFormat": "dead letter"}
       ]
     },
     {

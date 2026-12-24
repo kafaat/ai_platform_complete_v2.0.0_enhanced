@@ -76,3 +76,19 @@ def test_acknowledge_alert_emits_acknowledged():
         for ln in lines[:ev_idx]
     )
     assert guarded, "ALERT_ACKNOWLEDGED ليس داخل حارس `if row is not None`"
+
+
+def test_a_repeated_acknowledgement_emits_no_second_event():
+    """OUTBOX-EVENT-INTEGRITY-01 removed the same-day payload dedup in emit_event; the
+    acknowledgement's identity is the transition itself, so only a real change emits."""
+    body = _func_src("acknowledge_alert")
+    assert "prev.status AS previous_status" in body and "FOR UPDATE" in body
+    lines = body.splitlines()
+    ev_idx = next(i for i, ln in enumerate(lines) if "ALERT_ACKNOWLEDGED" in ln)
+    guard = [
+        ln
+        for ln in lines[:ev_idx]
+        if ln.strip() == 'if row["previous_status"] != "acknowledged":'
+        and (len(ln) - len(ln.lstrip())) < (len(lines[ev_idx]) - len(lines[ev_idx].lstrip()))
+    ]
+    assert guard, "a repeated acknowledgement would emit ALERT_ACKNOWLEDGED again"
