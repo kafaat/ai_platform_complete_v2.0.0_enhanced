@@ -1877,6 +1877,19 @@ jobs:
           if not cases or any(case.find("skipped") is not None for case in cases):
               raise SystemExit("Soil calibration certification requires executed tests without skips")
           PYRESULT
+      # A measured soil profile keeps the daily ledger running, a declared manual system gets its
+      # gross volume, a manual plan states the depth to pump and books what the soil kept, and the
+      # advice names a water source that would refuse the start. Real platform routes, daily worker
+      # and decision-service process. The flag turns any skip into a failure.
+      - name: Irrigation with measured evidence, from ledger to booked manual run (real-PG)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          MEASURED_EVIDENCE_JOURNEY_CERTIFICATION_REQUIRED: "1"
+          # The harness module reads its own switch; it must be strict here too.
+          WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_irrigation_measured_evidence_journey_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # F-D04 (v288): a model promotion writes its serving alias pending_external_ack, never
       # active, and the model worker claims each promotion once (requested | blocked | skipped),
       # so the default disabled configuration does not re-pick it every cycle. Real writer on a

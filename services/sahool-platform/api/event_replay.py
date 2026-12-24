@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -806,7 +807,10 @@ class EventReplay:
                 state.entity_id,
                 _json.dumps(state.to_snapshot_dict()),
                 _uuid.UUID(cursor.last_event_id) if cursor.last_event_id else None,
-                cursor.last_occurred_at,
+                # asyncpg binds timestamptz from a datetime, never from its ISO text.
+                datetime.fromisoformat(cursor.last_occurred_at.replace("Z", "+00:00"))
+                if cursor.last_occurred_at
+                else None,
                 cursor.last_seq,
                 cursor.total_events,
             )

@@ -192,6 +192,31 @@ def test_legacy_refill_tolerance_is_preserved():
     assert _manual_irrigation_plan_violation(decision, payload) is None
 
 
+# The refill is 10 mm net: at 0.8 the plan states 12.5 mm gross, within ±10 % of that.
+@pytest.mark.parametrize(
+    "application,depth,reason",
+    [
+        ({"application_efficiency": 0.8}, 12.5, None),
+        ({"application_efficiency": 0.8}, 11.3, None),
+        ({"application_efficiency": 0.8}, 10, "plan_depth_is_net_not_gross"),
+        ({"application_efficiency": 0.8}, 15, "plan_amount_diverges_from_decision"),
+        ({"application_efficiency": 0.8}, None, "plan_amount_diverges_from_decision"),
+        ({"application_efficiency": 1.0}, 10, None),
+        ({"application_efficiency": None}, 10, "decision_application_efficiency_unknown"),
+        ({"application_efficiency": 80}, 12.5, "decision_application_efficiency_unknown"),
+        ({"application_efficiency": 0}, 12.5, "decision_application_efficiency_unknown"),
+        ({}, 12.5, "decision_application_efficiency_unknown"),
+        (None, 10, "decision_application_efficiency_unknown"),
+    ],
+)
+def test_a_plan_without_a_source_states_the_gross_depth(application, depth, reason):
+    decision, payload = fixture()
+    del decision["decision_value"]["manual_execution_source"]
+    decision["decision_value"]["recommendation"]["application"] = application
+    payload.constraints = {"field_id": "f", "target_depth_mm": depth}
+    assert _manual_irrigation_plan_violation(decision, payload) == reason
+
+
 def test_expired_approved_source_cannot_create_a_new_plan():
     decision, payload = fixture()
     now = datetime.now(UTC)

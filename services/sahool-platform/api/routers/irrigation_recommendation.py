@@ -52,19 +52,23 @@ from api.irrigation_models import (
 )
 from api.irrigation_recommendation_policy import (
     irrigation_candidate_confidence,
+    irrigation_candidate_record,
     irrigation_decision_provenance,
     irrigation_drainage_evidence,
     irrigation_evidence_refs,
     recommend_irrigation,
+    seal_irrigation_candidate,
 )
 from api.irrigation_state_guard import (
     LIMIT_NOT_DUE_UNPROVEN,
     apply_ledger_trigger_basis,
     assess_irrigation_state,
     fetch_latest_ledger_row,
+    field_water_supply,
     forecast_rain_bound_state,
     ledger_trigger_basis,
     persist_manual_specification,
+    state_depth_to_pump,
     unavailable_candidate,
     unknown_applied_water_state,
     withhold_unproven_not_due,
@@ -89,7 +93,6 @@ from api.weather_service_client import (
 from shared.agronomy.numeric_validation import NumericInputError
 
 router = APIRouter()
-
 
 _LOG = logging.getLogger("sahool.irrigation.et0")
 
@@ -294,6 +297,7 @@ async def field_irrigation_recommendation(
             calibration = await resolve_irrigation_calibration(
                 conn, str(tenant_id), scope, now=datetime.now(UTC)
             )
+        supply = await field_water_supply(conn, str(tenant_id), field_id)  # last read: no lock
 
     depletion_mm = lrow["depletion_mm"] if lrow else None
     dep_conf = lrow["confidence"] if lrow else None
@@ -586,6 +590,7 @@ async def field_irrigation_recommendation(
             "insufficient_data", field_id, season_id, inputs, evidence_ids, limits
         )
     rec.update(RAINFED_WATER_ASSESSMENT if rainfed else {})
+    state_depth_to_pump(rec, supply, req.manual_execution)
     evidence_ids = irrigation_evidence_refs(rec, evidence_ids)
     # ثقة: تبدأ من ثقة الاستنزاف المخزَّنة، وتُخفَّض بكلّ قيد مُعلَن (حالة + تربة)
     # وبعقوبة نَسَب التربة (fallback عامّ) — شفّاف، غير معايَر (WS-D.2b).
@@ -651,11 +656,6 @@ async def field_irrigation_recommendation(
         # `recommendation` و`status` — حقلين لا يقرؤهما المُسجِّل — فتُحفَظ قيمةٌ فارغة،
         # ثمّ يُستنتَج `pending_approval` **محلّيّاً** من غياب استثناء. أي إعلانُ نجاحٍ
         # بلا شاهدٍ عليه، في مسارٍ يقود إلى ماءٍ يُصرَف.
-        from api.irrigation_recommendation_policy import (
-            irrigation_candidate_record,
-            seal_irrigation_candidate,
-        )
-
         candidate = irrigation_candidate_record(
             rec,
             field_id=field_id,
@@ -668,6 +668,7 @@ async def field_irrigation_recommendation(
             taw_source=taw_source,
             applied_status=applied_status,
         )
+        candidate["recommendation"]["application"] = rec["application"]
         if calibration is not None:
             candidate["provenance"]["raw_calibration"] = calibration
         if req.manual_execution:
@@ -753,6 +754,7 @@ async def field_irrigation_recommendation(
             "net_irrigation_mm": rec["net_irrigation_mm"],
             "advisory_range_mm": rec.get("advisory_range_mm"),  # محصول مجهول ⇒ نطاق لا عمق
             "target_refill_mm": rec["target_refill_mm"],
+            "application": rec["application"],  # the depth to pump (gross) of that net refill
             "water_stress_class": water_stress_class,
             "urgency": rec["urgency"],
             # `timing_ar`/`rationale_ar` هما الموضعان الوحيدان اللذان يذكران المطرَ

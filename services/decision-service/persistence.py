@@ -2158,9 +2158,22 @@ def _manual_irrigation_plan_violation(decision: Any, payload: Any) -> str | None
     if constraints.get("field_id") != decision["field_id"]:
         return "plan_field_differs_from_decision"
     depth = _number(constraints.get("target_depth_mm"))
-    if depth is None or abs(depth - target) > MANUAL_IRRIGATION_PLAN_TOLERANCE * target:
+    refill = target
+    if "application" in recommendation:
+        # The refill is NET. The plan, the reservation, the meter and the ledger read this depth
+        # as GROSS, so the plan states net / efficiency. A decision approved before it carried the
+        # efficiency keeps the contract it was approved under.
+        efficiency = _number((recommendation["application"] or {}).get("application_efficiency"))
+        if efficiency is None or not 0 < efficiency <= 1:
+            return "decision_application_efficiency_unknown"
+        target = refill / efficiency
+    if depth is None:
         return "plan_amount_diverges_from_decision"
-    return None
+    if abs(depth - target) <= MANUAL_IRRIGATION_PLAN_TOLERANCE * target:
+        return None
+    if abs(depth - refill) <= MANUAL_IRRIGATION_PLAN_TOLERANCE * refill:
+        return "plan_depth_is_net_not_gross"
+    return "plan_amount_diverges_from_decision"
 
 
 def _plan_operation_violation(decision: Any, operation_type: Any, payload: Any) -> str | None:

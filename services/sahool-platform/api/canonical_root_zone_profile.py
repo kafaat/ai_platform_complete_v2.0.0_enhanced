@@ -288,6 +288,19 @@ def build_canonical_root_zone_profile(
     return CanonicalRootZoneProfile(**base, profile_digest=_digest(base))
 
 
+def _stored_instant(value: str, *, fallback: str) -> datetime:
+    """The instant bound to ``timestamptz``: asyncpg takes a ``datetime``, never its text.
+
+    An unreadable stamp from soil-service is already named in the profile's limitations and makes
+    it non-operational; the row then carries the evaluation time instead of failing the field.
+    """
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = datetime.fromisoformat(fallback)
+    return parsed.astimezone(UTC)
+
+
 async def persist_canonical_root_zone_profile(conn, profile: CanonicalRootZoneProfile) -> None:
     """Persist an immutable, tenant-scoped snapshot for evidence and replay."""
     payload = profile.to_dict()
@@ -307,7 +320,7 @@ async def persist_canonical_root_zone_profile(conn, profile: CanonicalRootZonePr
         profile.soil_hydraulic_profile_id,
         profile.source_soil_profile_hash,
         profile.root_policy_id,
-        profile.effective_at,
+        _stored_instant(profile.effective_at, fallback=profile.generated_at),
         profile.quality_status,
         profile.operational_eligible,
         profile.root_depth_m,
@@ -374,6 +387,9 @@ async def resolve_canonical_root_zone_profile(
 
     if policy is None:
         return {"status": "blocked", "reason": "validated_crop_root_policy_missing"}
+    policy = dict(policy)
+    if isinstance(policy.get("evidence_ids"), str):  # asyncpg returns jsonb as its text
+        policy["evidence_ids"] = json.loads(policy["evidence_ids"])
     async with released(conn):  # PERF-09: no pooled connection is held across this HTTP call
         soil_profile = await get_soil_hydraulic_profile(tenant_id=tenant_id, field_id=field_id)
     if soil_profile is None:

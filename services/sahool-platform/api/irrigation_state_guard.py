@@ -337,3 +337,54 @@ async def persist_manual_specification(conn, source: dict, user_id: str) -> None
         source["specification_digest"],
         user_id,
     )
+
+
+async def field_water_supply(conn, tenant_id: str, field_id: str) -> dict:
+    """What stands between the advised depth and the pump: efficiency and source quality.
+
+    The last read of the caller's transaction. It takes no lock and stops no advice: the start of
+    an irrigation reads the source again and refuses there.
+    """
+    from api.irrigation_closed_loop_runtime import (
+        _FIELD_EFFICIENCY_SQL,
+        application_efficiency_fraction,
+    )
+    from api.irrigation_runtime_orchestrator import water_quality_action_blocker
+
+    efficiency = application_efficiency_fraction(
+        await conn.fetchval(_FIELD_EFFICIENCY_SQL, field_id)
+    )
+    blocker = await water_quality_action_blocker(
+        conn, tenant_id=tenant_id, field_id=field_id, wait_for_writers=False
+    )
+    return {"application_efficiency": efficiency, "source_blocker": blocker}
+
+
+def state_depth_to_pump(rec: dict, supply: dict, declared=None) -> None:
+    """Add the GROSS depth of the advised NET refill, and name what would refuse the opening.
+
+    ``target_refill_mm`` is what the root zone lacks; the plan, the reservation, the meter and the
+    ledger speak of the depth pumped, net divided by the application efficiency. A field without
+    an efficiency gets no gross depth, by name, never an assumed one. No advised number changes.
+    """
+    efficiency, source = supply["application_efficiency"], "fields.irrigation_efficiency_pct"
+    if declared is not None:
+        efficiency, source = declared.application_efficiency, "manual_execution"
+    net = rec.get("target_refill_mm")
+    rec["application"] = {
+        "application_efficiency": efficiency,
+        "source": source if efficiency else None,
+        "gross_refill_mm": round(net / efficiency, 3) if net is not None and efficiency else None,
+    }
+    named = list(rec.get("limitations") or [])
+    if rec.get("should_irrigate") is True and not efficiency:
+        named.append(
+            "application_efficiency_unknown — the refill is net; record the field's irrigation "
+            "efficiency to know the depth to pump"
+        )
+    if supply["source_blocker"]:
+        named.append(
+            f"{supply['source_blocker']} — the advised depth is not adjusted for it; starting "
+            "the irrigation is refused until the field's water source passes its quality check"
+        )
+    rec["limitations"] = named
