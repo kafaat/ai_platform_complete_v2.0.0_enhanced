@@ -284,8 +284,8 @@ candidate whose builder was only declared: the two could be one person.
      own" below). `remote-sensing-workspace-bff` and sahool-platform are deployed together before the switch
      goes on: when either is older, the workspace shows every field of the tenant, as before, and says
      nothing about it;
-  7. nothing shows a user the lists of actuator-service as they come. `GET /v1/openings/unconfirmed-closes`
-     and `GET /v1/commands` (and `/v1/commands/{id}`) take a user's token and answer for the whole tenant:
+  7. nothing shows a user the answers of actuator-service as they come. `GET /v1/openings/unconfirmed-closes`,
+     `GET /v1/commands` and `GET /v1/commands/{command_id}` take a user's token and answer for the whole tenant:
      that service knows no farm. Nothing in this repository calls them today, neither the platform nor a
      screen, so there is no reader to filter yet. `/api/actuator/` is not in `nginx.v9.conf`; the light and
      unified files open it to private addresses only. The first reader is a platform route that leaves out
@@ -423,6 +423,9 @@ names no field is the owner's. The commissioning records of ADR-0060 let water f
 they follow the same rule: the irrigation specialty is given for the tenant, and does not open another farm.
 A valve's newest test may date from a field the valve has left. When the caller may not see that field, the
 list shows no test: an older one does not take its place, as after a withdrawal.
+
+A flow test takes the field's row before the valve's, the order in which deleting a field takes them (its
+foreign key clears the valve's). The other way round the two waited for each other and the recorder got a 500.
 
 **With the switch on or off**, `POST /api/v1/irrigation/valves` now refuses a field that is not the tenant's
 (404, as a schedule does). Before, the foreign key accepted a field of another tenant (measured), and a field that
