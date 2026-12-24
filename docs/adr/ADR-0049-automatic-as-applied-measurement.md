@@ -77,14 +77,44 @@ The first version could book the wrong water, and the same water twice, as measu
   `volume_untracked` while water is missing from its balance: a registered valve run with a confirmed
   OPEN that is not booked, or a dispatched OPEN no run holds as its confirmed open. The second is read
   from the command log alone, so it does not depend on the settlement task, its 7 days, the plan's
-  window or decision-service. An OPEN does not hold when the log says that it cannot have run:
-  rejected by the device, never published, or simulated. One without an answer may have run and
+  window or decision-service. An OPEN does not hold only when the log says that it cannot have run:
+  rejected by the device or before dispatch, or simulated. One without an answer may have run and
   holds; so does one marked `publication_unconfirmed`, where the log cannot say whether it was sent.
-  - Released by booking, or by a ledger day **after** the day the water ended (opened + 30 min when no
-    CLOSE is confirmed) whose balance does not rest on the missing water: a person's depletion, a zero
-    depletion or a bootstrap row. An entry for the run's own day does not release it: a day does not
-    say whether the balance was read before or after that day's water. A person's entry for a past day
-    counts once every later row was computed after it (the worker rewrites today's row on each pass).
+  - **`publish_failed` holds.** This record said that such an OPEN cannot have run. It can: the broker
+    may accept the OPEN and its PUBACK get lost, and the device's signed ack is then refused, because
+    only a `published` command takes one. actuator-service writes the same row, with no reason, for a
+    broker that is down, a refused signature and a lost PUBACK, so the log cannot tell them apart and
+    the reader takes the cautious side. The cost: while the broker is down, every field with a
+    dispatched OPEN is held until its release. What would end that belongs to actuator-service: a
+    `delivery_reason` that separates "not sent: <cause>" from "PUBACK not confirmed", and accepting
+    the signed ack after the second.
+  - **The field is the command's own** (`payload.field_id`, always written for a dispatched OPEN), so
+    a valve moved, unassigned or deleted since still holds the field it watered. The device's current
+    field is asked only when the command names none.
+  - **The same status holds for water on a day whose balance a person had already stated**, whatever
+    applied it and with the settlement task off: a report made after the balance, a verified manual
+    irrigation not booked, a completed `irrigation_runs` row or a farm water record. Nothing is
+    written over the person's figure. Water that ended before the entry is in it; water that ended
+    after it, or whose end is not known, holds the field by name until a later anchor. Lowering the
+    next day's start instead was rejected: the balance has no column for such a carry, and every
+    reader and rebuild of the chain would have to learn it, for a case that one entry ends.
+  - Released by booking, or by a ledger day that is an **anchor**: its balance does not rest on the
+    days before it, and today's balance rests on it. The day is after the day the water ended (opened
+    + 30 min when no CLOSE is confirmed), or it is that day and a person stated its balance after the
+    water ended (`created_at`, now the time of a person's depletion). An anchor is:
+    - a bootstrap row, or a zero **of the worker** (an upper bound of zero is exact), unless its own
+      inputs show that it was computed from another start or it rests on an unknown one;
+    - a person's depletion, zero included, when every later balance is the one it gives. That is
+      computed again from the stored inputs, not read from `updated_at`, which any write moves. A
+      later balance that cannot be computed again releases nothing.
+  - **A person's depletion for a past day is carried to today in the same transaction**, by the rule
+    that already rebuilds the days after a verified booking. Before, the worker, which computes only
+    its own today, never used it. The walk ends at the next day with a start of its own (another
+    person's entry, a calibrated measurement, a bootstrap after a gap). The first day that cannot be rebuilt (it
+    followed a skipped day, or has no stored TAW) keeps its figure and is marked
+    `depletion_direction_unknown`; the response names it and asks for today's depletion.
+  - A verified manual irrigation refused on such a day is no longer called retryable: the refusal says
+    whether its water is already in the person's figure or came after it, and what to do.
   - A person's depletion on a day the worker computed now makes the day that person's (`created_by`).
     Before, the day stayed the worker's: its next pass overwrote the figure, and the correction could
     not be told from the worker's own balance. The worker's flags, deficit and confidence, and any
@@ -95,6 +125,10 @@ The first version could book the wrong water, and the same water twice, as measu
   - Age never releases. The first version did so after 72 hours, and the advice then read `recorded`
     although the balance still lacked the water. The cost: a run nobody can measure keeps the field's
     depletion an upper bound, and its canonical manual target refused, until such a day.
+- **An efficiency below 20 % books nothing** (`MIN_APPLICATION_EFFICIENCY`). The booking reads the
+  field's record at booking time, so an edit to 1 % after the approval booked 0.64 mm of 64 mm pumped.
+  The water now stays unbooked under `application_efficiency_implausible`, as with an unknown
+  efficiency, and is booked once the record is corrected.
 - **Conflict base is the meter** (|meter − flow×time| / meter > 15 %; a zero meter against
   measured flow is a conflict of unbounded size). flow × time needs at least
   `FLOW_MIN_SAMPLES_PER_HALF` (2) samples in each half of the confirmed interval (re-review: the
@@ -172,7 +206,7 @@ The first version could book the wrong water, and the same water twice, as measu
   **When the automatic run was booked first, the later manual booking is added to it**: both stand in
   the ledger, and the next pass within 7 days only warns with the same name, because the manual route
   is not changed here. A held run needs a person: there is no release command yet, only their
-  depletion for a day after the run. After 7 days the sweep stops retrying a held run (verified but unbooked
+  depletion for the run's day or a later one, entered after the water. After 7 days the sweep stops retrying a held run (verified but unbooked
   water excepted); its hold on the applied water does not end with that.
 - **One pass is bounded.** 60 s in all, 15 s per run, 5 s per answer of decision-service, 200 runs per
   tenant. Two reads in a row without an answer end the asking for the whole pass. What is left is
@@ -220,8 +254,20 @@ The first version could book the wrong water, and the same water twice, as measu
 - The firmware has no flow/meter input and closes on its timer over the mesh only; until it publishes
   a signed close on MQTT, timer-closed runs stay provisional.
 - Openings that were not dispatched from a decision (a person's direct command, an automation rule)
-  are neither settled nor do they hold the applied-water status; nor does one whose valve was moved to
-  another field since. With the settlement task off, every dispatched opening holds it until a release.
+  are neither settled nor do they hold the applied-water status. With the settlement task off, every
+  dispatched opening holds it until a release.
+- A manual irrigation confirmed but not yet verified does not hold the status. An entry made offline
+  counts from when the server received it, so water between the two is taken as already in it.
+- A pass of the worker that read yesterday before a correction and writes today after it leaves today
+  on the old balance until its next pass, within the hour. Unbooked water holds the field meanwhile.
+- An efficiency edited after the approval to another plausible value is used without a warning. Booking
+  with the approved one is the better rule, but no caller has it: the plan that decision-service
+  returns for a dispatch and the manual execution's row carry the gross depth only. It would go in the
+  plan's `constraints` and in the manual execution's row (a migration), and from there to
+  `book_verified_irrigation`.
+- A manual irrigation refused on a person's day stays `verified`: its table has no other closing state.
+- The status reads the tenant's commands since the last anchor (40,000 of one tenant in 200,000: 18 to
+  38 ms). An index on `(tenant_id, sent_at)` would need a migration; none is added here.
 - A plan that targets zones of a field is refused (`PLAN_ZONE_AREA_UNKNOWN`): no zone area is read.
 - The recommendation response does not yet list `carried_unmeasured` runs (its route tests use
   fakes this read would break); `provisional_automatic_runs()` returns them.

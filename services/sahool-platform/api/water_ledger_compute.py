@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as _dt
 import math
 import os
+from zoneinfo import ZoneInfo
 
 from api.water_ledger_inputs import stored_rain_provenance
 
@@ -79,7 +80,8 @@ def ledger_write_columns(fields_set) -> tuple[str, ...]:
 #   * any other write onto a day a report opened and the worker has not computed yet (worker row,
 #     a reporter, no decision: the worker always writes one) takes the day for its author, as it
 #     would have taken a new day;
-#   * any other write that states the depletion takes a day the worker computed (_PERSONS_BALANCE);
+#   * any other write that states the depletion takes a day the worker computed (_PERSONS_BALANCE)
+#     and has no reporter: its irrigation is in the balance it states;
 #   * any other write that sends irrigation_mm onto a worker day records its author as reporter
 #     when it carries a figure, and clears the reporter when it clears the figure, so the stored
 #     irrigation_mm is always the one the worker's balance uses.
@@ -97,9 +99,21 @@ _UNCOMPUTED_REPORT_DAY = f"({_WORKER_DAY} AND water_ledger.decision IS NULL)"
 # goes with it (its flags, deficit and confidence, as taw_mm and raw_mm already did), and so does a
 # figure those flags said was assumed: without the flag an unobserved 0 mm would read as the
 # person's. Everything else keeps its stored value (W0-13).
-_PERSONS_BALANCE = (
-    f"($16::text IS NULL AND {_WORKER_DAY} AND 'depletion_mm' = ANY($17::text[])"
+_STATES_BALANCE = (
+    "($16::text IS NULL AND 'depletion_mm' = ANY($17::text[])"
     " AND EXCLUDED.depletion_mm IS NOT NULL)"
+)
+_PERSONS_BALANCE = f"({_STATES_BALANCE} AND {_WORKER_DAY})"
+#
+# created_at is when that balance was stated: water that ended before it is in the figure. Water
+# reported onto the day afterwards is not, and has no time: the figure stays, and
+# irrigation_reported_by names who reported it. On a person's day that column says only this, and
+# the applied-water status holds the field while it is set (water_ledger_auto.ledger_anchor). A
+# total no higher than the stored one is the same water sent again.
+_AFTER_PERSONS_BALANCE = (
+    f"(NOT {_WORKER_DAY} AND water_ledger.depletion_mm IS NOT NULL"
+    " AND 'irrigation_mm' = ANY($17::text[])"
+    " AND EXCLUDED.irrigation_mm > COALESCE(water_ledger.irrigation_mm, 0))"
 )
 
 
@@ -148,7 +162,10 @@ LEDGER_UPSERT_SQL = (
     " created_by = CASE WHEN $16::text IS NULL AND "
     + _UNCOMPUTED_REPORT_DAY
     + f" THEN $19 WHEN {_PERSONS_BALANCE} THEN $19 ELSE water_ledger.created_by END,"
+    f" created_at = CASE WHEN {_STATES_BALANCE} THEN now() ELSE water_ledger.created_at END,"
     " irrigation_reported_by = CASE"
+    f" WHEN {_STATES_BALANCE} THEN NULL"
+    f" WHEN {_AFTER_PERSONS_BALANCE} THEN $19"
     f" WHEN $16::text IS NOT NULL AND {_WORKER_DAY} THEN $16"
     " WHEN $16::text IS NOT NULL THEN water_ledger.irrigation_reported_by"
     f" WHEN {_UNCOMPUTED_REPORT_DAY} THEN NULL"
@@ -264,7 +281,8 @@ def row_to_ledger_entry(row) -> dict:
         "created_by": row["created_by"],
         "created_at": created_iso,
         # v280: who reported irrigation_mm on a worker-computed day (None for the worker's own
-        # figure or a full manual entry). A row read before v280, or a stub, has no such key.
+        # figure or a full manual entry); on a person's own day, who reported water after they
+        # stated the balance, which lacks it. A row read before v280, or a stub, has no such key.
         "irrigation_reported_by": _optional(row, "irrigation_reported_by"),
         # v284 (W1-13): 'farm_ledger' when irrigation_mm is the projection of the day's measured
         # farm_water_records; None for the row writer's own figure.
@@ -397,6 +415,35 @@ FARM_LEDGER_PROJECTION_WITHDRAW_SQL = (
     " AND created_by = $4 AND irrigation_source = $5"
     " RETURNING 1"
 )
+
+
+async def carry_persons_balance(conn, *, field_id: str, day) -> dict:
+    """A person's depletion for ``day`` carried through the worker's days after it, today included.
+
+    In the transaction that stored it: the worker itself computes only its own today, from
+    yesterday's stored balance, so a correction of an earlier day would never have reached it. A
+    day that cannot be rebuilt (it followed a skipped day, or has no stored TAW) keeps its figure
+    and is marked: neither it nor what follows rests on the correction.
+    """
+    from api.irrigation_closed_loop_runtime import _PAST_CHAIN_SQL, store_rebuilt_chain
+    from api.water_ledger_auto import DIRECTION_UNKNOWN_NOTE
+    from api.water_ledger_inputs import plan_correction_recompute
+
+    tomorrow = _dt.datetime.now(ZoneInfo(ledger_timezone())).date() + _dt.timedelta(days=1)
+    rows = [dict(r) for r in await conn.fetch(_PAST_CHAIN_SQL, field_id, day, tomorrow)]
+    recomputed, stale_from = [], None
+    if rows and rows[0]["ledger_date"] == day:
+        recomputed, stale_from = await store_rebuilt_chain(
+            conn, field_id, *plan_correction_recompute(rows), DIRECTION_UNKNOWN_NOTE
+        )
+    out: dict = {"ledger_recomputed_dates": recomputed}
+    if stale_from is not None:
+        out["ledger_chain_stale_from"] = stale_from.isoformat()
+        out["note_ar"] = (
+            f"لم يُحسَب التصحيح على الأيّام من {stale_from.isoformat()} (يومٌ متخطّى أو قيدٌ بلا سعةٍ "
+            "مخزَّنة): أدخِل استنزاف اليوم ليقوم الميزان عليه."
+        )
+    return out
 
 
 async def _refresh_farm_chain(conn, *, field_id, booked_date, today):

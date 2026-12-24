@@ -853,7 +853,7 @@ async def test_L4_a_later_ledger_anchor_releases_a_provisional_run(monkeypatch):
         assert await live.next_decision_status() == "volume_untracked"
         # (b) the chain re-anchors after the run (a computed zero depletion yesterday).
         await live.admin.execute(
-            "UPDATE water_ledger SET depletion_mm = 0 WHERE field_id=$1 AND ledger_date=$2",
+            "UPDATE water_ledger SET depletion_mm = 0, irrigation_mm = 40 WHERE field_id=$1 AND ledger_date=$2",
             live.field_id,
             _local_noon(1).astimezone(ZoneInfo(_TZ)).date(),
         )

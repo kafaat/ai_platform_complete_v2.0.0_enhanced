@@ -51,6 +51,7 @@ except ImportError:
 
 # Refuses to import (instead of skipping) under the certification switch without the two DSNs.
 from tests_v9.test_automatic_as_applied_producer_live_pg import (  # noqa: E402
+    _EFFICIENCY_PCT,
     _TZ,
     Live,
     _gross_to_infiltrated,
@@ -228,6 +229,9 @@ class World(Live):
                 f'DROP OWNED BY "{self.jobs_role}"; DROP ROLE "{self.jobs_role}"'
             )
             for table in (
+                "farm_water_records",
+                "farm_operation_ledger",
+                "irrigation_runs",
                 "irrigation_manual_ledger_reconciliations",
                 "irrigation_manual_executions",
                 "canonical_irrigation_capability_graphs",
@@ -1337,7 +1341,8 @@ async def test_a_held_run_never_turns_into_recorded_water(world, hours):
     assert await world.next_decision_status() == "volume_untracked"
     # What ends it is a balance that no longer rests on the missing water.
     await world.admin.execute(
-        "UPDATE water_ledger SET depletion_mm = 0 WHERE field_id = $1 AND ledger_date = $2",
+        "UPDATE water_ledger SET depletion_mm = 0, irrigation_mm = 40"
+        " WHERE field_id = $1 AND ledger_date = $2",
         world.field_id,
         _today() - dt.timedelta(days=1),
     )
@@ -1352,42 +1357,92 @@ async def _blocking(world) -> list[str]:
         return (await world.wla.provisional_automatic_runs(conn, world.field_id))["blocking"]
 
 
-async def _worker_day(world, day: dt.date, depletion: float = 25.0, decision="auto:daily_balance"):
+async def _worker_day(
+    world,
+    day: dt.date,
+    depletion: float | None = None,
+    decision: str = "auto:daily_balance",
+    *,
+    irrigation: float = 0.0,
+    taw: float | None = 120.0,
+):
+    """The worker's row: 6 mm of ETc on the day before, unless ``depletion`` says otherwise."""
+    if depletion is None:
+        before = await world.admin.fetchval(
+            "SELECT depletion_mm FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            world.field_id,
+            day - dt.timedelta(days=1),
+        )
+        depletion = max((before or 0.0) + 6.0 - irrigation, 0.0)
     await world.admin.execute(
         "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, decision,"
-        " created_by) VALUES ($1::uuid, $2, $3, $4, $5, 'water-balance-auto')"
+        " created_by, etc_mm, rain_mm, rain_source, irrigation_mm, taw_mm, raw_mm)"
+        " VALUES ($1::uuid, $2, $3, $4, $5, 'water-balance-auto', 6, 0, 'station_observed', $6,"
+        " $7, 60)"
         " ON CONFLICT (field_id, ledger_date) DO UPDATE SET depletion_mm = EXCLUDED.depletion_mm,"
-        " decision = EXCLUDED.decision, updated_at = clock_timestamp()",
+        " decision = EXCLUDED.decision, irrigation_mm = EXCLUDED.irrigation_mm,"
+        " updated_at = clock_timestamp()",
         world.tenant,
         world.field_id,
         day,
         depletion,
         decision,
+        irrigation,
+        taw,
     )
+
+
+async def _worker_chain(world, days: int, today_mm: float):
+    """The worker's days up to today, the first ``days`` ago, ending at ``today_mm``."""
+    await world.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", world.field_id)
+    for ago in range(days, -1, -1):
+        note = "auto:bootstrap_assumed_field_capacity" if ago == days else "auto:daily_balance"
+        await _worker_day(world, _days_ago(ago), today_mm - 6.0 * ago, note)
+
+
+def _days_ago(days: int) -> dt.date:
+    return _today() - dt.timedelta(days=days)
+
+
+async def _balances(world) -> dict[int, float]:
+    rows = await world.admin.fetch(
+        "SELECT ledger_date, depletion_mm FROM water_ledger WHERE field_id = $1", world.field_id
+    )
+    return {(_today() - r["ledger_date"]).days: r["depletion_mm"] for r in rows}
 
 
 async def _person_posts(world, day: dt.date, **body):
     """A person's entry, through the platform's own route, on a day the worker computed."""
     from api.routers import water_ledger as route
 
-    await route.upsert_water_ledger(
+    return await route.upsert_water_ledger(
         req=route.WaterLedgerUpsertRequest(ledger_date=day.isoformat(), **body),
         field_id=world.field_id,
         user=world._user(),
     )
 
 
+async def _entered_at(world, day: dt.date, when: dt.datetime):
+    await world.admin.execute(
+        "UPDATE water_ledger SET created_at = $3 WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        day,
+        when,
+    )
+
+
 # (days after the run's own day, what is written there, does it release the run)
 _ANCHORS = {
     "person_next_day": (1, {"depletion_mm": 14.0}, True),
-    "person_same_day": (0, {"depletion_mm": 14.0}, False),
+    "person_same_day_after_the_water": (0, {"depletion_mm": 14.0}, True),
+    "person_same_day_before_it_ended": (0, {"depletion_mm": 14.0}, False),
     "person_without_a_depletion": (1, {"soil_moisture_pct": 30.0}, False),
     "person_without_a_depletion_on_a_new_day": (2, {"soil_moisture_pct": 30.0}, False),
     "worker_next_day": (1, "auto:daily_balance", False),
     "worker_bootstrap_next_day": (1, "auto:bootstrap_assumed_field_capacity", True),
     "worker_bootstrap_same_day": (0, "auto:bootstrap_assumed_field_capacity", False),
-    "zero_next_day": (1, 0.0, True),
-    "zero_same_day": (0, 0.0, False),
+    "zero_next_day": (1, 60.0, True),
+    "zero_same_day": (0, 60.0, False),
 }
 
 
@@ -1403,11 +1458,14 @@ async def test_only_a_later_balance_of_its_own_releases_unbooked_water(world, an
     assert await _blocking(world) == [open_req["plan_id"]]
     day = ran_on + dt.timedelta(days=after)
     if isinstance(what, dict):
+        await _entered_at(world, day, _local_noon(2) - 600 * MIN)  # the worker's own first pass
         await _person_posts(world, day, **what)
     elif isinstance(what, str):
         await _worker_day(world, day, decision=what)
     else:
-        await _worker_day(world, day, depletion=what)
+        await _worker_day(world, day, irrigation=what)
+    if anchor == "person_same_day_before_it_ended":
+        await _entered_at(world, day, _local_noon(2) + 10 * MIN)
     if after == 0:
         await _worker_day(world, ran_on + dt.timedelta(days=1))  # recomputed since
     assert (await _blocking(world) == []) is released
@@ -1416,14 +1474,249 @@ async def test_only_a_later_balance_of_its_own_releases_unbooked_water(world, an
     assert await world.next_decision_status() == ("recorded" if released else "volume_untracked")
 
 
-async def test_a_correction_releases_once_the_days_after_it_rest_on_it(world):
-    open_req, _ = await world.irrigate(_local_noon(2))
-    await _worker_day(world, _today())
-    await _person_posts(world, _today() - dt.timedelta(days=1), depletion_mm=14.0)
-    # Today's row was computed before the correction: it still lacks the water.
+@pytest.mark.parametrize("corrected", [0.0, 14.0])
+async def test_a_persons_correction_reaches_today_or_releases_nothing(world, corrected):
+    """An unbooked run 5 days ago, the worker's rows up to today at 60 mm, a correction since."""
+    await _worker_chain(world, 8, 60.0)
+    await world.irrigate(_local_noon(5))
     assert await world.next_decision_status() == "volume_untracked"
-    await _worker_day(world, _today(), depletion=20.0)
+    out = await _person_posts(world, _days_ago(4), depletion_mm=corrected)
+    after = await _balances(world)
+    assert [after[n] for n in (5, 4, 3, 0)] == [30.0, corrected, corrected + 6, corrected + 24]
     assert await world.next_decision_status() == "recorded"
+    assert out["ledger_recomputed_dates"] == [_days_ago(n).isoformat() for n in (3, 2, 1, 0)]
+    assert "ledger_chain_stale_from" not in out
+
+
+@pytest.mark.parametrize("corrected", [0.0, 14.0])
+async def test_a_correction_that_cannot_reach_today_keeps_holding(world, corrected):
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "UPDATE water_ledger SET taw_mm = NULL WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(1),
+    )
+    open_req, _ = await world.irrigate(_local_noon(5))
+    out = await _person_posts(world, _days_ago(4), depletion_mm=corrected)
+    assert (await _balances(world))[0] == 60.0
+    assert await _blocking(world) == [open_req["plan_id"]]
+    await _worker_day(world, _today(), depletion=61.0)
+    await world.admin.execute(  # and a zero further on rests on the same unreached balance
+        "UPDATE water_ledger SET depletion_mm = 0, irrigation_mm = 80, decision ="
+        " 'auto:daily_balance' WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _today(),
+    )
+    assert await _blocking(world) == [open_req["plan_id"]]
+    assert out["ledger_chain_stale_from"] == _days_ago(1).isoformat()
+    assert "أدخِل استنزاف اليوم" in out["note_ar"]
+    await _person_posts(world, _today(), depletion_mm=20.0)
+    assert await _blocking(world) == []
+
+
+async def test_a_later_write_to_todays_row_does_not_release_a_correction(world):
+    await _worker_chain(world, 8, 60.0)
+    open_req, _ = await world.irrigate(_local_noon(5))
+    await _person_posts(world, _days_ago(4), depletion_mm=14.0)
+    await _worker_day(world, _today(), depletion=60.0)  # a pass that had read yesterday before it
+    assert await world.next_decision_status() == "volume_untracked"
+    await _person_posts(world, _today(), irrigation_mm=3.0)
+    assert await _blocking(world) == [open_req["plan_id"]], "a report moved updated_at only"
+    await _worker_day(world, _today(), irrigation=3.0)
+    assert await world.next_decision_status() == "recorded"
+
+
+async def test_a_zero_computed_from_another_start_is_no_anchor(world):
+    await _worker_chain(world, 8, 60.0)
+    open_req, _ = await world.irrigate(_local_noon(5))
+    await _person_posts(world, _days_ago(1), depletion_mm=50.0)
+    await _worker_day(world, _today(), depletion=0.0)  # 6 mm above the balance it had read
+    assert await _blocking(world) == [open_req["plan_id"]]
+
+
+async def test_an_unknown_start_ends_at_a_persons_balance(world):
+    """A zero that rests on it is exact again: it releases water of the day of that entry."""
+    await _worker_chain(world, 8, 60.0)
+    await _worker_day(world, _days_ago(3), 42.0, "auto:depletion_direction_unknown")
+    await _person_posts(world, _days_ago(1), depletion_mm=20.0)
+    await _entered_at(world, _days_ago(1), _local_noon(1) - 60 * MIN)
+    open_req, _ = await world.irrigate(_local_noon(1))
+    assert await _blocking(world) == [open_req["plan_id"]]
+    await _worker_day(world, _today(), irrigation=60.0)
+    assert await _blocking(world) == []
+
+
+async def test_a_correction_stops_at_the_next_persons_day(world):
+    await _worker_chain(world, 8, 60.0)
+    await _person_posts(world, _days_ago(2), depletion_mm=9.0)
+    out = await _person_posts(world, _days_ago(4), depletion_mm=14.0)
+    after = await _balances(world)
+    assert [after[n] for n in (4, 3, 2, 1, 0)] == [14.0, 20.0, 9.0, 15.0, 21.0]
+    assert out["ledger_recomputed_dates"] == [_days_ago(3).isoformat()]
+    assert "ledger_chain_stale_from" not in out, "nothing after it rests on the correction"
+
+
+async def test_an_implausible_efficiency_books_nothing_until_it_is_corrected(world):
+    """64 mm pumped would enter the balance as 0.64 mm; the floor itself books."""
+    from api.platform_runtime import tenant_connection
+
+    set_efficiency = "UPDATE fields SET irrigation_efficiency_pct = $2 WHERE field_id = $1"
+    await world.admin.execute(set_efficiency, world.field_id, 1)
+    opened = _ago(60)
+    open_req, _ = await world.irrigate(opened)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 90.0)
+    item = _one(await world.sweep(), open_req)
+    assert [b["status"] for b in await world.booked(open_req)] == ["persisted"], item
+    assert "application_efficiency_implausible" in str(item["reasons"]), item
+    assert await _blocking(world) == [open_req["plan_id"]]
+    async with tenant_connection(world._user()) as conn:
+        booking = await world.rt.book_verified_irrigation(
+            conn,
+            field_id=world.field_id,
+            observed_at=opened,
+            gross_depth_mm=64.0,
+            reporter="manual:x",
+        )
+    detail = world.rt.unbooked_manual_refusal(booking, gross_depth_mm=64.0)
+    assert (detail["retryable"], detail["application_efficiency"]) == (True, 0.01), detail
+    assert booking["infiltrated_depth_mm"] is None
+
+    await world.admin.execute(set_efficiency, world.field_id, 20)
+    await world.sweep()
+    assert [b["status"] for b in await world.booked(open_req)] == ["reconciled"]
+    assert await world.ledger_on(_today()) == pytest.approx(
+        _gross_to_infiltrated(90.0) * 20 / _EFFICIENCY_PCT
+    )
+
+
+# ── water that arrives on a day whose balance a person had already stated ────────────────────
+async def _run_row(world, started: dt.datetime, stopped: dt.datetime | None):
+    await world._planted(
+        "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at, status,"
+        " volume_mm) VALUES ($1::uuid, $2, $3, $4, 'completed', 20)",
+        world.tenant,
+        world.field_id,
+        started,
+        stopped,
+    )
+
+
+async def _farm_record(world, day: dt.date, recorded: dt.datetime):
+    operation = uuid.uuid4().hex
+    await world._planted(
+        "INSERT INTO farm_operation_ledger (operation_id, tenant_id, field_id, operation_type,"
+        " operation_date, created_at, updated_at) VALUES ($1, $2::uuid, $3, 'irrigation', $4, $5,"
+        " $5)",
+        operation,
+        world.tenant,
+        world.field_id,
+        day,
+        recorded,
+    )
+    await world._planted(
+        "INSERT INTO farm_water_records (operation_id, tenant_id, field_id, record_date,"
+        " water_volume_m3, created_at) VALUES ($1, $2::uuid, $3, $4, 200, $5)",
+        operation,
+        world.tenant,
+        world.field_id,
+        day,
+        recorded,
+    )
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("source", ["report", "manual", "run", "farm_record"])
+async def test_water_on_a_persons_day_is_in_the_balance_or_holds_the_field(
+    world, monkeypatch, source, when
+):
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED", "false")
+    await _worker_chain(world, 8, 60.0)
+    day, noon = _days_ago(1), _local_noon(1)
+
+    async def water():
+        if source == "report":
+            await _person_posts(world, day, irrigation_mm=20.0)
+        elif source == "manual":
+            await world.manual(noon - 30 * MIN, noon, "verified")
+        elif source == "run":
+            await _run_row(world, noon - 30 * MIN, noon)
+        else:
+            await _farm_record(world, day, noon)
+
+    if when == "before":
+        await water()
+        await _person_posts(world, day, depletion_mm=14.0)
+    else:
+        await _person_posts(world, day, depletion_mm=14.0)
+        await _entered_at(world, day, noon - 60 * MIN)
+        await water()
+    assert (await _balances(world))[1] == 14.0, "the person's figure is theirs"
+    held = await _blocking(world)
+    assert await world.next_decision_status() == ("recorded" if held == [] else "volume_untracked")
+    if when == "before":
+        assert held == []
+        return
+    name = {
+        "report": "irrigation_reported_after_balance",
+        "manual": "manual",
+        "run": "irrigation_run",
+        "farm_record": "farm_operation",
+    }[source]
+    assert [h.partition(":")[0] for h in held] == [name]
+    await _worker_day(world, _today())  # the worker's next pass changes nothing
+    assert await _blocking(world) == held
+    await _person_posts(world, _today(), depletion_mm=0.0)
+    assert await _blocking(world) == []
+
+
+async def test_a_run_of_unknown_end_on_a_persons_day_holds(world):
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _run_row(world, _local_noon(1), None)
+    assert len(await _blocking(world)) == 1
+
+
+async def test_a_run_that_its_days_balance_holds_does_not_hold_the_field(world):
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _entered_at(world, _days_ago(1), noon - 600 * MIN)
+    await _run_row(world, noon - 30 * MIN, noon)  # the worker reads these itself
+    assert await _blocking(world) == []
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _worker_day(world, _today(), depletion=60.0)  # not computed from that entry
+    assert await _blocking(world) == []
+
+
+async def test_the_same_report_sent_again_holds_nothing(world):
+    await _person_posts(world, _days_ago(1), irrigation_mm=20.0)
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _person_posts(world, _days_ago(1), irrigation_mm=20.0)
+    assert await _blocking(world) == []
+    await _person_posts(world, _days_ago(1), irrigation_mm=25.0)
+    assert len(await _blocking(world)) == 1
+
+
+@pytest.mark.parametrize(
+    ("ended", "says"),
+    [(-60, "water_already_in_persons_balance"), (60, "water_after_persons_balance")],
+)
+async def test_verified_manual_water_on_a_persons_day_is_refused_for_good(world, ended, says):
+    from api.platform_runtime import tenant_connection
+
+    noon = _local_noon(1)
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _entered_at(world, _days_ago(1), noon)
+    async with tenant_connection(world._user()) as conn:
+        booking = await world.rt.book_verified_irrigation(
+            conn,
+            field_id=world.field_id,
+            observed_at=noon + ended * MIN,
+            gross_depth_mm=5.0,
+            reporter="manual:x",
+        )
+    detail = world.rt.unbooked_manual_refusal(booking, gross_depth_mm=5.0)
+    assert booking["ledger_booked"] is False and detail["retryable"] is False, detail
+    assert says in str(detail), detail
+    assert (await _balances(world))[1] == 14.0
 
 
 async def test_a_legacy_booking_is_not_a_persons_balance(world):
@@ -1442,7 +1735,8 @@ async def test_a_run_across_midnight_ends_on_its_second_day(world):
     midnight = _local_noon(1) - dt.timedelta(hours=12)
     open_req, _ = await world.irrigate(midnight - 10 * MIN, 20)
     await world.sweep()
-    await _person_posts(world, _today() - dt.timedelta(days=1), depletion_mm=14.0)
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _entered_at(world, _days_ago(1), midnight + 5 * MIN)
     assert await _blocking(world) == [open_req["plan_id"]]
 
 
@@ -1465,9 +1759,15 @@ _POSSIBLY_RAN = {
         True,
     ),
     "untracked_sent": (None, {}, True),
-    "expired_unsent": ("expired", {"published_at": None}, False),
+    # queued, answered after its deadline: the answer proves that it was sent
+    "answered_too_late": (
+        "expired",
+        {"published_at": None, "delivery_reason": "ack_after_expiry"},
+        True,
+    ),
     "refused_by_the_device": ("device_rejected", {}, False),
-    "publish_failed": ("publish_failed", {}, False),
+    "publish_failed": ("publish_failed", {"status": "failed", "published_at": None}, True),
+    "untracked_failed": (None, {"status": "failed"}, True),
     "simulated": ("simulated", {}, False),
     "blocked_before_dispatch": (None, {"status": "blocked"}, False),
     "rejected_before_dispatch": (None, {"status": "rejected"}, False),
@@ -1505,6 +1805,53 @@ async def test_an_opening_that_may_have_run_holds_the_balance_without_a_run(worl
         *row.values(),
     )
     assert await world.next_decision_status() == ("volume_untracked" if holds else "recorded")
+
+
+@pytest.mark.parametrize("change", ["moved", "unassigned", "deleted"])
+async def test_an_opening_holds_its_own_field_whatever_became_of_the_valve(world, change):
+    open_req = await world.act("open", _ago(30))
+    await world.admin.execute(
+        "INSERT INTO fields (field_id, name, tenant_id, lat, lon, crop, area_ha)"
+        " VALUES ($1, 'elsewhere', $2::uuid, 15.3, 44.2, 'wheat', 1)",
+        f"{world.field_id}-2",
+        world.tenant,
+    )
+    await world.admin.execute(
+        {
+            "moved": "UPDATE iot_devices SET field_id = (SELECT field_id FROM fields WHERE name ="
+            " 'elsewhere' AND tenant_id = iot_devices.tenant_id) WHERE device_id = $1",
+            "unassigned": "UPDATE iot_devices SET field_id = NULL WHERE device_id = $1",
+            "deleted": "DELETE FROM iot_devices WHERE device_id = $1",
+        }[change],
+        world.actuator,
+    )
+    assert await _blocking(world) == [open_req["plan_id"]]
+    assert await world.next_decision_status() == "volume_untracked"
+
+
+async def test_an_opening_before_midnight_may_run_into_the_next_day(world):
+    """Not registered, no close: 23:50 and the device's 30 minutes end on the person's day."""
+    midnight = _local_noon(1) - dt.timedelta(hours=12)
+    open_req = await world.act("open", midnight - 10 * MIN)
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _entered_at(world, _days_ago(1), midnight + 5 * MIN)
+    assert await _blocking(world) == [open_req["plan_id"]]
+    await _entered_at(world, _days_ago(1), midnight + 25 * MIN)
+    assert await _blocking(world) == []
+
+
+async def test_the_status_reader_joins_on_the_tenant_without_row_security(world):
+    """A role that bypasses RLS reads the same answer: another tenant's row names this field."""
+    await world.act("open", _ago(30), tenant=world.other)
+    await world._planted(
+        "UPDATE device_commands_log SET device_id = $2, payload = payload || $3::jsonb"
+        " WHERE tenant_id = $1::uuid",
+        world.other,
+        world.actuator,
+        json.dumps({"field_id": world.field_id}),
+    )
+    out = await world.wla.provisional_automatic_runs(world.admin, world.field_id)
+    assert out["blocking"] == []
 
 
 async def test_an_opening_holds_the_balance_from_dispatch_to_booking(world):

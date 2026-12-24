@@ -13,6 +13,7 @@ These unit tests pin the pure rules it rests on, so a regression shows up in eve
 
 from __future__ import annotations
 
+import datetime as dt
 import inspect
 import os
 import re
@@ -30,6 +31,7 @@ if CORE not in sys.path:
 
 from api.water_ledger_auto import (  # noqa: E402
     AUTO_CREATED_BY,
+    CALIBRATED_ANCHOR_NOTE,
     manual_entry_takes_precedence,
     reported_irrigation,
 )
@@ -39,6 +41,10 @@ from api.water_ledger_compute import (  # noqa: E402
     is_irrigation_report,
     ledger_write_columns,
     row_to_ledger_entry,
+)
+from api.water_ledger_inputs import (  # noqa: E402
+    MeasuredStart,
+    plan_correction_recompute,
 )
 
 
@@ -133,10 +139,11 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
     assert "ON CONFLICT (field_id, ledger_date) DO UPDATE" in sql, "still an idempotent upsert"
     # What the worker derived from its balance, or only assumed, does not outlive a person's
     # depletion; any other omitted column keeps its stored value whatever is sent.
-    takes = (
-        "WHEN ($16::text IS NULL AND water_ledger.created_by = $18"
-        " AND 'depletion_mm' = ANY($17::text[]) AND EXCLUDED.depletion_mm IS NOT NULL)"
+    states = (
+        "($16::text IS NULL AND 'depletion_mm' = ANY($17::text[])"
+        " AND EXCLUDED.depletion_mm IS NOT NULL)"
     )
+    takes = f"WHEN ({states} AND water_ledger.created_by = $18)"
     note = "';' || substr(water_ledger.decision, 6) || ';' LIKE '%;{};%'".format
     irrigation_unknown = (
         f"({note('irrigation_unobserved')} OR {note('irrigation_volume_untracked')})"
@@ -168,6 +175,13 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
     assert "WHEN $16::text IS NOT NULL THEN water_ledger.irrigation_reported_by" in update, (
         "a report on a manual or as-applied day must leave the reporter column alone"
     )
+    assert (
+        f"created_at = CASE WHEN {states} THEN now() ELSE water_ledger.created_at END,"
+        f" irrigation_reported_by = CASE WHEN {states} THEN NULL"
+        " WHEN (NOT water_ledger.created_by = $18 AND water_ledger.depletion_mm IS NOT NULL"
+        " AND 'irrigation_mm' = ANY($17::text[])"
+        " AND EXCLUDED.irrigation_mm > COALESCE(water_ledger.irrigation_mm, 0)) THEN $19 "
+    ) in update, "except for more water than the person's stored balance holds"
     assert "THEN CASE WHEN EXCLUDED.irrigation_mm IS NULL THEN NULL ELSE $19 END" in update, (
         "a full entry that clears the figure must clear the reporter"
     )
@@ -179,6 +193,61 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
         "a full entry takes any worker day the worker has not computed (a report opened it, or "
         "a farm-ledger projection opened it and later withdrew its figure, W1-13)"
     )
+
+
+def _chain(*rows):
+    """A person's 14 mm, then the worker's days: (days after it, decision, irrigation)."""
+    day = dt.date(2026, 11, 16)
+    base = {"etc_mm": 6.0, "rain_mm": 0.0, "rain_source": "station_observed", "raw_mm": 60.0}
+    person = {"ledger_date": day, "depletion_mm": 14.0, "created_by": "u", "decision": None}
+    worker = [
+        {
+            **base,
+            "ledger_date": day + dt.timedelta(days=after),
+            "depletion_mm": 50.0,
+            "created_by": AUTO_CREATED_BY,
+            "decision": decision,
+            "irrigation_mm": irrigation,
+            "taw_mm": 120.0,
+        }
+        for after, decision, irrigation in rows
+    ]
+    return [person, *worker]
+
+
+def _calibrated() -> str:
+    start = MeasuredStart(30.0, 2.0, dt.datetime(2026, 11, 17, 6, tzinfo=dt.UTC), "obs-1")
+    return f"auto:{CALIBRATED_ANCHOR_NOTE};{start.note()}"
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected", "stale_after"),
+    [
+        (
+            [(1, "auto:daily_balance", 0.0), (2, "auto:irrigation_unobserved", 5.0)],
+            [(20.0, "auto:daily_balance"), (21.0, "auto:irrigation_unobserved")],
+            None,
+        ),
+        # What the old start lacked is not inherited from the person's balance.
+        ([(1, "auto:irrigation_unknown_inherited", 0.0)], [(20.0, "auto:daily_balance")], None),
+        # Field capacity was assumed for want of the balance that is stated now.
+        (
+            [(1, "auto:bootstrap_assumed_field_capacity", 0.0)],
+            [(20.0, "auto:daily_balance")],
+            None,
+        ),
+        ([(3, "auto:bootstrap_assumed_field_capacity", 0.0)], [], None),
+        ([(1, _calibrated(), 0.0), (2, "auto:daily_balance", 0.0)], [], None),
+        ([(2, "auto:daily_balance", 0.0)], [], 2),  # a skipped day: it started from an estimate
+        ([(1, None, 9.0), (2, "auto:daily_balance", 0.0)], [], 2),  # day 1 holds water only
+    ],
+)
+def test_a_persons_balance_is_carried_as_far_as_it_reaches(rows, expected, stale_after):
+    chain = _chain(*rows)
+    updates, stale_from = plan_correction_recompute(chain)
+    assert [(u["depletion_mm"], u["decision"]) for u in updates] == expected
+    stale = None if stale_after is None else chain[0]["ledger_date"] + dt.timedelta(stale_after)
+    assert stale_from == stale
 
 
 async def test_an_empty_write_is_refused_before_the_database(wl_mod, monkeypatch):

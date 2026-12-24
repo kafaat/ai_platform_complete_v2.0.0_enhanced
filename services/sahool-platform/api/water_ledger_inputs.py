@@ -562,6 +562,75 @@ def rebuild_ledger_row(
     }
 
 
+def _rebuilt_on(row, day_before, auto_created_by: str) -> dict | None:
+    """The worker's ``row`` computed again on the row before it, or ``None`` when it cannot be."""
+    if not _row_rebuildable(row, auto_created_by) or float(row["rain_mm"]) < 0:
+        return None
+    if day_before is None or (row["ledger_date"] - day_before["ledger_date"]).days != 1:
+        day_before = None  # a skipped day: the row started from an estimate
+    return rebuild_ledger_row(
+        row,
+        start_depletion_mm=None if day_before is None else _finite(day_before["depletion_mm"]),
+        rain_mm=float(row["rain_mm"]),
+        rain_source=row["rain_source"],
+        taw_mm=float(row["taw_mm"]),
+        raw_mm=float(row["raw_mm"]),
+        day_before=day_before,
+    )
+
+
+def rests_on(row, day_before, auto_created_by: str = AUTO_CREATED_BY) -> bool | None:
+    """Is the stored balance of ``row`` the one ``day_before`` gives? ``None``: cannot be told.
+
+    Asked of the figures, not of ``updated_at``: any write to a row moves that (a report of
+    irrigation, say) while its balance still stands on what it was computed from.
+    """
+    again = _rebuilt_on(row, day_before, auto_created_by)
+    stored = _finite(row["depletion_mm"])
+    if again is None or stored is None:
+        return None
+    return abs(again["depletion_mm"] - stored) <= 0.011
+
+
+def plan_correction_recompute(rows, auto_created_by: str = AUTO_CREATED_BY):
+    """Carry a person's balance through the worker's days after it — pure.
+
+    ``rows`` ascending, the person's own first. Returns ``(updates, stale_from)``: the rebuilt
+    rows, and the first computed day that cannot be rebuilt (``None``: all were). The walk ends
+    at a day with a start of its own: another person's, a calibrated measurement, or a bootstrap
+    that does not follow a stated day.
+    """
+    from api.water_ledger_auto import _BOOTSTRAP_NOTE
+
+    updates: list[dict] = []
+    previous = rows[0]
+    for row in rows[1:]:
+        if row["created_by"] != auto_created_by:
+            break
+        if row["decision"] is None:
+            continue  # it holds water and no balance
+        notes = ledger_notes_from_decision(row["decision"]) or []
+        follows = (row["ledger_date"] - previous["ledger_date"]).days == 1
+        if measured_start(row) is not None or (_BOOTSTRAP_NOTE in notes and not follows):
+            break
+        # What the old start lacked is not inherited from the new one, and a day that assumed
+        # field capacity for want of a balance before it has one now.
+        gone = (_STALE_CHAIN_NOTE, _BOOTSTRAP_NOTE)
+        kept = ";".join(n for n in notes if n not in gone) or "daily_balance"
+        fixed = _rebuilt_on({**dict(row), "decision": "auto:" + kept}, previous, auto_created_by)
+        if fixed is None:
+            return updates, row["ledger_date"]
+        updates.append(
+            {
+                **fixed,
+                "ledger_date": row["ledger_date"],
+                "expected_depletion_mm": row["depletion_mm"],
+            }
+        )
+        previous = {**dict(row), **fixed}
+    return updates, None
+
+
 def reconcile_forecast_rain(
     prev,
     *,

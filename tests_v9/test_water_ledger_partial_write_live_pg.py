@@ -361,8 +361,8 @@ async def test_a_full_manual_entry_stays_the_persons_day(monkeypatch):
         await live.report(9.0)
         await live.worker()
         row = await live.today_row()
-        assert row["irrigation_reported_by"] is None, (
-            "a report on a manual entry must not hand the day to the worker"
+        assert (row["created_by"], row["irrigation_reported_by"]) == (live.farmer, live.farmer), (
+            "a report on a manual entry must not hand the day to the worker, nor pass unnoticed"
         )
         assert (row["irrigation_mm"], row["et0_mm"], row["depletion_mm"]) == (9.0, 5.0, 20.0), dict(
             row
@@ -456,7 +456,8 @@ async def test_a_persons_depletion_keeps_the_water_a_report_measured(monkeypatch
         await live.post(depletion_mm=20.0, confidence=0.9)
         row = await live.today_row()
         assert (row["created_by"], row["irrigation_mm"]) == (live.farmer, 12.0), dict(row)
-        assert (row["irrigation_reported_by"], row["confidence"]) == (live.farmer, 0.9), dict(row)
+        # Nobody reported water *after* this balance: the 12 mm are in it.
+        assert (row["irrigation_reported_by"], row["confidence"]) == (None, 0.9), dict(row)
 
 
 @pytest.mark.parametrize("body", [{"soil_moisture_pct": 31.0}, {"depletion_mm": None}])
