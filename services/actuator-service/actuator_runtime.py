@@ -441,12 +441,21 @@ async def _db():
             cut.cancel()
 
 
+def _to_give_up(memory: dict, tenant_of: Callable, newcomer: str):
+    """The key to drop from a full memory: the oldest of the tenant that holds the most.
+
+    So many entries of one tenant do not push out another tenant's few. On a tie ``newcomer``,
+    the tenant the room is for, gives up its own.
+    """
+    held = Counter(tenant_of(key) for key in memory)
+    most = max(held, key=lambda tenant: (held[tenant], tenant == newcomer))
+    return next(key for key in memory if tenant_of(key) == most)
+
+
 def _remember_device(tenant_id: str, device_id: str, record: dict | None) -> None:
     """Take over what the registry just answered to ``tenant_id`` about ``device_id``.
 
-    Only an owned device takes room. When there is none left, the tenant that holds the most
-    entries gives up the one it read longest ago: many devices of one tenant do not push out
-    another tenant's few.
+    Only an owned device takes room, and when there is none left ``_to_give_up`` makes it.
     """
     if not record or str(record.get("tenant_id") or "") != str(tenant_id):
         if _cached_close_target(device_id, tenant_id) is not None:
@@ -454,9 +463,9 @@ def _remember_device(tenant_id: str, device_id: str, record: dict | None) -> Non
         return
     _device_cache.pop(device_id, None)  # re-inserted last: the first entry is the oldest read
     if len(_device_cache) >= _DEVICE_CACHE_MAX:
-        held = Counter(known["tenant_id"] for known in _device_cache.values())
-        most = max(held, key=lambda tenant: (held[tenant], tenant == str(tenant_id)))
-        del _device_cache[next(d for d, k in _device_cache.items() if k["tenant_id"] == most)]
+        del _device_cache[
+            _to_give_up(_device_cache, lambda d: _device_cache[d]["tenant_id"], str(tenant_id))
+        ]
     _device_cache[device_id] = {
         "tenant_id": str(record.get("tenant_id") or ""),
         "type": str(record.get("type") or ""),
@@ -474,6 +483,8 @@ def _cached_close_target(device_id: str, tenant_id: str) -> dict | None:
 
 #: The registry gave no answer. For a CLOSE to a device not read before, that is not a refusal.
 _REGISTRY_UNREADABLE = frozenset({"device_registry_unavailable", "device_registry_error"})
+#: The registry answered that the tenant has no such device.
+_NOT_THIS_TENANTS = frozenset({"device_not_found", "device_tenant_mismatch"})
 
 
 def _close_bypass_reason(reason: str) -> bool:
@@ -658,7 +669,8 @@ def _requested_us(item: dict) -> int:
 # CLOSE does not wait. So each dispatched OPEN is compared, when it is queued, with every CLOSE
 # this service handled for that device: the rows of ``device_commands_log`` (any origin, any
 # outcome: whether or not it was delivered, somebody asked for a closed valve after asking for
-# this OPEN), and the memory below for a CLOSE that has no row.
+# this OPEN; one that was not sent because the same one had just been: ``_ask_again``), and the
+# two memories below for a CLOSE that has no row yet.
 #
 # Clocks: two requests of decision-service compare by its own ``requested_at``. A CLOSE of any
 # other origin has the time of its row (database clock) or of its arrival here (service clock).
@@ -679,12 +691,12 @@ def _note_close(
     key = (str(tenant_id).lower(), device_id)
     memory = _closes_to_repeat if repeat else _closes
     known = memory.pop(key, 0)  # re-inserted last: the first entry is the one longest untouched
-    memory[key] = max(known, requested_us or time.time_ns() // 1000)
-    if len(memory) > _CLOSES_MAX:
-        oldest = next(iter(memory))
-        del memory[oldest]
+    if len(memory) >= _CLOSES_MAX:
+        lost = _to_give_up(memory, lambda entry: entry[0], key[0])
+        del memory[lost]
         if repeat:
-            logger.error("the CLOSE to %s was not sent again: too many to repeat", oldest[1])
+            logger.error("the CLOSE to %s was not sent again: too many to repeat", lost[1])
+    memory[key] = max(known, requested_us or time.time_ns() // 1000)
 
 
 async def _dispatch_items(
@@ -874,6 +886,9 @@ async def _dispatch_items(
                 sent = False
                 receipt_status = "failed"
                 unsent_close = closing and device_reason in _REGISTRY_UNREADABLE
+                if closing and device_reason in _NOT_THIS_TENANTS:
+                    # Noted before anyone knew whose device it is. This tenant opens it neither.
+                    _closes.pop((str(tenant_id).lower(), device_id), None)
             if unsent_close:
                 logger.error(
                     "dispatched CLOSE %s to %s (tenant %s) was NOT confirmed as sent: %s; no "
@@ -2287,12 +2302,11 @@ async def _run_rules(
                     _IDEM_METRICS[_name] = _IDEM_METRICS.get(_name, 0) + 1
                 if not fire and is_safe_direction(cmd):
                     # Sent or not, it came after every OPEN asked for before it: one that still
-                    # waits for its turn, or is on its way, must not have the last word. Noted
-                    # before the question below, so that an OPEN it does not see yet sees this.
+                    # waits for its turn, or is on its way, must not have the last word.
                     _note_close(tenant_id, device, None)
                     # The same CLOSE is not repeated inside the window, unless the valve may have
                     # been opened since: then it is not the same CLOSE any more.
-                    fire = await _opened_since_last_close(tenant_id, device)
+                    fire = await _ask_again(tenant_id, device, cmd, str(row["rule_id"]))
                     if fire:
                         _dedup_last_fired[dedup_key] = time.monotonic()
                 if not fire:
@@ -2602,7 +2616,8 @@ async def _closed_since(conn, tenant_id: str, device_id: str, requested_us: int)
     An equal time counts as a CLOSE that came after. The caller holds the tenant's transaction;
     with no connection the answer is what this process remembers.
     """
-    latest = _closes.get((str(tenant_id).lower(), device_id), -1)
+    key = (str(tenant_id).lower(), device_id)
+    latest = max(_closes.get(key, -1), _closes_to_repeat.get(key, -1))
     if conn is not None:
         recorded = await conn.fetchval(_LATEST_CLOSE_SQL, tenant_id, device_id, _WIRE_ALIASES[1])
         latest = max(latest, int(recorded or -1))
@@ -2619,6 +2634,8 @@ SELECT EXTRACT(EPOCH FROM max(c.sent_at)) * 1000000 AS closed_us,
 """
 
 
+#: ``status`` of the record of a CLOSE that repeats one just sent (``_ask_again``).
+_ASKED_AGAIN = "close_asked_again"
 #: May the device have been opened after the latest CLOSE that may have reached it?
 _OPENED_SINCE_LAST_CLOSE_SQL = f"""
 SELECT EXISTS (
@@ -2631,20 +2648,46 @@ SELECT EXISTS (
         WHERE c.tenant_id = $1::uuid AND c.device_id = $2
           AND {_sql_canonical_command("c.command")} = ANY($4::text[])
           AND COALESCE(c.delivery_state, c.status)
-              NOT IN ('publish_failed', 'device_rejected', 'rejected', 'blocked', 'failed')))
+              NOT IN ('publish_failed', 'device_rejected', 'rejected', 'blocked', 'failed',
+                      '{_ASKED_AGAIN}')))
+"""
+#: One row per device, moved to the latest time its CLOSE was asked for and found to be the same
+#: as one just sent. It says when, for ``_LATEST_CLOSE_SQL``; a CLOSE that is sent after all has
+#: a row of its own. If another command has that id, nothing is changed and nothing returned.
+_ASK_AGAIN_SQL = f"""
+INSERT INTO device_commands_log AS c
+       (tenant_id, rule_id, device_id, command, payload, status, triggered_by, command_id, sent_at)
+VALUES ($1::uuid, $2::uuid, $3, $4, '{{"reason": "close_asked_again_within_dedup_window"}}',
+        '{_ASKED_AGAIN}', 'rule', '{_ASKED_AGAIN}_' || $3, clock_timestamp())
+ON CONFLICT (tenant_id, command_id) WHERE command_id IS NOT NULL
+DO UPDATE SET rule_id = EXCLUDED.rule_id, command = EXCLUDED.command,
+              sent_at = clock_timestamp()
+        WHERE c.status = '{_ASKED_AGAIN}'
+RETURNING true
 """
 
 
-async def _opened_since_last_close(tenant_id: str, device_id: str) -> bool:
-    """Is a CLOSE that repeats an earlier one needed again? Yes too when nobody can tell."""
+async def _ask_again(tenant_id: str, device_id: str, command: str, rule_id: str) -> bool:
+    """Record a CLOSE that repeats an earlier one, and say whether it must be sent all the same:
+    the valve may have been opened since, or nobody can tell, or there is no record.
+
+    The record is committed before the question is asked. An OPEN of another replica that the
+    question does not see yet then sees the record when it checks after its publish.
+    """
     try:
-        async with _db() as conn, conn.transaction():
-            await _set_tenant(conn, tenant_id)
-            return bool(
-                await conn.fetchval(
-                    _OPENED_SINCE_LAST_CLOSE_SQL, tenant_id, device_id, *_WIRE_ALIASES
+        async with _db() as conn:
+            async with conn.transaction():
+                await _set_tenant(conn, tenant_id)
+                await conn.execute("SET LOCAL synchronous_commit = on")
+                if not await conn.fetchval(_ASK_AGAIN_SQL, tenant_id, rule_id, device_id, command):
+                    return True
+            async with conn.transaction():
+                await _set_tenant(conn, tenant_id)
+                return bool(
+                    await conn.fetchval(
+                        _OPENED_SINCE_LAST_CLOSE_SQL, tenant_id, device_id, *_WIRE_ALIASES
+                    )
                 )
-            )
     except Exception as exc:  # noqa: BLE001
         logger.warning("a repeated CLOSE to %s is sent: no answer about it: %r", device_id, exc)
         return True

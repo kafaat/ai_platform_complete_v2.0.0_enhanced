@@ -298,8 +298,8 @@ Limits that remain after addendum 2:
 
       | Source | Covers |
       |---|---|
-      | The rows of `device_commands_log` | every page, a restart, every replica; a CLOSE from dispatch, the manual route, rules or compensation |
-      | The process's memory (4096 devices, the least recently closed forgotten first) | a CLOSE that has no row yet, and one that is still being retried |
+      | The rows of `device_commands_log` | every page, a restart, every replica; a CLOSE from dispatch, the manual route, rules or compensation, and one that was not repeated (point 31) |
+      | The process's memory (4096 devices for the closes noted, 4096 for those waiting for a row; when full, the tenant with the most gives up its own oldest) | a CLOSE that has no row yet, and one that is still being retried |
       | `later_close_requested_at` in decision-service's answer to the claim | a dispatched CLOSE that left no row, after a restart or on another replica |
 
     - *Overtaking.* A CLOSE takes no lock, so it can be recorded and sent while an OPEN is on its way:
@@ -399,8 +399,9 @@ Limits that remain after addendum 2:
 
 Limits that remain after addendum 3:
 - **A manual, rule or compensation CLOSE sent while the database is down, followed by a restart before
-  the database is back, is known to nobody.** An older dispatched OPEN that is still queued is then
-  sent. A dispatched CLOSE is covered by decision-service's answer.
+  the CLOSE was repeated with a row, is known to nobody.** An older dispatched OPEN that is still
+  queued is then sent. A dispatched CLOSE is covered by decision-service's answer. Point 31 says what
+  can be recovered.
 - The clocks of the two databases and of the service must agree. A dispatched OPEN requested within
   their difference of a manual, rule or compensation CLOSE can be taken for the other side of it.
 - A manual, rule or compensation CLOSE that the broker did not take is reported to its caller and not
@@ -511,7 +512,8 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
     order, those of different fields side by side (eight at most). What they open runs in one line per
     tenant. An OPEN that waited there does not run if a CLOSE came after its reading, nor if the reading
     is older than 30 s. A CLOSE that is not sent because the same one went out a moment ago (point 26)
-    counts as one that came.
+    counts as one that came. Its row (point 31) says so after a restart and on every replica: a dispatched
+    OPEN is then refused, a manual or rule OPEN that is already on its way is closed again (point 18).
 28. **An OPEN must still fit in its plan's window when it is sent.** decision-service already defined the
     window that way at creation (`duration_exceeds_plan_window`: the whole duration ends before
     `planned_end`). The claim now returns `plan_window_remaining_s`, and the actuator refuses with the
@@ -536,6 +538,34 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
     `publish_outcome_unknown`, otherwise after the short wait for the publish to be recorded. The row
     passes through `published`; `published_at` is then the row's own `sent_at`, the earliest moment it
     can have gone out. A signed `rejected` still settles nothing.
+31. **What a CLOSE forbids does not depend on what another tenant sends, nor on this process's
+    memory.** Measured on `8e964c83`: 4,200 made-up ids in another tenant's dispatch feed (21 cycles of
+    200) pushed the owner's entry out of the memory of closes. A restart does the same. An OPEN held by the
+    kill switch was then sent after a later CLOSE rule that had not been repeated (point 26: no row),
+    with no CLOSE after it; and after a CLOSE that still waited for its row, until the repeat.
+    - *A CLOSE that is not repeated has a row.* One per device, with the status `close_asked_again` and
+      no delivery state, moved to the latest time the CLOSE was asked for; no migration. It appears in
+      `/v1/commands`. It is committed before the service asks whether the valve was opened meanwhile, so
+      an OPEN of another replica sees the row, or the CLOSE sees the OPEN. If the row cannot be written,
+      the CLOSE is sent. Both steps share one database step, so the bounds of point 12 are the same.
+    - *A CLOSE that waits for its row* refuses older openings from the list it waits in, too.
+    - *The memory is shared fairly.* When it is full, the tenant with the most entries gives up its own
+      oldest one. A dispatched CLOSE is still noted before the registry is asked, so that no OPEN slips
+      in between, and forgotten when the registry says that the tenant has no such device.
+    - *A CLOSE sent while the database was silent, then a restart:*
+
+      | The CLOSE | The older dispatched OPEN after the restart |
+      |---|---|
+      | repeated with a row before the restart | refused |
+      | dispatched | refused, by decision-service's answer to the claim |
+      | manual, rule or compensation, v2 device | sent; the device refuses it by its counter |
+      | manual, rule or compensation, v1 device | **sent, and nothing refuses it**; it runs for at most its duration |
+
+      Nothing the service can read after the restart tells the last case from an ordinary one.
+      *Alternatives, for the owner to decide:* refusing after a restart every opening requested before
+      it (safe, but each deployment would drop the openings that wait, and a restart of another replica
+      is not seen); a retained message on the broker for each such CLOSE (a new contract with its own
+      access rules). Neither is built.
 
 **Alternatives.** A column or table for the end of an opening: refused, the rows already say it. A
 present counter for every end CLOSE: simpler, but devices would drop every opening approved before that
@@ -550,7 +580,13 @@ Limits of addendum 4:
 - Two OPENs requested in the same millisecond get their order from their ids. The device refuses the
   second one if its slot is the lower one, with or without this CLOSE, or if it is among the few slots
   that the repeats of the CLOSE have used.
-- A CLOSE rule that does not fire (its own cooldown, daily limit or time window) is no CLOSE for point 27.
+- A CLOSE rule that does not fire (its own cooldown, daily limit or time window) is no CLOSE for points
+  27 and 31.
+- With the database silent, a CLOSE sent without a row is known only to the process that sent it, until
+  its repeat about 5 s after the database answers. Another replica can send an older OPEN in that time;
+  the repeat then sends CLOSE again.
+- With more than 4096 closes in memory, an entry can still be lost: that of a tenant with very many
+  devices, or of any tenant when several others fill it together. The rows are not affected.
 - A device that was removed or replaced keeps the alarm until its last such OPEN is seven days old. There
   is no way to clear it by hand.
 - The scenarios of the alert rules (`prometheus/tests/valves.test.yml`) passed with `promtool` 2.53.0.

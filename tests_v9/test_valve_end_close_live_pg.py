@@ -36,6 +36,7 @@ from test_actuator_open_duration_live_pg import (  # noqa: E402, F401 — fixtur
     dispatch,
     line,
     manual,
+    process,
     runtime,
     silenced,
     unreachable,
@@ -159,25 +160,15 @@ def _configure(service, monkeypatch, tenant: str) -> None:
 
 
 @pytest.fixture
-async def replica(runtime, world, monkeypatch):  # noqa: F811
-    """``await replica()``: another process of the service: its own memory and its own pool."""
-    pools = []
+async def replica(process, world, monkeypatch):  # noqa: F811
+    """``await replica()``: another process of the service, set up as ``service`` is."""
 
     async def start():
-        spec = harness.importlib.util.spec_from_file_location(
-            "actuator_runtime_replica", harness.SERVICE / "actuator_runtime.py"
-        )
-        module = harness.importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        pool = await harness.asyncpg.create_pool(harness._APP_DSN, min_size=1, max_size=3)
-        pools.append(pool)
-        monkeypatch.setattr(module, "_pool", pool)
+        module = await process()
         _configure(module, monkeypatch, world[0])
         return module
 
-    yield start
-    for pool in pools:
-        pool.terminate()
+    return start
 
 
 @pytest.fixture
@@ -1303,6 +1294,7 @@ async def test_an_open_in_between_ends_the_deduplication_of_a_close_rule(
     world,
     valve,
     manual,
+    process,
     replica,
     monkeypatch,
     between,  # noqa: F811
