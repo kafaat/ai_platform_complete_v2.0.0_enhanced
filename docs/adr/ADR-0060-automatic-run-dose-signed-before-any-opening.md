@@ -5,10 +5,12 @@
 - **Date:** 2026-12-24
 - **Base:** `main` at `4acef527` joined with the farm and irrigation carrier (#2038), `803d750e`.
 - **Scope:** `shared/automatic_irrigation_run.py`; the platform's `irrigation_engineering_workspace.py`,
-  `irrigation_state_guard.py`, `irrigation_models.py` and `routers/irrigation_recommendation.py`;
-  decision-service's `persistence.py` and `main.py`; the flag in `docker-compose.v9.yml` and
+  `irrigation_state_guard.py`, `irrigation_models.py`, `irrigation_commissioning_runtime.py`,
+  `routers/irrigation_recommendation.py`, `routers/irrigation_engineering.py` and
+  `routers/irrigation.py`; migration v321; decision-service's `persistence.py` and `main.py`; the flag in `docker-compose.v9.yml` and
   `.env.example`.
-- **Origin:** branch `claude/automatic-run-dose-source-20261224`, slice S3 of the Farm180 loop.
+- **Origin:** branches `claude/automatic-run-dose-source-20261224` (slice S3 of the Farm180 loop) and
+  `claude/valve-flow-soak-evidence-20261224` (its two missing records).
 - **Not in it:** running the openings, reserving, settling, the outcome and the approver's screen.
 
 ## Context
@@ -34,7 +36,10 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
 
 | Question | Proposed |
 |---|---|
-| How recent must the metered run be? | 30 days, counted to the END of the window (`FLOW_EVIDENCE_MAX_AGE_DAYS`) |
+| How long does each proof hold? | A metered run 30 days, a commissioning test 180, counted to the END of the window (`FLOW_EVIDENCE_MAX_AGE_DAYS`) |
+| Which flow tests are plausible? | 60 s to 24 h, and 0.1 to 1000 m3/h (`FLOW_TEST_SEC`, `FLOW_TEST_M3_H`; the same numbers in v321) |
+| Who approves a flow test? | A second person with the `irrigation` specialty |
+| Who is "the agronomist"? | Whoever holds the `irrigation` specialty now, not the role of that name |
 | May the window outlive the evidence? | No: neither the water evidence's validity nor the flow's |
 | Does a single opening need a soak? | No; the run then states no soak |
 | Rounding | The total time is cut down to whole seconds and shared equally by the fewest openings |
@@ -44,7 +49,8 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
 1. **The platform seals `automatic_execution_source`** when a request names `automatic_execution`,
    which holds a season and a window and nothing else. Every number comes from a record: the net
    depth from the advice, efficiency and area from the field, the valve from `irrigation_valves`,
-   the flow from that valve's newest verified `measured_meter` run (volume over confirmed time).
+   the flow from that valve's newest proof (an approved commissioning test, or a verified
+   `measured_meter` run: volume over time), the soak from the field's newest record.
    `irrigation_valves.flow_rate_lpm` and `fields.flow_rate_m3h` are typed by hand and never read.
 2. **What is unknown is refused by name** (409) and nothing is submitted: efficiency, area, no
    valve, more than one valve, an actuator that also moves another valve, unproven or stale flow, a
@@ -67,17 +73,56 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
 7. **It opens nothing.** An execution request that opens water under such a plan is refused
    (`automatic_run_has_no_runner`) until the runner exists. A close stays free.
 
-## What no table records today
+## Where the evidence is recorded (migration v321)
 
-| Evidence | Finding | Where it would go |
+Two of the proofs had no place. Both now live in `irrigation_commissioning_tests_v2` (v186), as
+append-only events of one record: `recorded`, `approved`, `withdrawn`.
+
+| | Valve flow test (`valve_flow`) | Field soak (`field_soak`) |
 |---|---|---|
-| A field's soak, who set it, when | No column or table. Every run of two or more openings is refused (`automatic_soak_missing`) | An append-only table keyed by tenant and field: `soak_sec`, `set_by`, `reason`, `set_at` |
-| A commissioning test per valve | `irrigation_commissioning_tests_v2` has no writer and no valve or device column | Add `valve_id`, `actuator_device_id` and a measured flow in m3/h, with a writer |
-| A metered run per valve | The place exists (`as_applied_irrigation_runs` with its truth), but `record_automatic_irrigation_as_applied` has no runtime caller (ADR-0049) | The settlement slice (S4) |
+| Who records | Anyone with `irrigation:manage` | A person who holds the `irrigation` specialty now |
+| What | Volume, duration, instrument, end time. The server computes the flow; a typed flow is refused (422) | Whole seconds, 0 to 86,400, and a reason |
+| Approval | ANOTHER person who holds the `irrigation` specialty, naming the digest of the test they saw | None: the specialist decides alone |
+| Withdrawal | A specialist, or whoever recorded it, alone and with a reason | A specialist, with a reason |
+| Which counts | The newest APPROVED test by test time | The newest by order of writing |
 
-So in production no valve has an accepted proof yet, and switching the flag on refuses every
-automatic run by name. The first proof has to come from a commissioning test, or from a metered run
-that somebody opens under another authority.
+1. **An older record never comes back.** Withdrawing the one that counts leaves none. A test that is
+   pending, withdrawn, dated ahead or outside the plausible limits never counts.
+2. **Another actuator or another field voids the flow proof.** A trigger stamps
+   `irrigation_valves.binding_changed_at` when either changes. A test counts only if it began after
+   that, and so does a metered run; fitting the first actuator again does not revive them.
+3. **The newest proof of either kind is the only one asked.** An older commissioning test does not
+   answer for a newer metered run that expired.
+4. **The specialty is the server-side grant of ADR-0052** (v317), read in the same transaction. It is
+   required here whatever `SAHOOL_SPECIALTY_ENFORCE` says, because these records let water flow
+   without a person.
+5. **The database holds the rules on its own**: author is the session's user, second person, present
+   actuator, dates, limits, one approval and one withdrawal per record, no UPDATE, DELETE or
+   TRUNCATE. The specialty is checked by the route only.
+6. **Written through an existing route**, `POST /api/v1/irrigation/engineering/commissioning/certificates`,
+   whose body may now name a `record`: `valve_flow_test`, `valve_flow_approval`, `field_soak` or
+   `withdrawal`. An `Idempotency-Key` is required. `GET /api/v1/irrigation/valves` shows the test that
+   counts, the one that waits, with the digest to approve, and the field's soak.
+
+**The approval rule was chosen, not decided by the owner.** It copies two neighbours: v186's
+certificate, whose issuer cannot be its reviewer, and `require_specialist_approver` (ADR-0052), which
+manual irrigation already uses. The other candidate was ADR-0045's water sample, where one specialist
+is enough for a routine result; a valve's flow scales every opening after it, so it was not used.
+
+**Why this table.** It is the commissioning evidence table, the platform owns it, and nothing had
+ever written to it. The platform is also the only service that can read the specialty grants. A soak
+is a setting, not a test: its `outcome` is `not_graded` and the column says so. A table of its own
+would be cleaner, and needs an owner exception to the platform's shrink ratchet.
+
+**Why not Farmland wave 5** (ADR-0057, v320, #2034). Its asset register belongs to
+field-management-service, which cannot read the grants; its assets have a kind `valve` but no
+reference to an `irrigation_valves` row; and its as-built record compares area and efficiency with
+a design, with no measured flow, approval or withdrawal. Once an asset can name the irrigation valve
+it stands for, it can point at these records by `test_id`; nothing is copied.
+
+Still without a place in production: a metered run per valve. `record_automatic_irrigation_as_applied`
+has no runtime caller (ADR-0049); that is the settlement slice (S4). A commissioning test is
+therefore the first proof a valve can get.
 
 ## Alternatives considered
 
@@ -102,8 +147,11 @@ that somebody opens under another authority.
 - The flow is the average of one run. Pressure that changes during a longer run is not modelled; the
   meter at settlement is what says how much was delivered.
 - The meter wins over flow x time when they disagree (ADR-0049), and is accepted as proof here too.
-- `set_by` names whoever set the soak. That the person is an agronomist must be enforced where the
-  soak is written, once it has a place.
+- A soak or test withdrawn after the run was approved does not cancel that decision: the numbers
+  were sealed. The runner (S5) must read both records again before every opening.
+- A specialty that is revoked later does not void what its holder recorded; a withdrawal does.
+- A metered run from before the valve was registered here proves nothing.
+- There is no screen for recording, approving or withdrawing yet.
 - The reservation reads `max_irrigation_mm`. This source has `target_depth_mm` (gross) and
   `target_volume_m3` instead, and refuses that key in a plan: S4 and S5 must read the signed volume.
-- No device was run. Weather, soil and (in one test) the soak are simulated in the live tests.
+- No device was run. Weather and soil are simulated in the live tests.

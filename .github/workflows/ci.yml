@@ -1891,8 +1891,9 @@ jobs:
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_irrigation_measured_evidence_journey_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # ADR-0060: an automatic run is sealed from records, recomputed by decision-service, approved
-      # by a signed person and planned unchanged. Real platform routes, as-applied producer and
-      # decision-service process. The flag turns any skip into a failure.
+      # by a signed person and planned unchanged. Its flow and soak come from records (v321). Real
+      # platform routes, as-applied producer and decision-service process. The flag turns any skip
+      # into a failure.
       - name: Automatic irrigation run, from records to a plan (ADR-0060, real-PG)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
@@ -1903,7 +1904,7 @@ jobs:
           WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
           AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_automatic_run_source_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_automatic_run_source_live_pg.py tests_v9/test_valve_flow_soak_records_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # F-D04 (v288): a model promotion writes its serving alias pending_external_ack, never
       # active, and the model worker claims each promotion once (requested | blocked | skipped),
       # so the default disabled configuration does not re-pick it every cycle. Real writer on a
