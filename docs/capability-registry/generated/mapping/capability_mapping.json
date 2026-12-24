@@ -85604,7 +85604,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 242
+          "line": 245
         },
         {
           "source": "services/ai_agronomist/tool_loop.py",
@@ -106785,7 +106785,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 360
+          "line": 363
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",
@@ -109799,7 +109799,7 @@
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "source_read",
-          "line": 116
+          "line": 117
         },
         {
           "source": "services/knowledge-graph/main.py",
