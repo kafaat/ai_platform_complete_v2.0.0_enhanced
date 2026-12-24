@@ -17,7 +17,16 @@ TOKEN = "fixture-agent-token"
 
 
 @pytest.fixture
-def routed(monkeypatch):
+def verified_actor():
+    return {
+        "sub": SCOPE["user_id"],
+        "tenant_id": SCOPE["tenant_id"],
+        "_mcp_bearer": "user-jwt",
+    }
+
+
+@pytest.fixture
+def routed(monkeypatch, verified_actor):
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", TOKEN)
     monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", secrets.token_urlsafe(32))
     supervisor = load_service_main(
@@ -26,11 +35,7 @@ def routed(monkeypatch):
     monkeypatch.setitem(
         supervisor.app.dependency_overrides,
         supervisor._get_current_user,
-        lambda: {
-            "sub": SCOPE["user_id"],
-            "tenant_id": SCOPE["tenant_id"],
-            "_mcp_bearer": "user-jwt",
-        },
+        lambda: verified_actor,
     )
     monkeypatch.setattr(supervisor, "PLATFORM_URL", "http://platform.test")
     monkeypatch.setenv("AGRIAI_ENGINE_URL", "http://engine.test")
@@ -128,12 +133,59 @@ def test_invalid_scenario_does_not_invoke_engine(routed, body, status):
 def test_unscoped_or_internal_operation_never_reaches_owner_or_engine(routed):
     client, calls, _ = routed
     assert client.post("/v1/agriai/simulate", json={}).status_code == 422
-    assert (
-        client.post(
-            "/v1/agriai/plan", params={**QUERY, "farm_id": ["farm-a", "farm-b"]}, json={}
-        ).status_code
-        == 422
-    )
     assert client.post("/v1/agriai/recommend", params=QUERY, json={}).status_code == 404
     assert client.post("/v1/agriai/replay/verify", params=QUERY, json={}).status_code == 404
     assert calls == []
+
+
+@pytest.mark.parametrize("scope_key", ["farm_id", "field_id"])
+def test_duplicate_scope_parameter_is_rejected_before_owner_lookup(routed, scope_key):
+    client, calls, _ = routed
+    response = client.post(
+        "/v1/agriai/plan",
+        params={**QUERY, scope_key: [QUERY[scope_key], "another-id"]},
+        json={},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "agriai_ambiguous_scope"
+    assert calls == []
+
+
+@pytest.mark.parametrize("scope_key", ["farm_id", "field_id"])
+def test_scope_identifier_rejects_spaces_before_owner_lookup(routed, scope_key):
+    client, calls, _ = routed
+    response = client.post("/v1/agriai/plan", params={**QUERY, scope_key: "invalid id"}, json={})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", scope_key]
+    assert calls == []
+
+
+def test_non_json_content_type_is_rejected_before_owner_lookup(routed):
+    client, calls, _ = routed
+    response = client.post(
+        "/v1/agriai/plan", params=QUERY, content=b"{}", headers={"Content-Type": "text/plain"}
+    )
+    assert response.status_code == 415
+    assert response.json()["detail"] == "agriai_json_required"
+    assert calls == []
+
+
+@pytest.mark.parametrize("claim", ["sub", "tenant_id"])
+def test_missing_verified_actor_claim_is_rejected_before_owner_lookup(
+    routed, verified_actor, claim
+):
+    client, calls, _ = routed
+    del verified_actor[claim]
+    response = client.post("/v1/agriai/plan", params=QUERY, json={})
+    assert response.status_code == 401
+    assert response.json()["detail"] == "agriai_actor_required"
+    assert calls == []
+
+
+def test_unexpected_engine_error_is_mapped_to_bad_gateway(routed):
+    client, calls, replies = routed
+    replies["engine.test"] = 500, {"detail": "internal engine error"}
+    response = client.post("/v1/agriai/plan", params=QUERY, json={})
+    assert response.status_code == 502
+    assert response.json()["detail"] == "agriai_engine_unavailable"
+    assert [request.url.host for request in calls] == ["platform.test", "engine.test"]
