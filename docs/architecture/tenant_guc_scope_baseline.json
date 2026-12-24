@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "f3aac41ca99b99e1a0636622499f775d57276256",
+  "measured_on": "428dbf69baa33029de2b6ce44ca46da5d359c200",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "59b721c557e71c3621e8674864477ab4e96d5e68152baa4b57bf580650a70e32",
+  "measurement_input_digest": "d37fbf81baa383442a72ea488e08a1c6464d89dd6d2af4e00876e40fda750f18",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "8ccb1652d0f5722b1d2c821c64ee539724e8f100c7c048ad9b588c8e187cb462",
+  "measurement_basis_digest": "462a81eb0849ae1e4c63767f946eccdc2ddf4e33daf7ede6898aa2c2481719b0",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -64,7 +64,7 @@
     },
     {
       "path": "services/actuator-service/actuator_runtime.py",
-      "sha256": "2daa640936a927a17bcc9826f32e198c09b815a2a77328d26b3d515cc9f55619"
+      "sha256": "6f1a3ca361dc77a019fe2e38c8253a81bc6d55fb1b33c5cbce5e30e60260fe36"
     },
     {
       "path": "services/auth/main.py",
@@ -96,7 +96,7 @@
     },
     {
       "path": "services/field-management-service/main.py",
-      "sha256": "e5d4803dd252bad62b63119edcd86849a3052813b74a6bff2c27e9545bc0decd"
+      "sha256": "90ebf2c8925ed5f70da93614d78380f4992625252e28c3fb12d1f9550d65827c"
     },
     {
       "path": "services/guardrails-engine/human_in_loop.py",
@@ -297,7 +297,7 @@
   ],
   "baseline": "GUC-SCOPE-GUARD-SEES-ONE-FILE-01",
   "offenders": [
-    "services/actuator-service/actuator_runtime.py:2522",
+    "services/actuator-service/actuator_runtime.py:2531",
     "services/auth/main.py:993",
     "services/raster-service/cache_invalidation_worker.py:126",
     "services/sahool-platform/api/phase_runtime_store.py:100",

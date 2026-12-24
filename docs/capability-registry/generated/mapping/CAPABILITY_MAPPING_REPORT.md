@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **49**
-- Files scanned: **8332**
-- Ambiguous artifacts queued: **305**
-- Unmapped artifacts queued: **3954**
+- Files scanned: **8341**
+- Ambiguous artifacts queued: **308**
+- Unmapped artifacts queued: **3956**
 
 ## Capability coverage
 
@@ -31,7 +31,7 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 5 | 93 | 60 | 15 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 51 | 6 |
-| FM-002 | farm_management | 43 | 47 | 100 | 34 | 22 | 36 | 89 | 7 |
+| FM-002 | farm_management | 45 | 52 | 100 | 35 | 22 | 36 | 90 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 18 | 7 |
 | FM-004 | farm_management | 35 | 82 | 74 | 48 | 19 | 17 | 76 | 7 |
 | FM-005 | farm_management | 14 | 0 | 0 | 15 | 5 | 1 | 9 | 5 |
@@ -62,7 +62,7 @@
 | OPS-004 | operations | 3 | 12 | 14 | 10 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| OPS-007 | operations | 1 | 0 | 9 | 1 | 5 | 1 | 4 | 6 |
+| OPS-007 | operations | 2 | 4 | 27 | 2 | 5 | 1 | 5 | 7 |
 | OPS-008 | operations | 1 | 7 | 0 | 0 | 0 | 0 | 0 | 2 |
 | PA-001 | precision | 9 | 34 | 8 | 4 | 2 | 0 | 12 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -78,7 +78,7 @@
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 29 | 6 |
-| SEC-001 | security | 17 | 20 | 100 | 46 | 0 | 0 | 100 | 5 |
+| SEC-001 | security | 17 | 20 | 100 | 47 | 0 | 0 | 100 | 5 |
 | SEC-002 | security | 4 | 5 | 0 | 15 | 0 | 0 | 9 | 4 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 21 | 17 | 5 | 5 | 15 | 7 |

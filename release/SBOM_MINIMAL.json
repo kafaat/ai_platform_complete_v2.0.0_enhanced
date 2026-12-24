@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f465d0cbf68680b98c05e177626c7ab7b81a08bb9cdcac5f11b2b2a26f20599"
+          "content": "0013545687b82e63610afbf3bced677803663f7c109d57aee3abb5fab9c0b21f"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -9155,7 +9155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b5fd7a2a3eeb8dd1f310a63e53a4c3d27e219c9193aece00d592ecdd2bcd9428"
+          "content": "8f0ead496df2051379c801f6b1c67db97bdac842110e11d5a49f7c867f4cc0cb"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9175,7 +9175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "500fe1358ef37e4f973d3eacaff038001ac776d2e34ce8a28ef9ea5b8919eedf"
+          "content": "1d0d5d44f57c9fe2f67a05d0410e6a3d97d85078142ebfee8c461051968ed9eb"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -9185,7 +9185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0e86e2b2648d46d6beef52c583e60a560b6e5cb1c0992e13a86ab425ea013180"
+          "content": "6403a0496727d13090c9d20a0cb31a9609ce19d456e8cbc4e96e13881125c8db"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -9255,7 +9255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "72212f7ad2effb01fab37c1bb19577b81ddc4f9da1af5873431fcba7b56513d1"
+          "content": "68c2d5eecbfbfb757a217cc6680a391bb428638876deae7bbd8d13316d03f2b2"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11889,6 +11889,26 @@
         }
       ],
       "name": "migrations/v31_fields_manager.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "de26511d286320704cfc0fc7a3bf54ee4e2a77d847cf73cfd060759451d92768"
+        }
+      ],
+      "name": "migrations/v320_corrective_findings_assets_as_built.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f1bd9db0b175790b930e3e5fbb3b53697e5fd849694d41609a6213a3e846451f"
+        }
+      ],
+      "name": "migrations/v320_corrective_findings_assets_as_built.sql",
       "type": "file"
     },
     {
@@ -19475,7 +19495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2daa640936a927a17bcc9826f32e198c09b815a2a77328d26b3d515cc9f55619"
+          "content": "6f1a3ca361dc77a019fe2e38c8253a81bc6d55fb1b33c5cbce5e30e60260fe36"
         }
       ],
       "name": "services/actuator-service/actuator_runtime.py",
@@ -22535,6 +22555,46 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "6b1976971efa485fe8fd44170c0fb7ab9deab429b45077a3f3db405700f4bd4d"
+        }
+      ],
+      "name": "services/field-management-service/fm_as_built.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "52392b95abcbe968343dd721af1675664d9f3422e490009b40e538a75b194318"
+        }
+      ],
+      "name": "services/field-management-service/fm_corrective_findings.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "254c96bef8c4c865277f146dad83fa9e868221331976a7181b6466c0d0fc2137"
+        }
+      ],
+      "name": "services/field-management-service/fm_farm_assets.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3864062323d10e43039f03a826e6584c45221cf3ac28679c3e31d5de18e9d01b"
+        }
+      ],
+      "name": "services/field-management-service/fm_farm_scope.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "e1662e6b6a5f5f7a739305a6388fe1675e2598ea40328c4f8943d5cdc9fbf2ce"
         }
       ],
@@ -22635,7 +22695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e5d4803dd252bad62b63119edcd86849a3052813b74a6bff2c27e9545bc0decd"
+          "content": "90ebf2c8925ed5f70da93614d78380f4992625252e28c3fb12d1f9550d65827c"
         }
       ],
       "name": "services/field-management-service/main.py",
@@ -22659,6 +22719,16 @@
         }
       ],
       "name": "services/field-management-service/test_fm_task_authority_live_pg.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "89737022b0761ba06be587a63f8f84c423a008db42bf0a324d3ef8616b0d289b"
+        }
+      ],
+      "name": "services/field-management-service/tests/test_corrective_findings_assets_unit.py",
       "type": "file"
     },
     {

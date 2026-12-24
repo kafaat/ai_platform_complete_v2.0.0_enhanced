@@ -1288,6 +1288,87 @@
   },
   {
     "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 377,
+    "method": "POST",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings",
+    "handler": "raise_finding",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 393,
+    "method": "GET",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings",
+    "handler": "list_findings",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 435,
+    "method": "GET",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}",
+    "handler": "read_finding",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 450,
+    "method": "POST",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}/actions",
+    "handler": "act_on_finding",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 465,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets",
+    "handler": "register_asset",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 478,
+    "method": "GET",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets",
+    "handler": "list_assets",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 521,
+    "method": "GET",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}",
+    "handler": "read_asset",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 536,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions",
+    "handler": "revise_asset",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 552,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built",
+    "handler": "record_as_built",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
     "line": 348,
     "method": "POST",
@@ -1505,7 +1586,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 241,
+    "line": 261,
     "method": "GET",
     "path": "/healthz",
     "handler": "healthz",
@@ -1514,7 +1595,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 246,
+    "line": 266,
     "method": "GET",
     "path": "/health",
     "handler": "legacy_health",
@@ -1523,7 +1604,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 251,
+    "line": 271,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -1532,7 +1613,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 293,
+    "line": 313,
     "method": "GET",
     "path": "/contract",
     "handler": "contract",
@@ -1541,7 +1622,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 317,
+    "line": 337,
     "method": "GET",
     "path": "/",
     "handler": "root",
@@ -1550,7 +1631,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 326,
+    "line": 346,
     "method": "GET",
     "path": "/internal/fields/{field_id}",
     "handler": "internal_get_field",
@@ -1559,7 +1640,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 358,
+    "line": 378,
     "method": "GET",
     "path": "/internal/fields",
     "handler": "internal_list_fields",

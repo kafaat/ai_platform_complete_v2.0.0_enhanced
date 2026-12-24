@@ -3,10 +3,10 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `200c5c9d49dc727d22a845e995921ebd83f940a02025b635617597e8aa18c9b1`
+- fingerprint: `5137d211de58a24ca375f1b5955d2ed29918a260aec21c1325e5d8f7f100dc74`
 - components: **37** (backend: 33)
-- route rows: **1197** → unique method/path: **1073**
-- capabilities (derived, uncurated): **856**
+- route rows: **1206** → unique method/path: **1082**
+- capabilities (derived, uncurated): **857**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
 - UI waivers pending U4 classification: **55**
@@ -22,7 +22,7 @@
 | decision-service | service | decision-governance | sahool-decision-service | 44 | True |
 | edge-inference | service | edge | sahool-edge | 0 | True |
 | erp-bridge | service | erp-projection | odoo-bridge, sahool-erp-bridge | 15 | True |
-| field-management-service | service | fields-internal | sahool-field-management | 43 | True |
+| field-management-service | service | fields-internal | sahool-field-management | 48 | True |
 | field-segmentation | service | fields-boundary | sahool-field-segmentation | 0 | True |
 | frontend | frontend | user-interface | sahool-frontend | 0 | None |
 | gis-workflow-service | tool_bundle | gis-publication | — | 2 | None |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1420**
-- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=798, ROUTES_TO=86, WRITES=461
+- ARCH-S2 dependency truth: `PASS` — edges **1445**
+- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=818, ROUTES_TO=86, WRITES=466
 
 ## Governance gates (U3/U4)
 

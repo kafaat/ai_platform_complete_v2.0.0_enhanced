@@ -33,11 +33,11 @@
     "services.video-processor.main:app",
     "services.weather-service.main:app"
   ],
-  "definition_count": 279,
+  "definition_count": 281,
   "definitions": [
     {
       "kind": "app",
-      "line": 4343,
+      "line": 4356,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -217,6 +217,24 @@
     },
     {
       "kind": "router",
+      "line": 53,
+      "module": "services.field-management-service.fm_corrective_findings",
+      "node_id": "services.field-management-service.fm_corrective_findings:router",
+      "route_count": 4,
+      "statically_reachable": true,
+      "symbol": "router"
+    },
+    {
+      "kind": "router",
+      "line": 46,
+      "module": "services.field-management-service.fm_farm_assets",
+      "node_id": "services.field-management-service.fm_farm_assets:router",
+      "route_count": 5,
+      "statically_reachable": true,
+      "symbol": "router"
+    },
+    {
+      "kind": "router",
       "line": 52,
       "module": "services.field-management-service.fm_scouting_drafts",
       "node_id": "services.field-management-service.fm_scouting_drafts:reviewer_router",
@@ -262,7 +280,7 @@
     },
     {
       "kind": "app",
-      "line": 44,
+      "line": 47,
       "module": "services.field-management-service.main",
       "node_id": "services.field-management-service.main:app",
       "route_count": 7,
@@ -2547,7 +2565,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 97,
+  "include_edge_count": 99,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2578,7 +2596,7 @@
     },
     {
       "expression": "_task_inspection_router",
-      "line": 62,
+      "line": 79,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2587,7 +2605,7 @@
     },
     {
       "expression": "_verification_router",
-      "line": 63,
+      "line": 80,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2596,7 +2614,7 @@
     },
     {
       "expression": "_task_costs_router",
-      "line": 64,
+      "line": 81,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2605,7 +2623,7 @@
     },
     {
       "expression": "_scouting_drafts_router",
-      "line": 65,
+      "line": 82,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2614,7 +2632,7 @@
     },
     {
       "expression": "_scouting_draft_reviewer_router",
-      "line": 66,
+      "line": 83,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2622,8 +2640,26 @@
       "target": "services.field-management-service.fm_scouting_drafts:reviewer_router"
     },
     {
+      "expression": "_corrective_findings_router",
+      "line": 85,
+      "module": "services/field-management-service/main.py",
+      "prefix": null,
+      "resolved": true,
+      "source": "services.field-management-service.main:app",
+      "target": "services.field-management-service.fm_corrective_findings:router"
+    },
+    {
+      "expression": "_farm_assets_router",
+      "line": 86,
+      "module": "services/field-management-service/main.py",
+      "prefix": null,
+      "resolved": true,
+      "source": "services.field-management-service.main:app",
+      "target": "services.field-management-service.fm_farm_assets:router"
+    },
+    {
       "expression": "_build_scouting_router(_require_tenant, lambda: _connect())",
-      "line": 235,
+      "line": 255,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": false,
@@ -2632,7 +2668,7 @@
     },
     {
       "expression": "_build_task_authority_router(_require_tenant, lambda: _connect())",
-      "line": 237,
+      "line": 257,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": false,
@@ -3423,7 +3459,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "58b598ef2951705a20b9accbb5b053b2d2e095b180065678e35bdaa5e51fa43e",
+  "inventory_sha256": "9f78595acb7f37b96062c8802cf149c48009726076a24bb112820809fb5c6fd5",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -5828,9 +5864,9 @@
     }
   ],
   "production_certified": false,
-  "reachable_node_count": 39,
-  "resolved_include_edge_count": 9,
-  "router_with_routes_count": 249,
+  "reachable_node_count": 41,
+  "resolved_include_edge_count": 11,
+  "router_with_routes_count": 251,
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
@@ -5855,7 +5891,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/field-management-service/main.py",
-      "line": 235,
+      "line": 255,
       "module": "services.field-management-service.main",
       "source": "services.field-management-service.main:app",
       "target_expression": "_build_scouting_router(_require_tenant, lambda: _connect())"
@@ -5863,7 +5899,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/field-management-service/main.py",
-      "line": 237,
+      "line": 257,
       "module": "services.field-management-service.main",
       "source": "services.field-management-service.main:app",
       "target_expression": "_build_task_authority_router(_require_tenant, lambda: _connect())"

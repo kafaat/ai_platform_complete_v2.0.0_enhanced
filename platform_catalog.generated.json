@@ -1944,17 +1944,40 @@
     },
     {
       "approval_required": false,
+      "capability_id": "field-management-service.internal.field-tasks.farms",
+      "consumers": [],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /internal/field-tasks/farms/{farm_id}/assets",
+        "GET /internal/field-tasks/farms/{farm_id}/assets/{asset_id}",
+        "POST /internal/field-tasks/farms/{farm_id}/assets",
+        "POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built",
+        "POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions"
+      ],
+      "idempotency_required": false,
+      "kind": "mixed",
+      "owner": "field-management-service",
+      "producer": "field-management-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "field-management-service.internal.field-tasks.fields",
       "consumers": [],
       "curated": false,
       "derived_from": "route",
       "entrypoints": [
+        "GET /internal/field-tasks/fields/{field_id}/corrective-findings",
+        "GET /internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}",
         "GET /internal/field-tasks/fields/{field_id}/inspection-assignees",
         "GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
         "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff",
         "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-context",
         "GET /internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id}",
         "GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}",
+        "POST /internal/field-tasks/fields/{field_id}/corrective-findings",
+        "POST /internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}/actions",
         "POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
         "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept",
         "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding",
@@ -16165,7 +16188,12 @@
       "domain": "fields-internal",
       "owns": {
         "tables": [
+          "asset_as_built_versions",
           "boundary_extraction_jobs",
+          "corrective_finding_events",
+          "corrective_findings",
+          "farm_asset_revisions",
+          "farm_assets",
           "farm_business_units",
           "farm_energy_records",
           "farm_equipment_records",
@@ -18120,7 +18148,7 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 856,
+    "capabilities": 857,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 101,
     "capabilities_idempotent": 80,
@@ -18131,9 +18159,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1197,
+    "route_rows": 1206,
     "ui_waivers": 55,
-    "unique_method_path": 1073
+    "unique_method_path": 1082
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18396,7 +18424,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "200c5c9d49dc727d22a845e995921ebd83f940a02025b635617597e8aa18c9b1",
+  "fingerprint": "5137d211de58a24ca375f1b5955d2ed29918a260aec21c1325e5d8f7f100dc74",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18450,16 +18478,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1420,
+      "edge_count": 1445,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 798,
+        "READS": 818,
         "ROUTES_TO": 86,
-        "WRITES": 461
+        "WRITES": 466
       }
     },
     "u3_wiring_ownership": {

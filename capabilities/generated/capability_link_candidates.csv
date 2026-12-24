@@ -509,6 +509,8 @@ FM-002,api,GET /api/v1/farms @ services/sahool-platform/api/routers/farms.py:105
 FM-002,api,GET /api/v1/farms/{farm_id}/fields @ services/sahool-platform/api/routers/farms.py:140,4,applied
 FM-002,api,GET /api/v1/farms/{farm_id}/priority-queue @ services/sahool-platform/api/routers/field_priority_queue.py:179,4,applied
 FM-002,api,GET /api/v1/reports/farm-summary @ services/sahool-platform/api/routers/reports.py:46,2,applied
+FM-002,api,GET /internal/field-tasks/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:478,5,applied
+FM-002,api,GET /internal/field-tasks/farms/{farm_id}/assets/{asset_id} @ services/field-management-service/fm_farm_assets.py:521,5,applied
 FM-002,api,POST /api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:430,2,applied
 FM-002,api,POST /api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:222,2,applied
 FM-002,api,POST /api/v1/farm-ledger/autowrite-preview @ services/sahool-platform/api/routers/farm_operations_ledger.py:771,2,applied
@@ -517,6 +519,9 @@ FM-002,api,POST /api/v1/farm-ledger/operations @ services/sahool-platform/api/ro
 FM-002,api,POST /api/v1/farm-ledger/revenues @ services/sahool-platform/api/routers/farm_operations_ledger.py:561,2,applied
 FM-002,api,POST /api/v1/farms @ services/sahool-platform/api/routers/farms.py:35,4,applied
 FM-002,api,POST /internal/field-tasks/farm-book/entries/{entry_id}/task @ services/field-management-service/fm_task_costs.py:88,3,applied
+FM-002,api,POST /internal/field-tasks/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:465,5,applied
+FM-002,api,POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built @ services/field-management-service/fm_farm_assets.py:552,5,applied
+FM-002,api,POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions @ services/field-management-service/fm_farm_assets.py:536,5,applied
 FM-002,api,POST /v1/agent/optimize @ services/supervisor-agent/routers/agent.py:120,2,applied
 FM-002,api,POST /v1/phase9/autonomy/cycle @ services/sahool-platform/api/phase9_autonomous_farm_os.py:148,2,applied
 FM-002,api,POST /v1/phase9/autonomy/events/from-plan @ services/sahool-platform/api/phase9_autonomous_farm_os.py:196,2,applied
@@ -590,7 +595,7 @@ FM-002,test,tests_v9/test_server_farm_scope_live_pg.py,3,applied
 FM-003,api,ANY /api/field-forms/{path:path} @ services/sahool-platform/api/routers/service_proxy.py:350,2,applied
 FM-003,api,DELETE /api/v1/fields/{field_id} @ services/sahool-platform/api/routers/fields.py:1610,4,applied
 FM-003,api,DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:668,2,applied
-FM-003,api,GET / @ services/field-management-service/main.py:317,3,applied
+FM-003,api,GET / @ services/field-management-service/main.py:337,3,applied
 FM-003,api,GET /api/v1/admin/break-glass/{token}/fields @ services/sahool-platform/api/routers/break_glass.py:351,2,applied
 FM-003,api,GET /api/v1/agro/kc-timeseries/{field_id} @ services/sahool-platform/api/routers/kc_timeseries.py:136,2,applied
 FM-003,api,GET /api/v1/agro/kc-timeseries/{field_id}/compare @ services/sahool-platform/api/routers/kc_timeseries.py:152,2,applied
@@ -660,13 +665,17 @@ FM-003,api,GET /api/v1/learning/calibration-dataset @ services/sahool-platform/a
 FM-003,api,GET /api/v1/reports/field/{field_id}/summary @ services/sahool-platform/api/routers/reports.py:101,2,applied
 FM-003,api,GET /api/v1/weather/field-weather-summary @ services/sahool-platform/api/routers/weather.py:2342,2,applied
 FM-003,api,GET /api/vegetation/v1/all_fields @ services/sahool-platform/api/routers/compat_gateway.py:56,2,applied
-FM-003,api,GET /contract @ services/field-management-service/main.py:293,3,applied
-FM-003,api,GET /health @ services/field-management-service/main.py:246,3,applied
+FM-003,api,GET /contract @ services/field-management-service/main.py:313,3,applied
+FM-003,api,GET /health @ services/field-management-service/main.py:266,3,applied
 FM-003,api,GET /health @ services/field-segmentation/main.py:551,2,applied
-FM-003,api,GET /healthz @ services/field-management-service/main.py:241,3,applied
+FM-003,api,GET /healthz @ services/field-management-service/main.py:261,3,applied
 FM-003,api,GET /healthz @ services/field-segmentation/main.py:546,2,applied
 FM-003,api,GET /internal/field-forms/download @ services/scout-ingest-service/field_forms_api.py:394,2,applied
 FM-003,api,GET /internal/field-tasks/events @ services/field-management-service/fm_task_authority.py:450,3,applied
+FM-003,api,GET /internal/field-tasks/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:478,3,applied
+FM-003,api,GET /internal/field-tasks/farms/{farm_id}/assets/{asset_id} @ services/field-management-service/fm_farm_assets.py:521,3,applied
+FM-003,api,GET /internal/field-tasks/fields/{field_id}/corrective-findings @ services/field-management-service/fm_corrective_findings.py:393,5,applied
+FM-003,api,GET /internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id} @ services/field-management-service/fm_corrective_findings.py:435,5,applied
 FM-003,api,GET /internal/field-tasks/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:371,5,applied
 FM-003,api,GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:390,5,applied
 FM-003,api,GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:456,5,applied
@@ -675,8 +684,8 @@ FM-003,api,GET /internal/field-tasks/fields/{field_id}/verification-assessments/
 FM-003,api,GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id} @ services/field-management-service/fm_verification.py:193,5,applied
 FM-003,api,GET /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:324,3,applied
 FM-003,api,GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147,3,applied
-FM-003,api,GET /internal/fields @ services/field-management-service/main.py:358,5,applied
-FM-003,api,GET /internal/fields/{field_id} @ services/field-management-service/main.py:326,5,applied
+FM-003,api,GET /internal/fields @ services/field-management-service/main.py:378,5,applied
+FM-003,api,GET /internal/fields/{field_id} @ services/field-management-service/main.py:346,5,applied
 FM-003,api,GET /internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:82,4,applied
 FM-003,api,GET /internal/scouting-media/admin/fields/{field_id}/grants @ services/scout-ingest-service/grants_admin_api.py:517,4,applied
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo @ services/scout-ingest-service/media_api.py:300,4,applied
@@ -688,7 +697,7 @@ FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/re
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events @ services/scout-ingest-service/media_api.py:612,4,applied
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/tissue-samples @ services/scout-ingest-service/tissue_samples_api.py:395,4,applied
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:280,4,applied
-FM-003,api,GET /readyz @ services/field-management-service/main.py:251,3,applied
+FM-003,api,GET /readyz @ services/field-management-service/main.py:271,3,applied
 FM-003,api,GET /readyz @ services/field-segmentation/main.py:556,2,applied
 FM-003,api,GET /v1/all_fields @ services/vegetation-analysis-service/routers/analysis.py:154,2,applied
 FM-003,api,GET /v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1362,4,applied
@@ -804,6 +813,11 @@ FM-003,api,POST /internal/field-forms/versions/{version_id}/publish @ services/s
 FM-003,api,POST /internal/field-forms/versions/{version_id}/retire @ services/scout-ingest-service/field_forms_api.py:328,2,applied
 FM-003,api,POST /internal/field-tasks/events/ack @ services/field-management-service/fm_task_authority.py:461,3,applied
 FM-003,api,POST /internal/field-tasks/farm-book/entries/{entry_id}/task @ services/field-management-service/fm_task_costs.py:88,3,applied
+FM-003,api,POST /internal/field-tasks/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:465,3,applied
+FM-003,api,POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built @ services/field-management-service/fm_farm_assets.py:552,3,applied
+FM-003,api,POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions @ services/field-management-service/fm_farm_assets.py:536,3,applied
+FM-003,api,POST /internal/field-tasks/fields/{field_id}/corrective-findings @ services/field-management-service/fm_corrective_findings.py:377,5,applied
+FM-003,api,POST /internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}/actions @ services/field-management-service/fm_corrective_findings.py:450,5,applied
 FM-003,api,POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:405,5,applied
 FM-003,api,POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:548,5,applied
 FM-003,api,POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding @ services/field-management-service/fm_task_inspection.py:703,5,applied
@@ -992,6 +1006,7 @@ FM-003,test,services/decision-service/tests/test_execution_plan_boundary_normali
 FM-003,test,services/decision-service/tests/test_tenant_boundary_migration_static.py,3,applied
 FM-003,test,services/decision-service/tests/test_wx11_6_registry_activation_boundary.py,3,applied
 FM-003,test,services/field-management-service/test_fm_task_authority_live_pg.py,3,applied
+FM-003,test,services/field-management-service/tests/test_corrective_findings_assets_unit.py,3,applied
 FM-003,test,services/field-management-service/tests/test_field_management_pg_isolation_integration.py,3,applied
 FM-003,test,services/field-management-service/tests/test_field_management_service_contract.py,3,applied
 FM-003,test,services/field-management-service/tests/test_field_task_routes_unit.py,3,applied
@@ -1880,6 +1895,10 @@ IRR-010,test,tests_v9/test_farmland_drainage_decision_evidence.py,3,applied
 IRR-010,ui,frontend/src/lib/irrigationDecisionAids.drainage.test.ts,2,applied
 OPS-001,api,GET /api/v1/tasks @ services/sahool-platform/api/routers/tasks.py:133,3,applied
 OPS-001,api,GET /internal/field-tasks/events @ services/field-management-service/fm_task_authority.py:450,4,applied
+OPS-001,api,GET /internal/field-tasks/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:478,2,applied
+OPS-001,api,GET /internal/field-tasks/farms/{farm_id}/assets/{asset_id} @ services/field-management-service/fm_farm_assets.py:521,2,applied
+OPS-001,api,GET /internal/field-tasks/fields/{field_id}/corrective-findings @ services/field-management-service/fm_corrective_findings.py:393,2,applied
+OPS-001,api,GET /internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id} @ services/field-management-service/fm_corrective_findings.py:435,2,applied
 OPS-001,api,GET /internal/field-tasks/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:371,4,applied
 OPS-001,api,GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:390,4,applied
 OPS-001,api,GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:456,4,applied
@@ -1893,6 +1912,11 @@ OPS-001,api,PATCH /internal/field-tasks/tasks/{task_id} @ services/field-managem
 OPS-001,api,POST /api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2624,5,applied
 OPS-001,api,POST /internal/field-tasks/events/ack @ services/field-management-service/fm_task_authority.py:461,4,applied
 OPS-001,api,POST /internal/field-tasks/farm-book/entries/{entry_id}/task @ services/field-management-service/fm_task_costs.py:88,4,applied
+OPS-001,api,POST /internal/field-tasks/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:465,2,applied
+OPS-001,api,POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built @ services/field-management-service/fm_farm_assets.py:552,2,applied
+OPS-001,api,POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions @ services/field-management-service/fm_farm_assets.py:536,2,applied
+OPS-001,api,POST /internal/field-tasks/fields/{field_id}/corrective-findings @ services/field-management-service/fm_corrective_findings.py:377,2,applied
+OPS-001,api,POST /internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}/actions @ services/field-management-service/fm_corrective_findings.py:450,2,applied
 OPS-001,api,POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:405,4,applied
 OPS-001,api,POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:548,4,applied
 OPS-001,api,POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding @ services/field-management-service/fm_task_inspection.py:703,4,applied

@@ -8,15 +8,15 @@
 
 ## Summary
 
-- **manifest_entries**: 307
-- **sql_files**: 349
+- **manifest_entries**: 308
+- **sql_files**: 351
 - **manifest_missing_count**: 0
 - **unlisted_sql_count**: 0
-- **tables**: 372
-- **tenant_tables**: 355
+- **tables**: 377
+- **tenant_tables**: 360
 - **tenant_column_unknown**: 0
-- **rls_enabled**: 240
-- **rls_forced**: 223
+- **rls_enabled**: 245
+- **rls_forced**: 228
 - **tenant_rls_gaps**: 139
 - **policies**: 254
 - **surviving_policies**: 247

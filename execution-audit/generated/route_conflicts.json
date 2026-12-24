@@ -9,7 +9,7 @@
       "registrations": [
         {
           "function": "root",
-          "line": 317,
+          "line": 337,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/",
@@ -63,7 +63,7 @@
         },
         {
           "function": "contract",
-          "line": 293,
+          "line": 313,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/contract",
@@ -110,7 +110,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 246,
+          "line": 266,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/health",
@@ -293,7 +293,7 @@
         },
         {
           "function": "healthz",
-          "line": 241,
+          "line": 261,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/healthz",
@@ -683,7 +683,7 @@
         },
         {
           "function": "readyz",
-          "line": 251,
+          "line": 271,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/readyz",
@@ -1222,8 +1222,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1180,
-  "route_inventory_sha256": "58cc416ae2a4d9f23614ed9fe9d35a6ac5fc2359f5df9ba2f83e204a127150a0",
+  "route_count": 1189,
+  "route_inventory_sha256": "00131e8fb4b53911eb01ee9623c9ff50bcdd0903620ebe702b48b72ba36ce6d4",
   "runtime_verified": false,
   "schema_version": 1
 }
