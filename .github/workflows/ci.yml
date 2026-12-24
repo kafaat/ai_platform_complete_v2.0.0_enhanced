@@ -1919,6 +1919,16 @@ jobs:
           pytest -v -m integration -rs tests_v9/test_field_task_inspection_live_pg.py \
             -k test_inspection_legacy_handoff_survives_v292_rollout \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # Farmland wave 5 (v320, ADR-0057): corrective findings, the farm asset register and as-built
+      # records over field-management-service's routes and in raw SQL as the restricted role. The
+      # switch turns any skip into a failure; the owner URL seeds rows and applies v320 again.
+      - name: Corrective findings, farm assets and as-built (v320, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          CORRECTIVE_FINDINGS_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_corrective_findings_assets_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # v278 (owner decisions 2 and 3): custody events append-only (UPDATE/DELETE/TRUNCATE refused),
       # lots and fields with a custody chain not erased by cascade (RESTRICT), lot identity
       # immutable, and market listings checked against the lot remainder under its row lock; per

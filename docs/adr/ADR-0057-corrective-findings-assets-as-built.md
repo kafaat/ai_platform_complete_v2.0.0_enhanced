@@ -1,0 +1,86 @@
+# ADR-0057 — Corrective findings, a farm asset register and as-built records in field-management-service
+
+- **Status:** Proposed. Migrations are `sensitive`, so the merge is the owner's decision. Not deployed.
+- **Date:** 2026-12-24
+- **Scope:** `services/field-management-service/` (`fm_farm_scope.py`, `fm_corrective_findings.py`,
+  `fm_farm_assets.py`, `fm_as_built.py`, two `include_router` lines in `main.py`) and migration
+  `v320_corrective_findings_assets_as_built.sql` with its down file.
+- **Origin:** Farmland wave 5, `docs/farmland/PHASE2_BASELINE_main_35c305c2.md` section 07.
+
+## Context
+
+Main already held the inspection chain (pin, task, hand-off, evidence versions, review: v246, v274,
+v275, v277, v295), equipment and its maintenance log (v23, v295), irrigation wells, pumps, machines
+and hydraulic nodes (v168, v171), and stored irrigation specifications with a digest (v185).
+
+What it did not hold:
+
+- A reviewed inspection could say that something is wrong, and nothing followed: no owner, no due
+  date, no proof that the problem was fixed.
+- A tank, a road or a main line had no identity anywhere, and nothing related a pump to its well.
+- Nothing recorded what was installed against what was designed.
+
+## Decision
+
+1. **A finding cites evidence, and closing it needs new evidence.** It is raised from an evidence
+   version that a reviewer approved and that is still the task's current one, by task, version and
+   digest. The life cycle is `open -> action_planned -> action_done -> closed`, with `reopened`
+   after `action_done` or `closed`. A close names another approved evidence version of the same
+   field, recorded after the action was completed.
+2. **Separation of duties is in the database.** Only the named owner completes. The person who
+   completed cannot close, and evidence that this person approved does not count, whoever closes.
+   v320's triggers refuse both for any writer; the routes only report the refusal.
+3. **History is append-only.** A finding is one row and one row per event; the state is derived from
+   the last event. `UPDATE`, `DELETE` and `TRUNCATE` are refused by trigger and revoked.
+4. **Equipment work stays the platform's record.** A finding on equipment completes only when it
+   names a `done` maintenance record of that equipment, performed on or after the day of the
+   finding. This service reads that record and never writes one.
+5. **An asset is an identity with revisions.** It may reference one existing row (equipment, well,
+   pump, machine, hydraulic node). The reference is a tenant foreign key and the row is read live.
+   A row of a project that names another farm is refused, and one row stands behind one asset that
+   is not retired.
+6. **An as-built version shows its differences.** It names the design by id and digest, and the
+   comparison is stored with it. A version that differs is refused until it carries a reason. A
+   design quantity nobody measured is stored as `as_built_unknown`.
+7. **Ownership and access.** The five tables belong to field-management-service. The routes sit
+   under the existing `/api/v1/field-tasks/` gateway location, so nginx and the platform's route
+   budget are unchanged. No permission is added. A caller who is not an owner needs an active
+   `farm_access_grants` row for the farm (ADR-0053), whatever `SAHOOL_FARM_SCOPE_ENFORCE` says.
+
+## Alternatives
+
+- **Routes and tables in sahool-platform.** Refused: `platform_shrink_ratchet_guard.py` accepts no
+  new platform table, and the domain route budget has little left.
+- **A new service.** Refused: the evidence the rules read is here, and one transaction must see both.
+- **A state column updated in place.** Refused: it loses who did what and when, which is the
+  subject of the record.
+- **A work order inside the finding.** Refused: v23 and v295 already are that system.
+- **Copying equipment or pump attributes into the asset.** Refused: two copies drift.
+- **A tolerance in the as-built comparison.** Refused for now: no accepted tolerance per quantity
+  exists in the repository. A person states the reason instead.
+- **Checking the clause.** The standards registry is code inside soil-service and offers no lookup
+  route. The clause is stored as declared and every answer says `declared_not_checked`.
+- **A reference to `irrigation_mainlines`.** Left out: no code writes that table.
+
+## Limits
+
+- `actor`, the tenant and the role come from session settings that the connecting service sets, as
+  in v275. The database checks that the writer is the caller named there, not who that person is.
+- The recorder of the closing evidence may be the person who did the action. A different person must
+  approve it, and a different person must close.
+- `maintenance_id` has no foreign key: the platform owns that table and may delete a record. The
+  record's state is checked when the event is written and shown live afterwards.
+- As-built evidence is a pin inspection on a field of the same farm. An asset outside every field
+  needs a field nearby to carry the inspection.
+- An as-built record is stored on an asset. A design with no registered asset has none.
+- A wrong reference is corrected by retiring the asset and registering another.
+- `v320` adds a unique constraint to `farms` and one to `irrigation_system_specifications`, which
+  the platform owns. Both contain the primary key, so no existing row can violate them.
+- The `sc_farm_scope` row policy exists only where v287 does. Its functions create it when v320 is
+  applied after it, as MANIFEST orders. To run v287's down file, run v320's first.
+- Until v320 is applied the routes answer 503. The service's readiness does not depend on it.
+
+## Rollback
+
+Remove the two `include_router` lines, then run the down file. It refuses while any row exists, so a
+recorded finding, asset or as-built version is never dropped silently.
