@@ -1741,7 +1741,7 @@
       "kind": "lineage_stage",
       "stage": "decision",
       "order": 3,
-      "evidence_count": 247,
+      "evidence_count": 246,
       "owners": [
         "database",
         "decision-service",
@@ -1867,7 +1867,6 @@
         "services/sahool-platform/api/evidence_map.py",
         "services/sahool-platform/api/execution_feedback.py",
         "services/sahool-platform/api/execution_lineage.py",
-        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_decision_evidence_chain.py",
@@ -3986,7 +3985,6 @@
         "services/sahool-platform/api/decision_sor_mode.py",
         "services/sahool-platform/api/event_bus.py",
         "services/sahool-platform/api/event_catalog.py",
-        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_decision_evidence_chain.py",
         "services/sahool-platform/api/irrigation_engineering_workspace.py",
@@ -4018,10 +4016,11 @@
         "services/sahool-platform/api/routers/sync.py",
         "services/sahool-platform/api/routers/tasks.py",
         "services/sahool-platform/api/routers/weather.py",
-        "services/sahool-platform/api/water_decision_bridge.py"
+        "services/sahool-platform/api/water_decision_bridge.py",
+        "services/sahool-platform/api/weather_advice.py"
       ],
       "source_evidence_count": 654,
-      "target_evidence_count": 247,
+      "target_evidence_count": 246,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4083,7 +4082,6 @@
         "services/sahool-platform/api/crop_decision_bridge.py",
         "services/sahool-platform/api/decision_service_client.py",
         "services/sahool-platform/api/decision_sor_mode.py",
-        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_engineering_workspace.py",
@@ -4130,9 +4128,10 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "services/scout-ingest-service/media_api.py",
         "services/soil-service/execution_authority.py",
-        "services/soil-service/p4_store.py"
+        "services/soil-service/p4_store.py",
+        "services/soil-service/routers/p4_workflow.py"
       ],
-      "source_evidence_count": 247,
+      "source_evidence_count": 246,
       "target_evidence_count": 515,
       "static_supported": true,
       "runtime_verified": false
@@ -4412,5 +4411,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b780b6a445fe1ef9147cbcb400c59e271e7b6087e62a79d09204404b5b560113"
+  "content_sha256": "884ad062d3b50d4003116a57e9ae9054af74a76c28813d1c21cbf553782755c4"
 }

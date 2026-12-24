@@ -28505,7 +28505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "495d9e52a4c8930a80256634ea643772c0d719c43e45f9b6ca216b0bc20b3a86"
+          "content": "e8d84d17081af4519f613d5d8bfe8232909a4ffd3293f6e5de25a66a8a64ab11"
         }
       ],
       "name": "services/sahool-platform/api/farm_scope.py",

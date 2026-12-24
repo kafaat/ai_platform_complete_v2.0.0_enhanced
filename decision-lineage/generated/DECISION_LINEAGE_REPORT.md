@@ -17,7 +17,7 @@
 |---:|---|---|---:|
 | 1 | `evidence` | `sahool-platform` | 998 |
 | 2 | `candidate` | `sahool-platform` | 654 |
-| 3 | `decision` | `sahool-platform` | 247 |
+| 3 | `decision` | `sahool-platform` | 246 |
 | 4 | `review` | `sahool-platform` | 515 |
 | 5 | `plan` | `decision-service` | 58 |
 | 6 | `authorization` | `sahool-platform` | 333 |
