@@ -19,6 +19,7 @@ import asyncio
 import contextlib
 import datetime as dt
 import json
+import os
 import pathlib
 import re
 import uuid
@@ -1545,6 +1546,48 @@ async def test_a_database_without_v321_reads_nothing_and_says_so(monkeypatch):
         monkeypatch.setattr(runtime, "_RECORDS_MIGRATED_SQL", "SELECT false")
         named = await farm.record("field_soak", expect=503, field_id=field, soak_sec=1, reason=WHY)
         assert named == {"error": "commissioning_records_not_migrated"}
+
+
+async def test_a_rollback_waits_for_a_change_under_way_before_it_checks(monkeypatch):
+    """A valve rebound but not committed yet is a change the rollback would erase unseen."""
+    down = (ROOT / "migrations/v321_valve_flow_and_field_soak_records.down.sql").read_text(
+        encoding="utf-8"
+    )
+    body = down.replace("BEGIN;", "", 1).replace("COMMIT;", "")
+    async with _AutoFarm(monkeypatch) as farm:
+        valve, _device = await farm.valve(await farm.ready_field())
+        other = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"])
+        undo = other.transaction()
+        await undo.start()
+        try:
+            # Leave nothing but the change under way to stop this rollback, which never commits.
+            await other.execute("SET LOCAL session_replication_role = replica")
+            await other.execute(
+                f"DELETE FROM {TABLE} WHERE test_type IN ('valve_flow', 'field_soak')"  # noqa: S608
+            )
+            await other.execute(
+                "UPDATE irrigation_valves SET binding_changed_at = NULL"
+                " WHERE binding_changed_at IS NOT NULL AND valve_id <> $1",
+                valve,
+            )
+            await other.execute("SET LOCAL session_replication_role = origin")
+            pid = other.get_server_pid()
+            async with farm.admin.transaction():
+                await farm.admin.execute(
+                    "UPDATE irrigation_valves SET device_id = NULL WHERE valve_id = $1", valve
+                )
+                rollback = asyncio.create_task(other.execute(body))
+                for _ in range(200):
+                    if await farm.admin.fetchval("SELECT pg_blocking_pids($1) <> '{}'", pid):
+                        break
+                    await asyncio.sleep(0.02)
+                else:
+                    pytest.fail("the rollback did not wait")
+            with pytest.raises(asyncpg.RaiseError, match="change of actuator, field or name"):
+                await rollback
+        finally:
+            await undo.rollback()
+            await other.close()
 
 
 async def test_the_digest_covers_what_the_row_says(monkeypatch):
