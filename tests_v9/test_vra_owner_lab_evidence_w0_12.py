@@ -93,7 +93,7 @@ def test_model_lab_results_do_not_make_any_zone_lab_supported(key):
     assert out["data_completeness"]["lab_results"] is False, (
         "model lab results must not count as lab completeness"
     )
-    assert out["readiness_gate"]["reason"] == "estimated_with_user_consent", (
+    assert out["readiness_gate"]["reason"] == "estimated_on_explicit_request", (
         f"unexpected gate reason: {out['readiness_gate']['reason']}"
     )
     assert out["readiness_gate"]["model_lab_results_ignored"] is True, (

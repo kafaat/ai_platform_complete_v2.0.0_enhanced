@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from shared.soil_sampling_guidance import OLSEN_P_METHOD_CODES
+
 
 def _sample_record(row):
     data = dict(row)
@@ -1208,12 +1210,15 @@ async def _advisor_soil_rows(conn, *, tenant_id: str, field_id: str) -> list:
 
     ``latest_soil_4r_rows`` reads one sample, so a newer whole-field sample hid the result of
     a zone. Here a result is replaced only by a newer one that measures the same thing: same
-    zone, analyte, method, unit and depth interval. An undated sample never replaces a dated
+    zone, analyte, method, unit and depth interval; the accepted spellings of the Olsen method
+    are one method, and any other method text is compared as written. An undated sample never replaces a dated
     one. Reads one row more than the limit so the caller can tell that some are missing.
     """
     return await conn.fetch(
         """SELECT DISTINCT ON (btrim(s.sampling_origin->>'zone_id'), r.analyte,
-                               lower(btrim(r.method_code)), btrim(r.unit),
+                               CASE WHEN lower(btrim(r.method_code)) = ANY($4::text[]) THEN 'olsen'
+                                    ELSE lower(btrim(r.method_code)) END,
+                               btrim(r.unit),
                                s.depth_cm_from, s.depth_cm_to, (s.sampled_on IS NULL))
                   s.sample_id, s.sampled_on, btrim(s.sampling_origin->>'zone_id') AS zone_id,
                   s.depth_cm_from, s.depth_cm_to,
@@ -1227,7 +1232,9 @@ async def _advisor_soil_rows(conn, *, tenant_id: str, field_id: str) -> list:
              AND COALESCE(s.sampled_on, s.created_at::date) <= CURRENT_DATE
              AND r.quality_status='approved' AND r.observed_at<=now()
            ORDER BY btrim(s.sampling_origin->>'zone_id'), r.analyte,
-                    lower(btrim(r.method_code)), btrim(r.unit),
+                    CASE WHEN lower(btrim(r.method_code)) = ANY($4::text[]) THEN 'olsen'
+                         ELSE lower(btrim(r.method_code)) END,
+                    btrim(r.unit),
                     s.depth_cm_from, s.depth_cm_to, (s.sampled_on IS NULL),
                     COALESCE(s.sampled_on, s.created_at::date) DESC, s.created_at DESC,
                     r.observed_at DESC, r.received_at DESC, r.result_id DESC
@@ -1235,6 +1242,7 @@ async def _advisor_soil_rows(conn, *, tenant_id: str, field_id: str) -> list:
         tenant_id,
         field_id,
         _ADVISOR_SOIL_ROWS_MAX + 1,
+        sorted(OLSEN_P_METHOD_CODES),
     )
 
 

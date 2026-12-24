@@ -25,6 +25,7 @@ import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -440,3 +441,94 @@ def test_a_newer_field_composite_does_not_hide_a_zone_result(monkeypatch):
     )
     assert lime["readiness_gate"]["reason"] == "soil_ph_not_acid"
     assert out["lab_estimated"]["prescription_zones"][2]["rate"] == 120
+
+
+def _read_block(samples, *, reader_tenant=None):
+    """``read_approved_soil_lab`` over ``samples`` of one new field, read as the admin role.
+
+    The admin bypasses row security, so only the query's own filters are under test. Each
+    sample is ``{"age": days or None, "result": (analyte, value, method), ...column values}``.
+    """
+    _platform()
+    from api import lab_store
+
+    async def run():
+        admin = await asyncpg.connect(ADMIN_DSN)
+        tenant, field = str(uuid.uuid4()), f"g9-read-{uuid.uuid4().hex[:8]}"
+        try:
+            await admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, lat, lon) "
+                "VALUES ($1, $1, $2::uuid, 15.3, 44.2)",
+                field,
+                tenant,
+            )
+            for sample in samples:
+                analyte, value, method = sample["result"]
+                age = sample["age"]
+                sample_id, _ = await _seed_sample(
+                    admin,
+                    tenant=tenant,
+                    field=field,
+                    status=sample.get("status", "approved"),
+                    sampled_on=None if age is None else date.today() - timedelta(days=age),
+                    results=[
+                        (analyte, value, "1" if analyte == "ph" else "mg/kg", method, "approved")
+                    ],
+                )
+                await admin.execute(
+                    "UPDATE lab_samples SET depth_cm_to=$1 WHERE sample_id=$2",
+                    sample.get("depth_to", 30),
+                    sample_id,
+                )
+            user = SimpleNamespace(tenant_id=reader_tenant or tenant)
+            warnings: list = []
+            block = await lab_store.read_approved_soil_lab(admin, user, field, warnings)
+            assert warnings == []
+            return sorted((r["value"], r["depth_cm_to"]) for r in block["results"])
+        finally:
+            await admin.execute(
+                "DELETE FROM soil_lab_results WHERE sample_id IN "
+                "(SELECT sample_id FROM lab_samples WHERE field_id=$1)",
+                field,
+            )
+            await admin.execute("DELETE FROM lab_samples WHERE field_id=$1", field)
+            await admin.execute("DELETE FROM fields WHERE field_id=$1", field)
+            await admin.close()
+
+    return asyncio.run(run())
+
+
+def _olsen(value, age, method="olsen", **over):
+    return {"result": ("phosphorus_mg_kg", value, method), "age": age, **over}
+
+
+@pytest.mark.parametrize(
+    "samples, expected",
+    [
+        pytest.param([_olsen(80, 400), _olsen(5, 5)], [(5, 30)], id="newer replaces older"),
+        pytest.param(
+            [_olsen(80, 400, " Olsen "), _olsen(5, 5, "olsen_p")], [(5, 30)], id="one method"
+        ),
+        pytest.param(
+            [_olsen(80, 400, "bray_1"), _olsen(5, 5)], [(5, 30), (80, 30)], id="two methods"
+        ),
+        pytest.param(
+            [_olsen(80, 400, None), _olsen(5, 5)], [(5, 30), (80, 30)], id="undeclared method"
+        ),
+        pytest.param(
+            [_olsen(80, 400, depth_to=20), _olsen(5, 5)], [(5, 30), (80, 20)], id="two depths"
+        ),
+        pytest.param([_olsen(80, 9), _olsen(5, 5, status="rejected")], [(80, 30)], id="rejected"),
+        pytest.param([_olsen(80, 9), _olsen(5, 5, status="cancelled")], [(80, 30)], id="cancelled"),
+        pytest.param([_olsen(80, 9), _olsen(5, -3)], [(80, 30)], id="dated in the future"),
+        pytest.param([_olsen(80, 9), _olsen(5, None)], [(5, 30), (80, 30)], id="undated"),
+    ],
+)
+def test_the_advisor_read_keeps_the_latest_valid_result_of_each_measurement(samples, expected):
+    assert _read_block(samples) == expected
+
+
+def test_the_advisor_read_filters_the_tenant_itself():
+    samples = [_olsen(80, 9)]
+    assert _read_block(samples) == [(80, 30)]
+    assert _read_block(samples, reader_tenant=str(uuid.uuid4())) == []

@@ -108,6 +108,15 @@ describe('VraPrescriptionPanel rate origin', () => {
     expect(screen.getByTestId('vra-lab-result').textContent).toContain('الفوسفور غير ناقص');
   });
 
+  it('says that the soil is not acid, and names the zone of each result', () => {
+    const ph = { result_id: 'r3', analyte: 'ph', value: 8.5, unit: '1', method_code: 'water', zone_id: 'z-7', reason: 'ph_not_acid' };
+    render(<VraPrescriptionPanel zones={zones} prescription={{ ...full, laboratory_basis: { results: [{ ...lab, zone_id: 'z-9' }], not_eligible: [ph] } }} />);
+    const [used, against] = screen.getAllByTestId('vra-lab-result').map((el) => el.textContent);
+    expect(used).toContain('المنطقة: z-9');
+    expect(against).toContain('المنطقة: z-7');
+    expect(against).toContain('التربة غير حامضية؛ لا يُضاف الجير');
+  });
+
   it('hides none of the warnings', () => {
     render(<VraPrescriptionPanel zones={zones} prescription={full} warnings={['w1', 'w2', 'w3', 'w4']} />);
     expect(screen.getByTestId('vra-warning-box').textContent).toContain('w4');
