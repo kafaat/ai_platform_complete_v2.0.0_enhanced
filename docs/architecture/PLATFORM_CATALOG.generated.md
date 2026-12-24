@@ -3,10 +3,10 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `e3c033379ffac2ee482b67b23ce1d5da74607f2bb0c6a3edd4c7ba8bfc80dcfc`
+- fingerprint: `769be44966c75ed09aa897cf65580314a4b6be3b408d42fdfc6e01f2bc98c936`
 - components: **37** (backend: 33)
-- route rows: **1194** → unique method/path: **1071**
-- capabilities (derived, uncurated): **854**
+- route rows: **1196** → unique method/path: **1072**
+- capabilities (derived, uncurated): **855**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
 - UI waivers pending U4 classification: **55**
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1406**
-- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=784, ROUTES_TO=87, WRITES=460
+- ARCH-S2 dependency truth: `PASS` — edges **1420**
+- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=797, ROUTES_TO=87, WRITES=461
 
 ## Governance gates (U3/U4)
 

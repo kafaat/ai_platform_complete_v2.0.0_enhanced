@@ -6599,6 +6599,28 @@
     ]
   },
   {
+    "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:row level security"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
     "kind": "tests",
     "candidates": [
