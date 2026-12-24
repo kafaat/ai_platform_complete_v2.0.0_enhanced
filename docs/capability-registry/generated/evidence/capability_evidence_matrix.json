@@ -5451,11 +5451,6 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_canonical_field_state_wiring.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_machinery_export.py",
           "signal": "pytest.mark.unit"
         },
@@ -5467,7 +5462,6 @@
       ],
       "title": "External machinery integrations",
       "unit_test_paths": [
-        "services/sahool-platform/tests/test_canonical_field_state_wiring.py",
         "services/sahool-platform/tests/test_machinery_export.py",
         "services/sahool-platform/tests/test_yield_intelligence_wiring.py"
       ]

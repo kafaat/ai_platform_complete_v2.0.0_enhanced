@@ -63,6 +63,13 @@ PLATFORM_INTERNAL = AssertionChannel(
     default_allowed=("ai_agronomist", "supervisor-agent", "notification-agent", "market-mcp"),
 )
 
+ACTUATOR_WATER = AssertionChannel(
+    name="actuator-water",
+    key_env="ACTUATOR_WATER_ASSERTION_KEY",
+    allowed_env="ACTUATOR_WATER_ASSERTION_ALLOWED_CALLERS",
+    default_allowed=("actuator-service",),
+)
+
 EDGE_SYNC = AssertionChannel(
     name="edge-sync",
     key_env="EDGE_SYNC_TENANT_ASSERTION_KEY",

@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 2325,
+      "line": 2425,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -1378,10 +1378,10 @@
     },
     {
       "kind": "router",
-      "line": 21,
+      "line": 34,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
-      "route_count": 2,
+      "route_count": 3,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -3414,7 +3414,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "1104baac45b9c6b5702e36344e23c9fe05458a018bcef424b48063445dbc8b07",
+  "inventory_sha256": "73cc508c84d02d37499fc22c33997503e34f62be3c18d33ee9fdc9870cc1d0f6",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4640,10 +4640,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 21,
+      "line": 34,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
-      "route_count": 2,
+      "route_count": 3,
       "safe_to_delete": false,
       "symbol": "router"
     },

@@ -16,12 +16,16 @@ import math
 import os
 import sys
 import time
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import quote
+from uuid import uuid4
 
 import asyncpg
+import httpx
 from aiomqtt import Client as MQTTClient
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -34,6 +38,7 @@ from shared.actuator_idempotency import (
 )
 from shared.actuator_mode import resolve_actuator_mode
 from shared.security.access_tokens import decode_access_token
+from shared.security.service_tenant_assertion import create_tenant_assertion
 from shared.security.token_revocation import (
     RevocationUnavailable,
     build_revocation_client,
@@ -382,6 +387,71 @@ async def _decision_request(client, method: str, path: str, tenant_id: str, json
     return resp
 
 
+async def _water_preopen_blocker(
+    client: httpx.AsyncClient,
+    *,
+    tenant_id: str,
+    field_id: str,
+    device_id: str,
+    duration_ms: int,
+) -> str | None:
+    """Fail closed unless the platform decision matches this exact opening."""
+    key = os.getenv("ACTUATOR_WATER_ASSERTION_KEY", "")
+    key_id = os.getenv("ACTUATOR_WATER_ASSERTION_KEY_ID", "current")
+    base = os.getenv("ACTUATOR_WATER_PLATFORM_URL", "http://sahool-platform:8000").rstrip("/")
+    if not key or not base or not field_id or not device_id or duration_ms <= 0:
+        return "water_preopen_unavailable"
+    field = quote(field_id, safe="")
+    device = quote(device_id, safe="")
+    path = f"/internal/irrigation/pre-open/{field}/{device}/{duration_ms}"
+    request_id = str(uuid4())
+    try:
+        assertion = create_tenant_assertion(
+            key,
+            "actuator-service",
+            tenant_id,
+            key_id=key_id,
+            method="GET",
+            path=path,
+            request_id=request_id,
+        )
+        async with asyncio.timeout(2):
+            response = await client.get(
+                f"{base}{path}",
+                params={"tenant_id": tenant_id},
+                headers={
+                    "X-Service-Name": "actuator-service",
+                    "X-Request-Id": request_id,
+                    "X-Tenant-Assertion": assertion,
+                },
+                follow_redirects=False,
+            )
+            if response.status_code != 200:
+                return "water_preopen_unavailable"
+            verdict = response.json()
+    except (httpx.HTTPError, TimeoutError, ValueError):
+        return "water_preopen_unavailable"
+    if not isinstance(verdict, dict) or (
+        verdict.get("tenant_id"),
+        verdict.get("field_id"),
+        verdict.get("device_id"),
+        verdict.get("duration_ms"),
+    ) != (tenant_id, field_id, device_id, duration_ms):
+        return "water_preopen_unavailable"
+    if verdict.get("allowed") is True and verdict.get("reason") is None:
+        return None
+    reason = verdict.get("reason")
+    if verdict.get("allowed") is False and reason in (
+        "automatic_well_reservation_required",
+        "water_source_binding_unresolved",
+        "water_source_assignment_changes_in_horizon",
+        "water_salinity_gate_blocked",
+        "water_quality_evidence_required",
+    ):
+        return reason
+    return "water_preopen_unavailable"
+
+
 async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[str]) -> int:
     """دورة استهلاك واحدة لمستأجر واحد: feed ⇒ (kill-switch) ⇒ claim ⇒ MQTT ⇒ receipt."""
     recovery = await _decision_request(
@@ -507,6 +577,29 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
                         ACTUATOR_MODE == "simulation" and queue.reason == "existing_simulated"
                     )
                     if queue.may_publish:
+                        publish_checks = {}
+                        water_blocker = None
+                        if (
+                            ACTUATOR_MODE == "real"
+                            and _FIRMWARE_WIRE_COMMANDS.get(cmd.strip().lower()) == "OPEN"
+                        ):
+
+                            async def check_water(
+                                field=bound_field,
+                                device=device_id,
+                                duration_ms=_wire_duration_ms(payload),
+                            ) -> bool:
+                                nonlocal water_blocker
+                                water_blocker = await _water_preopen_blocker(
+                                    client,
+                                    tenant_id=tenant_id,
+                                    field_id=field,
+                                    device_id=device,
+                                    duration_ms=duration_ms,
+                                )
+                                return water_blocker is None
+
+                            publish_checks["before_publish"] = check_water
                         sent = await send_mqtt_command(
                             device_id,
                             cmd,
@@ -515,7 +608,10 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
                             issued_at=issued_at,
                             tenant_id=tenant_id,
                             field_id=bound_field,
+                            **publish_checks,
                         )
+                        if water_blocker is not None:
+                            device_reason = water_blocker
                         if queue.recorded:
                             await log_command(
                                 rule_id=None,
@@ -993,6 +1089,7 @@ async def send_mqtt_command(
     issued_at: str | None = None,
     tenant_id: str | None = None,
     field_id: str | None = None,
+    before_publish: Callable[[], Awaitable[bool]] | None = None,
 ):
     # وضع المُشغِّل (الإغلاق المرن): يتفرّع السلوك حسب ACTUATOR_MODE مع حفظ التوقيع/المستدعين.
     if ACTUATOR_MODE == "disabled":
@@ -1063,6 +1160,9 @@ async def send_mqtt_command(
         async with MQTTClient(
             host, port=port, **_mqtt_auth_kwargs(), **_mqtt_transport_kwargs()
         ) as client:
+            # Check at handoff, after connecting to the broker; a pre-claim preview can be stale.
+            if wire_cmd == "OPEN" and before_publish is not None and not await before_publish():
+                return False
             # QoS 1 (A7): الأمر يُقَرّ من الوسيط؛ لا retain (أمرٌ قديم لا يُعاد على كلّ اشتراك).
             await client.publish(topic, message, qos=1)
             logger.info(f"MQTT → {device_id}: {command}")

@@ -169,7 +169,7 @@ def get_pool():
 
 
 @asynccontextmanager
-async def tenant_connection(user):
+async def tenant_connection(user, *, read_snapshot: bool = False):
     """يفتح اتّصالاً ضمن معاملة ويضبط سياق المستأجر لتفعيل RLS فعليّاً.
 
     إصلاح ثغرة عزل المستأجرين: سياسات RLS تعتمد على
@@ -181,8 +181,12 @@ async def tenant_connection(user):
             rows = await conn.fetch(...)   # مُرشّحة تلقائيّاً بـRLS
     """
     pool = get_pool()
+    # Decisions combining several owner reads can pin one read-only view of that state.
+    transaction_options = (
+        {"isolation": "repeatable_read", "readonly": True} if read_snapshot else {}
+    )
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with conn.transaction(**transaction_options):
             # SET LOCAL — يدوم ضمن المعاملة فقط (آمن مع connection pooling)
             await conn.execute(
                 "SELECT set_config('app.current_tenant', $1, true), "

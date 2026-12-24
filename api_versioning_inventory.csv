@@ -739,8 +739,9 @@ sahool-platform,services/sahool-platform/api/routers/indicators.py,53,GET,/api/v
 sahool-platform,services/sahool-platform/api/routers/indicators.py,66,GET,/api/v1/indicators/dashboard,indicators_dashboard,versioned
 sahool-platform,services/sahool-platform/api/routers/indicators.py,171,GET,/api/v1/fields/{field_id}/indicator-observations/{view},field_indicator_observations,versioned
 sahool-platform,services/sahool-platform/api/routers/indices.py,24,GET,/api/v1/indices/coverage-report,indices_coverage_report,versioned
-sahool-platform,services/sahool-platform/api/routers/internal_service.py,75,GET,/internal/fields/{field_id}/state,internal_field_state,internal_s2s
-sahool-platform,services/sahool-platform/api/routers/internal_service.py,247,POST,/internal/events/ai-advice,internal_ai_advice_event,internal_s2s
+sahool-platform,services/sahool-platform/api/routers/internal_service.py,88,GET,/internal/irrigation/pre-open/{field_id}/{device_id}/{duration_ms},automatic_irrigation_preopen,internal_s2s
+sahool-platform,services/sahool-platform/api/routers/internal_service.py,154,GET,/internal/fields/{field_id}/state,internal_field_state,internal_s2s
+sahool-platform,services/sahool-platform/api/routers/internal_service.py,326,POST,/internal/events/ai-advice,internal_ai_advice_event,internal_s2s
 sahool-platform,services/sahool-platform/api/routers/introduction.py,27,GET,/api/v1/introduction/candidates,introduction_candidates_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/introduction.py,33,GET,/api/v1/introduction/card,introduction_card_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/introduction.py,39,POST,/api/v1/introduction/field-fit,introduction_field_fit_endpoint,versioned

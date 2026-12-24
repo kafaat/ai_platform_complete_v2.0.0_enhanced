@@ -14,7 +14,7 @@
 - Multi-dimensional mappings: **48**
 - Files scanned: **8291**
 - Ambiguous artifacts queued: **300**
-- Unmapped artifacts queued: **3944**
+- Unmapped artifacts queued: **3945**
 
 ## Capability coverage
 
@@ -45,7 +45,7 @@
 | INT-001 | farm_management | 0 | 3 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-002 | farm_management | 8 | 19 | 2 | 100 | 0 | 0 | 25 | 5 |
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
-| INT-004 | precision | 5 | 9 | 8 | 12 | 0 | 0 | 3 | 5 |
+| INT-004 | precision | 5 | 10 | 8 | 7 | 0 | 0 | 2 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 14 | 0 | 0 | 0 | 1 | 2 |
 | IRR-002 | irrigation | 1 | 6 | 14 | 2 | 0 | 0 | 3 | 5 |
 | IRR-003 | irrigation | 1 | 0 | 4 | 0 | 0 | 0 | 3 | 3 |

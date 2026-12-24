@@ -7,16 +7,29 @@ routes remain service-token protected and preserve their paths/contracts.
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
+import asyncpg
 from core.authorization import Permission
 from core.canonical_field_state import compose_canonical_field_state
 from core.canonical_schemas import UserRole, UserSchema
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
 from api import api_models, platform_runtime, soil_hydraulic_client
+from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.connection_lease import TenantConnectionLease, released
 from api.farm_scope import enforcement_requested
-from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
+from api.irrigation_source_binding import (
+    aquifer_allocation_blocker,
+    source_assignment_transition_blocker,
+)
+from api.service_token_auth import (
+    ACTUATOR_WATER,
+    _require_service_token,
+    verify_channel_tenant,
+    verify_platform_internal_tenant,
+)
 
 router = APIRouter()
 
@@ -69,6 +82,72 @@ async def _check_field_access(conn, actor: UserSchema, field_id: str) -> None:
 # docs/architecture/db_ownership.yml). vegetation-analysis now reads fields from
 # FIELD_SERVICE_URL/internal/fields[...] with its service token. Keeping those reads
 # here duplicated ownership and exceeded the platform route budget.
+
+
+@router.get("/internal/irrigation/pre-open/{field_id}/{device_id}/{duration_ms}")
+async def automatic_irrigation_preopen(
+    request: Request,
+    response: Response,
+    tenant_id: UUID,
+    field_id: str = Path(min_length=1, max_length=128),
+    device_id: str = Path(min_length=1, max_length=128),
+    duration_ms: int = Path(gt=0, le=1_800_000),
+):
+    """One read-only owner verdict for a signed, automatic valve-opening request."""
+    from api.irrigation_runtime_orchestrator import _current_salinity_proof, _salinity_blocker
+
+    tenant = str(tenant_id)
+    await asyncio.to_thread(verify_channel_tenant, ACTUATOR_WATER, request, tenant)
+    actor = _service_user(tenant, "service:actuator-water")
+    reason = None
+    try:
+        async with platform_runtime.tenant_connection(actor, read_snapshot=True) as conn:
+            start = datetime.now(UTC)
+            end = start + timedelta(milliseconds=duration_ms)
+            bound = await conn.fetchval(
+                """SELECT EXISTS (
+                       SELECT 1 FROM iot_devices
+                       WHERE tenant_id=$1::uuid AND device_id=$2 AND field_id=$3
+                         AND type='actuator'
+                   )""",
+                tenant,
+                device_id,
+                field_id,
+            )
+            if bound is not True:
+                raise HTTPException(404, "actuator_field_binding_unavailable")
+            reason = await source_assignment_transition_blocker(
+                conn, field_id, tenant_id=tenant, start=start, end=end
+            )
+            if reason is None:
+                reason = await aquifer_allocation_blocker(
+                    conn, field_id, tenant_id=tenant, start=start, end=end
+                )
+                if reason == AQUIFER_ALLOCATION_UNVERIFIED:
+                    reason = "automatic_well_reservation_required"
+            if reason is None:
+                proof = await _current_salinity_proof(conn, field_id=field_id, now=start)
+                reason = _salinity_blocker(proof)
+                sources = proof.get("source_verdicts", []) if proof else []
+                if reason is None and not sources:
+                    reason = "water_source_binding_unresolved"
+                if reason is None and any(
+                    not source["water_quality_sample_id"]
+                    or source["maximum_allowed_ec_ds_m"] is None
+                    for source in sources
+                ):
+                    reason = "water_quality_evidence_required"
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
+        raise HTTPException(503, "water_preopen_unavailable") from exc
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "tenant_id": tenant,
+        "field_id": field_id,
+        "device_id": device_id,
+        "duration_ms": duration_ms,
+        "allowed": reason is None,
+        "reason": reason,
+    }
 
 
 @router.get("/internal/fields/{field_id}/state")

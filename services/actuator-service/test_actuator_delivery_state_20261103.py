@@ -802,7 +802,7 @@ def test_a_v1_ack_moves_a_command_only_for_an_allowlisted_device(wired, monkeypa
 _DISPATCH_IDEMPOTENCY_KEY = "exec-req-1:idem"
 
 
-def _run_dispatch(act, monkeypatch, *, command="open_valve"):
+def _run_dispatch(act, monkeypatch, *, command="open_valve", check_water=None):
     """One consumer cycle over one queued decision request; returns (receipts, wire ids)."""
     item = {
         "execution_request_id": "exec-req-1",
@@ -839,6 +839,10 @@ def _run_dispatch(act, monkeypatch, *, command="open_valve"):
     async def clear(*_a, **_k):
         return False, None
 
+    async def allow_water(_client, **_binding):
+        return None
+
+    monkeypatch.setattr(act, "_water_preopen_blocker", check_water or allow_water)
     monkeypatch.setattr(act, "_decision_request", decision)
     monkeypatch.setattr(act, "_validate_dispatch_device", device_ok)
     monkeypatch.setattr(act, "is_actuation_halted", clear)
@@ -989,3 +993,47 @@ def test_a_malformed_broker_url_stops_the_listener_with_one_error(
     assert "MQTT_BROKER_URL" in errors[0].getMessage()
     assert "s3cret-pw" not in errors[0].getMessage()
     assert constructed == []
+
+
+def test_fresh_water_blocker_holds_open_after_mqtt_connect(wired, monkeypatch):
+    act, _router, _pool = wired
+    sequence = []
+
+    class Broker(_FakeMQTT):
+        async def __aenter__(self):
+            sequence.append("connected")
+            return self
+
+        async def publish(self, *_a, **_kw):
+            pytest.fail("Water-blocked opening reached the broker")
+
+    async def owner_blocked(_client, **binding):
+        sequence.append("water_check")
+        assert binding == {
+            "tenant_id": TENANT,
+            "field_id": "field-9",
+            "device_id": "valve-a",
+            "duration_ms": 60_000,
+        }
+        return "water_salinity_gate_blocked"
+
+    monkeypatch.setattr(act, "MQTTClient", Broker)
+    receipts, publishes = _run_dispatch(act, monkeypatch, check_water=owner_blocked)
+    assert sequence == ["connected", "water_check"]
+    assert publishes == []
+    assert receipts[0]["receipt_status"] == "failed"
+    assert receipts[0]["receipt_payload"]["device_validation"] == "water_salinity_gate_blocked"
+    assert receipts[0]["receipt_payload"]["published"] is False
+
+
+def test_governed_close_does_not_consult_water_gate(wired, monkeypatch):
+    act, _router, _pool = wired
+
+    async def owner_unavailable(*_a, **_kw):
+        pytest.fail("Closing must continue during a water owner outage")
+
+    receipts, publishes = _run_dispatch(
+        act, monkeypatch, command="close", check_water=owner_unavailable
+    )
+    assert len(publishes) == 1
+    assert receipts[0]["receipt_status"] == "accepted"

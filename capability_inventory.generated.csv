@@ -537,6 +537,7 @@ sahool-platform.indicators.readyz,query,sahool-platform,GET /api/indicators/read
 sahool-platform.indices.coverage-report,query,sahool-platform,GET /api/v1/indices/coverage-report,frontend,route,False
 sahool-platform.internal.events.ai-advice,command,sahool-platform,POST /internal/events/ai-advice,frontend,route,False
 sahool-platform.internal.fields.field_id,query,sahool-platform,GET /internal/fields/{field_id}/state,frontend,route,False
+sahool-platform.internal.irrigation.pre-open,query,sahool-platform,GET /internal/irrigation/pre-open/{field_id}/{device_id}/{duration_ms},frontend,route,False
 sahool-platform.internal.market.sales-listings,command,sahool-platform,POST /internal/market/sales-listings,frontend,route,False
 sahool-platform.internal.notifications.delivery,command,sahool-platform,POST /internal/notifications/delivery/attempts,frontend,route,False
 sahool-platform.introduction.candidates,query,sahool-platform,GET /api/v1/introduction/candidates,frontend,route,False

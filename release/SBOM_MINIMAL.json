@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc0626ea48f56b68ac10106531dfac66ffe5f8a5a0cf574976d878a45901698a"
+          "content": "cb1fc1f9dcb602718f0dc7eb464a2c6dd4947c33c0564e7c8ef70fbc99d1938d"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8fb35c8cd4efa9a664de13e385c897ff95e48358f9f128a78201b4a8580cc42e"
+          "content": "b1010e750595f79f3f8ca5a394e5115c177a55981cc355158a2529c625711430"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -19435,7 +19435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0673caaaabda813b697911070241b8aa6e80d95c5dffc5ce453f8c1931910448"
+          "content": "2d015481c75b143e005dca85ba1a1479c014a0ac96ea10275aad156819cc3726"
         }
       ],
       "name": "services/actuator-service/actuator_runtime.py",
@@ -19565,7 +19565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d420b10e5e0f27b3c289ecef27549505c19542c8c243f6862ccfc4ca5f6839bc"
+          "content": "1e35f7da1c08ea1c8dedd35a6d09e53e459401b7fa4c1dc6b2e89c93e8d0fe0d"
         }
       ],
       "name": "services/actuator-service/test_actuator_delivery_state_20261103.py",
@@ -29545,7 +29545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3f3d6344cacd4d1b6005b100e9d0826a621be8ece9cc7a5c6263003abbc1f240"
+          "content": "733828660fb88ecce15a19645ec67f59729e6f7279aed47433217099f5343649"
         }
       ],
       "name": "services/sahool-platform/api/platform_runtime.py",
@@ -30535,7 +30535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1f605310c4833eaee420c1577b6b5275b8838364ffb88ca47a723b7d43c96550"
+          "content": "2ae6cab4bc94c9e31e56cbc283999dd371adb69f898d04abdef7b1cef2d6b1e6"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -31495,7 +31495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8574e4c0e2702c90dec97acb56197c5ff73548c164984cd753cb948b10935e36"
+          "content": "316e1d20c6e49c88f949d620f2f32c68bb7e8d7b7a0339a403b381f929f1dddd"
         }
       ],
       "name": "services/sahool-platform/api/service_token_auth.py",
@@ -36225,7 +36225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "79e2dc7636b9b2689739e68da3d4297ce5477adb98184e695593d50240c9081d"
+          "content": "313795c4d92af166021fc6f918c9f69d03148d906e45d8756879cfad469d4e0f"
         }
       ],
       "name": "services/sahool-platform/tests/test_canonical_field_state_wiring.py",

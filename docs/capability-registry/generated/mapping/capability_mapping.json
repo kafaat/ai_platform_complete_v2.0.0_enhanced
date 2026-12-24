@@ -25,14 +25,14 @@
       "tests": 3024,
       "web": 627
     },
-    "unmapped_artifacts": 3944,
+    "unmapped_artifacts": 3945,
     "ambiguous_artifacts": 300,
     "files_by_reading": {
       "python_functional": 4583,
       "raw": 3708
     },
     "test_dependency_files": 2354,
-    "test_dependency_edges": 7507,
+    "test_dependency_edges": 7510,
     "test_dependency_bounded_files": 1365,
     "test_dependency_unresolved_relations": 22
   },
@@ -14149,11 +14149,15 @@
           "score": 20
         },
         {
-          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:246",
+          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:325",
           "score": 20
         },
         {
-          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:74",
+          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:153",
+          "score": 20
+        },
+        {
+          "value": "/internal/irrigation/pre-open/{field_id}/{device_id}/{duration_ms} @ services/sahool-platform/api/routers/internal_service.py:87",
           "score": 20
         }
       ],
@@ -14220,40 +14224,13 @@
           "score": 20
         },
         {
-          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:604",
-          "score": 20
-        },
-        {
-          "value": "api.canonical_soil_state @ services/sahool-platform/tests/test_canonical_field_state_wiring.py:144",
-          "score": 20
-        },
-        {
-          "value": "canonical_soil_state.v1 @ services/sahool-platform/tests/test_canonical_field_state_wiring.py:64",
-          "score": 20
-        },
-        {
-          "value": "canonical_soil_state.v1 @ services/sahool-platform/tests/test_canonical_field_state_wiring.py:68",
-          "score": 20
-        },
-        {
-          "value": "canonical_weather_state.v1 @ services/sahool-platform/tests/test_canonical_field_state_wiring.py:69",
-          "score": 20
-        },
-        {
-          "value": "core.canonical_field_state @ services/sahool-platform/tests/test_canonical_field_state_wiring.py:84",
+          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:683",
           "score": 20
         }
       ],
       "web": [],
       "mobile": [],
       "tests": [
-        {
-          "path": "services/sahool-platform/tests/test_canonical_field_state_wiring.py",
-          "score": 20,
-          "signals": [
-            "explicit_id"
-          ]
-        },
         {
           "path": "services/sahool-platform/tests/test_machinery_export.py",
           "score": 20,
@@ -14369,12 +14346,12 @@
       "production_certified": false,
       "evidence_counts": {
         "backend": 5,
-        "routes": 9,
+        "routes": 10,
         "database": 8,
-        "events": 12,
+        "events": 7,
         "web": 0,
         "mobile": 0,
-        "tests": 3,
+        "tests": 2,
         "governance": 0,
         "other_evidence": 13
       },
@@ -45151,6 +45128,10 @@
     },
     {
       "path": "services/sahool-platform/tests/test_canonical_field_state_eligibility.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/sahool-platform/tests/test_canonical_field_state_wiring.py",
       "kind": "tests"
     },
     {
@@ -87825,14 +87806,29 @@
           "line": 1219
         },
         {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 2460
+        },
+        {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
           "line": 1220
         },
         {
+          "source": "services/sahool-platform/api/routers/internal_service.py",
+          "kind": "import",
+          "line": 2461
+        },
+        {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
           "line": 1220
+        },
+        {
+          "source": "shared/security/tenant_assertion_headers.py",
+          "kind": "import",
+          "line": 2464
         }
       ],
       "unresolved": []

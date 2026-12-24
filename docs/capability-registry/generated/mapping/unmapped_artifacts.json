@@ -9056,6 +9056,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_canonical_field_state_wiring.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_canonical_soil_state.py",
     "kind": "tests"
   },

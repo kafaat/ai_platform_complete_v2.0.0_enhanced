@@ -3793,17 +3793,27 @@
       "function": "internal_field_state",
       "method": "GET",
       "path": "/internal/fields/{field_id}/state",
-      "line": 74,
+      "line": 153,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/internal_service.py::GET /internal/fields/{field_id}/state::internal_field_state"
     },
     {
       "file": "api/routers/internal_service.py",
+      "function": "automatic_irrigation_preopen",
+      "method": "GET",
+      "path": "/internal/irrigation/pre-open/{field_id}/{device_id}/{duration_ms}",
+      "line": 87,
+      "target_owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "route_key": "api/routers/internal_service.py::GET /internal/irrigation/pre-open/{field_id}/{device_id}/{duration_ms}::automatic_irrigation_preopen"
+    },
+    {
+      "file": "api/routers/internal_service.py",
       "function": "internal_ai_advice_event",
       "method": "POST",
       "path": "/internal/events/ai-advice",
-      "line": 246,
+      "line": 325,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/internal_service.py::POST /internal/events/ai-advice::internal_ai_advice_event"

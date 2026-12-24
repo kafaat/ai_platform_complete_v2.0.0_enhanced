@@ -87,8 +87,8 @@ def test_router_consumes_the_core():
     assert "compose_canonical_field_state" in imported
 
 
-def test_no_new_route_was_spent():
-    """السقف لم يُمسّ: الربط معامل على مسار قائم (سابقة INT-004A)."""
+def test_field_state_and_water_preopen_are_separate_internal_routes():
+    """A dedicated actuator assertion must never authorize the general field-state route."""
     tree = ast.parse(ROUTER.read_text(encoding="utf-8"))
     paths = [
         d.args[0].value
@@ -97,7 +97,11 @@ def test_no_new_route_was_spent():
         for d in node.decorator_list
         if isinstance(d, ast.Call) and d.args and isinstance(d.args[0], ast.Constant)
     ]
-    assert sorted(paths) == ["/internal/events/ai-advice", "/internal/fields/{field_id}/state"]
+    assert sorted(paths) == [
+        "/internal/events/ai-advice",
+        "/internal/fields/{field_id}/state",
+        "/internal/irrigation/pre-open/{field_id}/{device_id}/{duration_ms}",
+    ]
 
 
 def test_consumer_sources_weather_from_owner_resolver_not_a_literal():
