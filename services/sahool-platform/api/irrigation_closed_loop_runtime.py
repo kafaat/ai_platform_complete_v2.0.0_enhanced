@@ -7,16 +7,23 @@ reconciles only verified measured water into the daily water ledger.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
 import os
+import time
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from itertools import count
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from api.canonical_as_applied_irrigation import (
+    HARDWARE_LIMIT_NOT_ON_RECORD,
+    MANUAL_BOOKING_OVERLAP,
     METER_BRACKET_TOLERANCE_MINUTES,
+    METER_FLOW_CONFLICT_METER_WINS,
     METER_OBSERVATION_TYPE,
     PROFILE_FIXED_BLOCK_VALVE,
     PROFILE_SWEPT_CONTROLLER,
@@ -166,6 +173,8 @@ async def reconcile_irrigation_run(
         # jsonb يصل نصّاً (لا codec مُسجَّل على asyncpg) — `dict(str)` كان يرفع ValueError.
         payload = dict(decode_jsonb(existing["payload"], {}) or {})
         if existing.get("status") == UNBOOKED_RECONCILIATION_STATUS and payload.get("observed_at"):
+            if await manual_irrigation_overlaps(conn, plan.field_id, payload.get("truth")):
+                return {**payload, "status": "blocked", "reason": MANUAL_BOOKING_OVERLAP}
             # Verified water that never entered the ledger: a replay books it now (e.g. the
             # field's efficiency has since been set) instead of returning the old refusal.
             return await _retry_unbooked_reconciliation(conn, run_id=run_id, payload=payload)
@@ -182,7 +191,7 @@ async def reconcile_irrigation_run(
             receipts=receipts,
             observations=observations,
             now=now or datetime.now(UTC),
-            other_run_intervals=await _other_run_intervals(conn, run_id),
+            **await _run_circumstances(conn, run_id=run_id, plan=plan),
         )
     else:
         truth = build_canonical_as_applied_irrigation_truth(
@@ -1202,6 +1211,103 @@ async def _actuator_command_intervals(conn, run_id: str) -> list[tuple[datetime,
     )
 
 
+# What the hardware can deliver: the capability graph the run was authorized with. A blocked graph
+# carries flow 0 for "unknown", so 0 is no limit on record.
+_MAXIMUM_FLOW_SQL = """
+SELECT maximum_flow_lps FROM canonical_irrigation_capability_graphs
+ WHERE field_id = $1 AND season_id = $2 AND capability_digest = $3 AND maximum_flow_lps > 0
+ ORDER BY created_at LIMIT 1
+"""
+# The other valves whose water this run's meter also measured. A meter row names one valve
+# (metadata 'measures_actuator'), so two valves share a meter when it was bound to the other one
+# before or after this run (its readings are in that valve's runs), or when the same physical meter
+# is registered twice (another meter row reported the same totals at the same instants).
+_SHARED_METER_ACTUATORS_SQL = """
+WITH me AS (SELECT * FROM as_applied_irrigation_runs WHERE id = $1::uuid
+), mine AS (
+    SELECT DISTINCT split_part(source_message_id, '|', 2) AS meter
+      FROM as_applied_irrigation_observations WHERE run_id = $1::uuid
+), bound AS (
+    SELECT d.metadata ->> 'measures_actuator' AS actuator FROM iot_devices d JOIN mine
+        ON mine.meter = d.device_id
+    UNION
+    SELECT r.actuator_device_id FROM me JOIN as_applied_irrigation_runs r
+        ON r.actuator_device_id <> me.actuator_device_id
+       AND r.planned_start_at < me.planned_end_at + make_interval(mins => $2)
+       AND r.planned_end_at > me.planned_start_at - make_interval(mins => $2)
+     WHERE EXISTS (SELECT 1 FROM as_applied_irrigation_observations o JOIN mine
+                      ON mine.meter = split_part(o.source_message_id, '|', 2)
+                    WHERE o.run_id = r.id)
+    UNION
+    SELECT twin.metadata ->> 'measures_actuator' FROM mine
+      JOIN device_telemetry t ON t.device_id = mine.meter AND t.sensor_type = $3
+       AND t.recorded_at BETWEEN (SELECT min(observed_at) FROM as_applied_irrigation_observations
+                                   WHERE run_id = $1::uuid)
+                             AND (SELECT max(observed_at) FROM as_applied_irrigation_observations
+                                   WHERE run_id = $1::uuid)
+      JOIN iot_devices twin ON twin.type = 'water_meter' AND twin.device_id <> mine.meter
+       AND twin.metadata ->> 'measures_actuator' IS NOT NULL
+      JOIN device_telemetry s ON s.device_id = twin.device_id AND s.sensor_type = t.sensor_type
+       AND s.recorded_at = t.recorded_at AND s.value = t.value
+     GROUP BY twin.device_id, twin.metadata HAVING count(DISTINCT t.value) > 1
+)
+SELECT actuator FROM bound, me WHERE actuator IS NOT NULL AND actuator <> me.actuator_device_id
+"""
+_ACKED_COMMANDS_AROUND_SQL = """
+SELECT l.command, l.payload, l.device_acked_at
+  FROM device_commands_log l JOIN as_applied_irrigation_runs me ON me.id = $1::uuid
+ WHERE l.device_id = $2 AND l.delivery_state = 'device_acked' AND l.device_acked_at IS NOT NULL
+   AND l.device_acked_at BETWEEN me.planned_start_at - make_interval(mins => $3)
+                             AND me.planned_end_at + make_interval(mins => $3)
+ ORDER BY l.device_acked_at, l.log_id
+"""
+# A manual irrigation a person verified as measured ('reconciled' once it is in the ledger). It
+# names the field and when the water ran, never a valve or a meter device: nothing on record can
+# say whether it is this run's water or other water.
+_MANUAL_INTERVALS_SQL = """
+SELECT started_at, stopped_at FROM irrigation_manual_executions
+ WHERE field_id = $1 AND state IN ('verified', 'reconciled')
+   AND started_at < $3 AND stopped_at > $2
+"""
+
+
+async def manual_irrigation_overlaps(conn, field_id: str, truth: Any) -> bool:
+    """Whether a verified manual irrigation of the field ran while this truth's valve was open."""
+    start = _timestamp((truth or {}).get("actual_start_at"))
+    end = _timestamp((truth or {}).get("actual_end_at"))
+    if start is None or end is None:
+        return False
+    return bool(await conn.fetch(_MANUAL_INTERVALS_SQL, field_id, start, end))
+
+
+async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:
+    """What else is on record about the time this valve was open: the builder's named holds."""
+    maximum = await conn.fetchval(
+        _MAXIMUM_FLOW_SQL, plan.field_id, plan.season_id, plan.irrigation_capability_digest
+    )
+    shared: list[tuple[datetime, datetime]] = []
+    for row in await conn.fetch(
+        _SHARED_METER_ACTUATORS_SQL, run_id, _COMMAND_SCAN_MARGIN_MINUTES, WATER_METER_TOTAL_SENSOR
+    ):
+        commands = await conn.fetch(
+            _ACKED_COMMANDS_AROUND_SQL, run_id, row["actuator"], _COMMAND_SCAN_MARGIN_MINUTES
+        )
+        shared += command_open_intervals([dict(c) for c in commands], own_plan_id="")
+    margin = timedelta(minutes=_COMMAND_SCAN_MARGIN_MINUTES)
+    manual = await conn.fetch(
+        _MANUAL_INTERVALS_SQL,
+        plan.field_id,
+        _timestamp(plan.planned_start_at) - margin,
+        _timestamp(plan.planned_end_at) + margin,
+    )
+    return {
+        "other_run_intervals": await _other_run_intervals(conn, run_id),
+        "maximum_flow_lps": None if maximum is None else float(maximum),
+        "shared_meter_intervals": shared,
+        "manual_intervals": [(m["started_at"], m["stopped_at"]) for m in manual],
+    }
+
+
 _INSERT_OBSERVATION_SQL = """
 INSERT INTO as_applied_irrigation_observations (
     tenant_id, run_id, controller_id, observation_type, sequence_number, observed_at, value, unit,
@@ -1254,7 +1360,7 @@ WITH o AS (
       FROM device_commands_log
      WHERE command_id = $1 AND delivery_state = 'device_acked' AND device_acked_at IS NOT NULL
 ), c AS (
-    SELECT o.*, x.command_id AS close_id, x.device_acked_at AS closed_at
+    SELECT o.*, x.command_id AS close_id, x.log_id AS close_log, x.device_acked_at AS closed_at
       FROM o JOIN device_commands_log x ON x.tenant_id = o.tenant_id AND x.device_id = o.device_id
      WHERE x.delivery_state = 'device_acked' AND x.command_id IS NOT NULL
        AND lower(btrim(x.command)) = ANY($3::text[])
@@ -1270,23 +1376,37 @@ SELECT c.close_id, c.closed_at, c.device_acked_at AS opened_at, c.payload AS ope
               AND lower(btrim(b.command)) = ANY($2::text[])
               AND COALESCE(b.delivery_state, 'untracked')
                   NOT IN ('publish_failed', 'simulated', 'device_rejected')
-              AND NOT (b.delivery_state IS NULL AND b.status IN ('failed', 'rejected'))
+              AND NOT (b.delivery_state IS NULL AND b.status = ANY($5::text[]))
               AND COALESCE(b.device_acked_at, b.published_at, b.queued_at, b.sent_at)
                   BETWEEN c.device_acked_at AND c.closed_at
        ) AS opened_again,
-       EXISTS (
-           SELECT 1 FROM device_commands_log b
-            WHERE b.tenant_id = c.tenant_id AND b.device_id = c.device_id
-              AND lower(btrim(b.command)) = ANY($3::text[])
-              AND b.delivery_state IN ('queued', 'published', 'expired')
-              AND COALESCE(b.published_at, b.queued_at, b.sent_at) >= c.device_acked_at
-              AND COALESCE(b.published_at, b.queued_at, b.sent_at) < c.closed_at
-       ) AS earlier_close_unconfirmed
-  FROM c
+       u.state AS other_close_state, u.may_have_acted_at
+  FROM c LEFT JOIN LATERAL (
+       SELECT COALESCE(b.delivery_state, 'untracked') AS state,
+              GREATEST(c.device_acked_at, COALESCE(b.published_at, b.queued_at, b.sent_at))
+                  AS may_have_acted_at
+         FROM device_commands_log b
+        WHERE b.tenant_id = c.tenant_id AND b.device_id = c.device_id AND b.log_id <> c.close_log
+          AND lower(btrim(b.command)) = ANY($3::text[])
+          AND COALESCE(b.published_at, b.queued_at, b.sent_at) < c.closed_at
+          AND CASE COALESCE(b.delivery_state, 'untracked')
+              WHEN 'device_acked' THEN b.device_acked_at > c.device_acked_at
+              WHEN 'untracked' THEN b.status <> ALL($5::text[])
+                   AND b.sent_at >= c.device_acked_at - make_interval(mins => $6)
+              WHEN 'queued' THEN b.ack_deadline >= c.device_acked_at
+              WHEN 'published' THEN b.ack_deadline >= c.device_acked_at
+              WHEN 'expired' THEN b.ack_deadline >= c.device_acked_at
+              ELSE FALSE END
+        ORDER BY 2, b.log_id LIMIT 1
+  ) u ON TRUE
 """
+# Statuses of a command that was never sent (delivery_state NULL: written before v238 or outside
+# the tracked path). Any other untracked command may have reached the device.
+_NEVER_SENT_STATUSES = ["failed", "rejected", "blocked"]
 CLOSE_SEARCH_MARGIN_MINUTES = 30
 # The device closes itself when the OPEN's duration elapses. Past it by more than this share, the
 # acked interval is longer than the water ran: a meter still measures it, mean flow x time does not.
+# The same share is what another CLOSE may shorten the run by before its end counts as uncertain.
 DEVICE_TIMER_OVERSHOOT_FRACTION = 0.05
 
 
@@ -1302,7 +1422,9 @@ async def closing_command(conn, open_command_id: str) -> dict[str, Any]:
     """The acked CLOSE that ended this acked OPEN, or why none does. Caller holds the tenant.
 
     ``command_id`` is None with a ``reason`` when there is no such CLOSE. ``flow_excluded`` names
-    why flow x time may not measure the interval even though its ends are device-confirmed.
+    why flow x time may not measure the interval even though its ends are device-confirmed: the
+    device's own timer ended it, or another CLOSE may have acted inside it (sent before the OPEN
+    but confirmed after it, never confirmed, or never tracked).
     """
     row = await conn.fetchrow(
         _CLOSING_COMMAND_SQL,
@@ -1310,6 +1432,8 @@ async def closing_command(conn, open_command_id: str) -> dict[str, Any]:
         sorted(OPEN_COMMANDS),
         sorted(CLOSE_COMMANDS),
         float(ACTUATOR_MAX_OPEN_SECONDS + CLOSE_SEARCH_MARGIN_MINUTES * 60),
+        _NEVER_SENT_STATUSES,
+        CLOSE_SEARCH_MARGIN_MINUTES,
     )
     if row is None:
         return {"command_id": None, "reason": "NO_DEVICE_CONFIRMED_CLOSE"}
@@ -1320,8 +1444,16 @@ async def closing_command(conn, open_command_id: str) -> dict[str, Any]:
     flow_excluded = None
     if elapsed > limit * (1.0 + DEVICE_TIMER_OVERSHOOT_FRACTION):
         flow_excluded = "CLOSE_AFTER_DEVICE_TIMER"
-    elif row["earlier_close_unconfirmed"]:
-        flow_excluded = "EARLIER_CLOSE_UNCONFIRMED"
+    elif row["other_close_state"] is not None:
+        # Repeating a CLOSE seconds before its first ack moves the end by less than the margin
+        # already allowed above; anything earlier makes the length of the run unknown.
+        uncertain = (row["closed_at"] - row["may_have_acted_at"]).total_seconds()
+        if uncertain > elapsed * DEVICE_TIMER_OVERSHOOT_FRACTION:
+            flow_excluded = (
+                "ANOTHER_CLOSE_CONFIRMED_DURING_THE_RUN"
+                if row["other_close_state"] == "device_acked"
+                else "EARLIER_CLOSE_UNCONFIRMED"
+            )
     return {
         "command_id": str(row["close_id"]),
         "at": row["closed_at"],
@@ -1641,7 +1773,7 @@ async def _record_late_evidence(
         receipts=await _load_receipts(conn, run_id=run_id, plan=plan),
         observations=await _load_observations(conn, run_id=run_id, plan=plan),
         now=now or datetime.now(UTC),
-        other_run_intervals=await _other_run_intervals(conn, run_id),
+        **await _run_circumstances(conn, run_id=run_id, plan=plan),
     )
     recorded = dataclasses.replace(
         later,
@@ -1681,13 +1813,57 @@ SETTLEMENT_LOOKBACK_DAYS = 7
 _DISPATCH_TRIGGERED_BY = "decision_dispatch"  # actuator-service's marker for dispatched commands
 _OWNER_UNAVAILABLE_STATUSES = frozenset({401, 403, 429, 502, 503, 504})
 
+# One pass is bounded. The slowest it can take is SETTLEMENT_PASS_SECONDS plus one run.
+SETTLEMENT_PASS_SECONDS = 60.0
+SETTLEMENT_RUN_SECONDS = 15.0  # one run's own transaction; past it, it is rolled back and named
+PLAN_STATE_SECONDS = 5.0  # one answer of decision-service
+OWNER_DOWN_AFTER = 2  # consecutive unanswered reads; one bad plan alone is not an outage
+SETTLEMENT_RUNS_PER_TENANT = 200
+
+
+class _Pass:
+    """What one pass over the tenants shares: its deadline, and whether decision-service answers."""
+
+    def __init__(self) -> None:
+        self.deadline = time.monotonic() + SETTLEMENT_PASS_SECONDS
+        self.owner_failures = 0
+        self.owner_down: str | None = None
+        self.deferred = 0
+        self.unsettled: dict[str, set[str]] = {}
+
+    def over(self) -> bool:
+        return time.monotonic() >= self.deadline
+
+
+_PASS: ContextVar[_Pass | None] = ContextVar("automatic_irrigation_settlement_pass", default=None)
+# Per tenant, when this process last tried each command still unsettled. New work goes first,
+# then the longest untried, so refused runs take turns and never hold back a new one. Losing it
+# (a restart) costs only the order: every run counts as new once.
+_TRIED: dict[str, dict[str, int]] = {}
+_TRY_NUMBER = count(1)
+_FIRST_TENANT = 0  # where the next pass starts, so no tenant is always last
+
 # Unsettled: no reconciliation yet, or verified water that could not be booked ('persisted',
-# however old), or a booked run whose bound meter delivered a reading after the booking.
+# however old), or a booked run whose bound meter delivered a reading after the booking, or whose
+# field got a manual booking for the same time after it. Recent commands are read per registered
+# device, which idx_devcmd_device (device_id, sent_at DESC) serves; older ones of a run whose water
+# is still unbooked, by that run's device.
 _UNSETTLED_DISPATCHES_SQL = """
+WITH l AS (
+    SELECT x.* FROM iot_devices d JOIN device_commands_log x
+        ON x.device_id = d.device_id AND x.tenant_id = d.tenant_id
+     WHERE x.sent_at >= $3::timestamptz - interval '1 day'
+    UNION ALL
+    SELECT x.* FROM irrigation_water_ledger_reconciliations p
+      JOIN as_applied_irrigation_runs q ON q.tenant_id = p.tenant_id AND q.id = p.run_id
+      JOIN device_commands_log x
+        ON x.tenant_id = q.tenant_id AND x.device_id = q.actuator_device_id
+     WHERE p.status = 'persisted' AND x.sent_at < $3::timestamptz - interval '1 day'
+)
 SELECT l.command_id, l.device_id, l.device_acked_at,
        l.payload ->> 'execution_plan_id' AS execution_plan_id, l.payload ->> 'field_id' AS field_id,
        r.id::text AS run_id
-  FROM device_commands_log l
+  FROM l
   LEFT JOIN as_applied_irrigation_runs r
     ON r.tenant_id = l.tenant_id AND r.execution_plan_id = l.payload ->> 'execution_plan_id'
   LEFT JOIN irrigation_water_ledger_reconciliations w
@@ -1696,6 +1872,12 @@ SELECT l.command_id, l.device_id, l.device_acked_at,
    AND l.device_acked_at IS NOT NULL AND l.command_id IS NOT NULL
    AND lower(btrim(l.command)) = ANY($2::text[])
    AND (w.status = 'persisted' OR (l.device_acked_at >= $3 AND (w.run_id IS NULL OR EXISTS (
+        SELECT 1 FROM irrigation_manual_ledger_reconciliations b JOIN irrigation_manual_executions m
+          ON m.tenant_id = b.tenant_id AND m.execution_id = b.execution_id
+         WHERE b.tenant_id = r.tenant_id AND b.field_id = r.field_id
+           AND b.reconciled_at > w.created_at
+           AND m.started_at < (w.payload #>> '{truth,actual_end_at}')::timestamptz
+           AND m.stopped_at > (w.payload #>> '{truth,actual_start_at}')::timestamptz) OR EXISTS (
         SELECT 1 FROM iot_devices d JOIN device_telemetry t
           ON t.tenant_id = d.tenant_id AND t.device_id = d.device_id
          WHERE d.tenant_id = l.tenant_id AND d.type = 'water_meter'
@@ -1854,9 +2036,16 @@ async def _read_plan_state(plan_id: str, *, tenant_id: str) -> dict[str, Any]:
     from api.decision_service_client import get_execution_plan_state
 
     try:
-        return await get_execution_plan_state(plan_id, tenant_id=tenant_id)
+        async with asyncio.timeout(PLAN_STATE_SECONDS):
+            return await get_execution_plan_state(plan_id, tenant_id=tenant_id)
+    except TimeoutError as exc:
+        raise _Unsettleable("PLAN_STATE_UNAVAILABLE:504") from exc
     except HTTPException as exc:
         raise _Unsettleable(f"PLAN_STATE_UNAVAILABLE:{exc.status_code}") from exc
+
+
+# Limitations of a booked truth a person should see beside the booking.
+_SHOWN_WHEN_SETTLED = (METER_FLOW_CONFLICT_METER_WINS, HARDWARE_LIMIT_NOT_ON_RECORD)
 
 
 def _settlement_outcome(command: dict[str, Any], result: dict[str, Any], *, waiting: str | None):
@@ -1867,6 +2056,7 @@ def _settlement_outcome(command: dict[str, Any], result: dict[str, Any], *, wait
     reasons: list[str] = []
     if result.get("status") == "reconciled":
         outcome = "settled"
+        reasons = [r for r in _SHOWN_WHEN_SETTLED if r in (truth.get("limitations") or [])]
     elif waiting:
         outcome, reasons = "waiting", [waiting]
     else:
@@ -1952,6 +2142,11 @@ async def settle_dispatched_command(
             now=now,
         )
         outcome = _settlement_outcome(command, result, waiting=waiting)
+        if outcome["outcome"] == "settled" and await manual_irrigation_overlaps(
+            conn, plan.field_id, result["reconciliation"].get("truth")
+        ):
+            # Booked first, then a person's booking for the same time was added to it.
+            outcome["reasons"].append(MANUAL_BOOKING_OVERLAP)
         if not close_id and not waiting:
             outcome["reasons"].insert(0, ending["reason"])
         not_on_record = [
@@ -1972,10 +2167,16 @@ async def settle_dispatched_command(
 
 
 async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list[dict[str, Any]]:
-    """Settle every unsettled dispatched OPEN of one tenant; one failure never stops the next."""
+    """Settle one tenant's unsettled dispatched OPENs; one failure never stops the next.
+
+    At most ``SETTLEMENT_RUNS_PER_TENANT`` of them and never past the pass's deadline: never tried
+    first (newest first), then the longest untried. The rest are left to the next pass, counted.
+    No connection is held while decision-service is asked.
+    """
     from api.platform_runtime import tenant_connection
 
     now = now or datetime.now(UTC)
+    current = _PASS.get() or _Pass()
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
             _UNSETTLED_DISPATCHES_SQL,
@@ -1988,32 +2189,57 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
                 + (CLOSE_SEARCH_MARGIN_MINUTES + METER_BRACKET_TOLERANCE_MINUTES) * 60
             ),
         )
+    tenant_id = str(user.tenant_id)
+    current.unsettled[tenant_id] = {row["command_id"] for row in rows}
+    before = _TRIED.pop(tenant_id, {})
+    tried = {key: at for key, at in before.items() if key in current.unsettled[tenant_id]}
+    if rows:
+        _TRIED[tenant_id] = tried
+    queue = sorted(
+        rows, key=lambda r: (tried.get(r["command_id"], 0), -r["device_acked_at"].timestamp())
+    )
     out: list[dict[str, Any]] = []
-    owner_down: str | None = None
-    for row in rows:
+    for position, row in enumerate(queue):
+        if position >= SETTLEMENT_RUNS_PER_TENANT or current.over():
+            current.deferred += len(queue) - position
+            break
         command = dict(row)
         try:
             state = None
             if not command["execution_plan_id"]:
                 raise _Unsettleable("COMMAND_NAMES_NO_PLAN")
             if command["run_id"] is None:
-                if owner_down:  # one outage costs one timeout, not one per run
-                    raise _Unsettleable(owner_down)
-                try:
-                    state = await _read_plan_state(
-                        command["execution_plan_id"], tenant_id=str(user.tenant_id)
-                    )
-                except _Unsettleable as exc:
-                    if int(str(exc).rsplit(":", 1)[-1]) in _OWNER_UNAVAILABLE_STATUSES:
-                        owner_down = str(exc)
-                    raise
-            out.append(await settle_dispatched_command(user, command, state=state, now=now))
+                if current.owner_down:  # one outage costs the pass two timeouts, not one per run
+                    out.append(_failed_outcome(command, current.owner_down))
+                    continue  # it was not tried: it keeps its place in the queue
+                state = await _plan_state_in_pass(
+                    current, command["execution_plan_id"], tenant_id=tenant_id
+                )
+            async with asyncio.timeout(SETTLEMENT_RUN_SECONDS):
+                item = await settle_dispatched_command(user, command, state=state, now=now)
+            out.append(item)
         except _Unsettleable as exc:
             out.append(_failed_outcome(command, str(exc)))
         except Exception as exc:  # noqa: BLE001 — its transaction rolled back; the rest go on
             _logger.exception("automatic settlement failed for %s", command["command_id"])
             out.append(_failed_outcome(command, f"SETTLEMENT_ERROR:{type(exc).__name__}"))
+        tried[command["command_id"]] = next(_TRY_NUMBER)
     return out
+
+
+async def _plan_state_in_pass(current: _Pass, plan_id: str, *, tenant_id: str) -> dict[str, Any]:
+    try:
+        state = await _read_plan_state(plan_id, tenant_id=tenant_id)
+    except _Unsettleable as exc:
+        if int(str(exc).rsplit(":", 1)[-1]) in _OWNER_UNAVAILABLE_STATUSES:
+            current.owner_failures += 1
+            if current.owner_failures >= OWNER_DOWN_AFTER:
+                current.owner_down = str(exc)
+        else:
+            current.owner_failures = 0  # it answered: this plan is refused, the service is up
+        raise
+    current.owner_failures = 0
+    return state
 
 
 def _failed_outcome(command: dict[str, Any], reason: str) -> dict[str, Any]:
@@ -2037,24 +2263,45 @@ def _changed(command_id: str, account: Any, seen: dict[str, str]) -> bool:
 
 
 async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dict[str, int]:
-    """One pass over every tenant. Returns the count per outcome, and logs it when not all zero."""
+    """One bounded pass over the tenants. Returns the count per outcome, logged when not all zero.
+
+    ``deferred`` runs and ``tenants_deferred`` were not reached in time; the next pass starts with
+    the first tenant this one did not reach.
+    """
+    global _FIRST_TENANT
     from core.automation_ledger import LEDGER
     from core.canonical_schemas import UserRole, UserSchema
 
     from api.scheduler import list_sweep_tenant_ids
 
-    counts = {"settled": 0, "waiting": 0, "unsettled": 0, "tenants_failed": 0}
+    counts = {
+        "settled": 0,
+        "waiting": 0,
+        "unsettled": 0,
+        "deferred": 0,
+        "tenants_failed": 0,
+        "tenants_deferred": 0,
+    }
     seen: dict[str, str] = {}
     news = False
-    tenants = await list_sweep_tenant_ids(jobs_pool, sweep=SETTLEMENT_TASK_NAME)
+    tenants = sorted(await list_sweep_tenant_ids(jobs_pool, sweep=SETTLEMENT_TASK_NAME))
+    start = _FIRST_TENANT % len(tenants) if tenants else 0
+    tenants = tenants[start:] + tenants[:start]
+    _FIRST_TENANT = start + 1
+    current = _Pass()
     rec = LEDGER.start_run(SETTLEMENT_TASK_NAME, 0)
-    for tenant_id in tenants:
+    for position, tenant_id in enumerate(tenants):
+        if current.over():
+            counts["tenants_deferred"] = len(tenants) - position
+            _FIRST_TENANT = start + position
+            break
         user = UserSchema(
             user_id="system-scheduler",
             tenant_id=tenant_id,
             role=UserRole.OWNER,
             name_ar="نظام الجدولة",
         )
+        token = _PASS.set(current)
         try:
             outcomes = await settle_tenant_dispatches(user, now=now)
         except Exception as exc:  # noqa: BLE001 — one tenant never stops the others
@@ -2065,6 +2312,8 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
                 "automatic settlement: tenant %s skipped: %s", tenant_id, type(exc).__name__
             )
             continue
+        finally:
+            _PASS.reset(token)
         rec.add_fields(len(outcomes))
         for item in outcomes:
             outcome = item["outcome"]
@@ -2077,7 +2326,12 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
                 rec.mark_evaluated()
             if _changed(f"{tenant_id}:{item['command_id']}", item, seen):
                 news = True
-                loud = outcome == "unsettled" or item.get("overrun_m3") or item.get("late_evidence")
+                loud = (
+                    outcome == "unsettled"
+                    or item.get("overrun_m3")
+                    or item.get("late_evidence")
+                    or (outcome == "settled" and item["reasons"])
+                )
                 _logger.log(
                     logging.WARNING if loud else logging.INFO,
                     "automatic irrigation %s: tenant=%s %s",
@@ -2085,11 +2339,22 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
                     tenant_id,
                     item,
                 )
-    _REPORTED.clear()
+    counts["deferred"] = current.deferred
+    served = set(tenants)
+    for key in list(_REPORTED):  # keep the accounts of runs this pass did not reach
+        owner, _, rest = key.partition(":")
+        if owner == "tenant":
+            gone = rest in current.unsettled or rest not in served
+        else:
+            gone = owner not in served or rest not in current.unsettled.get(owner, {rest})
+        if gone:
+            del _REPORTED[key]
     _REPORTED.update(seen)
     if news:
         rec.finish()
-    if any(counts.values()):
+    if counts["deferred"] or counts["tenants_deferred"]:
+        _logger.warning("automatic settlement pass left work to the next one: %s", counts)
+    elif any(counts.values()):
         _logger.info("automatic settlement pass: %s", counts)
     return counts
 
@@ -2106,15 +2371,26 @@ def register_settlement_task(scheduler, cluster_singleton, *, pool_getter=None) 
 
     getter = pool_getter or _jobs_pool
 
+    # The scheduler's cluster lock keeps a jobs connection and the admission lock every scheduled
+    # job of this pool shares, for as long as its function runs. So it covers only the claim of
+    # this period; the pass, which asks decision-service over HTTP, runs after both are released.
+    # Two replicas may then overlap, which costs work and nothing else: every write is keyed.
+    claimed: list[bool] = []
+
+    async def _claim() -> None:
+        claimed.append(True)
+
+    claim = cluster_singleton(_claim, task_name=SETTLEMENT_TASK_NAME, pool_getter=getter)
+
     async def _sweep() -> None:
+        claimed.clear()
+        await claim()
         pool = getter()
-        if pool is not None:
+        if claimed and pool is not None:
             await run_settlement_sweep(pool)
 
+    if hasattr(claim, "bind_period"):
+        _sweep.bind_period = claim.bind_period  # type: ignore[attr-defined]
     interval = float(os.getenv("AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS", "300"))
-    scheduler.register(
-        SETTLEMENT_TASK_NAME,
-        interval,
-        cluster_singleton(_sweep, task_name=SETTLEMENT_TASK_NAME, pool_getter=getter),
-    )
+    scheduler.register(SETTLEMENT_TASK_NAME, interval, _sweep)
     return True
