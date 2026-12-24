@@ -121,7 +121,9 @@ def test_both_jobs_use_the_one_canonical_runner_and_not_a_copied_loop():
     # يحرسه فحصُ `done <` أدناه، لا العدُّ وحده.
     # والرابعة (FM-INSPECTION-PRE-V292-NO-CI-LANE-01): قاعدةٌ بالبيان ناقصاً v292 وحدها، بالمُشغِّل
     # نفسِه على بيانٍ مشتقّ بـ`grep -v` — مخطّطُ الإنتاج قبل تطبيق v292، لا حلقةٌ منسوخة.
-    assert ci.count("apply_migration_manifest.sh") == 4
+    # والخامسة (OUTBOX-EVENT-INTEGRITY-01): قاعدةٌ مخصّصة بالبيان كاملاً لبرهان المُرحِّل الحيّ،
+    # لأنّ المُرحِّل يصرف أحداثَ كلّ المستأجرين فلا يجري على القاعدة المشتركة — المُشغِّلُ نفسُه.
+    assert ci.count("apply_migration_manifest.sh") == 5
     # ولا يبقى **أيّ** مُعدِّدٍ آخر للبيان في الشجرة. النسخة الثالثة كانت في
     # `scripts/irr_f01/upgrade_gate_u1.sh` وأسقطت 32290853228 بعد أن ظننّا العطل
     # مُغلَقاً — لأنّ الفحص كان على `ci.yml` وحدها.
