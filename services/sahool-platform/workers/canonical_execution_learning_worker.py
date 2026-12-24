@@ -482,7 +482,8 @@ def result_is_not_ready(envelope: dict[str, Any], result: Any) -> bool:
     """A ``blocked`` irrigation closure means its inputs are not visible yet: retry later.
 
     Scoped to ``irrigation.execution.completed``: ``season.closed`` also reports
-    ``blocked`` but as a recorded verdict (too few outcomes), persisted and final.
+    ``blocked`` as a final verdict for this delivery. A later outcome can request
+    a fresh evaluation through the transactional v321 cursor.
     """
     return (
         str(envelope.get("event_type") or "") == "irrigation.execution.completed"
@@ -598,7 +599,6 @@ def event_source_readiness() -> dict[str, Any]:
 async def preflight() -> dict[str, Any]:
     """Fail-closed connectivity/schema check and return auditable facts."""
     import asyncpg
-
     import nats
 
     event_source = event_source_readiness()
@@ -613,8 +613,8 @@ async def preflight() -> dict[str, Any]:
     try:
         missing = await conn.fetch(
             """SELECT required.name FROM (VALUES
-               ('decision_learning_runs'),
-               ('governed_model_promotion_candidates'),
+               ('decision_learning_runs'), ('season_learning_refresh_requests'),
+               ('season_learning_event_aliases'), ('governed_model_promotion_candidates'),
                ('irrigation_closed_loop_records'),
                ('events'),('event_outbox'),('canonical_projection_requests')
              ) AS required(name)
@@ -626,6 +626,8 @@ async def preflight() -> dict[str, Any]:
             )
         tables = [
             "decision_learning_runs",
+            "season_learning_refresh_requests",
+            "season_learning_event_aliases",
             "governed_model_promotion_candidates",
             "irrigation_closed_loop_records",
             "events",
@@ -662,8 +664,8 @@ async def preflight() -> dict[str, Any]:
 
 async def run() -> None:
     import asyncpg
-
     import nats
+
     from shared.startup_retry import retry_startup_connect
 
     database_url = os.environ["DATABASE_URL"]

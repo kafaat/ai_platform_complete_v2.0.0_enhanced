@@ -136,6 +136,7 @@ void main() {
         return const FakeReply(200, {
           'delivered': true,
           'rec_id': 'rec-7',
+          'season_id': 'issued-season',
           'recommendation': {
             'headline': 'اروِ ٣٥ مم غداً',
             'confidence': 'medium',
@@ -170,6 +171,7 @@ void main() {
     final body = jsonBody(req.data);
     expect(body['accepted'], isFalse);
     expect(body['recommendation_id'], 'rec-7');
+    expect(body['season_id'], 'issued-season');
     expect(body['crop'], 'قمح صلب');
     expect(body.containsKey('reason'), isFalse);
     expect(find.text('سُجِّل رفض التوصية.'), findsOneWidget);

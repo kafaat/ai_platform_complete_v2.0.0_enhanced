@@ -925,6 +925,31 @@ def _unique_scene_count(imagery: dict[str, Any]) -> int | None:
     return None
 
 
+def _harvest_measure(pack):
+    """Only finite observed output with its date and evidence fingerprint, never prices or free text."""
+    item = pack.get("last_verified_harvest")
+    if (
+        not isinstance(item, dict)
+        or item.get("available") is not True
+        or item.get("source") != "verified_harvest"
+    ):
+        return None
+    measure = item.get("actual_yield_kg_ha")
+    digest = item.get("harvest_digest")
+    day = item.get("harvest_date")
+    if (
+        type(measure) not in (int, float)
+        or not 0 < measure < 100000000
+        or not isinstance(digest, str)
+        or not re.fullmatch("[a-f0-9]{64}", digest)
+        or not isinstance(day, str)
+        or len(day) != 10
+        or not _acquisition_day(day)
+    ):
+        return None
+    return day, measure, digest[:16]
+
+
 def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     """Compact, evidence-only summary of the 2-year field memory for prompt grounding."""
     if not pack:
@@ -938,6 +963,9 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
         lines.append(
             f"  - مرجع المحصول: {crop_label}؛ بصمة المعرفة: {digest} (مرجع عام، ليس قرارًا)."
         )
+    if harvest := _harvest_measure(pack):
+        day, measure, _ = harvest
+        lines.append(f"  - في {day} بلغت غلة آخر حصاد موثّق {measure:g} كغ/هكتار. هذا قياس تاريخي.")
     summary = pack.get("ai_context_summary_ar")
     if summary:
         lines.append(f"  - الملخص: {str(summary)[:700]}")
@@ -1049,6 +1077,8 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
         return []
     field_id = str(pack.get("field_id") or "field")
     ids: list[str] = []
+    if harvest := _harvest_measure(pack):
+        ids.append(f"field-memory:{field_id}:harvest:{harvest[2]}")
     imagery = pack.get("imagery_timeline") or {}
     if isinstance(imagery, dict) and _source_count(imagery.get("total_dates")) > 0:
         ids.append(f"field-memory:{field_id}:imagery:{_source_count(imagery.get('total_dates'))}")

@@ -387,6 +387,24 @@ def register_default_tasks(
 
     register_settlement_task(scheduler, cluster_singleton)
 
+    from api.harvest_outcomes import register_harvest_dispatch
+
+    register_harvest_dispatch(scheduler, cluster_singleton)
+
+    def jobs_pool():
+        from api import main as platform_main
+
+        return platform_main._JOBS_POOL or platform_main._DB_POOL
+
+    async def refresh() -> None:
+        await run_season_learning_refresh(jobs_pool())
+
+    scheduler.register(
+        "season_learning_refresh",
+        60,
+        cluster_singleton(refresh, task_name="season_learning_refresh", pool_getter=jobs_pool),
+    )
+
 
 # ─── سرد المستأجرين لمسوح المُجدوِل الدوريّة (التنبيهات/النضارة) — عبر مسبح المهامّ ──
 # العطل (R1): المسحان كانا يسردان ``SELECT DISTINCT tenant_id FROM fields`` على مسبح
@@ -447,3 +465,48 @@ def declare_restricted_role_zero(role_row: Any, *, sweep: str) -> bool:
         sweep,
     )
     return True
+
+
+async def run_season_learning_refresh(jobs_pool: Any) -> int:
+    """Discover pending tenant IDs on the jobs pool, then switch to tenant RLS.
+
+    One request per tenant per tick. The cursor orders tenants by oldest pending
+    work, so neither an empty tenant nor a very busy one monopolizes the tick.
+    """
+    from core.canonical_schemas import UserRole, UserSchema
+
+    from api.learning_feedback import process_pending_season_refresh
+    from api.platform_runtime import tenant_connection
+
+    if jobs_pool is None:
+        return 0
+    async with jobs_pool.acquire() as discovery:
+        tenants = await discovery.fetch(
+            """SELECT tenant_id FROM season_learning_refresh_requests
+               WHERE request_id IS NOT NULL GROUP BY tenant_id
+               ORDER BY min(queued_at), tenant_id LIMIT 32"""
+        )
+        if not tenants:
+            await _probe_restricted_role_zero(discovery, "season_learning_refresh")
+    processed = 0
+    failed = 0
+    for row in tenants:
+        tenant_id = str(row["tenant_id"])
+        user = UserSchema(
+            user_id="system-scheduler",
+            tenant_id=tenant_id,
+            role=UserRole.OWNER,
+            name_ar="نظام الجدولة",
+        )
+        try:
+            async with tenant_connection(user) as conn:
+                result = await process_pending_season_refresh(conn, tenant_id=tenant_id)
+            processed += int(result is not None)
+        except Exception as exc:
+            failed += 1
+            logger.warning(
+                "season learning refresh deferred for %s: %s", tenant_id, type(exc).__name__
+            )
+    if failed:
+        raise RuntimeError(f"season learning refresh deferred for {failed} tenant(s)")
+    return processed

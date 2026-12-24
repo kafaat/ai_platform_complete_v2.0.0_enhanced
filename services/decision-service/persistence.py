@@ -775,6 +775,100 @@ def _recommendation_outcome_request_hash(payload: Any) -> str:
     ).hexdigest()
 
 
+async def _reconcile_harvest_receipt(
+    conn, tenant_id: str, payload: Any, metadata: dict, idem: str | None, request_hash: str
+) -> int | None:
+    """Match only verified deliveries. General observations retain independent identity.
+
+    The caller holds the same transaction lock as the platform writer. Preserve the hash
+    of the incoming receipt even when acceptance comes from a pending observation.
+    """
+    from decimal import ROUND_HALF_UP, Decimal
+
+    actual = metadata.get("actual_yield_t_ha")
+    predicted = metadata.get("predicted_yield_t_ha")
+    if (
+        not re.fullmatch(r"harvest:[0-9a-f]{64}", str(idem))
+        or not re.fullmatch(r"[0-9a-f]{64}", str(metadata.get("harvest_digest")))
+        or payload.outcome != "actual_recorded"
+        or not all(
+            (
+                payload.recommendation_id,
+                payload.field_id,
+                payload.season_id,
+                metadata.get("crop"),
+                metadata.get("farm_id"),
+            )
+        )
+        or metadata.get("matured_within_lag") is not True
+        or any(
+            isinstance(value, bool)
+            or not isinstance(value, (float, int))
+            or not 0 <= value <= 99999.999
+            for value in (actual, predicted)
+        )
+    ):
+        raise ValueError("invalid_verified_harvest_receipt")
+
+    prior = await conn.fetchrow(
+        "SELECT outcome_id, request_hash FROM recommendation_outcomes "
+        "WHERE tenant_id=$1::uuid AND idempotency_key=$2",
+        tenant_id,
+        idem,
+    )
+    if prior:
+        if prior["request_hash"] != request_hash:
+            raise ValueError("idempotency_key reused with different recommendation-outcome payload")
+        return prior["outcome_id"]
+
+    history = await conn.fetch(
+        """SELECT outcome_id, field_id, farm_id, season_id, crop, actual_yield_t_ha, accepted,
+                  predicted_yield_t_ha, matured_within_lag
+           FROM recommendation_outcomes
+           WHERE tenant_id=$1::uuid AND recommendation_id=$2
+           ORDER BY issued_at DESC, outcome_id DESC FOR UPDATE""",
+        tenant_id,
+        payload.recommendation_id,
+    )
+    completed = None
+    # Match the numeric(8,3) storage precision, including a half unit at the last place.
+    expected = Decimal(str(actual)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    forecast = Decimal(str(predicted)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    for row in history:
+        if (
+            row["field_id"] != payload.field_id
+            or row["crop"] != metadata["crop"]
+            or row["farm_id"] not in (None, metadata["farm_id"])
+            or row["season_id"] not in (None, payload.season_id)
+        ):
+            raise ValueError("existing_outcome_scope_mismatch")
+        if row["actual_yield_t_ha"] is not None:
+            if Decimal(str(row["actual_yield_t_ha"])) != expected:
+                raise ValueError("outcome_already_recorded")
+            if (
+                not row["matured_within_lag"]
+                or row["predicted_yield_t_ha"] is None
+                or Decimal(str(row["predicted_yield_t_ha"])) != forecast
+            ):
+                raise ValueError("existing_outcome_labels_unverified")
+            if completed is None:
+                completed = row
+    if completed is not None:
+        if completed["season_id"] is None:
+            await conn.execute(
+                """UPDATE recommendation_outcomes SET season_id=$3, farm_id=COALESCE(farm_id,$4)
+                   WHERE tenant_id=$1::uuid AND outcome_id=$2 AND season_id IS NULL""",
+                tenant_id,
+                completed["outcome_id"],
+                payload.season_id,
+                metadata["farm_id"],
+            )
+        return completed["outcome_id"]
+
+    metadata["accepted"] = bool(history and history[0]["accepted"])
+    return None
+
+
 async def persist_recommendation_outcome(*, tenant_id: str, payload: Any) -> dict[str, Any]:
     """Persist without collapsing distinct observations for one recommendation.
 
@@ -792,6 +886,20 @@ async def persist_recommendation_outcome(*, tenant_id: str, payload: Any) -> dic
             metadata = dict(payload.metadata or {})
             idem = payload.idempotency_key or metadata.get("idempotency_key")
             request_hash = _recommendation_outcome_request_hash(payload)
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                f"reco-outcome:{tenant_id}:{payload.recommendation_id}",
+            )
+            if metadata.get("source") == "verified_harvest":
+                observed = await _reconcile_harvest_receipt(
+                    conn, tenant_id, payload, metadata, idem, request_hash
+                )
+                if observed is not None:
+                    return {
+                        "recommendation_id": payload.recommendation_id,
+                        "outcome_id": observed,
+                        "replayed": True,
+                    }
             row = await conn.fetchrow(
                 """
                 INSERT INTO recommendation_outcomes

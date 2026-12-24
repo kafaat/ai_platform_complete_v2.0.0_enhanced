@@ -22,12 +22,6 @@ import json
 import logging
 from datetime import date
 
-from core.authorization import Permission
-from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from fastapi.responses import Response
-from pydantic import BaseModel, Field
-
 from api import field_aggregate as agg
 from api import idempotency, platform_runtime
 
@@ -159,6 +153,11 @@ from api.trueup import TrueUpInput, TrueUpStatus
 from api.walk_plan_pdf import walk_plan_to_pdf_bytes
 from api.yield_heuristics import detect_anomalies, estimate_yield
 from api.zones_kmeans import ZoneCell, delineate_zones
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 router = APIRouter()
 
@@ -2222,7 +2221,6 @@ async def update_season(
     يخصّ الحقل (404). انتقال planned→active وهناك نشط ⇒ 409. 503 عند تعذّر القاعدة.
     """
     import asyncpg as _asyncpg
-
     from api.season_lifecycle import SeasonTransitionError, validate_status_transition
 
     if req.irrigation_type is not None and req.irrigation_type not in _IRRIGATION_TYPES:
@@ -2371,6 +2369,8 @@ async def update_season(
             },
         ) from e
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق لا 500
+        if getattr(e, "sqlstate", None) == "55000" and "harvest_seal_immutable" in str(e):
+            raise HTTPException(409, "harvest_seal_immutable") from e
         raise _db_unavailable("تحديث الموسم", e) from e
     return _row_to_season(row)
 
@@ -2413,14 +2413,13 @@ async def field_irrigation_advice(
     والمطر من weather-service (نفس مصدر /api/v1/weather). 404 إن غاب الحقل، 503 إن
     تعذّر الطقس (لا بيانات وهميّة).
     """
-    from core.season_phenology import resolve_crop_id, stage_kc
-
     from api.weather_advice import (
         complete_rain_total,
         irrigation_advice,
         precipitation_incomplete_detail,
     )
     from api.weather_service_client import current_reading, forecast_readings
+    from core.season_phenology import resolve_crop_id, stage_kc
 
     try:
         async with tenant_connection(user) as conn:
@@ -2577,9 +2576,8 @@ async def field_wind_prevailing(
     """
     from datetime import UTC, datetime, timedelta
 
-    from core.wind_geometry import wind_rose, windbreak_recommendation
-
     from api.connectors import nasa_power
+    from core.wind_geometry import wind_rose, windbreak_recommendation
 
     try:
         async with tenant_connection(user) as conn:
@@ -3741,16 +3739,18 @@ async def field_state_full(
     الموسم/المحصول النشط، الحالة القانونيّة (imagery/NDVI/تربة/طقس/ماء/حدود/جاهزيّة عبر
     recompute_field_state)، تحليل التربة المعتمَد (lab_store)، التنبيهات المُشتقّة، ودفتر الريّ/التشغيلات.
     كل قسم best-effort: تعذّره ⇒ ``{"available": false, "reason": ...}`` صادق لا تلفيق؛
-    المصادر غير الموجودة (عينات ماء مخبريّة، اقتصاد لكل حقل) تُعلَن كذلك مع مؤشّر endpoint.
     البوّابة الصلبة الوحيدة: الحقل ضمن المستأجِر (404)؛ تعذّر القاعدة كلّياً ⇒ 503.
     """
     from api.field_state_projection import _derive_alerts_from_state, recompute_field_state
+    from api.harvest_outcomes import read_harvest_context
 
     out: dict = {"field_id": field_id}
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
-
+            out["harvest"], out["economics"] = await read_harvest_context(
+                conn, user, field_id, with_economics=True
+            )
             # ── الحقل + الهندسة (مصدر حقيقيّ: جدول fields) ──
             try:
                 frow = await conn.fetchrow(
@@ -3847,7 +3847,6 @@ async def field_state_full(
     except Exception as e:  # noqa: BLE001 — تعذّر القاعدة كلّياً ⇒ 503 موثَّق
         raise _db_unavailable("قراءة الحالة الموحّدة للحقل", e) from e
 
-    # ── مصادر لا تملك خزناً حقيقيّاً لكل حقل — تُعلَن بصدق مع مؤشّر endpoint الحيّ ──
     out["recommendations"] = {
         "available": False,
         "reason": "تُحسب حيّاً (طقس + حالة + سياسة المستأجِر) عبر نقطة مخصّصة — غير مُضمَّنة في التجميع لتفادي نداء خارجيّ بطيء.",
@@ -3856,9 +3855,5 @@ async def field_state_full(
     out["water_samples"] = {
         "available": False,
         "reason": "لا خزن مخبريّ لعيّنات الماء لكل حقل بعد؛ تحليل الماء عبر POST /api/v1/irrigation/water-analysis (بلا حالة).",
-    }
-    out["economics"] = {
-        "available": False,
-        "reason": "لا سجلّات تكلفة/عائد لكل حقل بعد؛ حاسبات الاقتصاد عبر /api/v1/economics/* (بلا حالة).",
     }
     return out

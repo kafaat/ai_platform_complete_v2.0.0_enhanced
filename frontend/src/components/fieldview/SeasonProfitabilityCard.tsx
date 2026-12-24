@@ -125,7 +125,7 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           {!view.available && (
             <div className="text-[11px]" style={{ color: T.muted }}>
               {view.reason}
-              {opCount > 0 ? ` (سُجِّلت ${opCount} عمليّة بتكلفة ${formatMoney(ledgerCost, view.currency)} — أضِف إيراداً لحساب الربحيّة).` : ''}
+              {opCount > 0 && !profitability?.note_ar ? ` (سُجِّلت ${opCount} عمليّة بتكلفة ${formatMoney(ledgerCost, view.currency)} — أضِف إيراداً لحساب الربحيّة).` : ''}
             </div>
           )}
 

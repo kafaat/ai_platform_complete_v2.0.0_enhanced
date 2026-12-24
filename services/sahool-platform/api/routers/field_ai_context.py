@@ -13,12 +13,6 @@ import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
-from core.authorization import Permission
-from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
-
 from api import field_context as context_reads
 from api import lab_store
 from api.field_context import _optional_outcomes, _source_provenance
@@ -32,6 +26,11 @@ from api.raster_service_client import (
 )
 from api.routers.field_workspace_weather import read_operation_windows
 from api.weather_service_client import summarize_weather_history
+from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
+from core.authorization import Permission
+from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 router = APIRouter(tags=["field-ai-context"])
 # Bound this optional forecast independently of the context pack’s historical weather read.
@@ -45,6 +44,7 @@ class FieldAiContextPack(BaseModel):
     generated_at: str
     field_profile: dict[str, Any] = Field(default_factory=dict)
     active_season: dict[str, Any] | None = None
+    last_verified_harvest: dict[str, Any] | None = None
     crop_knowledge: dict[str, Any] = Field(default_factory=dict)
     imagery_timeline: dict[str, Any] = Field(default_factory=dict)
     weather_history: dict[str, Any] = Field(default_factory=dict)
@@ -643,6 +643,9 @@ async def field_ai_context_pack(
         ai_policy_row = await load_tenant_ai_policy_row(conn, str(user.tenant_id))
 
         approved_soil_lab = await lab_store.read_approved_soil_lab(conn, user, field_id, warnings)
+        from api.harvest_outcomes import read_harvest_context
+
+        harvest, _ = await read_harvest_context(conn, user, field_id)
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
     imagery, weather, operation_windows, outcomes = await _owner_reads(
@@ -668,6 +671,7 @@ async def field_ai_context_pack(
         "generated_at": datetime.now(UTC).isoformat(),
         "field_profile": field_profile,
         "active_season": active_season,
+        "last_verified_harvest": harvest,
         "crop_knowledge": crop_knowledge,
         "imagery_timeline": imagery,
         "weather_history": weather,

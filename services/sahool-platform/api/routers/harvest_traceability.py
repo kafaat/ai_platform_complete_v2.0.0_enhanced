@@ -17,11 +17,6 @@ import math
 import uuid as _uuid
 from datetime import datetime
 
-from core.authorization import Permission
-from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
-
 from api.command_store import CommandStore
 from api.harvest_models import (
     _CUSTODY_EVENT_SELECT,
@@ -33,6 +28,7 @@ from api.harvest_models import (
     _row_to_custody_event,
     _row_to_harvest_lot,
 )
+from api.harvest_reconciliation import HarvestReconciliationRequest, reconcile_harvest
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.platform_runtime import (
     _assert_field_in_tenant,
@@ -45,6 +41,10 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 router = APIRouter()
 
@@ -326,6 +326,10 @@ async def create_harvest_lot(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
+        if getattr(
+            e, "sqlstate", None
+        ) == "55000" and "harvest_season_unavailable_or_sealed" in str(e):
+            raise HTTPException(409, "harvest_season_unavailable_or_sealed") from e
         raise _db_unavailable("إنشاء دفعة الحصاد", e) from e
     return result
 
@@ -489,6 +493,12 @@ async def add_custody_event(
                 if invalid is not None:
                     raise HTTPException(status_code=422, detail=invalid)
                 new_status = status_for_event(req.event_type, lot["status"], req.event_details)
+                if req.event_type == "sales":
+                    if not quantity or quantity <= 0:
+                        raise HTTPException(422, "positive_sale_quantity_required")
+                    # Selling one delivery leaves the unsold balance available for later sale.
+                    if quantity + prior["outgoing_kg"] < lot["quantity_kg"]:
+                        new_status = lot["status"]
                 async with conn.transaction():
                     ev_id = await conn.fetchval(
                         """INSERT INTO custody_chain_events
@@ -507,15 +517,22 @@ async def add_custody_event(
                         occurred,
                         content_hash,
                     )
-                    if (
-                        listing_id is not None
-                    ):  # the sale fulfils this listing: its reservation ends
-                        await conn.execute(
-                            "UPDATE market_sales_listings SET status = 'sold', sold_at = now() "
-                            "WHERE listing_id = $1::uuid AND harvest_lot_id = $2 AND status = 'active'",
+                    if listing_id is not None:
+                        # Keep a partial listing's remainder reserved; a larger sale is refused.
+                        matched = await conn.fetchval(
+                            """UPDATE market_sales_listings
+                                  SET status=CASE WHEN quantity_kg=$3 THEN 'sold' ELSE 'active' END,
+                                      sold_at=CASE WHEN quantity_kg=$3 THEN now() ELSE sold_at END,
+                                      quantity_kg=CASE WHEN quantity_kg=$3 THEN quantity_kg
+                                                       ELSE quantity_kg-$3 END
+                                WHERE listing_id=$1::uuid AND harvest_lot_id=$2 AND status='active'
+                                  AND quantity_kg >= $3 RETURNING listing_id""",
                             listing_id,
                             harvest_lot_id,
+                            quantity,
                         )
+                        if not matched:
+                            raise HTTPException(409, "listing_sale_quantity_conflict")
                     if new_status != lot["status"]:
                         await conn.execute(
                             "UPDATE harvest_lots SET status = $1 WHERE harvest_lot_id = $2",
@@ -553,6 +570,8 @@ async def add_custody_event(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
+        if getattr(e, "sqlstate", None) == "55000" and "harvest_seal_immutable" in str(e):
+            raise HTTPException(409, "harvest_seal_immutable") from e
         raise _db_unavailable("تسجيل حدث الحيازة", e) from e
     return result
 
@@ -600,3 +619,31 @@ async def get_traceability(
             "area_ha": float(field_row["area_ha"]) if field_row["area_ha"] is not None else None,
         }
     return assemble_traceability(lot, chain, origin)
+
+
+@router.post("/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation")
+async def reconcile_field_harvest(
+    field_id: str,
+    season_id: str,
+    req: HarvestReconciliationRequest,
+    user: UserSchema = Depends(require_permission(Permission.FINANCE_MANAGE)),
+    _field_actor: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
+    _outcome_actor: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
+    _analytics_actor: UserSchema = Depends(require_permission(Permission.ANALYTICS_VIEW)),
+):
+    """Seal the final weighed lot set; explicitly recognize or reverse evidenced sales only.
+
+    The same reviewed area and lot set may be submitted again for later sales. The seal,
+    underlying custody event and unique receipt line provide durable idempotency.
+    """
+    try:
+        async with tenant_connection(user) as conn:
+            return await reconcile_harvest(
+                conn, user=user, field_id=field_id, season_id=season_id, req=req
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if getattr(exc, "sqlstate", None) in ("23505", "55000"):
+            raise HTTPException(409, "harvest_reconciliation_conflict") from exc
+        raise _db_unavailable("مصالحة حصاد الموسم", exc) from exc

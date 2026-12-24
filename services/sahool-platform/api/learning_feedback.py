@@ -385,7 +385,12 @@ _IRRIGATION_COLUMNS = (
 # اسمُ الجدول حرفيٌّ في كلّ عبارة (لا يُركَّب من مُدخل)؛ الأعمدةُ وحدها ثابتٌ مُدرَج.
 _PENDING_SQL = {
     "model_promotion": f"SELECT {_MODEL_COLUMNS} FROM governed_model_promotion_candidates"
-    " WHERE NOT (status = ANY($1::text[])) ORDER BY created_at, id LIMIT $2",
+    " WHERE NOT (status = ANY($1::text[])) AND (task <> 'yield_forecast_calibration' OR EXISTS ("
+    " SELECT 1 FROM season_learning_refresh_requests q"
+    " WHERE q.tenant_id = governed_model_promotion_candidates.tenant_id"
+    " AND q.field_id = evidence->>'field_id' AND q.season_id = governed_model_promotion_candidates.season_id"
+    " AND q.request_id IS NULL AND candidate_id = 'gmp_' || left(q.latest_learning_digest,20)))"
+    " ORDER BY created_at, id LIMIT $2",
     "irrigation": f"SELECT {_IRRIGATION_COLUMNS} FROM irrigation_learning_proposals"
     " WHERE NOT (status = ANY($1::text[])) ORDER BY created_at, id LIMIT $2",
 }
@@ -468,6 +473,21 @@ async def record_learning_proposal_review(
             "applied": False,
             "idempotent_replay": True,
         }
+    if kind == "model_promotion" and row["task"] == LEARNING_POOL_TASK:
+        # A reviewer may have opened a proposal before a correction arrived.
+        # Lock the cursor through commit; stale proposals retain their original
+        # evidence and any historic decision, but cannot acquire a new one.
+        current_id = await conn.fetchval(
+            """SELECT 'gmp_' || left(latest_learning_digest,20)
+               FROM season_learning_refresh_requests
+               WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
+                 AND request_id IS NULL FOR SHARE""",
+            tenant_id,
+            (_json_column(row["evidence"]) or {}).get("field_id"),
+            row["season_id"],
+        )
+        if current_id != proposal_id:
+            raise ValueError("LEARNING_PROPOSAL_SUPERSEDED")
     transition = learning_candidate_review_transition(
         current,
         target,
@@ -652,6 +672,42 @@ def evaluate_season_learning(
     return evaluation
 
 
+REFRESH_EVENT_PREFIX = "season-refresh:"
+
+
+async def process_pending_season_refresh(conn, *, tenant_id: str) -> dict | None:
+    """Consume one durable revision in the caller's tenant transaction.
+
+    A row becomes runnable only after a persisted season close. Never synthesize
+    another season.closed notification or derive a threshold from the writer.
+    Any error, including a failed review outbox insert, rolls back the claim.
+    """
+    # Same lock order as queue_season_learning_refresh: pool, then cursor.
+    # A busy tenant is skipped this tick without losing the durable request.
+    if not await conn.fetchval(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('season-learning-pool:'||$1::uuid::text,0))",
+        tenant_id,
+    ):
+        return None
+    row = await conn.fetchrow(
+        """SELECT field_id, season_id, request_id, latest_learning_digest
+           FROM season_learning_refresh_requests
+           WHERE tenant_id=$1::uuid AND request_id IS NOT NULL
+           ORDER BY queued_at, request_id LIMIT 1 FOR UPDATE SKIP LOCKED""",
+        tenant_id,
+    )
+    if row is None:
+        return None
+    return await process_season_closed_event(
+        conn,
+        tenant_id=tenant_id,
+        field_id=row["field_id"],
+        season_id=row["season_id"],
+        event_id=REFRESH_EVENT_PREFIX + str(row["request_id"]),
+        _refresh=True,
+    )
+
+
 async def process_season_closed_event(
     conn,
     *,
@@ -660,6 +716,7 @@ async def process_season_closed_event(
     field_id: str,
     season_id: str,
     minimum_outcomes: int = 3,
+    _refresh: bool = False,
 ) -> dict:
     """Build one governed learning candidate from persisted outcomes.
 
@@ -669,6 +726,51 @@ async def process_season_closed_event(
     import json
     from uuid import UUID
 
+    if not _refresh and event_id.startswith(REFRESH_EVENT_PREFIX):
+        raise ValueError("RESERVED_SEASON_REFRESH_EVENT_ID")
+    # Lock the same cursor as the outcome trigger before reading any outcomes.
+    # An insert racing the first close is either visible to the following reads
+    # or queues another pass after this transaction commits (READ COMMITTED).
+    scope = (tenant_id, field_id, season_id)
+    if not _refresh:
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended('season-learning-pool:'||$1::uuid::text,0))",
+            tenant_id,
+        )
+        await conn.execute(
+            """INSERT INTO season_learning_refresh_requests (tenant_id, field_id, season_id)
+               VALUES ($1::uuid,$2,$3) ON CONFLICT DO NOTHING""",
+            *scope,
+        )
+    cursor = await conn.fetchrow(
+        """SELECT latest_learning_digest, request_id FROM season_learning_refresh_requests
+           WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3 FOR UPDATE""",
+        *scope,
+    )
+    if not cursor or (
+        _refresh
+        and (
+            cursor["request_id"] is None
+            or event_id != REFRESH_EVENT_PREFIX + str(cursor["request_id"])
+        )
+    ):
+        raise ValueError("SEASON_REFRESH_CURSOR_MISMATCH")
+    previous_digest = cursor["latest_learning_digest"]
+    previous = None
+    if previous_digest:
+        prior = await conn.fetchval(
+            """SELECT evaluation FROM decision_learning_runs
+               WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3 AND learning_digest=$4""",
+            *scope,
+            previous_digest,
+        )
+        if prior is None:
+            raise ValueError("SEASON_REFRESH_HEAD_MISSING")
+        previous = _json_column(prior)
+        if _refresh:
+            minimum_outcomes = previous.get(
+                "minimum_outcomes_requested", previous["minimum_outcomes"]
+            )
     # الحدُّ الأدنى يأتي من حمولة الحدث بلا تحقّق — صفرٌ أو سالب كان يُمرّر `enough` على عيّنة
     # فارغة فيُنشئ مرشَّحاً `review_ready` بلا نتيجة (Copilot على #1001). يُطبَّع إلى ≥ 1 ويُعلَن
     # المطلوبُ الأصليّ حين يختلف.
@@ -683,9 +785,19 @@ async def process_season_closed_event(
     # صفَّ الأوّل ويعود بالتقييم المخزَّن.
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"season-learning:{event_id}")
     existing = await conn.fetchrow(
-        "SELECT evaluation FROM decision_learning_runs WHERE event_id=$1", event_id
+        """SELECT evaluation, field_id, season_id FROM decision_learning_runs
+           WHERE event_id=$1 AND tenant_id=$2::uuid
+           UNION ALL
+           SELECT r.evaluation, r.field_id, r.season_id
+           FROM season_learning_event_aliases a
+           JOIN decision_learning_runs r USING (tenant_id, learning_digest)
+           WHERE a.event_id=$1 AND a.tenant_id=$2::uuid""",
+        event_id,
+        tenant_id,
     )
     if existing is not None:
+        if existing["field_id"] != field_id or existing["season_id"] != season_id:
+            raise ValueError("SEASON_EVENT_SCOPE_MISMATCH")
         stored = existing["evaluation"]
         # JSONB عبر اتّصال asyncpg خام (العامل بلا codec) يصل نصّاً — يُفكّ قبل التحويل
         # (Copilot على #1001: كان `dict(str)` يرفع فينكسر مسارُ الإعادة بعد أوّل إغلاق ناجح).
@@ -703,14 +815,17 @@ async def process_season_closed_event(
         """SELECT recommendation_id,predicted_yield_t_ha,actual_yield_t_ha,accepted,matured_within_lag,
                   farm_id,season_id,field_id,crop
            FROM recommendation_outcomes
-           WHERE field_id=$1 AND season_id=$2
+           WHERE field_id=$1 AND season_id=$2 AND tenant_id=$3::uuid
            ORDER BY COALESCE(outcome_recorded_at, issued_at),outcome_id""",
         field_id,
         season_id,
+        tenant_id,
     )
     outcomes = [dict(row) for row in rows]
     crop_id, pooling_limitation = resolve_pooling_crop(outcomes)
     pool_rows: list[dict] = []
+    raw_crops: list[str] = []
+    known_crops: list[str] = []
     if pooling_limitation is None and _has_eligible_outcome(outcomes):
         # أسماءُ المحصول الخام لدى المستأجِر التي تحلّها البطاقات إلى المحصول نفسه — ثمّ مطابقةٌ تامّة
         # في SQL. المستأجِر مُسنَدٌ صريح فوق RLS (لا اعتمادَ على السياسة وحدها، ولا عبورَ مستأجِر)،
@@ -722,13 +837,8 @@ async def process_season_closed_event(
                WHERE crop IS NOT NULL
                  AND tenant_id::text = NULLIF(current_setting('app.current_tenant', TRUE), '')"""
         )
-        raw_crops = sorted(
-            {
-                str(r["crop"])
-                for r in (dict(x) for x in crop_rows)
-                if r.get("crop") and resolve_crop_id(str(r["crop"])) == crop_id
-            }
-        )
+        known_crops = sorted({str(r["crop"]) for r in crop_rows if r["crop"]})
+        raw_crops = [raw for raw in known_crops if resolve_crop_id(raw) == crop_id]
         if raw_crops:
             fetched = await conn.fetch(
                 """SELECT tenant_id::text AS tenant_id,recommendation_id,predicted_yield_t_ha,
@@ -754,16 +864,23 @@ async def process_season_closed_event(
         requested_minimum=requested_minimum,
     )
     paired_count = evaluation["outcome_count"]
-    learning_digest = _stable_digest(evaluation)
-    # الجدول يحمل قيدَين فريدَين: (tenant_id,event_id) و(tenant_id,learning_digest). كان
-    # الهدفُ الأوّل وحده ⇒ إغلاقٌ ثانٍ للموسم نفسه (event_id جديد، تقييمٌ مطابق) يرفع
-    # UniqueViolation على البصمة فيُعاد تسليمه إلى الأبد (رسالة سامّة). بلا هدف ⇒ أيّ
-    # تعارضٍ فريد إعادةٌ صامتة، ولا يُصدَر حدثٌ ثانٍ لتقييمٍ سبق تسجيلُه.
+    # Reuse the current verdict for unchanged evidence. Changed evidence gets
+    # its own chain link, even when A -> B -> A restores familiar values.
+    if previous is not None:
+        prior_content = {k: v for k, v in previous.items() if k != "previous_learning_digest"}
+        if evaluation == prior_content:
+            evaluation = previous
+        else:
+            evaluation["previous_learning_digest"] = previous_digest
+    learning_digest = previous_digest if evaluation is previous else _stable_digest(evaluation)
+    # The advisory lock above serializes delivery of an event ID. A distinct
+    # ID can still describe the same evidence; record it as an alias instead
+    # of emitting a second candidate or temporarily forgetting this delivery.
     inserted_run = await conn.fetchval(
         """INSERT INTO decision_learning_runs
         (tenant_id,season_id,field_id,event_id,status,outcome_count,source_digests,evaluation,learning_digest)
         VALUES (current_setting('app.current_tenant')::uuid,$1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8)
-        ON CONFLICT DO NOTHING
+        ON CONFLICT (tenant_id,learning_digest) DO NOTHING
         RETURNING id""",
         season_id,
         field_id,
@@ -773,6 +890,25 @@ async def process_season_closed_event(
         json.dumps(evaluation["source_digests"]),
         json.dumps(evaluation),
         learning_digest,
+    )
+    if inserted_run is None and not _refresh:
+        await conn.execute(
+            """INSERT INTO season_learning_event_aliases (tenant_id,event_id,learning_digest)
+               VALUES ($1::uuid,$2,$3)""",
+            tenant_id,
+            event_id,
+            learning_digest,
+        )
+    # Acknowledge and advance in the same transaction as the candidate and
+    # outbox. The cursor lock prevents clearing a concurrent writer's request.
+    await conn.execute(
+        """UPDATE season_learning_refresh_requests SET latest_learning_digest=$4,
+                  request_id=NULL, queued_at=NULL, pool_crops=$5::text[], known_crops=$6::text[]
+           WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3""",
+        *scope,
+        learning_digest,
+        raw_crops,
+        known_crops,
     )
     if inserted_run is None:
         return {
@@ -830,7 +966,9 @@ async def existing_recommendation_outcome(conn, tenant_id: str, recommendation_i
     does not gain a new file.
     """
     return await conn.fetchrow(
-        "SELECT outcome_id, actual_yield_t_ha FROM recommendation_outcomes "
+        "SELECT outcome_id, actual_yield_t_ha, field_id, farm_id, season_id, crop, "
+        "predicted_yield_t_ha, matured_within_lag, accepted, "
+        "COUNT(*) OVER() AS match_count FROM recommendation_outcomes "
         "WHERE tenant_id = $1::uuid AND recommendation_id = $2 "
         "ORDER BY outcome_id LIMIT 1",
         tenant_id,

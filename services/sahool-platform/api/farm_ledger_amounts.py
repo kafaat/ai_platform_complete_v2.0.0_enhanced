@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import uuid
+from dataclasses import dataclass
 from datetime import date
 from math import isfinite
 from typing import Annotated, Literal
@@ -25,6 +26,57 @@ def checked_ledger_amount(
     if not isfinite(product):
         raise ValueError(f"{field} must be finite")
     return product
+
+
+class BudgetLineIn(BaseModel):
+    budget_line_id: str | None = None
+    season_id: str
+    stage: str = "whole_season"
+    category: str
+    planned_quantity: LedgerNumber | None = None
+    unit: str | None = None
+    planned_unit_cost: LedgerNumber | None = None
+    planned_cost: LedgerNumber = 0.0
+    currency: str = "YER"
+    source: str = "manual"
+    editable: bool = True
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def _resolve_cost(self):
+        self.planned_cost = checked_ledger_amount(
+            self.planned_cost, self.planned_quantity, self.planned_unit_cost, "planned_cost"
+        )
+        return self
+
+
+class BudgetLinesIn(BaseModel):
+    lines: list[BudgetLineIn]
+
+
+class RevenueRecordIn(BaseModel):
+    revenue_id: str | None = None
+    season_id: str
+    production_unit_id: str | None = None
+    field_id: str | None = None
+    revenue_date: date
+    product_name: str | None = None
+    quantity: LedgerNumber | None = None
+    unit: str | None = None
+    unit_price: LedgerNumber | None = None
+    amount: LedgerNumber = 0.0
+    currency: str = "YER"
+    source: str = "manual"
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def _resolve_amount(self):
+        if self.source.strip().lower() == "harvest_custody" or (
+            self.revenue_id and self.revenue_id.strip().lower().startswith("rev_custody_")
+        ):
+            raise ValueError("reserved_harvest_revenue_source")
+        self.amount = checked_ledger_amount(self.amount, self.quantity, self.unit_price, "amount")
+        return self
 
 
 def _validate_finance_request(value, handler):
@@ -204,3 +256,136 @@ async def booked_expenses(conn, tenant_id: str, *, field_id: str, season_id: str
             ],
         },
     }
+
+
+_INCOME_NOTES = {
+    "incomplete_costs": "لم تكتمل تكاليف العمليات المسجّلة لهذا الموسم.",
+    "missing_revenue": "لا يوجد إيراد مسجّل لهذه العملة والموسم بعد.",
+    "unpriced_custody": "توجد مبيعات حصاد بانتظار مطابقة سعر البيع مع الإيصال.",
+    "revenue_overlap": "توجد مبيعات في دفتر المزرعة وسجلّ العمليات. يلزم التحقق من تطابقها قبل عرض الهامش.",
+    "unverified_income": "تحتاج مبيعات الموسم إلى مراجعة المصدر أو المزامنة قبل عرض الهامش.",
+}
+
+
+@dataclass(frozen=True)
+class SeasonIncome:
+    currency: str | None
+    amount: float | None = None
+    source: str | None = None
+    reason: str | None = None
+
+    def with_costs(self, actuals, unpriced):
+        if self.reason or (actuals and not any(unpriced)):
+            return self
+        return SeasonIncome(self.currency, reason="incomplete_costs")
+
+    def profitability(self, season_id, actuals, yield_quantity=None, unit=None):
+        from core.farm_costing import compute_profitability
+
+        if self.amount is None:
+            return None
+        return compute_profitability(
+            season_id,
+            revenue=self.amount,
+            cost_lines=actuals,
+            yield_quantity=yield_quantity,
+            unit=unit,
+            currency=self.currency,
+        )
+
+    @property
+    def metadata(self):
+        if self.reason:
+            return {"reason": self.reason, "note_ar": _INCOME_NOTES[self.reason]}
+        return {"revenue_source": self.source}
+
+
+# The mobile book's "harvest_sale" is income on the sale date (cash or credit).
+# A collection of credit is a payment, never new income. Refunds are append-only.
+# There is no shared identity across the two ledgers. Never sum them or infer a match.
+_BOOK_SALES = """
+    SELECT 'farm_ledger_entries' AS source, e.currency, sum(e.amount) AS amount,
+           bool_or(e.sync_status <> 'synced' OR e.occurred_on > CURRENT_DATE
+                   OR nullif(btrim(e.created_by),'') IS NULL OR e.settles_entry_id IS NOT NULL
+                   OR e.currency !~ '^[A-Z]{3}$' OR r.entry_id IS NOT NULL) AS invalid
+      FROM farm_ledger_entries e
+      LEFT JOIN farm_ledger_entries r ON r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
+     WHERE e.tenant_id=$1::uuid AND e.season_id=$2 AND e.farm_id=$3 AND e.field_id=$4
+       AND e.entry_type='income' AND e.category='harvest_sale' AND e.direction='inflow'
+       AND e.reverses_entry_id IS NULL
+       AND NOT (r.entry_id IS NOT NULL AND r.sync_status='synced'
+            AND r.entry_type='income' AND r.amount=e.amount AND r.currency=e.currency
+            AND r.season_id IS NOT DISTINCT FROM e.season_id
+            AND r.farm_id IS NOT DISTINCT FROM e.farm_id AND r.field_id IS NOT DISTINCT FROM e.field_id
+            AND r.occurred_on BETWEEN e.occurred_on AND CURRENT_DATE)
+     GROUP BY e.currency
+"""
+_OPERATIONAL_REVENUE = """
+    SELECT 'farm_revenue_records' AS source, upper(trim(currency)) AS currency,
+           sum(amount) AS amount,
+           bool_or(revenue_date > CURRENT_DATE OR amount < 0 OR upper(trim(currency)) !~ '^[A-Z]{3}$'
+                   OR (field_id IS NOT NULL AND $4::text IS NOT NULL AND field_id <> $4)) AS invalid
+      FROM farm_revenue_records
+     WHERE tenant_id=$1::uuid AND season_id=$2 AND ($3::text IS NULL OR $3 <> '')
+     GROUP BY upper(trim(currency))
+"""
+
+
+async def report_income(conn, user, season_id, requested=None, *, field_id=None):
+    """One trusted seasonal revenue source. Missing or ambiguous evidence has no margin."""
+    from core.authorization import Permission
+
+    from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+
+    tenant = str(user.tenant_id)
+    await require_server_farm_scope(conn, user)
+    scope = await conn.fetchrow(
+        """SELECT f.farm_id,s.field_id,to_regclass('farm_ledger_entries') IS NOT NULL AS has_book
+             FROM seasons s JOIN fields f USING(tenant_id,field_id)
+            WHERE s.tenant_id=$1::uuid AND s.season_id=$2
+            UNION ALL
+           SELECT p.farm_id,NULL,false FROM farm_season_projects p
+            WHERE p.tenant_id=$1::uuid AND p.season_id=$2
+              AND NOT EXISTS (SELECT 1 FROM seasons s WHERE s.tenant_id=p.tenant_id AND s.season_id=p.season_id)""",
+        tenant,
+        season_id,
+    )
+    if not scope or (field_id is not None and field_id != scope["field_id"]):
+        raise HTTPException(404, "season_not_found_for_tenant")
+    farm = scope["farm_id"]
+    if (not farm and not user.farm_access_all) or not allowed_on_server_farm(
+        user, Permission.ANALYTICS_VIEW, farm
+    ):
+        raise HTTPException(403, "farm_access_denied")
+    query = _OPERATIONAL_REVENUE
+    if farm and scope["field_id"] and scope["has_book"]:
+        query += " UNION ALL " + _BOOK_SALES
+    rows = await conn.fetch(query, tenant, season_id, farm, scope["field_id"])
+    currencies = await conn.fetch(ledger_core.SEASON_CURRENCIES_SQL, tenant, season_id)
+    cur = ledger_core.resolve_report_currency(
+        [r["currency"] for r in [*currencies, *rows]], requested
+    )
+    # to_jsonb also covers rolling upgrades where v322 has not yet been applied.
+    pending = await conn.fetchval(
+        """SELECT EXISTS (
+              SELECT 1 FROM harvest_lots l JOIN custody_chain_events e USING(tenant_id,harvest_lot_id)
+               WHERE l.tenant_id=$1::uuid AND l.season_id=$2 AND l.field_id=$3 AND e.event_type='sales'
+                 AND NOT EXISTS (SELECT 1 FROM farm_revenue_records r
+                   WHERE r.tenant_id=l.tenant_id AND r.season_id=l.season_id AND r.field_id=l.field_id
+                     AND to_jsonb(r)->>'custody_event_id'=e.custody_event_id::text)
+           )""",
+        tenant,
+        season_id,
+        scope["field_id"],
+    )
+    if pending:
+        return SeasonIncome(cur, reason="unpriced_custody")
+    if len({r["source"] for r in rows}) > 1:
+        return SeasonIncome(cur, reason="revenue_overlap")
+    selected = [r for r in rows if r["currency"] == cur]
+    if not selected:
+        return SeasonIncome(cur, reason="missing_revenue")
+    row = selected[0]
+    if row["invalid"] or not isfinite(row["amount"]):
+        return SeasonIncome(cur, reason="unverified_income")
+    return SeasonIncome(cur, amount=float(row["amount"]), source=row["source"])

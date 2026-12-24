@@ -386,6 +386,7 @@ class _EngineSectionState extends State<_EngineSection> {
       crop: crop,
       fieldId: widget.field.id,
       farmId: widget.field.farmId,
+      seasonId: rec.seasonId,
       recommendationId: rec.recId,
       predictedYieldTHa: rec.predictedYieldTHa,
     );

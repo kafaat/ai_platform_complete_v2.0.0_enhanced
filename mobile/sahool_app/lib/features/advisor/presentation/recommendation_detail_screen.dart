@@ -53,6 +53,7 @@ class _DetailView extends StatelessWidget {
       crop: crop,
       fieldId: fieldId,
       farmId: rec.farmId,
+      seasonId: rec.seasonId,
       recommendationId: rec.recId,
       predictedYieldTHa: rec.predictedYieldTHa,
     );

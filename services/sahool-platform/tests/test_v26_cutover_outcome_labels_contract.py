@@ -86,3 +86,227 @@ def test_both_branches_reconcile_before_their_write():
     assert legacy.index("await _server_outcome_labels(conn, req)") < legacy.index(
         "INSERT INTO recommendation_outcomes"
     )
+
+
+def _sealed_row(**change):
+    return {
+        **SEALED,
+        "farm_id": "farm-1",
+        "owner_farm_id": "farm-1",
+        "match_count": 1,
+        "delivered": True,
+        "sealed_season": "s1",
+        "owner_season": "s1",
+        "season_crops": '["wheat"]',
+        "valid_window": True,
+        **change,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_cutover_forwards_the_owner_season_instead_of_a_missing_mobile_hint(monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    @asynccontextmanager
+    async def connect(_user):
+        yield AsyncMock(
+            fetchrow=AsyncMock(return_value=_sealed_row()),
+            fetchval=AsyncMock(return_value="farm-1"),
+        )
+
+    send = AsyncMock(return_value={"persisted": True, "authoritative": True, "outcome_id": 88})
+    monkeypatch.setattr(r, "tenant_connection", connect)
+    monkeypatch.setattr(r, "_mirror_recommendation_outcome_to_service", send)
+    monkeypatch.setattr(
+        r,
+        "get_platform_decision_sor_mode",
+        lambda: SimpleNamespace(strict_decision_service_required=True),
+    )
+    req = r.OutcomeRecordRequest(field_id="f1", crop="wheat", recommendation_id="r1")
+    from core.canonical_schemas import UserRole, UserSchema
+
+    user = UserSchema("u", "t", UserRole.OWNER, "owner")
+    result = await r.record_recommendation_outcome(req, idem="key", user=user)
+    assert result["outcome_id"] == 88
+    payload = send.await_args.args[0]
+    assert payload["season_id"] == "s1"
+    assert payload["metadata"]["farm_id"] == "farm-1"
+    assert req.season_id is None
+    with pytest.raises(r.HTTPException) as mismatch:
+        await r.record_recommendation_outcome(
+            req.model_copy(update={"season_id": "wrong"}), idem="key2", user=user
+        )
+    assert mismatch.value.status_code == 422
+    assert send.await_count == 1
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"match_count": 2},
+        {"owner_season": None},
+        {"field_id": "f2"},
+        {"farm_id": "farm-2"},
+        {"crop": "barley"},
+        {"season_crops": '["coffee"]'},
+        {"season_crops": "[]"},
+        {"season_crops": "not-json"},
+        {"sealed_season": None, "valid_window": False},
+        {"valid_window": False},
+        {"sealed_season": None, "overlapping_season": True},
+        {"delivered": False},
+    ],
+)
+async def test_outcome_refuses_unverifiable_season_scope(change):
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    req = r.OutcomeRecordRequest(
+        field_id="f1", crop="wheat", recommendation_id="r1", season_id="s1"
+    )
+    conn = AsyncMock(fetchrow=AsyncMock(return_value=_sealed_row(**change)))
+    with pytest.raises(r.HTTPException) as exc:
+        await r._server_outcome_labels(conn, req)
+    assert exc.value.status_code == 422
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_unbound_outcomes_never_use_the_current_active_season():
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    req = r.OutcomeRecordRequest(field_id="f1", crop="wheat", recommendation_id="r1")
+    conn = AsyncMock(
+        fetchrow=AsyncMock(return_value=_sealed_row(sealed_season=None, owner_season=None))
+    )
+    assert (await r._server_outcome_labels(conn, req))["season_id"] is None
+    assert "status='active'" not in conn.fetchrow.await_args.args[0]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_historical_harvest_matches_measurement_time_and_can_only_repair_null_season():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+    from core.canonical_schemas import UserRole, UserSchema
+
+    user = UserSchema("u", "t", UserRole.OWNER, "owner")
+    row = _sealed_row(issued_at="2021-01-01T00:00:00+00:00")
+    req = r.OutcomeRecordRequest(
+        field_id="f1", crop="wheat", recommendation_id="r1", actual_yield_t_ha=3.2004
+    )
+    old = dict(
+        field_id="f1",
+        farm_id="farm-1",
+        season_id=None,
+        crop="wheat",
+        match_count=1,
+        outcome_id=11,
+        actual_yield_t_ha=3.2,
+        predicted_yield_t_ha=3.2,
+        accepted=True,
+        matured_within_lag=True,
+    )
+    conn = AsyncMock(fetchrow=AsyncMock(side_effect=[old, row]))
+    result = await r._record_platform_outcome(conn, req, user, measured_at="2021-06-01")
+    assert result["season_repaired"] and result["season_id"] == "s1"
+    assert result["outcome_id"] == 11
+    assert "AND season_id IS NULL" in conn.execute.await_args.args[0]
+    for conflict in (
+        {"season_id": "another"},
+        {"farm_id": "another"},
+        {"field_id": "another"},
+        {"crop": "barley"},
+        {"match_count": 2},
+        {"actual_yield_t_ha": 3.201},
+        {"predicted_yield_t_ha": 4.5},
+        {"matured_within_lag": False},
+    ):
+        conn = AsyncMock(fetchrow=AsyncMock(side_effect=[{**old, **conflict}, row]))
+        with pytest.raises(r.HTTPException) as exc:
+            await r._record_platform_outcome(conn, req, user, measured_at="2021-06-01")
+        assert exc.value.status_code in {409, 422}
+        conn.execute.assert_awaited_once()
+        assert "pg_advisory_xact_lock" in conn.execute.await_args.args[0]
+
+    pending = {**old, "actual_yield_t_ha": None, "matured_within_lag": False}
+    conn = AsyncMock(fetchrow=AsyncMock(side_effect=[pending, row]))
+    result = await r._record_platform_outcome(conn, req, user, measured_at="2021-06-01")
+    assert result["completed_pending"] and result["matured_within_lag"] is True
+    assert conn.execute.await_args.args[4] is None  # preserve earlier acceptance
+    assert conn.execute.await_args.args[6] == "s1"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_unknown_crop_cannot_self_attest_maturity():
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    conn = AsyncMock(
+        fetchrow=AsyncMock(return_value=_sealed_row(crop="unknown", season_crops=["unknown"]))
+    )
+    req = r.OutcomeRecordRequest(
+        field_id="f1",
+        crop="unknown",
+        recommendation_id="r1",
+        actual_yield_t_ha=2,
+        matured_within_lag=True,
+    )
+    with pytest.raises(r.HTTPException) as exc:
+        await r._server_outcome_labels(conn, req)
+    assert exc.value.status_code == 422
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cutover", [True, False])
+async def test_outcome_scope_checked_even_before_replaying_old_commands(monkeypatch, cutover):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+    from core.canonical_schemas import UserRole, UserSchema
+
+    user = UserSchema("u", "t", UserRole.MANAGER, "manager")
+    user.farm_scope_loaded = True
+    user.farm_ids_access = ["other"]
+    conn = AsyncMock(
+        fetchrow=AsyncMock(return_value=_sealed_row()), fetchval=AsyncMock(return_value="farm-1")
+    )
+
+    @asynccontextmanager
+    async def connect(_user):
+        yield conn
+
+    monkeypatch.setattr(r, "tenant_connection", connect)
+    monkeypatch.setattr(
+        r,
+        "get_platform_decision_sor_mode",
+        lambda: SimpleNamespace(strict_decision_service_required=cutover),
+    )
+    send = AsyncMock()
+    monkeypatch.setattr(r, "_mirror_recommendation_outcome_to_service", send)
+    req = r.OutcomeRecordRequest(field_id="f1", crop="wheat", recommendation_id="r1")
+    with pytest.raises(r.HTTPException) as exc:
+        await r.record_recommendation_outcome(req, idem="key", user=user)
+    assert exc.value.status_code in {403, 404}
+    with pytest.raises(r.HTTPException) as exc:
+        await r.get_recommendation("r1", user=user)
+    assert exc.value.status_code in {403, 404}
+    send.assert_not_awaited()
+    conn.execute.assert_not_awaited()

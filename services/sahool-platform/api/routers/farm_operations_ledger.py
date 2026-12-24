@@ -11,27 +11,8 @@ import hashlib
 import json
 import os
 import uuid
-from datetime import date
+from datetime import UTC, date
 from typing import Annotated
-
-from core import farm_operations_ledger as ledger_core
-from core.authorization import Permission
-from core.canonical_schemas import UserSchema
-from core.erp_projection_contract import build_projection_envelope
-from core.farm_closed_loop import (
-    OperationEvent,
-    ResourceUse,
-    build_economic_state,
-    build_inventory_projection,
-    operation_event_to_ledger_payload,
-)
-from core.farm_costing import (
-    compute_profitability,
-    generate_cost_recommendations,
-    project_to_erp_lines,
-)
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator, model_validator
 
 from api import platform_runtime
 from api.api_models import (
@@ -44,15 +25,18 @@ from api.api_models import (
 )
 from api.command_store import CommandStore
 from api.farm_ledger_amounts import (
-    LedgerNumber,
+    BudgetLineIn,  # noqa: F401 — re-exported for existing callers
+    BudgetLinesIn,
+    RevenueRecordIn,
     _assert_farm_in_tenant,
     _assert_production_unit_in_tenant,
     _assert_season_in_tenant,
     assert_scope_consistent,
-    checked_ledger_amount,
     finance_request_errors,
+    report_income,
 )
 from api.feature_registry import is_enabled
+from api.harvest_reconciliation import Reversal
 from api.idempotency import _idem_key, _idempotent
 from api.platform_runtime import (
     _assert_field_in_tenant,
@@ -63,6 +47,23 @@ from api.platform_runtime import (
 )
 from api.water_ledger_auto import AUTO_CREATED_BY
 from api.water_ledger_compute import project_farm_water_to_ledger
+from core import farm_operations_ledger as ledger_core
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
+from core.erp_projection_contract import build_projection_envelope
+from core.farm_closed_loop import (
+    OperationEvent,
+    ResourceUse,
+    build_economic_state,
+    build_inventory_projection,
+    operation_event_to_ledger_payload,
+)
+from core.farm_costing import (
+    generate_cost_recommendations,
+    project_to_erp_lines,
+)
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 router = APIRouter()
 _FLAG = "FEATURE_FARM_OPERATIONS_LEDGER"
@@ -413,51 +414,48 @@ async def farm_ledger_summary(
     }
 
 
-class BudgetLineIn(BaseModel):
-    budget_line_id: str | None = None
-    season_id: str
-    stage: str = "whole_season"
-    category: str
-    planned_quantity: LedgerNumber | None = None
-    unit: str | None = None
-    planned_unit_cost: LedgerNumber | None = None
-    planned_cost: LedgerNumber = 0.0
-    currency: str = "YER"
-    source: str = "manual"
-    editable: bool = True
-    notes: str | None = None
-
-    @model_validator(mode="after")
-    def _resolve_cost(self):
-        self.planned_cost = checked_ledger_amount(
-            self.planned_cost, self.planned_quantity, self.planned_unit_cost, "planned_cost"
+async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
+    """Use the same locked field-season transaction as the verified custody proof."""
+    _require_enabled()
+    tenant_id, field_id, season_id = scope
+    eid = action.custody_event_id
+    if isinstance(action, Reversal):
+        return await conn.fetchval(
+            """UPDATE farm_revenue_records SET harvest_reversed_amount=amount, amount=0,
+                  harvest_reversal_ref=$3,harvest_reversed_at=now(),harvest_reversed_by=$4,
+                  harvest_reversal_reason=$5
+               WHERE tenant_id=$1::uuid AND custody_event_id=$2 AND harvest_reversal_ref IS NULL
+                 AND field_id=$6 AND season_id=$7 RETURNING revenue_id""",
+            tenant_id,
+            eid,
+            action.receipt_line,
+            user_id,
+            action.reason,
+            field_id,
+            season_id,
         )
-        return self
-
-
-class BudgetLinesIn(BaseModel):
-    lines: list[BudgetLineIn]
-
-
-class RevenueRecordIn(BaseModel):
-    revenue_id: str | None = None
-    season_id: str
-    production_unit_id: str | None = None
-    field_id: str | None = None
-    revenue_date: date
-    product_name: str | None = None
-    quantity: LedgerNumber | None = None
-    unit: str | None = None
-    unit_price: LedgerNumber | None = None
-    amount: LedgerNumber = 0.0
-    currency: str = "YER"
-    source: str = "manual"
-    notes: str | None = None
-
-    @model_validator(mode="after")
-    def _resolve_amount(self):
-        self.amount = checked_ledger_amount(self.amount, self.quantity, self.unit_price, "amount")
-        return self
+    return await conn.fetchval(
+        """INSERT INTO farm_revenue_records
+              (revenue_id,tenant_id,field_id,season_id,revenue_date,product_name,
+               quantity,unit,unit_price,amount,currency,source,created_by,custody_event_id,harvest_receipt_line)
+           SELECT $1,$2::uuid,$3,$4,$5,l.crop,$6,'kg',$7,$8,$9,'harvest_custody',$10,$11,$12
+             FROM harvest_lots l WHERE l.tenant_id=$2::uuid AND l.harvest_lot_id=$13
+              AND l.field_id=$3 AND l.season_id=$4
+           ON CONFLICT DO NOTHING RETURNING revenue_id""",
+        f"rev_custody_{eid}",
+        tenant_id,
+        field_id,
+        season_id,
+        sale["occurred_at"].astimezone(UTC).date(),
+        float(sale["quantity_kg"]),
+        float(action.unit_price),
+        float(amount),
+        action.currency,
+        user_id,
+        eid,
+        action.receipt_line,
+        sale["harvest_lot_id"],
+    )
 
 
 @router.post("/api/v1/farm-ledger/budgets", status_code=201)
@@ -598,6 +596,8 @@ async def create_revenue_record(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
+        if getattr(e, "sqlstate", None) == "55000":
+            raise HTTPException(409, "possible_harvest_revenue_requires_review") from e
         raise _db_unavailable("حفظ إيراد الموسم", e) from e
     return {"revenue_id": revenue_id, "amount": req.amount, "message_ar": "حُفظ سجل الإيراد"}
 
@@ -654,25 +654,28 @@ async def get_season_profitability(
     tenant = str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
-            cur = await ledger_core.season_report_currency(conn, tenant, season_id, currency)
+            income = await report_income(conn, user, season_id, currency)
+            cur = income.currency
             _, actuals = await ledger_core.fetch_budget_and_actual(conn, tenant, season_id, cur)
-            revenue = await ledger_core.fetch_season_revenue(conn, tenant, season_id, cur)
+            unpriced = await ledger_core.fetch_unpriced_work(conn, tenant, season_id, cur)
+    except HTTPException:
+        raise
     except ledger_core.MixedCurrencyError as e:
         raise HTTPException(status_code=409, detail=e.detail()) from e  # business-2
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("تحليل ربحية الموسم", e) from e
-    profit = compute_profitability(
-        season_id,
-        revenue=revenue,
-        cost_lines=actuals,
-        yield_quantity=yield_quantity,
-        unit=unit,
-        **({"currency": cur} if cur else {}),
-    )
+    income = income.with_costs(actuals, unpriced)
+    profit = income.profitability(season_id, actuals, yield_quantity, unit)
     return {
         "season_id": season_id,
-        "profitability": profit.__dict__,
-        "provenance": {"source": "farm_operations_ledger", "prediction": False},
+        **income.metadata,
+        "profitability": profit.__dict__ if profit else None,
+        "currency": cur,
+        "provenance": {
+            "source": "farm_operations_ledger",
+            "revenue_source": income.source,
+            "prediction": False,
+        },
     }
 
 
@@ -902,7 +905,8 @@ async def get_economic_state(
     tenant = str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
-            cur = await ledger_core.season_report_currency(conn, tenant, season_id, currency)
+            income = await report_income(conn, user, season_id, currency)
+            cur = income.currency
             summary = await ledger_core.fetch_ledger_summary_for_season(
                 conn, tenant, season_id, cur
             )
@@ -910,26 +914,22 @@ async def get_economic_state(
                 conn, tenant, season_id, cur
             )
             unpriced = await ledger_core.fetch_unpriced_work(conn, tenant, season_id, cur)
-            revenue = await ledger_core.fetch_season_revenue(conn, tenant, season_id, cur)
+    except HTTPException:
+        raise
     except ledger_core.MixedCurrencyError as e:
         raise HTTPException(status_code=409, detail=e.detail()) from e  # business-2
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("حساب الحالة الاقتصادية", e) from e
     # an unpriced category is not an underspend: its variance line is dropped, as in /variance
     variances, coverage = ledger_core.priced_variance(budgets, actuals, *unpriced)
-    profit = compute_profitability(
-        season_id,
-        revenue=revenue,
-        cost_lines=actuals,
-        yield_quantity=yield_quantity,
-        unit=unit,
-        **({"currency": cur} if cur else {}),
-    )
+    income = income.with_costs(actuals, unpriced)
+    profit = income.profitability(season_id, actuals, yield_quantity, unit)
     state = build_economic_state(
         season_id, summary, area_ha=area_ha, profitability=profit, variances=variances
     )
     return {
         "season_id": season_id,
+        **income.metadata,
         "canonical_economics_enabled": _flag_enabled(_CANONICAL_ECONOMICS_FLAG),
         "would_write_canonical_state": False,
         "disabled_reason": None if _flag_enabled(_CANONICAL_ECONOMICS_FLAG) else "feature_flag_off",
