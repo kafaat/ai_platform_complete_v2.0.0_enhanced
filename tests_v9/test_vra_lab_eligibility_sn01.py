@@ -653,7 +653,7 @@ def test_a_deficient_soil_with_an_incomplete_product_says_what_to_state(product,
     assert any(all(part in w for part in said) for w in out["warnings"])
 
 
-# ── a liming material goes through the lime gate whatever its declared type ─────────
+# ── a lime word in a name may refuse a request, never make it lime ──────────────────
 _LIME_NAMES = [
     "جير زراعي CaCO3",
     "الجير المطفأ",
@@ -692,6 +692,9 @@ _LIME_NAMES = [
     "Agricultural lime batch 5-11-3",
     "Agricultural lime, nitrate-free",
     "جير خالٍ من النترات",
+    "lime 10-20-40 mesh",
+    "lime 5-10-15 t/ha",
+    "Dolomite 30-20-0 %",
     "جير50كغ",
 ]
 _NOT_LIME_NAMES = [
@@ -743,16 +746,43 @@ def _as_fertilizer(name, *rows, **params):
     )
 
 
+def _refused_as_lime(name, **params):
+    """The request is refused by name whatever the pH and whether an estimate was asked."""
+    for rows in ([], [_ph(value_json="5.5")], [_ph(value_json="8.5")]):
+        for estimate in (False, True):
+            out = _as_fertilizer(name, *rows, **{**params, "allow_estimated": estimate})
+            assert _reason(out) == "lime_must_be_requested_as_lime"
+            assert out["prescription_zones"] == [] and out["vra_prescription"] is None
+            message = _message(out)
+            assert "هل هو جير؟" in message and "بالطن/هكتار" in message
+            assert "دون هذه الكلمة" in message
+
+
 @pytest.mark.parametrize("name", _LIME_NAMES)
-def test_a_product_named_as_lime_needs_acid_soil_even_as_fertilizer(name):
-    out = _as_fertilizer(name, _ph(value_json="8.5"))
-    assert out["prescription_zones"] == [] and _reason(out) == "soil_ph_not_acid"
-    assert "مادة جيرية" in _message(out) and "pH = 8.5" in _message(out)
-    assert _reason(_as_fertilizer(name)) == "missing_acid_soil_ph_result"
-    # 2000 kg/ha is 2 t/ha, not 2000, and lime is never raised by class.
-    out = _as_fertilizer(name, _ph())
-    assert out["vra_prescription"]["product_type"] == "lime"
+def test_a_product_named_as_lime_must_be_requested_as_lime(name):
+    _refused_as_lime(name)
+    # Requested as lime, the pH decides and the stated rate is t/ha as given.
+    declared = {"product_ref": name, "base_rate": 2, "allow_estimated": True}
+    assert _reason(_vra("lime", _ph(value_json="8.5"), **declared)) == "soil_ph_not_acid"
+    out = _vra("lime", _ph(), **declared)
     assert _rates(out) == [2, 2] and out["vra_prescription"]["unit"] == "t_ha"
+    assert set(_levels(out).values()) == {"lab_supported"}
+
+
+@pytest.mark.parametrize(
+    "name, rate",
+    [
+        ("Calcium boron 8% CaO", 5),
+        ("كالسيوم مخلب CaO 12%", 20),
+        ("calcium chloride CaO 36%", 50),
+        ("iron chelate for high lime soil", 20),
+        ("يوريا للأراضي ذات الكلس العالي", 100),
+        ("سماد عضوي كلسي", 2000),
+        ("فسفات الجير", 200),
+    ],
+)
+def test_a_name_that_may_not_be_lime_is_refused_and_never_supported_as_lime(name, rate):
+    _refused_as_lime(name, base_rate=rate)
 
 
 @pytest.mark.parametrize("name", _NOT_LIME_NAMES)
@@ -779,8 +809,7 @@ def test_a_fertilizer_sold_under_a_lime_name_is_not_lime(name, nutrient, grade, 
 
 
 def test_the_lime_word_is_also_read_from_product_name():
-    out = _as_fertilizer("SKU-1", _ph(value_json="8.5"), product_name="جير زراعي")
-    assert _reason(out) == "soil_ph_not_acid"
+    _refused_as_lime("SKU-1", product_name="جير زراعي")
 
 
 def test_the_grade_is_also_read_from_product_name():
@@ -795,10 +824,8 @@ def test_the_grade_is_also_read_from_product_name():
 
 @pytest.mark.parametrize("declared", ["limestone", "جير", "Dolomite", "seed", "irrigation"])
 def test_no_declared_type_takes_lime_around_its_gate(declared):
-    out = _as_fertilizer("جير زراعي", _ph(value_json="8.5"), product_type=declared, unit="t_ha")
-    assert _reason(out) == "soil_ph_not_acid"
-    type_only = _as_fertilizer("X", _ph(value_json="8.5"), product_type="agricultural lime")
-    assert _reason(type_only) == "soil_ph_not_acid"
+    _refused_as_lime("جير زراعي", product_type=declared, unit="t_ha")
+    _refused_as_lime("X", product_type="agricultural lime")
 
 
 # ── every block says what to do ─────────────────────────────────────────────────────
@@ -852,6 +879,7 @@ def test_no_message_shows_an_internal_name():
         _vra("fertilizer", allow_estimated=True),
         _vra("fertilizer", _p(5), product_ref="TSP"),
         _vra("lime", *rows, base_rate=1e300),
+        _vra("fertilizer", *rows, product_ref="جير زراعي"),
     ]
     for out in outs:
         vra = out["vra_prescription"] or {}

@@ -131,12 +131,16 @@ _LAB_RESULT_OWNER = "sahool-platform"
 # Tool parameters the model may send that used to grant lab support; now ignored.
 _MODEL_LAB_PARAMS = ("lab_results", "soil_lab_results")
 _LIME_RATIONALE_AR = "تحليل الحموضة يثبت أن التربة حامضية فقط؛ المعدل كما ورد في الطلب بلا تعديل."
-_LIME_BY_NAME_AR = "اسم المنتج يدل على مادة جيرية، فتُطبَّق عليه شروط الجير ومعدله بالطن/هكتار."
 _LOW_ZONE_RATIONALE_AR = {
     True: "تحليل أولسن يبيّن نقص الفوسفور في هذه المنطقة؛ الزيادة المقترحة تحتاج مراجعة مهندس زراعي.",
     False: "لم يثبت نقص العنصر في هذه المنطقة؛ لا زيادة لمجرد انخفاض الإنتاجية.",
 }
 _BLOCK_MESSAGE_AR = {
+    "lime_must_be_requested_as_lime": (
+        "اسم المنتج أو نوعه يحمل كلمة تدل على الجير، لكنه غير مطلوب بنوع المنتج «جير». هل هو جير؟ "
+        "إن كان جيراً فاطلبه بنوع المنتج جير (lime) وبمعدل بالطن/هكتار. وإن لم يكن جيراً فاذكر "
+        "اسم المنتج دون هذه الكلمة. طلب التقدير لا يغيّر ذلك."
+    ),
     "phosphorus_analysis_shows_no_deficiency": (
         "تحليل الفوسفور المعتمد يبيّن أن الفوسفور غير ناقص، فلا يدعم هذه الجرعة. "
         "لا تُعرض الجرعة إلا تقديراً يطلبه المستخدم صراحةً ويراجعه مهندس زراعي."
@@ -297,6 +301,10 @@ _NITRATE_FREE = re.compile(
     r"\bnitrates? free\b|\b(?:free of|without|no) nitrates?\b"
     r"|\b(?:خال(?:ي|يه)? من|بدون|بلا) (?:ال)?ني?ترات\b"
 )
+# "5-10-15 t/ha" or "10-20-40 mesh" is an amount or a size, not a grade.
+_QUANTITY = re.compile(
+    r"\d[\d.]*(?:[-:]\d[\d.]*)+\s*(?:[%٪]|(?:mesh|kg|t|tons?|tonnes?)\b|مش\b|كغ|كجم|طن)"
+)
 _BATCH_NUMBER = re.compile(r"(?:\b(?:batch|lot)\b|دفعه|تشغيله)[^\d|]*\d[\d/.:-]*")
 _OTHER_FERTILIZER_NAME = re.compile(
     r"nitrate|phosph|sul(?:ph|f)|gypsum|potas|urea|\b(?:npk|tsp|ssp|dap|map)\b|\d-\d"
@@ -321,7 +329,7 @@ def _product_grades(name: str) -> set[str]:
 
 def _has_npk_grade(name: str) -> bool:
     """True when the name states an N-P-K grade with some nutrient; no lime carries one."""
-    for grade in _product_grades(name):
+    for grade in _product_grades(_QUANTITY.sub(" ", name)):
         parts = grade.split("-")
         npk = [_as_float(part) or 0 for part in parts[:3]]
         # "03-11-24" is a date: a grade has no zero before a digit.
@@ -332,7 +340,11 @@ def _has_npk_grade(name: str) -> bool:
 
 
 def _names_liming_material(*names: Any) -> bool:
-    """True when a name says the product is lime, whatever product type was declared."""
+    """True when a name holds a word for lime that nothing else in the name explains.
+
+    A name is not proof of what the product is, so this only refuses a request that was not
+    declared as lime. It never changes the product type, the rate or the lab support.
+    """
     text = " | ".join(_plain_text(name) for name in names if name)
     text = re.sub(r"(?<=[^\W\d])-(?=[^\W\d])", " ", text.replace("_", " "))
     if _LIME_NAMED_FERTILIZER.search(_NITRATE_FREE.sub(" ", text)) or _has_npk_grade(text):
@@ -343,30 +355,6 @@ def _names_liming_material(*names: Any) -> bool:
     if re.search(r"\bcao\b", text) and not _OTHER_FERTILIZER_NAME.search(text):
         return True
     return _LIMING_NAME.search(text) is not None
-
-
-def _apply_lime_rules_by_name(params: dict[str, Any]) -> tuple[dict[str, Any], str, bool]:
-    """``(params, product_type, renamed)``: a product named as lime goes through the lime gate.
-
-    A fertilizer base rate is in kg of product per ha and a lime rate in t/ha, so the stated
-    rate is converted instead of being read a thousand times too high.
-    """
-    product_type = _normalize_product_type(params.get("product_type"))
-    if product_type == "lime":
-        return params, product_type, False
-    if _names_liming_material(params.get("product_type")):
-        return params, "lime", True
-    if not _names_liming_material(
-        params.get("product_ref"), params.get("product_name"), params.get("nutrient")
-    ):
-        return params, product_type, False
-    unit = _normalize_unit(params.get("unit")) or _DEFAULT_UNITS[product_type]
-    params = {**params, "unit": unit}
-    base_rate = _as_float(params.get("base_rate"))
-    if unit == "kg_ha":
-        params["unit"] = "t_ha"
-        params["base_rate"] = None if base_rate is None else base_rate / 1000.0
-    return params, "lime", True
 
 
 def _normalize_product_type(value: Any) -> str:
@@ -1071,12 +1059,21 @@ def generate_vra_prescription(
 
     A fertilizer rate is raised above the base rate only in a low zone whose phosphorus is
     shown deficient. The lime rate is never adjusted: a productivity class says nothing
-    about the lime a soil needs. A product whose name says it is a liming material follows the
-    lime rules whatever ``product_type`` says.
+    about the lime a soil needs. Only an explicit ``product_type="lime"`` is lime: another
+    product whose name or type holds a word for lime is refused, with or without consent.
     """
     params = params if isinstance(params, dict) else {}
     zones = _zones_from_params(params)
-    params, product_type, lime_by_name = _apply_lime_rules_by_name(params)
+    product_type = _normalize_product_type(params.get("product_type"))
+    if product_type != "lime" and _names_liming_material(
+        *(params.get(key) for key in ("product_type", "product_ref", "product_name", "nutrient"))
+    ):
+        return _blocked(
+            field_id,
+            _data_completeness(params, zones, False),
+            "lime_must_be_requested_as_lime",
+            ["product_type='lime' with base_rate in t_ha", "or a product name without a lime word"],
+        )
     allow_estimated = params.get("allow_estimated") is True
     used_zones = zones[:_MAX_ZONES]
     ctx = evidence_context if isinstance(evidence_context, dict) else {}
@@ -1167,17 +1164,7 @@ def generate_vra_prescription(
             completeness,
             reason,
             ["approved_soil_ph_result_below_7_per_zone"],
-            " ".join(
-                filter(
-                    None,
-                    (
-                        _LIME_BY_NAME_AR if lime_by_name else "",
-                        detail,
-                        f"المناطق: {', '.join(unsupported)}.",
-                    ),
-                )
-            ),
-            **({"product_treated_as": "lime"} if lime_by_name else {}),
+            f"{detail} المناطق: {', '.join(unsupported)}.".strip(),
             zones_without_acid_ph=unsupported,
             **lab_not_used,
         )
@@ -1321,8 +1308,6 @@ def generate_vra_prescription(
             f"هذه الجرعة. {_results_against_ar(owner_lab, told, _P_NOT_DEFICIENT)} المعروض "
             "تقدير طُلب صراحةً، ولا يُعتمد ولا يُصدّر للآلة إلا إن أقرّه مهندس زراعي جرعة صيانة."
         )
-    if lime_by_name:
-        warnings.append(_LIME_BY_NAME_AR)
     if product_type == "lime":
         warnings.append(
             "نتيجة pH دون 7 تعني تربة حامضية فقط؛ الحاجة إلى الجير وحدّها وكميتها قرار مهندس زراعي."
@@ -1382,8 +1367,6 @@ def generate_vra_prescription(
             )
 
     basis_meta: dict[str, Any] = {}
-    if lime_by_name:
-        basis_meta = {"product_ref": params.get("product_ref") or params.get("product_name")}
     if fertilizer_basis is not None:
         basis_meta = {
             "rate_basis": "product",
