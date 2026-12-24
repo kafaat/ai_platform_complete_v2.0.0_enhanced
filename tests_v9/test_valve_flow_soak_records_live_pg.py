@@ -842,7 +842,9 @@ async def test_a_session_cannot_put_its_own_tables_before_the_guard(monkeypatch)
 
 
 async def test_every_function_v321_makes_looks_in_pg_temp_last(monkeypatch):
-    sql = (ROOT / "migrations/v321_valve_flow_and_field_soak_records.sql").read_text("utf-8")
+    sql = (ROOT / "migrations/v321_valve_flow_and_field_soak_records.sql").read_text(
+        encoding="utf-8"
+    )
     made = re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION (\w+)", sql, re.M)
     assert len(made) == 2
     async with _AutoFarm(monkeypatch) as farm:
