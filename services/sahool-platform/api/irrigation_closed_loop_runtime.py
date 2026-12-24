@@ -1835,6 +1835,7 @@ async def record_automatic_irrigation_as_applied(
         opened=bool(opened.get("confirmed")),
         reconciliation=reconciliation,
         volume_quality=result["volume_quality"],
+        late_evidence=account.get("late_evidence_after_booking"),
     )
     return result if water is None else {**result, "water_reservation": water}
 
@@ -1926,9 +1927,10 @@ _FIRST_TENANT = 0  # where the next pass starts, so no tenant is always last
 
 # Unsettled: no reconciliation yet, or verified water that could not be booked ('persisted',
 # however old), or a booked run whose bound meter delivered a reading after the booking, or whose
-# field got a manual booking for the same time after it. Recent commands are read per registered
-# device, which idx_devcmd_device (device_id, sent_at DESC) serves; older ones of a run whose water
-# is still unbooked, by that run's device.
+# field got a manual booking for the same time after it, or one whose aquifer reservation is not
+# settled yet (ADR-0058: a fault, or a share since raised; however old). Recent commands are read
+# per registered device, which idx_devcmd_device (device_id, sent_at DESC) serves; older ones of a
+# run whose water is still unbooked or still reserved, by that run's device.
 _UNSETTLED_DISPATCHES_SQL = """
 WITH l AS (
     SELECT x.* FROM iot_devices d JOIN device_commands_log x
@@ -1940,7 +1942,12 @@ WITH l AS (
       JOIN device_commands_log x
         ON x.tenant_id = q.tenant_id AND x.device_id = q.actuator_device_id
        AND x.payload ->> 'execution_plan_id' = q.execution_plan_id
-     WHERE p.status = 'persisted' AND x.sent_at < $3::timestamptz - interval '1 day'
+     WHERE x.sent_at < $3::timestamptz - interval '1 day'
+       AND (p.status = 'persisted' OR (p.status = 'reconciled' AND EXISTS (
+            SELECT 1 FROM irrigation_resource_reservations h
+             WHERE h.tenant_id = q.tenant_id AND h.execution_ref_type = 'execution_request'
+               AND h.execution_ref_id = q.authorization_id
+               AND h.state IN ('reserved', 'active'))))
 )
 SELECT l.command_id, l.device_id, l.device_acked_at,
        l.payload ->> 'execution_plan_id' AS execution_plan_id, l.payload ->> 'field_id' AS field_id,
@@ -1953,7 +1960,11 @@ SELECT l.command_id, l.device_id, l.device_acked_at,
  WHERE l.triggered_by = $1 AND l.delivery_state = 'device_acked'
    AND l.device_acked_at IS NOT NULL AND l.command_id IS NOT NULL
    AND lower(btrim(l.command)) = ANY($2::text[])
-   AND (w.status = 'persisted' OR (l.device_acked_at >= $3 AND (w.run_id IS NULL OR EXISTS (
+   AND (w.status = 'persisted' OR (w.status = 'reconciled' AND EXISTS (
+        SELECT 1 FROM irrigation_resource_reservations q
+         WHERE q.tenant_id = r.tenant_id AND q.execution_ref_type = 'execution_request'
+           AND q.execution_ref_id = r.authorization_id AND q.state IN ('reserved', 'active')))
+        OR (l.device_acked_at >= $3 AND (w.run_id IS NULL OR EXISTS (
         SELECT 1 FROM irrigation_manual_ledger_reconciliations b JOIN irrigation_manual_executions m
           ON m.tenant_id = b.tenant_id AND m.execution_id = b.execution_id
          WHERE b.tenant_id = r.tenant_id AND b.field_id = r.field_id
@@ -2171,6 +2182,8 @@ def _settlement_outcome(command: dict[str, Any], result: dict[str, Any], *, wait
             out["overrun_m3"] = overrun
         if producer.get("late_evidence_after_booking"):
             out["late_evidence"] = producer["late_evidence_after_booking"]
+    if result.get("water_reservation"):
+        out["water_reservation"] = result["water_reservation"]
     return out
 
 
@@ -2255,11 +2268,16 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
     first (newest first), then the longest untried. The rest are left to the next pass, counted.
     No connection is held while decision-service is asked.
     """
+    from api.irrigation_automatic_reservation import (
+        return_unused_water,
+        water_held_by_unrecorded_run,
+    )
     from api.platform_runtime import tenant_connection
 
     now = now or datetime.now(UTC)
     current = _PASS.get() or _Pass()
     async with tenant_connection(user) as conn:
+        await return_unused_water(conn, tenant_id=str(user.tenant_id))
         rows = await conn.fetch(
             _UNSETTLED_DISPATCHES_SQL,
             _DISPATCH_TRIGGERED_BY,
@@ -2306,6 +2324,17 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
             _logger.exception("automatic settlement failed for %s", command["command_id"])
             out.append(_failed_outcome(command, f"SETTLEMENT_ERROR:{type(exc).__name__}"))
         tried[command["command_id"]] = next(_TRY_NUMBER)
+    unrecorded = [i for i in out if i["outcome"] == "unsettled" and "water_reservation" not in i]
+    if unrecorded:  # their reservation stays held; say so beside the reason
+        async with tenant_connection(user) as conn:
+            for item in unrecorded:
+                water = await water_held_by_unrecorded_run(
+                    conn,
+                    tenant_id=str(user.tenant_id),
+                    execution_plan_id=item["execution_plan_id"],
+                )
+                if water:
+                    item["water_reservation"] = water
     return out
 
 
@@ -2408,11 +2437,13 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
                 rec.mark_evaluated()
             if _changed(f"{tenant_id}:{item['command_id']}", item, seen):
                 news = True
+                water = item.get("water_reservation") or {}
                 loud = (
                     outcome == "unsettled"
                     or item.get("overrun_m3")
                     or item.get("late_evidence")
                     or (outcome == "settled" and item["reasons"])
+                    or water.get("flags")
                 )
                 _logger.log(
                     logging.WARNING if loud else logging.INFO,

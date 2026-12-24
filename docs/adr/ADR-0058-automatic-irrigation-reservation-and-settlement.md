@@ -51,10 +51,14 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    | measured above the reservation | settled in full and flagged `AUTOMATIC_USE_EXCEEDED_RESERVATION` |
    | measured above what the share can take | held, flagged `AQUIFER_SHARE_EXCEEDED`, volume recorded |
    | provisional | held and visible; nothing booked |
+   | a better reading after the settlement | refused as `AQUIFER_SETTLEMENT_WRITTEN_ONCE`; the later volume and the difference are recorded and flagged |
+   | no record could be made (for example, no season on the decision) | held, and named in the sweep's account |
    | `simulated` or `device_rejected`, and no other OPEN of the plan | released |
    | `publish_failed`, `expired`, no record | held: none of these proves the valve stayed closed |
 
-   A fault while settling keeps the as-applied evidence and leaves the water held.
+   ADR-0049's sweep drives all of this. It also returns to a booked run whose reservation is still
+   held, so a fault, or use above a share that is raised later, settles on a later pass. A fault
+   while settling keeps the as-applied evidence and leaves the water held.
    Reservations already made are settled whatever the flag says later.
 5. **Fail closed for OPEN only.** On a well field a missing budget, binding, field area, bounded
    window, depth limit, v298 or v316 is a named refusal and no command is requested. A close or stop
@@ -77,6 +81,9 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
   accepts `execution_request`, and its append-only events record each attempt.
 - **Send the reservation id to decision-service.** Not needed. The authorization id is already the
   link, and the request digest and its idempotency stay untouched.
+- **Correct or top up a settled reservation.** v298 forbids it: its trigger refuses any second write
+  of a settlement. Changing that needs a migration and an owner decision, so a later reading is
+  recorded beside the settled figure and never replaces it.
 - **Take the volume from the command's `amount_mm`.** Rejected. It comes from the request body.
 - **Reserve from `max_duration_sec` when a plan has no depth.** Rejected for now. It needs a proven
   flow per valve; the safe default is a refusal.
@@ -86,7 +93,9 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
 - **Order of rollout.** Deploy decision-service first: without the wider plan state every open on a
   well field answers `AQUIFER_PLAN_STATE_INCOMPLETE`. The other preconditions are in `.env.example`.
 - **Commands must name their plan.** `payload.execution_plan_id` is required on a well field, because
-  the as-applied producer attributes water by it.
+  the as-applied producer attributes water by it. PR #2017 makes actuator-service record it.
+- **Zone plans stay held.** The sweep records only whole-field plans (`PLAN_ZONE_AREA_UNKNOWN`), so a
+  well field's zone plan reserves for the whole field and is never settled by itself.
 - **Water stays held on doubt.** A crashed execute nobody repeats, `publish_failed`, `expired`, provisional and above-share runs keep
   the share reduced until reconciled. No reconciliation route is added here (ADR-0046 leaves the same
   open).

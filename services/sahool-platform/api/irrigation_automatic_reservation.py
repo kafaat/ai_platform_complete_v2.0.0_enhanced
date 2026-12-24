@@ -18,6 +18,7 @@ per authorization, and the request's own id does not exist until the reservation
                          share, overrun booked in full and flagged
   provisional volume   → stays active and visible; nothing booked
   proven never to run  → cancelled (simulated, or refused by the device's signed answer)
+  later better reading → refused by name once settled: v298 writes a settlement once
   anything not proven  → stays held (budgeted rows never expire) and is listed by
                          ``held_for_reconciliation``
 
@@ -122,6 +123,16 @@ SELECT DISTINCT r.execution_ref_id
           AND lower(btrim(l.command)) = ANY($2::text[])
           AND NOT COALESCE(l.delivery_state = ANY($3::text[]), false))
  ORDER BY r.execution_ref_id
+"""
+# The attempt event sits on the charged row, so this names the water one plan still holds.
+_HELD_FOR_PLAN_SQL = """
+SELECT DISTINCT r.reservation_id, r.state
+  FROM irrigation_resource_reservations r
+  JOIN irrigation_resource_reservation_events e
+    ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
+   AND e.event_type = 'reserved' AND e.payload ->> 'attempt_state' = 'requested'
+ WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request'
+   AND r.state IN ('reserved', 'active') AND e.payload ->> 'execution_plan_id' = $2
 """
 
 
@@ -734,25 +745,84 @@ async def _settle(
         refusal=AutomaticReservationRefused,
     )
     if settled["flags"]:
-        # Durable, beside the reservation: an overrun is booked in full or, above the share,
-        # refused by v170 and still held. Either way the measured volume is on record once.
-        await conn.execute(
-            _RECORD_EVENT_SQL,
-            UUID(tenant_id),
-            charged["reservation_id"],
-            "activated",
-            uuid5(correlation, f"{settled['status']}:{volume}"),
-            correlation,
-            json.dumps(
-                {
-                    "measured_m3": str(volume),
-                    "reserved_m3": str(reserved),
-                    "settlement": settled["status"],
-                    "flags": settled["flags"],
-                }
-            ),
-        )
+        # An overrun is booked in full or, above the share, refused by v170 and still held.
+        await _record_use(conn, tenant_id, charged, correlation, settled, volume, settled["status"])
     return {**base, **settled}
+
+
+async def _record_use(
+    conn: Any,
+    tenant_id: str,
+    charged: Any,
+    correlation: UUID,
+    outcome: dict[str, Any],
+    volume: Decimal,
+    status: str,
+) -> None:
+    """Put a flagged measured volume on the reservation's own append-only log, once."""
+    await conn.execute(
+        _RECORD_EVENT_SQL,
+        UUID(tenant_id),
+        charged["reservation_id"],
+        "activated",
+        uuid5(correlation, f"{status}:{volume}"),
+        correlation,
+        json.dumps(
+            {
+                "measured_m3": str(volume),
+                "reserved_m3": str(reserved_m3(charged)),
+                "settlement": status,
+                "flags": outcome["flags"],
+            }
+        ),
+    )
+
+
+async def _refuse_correction(
+    conn: Any, *, plan: Any, outcome: dict[str, Any], late: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Name what a better reading says about water already settled, and that it changes nothing.
+
+    v298 (``guard_aquifer_reservation_settlement``) refuses any second write of a settlement, so
+    neither a correction nor a top-up exists: the budget keeps the settled figure, and the later
+    one and their difference are recorded beside the reservation and returned.
+    """
+    later = (late or {}).get("later_volume_m3")
+    if later is None or outcome.get("proven_m3") is None:
+        return outcome
+    later, settled = Decimal(str(later)), Decimal(outcome["proven_m3"])
+    if later == settled:
+        return outcome
+    flags = [*outcome.get("flags", []), "AQUIFER_SETTLEMENT_CORRECTION_REFUSED"]
+    if (
+        later > Decimal(outcome["reserved_m3"])
+        and "AUTOMATIC_USE_EXCEEDED_RESERVATION" not in flags
+    ):
+        flags.append("AUTOMATIC_USE_EXCEEDED_RESERVATION")
+    outcome = {
+        **outcome,
+        "flags": flags,
+        "correction": {
+            "status": "refused",
+            "reason": "AQUIFER_SETTLEMENT_WRITTEN_ONCE",
+            "settled_m3": str(settled),
+            "later_m3": str(later),
+            "later_quality": late.get("later_quality"),
+            "difference_m3": str(later - settled),
+        },
+    }
+    tenant_id, authorization = str(plan.tenant_id), str(plan.authorization_id)
+    _, charged = _current_group(await _groups(conn, tenant_id, authorization))
+    await _record_use(
+        conn,
+        tenant_id,
+        charged,
+        _authorization_correlation(tenant_id, authorization),
+        outcome,
+        later,
+        "correction_refused",
+    )
+    return outcome
 
 
 async def settle_automatic_irrigation(
@@ -762,13 +832,15 @@ async def settle_automatic_irrigation(
     opened: bool,
     reconciliation: dict[str, Any],
     volume_quality: str | None,
+    late_evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """What the as-applied record just written does to the dispatch's water reservation.
 
     ``None`` when the dispatch holds none and needs none. Reservations made while the flag was
     on are settled whatever the flag says now: turning it off never hides real use. Runs in a
-    savepoint; a settlement fault never loses the as-applied evidence — it is returned, logged,
-    and the reservation stays counted.
+    savepoint; a settlement fault never loses the as-applied evidence — it is returned, the
+    reservation stays counted, and the sweep tries again while a booked run still holds water.
+    One figure settles: the one the water ledger booked (``late_evidence`` never replaces it).
     """
     import asyncpg
 
@@ -785,6 +857,10 @@ async def settle_automatic_irrigation(
                 reconciliation=reconciliation,
                 quality=volume_quality,
             )
+            if outcome is not None:
+                outcome = await _refuse_correction(
+                    conn, plan=plan, outcome=outcome, late=late_evidence
+                )
     except (AutomaticReservationRefused, ValueError, asyncpg.PostgresError) as exc:
         reason = getattr(exc, "sqlstate", None) or str(exc)
         outcome = {
@@ -793,13 +869,37 @@ async def settle_automatic_irrigation(
             "reservation_held": True,
             "flags": ["AQUIFER_SETTLEMENT_REQUIRED"],
         }
-    if outcome is not None and outcome.get("flags"):
-        logger.warning(
-            "AUTOMATIC_IRRIGATION_RECONCILIATION status=%s flags=%s",
-            outcome["status"],
-            ",".join(outcome["flags"]),
-        )
     return outcome
+
+
+async def water_held_by_unrecorded_run(
+    conn: Any, *, tenant_id: str, execution_plan_id: str | None
+) -> dict[str, Any] | None:
+    """The water a dispatched run still holds although no as-applied record could be made of it."""
+    rows = await conn.fetch(_HELD_FOR_PLAN_SQL, UUID(tenant_id), execution_plan_id)
+    if not rows:
+        return None
+    return {
+        "status": "held_run_not_recorded",
+        "aquifer_reservation_id": str(rows[0]["reservation_id"]),
+        "state": rows[0]["state"],
+        "reservation_held": True,
+        "flags": ["AQUIFER_SETTLEMENT_REQUIRED"],
+    }
+
+
+async def return_unused_water(conn: Any, *, tenant_id: str) -> None:
+    """The sweep's housekeeping: ``release_proven_never_ran`` that never breaks its caller."""
+    import asyncpg
+
+    try:
+        async with conn.transaction():
+            released = await release_proven_never_ran(conn, tenant_id=tenant_id)
+    except (AutomaticReservationRefused, ValueError, asyncpg.PostgresError):
+        logger.exception("unused automatic irrigation water stays held")
+    else:
+        if released:
+            logger.info("automatic irrigation water returned, never ran: %s", released)
 
 
 # ── the other platform path that can name an irrigation command ─────────────────────────────
