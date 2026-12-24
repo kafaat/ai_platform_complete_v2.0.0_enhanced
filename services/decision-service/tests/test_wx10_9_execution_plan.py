@@ -355,7 +355,13 @@ def test_plan_state_says_what_was_approved_and_what_was_dispatched():
     )
     assert authorization["status"] == "ok", authorization
     authorization_id = authorization["dispatch_authorization_id"]
-    command = {"device_id": "valve-1", "command": "open", "zone_id": "z1", "field_id": "z1"}
+    command = {
+        "device_id": "valve-1",
+        "command": "open",
+        "zone_id": "z1",
+        "field_id": "z1",
+        "payload": {"duration_sec": 600},  # what the actuator reads; #2017 refuses an OPEN without
+    }
     request = _run(
         create_execution_request(
             tenant_id=TENANT,
