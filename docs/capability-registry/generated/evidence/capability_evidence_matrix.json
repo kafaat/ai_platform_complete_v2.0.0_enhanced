@@ -543,7 +543,8 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
-        "services/decision-service/tests/test_snapshot_id_validation.py"
+        "services/decision-service/tests/test_snapshot_id_validation.py",
+        "tests_v9/test_actuator_open_duration_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "evidence_above_declared",
@@ -596,6 +597,11 @@
           "evidence_type": "unit",
           "path": "tests/irrigation/test_gate_b_dispatch_relay_and_contract.py",
           "signal": "filename:contract_without_integration_signal"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",

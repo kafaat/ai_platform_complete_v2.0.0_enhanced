@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -89,7 +90,9 @@ async def _seed_authorized_chain(plan_window_s=None):
         await c.close()
 
 
-def _queue_equipment_request(aid: str, pid: str, did: str) -> str:
+def _queue_equipment_request(
+    aid: str, pid: str, did: str, duration_sec: int = 600, command: str = "open"
+) -> str:
     from persistence import create_execution_request
 
     res = _run(
@@ -106,9 +109,12 @@ def _queue_equipment_request(aid: str, pid: str, did: str) -> str:
                 operation_type="irrigation",
                 command_payload={
                     "device_id": "valve-7",
-                    "command": "open",
+                    "command": command,
                     "risk_level": "low",
                     "field_id": "pivot-7",
+                    # ACTUATOR-OPEN-WITHOUT-DURATION-01: an opening request carries a bounded
+                    # duration in the nested payload, the only place the actuator reads it.
+                    "payload": {"duration_sec": duration_sec} if command == "open" else {},
                 },
                 idempotency_key="e-" + uuid4().hex,
             ),
@@ -286,7 +292,8 @@ def test_recovery_rechecks_age_and_plan_before_republish(expire, monkeypatch):
     from persistence import claim_execution_request, list_inflight_execution_requests
 
     aid, pid, did = _run(_seed_authorized_chain(2 if expire == "plan" else None))
-    req_id = _queue_equipment_request(aid, pid, did)
+    # The plan closes in 2 s, so the opening it carries must fit inside that window.
+    req_id = _queue_equipment_request(aid, pid, did, duration_sec=1)
     auth = dict(
         tenant_id=TENANT,
         execution_request_id=req_id,
@@ -308,3 +315,174 @@ def test_recovery_rechecks_age_and_plan_before_republish(expire, monkeypatch):
     )
     feed = _run(list_inflight_execution_requests(tenant_id=TENANT, adapter_id=auth["adapter_id"]))
     assert req_id not in [item["execution_request_id"] for item in feed["items"]]
+
+
+# ── a CLOSE is never behind the openings an engaged kill switch keeps in the queue ──
+def _other_tenant(monkeypatch) -> str:
+    """A tenant of this test alone: the feeds below are read page by page."""
+    tenant = str(uuid4())
+    monkeypatch.setattr(sys.modules[__name__], "TENANT", tenant)
+    return tenant
+
+
+@pytest.mark.parametrize("spelling", ["close", " CLOSE_Valve\t", "stop_irrigation"])
+def test_feed_puts_a_close_before_older_openings(monkeypatch, spelling):
+    """Three openings queued before it, a page of two: the CLOSE is on the first page. The
+    openings stay in the order they were requested, and so do two CLOSE commands."""
+    from persistence import list_queued_execution_requests
+
+    tenant = _other_tenant(monkeypatch)
+    opens = [_queue_equipment_request(*_run(_seed_authorized_chain())) for _ in range(3)]
+    closes = [
+        _queue_equipment_request(*_run(_seed_authorized_chain()), command=command)
+        for command in (spelling, "close")
+    ]
+
+    def page(limit: int) -> list[str]:
+        feed = _run(
+            list_queued_execution_requests(tenant_id=tenant, target_type="equipment", limit=limit)
+        )
+        assert feed["closes_first"] is True
+        return [item["execution_request_id"] for item in feed["items"]]
+
+    assert page(2) == closes
+    assert page(20) == closes + opens
+
+
+def test_recovery_feed_puts_a_close_before_older_openings(monkeypatch):
+    from persistence import claim_execution_request, list_inflight_execution_requests
+
+    tenant = _other_tenant(monkeypatch)
+    ids = [
+        _queue_equipment_request(*_run(_seed_authorized_chain()), command=command)
+        for command in ("open", "open", "close")
+    ]
+    for req_id in ids:
+        claim = _run(
+            claim_execution_request(
+                tenant_id=tenant,
+                execution_request_id=req_id,
+                adapter_id="actuator-service",
+                adapter_kind="equipment",
+                delivery_token=uuid4().hex,
+            )
+        )
+        assert claim["status"] == "ok", claim
+    feed = _run(
+        list_inflight_execution_requests(tenant_id=tenant, adapter_id="actuator-service", limit=2)
+    )
+    assert feed["closes_first"] is True
+    assert [item["execution_request_id"] for item in feed["items"]] == [ids[2], ids[0]]
+
+
+def test_the_claim_of_an_opening_names_a_later_close_to_the_same_target(monkeypatch):
+    """The actuator must not send an OPEN after a CLOSE that was asked for later. It may not know
+    of the CLOSE (sent while its database was down, by another replica, before a restart)."""
+    from persistence import claim_execution_request
+
+    _other_tenant(monkeypatch)
+
+    async def sql(statement, *args):
+        c = await _connect()
+        try:
+            async with c.transaction():
+                await c.execute("SET LOCAL session_replication_role = replica")
+                await c.execute(statement, *args)
+        finally:
+            await c.close()
+
+    def ask(command: str, second: int) -> str:
+        """Requested ``second`` seconds into a minute that lies in the recent past."""
+        req_id = _queue_equipment_request(*_run(_seed_authorized_chain()), command=command)
+        moment = base + timedelta(seconds=second)
+        _run(
+            sql(
+                "UPDATE decision_execution_requests SET requested_at=$2 WHERE execution_request_id=$1",
+                req_id,
+                moment,
+            )
+        )
+        return req_id
+
+    def claim(req_id: str) -> str | None:
+        token = "token-" + req_id
+        first, replay = (
+            _run(
+                claim_execution_request(
+                    tenant_id=TENANT,
+                    execution_request_id=req_id,
+                    adapter_id="actuator-service",
+                    adapter_kind="equipment",
+                    delivery_token=token,
+                )
+            )
+            for _ in range(2)
+        )
+        assert first["status"] == replay["status"] == "ok" and replay["replay"] is True
+        assert first["later_close_requested_at"] == replay["later_close_requested_at"]
+        return first["later_close_requested_at"]
+
+    base = datetime.now(UTC).replace(microsecond=7) - timedelta(minutes=5)
+    before, same, after = ask("open", 0), ask("open", 20), ask("open", 21)
+    assert claim(ask("open", 1)) is None, "no CLOSE yet"
+    ask("close", 10)
+    scheduled = ask("close", 40)
+    _run(
+        sql(
+            "UPDATE decision_execution_plans p SET planned_start=now()+interval '1 hour' "
+            "FROM decision_execution_requests r WHERE r.execution_request_id=$1 "
+            "AND p.execution_plan_id=r.execution_plan_id",
+            scheduled,
+        )
+    )
+    elsewhere = ask(" STOP_irrigation", 50)
+    _run(
+        sql(
+            "UPDATE decision_execution_requests SET target_id='valve-8' WHERE execution_request_id=$1",
+            elsewhere,
+        )
+    )
+    close = ask(" STOP_irrigation\t", 20)
+    expected = (base + timedelta(seconds=20)).isoformat()
+    assert [claim(req_id) for req_id in (before, same, after)] == [expected, expected, None]
+    assert claim(close) is None, "a CLOSE is never answered with a reason not to send it"
+    # Its plan has not started, but it was handled all the same: it counts.
+    _run(
+        sql(
+            "UPDATE decision_execution_requests SET status='accepted' WHERE execution_request_id=$1",
+            scheduled,
+        )
+    )
+    assert claim(ask("open", 30)) == (base + timedelta(seconds=40)).isoformat()
+
+
+def test_the_sql_and_the_actuator_agree_on_what_a_close_is():
+    """``sql_is_safe_direction`` against ``is_safe_direction`` on the payloads a request can hold."""
+    from shared.actuation_killswitch import (
+        SAFE_DIRECTION_COMMANDS,
+        STRIPPED_CHARS,
+        is_safe_direction,
+        sql_is_safe_direction,
+    )
+
+    commands = [*sorted(SAFE_DIRECTION_COMMANDS), "open", "open_valve", "closed", "", None, 1]
+    payloads = [{"command": c} for c in commands]
+    payloads += [{"command": f"{STRIPPED_CHARS}Close{STRIPPED_CHARS}"}, {"cmd": "close"}, {}]
+    payloads += [{"command": "", "cmd": "stop"}, {"command": "open", "cmd": "close"}]
+
+    async def answers():
+        c = await _connect()
+        try:
+            return [
+                await c.fetchval(
+                    f"SELECT {sql_is_safe_direction('$1::jsonb', '$2')}",
+                    json.dumps(payload),
+                    sorted(SAFE_DIRECTION_COMMANDS),
+                )
+                for payload in payloads
+            ]
+        finally:
+            await c.close()
+
+    expected = [is_safe_direction(p.get("command") or p.get("cmd")) for p in payloads]
+    assert _run(answers()) == expected and True in expected and False in expected

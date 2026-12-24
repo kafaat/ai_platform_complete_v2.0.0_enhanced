@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "inputs": {
     "docs/capability-registry/generated/capability_registry.json": "ae2dd50b6da57784561e7a4220fc4f246b41eb37ff1ff6d1f5e203ab2282f470",
-    "docs/capability-registry/generated/mapping/capability_mapping.json": "9fa0415346e932390215332c79c135de224718740486d7945808365bbde6f358",
-    "docs/capability-registry/generated/evidence/capability_evidence_matrix.json": "028e84783092643dae2b054b1170480b55484394531c08d9c5f856aa24135b46",
+    "docs/capability-registry/generated/mapping/capability_mapping.json": "fa441619af066e85014c97c727397bf75576a607a8a99f292cd8f0674245fa3a",
+    "docs/capability-registry/generated/evidence/capability_evidence_matrix.json": "5fc161cc94add991ec3b936a857ed78479bffa2a111b7908ac1e69174c68fdd3",
     "docs/capability-registry/generated/benchmark/capability_parity_matrix.json": "b1c933dfe9967e336b8d5aaba2e247f5c4124cb4bf5bdc1e2b94e4c7258c838e",
     "docs/capability-registry/generated/benchmark/capability_investment_matrix.json": "bb15a8ccad4ad6ca6ccf794179c2a539599d7649e8d5b5c5b2efab3505e3e034",
     "docs/capability-registry/lifecycle.yaml": "b96d502f5cb4c433639804633a06c8254315ce0fb3a98f477308f27a77622391",

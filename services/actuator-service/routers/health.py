@@ -36,7 +36,7 @@ async def readyz():
     # حين لا DATABASE_URL مضبوطة (وضع متدرّج معلَن: تسجيل الأوامر معطّل) ⇒ جاهز بصدق.
     if main._pool is not None:
         try:
-            async with main._pool.acquire() as conn:
+            async with main._db() as conn:
                 await conn.fetchval("SELECT 1")
         except Exception as e:
             main.logger.warning(f"readyz: قاعدة البيانات غير جاهزة — {e}")

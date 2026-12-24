@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -105,6 +106,50 @@ def test_the_workspace_is_mounted_so_client_side_file_flags_resolve(tmp_path):
     # الوسائط تُمرَّر كما هي: `--network host` تجعل عنوان المضيف صحيحاً بلا إعادة كتابة.
     assert "--network host" in forwarded
     assert "-h localhost -p 5434 -f migrations/x.sql" in forwarded
+
+
+@pytest.mark.parametrize("same_version", [True, False])
+def test_the_copied_client_runs_without_a_container_or_the_container_shim_stays(
+    tmp_path, same_version
+):
+    """④ حاويةٌ لكلّ استدعاء كلّفت المهمّة دقائق: العميلُ يُنسَخ من الصورة ويعمل بلا حاوية وببيئتها
+    نفسها، ونسخةٌ لا تطابق إصدارَ عميل الصورة لا تُعتمَد. «الصورة» هنا المضيف، وعميلُها `env`."""
+    log, image_bin = tmp_path / "calls.log", tmp_path / "image"
+    image_bin.mkdir()
+    for tool in ("psql", "pg_isready"):
+        shutil.copy("/usr/bin/env", image_bin / tool)
+    docker = tmp_path / "docker"
+    docker.write_text(
+        f'#!/usr/bin/env bash\necho "$1" >>"{log}"\n[ "$1" = inspect ] && echo postgres:15 && exit 0\n'
+        + ("" if same_version else '[ "$5" = --version ] && echo other && exit 0\n')
+        + f'shift 3\nexport PATH="{image_bin}:$PATH"\nexec "$@"\n',
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    result = _run(tmp_path, "sahool-pg")
+    assert result.returncode == 0, result.stderr
+    assert ("::warning::" in result.stdout) != same_version, result.stdout
+    if not same_version:
+        assert "--network host" in _shim(tmp_path, "psql").read_text(encoding="utf-8")
+        return
+    log.write_text("", encoding="utf-8")
+    seen = subprocess.run(
+        [str(_shim(tmp_path, "psql")), "ARG=a b"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "PGPASSWORD": "p q",
+            "PGPORT": "5434",
+            "PGOPTIONS": "-c x=y",
+        },
+    )
+    assert seen.returncode == 0, seen.stderr
+    lines = set(seen.stdout.splitlines())
+    assert {"ARG=a b", "PGPASSWORD=p q", "PGPORT=5434", "PGUSER=postgres"} <= lines, seen.stdout
+    assert "PGOPTIONS" not in seen.stdout and "PGHOST" not in seen.stdout, seen.stdout
+    assert not log.read_text(encoding="utf-8"), "ما زال كلُّ استدعاءٍ يُقلع حاوية"
 
 
 def test_every_call_site_exports_the_shim_directory_in_its_own_step():

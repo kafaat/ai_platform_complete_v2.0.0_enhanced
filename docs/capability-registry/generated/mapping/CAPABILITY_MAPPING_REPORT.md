@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **49**
-- Files scanned: **8317**
+- Files scanned: **8323**
 - Ambiguous artifacts queued: **304**
-- Unmapped artifacts queued: **3945**
+- Unmapped artifacts queued: **3947**
 
 ## Capability coverage
 
@@ -23,7 +23,7 @@
 | DEC-001 | decision | 2 | 0 | 0 | 3 | 0 | 0 | 4 | 3 |
 | DEC-002 | decision | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | DEC-003 | decision | 4 | 13 | 0 | 0 | 0 | 0 | 3 | 3 |
-| DEC-004 | decision | 6 | 5 | 16 | 5 | 0 | 0 | 10 | 5 |
+| DEC-004 | decision | 6 | 6 | 16 | 5 | 0 | 0 | 11 | 5 |
 | DEC-005 | decision | 0 | 0 | 10 | 1 | 0 | 0 | 3 | 3 |
 | DEC-006 | decision | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | DEC-007 | decision | 4 | 8 | 4 | 3 | 1 | 0 | 5 | 6 |

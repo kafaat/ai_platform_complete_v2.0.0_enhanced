@@ -11864,6 +11864,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_actuator_open_requires_duration.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_actuator_token_revocation.py",
     "kind": "tests"
   },
@@ -14109,6 +14113,10 @@
   },
   {
     "path": "tests_v9/test_otp.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_outbox_integrity_shards.py",
     "kind": "tests"
   },
   {
