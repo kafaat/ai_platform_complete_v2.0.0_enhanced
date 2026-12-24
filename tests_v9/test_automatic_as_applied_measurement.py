@@ -518,3 +518,76 @@ def test_command_open_intervals_pair_acks_and_skip_the_own_plan():
         (T0 + timedelta(minutes=100), T0 + timedelta(minutes=102)),
         (T0 + timedelta(minutes=200), T0 + timedelta(minutes=230)),
     ]
+
+
+# ── the scheduled settlement: what decision-service must say before a run is registered ──
+def _state(**over):
+    state = {
+        "operation_type": "irrigation",
+        "execution_plan_id": "plan-1",
+        "decision_id": "dec",
+        "decision_value_digest": D,
+        "field_id": "f1",
+        "season_id": "s1",
+        "planned_start": T0.isoformat(),
+        "planned_end": (T0 + timedelta(minutes=30)).isoformat(),
+        "target_zone_ids": ["f1"],
+        "constraints": {"max_irrigation_mm": 5, "max_amount_mm": 4.5},
+        "dispatch_authorization_id": "auth",
+        "authorized_at": T0.isoformat(),
+        "execution_request": {
+            "execution_request_id": "exec-1",
+            "target_id": "valve-1",
+            "command_payload": {},
+        },
+    }
+    return state | over
+
+
+_COMMAND = {"command_id": "exec-1", "device_id": "valve-1", "field_id": "f1"}
+
+
+def test_plan_inputs_take_the_tightest_approved_depth_and_ignore_expiry():
+    import api.irrigation_closed_loop_runtime as rt
+
+    out = rt.dispatched_plan_inputs(_state(review_state="rejected", expired=True), _COMMAND)
+    assert out["planned_depth_mm"] == 4.5
+    assert (out["field_id"], out["season_id"], out["authorization_id"]) == ("f1", "s1", "auth")
+
+
+def test_the_command_is_recognised_by_its_idempotency_key():
+    import api.irrigation_closed_loop_runtime as rt
+
+    for payload in ({"payload": {"idempotency_key": "k1"}}, {"idempotency_key": "k1"}):
+        request = _state()["execution_request"] | {"command_payload": payload}
+        state = _state(execution_request=request)
+        assert rt.dispatched_plan_inputs(state, _COMMAND | {"command_id": "k1"})
+        with pytest.raises(rt._Unsettleable, match="COMMAND_IS_NOT_THE_PLANS_DISPATCH"):
+            rt.dispatched_plan_inputs(state, _COMMAND)
+
+
+@pytest.mark.parametrize(
+    ("over", "command", "reason"),
+    [
+        ({"operation_type": "spraying"}, {}, "PLAN_IS_NOT_IRRIGATION"),
+        ({"dispatch_authorization_id": None}, {}, "PLAN_HAS_NO_AUTHORIZED_DISPATCH"),
+        ({"execution_request": None}, {}, "PLAN_HAS_NO_AUTHORIZED_DISPATCH"),
+        ({}, {"command_id": "exec-2"}, "COMMAND_IS_NOT_THE_PLANS_DISPATCH"),
+        ({}, {"device_id": "valve-2"}, "COMMAND_IS_NOT_THE_PLANS_DISPATCH"),
+        ({}, {"field_id": "f2"}, "DECISION_FIELD_UNKNOWN_OR_DIFFERENT"),
+        ({"field_id": None}, {}, "DECISION_FIELD_UNKNOWN_OR_DIFFERENT"),
+        ({"season_id": None}, {}, "DECISION_SEASON_UNKNOWN"),
+        ({"planned_end": None}, {}, "PLAN_WINDOW_UNKNOWN"),
+        ({"target_zone_ids": ["f1", "zone-7"]}, {}, "PLAN_ZONE_AREA_UNKNOWN"),
+        ({"decision_value_digest": None}, {}, "PLAN_DECISION_VERSION_UNKNOWN"),
+        ({"constraints": {}}, {}, "PLAN_APPROVES_NO_DEPTH"),
+        ({"constraints": {"max_irrigation_mm": 0}}, {}, "PLAN_APPROVES_NO_DEPTH"),
+        ({"constraints": {"max_irrigation_mm": True}}, {}, "PLAN_APPROVES_NO_DEPTH"),
+    ],
+)
+def test_a_plan_missing_a_recorded_fact_is_refused_by_name(over, command, reason):
+    import api.irrigation_closed_loop_runtime as rt
+
+    with pytest.raises(rt._Unsettleable) as refused:
+        rt.dispatched_plan_inputs(_state(**over), _COMMAND | command)
+    assert str(refused.value) == reason
