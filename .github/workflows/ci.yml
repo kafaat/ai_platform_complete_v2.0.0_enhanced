@@ -2219,7 +2219,7 @@ jobs:
           FARM_SCOPE_DECISIONS_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_scope_decisions_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
-      # F180-N06: with SAHOOL_FARM_SCOPE_ENFORCE on, the failed events are the owner's, and the remote-sensing workspace, stored recommendations and their outcomes follow the caller's farm grants (real platform app, BFF and decision-service); the irrigation valves and schedules, still open, are strict expected failures. The flag turns any skip into a failure.
+      # F180-N06: with SAHOOL_FARM_SCOPE_ENFORCE on, the failed events are the owner's, and the remote-sensing workspace, stored recommendations and their outcomes, irrigation valves, schedules and commissioning records follow the caller's farm grants (real platform app, BFF and decision-service). The flag turns any skip into a failure.
       - name: Failed events, the workspace and recommendations follow the farm grants (F180-N06, restricted role)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test

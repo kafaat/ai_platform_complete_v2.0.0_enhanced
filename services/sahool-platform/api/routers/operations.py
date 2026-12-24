@@ -27,6 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.operations_summary import shape_operations_summary
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.routers.decision_record import ON_VISIBLE_DECISION
+from api.routers.irrigation import ON_VISIBLE_SCHEDULE, ON_VISIBLE_VALVE
 
 router = APIRouter()
 
@@ -111,9 +112,11 @@ async def operations_summary_endpoint(
                 "decision_records": await _scalar(
                     conn, f"SELECT COUNT(*) FROM decision_record WHERE {ON_VISIBLE_DECISION}"
                 ),
-                "irrigation_valves": await _scalar(conn, "SELECT COUNT(*) FROM irrigation_valves"),
+                "irrigation_valves": await _scalar(
+                    conn, f"SELECT COUNT(*) FROM irrigation_valves WHERE {ON_VISIBLE_VALVE}"
+                ),
                 "irrigation_schedules": await _scalar(
-                    conn, "SELECT COUNT(*) FROM irrigation_schedules"
+                    conn, f"SELECT COUNT(*) FROM irrigation_schedules WHERE {ON_VISIBLE_SCHEDULE}"
                 ),
                 "last_activity_at": await _last_activity(conn),
             }

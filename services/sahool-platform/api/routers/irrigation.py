@@ -30,6 +30,7 @@ from api.canonical_well_capability import (
     water_quality_sample_problem,
 )
 from api.command_store import CommandStore
+from api.farm_scope import on_visible_field, refuse_ungranted_field
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.irrigation_commissioning_runtime import newest_commissioning_records
 from api.irrigation_models import (
@@ -60,6 +61,46 @@ from api.water_ledger_auto import run_closed_sql
 router = APIRouter()
 
 _log = logging.getLogger("sahool.irrigation")
+
+# Farm scope (ADR-0053): a valve or a schedule is on its field's farm. One that names no field is
+# the owner's; a schedule without its own field is on its valve's.
+_VALVE_FIELD = "SELECT field_id FROM irrigation_valves WHERE valve_id = $1"
+_SCHEDULE_FIELD = (
+    "COALESCE(irrigation_schedules.field_id, (SELECT v.field_id FROM irrigation_valves v "
+    "WHERE v.valve_id = irrigation_schedules.valve_id))"
+)
+ON_VISIBLE_VALVE = on_visible_field("irrigation_valves.field_id")
+ON_VISIBLE_SCHEDULE = on_visible_field(_SCHEDULE_FIELD)
+_NO_VALVE = "الصمّام غير موجود"
+_NO_SCHEDULE = "جدول الريّ غير موجود"
+_NO_FIELD = "الحقل غير موجود ضمن هذا المستأجِر"
+
+
+async def _refuse_ungranted_row(conn, user, field_sql: str, row_id: str, missing: str) -> None:
+    """The route's own 404 for a valve or a schedule on a farm the caller was not given, before
+    anything is replayed, compared or written. Nothing is asked with the switch off."""
+    if user.farm_scope_loaded:
+        field_id = await conn.fetchval(field_sql, row_id)
+        await refuse_ungranted_field(conn, user, field_id, missing)
+
+
+async def _refuse_ungranted_target(conn, user, field_id: str | None) -> None:
+    """The same for the field a new row names; one that names none is the owner's to add (403)."""
+    await refuse_ungranted_field(conn, user, field_id, None if field_id is None else _NO_FIELD)
+
+
+async def _require_tenant_field(conn, field_id: str | None, tenant_id) -> None:
+    """A field that is named is this tenant's, whatever the farm switch says.
+
+    كـ_assert_field_in_tenant مع شرط المستأجر صراحةً (R14): حقلُ غيرك 404 كحقلٍ غائب، وقيد FK
+    لا يمرّ عبر RLS فيقبله.
+    """
+    if field_id is not None and not await conn.fetchval(
+        "SELECT 1 FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
+        field_id,
+        str(tenant_id),
+    ):
+        raise HTTPException(status_code=404, detail=_NO_FIELD)
 
 
 async def _end_known_runs(conn, user, valve_id: str) -> None:
@@ -135,8 +176,10 @@ async def register_valve(
 
     valve_id = "vlv_" + _uuid.uuid4().hex[:12]
     async with tenant_connection(user) as conn:
+        await _refuse_ungranted_target(conn, user, req.field_id)
 
         async def _work():
+            await _require_tenant_field(conn, req.field_id, user.tenant_id)
             await conn.execute(
                 """INSERT INTO irrigation_valves
                     (valve_id, tenant_id, name, field_id, device_id, valve_type, flow_rate_lpm)
@@ -186,7 +229,7 @@ async def list_valves(user: UserSchema = Depends(require_permission(Permission.I
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
             "SELECT valve_id, name, field_id, device_id, valve_type, status, flow_rate_lpm, "
-            "last_changed_at FROM irrigation_valves ORDER BY name"
+            f"last_changed_at FROM irrigation_valves WHERE {ON_VISIBLE_VALVE} ORDER BY name"
         )
         # ADR-0060: what an automatic run would need of each valve, and what waits for approval.
         records = await newest_commissioning_records(conn, str(user.tenant_id))
@@ -220,6 +263,7 @@ async def set_valve_state(
     العتاد مباشرةً (مبدأ: لا تشغيل آليّ بلا ضابط). idempotent: Idempotency-Key
     (UUID) يمنع تكرار أمر التشغيل عند إعادة الموبايل (offline)."""
     async with tenant_connection(user) as conn:
+        await _refuse_ungranted_row(conn, user, _VALVE_FIELD, valve_id, _NO_VALVE)
 
         async def _work():
             await _end_known_runs(conn, user, valve_id)
@@ -232,7 +276,7 @@ async def set_valve_state(
             if not updated:
                 # 404 داخل _work ⇒ يرتدّ إدراج الأمر معه (لا أمر «ناجح» يتيم على صمّام
                 # غير موجود)، فإعادة لاحقة بعد إنشاء الصمّام تُنفَّذ من جديد بأمان.
-                raise HTTPException(status_code=404, detail="الصمّام غير موجود")
+                raise HTTPException(status_code=404, detail=_NO_VALVE)
             # حدث تغيّر حالة الصمّام ضمن نفس المعاملة (نمط outbox) — يجعل دورة فتح/إغلاق
             # مرئيّة لتيّار الأحداث/الوكلاء (الحالة + changed_at يميّز فتحاً ثانياً في اليوم، C-14).
             # داخل _work كي يُحفظ ضمن حدود idempotent ويُعاد ذرّيّاً مع الكتابة.
@@ -314,7 +358,7 @@ async def _resolve_schedule_field(conn, req: ScheduleRequest, tenant_id) -> str 
             str(tenant_id),
         )
         if not valve:
-            raise HTTPException(status_code=404, detail="الصمّام غير موجود")
+            raise HTTPException(status_code=404, detail=_NO_VALVE)
         valve_field = valve["field_id"]
         if valve_field is not None:
             if field_id is not None and field_id != valve_field:
@@ -326,15 +370,7 @@ async def _resolve_schedule_field(conn, req: ScheduleRequest, tenant_id) -> str 
                     ),
                 )
             field_id = valve_field
-    if field_id is not None:
-        # كـ_assert_field_in_tenant مع شرط المستأجر صراحةً (R14): حقلُ غيرك 404 كحقلٍ غائب.
-        owned = await conn.fetchval(
-            "SELECT 1 FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
-            field_id,
-            str(tenant_id),
-        )
-        if not owned:
-            raise HTTPException(status_code=404, detail="الحقل غير موجود ضمن هذا المستأجِر")
+    await _require_tenant_field(conn, field_id, tenant_id)
     # لا صمّام ولا حقل ⇒ None: «جدول غير مرتبط بحقل» (OD-1) — الحقل اختياريّ ولا يُفرَض.
     return field_id
 
@@ -357,6 +393,11 @@ async def create_schedule(
     if dows is not None and any(d < 0 or d > 6 for d in dows):
         raise HTTPException(status_code=400, detail="days_of_week يجب أن تكون 0..6")
     async with tenant_connection(user) as conn:
+        if req.valve_id is not None:
+            # On a valve that names a field, another field is refused below (422).
+            await _refuse_ungranted_row(conn, user, _VALVE_FIELD, req.valve_id, _NO_VALVE)
+        else:
+            await _refuse_ungranted_target(conn, user, req.field_id)
 
         async def _work():
             field_id = await _resolve_schedule_field(conn, req, user.tenant_id)
@@ -458,7 +499,7 @@ async def list_schedules(
                 rows = await conn.fetch(
                     "SELECT schedule_id, field_id, valve_id, name, start_time, duration_min, "
                     "days_of_week, water_target_mm, enabled, last_run_at FROM irrigation_schedules "
-                    "ORDER BY start_time"
+                    f"WHERE {ON_VISIBLE_SCHEDULE} ORDER BY start_time"
                 )
     except HTTPException:
         raise
@@ -489,12 +530,14 @@ async def delete_schedule(
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
 ):
     async with tenant_connection(user) as conn:
+        field_sql = f"SELECT {_SCHEDULE_FIELD} FROM irrigation_schedules WHERE schedule_id = $1"
+        await _refuse_ungranted_row(conn, user, field_sql, schedule_id, _NO_SCHEDULE)
         deleted = await conn.fetchval(
             "DELETE FROM irrigation_schedules WHERE schedule_id = $1 RETURNING schedule_id",
             schedule_id,
         )
         if not deleted:
-            raise HTTPException(status_code=404, detail="جدول الريّ غير موجود")
+            raise HTTPException(status_code=404, detail=_NO_SCHEDULE)
     return {"schedule_id": schedule_id, "message_ar": "حُذف جدول الريّ"}
 
 

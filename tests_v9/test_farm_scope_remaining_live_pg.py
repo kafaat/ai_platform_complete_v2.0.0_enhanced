@@ -10,8 +10,9 @@ on a NOSUPERUSER NOBYPASSRLS role, real decision-service). With ``SAHOOL_FARM_SC
 * a command is known to who sent it and to those who may see the field it names;
 * a stored recommendation, the outcome recorded for it and the counts drawn from outcomes are those
   of the caller's farms;
-* the irrigation valves and schedules are still open (``routers/irrigation.py``): each case here is
-  a strict expected failure, so closing one without removing its mark turns this file red.
+* irrigation valves and schedules, the counts of them, and the commissioning records and certificates
+  (ADR-0060) follow their field's farm. A valve is never registered on another tenant's field,
+  whatever the switch says.
 
 ``FARM_SCOPE_DECISIONS_CERTIFICATION_REQUIRED=1`` turns a missing dependency or database into a
 failure; without it every case is a declared skip that says why.
@@ -449,16 +450,12 @@ def _numbers(value) -> set:
     return {value} if isinstance(value, int) and not isinstance(value, bool) else set()
 
 
-# ── still open: irrigation valves and schedules ──────────────────────────────────────────────
-STILL_OPEN = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="ADR-0053, not covered: routers/irrigation.py knows no farm yet",
-)
+# ── irrigation valves and schedules ──────────────────────────────────────────────────────────
 VALVES = "/api/v1/irrigation/valves"
 SCHEDULES = "/api/v1/irrigation/schedules"
 NO_VALVE = (404, "الصمّام غير موجود")
 NO_SCHEDULE = (404, "جدول الريّ غير موجود")
+NO_SUCH_FIELD = (404, "الحقل غير موجود ضمن هذا المستأجِر")
 
 
 async def _watered(w: World) -> tuple[dict[str, str], dict[str, str]]:
@@ -500,7 +497,6 @@ async def _irrigation(w: World) -> tuple:
 
 # What a manager granted farm A is told: nothing of farm B exists; a field with no farm, or none at
 # all, is the owner's to change.
-@STILL_OPEN
 @pytest.mark.parametrize(
     "key, answer",
     [("b", NO_VALVE), ("none", NO_FARM), ("nowhere", NO_VALVE)],
@@ -520,7 +516,6 @@ def test_a_valve_is_switched_on_a_granted_farm_only(monkeypatch, key, answer):
     _run(monkeypatch, "on", case)
 
 
-@STILL_OPEN
 @pytest.mark.parametrize(
     "key, answer",
     [("b", NO_SCHEDULE), ("none", NO_FARM), ("nowhere", NO_SCHEDULE)],
@@ -540,11 +535,9 @@ def test_a_schedule_is_deleted_on_a_granted_farm_only(monkeypatch, key, answer):
     _run(monkeypatch, "on", case)
 
 
-@STILL_OPEN
 @pytest.mark.parametrize("what", ["valve", "schedule"])
 def test_nothing_is_added_to_a_field_the_caller_may_not_write(monkeypatch, what):
-    """A schedule on another farm's field is refused already (the field is looked up); a valve on
-    one is not, nor anything on a field with no farm."""
+    """Not on another farm's field, not on one with no farm, and not on no field at all."""
 
     async def case(w):
         valves, _ = await _watered(w)
@@ -553,19 +546,72 @@ def test_nothing_is_added_to_a_field_the_caller_may_not_write(monkeypatch, what)
             "schedule": (SCHEDULES, {"name": "new", "start_time": "06:00", "duration_min": 5}),
         }[what]
         before = await _irrigation(w)
-        for field, told in ((w.field["b"], 404), (w.field["none"], 403)):
-            answer = await w.ask("a", "POST", path, {**body, "field_id": field})
-            assert answer.status_code == told, answer.text[:300]
+        for field, told in (
+            (w.field["b"], NO_SUCH_FIELD),
+            (w.field["none"], NO_FARM),
+            (None, NO_FARM),
+        ):
+            assert _code(await w.ask("a", "POST", path, {**body, "field_id": field})) == told
         if what == "schedule":
             for valve, more in (("nowhere", {}), ("b", {}), ("b", {"field_id": w.field["a"]})):
                 asked = {**body, "valve_id": valves[valve], **more}
                 assert _code(await w.ask("a", "POST", path, asked)) == NO_VALVE, (valve, more)
         assert await _irrigation(w) == before
+        for who, field in (("a", w.field["a"]), ("owner", w.field["b"]), ("owner", None)):
+            answer = await w.ask(who, "POST", path, {**body, "field_id": field})
+            assert answer.status_code == 201, answer.text[:300]
 
     _run(monkeypatch, "on", case)
 
 
-@STILL_OPEN
+def test_a_repeated_irrigation_request_is_asked_about_its_farm_again(monkeypatch):
+    """The key a manager used while farm A was his does not answer after the grant is gone."""
+
+    async def case(w):
+        valves, _ = await _watered(w)
+        sent = [
+            (VALVES, {"name": "new", "field_id": w.field["a"]}, NO_SUCH_FIELD),
+            (f"{VALVES}/{valves['a']}/state", {"status": "open"}, NO_VALVE),
+            (
+                SCHEDULES,
+                {"name": "new", "start_time": "09:00", "duration_min": 5, "valve_id": valves["a"]},
+                NO_VALVE,
+            ),
+        ]
+        sent = [(path, body, told, str(uuid.uuid4())) for path, body, told in sent]
+        first = [await _keyed(w, "a", path, body, key) for path, body, _told, key in sent]
+        assert [answer.status_code for answer in first] == [201, 200, 201]
+        before = await _irrigation(w)
+        for (path, body, _told, key), answer in zip(sent, first, strict=True):
+            assert (await _keyed(w, "a", path, body, key)).json() == answer.json()
+        await w.grant("a", "a", active=False)
+        for path, body, told, key in sent:
+            assert _code(await _keyed(w, "a", path, body, key)) == told
+        assert await _irrigation(w) == before
+
+    _run(monkeypatch, "on", case)
+
+
+@FLAGS
+def test_no_valve_is_registered_on_another_tenants_field(monkeypatch, flag):
+    async def case(w):
+        async with World(w.mp, flag, w.decision_url, w.strict) as other:
+            before = [await _irrigation(tenant) for tenant in (w, other)]
+            for who in ("owner", "a", "nobody"):
+                for field in (other.field["a"], other.field["none"], f"gone-{w.tag}"):
+                    for key in (None, str(uuid.uuid4())):
+                        body = {"name": "stolen", "field_id": field}
+                        assert _code(await _keyed(w, who, VALVES, body, key)) == NO_SUCH_FIELD
+            assert [await _irrigation(tenant) for tenant in (w, other)] == before
+
+    _run(monkeypatch, flag, case)
+
+
+async def _keyed(w: World, who: str, path: str, body: dict, key: str | None = None):
+    headers = {**w.headers[who], **({"Idempotency-Key": key} if key else {})}
+    return await w.platform.request("POST", path, json=body, headers=headers)
+
+
 @pytest.mark.parametrize("path, name", [(VALVES, "valve_id"), (SCHEDULES, "schedule_id")])
 def test_the_irrigation_lists_leave_out_the_other_farm(monkeypatch, path, name):
     async def case(w):
@@ -577,11 +623,15 @@ def test_the_irrigation_lists_leave_out_the_other_farm(monkeypatch, path, name):
         assert await listed("owner") == set(ids.values())
         assert await listed("a") == {ids["a"], ids["none"]}
         assert await listed("nobody") == {ids["none"]}
+        if path == SCHEDULES:
+            for who, key, seen in (("owner", "b", 200), ("a", "a", 200), ("a", "b", 404)):
+                answer = await w.ask(who, "GET", path, field_id=w.field[key])
+                assert answer.status_code == seen
+                assert seen == 404 or [row[name] for row in answer.json()] == [ids[key]]
 
     _run(monkeypatch, "on", case)
 
 
-@STILL_OPEN
 def test_the_operations_summary_counts_the_valves_and_schedules_that_are_seen(monkeypatch):
     async def case(w):
         w.mp.setenv("FEATURE_OPERATIONS_WALL", "1")
@@ -606,3 +656,342 @@ def test_with_the_flag_off_valves_and_schedules_are_the_tenants(monkeypatch):
         assert (await w.ask("nobody", "POST", VALVES, body)).status_code == 201
 
     _run(monkeypatch, None, case)
+
+
+def test_a_schedule_without_a_field_is_on_its_valves_farm(monkeypatch):
+    """As the mobile form stored them before a schedule took its valve's field."""
+
+    async def case(w):
+        _, schedules = await _watered(w)
+        await w.admin.execute(
+            "UPDATE irrigation_schedules SET field_id = NULL WHERE tenant_id = $1::uuid", w.tenant
+        )
+        seen = {row["schedule_id"] for row in await w.ok("a", "GET", SCHEDULES)}
+        assert seen == {schedules["a"], schedules["none"]}
+        for key, told in (("b", NO_SCHEDULE), ("none", NO_FARM)):
+            assert _code(await w.ask("a", "DELETE", f"{SCHEDULES}/{schedules[key]}")) == told
+        await w.ok("a", "DELETE", f"{SCHEDULES}/{schedules['a']}")
+
+    _run(monkeypatch, "on", case)
+
+
+# ── commissioning: a valve's flow test, a field's soak, a system's certificate (ADR-0060) ─────
+ENGINEERING = "/api/v1/irrigation/engineering/commissioning"
+NO_RECORD = (404, {"error": "commissioning_record_not_found"})
+UNKNOWN_VALVE = (404, {"error": "valve_not_found"})
+RECORDS = "irrigation_commissioning_tests_v2"
+CERTIFICATES = "irrigation_commissioning_certificates_v2"
+
+
+class Commissioning:
+    """A valve with an actuator on each field, older than its tests, and specialists everywhere."""
+
+    def __init__(self, w: World):
+        self.w = w
+
+    async def __aenter__(self):
+        from api.platform_runtime import tenant_connection
+        from api.routers.rbac import grant_specialty
+        from core.canonical_schemas import UserRole, UserSchema
+
+        w = self.w
+        self.valve, _ = await _watered(w)
+        async with w.admin.transaction():
+            await w.admin.execute("SET LOCAL session_replication_role = replica")
+            for key, valve in self.valve.items():
+                await w.admin.execute(
+                    "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
+                    " VALUES ($1, $2::uuid, $1, 'actuator', $3)",
+                    f"act-{valve}",
+                    w.tenant,
+                    w.field.get(key),
+                )
+                await w.admin.execute(
+                    "UPDATE irrigation_valves SET device_id = $2, binding_changed_at = NULL,"
+                    " created_at = now() - interval '1 year' WHERE valve_id = $1",
+                    valve,
+                    f"act-{valve}",
+                )
+        owner = UserSchema(
+            user_id=w.sub["owner"], tenant_id=w.tenant, role=UserRole.OWNER, name_ar="م"
+        )
+        async with tenant_connection(owner) as conn:
+            for who in ("a", "a2", "nobody", "owner2"):
+                await grant_specialty(
+                    conn, owner, w.sub[who], "irrigation", reason="live test 2026"
+                )
+        return self
+
+    async def __aexit__(self, *exc):
+        return None
+
+    async def send(self, who, record, key=None, **body):
+        path = f"{ENGINEERING}/certificates"
+        return await _keyed(self.w, who, path, {"record": record, **body}, key or str(uuid.uuid4()))
+
+    async def ok(self, who, record, **body) -> dict:
+        answer = await self.send(who, record, **body)
+        assert answer.status_code == 200, (who, record, answer.text[:400])
+        return answer.json()
+
+    def flow(self, key) -> dict:
+        from datetime import UTC, datetime, timedelta
+
+        return {
+            "valve_id": self.valve[key],
+            "measured_volume_m3": 60.0,
+            "duration_sec": 900,
+            "instrument": "portable meter",
+            "tested_at": (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),
+        }
+
+    def soak(self, key) -> dict:
+        return {"field_id": self.w.field[key], "soak_sec": 300, "reason": "clay, no runoff seen"}
+
+    async def stored(self) -> tuple:
+        return tuple(
+            [
+                await self.w.admin.fetchval(
+                    "SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), ''))"
+                    f" FROM {table} t WHERE tenant_id = $1::uuid",
+                    self.w.tenant,
+                )
+                for table in (RECORDS, CERTIFICATES)
+            ]
+        )
+
+
+def _said(answer) -> tuple:
+    """The status, and the whole detail unless it names a reason."""
+    code = _code(answer)
+    return code if code[1] is not None else (code[0], answer.json()["detail"])
+
+
+def test_commissioning_records_are_written_on_a_granted_farm_only(monkeypatch):
+    """Both managers hold the irrigation specialty; only the farm differs. Another farm's valve or
+    record answers as one that does not exist, before anything about it is told."""
+
+    async def case(w):
+        async with Commissioning(w) as c:
+            unknown = await c.send("a", "valve_flow_test", **{**c.flow("a"), "valve_id": "v-0"})
+            assert (unknown.status_code, unknown.json()["detail"]) == UNKNOWN_VALVE
+            before = await c.stored()
+            for key, told in (("b", UNKNOWN_VALVE), ("nowhere", UNKNOWN_VALVE), ("none", NO_FARM)):
+                assert _said(await c.send("a", "valve_flow_test", **c.flow(key))) == told, key
+            # What a valve of the other farm lacks is not told either.
+            await w.admin.execute(
+                "UPDATE irrigation_valves SET device_id = NULL WHERE valve_id = $1", c.valve["b"]
+            )
+            assert _said(await c.send("a", "valve_flow_test", **c.flow("b"))) == UNKNOWN_VALVE
+            for key, told in (("b", NO_SUCH_FIELD), ("none", NO_FARM)):
+                assert _said(await c.send("a", "field_soak", **c.soak(key))) == told, key
+            assert await c.stored() == before
+
+            await w.admin.execute(
+                "UPDATE irrigation_valves SET device_id = 'act-' || valve_id WHERE valve_id = $1",
+                c.valve["none"],
+            )
+            soaks = {k: await c.ok("owner2", "field_soak", **c.soak(k)) for k in ("a", "b", "none")}
+            tests = {k: await c.ok("owner", "valve_flow_test", **c.flow(k)) for k in ("a", "none")}
+            before = await c.stored()
+            why = "it was measured wrong"
+            for who, key, told in (
+                ("a", "b", NO_RECORD),
+                ("a", "none", NO_FARM),
+                ("nobody", "a", NO_RECORD),
+            ):
+                sent = [("withdrawal", {"record_id": soaks[key]["record_id"], "reason": why})]
+                if key in tests:
+                    seen = {k: tests[key][k] for k in ("record_id", "content_digest")}
+                    sent.append(("valve_flow_approval", seen))
+                    sent.append(("withdrawal", {"record_id": seen["record_id"], "reason": why}))
+                for record, body in sent:
+                    assert _said(await c.send(who, record, **body)) == told, (who, key, record)
+            gone = await c.send("a", "withdrawal", record_id="ctr_0", reason=why)
+            assert (gone.status_code, gone.json()["detail"]) == NO_RECORD
+            assert await c.stored() == before
+
+            seen = {k: tests["a"][k] for k in ("record_id", "content_digest")}
+            assert (await c.ok("a", "valve_flow_approval", **seen))["state"] == "in_force"
+            withdrawn = await c.ok("a", "withdrawal", record_id=soaks["a"]["record_id"], reason=why)
+            assert withdrawn["state"] == "withdrawn"
+
+    _run(monkeypatch, "on", case)
+
+
+def test_a_repeated_commissioning_request_is_asked_about_its_farm_again(monkeypatch):
+    async def case(w):
+        async with Commissioning(w) as c:
+            sent = [("valve_flow_test", c.flow("a")), ("field_soak", c.soak("a"))]
+            sent = [(record, body, str(uuid.uuid4())) for record, body in sent]
+            first = [await c.send("a", record, key, **body) for record, body, key in sent]
+            assert [answer.status_code for answer in first] == [200, 200]
+            for (record, body, key), answer in zip(sent, first, strict=True):
+                assert (await c.send("a", record, key, **body)).json() == answer.json()
+            await w.grant("a", "a", active=False)
+            before = await c.stored()
+            for record, body, key in sent:
+                assert _said(await c.send("a", record, key, **body)) == NO_RECORD
+            # The same when the field is taken off its farm: seen by all, written by the owner.
+            await w.grant("a", "a")
+            await w.admin.execute(
+                "UPDATE fields SET farm_id = NULL WHERE field_id = $1", w.field["a"]
+            )
+            for record, body, key in sent:
+                assert _said(await c.send("a", record, key, **body)) == NO_FARM
+            assert await c.stored() == before
+
+    _run(monkeypatch, "on", case)
+
+
+@FLAGS
+def test_the_valve_list_shows_no_record_of_the_other_farm(monkeypatch, flag):
+    """A valve that was moved here from farm B brings none of its records from there, and an older
+    one from here does not take their place."""
+
+    async def case(w):
+        async with Commissioning(w) as c:
+            approve = ("record_id", "content_digest")
+            for key in ("a", "b"):
+                await c.ok("owner2", "field_soak", **c.soak(key))
+                test = await c.ok("owner", "valve_flow_test", **c.flow(key))
+                await c.ok("owner2", "valve_flow_approval", **{k: test[k] for k in approve})
+                await c.ok("owner", "valve_flow_test", **c.flow(key))
+
+            async def told(who):
+                parts = ("flow_test", "flow_test_waiting", "field_soak")
+                return {
+                    row["valve_id"]: {
+                        part: row[part] and row[part]["field_id"] for part in parts if row[part]
+                    }
+                    for row in await w.ok(who, "GET", VALVES)
+                }
+
+            a, b = w.field["a"], w.field["b"]
+            every = {
+                c.valve[key]: dict.fromkeys(("flow_test", "flow_test_waiting", "field_soak"), at)
+                for key, at in (("a", a), ("b", b))
+            } | {c.valve["none"]: {}, c.valve["nowhere"]: {}}
+            assert await told("owner") == every
+            if flag is None:
+                assert await told("nobody") == every
+                return
+            assert await told("a") == {c.valve["a"]: every[c.valve["a"]], c.valve["none"]: {}}
+            assert await told("nobody") == {c.valve["none"]: {}}
+
+            # Farm B's valve now stands on farm A, with a test from before it went to B.
+            move = "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1"
+            await w.admin.execute(move, c.valve["b"], a)
+            await w.admin.execute(move, c.valve["a"], b)
+            assert (await told("owner"))[c.valve["b"]] == {"flow_test": b, "field_soak": a}
+            assert await told("a") == {c.valve["b"]: {"field_soak": a}, c.valve["none"]: {}}
+            async with w.admin.transaction():
+                await w.admin.execute("SET LOCAL session_replication_role = replica")
+                await w.admin.execute(
+                    f"UPDATE {RECORDS} SET tested_at = tested_at - interval '1 day', valve_id = $2"
+                    " WHERE valve_id = $1",
+                    c.valve["a"],
+                    c.valve["b"],
+                )
+            assert await told("a") == {c.valve["b"]: {"field_soak": a}, c.valve["none"]: {}}
+
+    _run(monkeypatch, flag, case)
+
+
+def _certificate(w: World, field: str, system: str, version: int) -> dict:
+    from datetime import UTC, datetime, timedelta
+
+    from api.irrigation_commissioning_runtime import AUTOMATION_REQUIRED_TEST_TYPES
+
+    now = datetime.now(UTC)
+    return {
+        "certificate_id": f"cert-{uuid.uuid4().hex}",
+        "tenant_id": w.tenant,
+        "field_id": field,
+        "system_id": system,
+        "specification_version": "1",
+        "specification_digest": uuid.uuid4().hex * 2,
+        "capability_graph_digest": uuid.uuid4().hex * 2,
+        "commissioning_version": version,
+        "tested_at": (now - timedelta(hours=1)).isoformat(),
+        "valid_until": (now + timedelta(days=30)).isoformat(),
+        "tests": [
+            {
+                "test_id": f"t-{kind}",
+                "test_type": kind,
+                "outcome": "pass",
+                "tested_at": (now - timedelta(hours=1)).isoformat(),
+                "evidence_digests": ["a" * 64],
+            }
+            for kind in sorted(AUTOMATION_REQUIRED_TEST_TYPES)
+        ],
+        "safety_interlocks": dict.fromkeys(
+            ("emergency_stop", "dry_run_protection", "overpressure_protection"), True
+        ),
+        "issued_by": str(uuid.uuid4()),
+        "reviewed_by": str(uuid.uuid4()),
+    }
+
+
+@FLAGS
+def test_a_systems_certificate_follows_its_fields_farm(monkeypatch, flag):
+    async def case(w):
+        async with Commissioning(w) as c:
+
+            async def issue(who, key, system, version):
+                body = _certificate(w, w.field.get(key, f"gone-{w.tag}"), system, version)
+                return await w.ask(who, "POST", f"{ENGINEERING}/certificates", body)
+
+            async def current(who, system):
+                return await w.ask(who, "GET", f"{ENGINEERING}/systems/{system}/current")
+
+            for key in ("a", "b", "none"):
+                answer = await issue("owner", key, f"sys-{key}", 1)
+                assert answer.status_code == 200, answer.text[:400]
+            certificate = (await current("owner", "sys-b")).json()
+            asked = {
+                "requested_mode": "supervised",
+                "certificate": certificate,
+                "decision_approved": True,
+                "telemetry_fresh": True,
+                "execution_window_valid": True,
+                "adapter_capable": True,
+            }
+            before = await c.stored()
+            if flag is None:
+                for key in ("a", "b", "none"):
+                    assert (await current("nobody", f"sys-{key}")).status_code == 200
+                assert (await issue("nobody", "a", "sys-b", 2)).status_code == 200
+                assert await c.stored() != before
+                return
+
+            none = (404, "NO_VALID_COMMISSIONING_CERTIFICATE")
+            assert _said(await current("a", "sys-b")) == _said(await current("a", "sys-0")) == none
+            assert _said(await current("nobody", "sys-a")) == none
+            for who, key in (("a", "a"), ("a", "none"), ("nobody", "none"), ("owner", "b")):
+                assert (await current(who, f"sys-{key}")).status_code == 200, (who, key)
+            told = [
+                (await w.ok(who, "POST", f"{ENGINEERING}/authorize", asked))
+                for who in ("a", "owner")
+            ]
+            assert [answer["execution_allowed"] for answer in told] == [False, True], told
+
+            taken = (409, "commissioning certificate conflict")
+            for key, system, answer in (
+                ("b", "sys-b", (404, "field_not_found")),
+                ("gone", "sys-new", (404, "field_not_found")),
+                ("none", "sys-none", NO_FARM),
+                # The other farm's certificate would be retired by this one.
+                ("a", "sys-b", taken),
+                ("a", "sys-none", taken),
+            ):
+                assert _said(await issue("a", key, system, 2)) == answer, (key, system)
+            assert await c.stored() == before
+            assert (await issue("a", "a", "sys-a", 2)).status_code == 200
+            assert (await issue("owner", "a", "sys-b", 2)).status_code == 200
+            # Newest on farm A now; moved back to B it is not replaced by an older one of A.
+            assert (await current("a", "sys-b")).status_code == 200
+            assert (await issue("owner", "b", "sys-b", 3)).status_code == 200
+            assert _said(await current("a", "sys-b")) == none
+
+    _run(monkeypatch, flag, case)

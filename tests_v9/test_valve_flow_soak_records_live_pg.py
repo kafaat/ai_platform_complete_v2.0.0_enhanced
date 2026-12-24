@@ -1157,7 +1157,7 @@ async def test_a_replay_shows_nothing_of_a_farm_its_sender_lost(monkeypatch):
                     if active:
                         assert answer == told
                     else:
-                        assert isinstance(answer, str) and told["record_id"] not in answer
+                        assert answer == {"error": "commissioning_record_not_found"}
 
 
 async def test_only_a_manager_of_the_fields_own_farm_approves_or_withdraws(monkeypatch):
@@ -1190,7 +1190,7 @@ async def test_only_a_manager_of_the_fields_own_farm_approves_or_withdraws(monke
             ):
                 before = await _count(farm, field_id=field)
                 refused = await farm.record(record, person="neighbour", expect=404, **body)
-                assert isinstance(refused, str) and body["record_id"] not in refused
+                assert refused == {"error": "commissioning_record_not_found"}  # as an unknown id
                 assert await _count(farm, field_id=field) == before
                 done = await farm.record(record, person="manager", **body)
                 assert (done["record_id"], done["state"]) == (body["record_id"], state)

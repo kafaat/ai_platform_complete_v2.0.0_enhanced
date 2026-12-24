@@ -11450,3 +11450,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — الطلب #2034 مرفوع، وقَبِل المالك ADR-0057 في 2026-12-24. لم يُدمَج، وv320 غير مطبَّقة على أيّ قاعدة، وتطبيقها يحتاج موافقة منفصلة.
 - **عيب أُصلح:** مع تشغيل `SAHOOL_FARM_SCOPE_ENFORCE` كان مدير مزرعةٍ يسجّل معدّةً مسجَّلةً أصلاً في مزرعة لا يراها، لأنّ حارس التكرار يقرأ بصلاحيّة المستدعي. صار الحارس وحده يقرأ مزارع المستأجر كلّها (`migrations/v320_corrective_findings_assets_as_built.sql`).
 - **الشاهد:** `test_a_row_registered_at_a_farm_the_caller_cannot_see_is_still_taken` في `tests_v9/test_corrective_findings_assets_live_pg.py`: كان الجواب 200 وصار 409.
+
+## F180-N06 — تحديث خامس 2026-12-24: الصمّامات والجداول وسجلّات التشغيل التجريبيّ
+
+- **أُغلق في الكود (خلف `SAHOOL_FARM_SCOPE_ENFORCE`):** قراءة الصمّامات والجداول وكتابتها في `services/sahool-platform/api/routers/irrigation.py`، وعدّها في `services/sahool-platform/api/routers/operations.py`، وسجلّات اختبار التدفّق والنقع وشهادات المنظومة (ADR-0060) في `services/sahool-platform/api/irrigation_commissioning_runtime.py`، تتبع مزرعة الحقل، والإعادة بالمفتاح نفسه تُسأل من جديد.
+- **أُغلق بلا مفتاح:** `POST /api/v1/irrigation/valves` كان يقبل حقل مستأجِر آخر (201 مقيسة) ويعيد 500 لحقل غير موجود؛ صار 404 للاثنين.
+- **مفتوح:** المسار نفسه لا يفحص `device_id`: يقبل جهاز مستأجِر آخر (201 مقيسة). خدمة المشغّل ترفض أمر جهازٍ لحقل أو مستأجِر آخر، فلا يُفتح به صمّام.
+- **شرط قبل أيّ شاشة:** قائمتا `GET /v1/openings/unconfirmed-closes` و`GET /v1/commands` في actuator-service على المستأجِر كلّه، ولا قارئ لهما في المستودع اليوم (ADR-0053، الشرط 7).
+- **الدليل:** `tests_v9/test_farm_scope_remaining_live_pg.py`: 39 حالة على PostgreSQL حيّ، 19 منها تفشل على الكود السابق. الأخطر الباقي قبل المفتاح: `POST /api/v1/sync`.

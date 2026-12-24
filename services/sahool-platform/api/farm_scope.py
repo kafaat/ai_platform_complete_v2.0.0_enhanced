@@ -30,7 +30,8 @@ Before ``SAHOOL_FARM_SCOPE_ENFORCE`` is ever switched on (owner decisions, not c
   ``api/imagery_automation.py`` (also the scheduler); operator: ``api/routers/break_glass.py``;
   service-to-service: ``api/routers/internal_service.py``; worker:
   ``api/phase_runtime_workers.py``. Each either moves to ``tenant_connection`` or is declared
-  tenant-wide on purpose;
+  tenant-wide on purpose, as ``run_settlement_sweep`` is (``api/irrigation_closed_loop_runtime.py``):
+  it does go through ``tenant_connection``, as ``system-scheduler`` with the owner's role;
 * going through ``tenant_connection`` is not enough where the table has no farm policy, and does
   nothing where decision-service answers. With the flag on, a manager granted farm A alone could
   still act on farm B (measured 2026-12-24) through all manual irrigation routes, and record,

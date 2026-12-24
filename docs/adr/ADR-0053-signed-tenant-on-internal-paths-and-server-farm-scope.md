@@ -278,11 +278,19 @@ candidate whose builder was only declared: the two could be one person.
   5. the six preconditions of #1579 hold (legacy farm-less rows, no automatic grants, backfill as the
      migration owner, colliding grant keys, the non-composite foreign key, the owner-only bypass);
   6. every item under "Not covered, open before the switch goes on" below is closed or accepted by the
-     owner. The most serious one left: the valve routes and `DELETE` of a schedule can change another
-     farm's data. Two that were named here are closed in the code: the remote-sensing workspace and the
-     dead-letter routes ("The readers without a farm of their own" below). `remote-sensing-workspace-bff`
-     and sahool-platform are deployed together before the switch goes on: when either is older, the
-     workspace shows every field of the tenant, as before, and says nothing about it.
+     owner. The most serious one left: a sync drops another user's edit that was waiting. Three that were
+     named here are closed in the code: the valve and schedule routes ("Valves, schedules and commissioning"
+     below), the remote-sensing workspace and the dead-letter routes ("The readers without a farm of their
+     own" below). `remote-sensing-workspace-bff` and sahool-platform are deployed together before the switch
+     goes on: when either is older, the workspace shows every field of the tenant, as before, and says
+     nothing about it;
+  7. nothing shows a user the lists of actuator-service as they come. `GET /v1/openings/unconfirmed-closes`
+     and `GET /v1/commands` (and `/v1/commands/{id}`) take a user's token and answer for the whole tenant:
+     that service knows no farm. Nothing in this repository calls them today, neither the platform nor a
+     screen, so there is no reader to filter yet. `/api/actuator/` is not in `nginx.v9.conf`; the light and
+     unified files open it to private addresses only. The first reader is a platform route that leaves out
+     the rows the caller may not see (`visible_rows`): an unconfirmed close names its `field_id`; a command
+     names only its `device_id`, so its field is read from `iot_devices`, or the service adds it.
 
   A condition of its own, with the switch on or off: **nothing may consume `task` execution requests until
   the consumer takes the field from the decision.** decision-service compares the field of an `equipment`
@@ -369,6 +377,10 @@ routers use what they ask. When a table moves, its question changes in one place
 | `GET /api/v1/commands/{id}` | found for its sender, and by the `field_id` in its payload; one that names none is the sender's and the owner's |
 | `POST /api/v1/recommendations/outcomes` (both stores, first call and replay) | write, on the field the outcome names; the stored recommendation it names, and the outcome already kept for that recommendation, are visible, else 404 `recommendation not found` |
 | `GET /api/v1/learning/activation-status`, `/learning/prediction-calibration` | list; totals from the rows left (with a region, cultivar, model and cutoff: already through `fields`) |
+| `GET /api/v1/irrigation/valves`, `/irrigation/schedules`, and their counts in `/operations/summary` | list; a valve's `flow_test`, `flow_test_waiting` and `field_soak` each by its own field |
+| `POST /api/v1/irrigation/valves`, `/valves/{id}/state`, `POST /api/v1/irrigation/schedules`, `DELETE .../schedules/{id}` (first call and replay) | write, on the valve's or schedule's field; a schedule that names a valve is on the valve's |
+| `POST /api/v1/irrigation/engineering/commissioning/certificates`: a flow test, a soak, an approval, a withdrawal (first call and replay) | write; before anything about the valve or the record is told |
+| the same route with a system's certificate; `GET .../commissioning/systems/{id}/current`, `POST .../commissioning/authorize` | write, also on the fields of the system's older certificates, which a new one retires (409, as for a version that is taken); one row, and no older certificate in place of a hidden one |
 | `GET /api/v1/fields/{id}/unified-timeline`, `/evidence/map`, `/fields/{id}/twin`, `/fields/{id}/input-traceability`, `/fields/{id}/seasons/{id}/state` | already through `fields` or `seasons` (v287) |
 
 **Nothing is held while decision-service answers.** An earlier version kept the field's row locked, with its
@@ -404,7 +416,23 @@ source of a manual run (404); the same request repeated by someone who may write
   absent and nothing more is asked. The alternative, the same environment switch in this service, was not
   taken: two values that differ would show other farms and say nothing.
 
+### Valves, schedules and commissioning
+
+A valve and a schedule are on their field's farm; a schedule without a field is on its valve's, and what
+names no field is the owner's. The commissioning records of ADR-0060 let water flow without a person, so
+they follow the same rule: the irrigation specialty is given for the tenant, and does not open another farm.
+A valve's newest test may date from a field the valve has left. When the caller may not see that field, the
+list shows no test: an older one does not take its place, as after a withdrawal.
+
+**With the switch on or off**, `POST /api/v1/irrigation/valves` now refuses a field that is not the tenant's
+(404, as a schedule does). Before, the foreign key accepted a field of another tenant (measured), and a field that
+does not exist was a 500.
+
 **Not covered, open before the switch goes on:**
+
+- `POST /api/v1/irrigation/valves` does not look up the `device_id` it is given: the foreign key accepts a
+  device of another farm or, whatever the switch says, of another tenant (measured). actuator-service refuses
+  a command for a device of another field or tenant, so this does not open that valve;
 
 - history routes hide an entity by its row or by the `field_id` in its events; an entity whose events name no
   field (equipment, inventory, an irrigation valve's state changes when its creation is not recorded) is
@@ -420,11 +448,6 @@ source of a manual run (404); the same request repeated by someone who may write
   names a stored decision of another farm (404) beside one that is not stored (accepted). When the platform is
   the store, a decision that only decision-service holds counts as not stored: an outcome that names one of
   another farm is accepted (200), on the field the outcome itself names, which the caller may write;
-- `GET /api/v1/irrigation/schedules` without a field, `DELETE` of a schedule, the valve routes, and the
-  schedule and valve counts of the operations summary: tenant-wide. `POST /api/v1/irrigation/valves` does not
-  look the field up at all: it registers a valve on a field of another farm and, whatever the switch says, of
-  another tenant (measured). Each has a test that is expected to fail until it is closed
-  (`tests_v9/test_farm_scope_remaining_live_pg.py`);
 - regional calibration evidence (`routers/calibration.py`): tenant-wide. One override per tenant and region is
   computed from it, so a part of the evidence would give each manager another value for everyone. Who may read
   and apply it is the owner's to decide;
@@ -448,6 +471,10 @@ source of a manual run (404); the same request repeated by someone who may write
 outcomes, which change when another farm records one, so they are cut. It is shown, and nothing in the code acts on it.
 **Service-to-service, no user named:** `GET /internal/fields/{id}/state`, the outbox relay and
 the phase workers, the reservation lifecycle worker, and decision-service's own routes behind the service key.
+So is the sweep that settles automatic irrigation (`run_settlement_sweep` in
+`api/irrigation_closed_loop_runtime.py`, off by default): it goes through `tenant_connection` as
+`system-scheduler` with the role of the tenant's owner, so the switch does not limit it, and it must not. It
+books the water of every farm of the tenant.
 
 **Deploy decision-service with the platform.** An outcome's farm is asked through a new optional filter,
 `GET /v1/decisions?outcome_id=`, which names the filter back. A decision-service without it is not believed:
