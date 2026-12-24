@@ -91,7 +91,48 @@ The first version could book the wrong water, and the same water twice, as measu
 - **Late evidence after a booking** is stored as an unbookable truth
   (`LATE_EVIDENCE_AFTER_BOOKING`) and returned with its difference to the booked figure.
 
+## Wiring (2026-12-24): the platform settles dispatched runs itself
+
+- **Who calls the producer.** One task of the existing platform scheduler,
+  `automatic_irrigation_settlement`, behind `AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED` (default off,
+  not registered while off), under `cluster_singleton`. The jobs pool names the tenants; every row
+  is read and written on the application pool under that tenant's RLS.
+- **How it finds its work.** It keeps no cursor and no queue. The work is every device-acknowledged
+  OPEN with `triggered_by='decision_dispatch'` whose run has no reconciliation, has one that could
+  not be booked (`persisted`), or got a bound-meter reading after its booking. Seven days back for
+  the first and last kind; the second has no age limit.
+- **Where the link was broken.** The plan's depth, window, zones, authorization and command are
+  stored only in decision-service. `GET /v1/execution-plans/{id}` returned none of them; it now
+  returns them (additive, no migration). The command names its plan through
+  `payload.execution_plan_id`, which actuator-service writes from the claimed request in PR 2017.
+  A command without it is reported as `COMMAND_NAMES_NO_PLAN`. The sweep checks that the named
+  plan's own execution request is this command, on this device, for this field.
+- **What closes a run.** decision-service allows one command per plan, so a dispatched CLOSE always
+  belongs to another plan and the rule "both commands name the plan" refused every real one. The
+  run ends at the first CLOSE the same device acknowledged after the OPEN, sent after it, within the
+  fail-safe maximum plus 30 minutes, with no other possible OPEN in between. A CLOSE acknowledged
+  after the valve's own timer, or after an earlier CLOSE whose fate is unknown, still bounds a meter
+  delta but not flow x time.
+- **Exactly once.** Unique keys on the run (plan), the receipts (command) and the observations;
+  one reconciliation row per run under an advisory transaction lock; one transaction per run. The
+  cluster lock only saves work. Settlement waits until the meter bracket (10 minutes after the
+  CLOSE) has passed, because a booked run is never booked again; meanwhile the run and its OPEN are
+  registered, so the next advice reads `volume_untracked`.
+- **Approval that expired or was withdrawn after the valve opened does not stop the booking**, and
+  an overrun is booked in full and logged with its excess.
+- **Evidence not on record.** v178 requires a capability and a commissioning digest. The sweep takes
+  the canonical capability graph and commissioning certificate on record when the dispatch was
+  authorized. Where there is none it stores the digest of the statement `NOT_ON_RECORD_AT_AUTHORIZATION`
+  and names it in the run's account. Refusing instead would hide real water; a borrowed digest would lie.
+- **Visibility.** Each run that cannot be settled is logged with its reasons and recorded in the
+  automation ledger when its account changes. One failing run or tenant never stops the next.
+
 ## Alternatives considered
+
+- **Call the producer when the ack arrives** (in actuator-service): rejected. The CLOSE, the meter
+  reading and the plan arrive later or live elsewhere, and a missed call would never be retried.
+- **Copy the plan into the platform database at dispatch**: rejected. It needs a table and a second
+  authority for what was approved.
 
 - **Write measured volume into `irrigation_runs.volume_mm`** (read by the daily worker): rejected —
   that table records valve-API intent, carries no quality or source, and the worker that reads it is
@@ -105,17 +146,19 @@ The first version could book the wrong water, and the same water twice, as measu
 
 ## Consequences and limits
 
-- Nothing calls the producer at runtime yet: the dispatch path that holds the authorization (and
-  could construct the plan) is in the actuator/decision services, owned by other work. Wiring it is
-  a follow-up.
+- The task is off by default. Before it is switched on: v316 applied; PR 2017 deployed;
+  decision-service the system of record; `JOBS_DATABASE_URL` set; each meter bound to its valve;
+  field area and irrigation efficiency recorded; one real run compared with its meter by a person.
 - Automatic reservation settlement is not wired: no link exists from a dispatch to its reservation.
   The producer's result says the quality, which is what settlement must check.
 - The automatic water-deficit bridge reads `water_ledger_inputs` entries (owned by an open PR) and
   does not yet see a provisional run.
 - The firmware has no flow/meter input and closes on its timer over the mesh only; until it publishes
   a signed close on MQTT, timer-closed runs stay provisional.
-- The dispatch must put `execution_plan_id` in the command payload; until it does, automatic runs
-  stay provisional.
+- A dispatched run the sweep cannot register (no plan id, season, area or approved depth, or
+  decision-service unreachable) is reported but has no run row, so the applied-water status does
+  not hold the next advice for it.
+- A plan that targets zones of a field is refused (`PLAN_ZONE_AREA_UNKNOWN`): no zone area is read.
 - The recommendation response does not yet list `carried_unmeasured` runs (its route tests use
   fakes this read would break); `provisional_automatic_runs()` returns them.
-- No real device was run.
+- No real device was run: physical valve behaviour is NOT VERIFIED.
