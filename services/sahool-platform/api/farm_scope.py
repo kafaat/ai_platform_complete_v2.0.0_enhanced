@@ -31,6 +31,11 @@ Before ``SAHOOL_FARM_SCOPE_ENFORCE`` is ever switched on (owner decisions, not c
   service-to-service: ``api/routers/internal_service.py``; worker:
   ``api/phase_runtime_workers.py``. Each either moves to ``tenant_connection`` or is declared
   tenant-wide on purpose;
+* going through ``tenant_connection`` is not enough where the table has no farm policy. With the
+  flag on, a manager granted farm A alone could still act on farm B (measured 2026-12-24): list,
+  approve and verify manual irrigations (``api/routers/irrigation_engineering.py``), record a
+  decision (``api/routers/decision_record.py``) and see a pending decision in the review queue
+  (``api/routers/decision_review.py``). The same choice applies to each;
 * under enforcement a non-owner cannot write a ``farm_ledger_entries`` row with ``farm_id`` NULL
   (the restrictive write policies require a writable farm);
 * field-management-service writes the tasks and reads the same switch for its public routes
