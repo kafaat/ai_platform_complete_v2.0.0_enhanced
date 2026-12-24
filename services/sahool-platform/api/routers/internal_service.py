@@ -7,23 +7,16 @@ routes remain service-token protected and preserve their paths/contracts.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-import asyncpg
 from core.authorization import Permission
 from core.canonical_field_state import compose_canonical_field_state
 from core.canonical_schemas import UserRole, UserSchema
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from api import api_models, platform_runtime, soil_hydraulic_client
-from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.connection_lease import TenantConnectionLease, released
 from api.farm_scope import enforcement_requested
-from api.irrigation_source_binding import (
-    aquifer_allocation_blocker,
-    source_assignment_transition_blocker,
-)
 from api.service_token_auth import (
     ACTUATOR_WATER,
     _require_service_token,
@@ -114,72 +107,6 @@ def _require_field_state_service(
     )
 
 
-async def _automatic_irrigation_preopen(
-    response: Response,
-    *,
-    tenant_id: str,
-    field_id: str,
-    device_id: str,
-    duration_ms: int,
-    execution_request_id: str | None,
-):
-    """One read-only owner verdict for a signed, automatic valve-opening request."""
-    from api.irrigation_runtime_orchestrator import _current_salinity_proof, _salinity_blocker
-
-    tenant = tenant_id
-    actor = _service_user(tenant, "service:actuator-water")
-    reason = None
-    try:
-        async with platform_runtime.tenant_read_snapshot(actor) as conn:
-            start = datetime.now(UTC)
-            end = start + timedelta(milliseconds=duration_ms)
-            bound = await conn.fetchval(
-                """SELECT EXISTS (
-                       SELECT 1 FROM iot_devices
-                       WHERE tenant_id=$1::uuid AND device_id=$2 AND field_id=$3
-                         AND type='actuator'
-                   )""",
-                tenant,
-                device_id,
-                field_id,
-            )
-            if bound is not True:
-                raise HTTPException(404, "actuator_field_binding_unavailable")
-            reason = await source_assignment_transition_blocker(
-                conn, field_id, tenant_id=tenant, start=start, end=end
-            )
-            if reason is None:
-                reason = await aquifer_allocation_blocker(
-                    conn, field_id, tenant_id=tenant, start=start, end=end
-                )
-                if reason == AQUIFER_ALLOCATION_UNVERIFIED:
-                    reason = "automatic_well_reservation_required"
-            if reason is None:
-                proof = await _current_salinity_proof(conn, field_id=field_id, now=start)
-                reason = _salinity_blocker(proof)
-                sources = proof.get("source_verdicts", []) if proof else []
-                if reason is None and not sources:
-                    reason = "water_source_binding_unresolved"
-                if reason is None and any(
-                    not source["water_quality_sample_id"]
-                    or source["maximum_allowed_ec_ds_m"] is None
-                    for source in sources
-                ):
-                    reason = "water_quality_evidence_required"
-    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
-        raise HTTPException(503, "water_preopen_unavailable") from exc
-    response.headers["Cache-Control"] = "no-store"
-    return {
-        "tenant_id": tenant,
-        "field_id": field_id,
-        "device_id": device_id,
-        "duration_ms": duration_ms,
-        "execution_request_id": execution_request_id,
-        "allowed": reason is None,
-        "reason": reason,
-    }
-
-
 @router.get("/internal/fields/{field_id}/state")
 async def internal_field_state(
     field_id: str,
@@ -235,14 +162,17 @@ async def internal_field_state(
     if water_preopen:
         if not (field_id and device_id and duration_ms) or len(field_id) > 128:
             raise HTTPException(422, "invalid_water_preopen_parameters")
-        return await _automatic_irrigation_preopen(
-            response,
-            tenant_id=tenant_id,
+        from api.irrigation_runtime_orchestrator import automatic_irrigation_preopen
+
+        verdict = await automatic_irrigation_preopen(
+            actor=_service_user(tenant_id, "service:actuator-water"),
             field_id=field_id,
             device_id=device_id,
             duration_ms=duration_ms,
             execution_request_id=execution_request_id,
         )
+        response.headers["Cache-Control"] = "no-store"
+        return verdict
 
     from api.field_state_projection import recompute_field_state
 

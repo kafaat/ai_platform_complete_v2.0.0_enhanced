@@ -16,6 +16,7 @@ import asyncpg
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from api import platform_runtime
 from api.canonical_irrigation_capability_graph import irrigation_capability_graph_blocker
 from api.canonical_water_state import _rowdict, resolve_canonical_water_state
 from api.canonical_well_capability import (
@@ -619,6 +620,68 @@ def _salinity_blocker(proof: dict[str, Any] | None) -> str | None:
     if any(item["status"] == "blocked" for item in proof.get("source_verdicts", [])):
         return "water_salinity_gate_blocked"
     return None
+
+
+async def automatic_irrigation_preopen(
+    *,
+    actor: UserSchema,
+    field_id: str,
+    device_id: str,
+    duration_ms: int,
+    execution_request_id: str | None,
+) -> dict[str, Any]:
+    """One read-only owner verdict for a signed, automatic valve-opening request."""
+
+    tenant = str(actor.tenant_id)
+    reason = None
+    try:
+        async with platform_runtime.tenant_read_snapshot(actor) as conn:
+            start = datetime.now(UTC)
+            end = start + timedelta(milliseconds=duration_ms)
+            bound = await conn.fetchval(
+                """SELECT EXISTS (
+                       SELECT 1 FROM iot_devices
+                       WHERE tenant_id=$1::uuid AND device_id=$2 AND field_id=$3
+                         AND type='actuator'
+                   )""",
+                tenant,
+                device_id,
+                field_id,
+            )
+            if bound is not True:
+                raise HTTPException(404, "actuator_field_binding_unavailable")
+            reason = await source_assignment_transition_blocker(
+                conn, field_id, tenant_id=tenant, start=start, end=end
+            )
+            if reason is None:
+                reason = await aquifer_allocation_blocker(
+                    conn, field_id, tenant_id=tenant, start=start, end=end
+                )
+                if reason == AQUIFER_ALLOCATION_UNVERIFIED:
+                    reason = "automatic_well_reservation_required"
+            if reason is None:
+                proof = await _current_salinity_proof(conn, field_id=field_id, now=start)
+                reason = _salinity_blocker(proof)
+                sources = proof.get("source_verdicts", []) if proof else []
+                if reason is None and not sources:
+                    reason = "water_source_binding_unresolved"
+                if reason is None and any(
+                    not source["water_quality_sample_id"]
+                    or source["maximum_allowed_ec_ds_m"] is None
+                    for source in sources
+                ):
+                    reason = "water_quality_evidence_required"
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
+        raise HTTPException(503, "water_preopen_unavailable") from exc
+    return {
+        "tenant_id": tenant,
+        "field_id": field_id,
+        "device_id": device_id,
+        "duration_ms": duration_ms,
+        "execution_request_id": execution_request_id,
+        "allowed": reason is None,
+        "reason": reason,
+    }
 
 
 # A block for these alone says there is no usable measurement: take a sample. Any other reason
