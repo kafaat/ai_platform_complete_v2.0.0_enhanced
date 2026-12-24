@@ -70,6 +70,23 @@
     },
     {
       "approval_required": false,
+      "capability_id": "actuator-service.openings.unconfirmed-closes",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /v1/openings/unconfirmed-closes"
+      ],
+      "idempotency_required": false,
+      "kind": "query",
+      "owner": "actuator-service",
+      "producer": "actuator-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "agriai-engine.plan",
       "consumers": [],
       "curated": false,
@@ -1927,17 +1944,40 @@
     },
     {
       "approval_required": false,
+      "capability_id": "field-management-service.internal.field-tasks.farms",
+      "consumers": [],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /internal/field-tasks/farms/{farm_id}/assets",
+        "GET /internal/field-tasks/farms/{farm_id}/assets/{asset_id}",
+        "POST /internal/field-tasks/farms/{farm_id}/assets",
+        "POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built",
+        "POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions"
+      ],
+      "idempotency_required": false,
+      "kind": "mixed",
+      "owner": "field-management-service",
+      "producer": "field-management-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "field-management-service.internal.field-tasks.fields",
       "consumers": [],
       "curated": false,
       "derived_from": "route",
       "entrypoints": [
+        "GET /internal/field-tasks/fields/{field_id}/corrective-findings",
+        "GET /internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}",
         "GET /internal/field-tasks/fields/{field_id}/inspection-assignees",
         "GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
         "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff",
         "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-context",
         "GET /internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id}",
         "GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}",
+        "POST /internal/field-tasks/fields/{field_id}/corrective-findings",
+        "POST /internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}/actions",
         "POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
         "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept",
         "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding",
@@ -14728,6 +14768,23 @@
     },
     {
       "approval_required": false,
+      "capability_id": "supervisor-agent.agriai.operation",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /v1/agriai/{operation}"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "supervisor-agent",
+      "producer": "supervisor-agent",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "supervisor-agent.healthz.deps",
       "consumers": [
         "frontend"
@@ -16132,7 +16189,12 @@
       "domain": "fields-internal",
       "owns": {
         "tables": [
+          "asset_as_built_versions",
           "boundary_extraction_jobs",
+          "corrective_finding_events",
+          "corrective_findings",
+          "farm_asset_revisions",
+          "farm_assets",
           "farm_business_units",
           "farm_energy_records",
           "farm_equipment_records",
@@ -18087,7 +18149,7 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 854,
+    "capabilities": 857,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 101,
     "capabilities_idempotent": 80,
@@ -18098,9 +18160,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1194,
+    "route_rows": 1206,
     "ui_waivers": 55,
-    "unique_method_path": 1071
+    "unique_method_path": 1082
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18221,6 +18283,7 @@
       "classification": "standard_observability",
       "classified": true,
       "components": [
+        "actuator-service",
         "agriai-engine",
         "ai_agronomist",
         "auth",
@@ -18362,7 +18425,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "5c709ba00308bb69aca7f744bf5d0cf1689dfa21f83914fec98b51eb55aaaf4d",
+  "fingerprint": "ed3824fb78386c3b16087bfe7d60195fe6f601ef8abd01e5d9e9cdf9c893ac28",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18416,16 +18479,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1406,
+      "edge_count": 1447,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 69,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 783,
-        "ROUTES_TO": 87,
-        "WRITES": 460
+        "READS": 819,
+        "ROUTES_TO": 86,
+        "WRITES": 466
       }
     },
     "u3_wiring_ownership": {

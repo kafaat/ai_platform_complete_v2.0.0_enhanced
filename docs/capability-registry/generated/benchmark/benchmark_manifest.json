@@ -9,15 +9,15 @@
     "docs/capability-registry/benchmark/source/legacy/competitor_official_evidence_precanonical.csv": "02092f5f58013751d521e0acef5d4433c6f539bb4580ffbdfa23d858f6733c06",
     "docs/capability-registry/benchmark/source/sahool_capability_assessments.csv": "5052821cb29665e0b707a0ed42b4528caebb92caed7d2d413d390908cb37885e",
     "docs/capability-registry/generated/capability_registry.json": "ae2dd50b6da57784561e7a4220fc4f246b41eb37ff1ff6d1f5e203ab2282f470",
-    "docs/capability-registry/generated/evidence/capability_maturity_baseline.json": "92097e95e56f81407270aac9fbe21ffb428b2ded1bb12ea51767110b18eb7a09"
+    "docs/capability-registry/generated/evidence/capability_maturity_baseline.json": "201df851b76a8f220e8763dce67463a2d2a3dc97527e2afffc8255a7725fe94e"
   },
   "outputs": {
-    "CAPABILITY_PARITY_INVESTMENT_REPORT.md": "c6a965432c7512a2acf212dcfdeb3dcb0e46bd31efa7264885766536f014421b",
+    "CAPABILITY_PARITY_INVESTMENT_REPORT.md": "d04c0134005a4b955d1b8525abb0f5eaf9e56319bb25e37f1f7beb1bdd046ef9",
     "capability_investment_matrix.csv": "ff14dbf53a5f2206b3f1617034c28fa6a656909982c0c20e6c07b172c6ad6444",
     "capability_investment_matrix.json": "bb15a8ccad4ad6ca6ccf794179c2a539599d7649e8d5b5c5b2efab3505e3e034",
     "capability_parity_matrix.csv": "c6f8ffb962fb7771398e654bfbafd375b4a120f788d5a427bf137a79f12dec6b",
     "capability_parity_matrix.json": "b1c933dfe9967e336b8d5aaba2e247f5c4124cb4bf5bdc1e2b94e4c7258c838e",
-    "domain_heat_map.json": "3400a60cd0e2f46f78ae7d770b0c3def0287138a71ccf0b94844f407c6bc7641"
+    "domain_heat_map.json": "3d89f175d5fa8f03417290b8ea86ee8046ba829b3a8300e0b08be2f6a5bdcede"
   },
   "schema_version": "2.0.0"
 }

@@ -40,6 +40,7 @@ def _decorated_function_source(path: Path, route: str) -> str:
 
 
 def main() -> int:
+    service_guard = _text(ROOT / "services/sahool-platform/api/service_token_auth.py")
     for route in ["/internal/fields/{field_id}/state", "/internal/events/ai-advice"]:
         src = _decorated_function_source(PLATFORM_INTERNAL, route)
         if route == "/internal/fields/{field_id}/state":
@@ -47,7 +48,8 @@ def main() -> int:
             if (
                 "Depends(_require_field_state_service)" not in src
                 or "_require_service_token(x_agent_token)" not in router_source
-                or not re.search(r"verify_request_tenant\(\s*ACTUATOR_WATER\s*,", router_source)
+                or "verify_actuator_water_preopen(request, tenant_id)" not in router_source
+                or not re.search(r"verify_request_tenant\(\s*ACTUATOR_WATER\s*,", service_guard)
             ):
                 raise SystemExit(
                     "internal field state needs legacy service and pre-open assertion checks"
@@ -57,7 +59,6 @@ def main() -> int:
         # W0-05 (fields-5/routes-5): the shared token alone must not choose the tenant.
         if "verify_platform_internal_tenant" not in src:
             raise SystemExit(f"internal route missing tenant-assertion check: {route}")
-        service_guard = _text(ROOT / "services/sahool-platform/api/service_token_auth.py")
         if (
             'Header(None, alias="X-Agent-Token")' not in service_guard
             and "X-Agent-Token" not in service_guard

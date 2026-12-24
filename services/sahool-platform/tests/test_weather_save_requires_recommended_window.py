@@ -194,6 +194,24 @@ async def test_dry_run_reports_the_refusal_and_offers_no_draft(monkeypatch):
     assert rec["save_gate"]["reason_code"] == "weather_window_not_recommended"
 
 
+def test_a_decision_id_names_one_tenant_request_user_and_forecast():
+    """The id is the table's global key: a part left out would give two requests one record."""
+    from types import SimpleNamespace
+
+    from api.weather_advice import weather_task_decision_id
+
+    def named(tenant="t-1", user="u-1", key="k-1", **value):
+        record = {"field_id": "f-1", "decision_value": {"best_window": "+3h", **value}}
+        return weather_task_decision_id(
+            SimpleNamespace(tenant_id=tenant, user_id=user), record, key
+        )
+
+    first = named()
+    assert first == named() and first.startswith("weather-") and len(first) == 40
+    others = [named(tenant="t-2"), named(user="u-2"), named(key="k-2"), named(best_window="+4h")]
+    assert len({first, *others}) == 5
+
+
 def test_both_save_paths_gate_and_check_the_point_before_inserting():
     """Order in the handler source: gate → tenant connection → point-in-field → INSERT."""
     import ast

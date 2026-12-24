@@ -59,6 +59,39 @@ _MSG_RETENTION_EXPIRED = (
 )
 
 
+#: How long a request waits for a lock whose holder may be waiting for the owner of tasks.
+LOCK_WAIT_S = 2
+
+
+class WriteInProgress(HTTPException):
+    """503: another request held the lock for ``LOCK_WAIT_S``; nothing was written, try again."""
+
+    def __init__(self):
+        super().__init__(
+            503,
+            {
+                "reason_code": "write_in_progress",
+                "message_ar": "طلب آخر يكتب على هذا الحقل الآن؛ لم يُحفَظ شيء، أعد المحاولة بعد لحظات.",
+            },
+            headers={"Retry-After": str(LOCK_WAIT_S)},
+        )
+
+
+async def take_lock(conn, sql: str, *args) -> None:
+    """Run the locking statement ``sql``, waiting at most ``LOCK_WAIT_S``, else
+    :class:`WriteInProgress`. A waiter holds a pool connection, so an unbounded wait behind a slow
+    owner stops requests that have nothing to do with it. Other statements keep their own limit.
+    """
+    await conn.execute(f"SET LOCAL lock_timeout = '{LOCK_WAIT_S}s'")
+    try:
+        await conn.execute(sql, *args)
+    except Exception as exc:
+        if getattr(exc, "sqlstate", None) != "55P03":  # lock_not_available
+            raise
+        raise WriteInProgress() from None
+    await conn.execute("SET LOCAL lock_timeout TO DEFAULT")
+
+
 def retention_days() -> int:
     """مدّة إعادة الناتج المخزَّن بالأيّام (``SAHOOL_IDEMPOTENCY_RETENTION_DAYS``، ≥ 1)."""
     raw = os.getenv("SAHOOL_IDEMPOTENCY_RETENTION_DAYS", "")

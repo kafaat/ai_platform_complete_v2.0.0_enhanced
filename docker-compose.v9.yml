@@ -87,9 +87,8 @@ services:
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
       # SEASON-RECORD-ENTRY-01 3b: أضِف SEASON_ENTRY_SERVICE_TOKEN كي يُستبدَل في القالب.
       # الفلتر يقصر الاستبدال على هذه الأسماء فقط — متغيّرات nginx وقت التشغيل تبقى كما هي.
-      NGINX_ENVSUBST_FILTER: DOMAIN|SAHOOL_AGENT_TOKEN|SEASON_ENTRY_SERVICE_TOKEN|SCOUT_MEDIA_SERVICE_TOKEN|FIELD_TASKS_SERVICE_TOKEN|PLATFORM_EDGE_TOKEN
+      NGINX_ENVSUBST_FILTER: DOMAIN|SEASON_ENTRY_SERVICE_TOKEN|SCOUT_MEDIA_SERVICE_TOKEN|FIELD_TASKS_SERVICE_TOKEN|PLATFORM_EDGE_TOKEN
       DOMAIN: ${DOMAIN:-localhost}
-      SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
       # توكن خدمة قناة المواسم (تُحقنه البوّابة upstream نحو scout-ingest). فارغ محلّيّاً ⇒ الخدمة
       # ترفض (SEASON_ENTRY_ENABLED=0 افتراضاً) — نمط READ_TOKEN، لا سرّ بقيمة في compose.
       SEASON_ENTRY_SERVICE_TOKEN: ${SEASON_ENTRY_SERVICE_TOKEN:-}
@@ -938,6 +937,9 @@ services:
       # One proxy appends (sahool-nginx; this port is not published), so read exactly one hop.
       PLATFORM_TRUSTED_PROXY_CIDRS: ${PLATFORM_TRUSTED_PROXY_CIDRS:-default}
       PLATFORM_TRUSTED_PROXY_HOPS: ${PLATFORM_TRUSTED_PROXY_HOPS:-1}
+      # Service Center SC-1 (ADR-0053): farm scope, one switch for this service and for
+      # sahool-field-management, which writes the tasks; off by default (owner decision).
+      SAHOOL_FARM_SCOPE_ENFORCE: ${SAHOOL_FARM_SCOPE_ENFORCE:-0}
       # F180-N04 (ADR-0052): one switch for this service, which checks the specialty, and for
       # decision-service, which checks the separation of duties; off by default.
       SAHOOL_SPECIALTY_ENFORCE: ${SAHOOL_SPECIALTY_ENFORCE:-0}
@@ -984,6 +986,9 @@ services:
       # أن يحمي؛ و`DECISION_REQUIRE_AUTH_TOKEN` يجعل غيابَه فشلاً معلَناً لا صمتاً.
       DECISION_SERVICE_TOKEN: ${DECISION_SERVICE_AUTH_TOKEN:-}
       DECISION_REQUIRE_AUTH_TOKEN: ${DECISION_REQUIRE_AUTH_TOKEN:-false}
+      # ADR-0049: settles device-confirmed automatic irrigation. Preconditions in .env.example.
+      AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED: ${AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED:-false}
+      AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS: ${AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS:-300}
       # W2-02 (routes-3/decision-9): AC-1 is always required in production, so the server-side
       # composer must be on there or every governed candidate is blocked:lineage_missing. The
       # platform refuses to boot with AC-1 required and this off (agronomic_context_startup_error).
@@ -1481,6 +1486,8 @@ services:
       # Gateway-only task/inspection routes (fm_gateway.py): nginx injects this token as
       # X-Field-Tasks-Token after auth_request. Empty ⇒ those routes answer 503.
       FIELD_TASKS_SERVICE_TOKEN: ${FIELD_TASKS_SERVICE_TOKEN:-}
+      # Farm scope of those routes: the same switch as sahool-platform (ADR-0053); off by default.
+      SAHOOL_FARM_SCOPE_ENFORCE: ${SAHOOL_FARM_SCOPE_ENFORCE:-0}
       # The advisor handoff is confined to this opt-in draft contract.
       SCOUTING_DRAFTS_ENABLED: ${SCOUTING_DRAFTS_ENABLED:-0}
       SCOUTING_DRAFT_SIGNING_KEY: ${SCOUTING_DRAFT_SIGNING_KEY:-}
@@ -2306,6 +2313,10 @@ services:
       ACTUATOR_DELIVERY_TOKEN_KEY: ${ACTUATOR_DELIVERY_TOKEN_KEY:-}
       # v238: مهلة إقرار الجهاز (published ⇒ expired بعدها)، محصورة 5..3600 ثانية.
       ACTUATOR_ACK_TIMEOUT_SECONDS: ${ACTUATOR_ACK_TIMEOUT_SECONDS:-120}
+      # ADR-0048 addendum 4: the service sends CLOSE itself at the end of every opening (off by
+      # default). After a restart it covers these tenants and those of ACTUATOR_DISPATCH_TENANT_IDS.
+      FEATURE_ACTUATOR_END_CLOSE: ${FEATURE_ACTUATOR_END_CLOSE:-}
+      ACTUATOR_END_CLOSE_TENANT_IDS: ${ACTUATOR_END_CLOSE_TENANT_IDS:-}
     depends_on:
       sahool-postgres:
         condition: service_healthy

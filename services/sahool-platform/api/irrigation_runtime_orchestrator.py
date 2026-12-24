@@ -40,10 +40,12 @@ from api.irrigation_source_binding import (
     source_assignment_transition_blocker,
     summarize_blend_water_quality,
 )
+from api.irrigation_state_guard import field_application_efficiency, net_volume_limitations
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.platform_runtime import UserSchema, tenant_connection
 from api.weather_service_client import get_hourly_etc_product
 from shared.actuation_killswitch import is_safe_direction
+from shared.agronomy.scheduled_depth import application_block
 from shared.knowledge.context_resolver import ContextResolver
 from shared.knowledge.irrigation_context import IRRIGATION_RECOMMENDATION_CONTEXT
 from shared.knowledge.providers import irrigation_capability_provider
@@ -381,8 +383,8 @@ def _timestamptz(value: Any) -> datetime | None:
 async def _persist_schedule(conn, schedule: dict[str, Any]) -> None:
     """Idempotently persist a recommendation-only schedule and its actions.
 
-    The volumes are the solver's own (``depth_mm × area_ha × 10`` m³, from the field's
-    stored ``fields.area_ha``), read strictly: v179 declares both volume columns
+    The volumes are the solver's own (net ``depth_mm × area_ha × 10`` m³ over the field's
+    application efficiency, from the stored ``fields`` row), read strictly: v179 declares both volume columns
     ``NOT NULL`` with no default, so they were never optional, and a missing one must
     fail here rather than be stored as an invented zero.
     """
@@ -928,6 +930,9 @@ async def orchestrate_irrigation_recommendation(
         if aquifer_budget is None
         else {"remaining_m3": aquifer_budget.remaining_m3, "digest": aquifer_budget.digest}
     )
+    # The solver's depths refill the root zone (net); its volumes are what the pump must give.
+    efficiency = await field_application_efficiency(conn, field_id)
+    net_only = net_volume_limitations(efficiency)
     schedule = solve_hourly_energy_aware_mpc(
         tenant_id=tenant_id,
         field_id=field_id,
@@ -937,11 +942,18 @@ async def orchestrate_irrigation_recommendation(
         commissioning_gate=gate,
         hourly_forecast=hourly,
         area_ha=float(area),
+        application_efficiency=None if net_only else efficiency,
         maximum_horizon_hours=horizon_hours,
         water_allocation=water_allocation,
         hourly_weather_product_digest=hourly_product["content_digest"],
         water_salinity_digest=salinity_digest,
     ).to_dict()
+    schedule["application"] = application_block(
+        schedule["scheduled_irrigation_mm"], efficiency, volumes_are_net=bool(net_only)
+    )
+    if net_only:
+        schedule["limitations"] = [*schedule["limitations"], *net_only]
+        schedule["status"] = "degraded" if schedule["status"] == "verified" else schedule["status"]
     schedule["water_salinity"] = salinity
     if aquifer_budget is not None:
         # Recommendation only: the share is read and capped here, never reserved. The governed

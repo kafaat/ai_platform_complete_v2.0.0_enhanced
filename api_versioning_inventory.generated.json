@@ -11,7 +11,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 170,
+    "line": 172,
     "method": "GET",
     "path": "/v1/commands",
     "handler": "list_commands",
@@ -20,10 +20,19 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 196,
+    "line": 198,
     "method": "GET",
     "path": "/v1/commands/{command_id}",
     "handler": "get_command",
+    "classification": "versioned"
+  },
+  {
+    "service": "actuator-service",
+    "file": "services/actuator-service/routers/commands.py",
+    "line": 223,
+    "method": "GET",
+    "path": "/v1/openings/unconfirmed-closes",
+    "handler": "list_unconfirmed_closes",
     "classification": "versioned"
   },
   {
@@ -56,11 +65,20 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/metrics.py",
-    "line": 18,
+    "line": 19,
     "method": "GET",
     "path": "/v1/idempotency/metrics",
     "handler": "idempotency_metrics",
     "classification": "versioned"
+  },
+  {
+    "service": "actuator-service",
+    "file": "services/actuator-service/routers/metrics.py",
+    "line": 35,
+    "method": "GET",
+    "path": "/metrics",
+    "handler": "prometheus_metrics",
+    "classification": "infra"
   },
   {
     "service": "agriai-engine",
@@ -146,7 +164,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 170,
+    "line": 194,
     "method": "GET",
     "path": "/healthz",
     "handler": "healthz",
@@ -155,7 +173,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 180,
+    "line": 204,
     "method": "GET",
     "path": "/healthz/ai-provider",
     "handler": "ai_provider_snapshot",
@@ -164,7 +182,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 191,
+    "line": 215,
     "method": "GET",
     "path": "/v1/approvals/pending",
     "handler": "list_pending_approvals",
@@ -173,7 +191,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 212,
+    "line": 236,
     "method": "POST",
     "path": "/v1/approvals/approve",
     "handler": "approve_tool_request",
@@ -182,7 +200,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 261,
+    "line": 285,
     "method": "POST",
     "path": "/v1/approvals/deny",
     "handler": "deny_tool_request",
@@ -191,7 +209,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 305,
+    "line": 329,
     "method": "POST",
     "path": "/v1/approvals/resume",
     "handler": "resume_approved_tool",
@@ -200,7 +218,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 382,
+    "line": 406,
     "method": "POST",
     "path": "/v1/prescription/export-preview",
     "handler": "prescription_export_preview",
@@ -209,7 +227,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 398,
+    "line": 422,
     "method": "GET",
     "path": "/metrics",
     "handler": "metrics",
@@ -218,7 +236,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 460,
+    "line": 482,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -227,7 +245,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 529,
+    "line": 553,
     "method": "POST",
     "path": "/v1/query",
     "handler": "query",
@@ -236,7 +254,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 549,
+    "line": 573,
     "method": "POST",
     "path": "/v1/chat",
     "handler": "chat",
@@ -245,7 +263,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 569,
+    "line": 593,
     "method": "POST",
     "path": "/v1/explain",
     "handler": "explain",
@@ -254,7 +272,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 589,
+    "line": 613,
     "method": "POST",
     "path": "/v1/recommend",
     "handler": "recommend",
@@ -1270,6 +1288,87 @@
   },
   {
     "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 377,
+    "method": "POST",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings",
+    "handler": "raise_finding",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 393,
+    "method": "GET",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings",
+    "handler": "list_findings",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 435,
+    "method": "GET",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}",
+    "handler": "read_finding",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 450,
+    "method": "POST",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}/actions",
+    "handler": "act_on_finding",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 465,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets",
+    "handler": "register_asset",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 478,
+    "method": "GET",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets",
+    "handler": "list_assets",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 521,
+    "method": "GET",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}",
+    "handler": "read_asset",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 536,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions",
+    "handler": "revise_asset",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 552,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built",
+    "handler": "record_as_built",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
     "line": 348,
     "method": "POST",
@@ -1316,7 +1415,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 385,
+    "line": 402,
     "method": "POST",
     "path": "/internal/field-tasks/tasks",
     "handler": "create_task",
@@ -1325,7 +1424,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 412,
+    "line": 429,
     "method": "PATCH",
     "path": "/internal/field-tasks/tasks/{task_id}",
     "handler": "update_task",
@@ -1334,7 +1433,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 433,
+    "line": 450,
     "method": "GET",
     "path": "/internal/field-tasks/events",
     "handler": "pending_events",
@@ -1343,7 +1442,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 444,
+    "line": 461,
     "method": "POST",
     "path": "/internal/field-tasks/events/ack",
     "handler": "ack_events",
@@ -1370,7 +1469,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 370,
+    "line": 371,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/inspection-assignees",
     "handler": "list_inspection_assignees",
@@ -1379,7 +1478,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 389,
+    "line": 390,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
     "handler": "get_pin_inspection_task",
@@ -1388,7 +1487,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 404,
+    "line": 405,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
     "handler": "assign_pin_inspection",
@@ -1397,7 +1496,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 454,
+    "line": 456,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff",
     "handler": "inspect_handoff",
@@ -1406,7 +1505,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 545,
+    "line": 548,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept",
     "handler": "accept_inspection",
@@ -1415,7 +1514,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 560,
+    "line": 563,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/reassign",
     "handler": "reassign_inspection",
@@ -1424,7 +1523,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 699,
+    "line": 703,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding",
     "handler": "record_inspection_finding",
@@ -1487,7 +1586,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 241,
+    "line": 261,
     "method": "GET",
     "path": "/healthz",
     "handler": "healthz",
@@ -1496,7 +1595,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 246,
+    "line": 266,
     "method": "GET",
     "path": "/health",
     "handler": "legacy_health",
@@ -1505,7 +1604,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 251,
+    "line": 271,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -1514,7 +1613,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 293,
+    "line": 313,
     "method": "GET",
     "path": "/contract",
     "handler": "contract",
@@ -1523,7 +1622,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 317,
+    "line": 337,
     "method": "GET",
     "path": "/",
     "handler": "root",
@@ -1532,7 +1631,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 326,
+    "line": 346,
     "method": "GET",
     "path": "/internal/fields/{field_id}",
     "handler": "internal_get_field",
@@ -1541,7 +1640,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 358,
+    "line": 378,
     "method": "GET",
     "path": "/internal/fields",
     "handler": "internal_list_fields",
@@ -5231,7 +5330,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 189,
+    "line": 200,
     "method": "GET",
     "path": "/api/v1/economics/cost-categories",
     "handler": "economics_categories_endpoint",
@@ -5240,7 +5339,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 195,
+    "line": 206,
     "method": "POST",
     "path": "/api/v1/economics/feasibility",
     "handler": "economics_feasibility_endpoint",
@@ -5249,7 +5348,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 313,
+    "line": 324,
     "method": "GET",
     "path": "/api/v1/economics/break-even",
     "handler": "economics_break_even_endpoint",
@@ -6662,7 +6761,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 111,
+    "line": 98,
     "method": "GET",
     "path": "/internal/fields/{field_id}/state",
     "handler": "internal_field_state",
@@ -6671,7 +6770,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 303,
+    "line": 301,
     "method": "POST",
     "path": "/internal/events/ai-advice",
     "handler": "internal_ai_advice_event",
@@ -6770,7 +6869,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 108,
+    "line": 126,
     "method": "POST",
     "path": "/api/v1/irrigation/valves",
     "handler": "register_valve",
@@ -6779,7 +6878,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 166,
+    "line": 184,
     "method": "GET",
     "path": "/api/v1/irrigation/valves",
     "handler": "list_valves",
@@ -6788,7 +6887,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 188,
+    "line": 206,
     "method": "POST",
     "path": "/api/v1/irrigation/valves/{valve_id}/state",
     "handler": "set_valve_state",
@@ -6797,7 +6896,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 318,
+    "line": 337,
     "method": "POST",
     "path": "/api/v1/irrigation/schedules",
     "handler": "create_schedule",
@@ -6806,7 +6905,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 412,
+    "line": 431,
     "method": "GET",
     "path": "/api/v1/irrigation/schedules",
     "handler": "list_schedules",
@@ -6815,7 +6914,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 462,
+    "line": 481,
     "method": "DELETE",
     "path": "/api/v1/irrigation/schedules/{schedule_id}",
     "handler": "delete_schedule",
@@ -6824,7 +6923,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 477,
+    "line": 496,
     "method": "GET",
     "path": "/api/v1/irrigation/soil-types",
     "handler": "irrigation_soil_types_endpoint",
@@ -6833,7 +6932,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 483,
+    "line": 502,
     "method": "GET",
     "path": "/api/v1/irrigation/moisture-decision",
     "handler": "irrigation_moisture_decision_endpoint",
@@ -6842,7 +6941,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 502,
+    "line": 521,
     "method": "POST",
     "path": "/api/v1/irrigation/water-analysis",
     "handler": "irrigation_water_analysis",
@@ -6851,7 +6950,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation.py",
-    "line": 532,
+    "line": 551,
     "method": "POST",
     "path": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
     "handler": "record_water_quality_sample",
@@ -7076,7 +7175,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_recommendation.py",
-    "line": 106,
+    "line": 109,
     "method": "POST",
     "path": "/api/v1/irrigation-recommendation",
     "handler": "irrigation_recommendation",
@@ -7085,7 +7184,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_recommendation.py",
-    "line": 201,
+    "line": 204,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/irrigation-recommendation",
     "handler": "field_irrigation_recommendation",
@@ -8480,7 +8579,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/water_ledger.py",
-    "line": 83,
+    "line": 85,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/water-ledger",
     "handler": "upsert_water_ledger",
@@ -8489,7 +8588,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/water_ledger.py",
-    "line": 153,
+    "line": 162,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/water-ledger",
     "handler": "list_water_ledger",
@@ -8498,7 +8597,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/water_ledger.py",
-    "line": 205,
+    "line": 214,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/water-efficiency",
     "handler": "field_water_efficiency",
@@ -9960,6 +10059,15 @@
     "method": "GET",
     "path": "/v1/agent/actuator-audit",
     "handler": "get_actuator_audit",
+    "classification": "versioned"
+  },
+  {
+    "service": "supervisor-agent",
+    "file": "services/supervisor-agent/routers/agriai.py",
+    "line": 99,
+    "method": "POST",
+    "path": "/v1/agriai/{operation}",
+    "handler": "evaluate_agriai_scenario",
     "classification": "versioned"
   },
   {

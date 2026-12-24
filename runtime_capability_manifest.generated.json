@@ -1,7 +1,7 @@
 {
   "components": [
     {
-      "capability_count": 4,
+      "capability_count": 5,
       "component_id": "actuator-service",
       "domain": "execution",
       "status": {
@@ -99,7 +99,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 9,
+      "capability_count": 10,
       "component_id": "field-management-service",
       "domain": "fields-internal",
       "status": {
@@ -421,7 +421,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 7,
+      "capability_count": 8,
       "component_id": "supervisor-agent",
       "domain": "agents",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "5c709ba00308bb69aca7f744bf5d0cf1689dfa21f83914fec98b51eb55aaaf4d",
+  "fingerprint": "ed3824fb78386c3b16087bfe7d60195fe6f601ef8abd01e5d9e9cdf9c893ac28",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

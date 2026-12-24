@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "8c6fb6b43916e20793aa76797a8f6993d17a93d2",
+  "measured_on": "d3676062989c096e6acccdc2535c9cafe47b9b3b",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "f5adb69994a4383315b02ff39ac378e5f10c182ada7c84f5fd3f1b1641bdd36d",
+  "measurement_input_digest": "8ca7afa2cc1d4a84907e223deb64ea82c0abe163d7d0e94e9130da07db14421e",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "06632d367d6099d407d210c793f2dcb00b606113e2b3bdfbf2bf48419b6d91a8",
+  "measurement_basis_digest": "0a7de720359996926efb354568603ef488d76750527291834f5e1528832c0877",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -64,7 +64,7 @@
     },
     {
       "path": "services/actuator-service/actuator_runtime.py",
-      "sha256": "0e230042f16a4f824c12ae58bd51074cb90d7fbfc909e9fddfbd7ce3f2c3c4f7"
+      "sha256": "84396d3a1f609688d4f06c9d029ff589464940e113675274407082b514ffe05c"
     },
     {
       "path": "services/auth/main.py",
@@ -76,11 +76,11 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "6132db4b4c537e5e25e6500031887b4f2b795f4effdd04e2d713795280244b41"
+      "sha256": "94f9696591ea5bf28fb76eaeee3ab47db2c9360b022ee193878699c2076afd4a"
     },
     {
       "path": "services/field-management-service/fm_gateway.py",
-      "sha256": "e2a026858353337fea23ff0ce98ad0f1596d1fe25a63a0f8ab7308a4647836a8"
+      "sha256": "e1662e6b6a5f5f7a739305a6388fe1675e2598ea40328c4f8943d5cdc9fbf2ce"
     },
     {
       "path": "services/field-management-service/fm_scouting_tasks.py",
@@ -88,7 +88,7 @@
     },
     {
       "path": "services/field-management-service/fm_task_authority.py",
-      "sha256": "aecf1e3de5292cb6e560f1b2ef8f9ba6cfa2e2ff0d412a52518728c4daf40e42"
+      "sha256": "ad269ffe4c3b203f92caf07532f48b6f704514c4db2fb096472e62fa71161678"
     },
     {
       "path": "services/field-management-service/fm_verification.py",
@@ -96,7 +96,7 @@
     },
     {
       "path": "services/field-management-service/main.py",
-      "sha256": "e5d4803dd252bad62b63119edcd86849a3052813b74a6bff2c27e9545bc0decd"
+      "sha256": "90ebf2c8925ed5f70da93614d78380f4992625252e28c3fb12d1f9550d65827c"
     },
     {
       "path": "services/guardrails-engine/human_in_loop.py",
@@ -172,7 +172,7 @@
     },
     {
       "path": "services/sahool-platform/api/farm_scope.py",
-      "sha256": "eff6d0e029e54e2fd9a0988a983477efa3d126a7dacaf627bbae6aafc061edc2"
+      "sha256": "e8d84d17081af4519f613d5d8bfe8232909a4ffd3293f6e5de25a66a8a64ab11"
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
@@ -192,7 +192,7 @@
     },
     {
       "path": "services/sahool-platform/api/phase_runtime_workers.py",
-      "sha256": "a17fce93dab9cac3cb381dd40d3046712ac721641110bcd67e5320b6ac9caf8e"
+      "sha256": "672ce985fc3a84d1f4725809e68d7dff68bd532a9c7742ed86819d1b819795de"
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
@@ -204,7 +204,7 @@
     },
     {
       "path": "services/sahool-platform/api/routers/tasks.py",
-      "sha256": "70888466d6f3a663d8a8a1601ce08e1dacb862f6ee59d20a7e287fadd017d357"
+      "sha256": "60af372f5b1d1868aa664d94709b2892591fac9bac39b8833a3043175166fc13"
     },
     {
       "path": "services/sahool-platform/core/tenant_audit.py",
@@ -297,7 +297,7 @@
   ],
   "baseline": "GUC-SCOPE-GUARD-SEES-ONE-FILE-01",
   "offenders": [
-    "services/actuator-service/actuator_runtime.py:2512",
+    "services/actuator-service/actuator_runtime.py:2639",
     "services/auth/main.py:993",
     "services/raster-service/cache_invalidation_worker.py:126",
     "services/sahool-platform/api/phase_runtime_store.py:100",

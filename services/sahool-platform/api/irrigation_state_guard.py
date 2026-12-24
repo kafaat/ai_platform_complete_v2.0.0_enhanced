@@ -17,9 +17,15 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, date, datetime
 
+from fastapi import HTTPException
+
+from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
+
+_LOG = logging.getLogger("sahool.irrigation.supply")
 
 # نضارة دفتر المياه الافتراضيّة (ساعات) — استنزاف أقدم منها يقود قراراً حاضراً بحذر.
 # القيمة من السياسة المشتركة (shared/contracts/soil/moisture_policy.py)؛ وفي المنصّة
@@ -336,4 +342,127 @@ async def persist_manual_specification(conn, source: dict, user_id: str) -> None
         json.dumps(spec),
         source["specification_digest"],
         user_id,
+    )
+
+
+#: Half the last digit of ``fields.irrigation_efficiency_pct`` (NUMERIC(5,2) percent), as a
+#: fraction: a declared 0.6667 is the recorded 66.67 %, a declared 0.67 is not.
+_EFFICIENCY_ROUNDING = 0.00005 + 1e-9
+_CORRECT_THE_RECORD = "correct the irrigation efficiency on the field's record"
+
+
+def efficiency_problem(efficiency: float | None) -> str | None:
+    """Why this application efficiency (a fraction) cannot turn a net depth into a pumped one."""
+    if efficiency is None:
+        return "application_efficiency_unknown"
+    if efficiency < MIN_APPLICATION_EFFICIENCY:
+        return "application_efficiency_implausible"
+    return None
+
+
+async def field_application_efficiency(conn, field_id: str) -> float | None:
+    """The one efficiency of a run: the field's record, which the ledger booking also reads."""
+    from api.irrigation_closed_loop_runtime import (
+        _FIELD_EFFICIENCY_SQL,
+        application_efficiency_fraction,
+    )
+
+    return application_efficiency_fraction(await conn.fetchval(_FIELD_EFFICIENCY_SQL, field_id))
+
+
+def _refuse_a_second_efficiency(declared: float, recorded: float | None) -> None:
+    """A declared system plans with its own efficiency; the ledger books with the field's.
+
+    With two values the ledger books water the soil never got (declared 0.60, recorded 80 %: a
+    third too much), and without a record it books nothing after the water is gone. So the two must
+    agree before there is a decision to approve.
+    """
+    if problem := efficiency_problem(declared):
+        reason = f"manual_{problem} — {declared:.2%} was declared; give a fraction such as 0.75"
+    elif recorded is None:
+        reason = (
+            "manual_field_efficiency_missing — the field has no irrigation efficiency on record, "
+            f"so the water applied could not be booked; {_CORRECT_THE_RECORD} first"
+        )
+    elif abs(declared - recorded) > _EFFICIENCY_ROUNDING:
+        reason = (
+            f"manual_efficiency_differs_from_field_record — {declared:.2%} was declared and the "
+            f"field's record says {recorded:.2%}; {_CORRECT_THE_RECORD}, or declare the same value"
+        )
+    else:
+        return
+    raise HTTPException(status_code=409, detail=reason)
+
+
+async def field_water_supply(conn, tenant_id: str, field_id: str, declared=None) -> dict:
+    """What stands between the advised depth and the pump: efficiency and source quality.
+
+    The last read of the caller's transaction. It takes no lock and stops no advice: the start of
+    an irrigation reads the source again and refuses there. A ``declared`` manual system whose
+    efficiency is not the field's is refused by name (409).
+    """
+    from api.irrigation_runtime_orchestrator import water_quality_action_blocker
+
+    efficiency = await field_application_efficiency(conn, field_id)
+    if declared is not None:
+        _refuse_a_second_efficiency(declared.application_efficiency, efficiency)
+    try:
+        blocker = await water_quality_action_blocker(
+            conn, tenant_id=tenant_id, field_id=field_id, wait_for_writers=False
+        )
+    except Exception:  # noqa: BLE001 -- a failed source check is a warning, not a lost advice
+        _LOG.exception("Water source check failed for field %s", field_id)
+        blocker = "water_source_binding_unresolved"
+    return {"application_efficiency": efficiency, "source_blocker": blocker}
+
+
+def state_depth_to_pump(rec: dict, supply: dict, declared=None) -> None:
+    """Add the GROSS depth of the advised NET refill, and name what would refuse the opening.
+
+    ``target_refill_mm`` is what the root zone lacks; the plan, the reservation, the meter and the
+    ledger speak of the depth pumped, net divided by the application efficiency. A field without
+    a plausible efficiency gets no gross depth, by name, never an assumed one. No advised number
+    changes.
+    """
+    efficiency, source = supply["application_efficiency"], "fields.irrigation_efficiency_pct"
+    if declared is not None:
+        efficiency, source = declared.application_efficiency, "manual_execution"
+    problem = efficiency_problem(efficiency)
+    net = rec.get("target_refill_mm")
+    gross = round(net / efficiency, 3) if net is not None and problem is None else None
+    rec["application"] = {
+        "application_efficiency": efficiency,
+        "source": source if efficiency else None,
+        "gross_refill_mm": gross,
+    }
+    named = list(rec.get("limitations") or [])
+    if rec.get("should_irrigate") is True and gross is not None:
+        rec["rationale_ar"] = (
+            f"{rec.get('rationale_ar') or ''} صافي الملء {net:g} مم، والعمق الذي يُضخّ فعلاً "
+            f"{gross:g} مم عند كفاءة تطبيق {efficiency * 100:g}٪."
+        ).strip()
+    elif rec.get("should_irrigate") is True and problem:
+        recorded = "" if efficiency is None else f" (recorded: {efficiency:.2%})"
+        named.append(
+            f"{problem}{recorded} — the refill is net; {_CORRECT_THE_RECORD} to know the depth to "
+            "pump"
+        )
+    if supply["source_blocker"]:
+        named.append(
+            f"{supply['source_blocker']} — the advised depth is not adjusted for it; starting "
+            "the irrigation is refused until the field's water source passes its quality check"
+        )
+    rec["limitations"] = named
+
+
+def net_volume_limitations(efficiency: float | None) -> list[str]:
+    """Named when a schedule had to publish its net volumes as if they were the water to pump."""
+    problem = efficiency_problem(efficiency)
+    return (
+        [
+            f"{problem} — the scheduled volumes are net and understate the water to pump; "
+            f"{_CORRECT_THE_RECORD}"
+        ]
+        if problem
+        else []
     )

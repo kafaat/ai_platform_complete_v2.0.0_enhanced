@@ -74,6 +74,8 @@ class Conn:
             return self.d.elevation_m
         if "area_ha" in sql:
             return self.d.area_ha
+        if "irrigation_efficiency_pct" in sql:
+            return 80.0
         raise AssertionError(sql)
 
     async def fetch(self, sql, *args):

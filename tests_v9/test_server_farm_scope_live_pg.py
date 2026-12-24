@@ -15,7 +15,14 @@ role (``TEST_DATABASE_URL``):
 * the owner keeps every farm without any grant;
 * the same with the operator flag on, i.e. the flag no longer decides whether a scope exists;
 * the farm book's reads (entries, monthly report, balances, CSV export) follow the same scope:
-  a worker sees the farm-less entries and its granted farms' entries, the owner every entry.
+  a worker sees the farm-less entries and its granted farms' entries, the owner every entry;
+* without v287 a non-owner's farms cannot be known and the read is refused, the owner's is not;
+* a task the platform asks its owner to create (weather plan, work order) is refused before
+  anything is written when the operator flag is on and the caller may not write on the field,
+  as ``sc_farm_scope`` refused the platform's own INSERT; with the flag off nothing changes. A
+  work order that asks for no task keeps its own rule, and so does the change of a task;
+* a request for a task waits a short time only for an equal one, or for an open edit of its field:
+  then 503 and nothing written, and unrelated requests still get a connection.
 
 Seeded with ``TEST_DATABASE_ADMIN_URL`` (rows of random tenants, removed afterwards).
 ``SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED=1`` turns a missing dependency or database into a
@@ -163,7 +170,14 @@ class Live:
                     "DELETE FROM farm_ledger_entries WHERE tenant_id = $1::uuid", self.tenant
                 )
             for tenant in (self.tenant, self.other):
-                for table in ("farm_access_grants", "fields", "farms"):
+                for table in (
+                    "farm_access_grants",
+                    "decision_record",
+                    "work_orders",
+                    "field_tasks",
+                    "fields",
+                    "farms",
+                ):
                     await self.admin.execute(
                         f"DELETE FROM {table} WHERE tenant_id = $1::uuid", tenant
                     )
@@ -285,5 +299,516 @@ def test_the_farm_book_reads_follow_the_server_scope(monkeypatch, flag):
         seen = await _book(main, owner)
         assert seen["entries"] == sorted([a, b, none]) and seen["export_rows"] == 3, seen
         assert _total(seen["monthly"]) == a + b + none
+
+    _run(monkeypatch, flag, case)
+
+
+RING = "POLYGON((44.200 15.300, 44.204 15.300, 44.204 15.304, 44.200 15.304, 44.200 15.300))"
+WINDOW = {
+    "operation": "spraying",
+    "recommended": True,
+    "priority": 0.9,
+    "best": {
+        "time": "+3h",
+        "hour_offset": 3,
+        "operation": {
+            "operation": "spraying",
+            "score": 0.9,
+            "suitability": "optimal",
+            "safe": True,
+            "limiting_factors": [],
+        },
+    },
+}
+OK, HIDDEN, REFUSED = 200, (404, None), (403, "farm_access_denied")
+
+
+async def _written(live, field: str) -> tuple[int, ...]:
+    """Rows the two task paths can write for ``field``: tasks, decisions, work orders, events."""
+    count = live.admin.fetchval
+    return (
+        await count("SELECT count(*) FROM field_tasks WHERE field_id = $1", field),
+        await count("SELECT count(*) FROM decision_record WHERE field_id = $1", field),
+        await count("SELECT count(*) FROM work_orders WHERE field_id = $1", field),
+        await count(
+            "SELECT count(*) FROM events WHERE tenant_id = $1::uuid AND payload->>'field_id' = $2",
+            live.tenant,
+            field,
+        ),
+    )
+
+
+async def _ask_for_task(
+    main, live, user, field: str, path: str, *, create_field_task: bool = True
+) -> tuple[object, tuple[int, ...]]:
+    """``(200 or the refusal, rows written)`` of one request that asks for a task on ``field``."""
+    if path == "weather":
+        url = "/api/v1/weather/tasks/from-operation-plan"
+        body = {"field_id": field, "lat": 15.302, "lon": 44.202, "operation": "spraying"}
+        # Each request is its own: this measures who may write, not the replay.
+        body["notes"] = uuid.uuid4().hex
+    else:
+        url = "/api/v1/work-orders/from-recommendation"
+        rec = {"id": f"rec-{uuid.uuid4().hex[:8]}", "action": "irrigation"}
+        body = {"field_id": field, "recommendation": rec, "create_field_task": create_field_task}
+    before = await _written(live, field)
+    transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
+        r = await client.post(
+            url, json=body, headers={"Authorization": f"Bearer {main.create_token(user)}"}
+        )
+    rows = tuple(b - a for a, b in zip(before, await _written(live, field), strict=True))
+    if r.status_code == 200:
+        return OK, rows
+    detail = r.json().get("detail")
+    code = detail.get("reason_code") if isinstance(detail, dict) else None
+    return (r.status_code, None if code == "field_not_found" else code), rows
+
+
+async def _the_task_step_alone_refuses_too(live, user, field: str):
+    """The step called on a stored work order, without the route's own check before it."""
+    from api.routers.tasks import create_field_task_from_work_order
+    from fastapi import HTTPException
+
+    work_order = await live.admin.fetchval(
+        "INSERT INTO work_orders (tenant_id, field_id, wo_type, status, payload) VALUES"
+        " ($1::uuid, $2, 'irrigation', 'planned', '{}'::jsonb) RETURNING work_order_id::text",
+        live.tenant,
+        field,
+    )
+    before = await _written(live, field)
+    with pytest.raises(HTTPException) as refused:
+        await create_field_task_from_work_order(user, work_order)
+    assert refused.value.status_code == 403
+    assert await _written(live, field) == before
+
+
+@pytest.mark.parametrize("path", ["weather", "work-order"])
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_a_task_is_asked_of_its_owner_only_on_a_field_the_caller_may_write(monkeypatch, flag, path):
+    from tests_v9.field_task_owner_inprocess import install
+
+    main, _farm_scope = _platform()
+    from api import decision_service_client
+    from api.routers import weather as weather_router
+
+    async def plan(**_kwargs):
+        return {"operations": [WINDOW], "recommended_now": [WINDOW], "top_recommendation": WINDOW}
+
+    told: list[str] = []
+
+    async def record_decision(payload, *, tenant_id=None):
+        told.append(payload["field_id"])
+        return {"authoritative": True, "persisted": True, "decision_id": payload["decision_id"]}
+
+    monkeypatch.setattr(weather_router, "weather_operation_plan", plan)
+    # decision-service commits on its own: a request refused after it was told leaves a decision.
+    monkeypatch.setattr(decision_service_client, "record_decision", record_decision)
+    monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", "1")
+    install(monkeypatch, DSN)  # the task's owner, as the restricted role, with no farm scope
+    # What an accepted request writes: the task with its decision, or with its work order.
+    wrote = (1, 1, 0) if path == "weather" else (1, 0, 1)
+
+    async def case(main, live):
+        fields = {key: f"n06-{key}-0-{live.tag}" for key in ("a", "b", "none")}
+        await live.admin.execute(
+            "UPDATE fields SET geom = ST_GeomFromText($1, 4326) WHERE field_id = ANY($2)",
+            RING,
+            list(fields.values()),
+        )
+        await live.grant(f"g-{live.tag}", live.farm_a)
+        people = {
+            "owner": _user(live.tenant, "owner", f"o-{live.tag}"),
+            "granted": _user(live.tenant, "manager", f"g-{live.tag}"),
+            "ungranted": _user(live.tenant, "manager", f"m-{live.tag}"),
+        }
+        expected = {
+            "owner": {"a": OK, "b": OK, "none": OK},
+            "granted": {"a": OK, "b": HIDDEN, "none": REFUSED},
+            "ungranted": {"a": HIDDEN, "b": HIDDEN, "none": REFUSED},
+        }
+        for who, answers in expected.items():
+            for key, answer in answers.items():
+                answer = answer if flag else OK
+                told.clear()
+                got, rows = await _ask_for_task(main, live, people[who], fields[key], path)
+                assert got == answer, (who, key, got)
+                asked = [fields[key]] if answer == OK and path == "weather" else []
+                assert told == asked, (who, key, told)
+                if answer == OK:
+                    assert rows[:3] == wrote, (who, key, rows)
+                else:
+                    assert rows == (0, 0, 0, 0), (who, key, rows)
+        if flag and path == "work-order":
+            await _the_task_step_alone_refuses_too(live, people["granted"], fields["none"])
+            # The check is the task's: a work order that makes none is written as before it.
+            alone = (OK, (0, 0, 1))
+            for asks, link in ((False, "1"), (True, "0")):
+                monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", link)
+                got, rows = await _ask_for_task(
+                    main, live, people["granted"], fields["none"], path, create_field_task=asks
+                )
+                assert (got, rows[:3]) == alone, (asks, link, got, rows)
+
+    _run(monkeypatch, flag, case)
+
+
+def test_the_field_stays_on_its_farm_until_the_task_is_written(monkeypatch):
+    """The scope is checked before the owner is asked: another farm's manager must not move the
+    field in between, or the task would land on a farm its author may not write."""
+    from tests_v9.field_task_owner_inprocess import install
+
+    main, _farm_scope = _platform()
+    from api.routers import tasks as task_client
+    from api.routers import weather as weather_router
+
+    async def plan(**_kwargs):
+        return {"operations": [WINDOW], "recommended_now": [WINDOW], "top_recommendation": WINDOW}
+
+    monkeypatch.setattr(weather_router, "weather_operation_plan", plan)
+    monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", "1")
+    install(monkeypatch, DSN)
+    ask_the_owner = task_client._owner_call
+
+    async def case(main, live):
+        field, move = f"n06-a-0-{live.tag}", "UPDATE fields SET farm_id = $1 WHERE field_id = $2"
+        await live.admin.execute(
+            "UPDATE fields SET geom = ST_GeomFromText($1, 4326) WHERE field_id = $2", RING, field
+        )
+        await live.grant(f"g-{live.tag}", live.farm_a)
+        manager = _user(live.tenant, "manager", f"g-{live.tag}")
+        moves = []
+
+        async def move_it_meanwhile(method, path, *args, **kwargs):
+            if (method, path) == ("POST", task_client.OWNER_TASKS_PATH):
+                try:
+                    async with live.admin.transaction():
+                        await live.admin.execute("SET LOCAL lock_timeout = '200ms'")
+                        moves.append(await live.admin.execute(move, live.farm_b, field))
+                except asyncpg.LockNotAvailableError:
+                    moves.append("waits")
+            return await ask_the_owner(method, path, *args, **kwargs)
+
+        monkeypatch.setattr(task_client, "_owner_call", move_it_meanwhile)
+        for path in ("weather", "work-order"):
+            got, rows = await _ask_for_task(main, live, manager, field, path)
+            assert (got, rows[0]) == (OK, 1), (path, got, rows)
+        assert moves == ["waits", "waits"]
+        assert await live.admin.execute(move, live.farm_b, field) == "UPDATE 1"
+
+    _run(monkeypatch, "1", case)
+
+
+async def _plan(**_kwargs):
+    return {"operations": [WINDOW], "recommended_now": [WINDOW], "top_recommendation": WINDOW}
+
+
+def _slow_owner(monkeypatch, create):
+    """The task's owner, whose create call first awaits ``create(n)`` for its n-th call."""
+    from tests_v9.field_task_owner_inprocess import install
+
+    _platform()
+    from api.routers import tasks as task_client
+    from api.routers import weather as weather_router
+
+    monkeypatch.setattr(weather_router, "weather_operation_plan", _plan)
+    monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", "1")
+    install(monkeypatch, DSN)
+    ask, calls = task_client._owner_call, []
+
+    async def slow(method, path, *args, **kwargs):
+        if (method, path) == ("POST", task_client.OWNER_TASKS_PATH):
+            calls.append(path)
+            await create(len(calls))
+        return await ask(method, path, *args, **kwargs)
+
+    monkeypatch.setattr(task_client, "_owner_call", slow)
+
+
+async def _with_equal_requests(monkeypatch, main, live, pool_size: int, case):
+    """``case(send, client, field)``: ``send()`` is one and the same weather request each time."""
+    field = f"n06-a-0-{live.tag}"
+    await live.admin.execute(
+        "UPDATE fields SET geom = ST_GeomFromText($1, 4326) WHERE field_id = $2", RING, field
+    )
+    await live.grant(f"g-{live.tag}", live.farm_a)
+    token = main.create_token(_user(live.tenant, "manager", f"g-{live.tag}"))
+    body = {"field_id": field, "lat": 15.302, "lon": 44.202, "operation": "spraying"}
+    pool = await asyncpg.create_pool(DSN, min_size=pool_size, max_size=pool_size)
+    monkeypatch.setattr(main, "_DB_POOL", pool)
+    transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://platform",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+
+            def send():
+                return client.post("/api/v1/weather/tasks/from-operation-plan", json=body)
+
+            await case(send, client, field)
+    finally:
+        await pool.close()
+
+
+def _one_task(answers) -> bool:
+    named = {(r.json()["task"]["task_id"], r.json()["weather_decision_id"]) for r in answers}
+    return len(named) == 1 and None not in named.pop()
+
+
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_replays_of_one_request_do_not_queue_behind_one_another(monkeypatch, flag):
+    """Six equal requests: the first creates, then the other five are with the owner together. In
+    a queue of one they would hold a connection each for as long as the owner takes, times six."""
+    together = asyncio.Barrier(5)
+
+    async def create(nth: int):
+        if nth == 1:
+            await asyncio.sleep(0.3)  # the others are waiting for its lock by now
+        else:
+            await asyncio.wait_for(together.wait(), 5)
+
+    _slow_owner(monkeypatch, create)
+
+    async def case(main, live):
+        async def at_once(send, _client, field):
+            answers = await asyncio.gather(*(send() for _ in range(6)))
+            assert [r.status_code for r in answers] == [200] * 6, [r.text for r in answers]
+            assert sorted(r.json()["replayed"] for r in answers) == [False] + [True] * 5
+            assert _one_task(answers)
+            assert (await _written(live, field))[:2] == (1, 1)
+
+        await _with_equal_requests(monkeypatch, main, live, 8, at_once)
+
+    _run(monkeypatch, flag, case)
+
+
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_equal_requests_wait_a_short_time_for_a_hanging_owner(monkeypatch, flag):
+    """The first request's owner does not answer. The equal ones are told to try again and write
+    nothing, a request that has nothing to do with them gets a connection, and a retry afterwards
+    is the first one's task and decision."""
+    answer_now = asyncio.Event()
+
+    async def create(nth: int):
+        if nth == 1:
+            await answer_now.wait()
+
+    _slow_owner(monkeypatch, create)
+
+    async def case(main, live):
+        async def hanging(send, client, field):
+            requests = [asyncio.create_task(send()) for _ in range(4)]  # every connection
+            try:
+                await asyncio.sleep(0.2)
+                read = await asyncio.wait_for(client.get(f"/api/v1/fields/{field}"), 6)
+                assert read.status_code == 200, read.text
+                done, waiting = await asyncio.wait(requests, timeout=6)
+                assert (len(done), len(waiting)) == (3, 1)
+                for refused in (r.result() for r in done):
+                    assert refused.status_code == 503, refused.text
+                    assert refused.json()["detail"]["reason_code"] == "write_in_progress"
+                    assert refused.headers["Retry-After"] == "2"
+                assert (await _written(live, field))[:2] == (0, 0)
+            finally:
+                answer_now.set()
+                answers = await asyncio.gather(*requests)
+            first = next(r for r in answers if r.status_code == 200)
+            retry = await send()
+            assert (first.json()["replayed"], retry.json()["replayed"]) == (False, True)
+            assert _one_task([first, retry])
+            assert (await _written(live, field))[:2] == (1, 1)
+
+        await _with_equal_requests(monkeypatch, main, live, 4, hanging)
+
+    _run(monkeypatch, flag, case)
+
+
+def test_the_bounded_wait_is_the_locking_statements_alone(monkeypatch):
+    """The rest of the transaction keeps its own limit, and another failure is not "try again"."""
+
+    async def case(_main, live):
+        from api.idempotency import take_lock
+
+        async with live.admin.transaction():
+            await take_lock(live.admin, "SELECT pg_advisory_xact_lock($1::bigint)", 1)
+            assert await live.admin.fetchval("SHOW lock_timeout") == "0"
+        with pytest.raises(asyncpg.UndefinedTableError):
+            async with live.admin.transaction():
+                await take_lock(live.admin, "SELECT 1 FROM n06_no_such_table WHERE $1", True)
+
+    _run(monkeypatch, None, case)
+
+
+@pytest.mark.parametrize("path", ["weather", "work-order"])
+def test_a_task_waits_a_short_time_for_an_open_edit_of_its_field(monkeypatch, path):
+    """The field's lock is asked for under the farm scope: an edit that stays open is a 503 that
+    can be tried again and writes nothing, on both paths; also no work order without its task."""
+
+    async def create(_nth: int):
+        return None
+
+    _slow_owner(monkeypatch, create)
+
+    async def case(main, live):
+        field = f"n06-a-0-{live.tag}"
+        await live.admin.execute(
+            "UPDATE fields SET geom = ST_GeomFromText($1, 4326) WHERE field_id = $2", RING, field
+        )
+        await live.grant(f"g-{live.tag}", live.farm_a)
+        manager = _user(live.tenant, "manager", f"g-{live.tag}")
+        editor = await asyncpg.connect(ADMIN_DSN)
+        try:
+            edit = editor.transaction()
+            await edit.start()
+            await editor.execute("UPDATE fields SET name = 'open' WHERE field_id = $1", field)
+            got = await asyncio.wait_for(_ask_for_task(main, live, manager, field, path), 8)
+            await edit.commit()
+        finally:
+            await editor.close()
+        assert got == ((503, "write_in_progress"), (0, 0, 0, 0))
+        again, rows = await _ask_for_task(main, live, manager, field, path)
+        assert (again, rows[0]) == (OK, 1)
+
+    _run(monkeypatch, "1", case)
+
+
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_a_task_is_changed_only_by_a_caller_who_may_write_on_its_field(monkeypatch, flag):
+    """The owner changes any task of the tenant, so who may ask is the platform's own check."""
+    from tests_v9.field_task_owner_inprocess import install
+
+    main, _farm_scope = _platform()
+    install(monkeypatch, DSN)
+
+    async def case(main, live):
+        await live.grant(f"g-{live.tag}", live.farm_a)
+        people = {
+            "owner": (_user(live.tenant, "owner", f"o-{live.tag}"), {"a", "b", "none"}),
+            "granted": (_user(live.tenant, "manager", f"g-{live.tag}"), {"a"}),
+            "ungranted": (_user(live.tenant, "manager", f"m-{live.tag}"), set()),
+            "another tenant": (_user(live.other, "owner", f"x-{live.tag}"), set()),
+        }
+        transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
+            for who, (user, may_write) in people.items():
+                if flag is None and user.tenant_id == live.tenant:
+                    may_write = {"a", "b", "none"}
+                headers = {"Authorization": f"Bearer {main.create_token(user)}"}
+                for key in ("a", "b", "none"):
+                    task = await live.admin.fetchval(
+                        "INSERT INTO field_tasks (tenant_id, field_id, task_type, status)"
+                        " VALUES ($1::uuid, $2, 'irrigation', 'pending') RETURNING task_id::text",
+                        live.tenant,
+                        f"n06-{key}-0-{live.tag}",
+                    )
+                    r = await client.patch(
+                        f"/api/v1/tasks/{task}", json={"status": "in_progress"}, headers=headers
+                    )
+                    stored = await live.admin.fetchval(
+                        "SELECT status FROM field_tasks WHERE task_id = $1::uuid", task
+                    )
+                    allowed = key in may_write
+                    expected = (200, "in_progress") if allowed else (404, "pending")
+                    assert (r.status_code, stored) == expected, (who, key, r.text)
+
+    _run(monkeypatch, flag, case)
+
+
+def test_without_v287_only_the_owner_has_a_farm_scope(monkeypatch):
+    main, farm_scope = _platform()
+    from fastapi import HTTPException
+
+    async def case(main, live):
+        worker = _user(live.tenant, "worker", f"w-{live.tag}")
+        owner = _user(live.tenant, "owner", f"o-{live.tag}")
+        migrated = live.admin.transaction()
+        await migrated.start()
+        try:  # v287's table is away for this transaction only; the change is rolled back
+            await live.admin.execute("ALTER TABLE farm_access_grants RENAME TO n06_grants_away")
+            with pytest.raises(HTTPException) as refused:
+                await farm_scope.require_server_farm_scope(live.admin, worker)
+            await farm_scope.require_server_farm_scope(live.admin, owner)
+        finally:
+            await migrated.rollback()
+        assert (refused.value.status_code, refused.value.detail) == (503, "farm_scope_unavailable")
+        assert not worker.farm_scope_loaded and not worker.farm_access_all
+        assert owner.farm_scope_loaded and owner.farm_access_all
+
+    _run(monkeypatch, None, case)
+
+
+@pytest.mark.parametrize("flag", [None, "on"], ids=["flag-off", "flag-on"])
+def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch, flag):
+    _platform()
+    from api import service_token_auth
+
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    key = "test-agriai-field-assertion-key-with-more-than-32-characters"
+    token = "test-agriai-field-service-token"
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", key)
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", token)
+    monkeypatch.setattr(service_token_auth, "claim_assertion_once", lambda *args: None)
+
+    async def case(main, live):
+        agronomist = _user(live.tenant, "agronomist", f"a-{live.tag}")
+        owner = _user(live.tenant, "owner", f"o-{live.tag}")
+        viewer = _user(live.tenant, "viewer", f"v-{live.tag}")
+        foreign_owner = _user(live.other, "owner", f"f-{live.tag}")
+        await live.grant(agronomist.user_id, live.farm_a)
+
+        transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
+
+            async def check(
+                user, key_name, farm_id, status, *, caller="supervisor-agent", bearer=True
+            ):
+                field_id = f"n06-{key_name}-0-{live.tag}"
+                path = f"/internal/fields/{field_id}/state"
+                headers = tenant_assertion_headers(
+                    key=key,
+                    key_id="current",
+                    service=caller,
+                    tenant_id=user.tenant_id,
+                    method="GET",
+                    path=path,
+                )
+                headers["X-Agent-Token"] = token
+                if bearer:
+                    headers["Authorization"] = f"Bearer {main.create_token(user)}"
+                result = await client.get(
+                    path,
+                    params={"tenant_id": user.tenant_id, "agriai_farm_id": farm_id},
+                    headers=headers,
+                )
+                assert result.status_code == status, result.text
+                if status == 200:
+                    assert result.json() == {
+                        "status": "authorized",
+                        "tenant_id": user.tenant_id,
+                        "user_id": user.user_id,
+                        "farm_id": farm_id,
+                        "field_id": field_id,
+                    }
+
+            await check(agronomist, "a", live.farm_a, 200)
+            await check(agronomist, "b", live.farm_a, 404)
+            await check(agronomist, "b", live.farm_b, 404)
+            await check(owner, "b", live.farm_b, 200)
+            await check(owner, "none", live.farm_a, 404)
+            await check(viewer, "a", live.farm_a, 403)
+            await check(foreign_owner, "a", live.farm_a, 404)
+            await check(owner, "a", live.farm_a, 401, bearer=False)
+            await check(owner, "a", live.farm_a, 403, caller="ai_agronomist")
+            await live.admin.execute(
+                "UPDATE farm_access_grants SET is_active = false"
+                " WHERE tenant_id = $1::uuid AND user_id = $2 AND farm_id = $3",
+                live.tenant,
+                agronomist.user_id,
+                live.farm_a,
+            )
+            await check(agronomist, "a", live.farm_a, 404)
 
     _run(monkeypatch, flag, case)

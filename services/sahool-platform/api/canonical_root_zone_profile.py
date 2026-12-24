@@ -25,6 +25,16 @@ MAX_PROFILE_AGE_DAYS = 730.0
 _DEPTH_TOLERANCE_CM = 1e-6
 
 
+def _utc_instant(text: str) -> datetime:
+    """An ISO stamp in UTC; without an offset it is read as UTC, never as the server's zone.
+
+    Raises ``ValueError`` when unreadable and ``OverflowError`` for a stamp whose UTC instant
+    falls outside the calendar (year 1 with a positive offset).
+    """
+    parsed = datetime.fromisoformat(text)
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).astimezone(UTC)
+
+
 def _digest(payload: Any) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
     return hashlib.sha256(raw).hexdigest()
@@ -209,11 +219,11 @@ def build_canonical_root_zone_profile(
     profile_age_days = None
     if generated_raw:
         try:
-            generated = datetime.fromisoformat(str(generated_raw).replace("Z", "+00:00"))
-            profile_age_days = max(0.0, (now - generated.astimezone(UTC)).total_seconds() / 86400.0)
+            generated = _utc_instant(str(generated_raw))
+            profile_age_days = max(0.0, (now - generated).total_seconds() / 86400.0)
             if profile_age_days > MAX_PROFILE_AGE_DAYS:
                 limitations.append("soil hydraulic profile is stale")
-        except (ValueError, TypeError):
+        except (ValueError, OverflowError):
             limitations.append("soil hydraulic profile timestamp invalid")
     else:
         limitations.append("soil hydraulic profile timestamp missing")
@@ -288,6 +298,18 @@ def build_canonical_root_zone_profile(
     return CanonicalRootZoneProfile(**base, profile_digest=_digest(base))
 
 
+def _stored_instant(value: str, *, fallback: str) -> datetime:
+    """The instant bound to ``timestamptz``: asyncpg takes a ``datetime``, never its text.
+
+    An unreadable stamp from soil-service is already named in the profile's limitations and makes
+    it non-operational; the row then carries the evaluation time instead of failing the field.
+    """
+    try:
+        return _utc_instant(value)
+    except (ValueError, OverflowError):
+        return _utc_instant(fallback)
+
+
 async def persist_canonical_root_zone_profile(conn, profile: CanonicalRootZoneProfile) -> None:
     """Persist an immutable, tenant-scoped snapshot for evidence and replay."""
     payload = profile.to_dict()
@@ -307,7 +329,7 @@ async def persist_canonical_root_zone_profile(conn, profile: CanonicalRootZonePr
         profile.soil_hydraulic_profile_id,
         profile.source_soil_profile_hash,
         profile.root_policy_id,
-        profile.effective_at,
+        _stored_instant(profile.effective_at, fallback=profile.generated_at),
         profile.quality_status,
         profile.operational_eligible,
         profile.root_depth_m,
@@ -374,6 +396,9 @@ async def resolve_canonical_root_zone_profile(
 
     if policy is None:
         return {"status": "blocked", "reason": "validated_crop_root_policy_missing"}
+    policy = dict(policy)
+    if isinstance(policy.get("evidence_ids"), str):  # asyncpg returns jsonb as its text
+        policy["evidence_ids"] = json.loads(policy["evidence_ids"])
     async with released(conn):  # PERF-09: no pooled connection is held across this HTTP call
         soil_profile = await get_soil_hydraulic_profile(tenant_id=tenant_id, field_id=field_id)
     if soil_profile is None:

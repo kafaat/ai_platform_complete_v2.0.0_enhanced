@@ -7,7 +7,7 @@ routes remain service-token protected and preserve their paths/contracts.
 from __future__ import annotations
 
 import asyncio
-from uuid import UUID
+from typing import Annotated
 
 from core.authorization import Permission
 from core.canonical_field_state import compose_canonical_field_state
@@ -16,14 +16,18 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 
 from api import api_models, platform_runtime, soil_hydraulic_client
 from api.connection_lease import TenantConnectionLease, released
-from api.farm_scope import enforcement_requested
-from api.service_token_auth import (
-    ACTUATOR_WATER,
-    _require_service_token,
-    verify_platform_internal_tenant,
-    verify_request_tenant,
+from api.farm_scope import (
+    allowed_on_server_farm,
+    enforcement_requested,
+    require_server_farm_scope,
 )
-from shared.security.gateway_deps import request_path
+from api.persisted_canonical_repositories import log_contradicting_schedules
+from api.service_token_auth import (
+    _require_service_token,
+    verify_actuator_water_preopen,
+    verify_platform_internal_tenant,
+)
+from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 router = APIRouter()
 
@@ -84,27 +88,10 @@ def _require_field_state_service(
     water_preopen: bool = Query(False),
     x_agent_token: str | None = Header(None, alias="X-Agent-Token"),
 ) -> None:
-    if not water_preopen:
+    if water_preopen:
+        verify_actuator_water_preopen(request, tenant_id)
+    else:
         _require_service_token(x_agent_token)
-        return
-    try:
-        if str(UUID(tenant_id)) != tenant_id:
-            raise ValueError("noncanonical tenant")
-    except ValueError as exc:
-        raise HTTPException(422, "invalid_water_preopen_tenant") from exc
-    keys = [name for name, _ in request.query_params.multi_items()]
-    allowed = {"tenant_id", "water_preopen", "device_id", "duration_ms", "execution_request_id"}
-    if len(keys) != len(set(keys)) or not set(keys) <= allowed:
-        raise HTTPException(422, "invalid_water_preopen_parameters")
-    # The internal action is selected by query. Bind exact device, window and request to it.
-    raw_query = request.scope["query_string"].decode("latin-1")
-    verify_request_tenant(
-        ACTUATOR_WATER,
-        method=request.method,
-        path=f"{request_path(request)}?{raw_query}",
-        tenant_id=tenant_id,
-        headers=request.headers,
-    )
 
 
 @router.get("/internal/fields/{field_id}/state")
@@ -141,6 +128,7 @@ async def internal_field_state(
     replay_authorization: bool = False,
     projection_read_only: bool = False,
     advice_receipt_id: str | None = None,
+    agriai_farm_id: Annotated[str | None, Query(min_length=1, max_length=50)] = None,
 ):
     """الحالة القانونيّة للحقل لقنوات الخدمة (supervisor→guardrails).
 
@@ -178,6 +166,16 @@ async def internal_field_state(
 
     # W0-05 (fields-5): the shared token says "a service"; the assertion says which tenant.
     await asyncio.to_thread(verify_platform_internal_tenant, request, tenant_id)
+    if agriai_farm_id is not None:
+        if request.headers.getlist("x-service-name") != ["supervisor-agent"]:
+            raise HTTPException(403, "agriai_caller_forbidden")
+        if not request.headers.getlist("authorization"):
+            raise HTTPException(401, "field_actor_required")
+        actor = await asyncio.to_thread(
+            _internal_actor, request, tenant_id, require_field_access=True
+        )
+        _require_agriai_request(user=actor, request=request)
+        return await _authorize_agriai_field(actor, field_id, agriai_farm_id)
     actor = await asyncio.to_thread(_internal_actor, request, tenant_id, require_field_access=True)
     if advice_receipt_id is not None:
         return await _advice_receipt_for_field(actor, field_id, advice_receipt_id)
@@ -560,7 +558,8 @@ async def bind_advice_receipt(
 
 # F8: the owner reads its own stored, recommendation-only irrigation schedules. SELECT only;
 # the tenant is bound by RLS (tenant_connection) AND by this predicate.
-_STORED_IRRIGATION_PROPOSALS_SQL = """
+_STORED_IRRIGATION_PROPOSALS_SQL = (
+    """
 SELECT schedule_id::text AS schedule_id, tenant_id::text AS tenant_id, field_id, season_id,
        solver_version, status, recommendation_only, execution_allowed, horizon_start,
        horizon_hours, initial_depletion_mm, required_refill_mm, scheduled_irrigation_mm,
@@ -589,9 +588,12 @@ SELECT schedule_id::text AS schedule_id, tenant_id::text AS tenant_id, field_id,
                   s.payload->>'decision'='irrigate'
                   AND s.scheduled_irrigation_mm>0 AND s.scheduled_volume_m3>0
                   AND f.area_ha>0
-                  -- Depth and volume are each rounded to six places per hour.
+                  -- Depth and volume are each rounded to six places per hour. The volume is
+                  -- pumped water: it fills the gross depth.
                   AND abs(s.scheduled_volume_m3::numeric
-                        - s.scheduled_irrigation_mm::numeric * 10 * f.area_ha)
+                        - """
+    + DEPTH_BEHIND_VOLUME_SQL
+    + """ * 10 * f.area_ha)
                       <= (s.horizon_hours + 1) * 0.0000005 * (1 + 10 * f.area_ha)
               )
           )
@@ -604,6 +606,7 @@ SELECT schedule_id::text AS schedule_id, tenant_id::text AS tenant_id, field_id,
  ORDER BY created_at DESC
  LIMIT 10
 """
+)
 
 
 async def load_stored_engine_proposals(conn, *, tenant_id: str, field_id: str) -> dict:
@@ -617,6 +620,7 @@ async def load_stored_engine_proposals(conn, *, tenant_id: str, field_id: str) -
         return review.disabled_envelope(tenant_id=tenant_id, field_id=field_id)
     tenant_id = str(UUID(str(tenant_id)))
     rows = await conn.fetch(_STORED_IRRIGATION_PROPOSALS_SQL, tenant_id, field_id)
+    await log_contradicting_schedules(conn, tenant_id=tenant_id, field_id=field_id)
     return review.build_review(rows, tenant_id=tenant_id, field_id=field_id, now=datetime.now(UTC))
 
 
@@ -748,3 +752,37 @@ async def _compose_canonical(conn, *, tenant_id: str, field_id: str) -> dict:
         spectral=spectral_payload,
     )
     return state.to_dict()
+
+
+_require_agriai_request = platform_runtime.require_permission(
+    Permission.RECOMMENDATION_REQUEST, strict_revocation=True
+)
+
+
+async def _authorize_agriai_field(actor: UserSchema, field_id: str, expected_farm: str) -> dict:
+    """Verify the current field-to-farm relationship and the actor's current grant."""
+    try:
+        async with platform_runtime.tenant_connection(actor) as conn:
+            await require_server_farm_scope(conn, actor)
+            farm_id = await conn.fetchval(
+                """SELECT f.farm_id FROM fields f
+                   JOIN farms p ON p.tenant_id = f.tenant_id AND p.farm_id = f.farm_id
+                   WHERE f.tenant_id = $1::uuid AND f.field_id = $2""",
+                str(actor.tenant_id),
+                field_id,
+            )
+            if farm_id != expected_farm or not allowed_on_server_farm(
+                actor, Permission.RECOMMENDATION_REQUEST, farm_id
+            ):
+                raise HTTPException(404, "agriai_field_not_found")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise platform_runtime._db_unavailable("التحقق من صلاحية محاكاة الحقل", exc) from exc
+    return {
+        "status": "authorized",
+        "tenant_id": str(actor.tenant_id),
+        "user_id": str(actor.user_id),
+        "farm_id": farm_id,
+        "field_id": field_id,
+    }

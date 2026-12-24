@@ -11,7 +11,7 @@
 
 | Service | Planned probes | Valid evidence | Runtime verified |
 |---|---:|---:|---|
-| actuator-service | 4 | 0 | false |
+| actuator-service | 5 | 0 | false |
 | agriai-engine | 4 | 0 | false |
 | ai_agronomist | 4 | 0 | false |
 | auth | 4 | 0 | false |

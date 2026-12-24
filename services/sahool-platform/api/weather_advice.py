@@ -16,6 +16,9 @@ api/weather_advice.py — منطق صرف (pure) لتوصية الريّ ومخ�
 
 from __future__ import annotations
 
+import json
+from uuid import NAMESPACE_URL, uuid5
+
 from core.crop_cards.loader import crop_diseases
 
 # H5 — تصحيح ملوحة محافظ: نُعيد استخدام رياضيّات Maas-Hoffman من نواة FAO-56
@@ -636,6 +639,58 @@ def _weather_runtime_smoke_plan() -> dict:
             "cd frontend && npm run e2e:weather-smoke -- --project=chromium",
         ],
     }
+
+
+async def task_exists_under(conn, user, key: str) -> bool:
+    """Whether the task of request ``key`` exists, one request per key at a time.
+
+    The first one keeps the lock until its transaction ends, so equal requests that arrive
+    together find its task instead of each recording a decision of its own. They wait for it a
+    short time (``take_lock``: 503, nothing written), and give the lock back as soon as they see
+    the task: a replay creates nothing, so the replays need not queue behind one another.
+    """
+    from api.idempotency import take_lock
+    from api.routers.tasks import stored_owner_task
+
+    turn = conn.transaction()  # a savepoint: rolling it back releases the lock taken in it
+    await turn.start()
+    await take_lock(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"weather-task:{user.tenant_id}:{key}",
+    )
+    exists = await stored_owner_task(conn, user.tenant_id, key) is not None
+    await (turn.rollback() if exists else turn.commit())
+    return exists
+
+
+def weather_task_decision_id(user, record: dict, key: str) -> str:
+    """The id of ``record`` for request ``key``: another forecast or user is another decision."""
+    content = [str(user.tenant_id), key, str(user.user_id), record]
+    raw = json.dumps(content, sort_keys=True, ensure_ascii=False, default=str)
+    return f"weather-{uuid5(NAMESPACE_URL, raw).hex}"  # the column is VARCHAR(40)
+
+
+async def decision_of_stored_task(conn, user, record: dict, decision_id: str | None) -> str | None:
+    """The decision of a task that already existed (its owner names it); ``record["why_ar"]``
+    becomes that decision's reason.
+
+    None when the owner names none, or the platform holds no such record (the owner's answer was
+    lost and the platform's row was rolled back). With decision-service as the record's owner the
+    id comes without its reason, which the platform does not hold.
+    """
+    from api.decision_sor_mode import get_platform_decision_sor_mode
+    from api.routers.decision_record import stored_decision
+
+    record["why_ar"] = None
+    if decision_id is None or get_platform_decision_sor_mode().strict_decision_service_required:
+        return decision_id
+    row = await stored_decision(conn, decision_id)
+    if row is None:
+        return None
+    value = row["decision_value"]  # text, unless the connection decodes jsonb
+    record["why_ar"] = (json.loads(value) if isinstance(value, str) else value).get("why_ar")
+    return decision_id
 
 
 def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:

@@ -14,11 +14,11 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '5c709ba00308bb69aca7f744bf5d0cf1689dfa21f83914fec98b51eb55aaaf4d';
+export const PLATFORM_CATALOG_FINGERPRINT = 'ed3824fb78386c3b16087bfe7d60195fe6f601ef8abd01e5d9e9cdf9c893ac28';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
-  "capabilities": 854,
+  "capabilities": 857,
   "capabilities_approval_gated": 6,
   "capabilities_field_scoped": 101,
   "capabilities_idempotent": 80,
@@ -29,14 +29,14 @@ export const PLATFORM_CATALOG_COUNTS = {
   "duplicate_groups_classified": 12,
   "indicator_products": 34,
   "ownership_conflicts": 0,
-  "route_rows": 1194,
+  "route_rows": 1206,
   "ui_waivers": 55,
-  "unique_method_path": 1071
+  "unique_method_path": 1082
 } as const;
 
 export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
   {
-    "capabilityCount": 4,
+    "capabilityCount": 5,
     "domain": "execution",
     "id": "actuator-service",
     "tested": true,
@@ -99,7 +99,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "consumed"
   },
   {
-    "capabilityCount": 9,
+    "capabilityCount": 10,
     "domain": "fields-internal",
     "id": "field-management-service",
     "tested": true,
@@ -306,7 +306,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "consumed"
   },
   {
-    "capabilityCount": 7,
+    "capabilityCount": 8,
     "domain": "agents",
     "id": "supervisor-agent",
     "tested": true,

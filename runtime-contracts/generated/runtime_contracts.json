@@ -26,6 +26,7 @@
         "ACTUATOR_DISPATCH_POLL_SECONDS",
         "ACTUATOR_DISPATCH_RISK_ALLOWLIST",
         "ACTUATOR_DISPATCH_TENANT_IDS",
+        "ACTUATOR_END_CLOSE_TENANT_IDS",
         "ACTUATOR_IDEMPOTENCY_MODE",
         "ACTUATOR_LEGACY_V1_DEVICES",
         "ACTUATOR_MODE",
@@ -33,6 +34,7 @@
         "ACTUATOR_WATER_PLATFORM_URL",
         "DATABASE_URL",
         "DECISION_SERVICE_URL",
+        "FEATURE_ACTUATOR_END_CLOSE",
         "FEATURE_AUTOMATION_RULES_ACTUATION",
         "FEATURE_DEVICE_MESH_TELEMETRY",
         "FEATURE_DISPATCH_ACTUATOR",
@@ -58,6 +60,7 @@
           "/healthz"
         ],
         "metrics": [
+          "/metrics",
           "/v1/idempotency/metrics"
         ],
         "readiness": [
@@ -703,6 +706,7 @@
         "FIELD_SERVICE_TENANT_ASSERTION_PREVIOUS_KEY_ID",
         "FM_SCOUTING_VERIFICATION_ENABLED",
         "SAHOOL_ENV",
+        "SAHOOL_FARM_SCOPE_ENFORCE",
         "SCOUTING_DRAFT_ADVISOR_URL",
         "SCOUTING_DRAFT_PLATFORM_URL",
         "SERVICE_VERSION",
@@ -736,6 +740,8 @@
         ],
         "metrics": [],
         "routes": [
+          "services/field-management-service/fm_corrective_findings.py",
+          "services/field-management-service/fm_farm_assets.py",
           "services/field-management-service/fm_scouting_drafts.py",
           "services/field-management-service/fm_scouting_tasks.py",
           "services/field-management-service/fm_task_authority.py",
@@ -1989,6 +1995,8 @@
         "APPLY_NDVI_THRESHOLDS",
         "APP_ENV",
         "AQUACROP_ENABLED",
+        "AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED",
+        "AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS",
         "CANONICAL_LEARNING_DURABLE",
         "CANONICAL_LEARNING_HANDOFF_TIMEOUT_SECONDS",
         "COMPOSE_SERVER_AUTHORITATIVE_SPECTRAL_ENABLED",
@@ -2177,6 +2185,7 @@
           "services/sahool-platform/api/idempotency.py",
           "services/sahool-platform/api/imagery_automation.py",
           "services/sahool-platform/api/irrigation_activation_gate.py",
+          "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
           "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
           "services/sahool-platform/api/irrigation_recommendation_policy.py",
           "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
@@ -2808,6 +2817,7 @@
         "configuration": [
           "services/supervisor-agent/main.py",
           "services/supervisor-agent/router_registry.py",
+          "services/supervisor-agent/routers/agriai.py",
           "services/supervisor-agent/server_facts.py",
           "services/supervisor-agent/skills/advisory_skill.py",
           "services/supervisor-agent/skills/crop_model_skill.py",
@@ -2819,6 +2829,7 @@
         ],
         "routes": [
           "services/supervisor-agent/routers/agent.py",
+          "services/supervisor-agent/routers/agriai.py",
           "services/supervisor-agent/routers/health.py"
         ],
         "tracing": []

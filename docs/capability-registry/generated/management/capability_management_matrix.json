@@ -1322,7 +1322,7 @@
         "mobile": true,
         "tests": true,
         "governance": false,
-        "other_evidence": false
+        "other_evidence": true
       },
       "coverage_dimension_count": 7,
       "dependency_count": 1,

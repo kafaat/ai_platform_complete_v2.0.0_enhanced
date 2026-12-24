@@ -20,7 +20,7 @@
 | VERIFIED-SUCCESS-ON-PUBLISH-ONLY-RECEIPT-01 | `verified_success` كان يُسجَّل فوق إيصال `accepted` يعني «نُشر» لا «أقرّ الجهاز» (وحتى في المحاكاة) ثمّ يقرؤه التعلّم حقيقة؛ صار يُرفض للمعدّات بلا وضعٍ حقيقيّ وإقرار جهاز — وبما أنّ المشغّل لا يحمل الإقرار بعد فكلّ نجاحٍ مُعدّاتيّ يُرفض الآن (صادق، لا خلل) | decision · learning | [`decision-service/persistence.py:2335`](../../services/decision-service/persistence.py) | fixed |
 | ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01 | الإيقاف الطارئ يحجب أمر الإغلاق أيضاً ويفشل مغلقاً عند تعطّل القاعدة فلا يُغلَق صمّام في الطوارئ؛ المساعد `is_safe_direction` في `shared/` دخل، واستدعاؤه في `actuator_runtime.py`/`routers/commands.py` مجمَّد في GATE-01 وفيه قرار مالك سابق ⇒ رقعة جاهزة بانتظار الحكم | actuation · safety | [`shared/actuation_killswitch.py:62`](../../shared/actuation_killswitch.py) · [`actuator_runtime.py:989`](../../services/actuator-service/actuator_runtime.py) | open — **منفَّذ على فرع `fix/actuator-cmd-signing-v2` (2026-11-12) في التزامٍ مستقلّ قابل للإسقاط، غير مدموج:** المسارات الأربعة تمرّر الأمر إلى `is_actuation_halted` (اليدويّ [`routers/commands.py:64`](../../services/actuator-service/routers/commands.py)، والإرسال قبل المطالبة [`actuator_runtime.py:372`](../../services/actuator-service/actuator_runtime.py) وبعدها، والقواعد، والتعويض عبر [`_consult_killswitch`](../../services/actuator-service/actuator_runtime.py))؛ وطلبُ OPEN المحجوز صار `continue` لا `return` فلا يحجب CLOSE خلفه. يبقى open: حكمُ المالك المسجَّل هنا لم يُتَّخذ في هذه الجلسة، والملفّان مجمَّدان في GATE-01. |
 | ACTUATOR-OPEN-WITHOUT-DURATION-01 | أوامر الفتح بلا مدّة تُقبَل (عدا `irrigate`) فيبقى الصمّام مفتوحاً حتى سقف البرنامج الثابت 30 دقيقة؛ الإصلاح في رقعة GATE-01 | actuation · safety | [`actuator_runtime.py:702`](../../services/actuator-service/actuator_runtime.py) | open |
-| APPLIED-IRRIGATION-NEVER-MEASURED-01 | جداول as-applied تُقرأ ولا منتِج لها، والبرنامج الثابت بلا مدخل تدفّق، والإغلاق الآليّ يُنشَر على الشبكة المحلّيّة لا MQTT ⇒ الماء المُطبَّق لا يُقاس، ونتيجة الري محسوبة لا مَقيسة | actuation · learning | [`canonical_as_applied_irrigation.py:21`](../../services/sahool-platform/api/canonical_as_applied_irrigation.py) · [`irrigation_closed_loop_runtime.py:195`](../../services/sahool-platform/api/irrigation_closed_loop_runtime.py) — 2026-12-23: المنتِج والمستهلكون على الفرع `claude/as-applied-irrigation-measured-20261223` (ADR-0049، v316: مقيس/مشتقّ/مؤقّت، إعادة الإرسال لا تُكرِّر، القرار التالي والنتيجة يقرآن المقيس)؛ يبقى: لا مستدعٍ تشغيليّ للمنتِج من مسار الإرسال، والإغلاق الآليّ في البرنامج الثابت على الشبكة المحلّيّة، ولا مدخل تدفّق فيه | open |
+| APPLIED-IRRIGATION-NEVER-MEASURED-01 | جداول as-applied تُقرأ ولا منتِج لها، والبرنامج الثابت بلا مدخل تدفّق، والإغلاق الآليّ يُنشَر على الشبكة المحلّيّة لا MQTT ⇒ الماء المُطبَّق لا يُقاس، ونتيجة الري محسوبة لا مَقيسة | actuation · learning | [`canonical_as_applied_irrigation.py:21`](../../services/sahool-platform/api/canonical_as_applied_irrigation.py) · [`irrigation_closed_loop_runtime.py:195`](../../services/sahool-platform/api/irrigation_closed_loop_runtime.py) — 2026-12-23: المنتِج والمستهلكون على الفرع `claude/as-applied-irrigation-measured-20261223` (ADR-0049، v316: مقيس/مشتقّ/مؤقّت، إعادة الإرسال لا تُكرِّر، القرار التالي والنتيجة يقرآن المقيس)؛ 2026-12-24: مهمّة المُجدوِل `automatic_irrigation_settlement` تستدعي المنتِج من الصفوف الدائمة (مُطفأة افتراضاً، شروطها في `.env.example`)؛ يبقى: لا قياس على جهاز حقيقيّ، ولا تسوية حجزٍ آليّ، والإغلاق الآليّ في البرنامج الثابت على الشبكة المحلّيّة، ولا مدخل تدفّق فيه | open |
 | WATERLOGGING-NEVER-BLOCKS-IRRIGATION-01 | تقييم الصرف لا قارئ له في المنصّة، و`natural_outlet_score` مطلوب ولا يُقرأ، والعمق المجهول للماء الجوفيّ يُحسَب صفر خطر ⇒ الغمر لا يوقف الري | drainage · irrigation | [`soil-service/p3_products.py:178`](../../services/soil-service/p3_products.py) · [`irrigation_recommendation_policy.py:37`](../../services/sahool-platform/api/irrigation_recommendation_policy.py) | fixed |
 | NUTRIENT-UNKNOWN-SUPPLY-AS-ZERO-01 | N المجهول كان يُحسَب صفراً ⇒ «سمّد» بثقة 1.0؛ صار المجهول غير قابل للتنفيذ لكلّ عنصر والثقة تنخفض بكلّ قيد، والدفاتر الموازية في `unified_decision.py` تُعلَن امتصاصاً مُنمذَجاً لا جرعة | nutrients | [`api/canonical_nutrient_ledger.py:213`](../../services/sahool-platform/api/canonical_nutrient_ledger.py) · [`api/unified_decision.py:380`](../../services/sahool-platform/api/unified_decision.py) | fixed |
 | UNKNOWN-AND-PERENNIAL-CROP-OUTPUTS-01 | محصول مجهول كان يُعطى غلّة رقميّة ومرحلة مختلَقة، والمعمّرات تتلقّى «تأخّر الحصاد»، و6 من 8 تسميات الواجهة لا تُحَلّ إلى البطاقات، و«ذرة» تُحَلّ sorghum مرّة وmaize أخرى؛ صار المحلِّل واحداً من البطاقات (name_ar/aliases) و«ذرة» = sorghum موحّداً | crops · season | [`api/season_simulation.py:139`](../../services/sahool-platform/api/season_simulation.py) · [`api/recommendations_hub.py:251`](../../services/sahool-platform/api/recommendations_hub.py) | fixed |
@@ -11325,6 +11325,44 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/ai_agronomist/approval.py:210-216` (`emit_audit` يكتب تحذيراً ويعيد `False` عند فشل الحفظ)، و`services/ai_agronomist/tool_loop.py:290` (الحلقة لا تقرأ ما أعاده).
 - **الأثر:** حين يفشل مخزن التدقيق تُستعمل نتيجة الأداة في الجواب، ولا يعرف المستخدم ولا المراجع أنّ سجلّ استعمالها غير محفوظ. يبقى تحذير في السجلّ، وعدّ في `usage()["not_written"]`. قرارات الموافقة والتسليم ليست من هذا: تلك تعيد 503.
 - **شرط الإغلاق:** نتيجة الأداة وجواب المحادثة يحملان حقلاً صريحاً حين لا يُحفظ التدقيق، باختبار يفشل بلا الحقل. وهل يُمنع الجواب حينها أم يُعلَّم فقط: قرار المالك.
+
+## INSPECTION-FINDING-NO-CORRECTIVE-ACTION-01 — التفتيش المعتمَد يقول إنّ شيئاً مخالف ولا يتبعه إجراء
+
+- **الحالة:** open — الإصلاح على الفرع `claude/farmland-wave5-corrective-asbuilt-assets-20261224`، غير مدفوع ولا مدموج، وv320 غير مطبَّقة. القرار في `docs/adr/ADR-0057-corrective-findings-assets-as-built.md` (مقترح).
+- **المصدر:** `docs/farmland/PHASE2_BASELINE_main_35c305c2.md` القسم 07، وأُعيد التحقّق على `main` عند `04561a659`: لا جدول ولا مسار لمخالفة أو إجراء تصحيحيّ. الموجود ربط الصيانة بدليل التفتيش وحده (`migrations/v295_inspection_maintenance_reference.sql`).
+- **الإصلاح (على الفرع):** `corrective_findings` و`corrective_finding_events` في `migrations/v320_corrective_findings_assets_as_built.sql`، والمسارات في `services/field-management-service/fm_corrective_findings.py`. المخالفة من نسخة دليل معتمَدة وحاليّة؛ لا يُتمّ الإجراء إلا صاحبه؛ ولا يغلقه من نفّذه؛ والإغلاق بدليل معتمَد سُجِّل بعد الإجراء؛ والسجلّ لا يُعدَّل. مخالفة على معدّة لا تتمّ إلا بسجلّ صيانة `done` لها.
+- **الشاهد:** `tests_v9/test_corrective_findings_assets_live_pg.py` بالدور المقيَّد، و`services/field-management-service/tests/test_corrective_findings_assets_unit.py`. الاختبار الحيّ كشف عيباً في v320 قبل أوّل التزام: سجلّ plpgsql غير مُسنَد كان يُسقِط كلّ انتقال بلا صيانة بـ503.
+- **شرط الإغلاق:** دمج الطلب بعد CI والمراجعة المستقلّة وإيصال المختبر (`migrations/**` حسّاس)، ثمّ تطبيق v320 بقرار المالك.
+
+## FARM-ASSET-REGISTER-MISSING-01 — لا هويّة للخزّان والطريق والمبنى والخطّ الرئيسيّ ولا علاقة بين المضخّة وبئرها
+
+- **الحالة:** open — الإصلاح على الفرع نفسه وبالهجرة نفسها، غير مدفوع ولا مدموج.
+- **المصدر:** `docs/farmland/PHASE2_BASELINE_main_35c305c2.md` القسم 07 («generic asset registry/hierarchy/geometry»).
+- **الإصلاح (على الفرع):** `farm_assets` و`farm_asset_revisions`، والمسارات في `services/field-management-service/fm_farm_assets.py`: هويّة، وأصل أب اختياريّ في المزرعة نفسها، وهندسة، وحالة، بمراجعات لا تُعدَّل. الأصل يشير إلى الصفّ القائم (معدّة أو بئر أو مضخّة أو آلة أو عقدة هيدروليكيّة) ويقرؤه حيّاً ولا ينسخه.
+- **الحدّ:** لا مرجع إلى `irrigation_mainlines`، لأنّ لا كاتب له في الشفرة. ومرجع خاطئ يُصحَّح بإخراج الأصل من الخدمة نهائيّاً (`retired`) وتسجيل غيره.
+- **شرط الإغلاق:** كالسابقة.
+
+## AS-BUILT-NOT-RECORDED-AGAINST-DESIGN-01 — لا سجلّ لما نُفِّذ فعلاً مقابل ما صُمِّم
+
+- **الحالة:** open — الإصلاح على الفرع نفسه وبالهجرة نفسها، غير مدفوع ولا مدموج.
+- **المصدر:** `docs/farmland/PHASE2_BASELINE_main_35c305c2.md` القسم 07 («as-built»).
+- **الإصلاح (على الفرع):** `asset_as_built_versions`، والمقارنة في `services/field-management-service/fm_as_built.py`. كلّ نسخة تسمّي التصميم المخزَّن (v185) بمعرّفه وبصمته ودليل تفتيش معتمَداً؛ والاختلاف يُرفض حتّى يُكتب سببه، والقيد نفسه في الجدول؛ وما لم يُقَس يُخزَّن `as_built_unknown`.
+- **الحدّ:** يُسجَّل على أصل فقط: تصميم بلا أصل مسجَّل لا سجلّ له. ولا سماحيّة في المقارنة، لأنّ لا سماحيّة معتمدة لكلّ كمّيّة. ومخطّطات v185 لا تحمل هندسة، فتُقارَن الهندسة المقيسة بالمسجَّلة للأصل.
+- **شرط الإغلاق:** كالسابقة.
+
+## FARMLAND-WAVE5-REMAINING-01 — ما بقي من الموجة الخامسة بعد v320
+
+- **الحالة:** open — لا إصلاح بعد.
+- **المصدر:** `docs/farmland/PHASE2_BASELINE_main_35c305c2.md` القسم 07.
+- **الباقي:** (1) خطط تفتيش ونماذج قبول مبنيّة على بنود المعايير. (2) البند المسمّى في المخالفة مُصرَّح لا مُتحقَّق: السجلّ شفرة داخل `services/soil-service/standards_registry.py` بلا مسار بحث، والجواب يقول `declared_not_checked`. (3) لا شاشة ويب أو جوّال للمخالفات والأصول، ولا طبقة أصول على الخريطة. (4) الصيانة التنبّئيّة. (5) لا حدث ولا إشعار عند تأخّر مخالفة: التأخّر يُقرأ من القائمة (`overdue=true`).
+- **شرط الإغلاق:** كلّ بند بطلب مستقلّ أو قرار مكتوب من المالك باستبعاده.
+
+## AS-BUILT-DESIGN-HOLDS-TWO-QUANTITIES-01 — التصميم المخزَّن لا يحمل إلا كمّيّتين فلا يُقارَن تدفّق ولا طول
+
+- **الحالة:** open — لا إصلاح بعد؛ والجواب يصرّح بها.
+- **المصدر:** `services/sahool-platform/api/irrigation_engineering_workspace.py:1318` (`build_manual_source` يبني المواصفة) و`services/sahool-platform/api/irrigation_state_guard.py:323` (الكاتب الوحيد لـ`irrigation_system_specifications`): `irrigated_area_ha` و`application_efficiency` فقط.
+- **الأثر:** تدفّق أو طول مقيس على أصل لا يجد قيمة تصميم. يخزّن `services/field-management-service/fm_as_built.py` النسخة ويقول `nothing_compared` أو `some_compared_match` مع أسماء ما لم يُقارَن. والمواصفة تسمّي حقلاً لا أصلاً، فالأصل بلا صفّ ريّ مرتبط بحقل يُكتب له `not_checkable`.
+- **شرط الإغلاق:** كاتب يخزّن كمّيّات التصميم الهندسيّ (تدفّق وطول وضغط) ويربطها بالأصل، باختبار يقارن قيمة مقيسة بقيمة كتبها هو.
 ## WAT-11-WATER-QUALITY-ENTRY-UI — لا شاشة تسجّل نتيجة مختبر لجودة مياه مصدر الريّ
 
 - **الحالة:** open — دَين واجهة مُعلَن، لا تغطية مدّعاة. إعفاؤه مؤقّت في `config/endpoint_ui_coverage_waivers.json` وينقضي في 2027-03-31.
@@ -11373,3 +11411,16 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **ما كان خاطئاً:** بأكثر من 99 طلب فتحٍ في الطابور يُعرض الإغلاق أوّلاً، والفتح الأقدم منه في صفحةٍ تالية، فكان يُرسَل بعده ويبقى الصمّام مفتوحاً. وإغلاقٌ تعطّل الوسيط عنده، أو توقّفت الخدمة بعد تسجيله، كان يُجاب بإيصال فشلٍ نهائيّ ولا يُرسَل. وإغلاقٌ بحمولةٍ تتجاوز 1024 بايتاً كان الجهاز يُسقطه.
 - **ما صار:** كلّ فتحٍ مُرسَل يُقارَن وقتُ طلبه بكلّ إغلاقٍ للجهاز نفسه: صفوف السجلّ، وذاكرة العمليّة، وجواب خدمة القرار عند المطالبة. وإن سبقه إغلاقٌ أثناء نشره أُرسل إغلاقٌ بعده. والإغلاق الذي لم يُرسَل يبقى بلا إيصال ويُعاد في كلّ دورة. وحمولته على السلك فارغة. التنفيذ في [`actuator_runtime.py`](../../services/actuator-service/actuator_runtime.py) و[`persistence.py`](../../services/decision-service/persistence.py).
 - **ما بقي قبل التفعيل:** تنبيهٌ على إغلاقٍ تجاوز عمر طلبه (3600 ثانية افتراضاً) بلا إيصال، ومزامنة الساعات، ونشرُ خدمة المشغّل بكلّ نسخها قبل خدمة القرار. وإغلاقٌ يدويّ أُرسل والقاعدة متوقّفة ثمّ أُعيد تشغيل الخدمة قبل عودتها لا يعرفه أحد. والقبول الميدانيّ NOT VERIFIED.
+
+## ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01 — مكانٌ في مجمّع الاتصالات يضيع حين تصمت القاعدة أثناء الإعادة (تحديث 2026-12-24 بالإلحاق)
+
+- **الحالة:** أُصلح في الفرع `claude/actuator-pool-place-20261224`، ولم يُدمَج بعد. لا نشر.
+- **العطل:** خطوةُ القاعدة `_db()` في [`actuator_runtime.py`](../../services/actuator-service/actuator_runtime.py) تقطع الاتصال عند موعدها. لكن إن تخلّى المنتظِر أثناء إعادة الاتصال إلى المجمّع، أُلغي الموعد وبقيت الإعادة (وهي محميّة بـ`asyncio.shield`) تنتظر خادماً صامتاً بلا حدّ، فيضيع مكانها. إغلاقُ نهاية الفتح يتخلّى بعد ثانيتين، أي قبل الموعد (5 ث).
+- **القياس:** ثلاثة منتظرين تخلّوا أثناء الإعادة فضاعت الأماكن الثلاثة، وفشلت الخطوة التالية بعد عودة الاتصالات الجديدة. الإغلاقُ نفسه يُنشَر بلا قاعدة، فلم يُحجَب.
+- **العلاج:** التخلّي يقطع الاتصال أينما كانت الخطوة. والاختبار `test_a_caller_that_gives_up_during_the_return_costs_no_connection` يحمرّ على الكود السابق، والأداة `silenced` تفحص الآن أن لا مكان بقي معاراً في كلّ اختبار يستعملها.
+- **القرار:** ADR-0048، النقطة 12 (تصحيح 2026-12-24).
+## INSPECTION-FINDING-NO-CORRECTIVE-ACTION-01 — قبول المالك وعيبٌ أُصلح قبل الدمج (تحديث 2026-12-24 بالإلحاق)
+
+- **الحالة:** open — الطلب #2034 مرفوع، وقَبِل المالك ADR-0057 في 2026-12-24. لم يُدمَج، وv320 غير مطبَّقة على أيّ قاعدة، وتطبيقها يحتاج موافقة منفصلة.
+- **عيب أُصلح:** مع تشغيل `SAHOOL_FARM_SCOPE_ENFORCE` كان مدير مزرعةٍ يسجّل معدّةً مسجَّلةً أصلاً في مزرعة لا يراها، لأنّ حارس التكرار يقرأ بصلاحيّة المستدعي. صار الحارس وحده يقرأ مزارع المستأجر كلّها (`migrations/v320_corrective_findings_assets_as_built.sql`).
+- **الشاهد:** `test_a_row_registered_at_a_farm_the_caller_cannot_see_is_still_taken` في `tests_v9/test_corrective_findings_assets_live_pg.py`: كان الجواب 200 وصار 409.
