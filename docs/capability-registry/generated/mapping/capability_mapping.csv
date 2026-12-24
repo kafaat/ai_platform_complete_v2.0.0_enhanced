@@ -10,7 +10,7 @@ DEC-008,decision,Learning attribution,True,4,0,1,2,1,0,0,1,0
 DEC-009,decision,Model calibration,True,1,0,0,2,0,0,0,0,0
 DEC-010,decision,Model lifecycle and activation,True,5,5,93,60,15,0,0,10,1
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,51,0
-FM-002,farm_management,Farm registry,True,7,43,47,100,34,22,36,89,0
+FM-002,farm_management,Farm registry,True,7,45,52,100,35,22,36,90,0
 FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,18,1
 FM-004,farm_management,Season lifecycle,True,7,35,82,74,48,19,17,76,0
 FM-005,farm_management,Crop and cultivar catalog,True,5,14,0,0,15,5,1,9,0
@@ -41,7 +41,7 @@ OPS-003,operations,Scouting,True,7,18,57,63,19,6,18,28,0
 OPS-004,operations,Field forms,True,6,3,12,14,10,0,21,28,1
 OPS-005,operations,Offline mobile,True,7,2,2,9,14,1,13,12,0
 OPS-006,operations,Equipment registry,True,1,1,0,0,0,0,0,0,0
-OPS-007,operations,Maintenance,True,6,1,0,9,1,5,1,4,0
+OPS-007,operations,Maintenance,True,7,2,4,27,2,5,1,5,0
 OPS-008,operations,Workforce and worker identity,True,2,1,7,0,0,0,0,0,0
 PA-001,precision,Management zones,True,6,9,34,8,4,2,0,12,0
 PA-002,precision,Variable rate prescription,True,1,2,0,0,0,0,0,0,0
@@ -57,7 +57,7 @@ SAT-006,satellite,Historical imagery timeline,True,3,1,0,0,1,0,0,3,0
 SAT-007,satellite,Change detection,True,3,1,1,0,0,0,0,3,0
 SAT-008,satellite,Stress zones,True,5,3,1,7,4,0,0,6,0
 SAT-009,satellite,COG persistence and tiling,True,6,12,52,0,11,2,1,29,0
-SEC-001,security,Tenant RLS,True,5,17,20,100,46,0,0,100,0
+SEC-001,security,Tenant RLS,True,5,17,20,100,47,0,0,100,0
 SEC-002,security,Signed tenant assertion,True,4,4,5,0,15,0,0,9,0
 SEC-003,security,Worker identity binding,True,1,0,0,0,0,0,0,1,0
 SEC-004,security,MFA,True,7,6,9,21,17,5,5,15,0

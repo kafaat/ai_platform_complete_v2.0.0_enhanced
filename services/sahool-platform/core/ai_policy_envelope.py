@@ -22,6 +22,8 @@ Envelope shape (a plain, JSON-serialisable dict — a data contract, not a class
       "external_tts_allowed": bool,  # may the raw text be sent to an *external* TTS?
       "external_tts_providers": [...external TTS provider names the tenant listed...],
       "ai_generation_allowed": bool, # may *any* provider (local or external) generate?
+      "allowed_providers":     [...provider names, empty means no extra restriction...],
+      "allowed_models":        [...exact model IDs, empty means no extra restriction...],
     }
 
 **Generation itself is its own permission.** ``tenant_ai_policies.ai_generation_allowed``
@@ -169,6 +171,8 @@ def most_restrictive_envelope(
         "external_tts_allowed": False,
         "external_tts_providers": [],
         "ai_generation_allowed": ai_generation_allowed is True,
+        "allowed_providers": [],
+        "allowed_models": [],
     }
 
 
@@ -191,6 +195,15 @@ def build_ai_policy_envelope(
         if policy_row.get("external_data_sharing_level") is not None
         else policy_row.get("data_sharing_level")
     )
+    restrictions: dict[str, list[str]] = {}
+    for key in ("allowed_providers", "allowed_models"):
+        raw = policy_row.get(key, [])
+        if not isinstance(raw, (list, tuple)) or any(
+            not isinstance(item, str) or not item.strip() for item in raw
+        ):
+            return most_restrictive_envelope(tenant_id)
+        restrictions[key] = [item.strip() for item in raw]
+
     # Fail-closed on the generation flag: a row that does not explicitly say True is False.
     generation_allowed = policy_row.get("ai_generation_allowed") is True
     external_llm_allowed = generation_allowed and mode in (
@@ -221,6 +234,7 @@ def build_ai_policy_envelope(
         "external_tts_allowed": bool(tts_providers),
         "external_tts_providers": tts_providers,
         "ai_generation_allowed": generation_allowed,
+        **restrictions,
     }
 
 

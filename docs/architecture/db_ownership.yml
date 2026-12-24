@@ -312,12 +312,12 @@ tables:
   equipment:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [field-management-service]
     source: "migrations/v23_equipment.sql"
   equipment_maintenance:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [field-management-service]
     source: "migrations/v23_equipment.sql"
   equipment_telemetry_frames:
     owner: actuator-service
@@ -713,6 +713,33 @@ tables:
     writers: [field-management-service]
     readers: []
     source: "migrations/v276_task_cost_trace.sql"
+  corrective_findings:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v320_corrective_findings_assets_as_built.sql"
+  corrective_finding_events:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v320_corrective_findings_assets_as_built.sql"
+  farm_assets:
+    # The v320 guards also read irrigation_projects and irrigation_water_sources, in SQL and under
+    # the caller's policies, to find the farm and the field of the irrigation row an asset names.
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v320_corrective_findings_assets_as_built.sql"
+  farm_asset_revisions:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v320_corrective_findings_assets_as_built.sql"
+  asset_as_built_versions:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v320_corrective_findings_assets_as_built.sql"
   field_weather_overlay:
     owner: weather-service
     writers: [weather-service]
@@ -1859,7 +1886,7 @@ tables:
   irrigation_hydraulic_nodes:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [field-management-service]
     source: "migrations/v171_pump_hydraulic_network_capability.sql"
   irrigation_hydraulic_segments:
     owner: sahool-platform
@@ -1881,7 +1908,7 @@ tables:
   irrigation_machines:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [sahool-platform]
+    readers: [sahool-platform, field-management-service]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   irrigation_mainlines:
     owner: sahool-platform
@@ -1911,7 +1938,7 @@ tables:
   irrigation_pumps:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [sahool-platform]
+    readers: [sahool-platform, field-management-service]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   irrigation_pv_arrays:
     owner: sahool-platform
@@ -1961,7 +1988,7 @@ tables:
   irrigation_wells:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [sahool-platform]
+    readers: [sahool-platform, field-management-service]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   vri_as_applied_variances:
     owner: sahool-platform
@@ -1986,7 +2013,7 @@ tables:
   irrigation_system_specifications:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [field-management-service]
     source: "migrations/v185_vendor_neutral_irrigation_engineering_workspace.sql"
   irrigation_engineering_calculations:
     owner: sahool-platform

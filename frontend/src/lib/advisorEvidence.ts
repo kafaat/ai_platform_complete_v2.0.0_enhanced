@@ -34,6 +34,7 @@ const LIMITATION_LABELS: Record<string, string> = {
   confidence_unavailable: 'جودة الدليل غير متاحة',
   low_confidence: 'جودة دليل منخفضة',
   tool_calls_truncated: 'اقتُطعت استدعاءات الأدوات',
+  tool_audit_unconfirmed: 'لم يتأكّد حفظ سجلّ تدقيق الأدوات.',
 };
 
 const REFERENCE_HOLD_LABELS: Record<string, string> = {

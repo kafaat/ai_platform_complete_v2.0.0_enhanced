@@ -218,6 +218,12 @@ Limits that remain:
       the deadline the connection is terminated, so whatever waits on it fails at once and the pool
       opens a new one for the next loan. A cancelled step drops its connection the same way. No task
       is left behind.
+    - *Correction (2026-12-24).* A caller that gave up during the return itself was not covered:
+      asyncpg shields the return, so on a silent line it waited for ever in its own task and kept its
+      place in the pool. The CLOSE at the end of an opening gives up after 2 s, before the cut is
+      due, so a long silence could take all the places. The connection is now cut there as well. And
+      asyncpg no longer closes a connection returned after 50,000 statements, because that close has
+      no bound on a silent line. Idle connections are still replaced after five minutes.
     - *Bounds before the publish, with the database silent, unreachable or exhausted:*
 
       | Path | Steps a CLOSE waits for | Bound |
