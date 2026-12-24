@@ -13820,6 +13820,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_manual_irrigation_reservation_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_manual_measurement_evidence_binding.py",
     "kind": "tests"
   },
