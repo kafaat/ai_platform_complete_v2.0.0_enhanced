@@ -505,7 +505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5209b312900c5b12dfc2299eff066f8d7a0d3d81063dd2bbe45f1e9b8d9b8b50"
+          "content": "c8bfefde39e37ef7e90bd5a5a2285b247f869700c5ebc7ff2f6679b280ccbf6a"
         }
       ],
       "name": "frontend/package-lock.json",
@@ -515,7 +515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "15660b49c425957904053d266d5ba807573592d420db79963fbed08fca2535b4"
+          "content": "4c1401093de709f29e22a1d94c1ff4de5386423dc0d5818e78594bb046dbead3"
         }
       ],
       "name": "frontend/package.json",
@@ -1605,7 +1605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "939bb67cebe52f55dfa2c456fa72362a051e91e62a58a74b0609e241b82be6b5"
+          "content": "c80d4ef7b73335e8b658d5b93207735a3092c6af9c9a5255a3d0ead4962a3e51"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx",
@@ -20035,7 +20035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "912d420f0d04f0b0ed65ced59e1ecfec83ebc482997bf7e2baa4234a6b4c1445"
+          "content": "a4faea6631dbf1da64eb7bfc8404664c62252ee87383f7d9e12968bec0a28290"
         }
       ],
       "name": "services/ai_agronomist/approval_authz.py",
@@ -25555,7 +25555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77a2b1107d1093ab4ffed0b4c2ceb4b2886572a34f922f6d7b7b37489946b4cf"
+          "content": "76cd9e5dbeea1eac2ff3f5266721f2e2c267165d7cd0c64c3cdd0070e1af7034"
         }
       ],
       "name": "services/raster-service/test_change_detection_grid.py",
@@ -28555,7 +28555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d889c45b4134c39b9713d49eb2dbff93effaecfabb08bb984e3207a8bbde613a"
+          "content": "a716955aea75946d518643842130fc2277bddcd195f02afacd49445dc532ddc2"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -37755,7 +37755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3d67bafb1aa0d59101a5c227b2bab8b3847e5a13c97ba90e29475e44db66f636"
+          "content": "bd5d0b63fee4042e9284b2db8bf05fa0d6f1d78e95065244bc118e89a5d7356e"
         }
       ],
       "name": "services/sahool-platform/tests/test_field_ai_context_outcomes_loop.py",
@@ -41085,7 +41085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ff6c9d4d40fa1325f36739a76453a63c05814cff775d7f66f82060af7e5d9904"
+          "content": "aa46bf8e59a435aa4c106ab576790d5cac60be4d1f335c19cb75002ef919a1fd"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_book_policy.py",

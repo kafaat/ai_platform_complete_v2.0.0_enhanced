@@ -228,3 +228,26 @@ it('expires offline draft after two minutes',()=>{
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
   }finally{vi.useRealTimers();}
 });
+
+it('clears the old tenant input if storage changes silently before legacy expiry', async () => {
+  mocks.post.mockReset();
+  mocks.scope.mockReturnValue(props.authScope);
+  mocks.tenant.mockReturnValue('tenant-a');
+  vi.useFakeTimers();
+  try {
+    setup();
+    mocks.post.mockResolvedValueOnce({ data: fixture().data });
+    await act(async () => { fireEvent.click(screen.getByText('قارن تكاليف الطاقة')); });
+    expect(screen.getByText(/نتيجة غير مثبتة/)).toBeTruthy();
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).not.toBe('');
+    mocks.tenant.mockReturnValue('tenant-b');
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryAllByRole('table')).toHaveLength(0);
+    expect(screen.queryByText(/تعذر تأكيد صلاحية التقييم/)).toBeNull();
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  } finally {
+    mocks.tenant.mockReturnValue('tenant-a');
+    vi.useRealTimers();
+  }
+});

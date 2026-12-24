@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from services.ai_agronomist import agent_stores as S  # noqa: E402
 from services.ai_agronomist import approval_authz as A  # noqa: E402
+from services.ai_agronomist import approval_receipts  # noqa: E402
 from services.ai_agronomist import main as M  # noqa: E402
 from tests_v9.advisor_receipt_support import owner_verifies, with_receipt  # noqa: E402
 
@@ -175,6 +176,53 @@ def test_resume_is_single_use(client):
     replay = client.post("/v1/approvals/resume", json={"approval_id": "apr_1"}, headers=_hdr())
     assert replay.status_code == 200 and replay.json()["replayed"] is True
     assert M._APPROVAL_STORE.get("apr_1")["resumed_at"] == stored["resumed_at"]
+
+
+def _stamp_of(reply) -> dict:
+    assert reply.status_code == 200, reply.text
+    return reply.json()["resume"]["advice_audit_receipt"]
+
+
+def test_every_approve_and_resume_reply_carries_the_owners_stamp(client):
+    """The first reply and its replay alike: a retry must not hand over advice without its proof."""
+    record = _record()
+    M._APPROVAL_STORE.create(record)
+    replies = [_approve(client), _approve(client), _resume(client), _resume(client)]
+    assert [r.json().get("replayed", False) for r in replies] == [False, True, False, True]
+    for reply in replies:
+        stamp = _stamp_of(reply)
+        assert stamp["event_id"] == record["advice_receipt"]["receipt_id"]
+        assert (stamp["tenant_id"], stamp["field_id"]) == (_TENANT, "f1")
+
+
+@pytest.mark.parametrize("done", ["nothing", "approved", "resumed"])
+def test_no_approve_or_resume_passes_while_the_platform_is_down(client, monkeypatch, done):
+    """The replays ask the owner again too, and a refused call leaves the record as it was."""
+    M._APPROVAL_STORE.create(_record())
+    if done != "nothing":
+        assert _approve(client).status_code == 200
+    if done == "resumed":
+        assert _resume(client).status_code == 200
+    before = M._APPROVAL_STORE.get("apr_1")
+
+    async def down(**_):
+        raise approval_receipts._unavailable()
+
+    monkeypatch.setattr(approval_receipts, "read_owner_receipt", down)
+    calls = {"nothing": [_approve], "approved": [_approve, _resume], "resumed": [_resume]}[done]
+    for call in calls:
+        reply = call(client)
+        assert reply.status_code == 503 and reply.json()["detail"]["retryable"] is True
+    assert M._APPROVAL_STORE.get("apr_1") == before
+
+
+def test_a_body_cannot_supply_the_owners_stamp(client):
+    M._APPROVAL_STORE.create(_record())
+    forged = {"id": "apr_1", "advice_audit_receipt": {"event_id": "forged"}}
+    reply = client.post("/v1/approvals/approve", json={"approval": forged}, headers=_hdr())
+    assert _stamp_of(reply)["event_id"] != "forged"
+    assert "advice_audit_receipt" not in M._APPROVAL_STORE.get("apr_1")
+    assert "forged" not in reply.text
 
 
 def test_resume_needs_an_approver_role(client):

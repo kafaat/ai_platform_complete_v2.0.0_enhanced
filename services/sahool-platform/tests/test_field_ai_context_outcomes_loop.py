@@ -153,6 +153,7 @@ def test_the_fingerprint_covers_the_field(monkeypatch):
         {"success_count": 1.5},
         {"success_rate": "high"},
         {"success_rate": 7},
+        {"success_rate": True},
         {"by_kind": ["success", "failure"]},
         {"by_kind": {"success": "two"}},
     ],
@@ -251,3 +252,93 @@ def test_the_outcomes_block_is_redacted_with_the_pack_and_its_evidence_survives(
     assert block["summary"] == outcomes["summary"]
     assert block["evidence_fingerprint"] == "abc123def4567890"
     assert block["available"] is True and block["total"] == 5
+
+
+@pytest.mark.parametrize(
+    "recon",
+    [
+        {"source": "store"},
+        {k: v for k, v in RECON.items() if k != "sample_count"},
+        {k: v for k, v in RECON.items() if k != "success_rate"},
+        {**RECON, "by_kind": None},
+        {**RECON, "enabled": False},
+    ],
+)
+def test_incomplete_or_disabled_store_is_not_evidence(monkeypatch, recon):
+    _install(monkeypatch, {"tenant_id": "t1", "field_id": "f1", "outcome_reconciliation": recon})
+    block, warn = _run()
+    assert block["available"] is False
+    assert block["unavailable_reason"] == "outcome_payload_malformed"
+    assert "evidence_fingerprint" not in block and "provenance" not in block
+    assert warn
+
+
+def test_explicit_empty_owner_store_is_distinct_from_absence(monkeypatch):
+    empty = {
+        "enabled": True,
+        "source": "store",
+        "sample_count": 0,
+        "unique_decisions": 0,
+        "evaluated_count": 0,
+        "success_count": 0,
+        "success_rate": None,
+        "by_kind": {"success": 0, "failure": 0, "unknown": 0},
+        "by_source": {
+            "outcome_record": {"count": 0, "success": 0, "failure": 0, "unknown": 0},
+            "recommendation_outcomes": {"count": 0, "success": 0, "failure": 0, "unknown": 0},
+        },
+    }
+    _install(monkeypatch, {"tenant_id": "t1", "field_id": "f1", "outcome_reconciliation": empty})
+    block, warn = _run()
+    assert block["available"] is True and block["total"] == 0
+    assert block["summary"]["success_rate"] is None and warn is None
+
+
+def test_outcome_owner_and_imagery_reads_must_overlap(monkeypatch):
+    """Both owner reads must start before either can finish; no sleep-based ordering."""
+
+    async def run():
+        imagery_started = asyncio.Event()
+        outcomes_started = asyncio.Event()
+
+        async def imagery(*_a, **_k):
+            imagery_started.set()
+            await asyncio.wait_for(outcomes_started.wait(), timeout=1)
+            return {"available": False, "per_indicator": {}, "total_dates": 0}, None
+
+        async def outcomes(field_id, tenant_id):
+            assert (field_id, tenant_id) == ("f1", "t1")
+            outcomes_started.set()
+            await asyncio.wait_for(imagery_started.wait(), timeout=1)
+            return {
+                "available": False,
+                "total": 0,
+                "unavailable_reason": "outcome_owner_timeout",
+            }, ("timeout")
+
+        monkeypatch.setattr(ctx, "_optional_imagery_timeline", imagery, raising=False)
+        monkeypatch.setattr(ctx, "_optional_outcomes", outcomes, raising=False)
+        warnings = []
+        *_, block = await ctx._owner_reads(
+            "f1", "t1", 730, None, {}, warnings, include_imagery=True, include_weather=False
+        )
+        assert block["unavailable_reason"] == "outcome_owner_timeout"
+        assert warnings == ["timeout"]
+
+    asyncio.run(run())
+
+
+def test_the_pack_reads_the_owners_for_the_signed_in_tenant():
+    """The route hands the owner reads the signed-in user's tenant, and nothing else."""
+    import ast
+    import inspect
+
+    route = ast.parse(inspect.getsource(ctx.field_ai_context_pack))
+    calls = [
+        node
+        for node in ast.walk(route)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_owner_reads"
+    ]
+    assert [[ast.unparse(arg) for arg in call.args[:2]] for call in calls] == [
+        ["field_id", "str(user.tenant_id)"]
+    ]

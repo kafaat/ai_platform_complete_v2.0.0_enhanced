@@ -62,6 +62,7 @@ def test_booked_expenses_reads_same_effective_field_as_farm_book(monkeypatch):
     query = conn.fetch.call_args.args[0]
     assert "LEFT JOIN task_expense_links link" in query
     assert "link.tenant_id=e.tenant_id" in query
+    assert "link.entry_id=COALESCE(e.reverses_entry_id,e.settles_entry_id,e.entry_id)" in query
     assert "AND COALESCE(e.field_id, link.field_id)=$2" in query
     assert "f.field_id=COALESCE(e.field_id, link.field_id)" in query
     assert report["season_status"] is None and report["totals"] == []
