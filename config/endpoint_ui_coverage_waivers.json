@@ -1025,6 +1025,26 @@
       "tracking": "WAT-11-WATER-QUALITY-ENTRY-UI",
       "expiry": "2027-03-31",
       "temporary": true
+    },
+    {
+      "endpoint": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
+      "methods": [
+        "post@services/sahool-platform/api/routers/harvest_traceability.py"
+      ],
+      "reason": "Owner harvest patch (2026-12-24): a person compares a season's harvest lots with its reported yield and seals the measured result. The server path is new in this change and no screen calls it yet: `git grep -F harvest-reconciliation` finds no file in frontend/src or mobile. A declared UI debt instead of a coverage claim.",
+      "audience": "farmer",
+      "reason_category": "backlog-ui",
+      "priority": "medium",
+      "ui_effort": "panel",
+      "ui_surface_hint": "host:frontend/src/sections (season harvest)",
+      "criticality": "informational",
+      "importance": 40,
+      "importance_tier": "P2-متوسّط",
+      "intended_consumer": "human",
+      "owner": "sahool-platform",
+      "tracking": "HARVEST-RECONCILIATION-UI",
+      "expiry": "2027-03-31",
+      "temporary": true
     }
   ]
 }

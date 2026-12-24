@@ -1921,11 +1921,6 @@
       "evidence": "/api/v1/harvest-lots"
     },
     {
-      "endpoint": "/api/v1/harvest-lots/{harvest_lot_id}",
-      "audience": "manager",
-      "evidence": "/api/v1/harvest-lots"
-    },
-    {
       "endpoint": "/api/v1/harvest-lots/{harvest_lot_id}/custody-events",
       "audience": "manager",
       "evidence": "/api/v1/harvest-lots"

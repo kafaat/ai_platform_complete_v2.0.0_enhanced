@@ -376,25 +376,6 @@ async def list_harvest_lots(
     return [_row_to_harvest_lot(r) for r in rows]
 
 
-@router.get("/api/v1/harvest-lots/{harvest_lot_id}", response_model=HarvestLotSummary)
-async def get_harvest_lot(
-    harvest_lot_id: str,
-    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
-):
-    """تفاصيل دفعة (RLS). 404 إن لم تكن للمستأجِر. 503 عند تعذّر القاعدة."""
-    try:
-        async with tenant_connection(user) as conn:
-            row = await conn.fetchrow(
-                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots WHERE harvest_lot_id = $1",
-                harvest_lot_id,
-            )
-    except Exception as e:  # noqa: BLE001
-        raise _db_unavailable("قراءة دفعة الحصاد", e) from e
-    if row is None:
-        raise HTTPException(status_code=404, detail="دفعة الحصاد غير موجودة ضمن هذا المستأجِر")
-    return _row_to_harvest_lot(row)
-
-
 async def _custody_event_json(conn, ev_id) -> dict:
     """حدث مقروء كـJSON (model_dump mode="json") ليُخزَّن كنتيجة أمر idempotent (الأزمنة →
     ISO)؛ response_model يتحقّق منه أوّل مرّة وعند الإعادة."""
