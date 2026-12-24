@@ -360,6 +360,23 @@ async def test_another_actuator_or_field_voids_the_proof_even_if_it_comes_back(m
         assert (await _equipment(farm, elsewhere))["flow_evidence"] is None
 
 
+async def test_a_valve_registered_again_starts_without_proof(monkeypatch):
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, device = await farm.valve(field)
+        await farm.specialty("agronomist")
+        await farm.metered_run(field, device)
+        await farm.flow_test(valve)
+        await farm.admin.execute("DELETE FROM irrigation_valves WHERE valve_id = $1", valve)
+        await farm.valve(field, valve=valve, device=device)
+        await farm.admin.execute(
+            "UPDATE irrigation_valves SET created_at = now() WHERE valve_id = $1", valve
+        )
+        assert (await _equipment(farm, field))["flow_evidence"] is None
+        again = await farm.flow_test(valve)
+        assert await _proof(farm, field) == again["record_id"]
+
+
 async def test_a_test_older_than_its_limit_is_stale_and_does_not_hand_over_to_older_proof(
     monkeypatch,
     decision_service,  # noqa: F811
