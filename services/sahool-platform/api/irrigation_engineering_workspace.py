@@ -26,9 +26,11 @@ from pydantic import (
     model_validator,
 )
 
+from api.irrigation_commissioning_runtime import tested_flow_m3_h
 from api.irrigation_network import HourlyScenario, PumpingTest, simulate_hours
 from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
+from shared.security.specialty_authority import same_actor
 
 # Catch-can diagnostics are local to the irrigation engineering workspace.
 EvidenceText = Annotated[
@@ -1508,28 +1510,58 @@ def _single_valve(valves: list[dict]) -> tuple[str, str]:
     return str(valves[0]["valve_id"]), device_id
 
 
-def _proven_flow_m3_h(
-    evidence: dict | None, field_id: str, device_id: str, now: datetime, until: datetime
-) -> float:
-    """The flow a recent metered run of this very valve showed; a design flow proves nothing."""
-    evidence = evidence or {}
-    measured_at = _aware(evidence.get("measured_at"))
-    amounts = (evidence.get("volume_m3"), evidence.get("runtime_minutes"))
+def _named(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _metered_flow(evidence: dict, _valve_id: str) -> Fraction | None:
+    """A verified run of this actuator whose volume a meter read, over its minutes."""
+    volume, minutes = evidence.get("volume_m3"), evidence.get("runtime_minutes")
+    if evidence.get("volume_quality") != automatic_run.FLOW_VOLUME_QUALITY or not all(
+        _positive_number(value) for value in (volume, minutes)
+    ):
+        return None
+    return Fraction(repr(volume)) * 60 / Fraction(repr(minutes))
+
+
+def _tested_flow(evidence: dict, valve_id: str) -> Fraction | None:
+    """A commissioning test of this valve that somebody else approved, inside plausible limits."""
     if (
-        evidence.get("kind") not in automatic_run.FLOW_EVIDENCE_KINDS
-        or evidence.get("volume_quality") != automatic_run.FLOW_VOLUME_QUALITY
+        evidence.get("valve_id") != valve_id
+        or not all(_named(evidence.get(key)) for key in ("test_id", "recorded_by", "approved_by"))
+        or same_actor(evidence["recorded_by"], evidence["approved_by"])
+    ):
+        return None
+    return tested_flow_m3_h(evidence.get("volume_m3"), evidence.get("duration_sec"))
+
+
+_FLOW_OF = {"metered_run": _metered_flow, "commissioning_test": _tested_flow}
+
+
+def _proven_flow_m3_h(
+    evidence: dict | None,
+    field_id: str,
+    valve_id: str,
+    device_id: str,
+    now: datetime,
+    until: datetime,
+) -> float:
+    """The flow this very valve showed under a meter or in a test; a design flow proves nothing."""
+    evidence = evidence or {}
+    kind, measured_at = evidence.get("kind"), _aware(evidence.get("measured_at"))
+    if (
+        kind not in automatic_run.FLOW_EVIDENCE_MAX_AGE_DAYS
         or evidence.get("field_id") != field_id
         or evidence.get("actuator_device_id") != device_id
-        or not all(_positive_number(value) for value in amounts)
         or measured_at is None
         or measured_at > now
+        or (flow := _FLOW_OF[kind](evidence, valve_id)) is None
     ):
         raise ValueError("automatic_valve_flow_unproven")
-    if until > measured_at + timedelta(days=automatic_run.FLOW_EVIDENCE_MAX_AGE_DAYS):
+    if until > measured_at + timedelta(days=automatic_run.FLOW_EVIDENCE_MAX_AGE_DAYS[kind]):
         raise ValueError(automatic_run.FLOW_EVIDENCE_STALE)
-    volume_m3, minutes = (Fraction(repr(value)) for value in amounts)
     try:
-        return float(volume_m3 * 60 / minutes)
+        return float(flow)
     except OverflowError:
         raise ValueError("automatic_valve_flow_unproven") from None
 
@@ -1538,17 +1570,17 @@ def _soak_seconds(evidence: dict | None, field_id: str, now: datetime) -> int | 
     """The soak an agronomist set for this field. None when nobody did: there is no default."""
     if evidence is None:
         return None
-    set_at, set_by = _aware(evidence.get("set_at")), evidence.get("set_by")
+    set_at, soak_sec = _aware(evidence.get("set_at")), evidence.get("soak_sec")
     if (
         evidence.get("field_id") != field_id
-        or not isinstance(set_by, str)
-        or not set_by.strip()
+        or not all(_named(evidence.get(key)) for key in ("record_id", "set_by"))
         or set_at is None
         or set_at > now
-        or type(evidence.get("soak_sec")) is not int
+        or type(soak_sec) is not int
+        or not 0 <= soak_sec <= automatic_run.MAX_SOAK_SEC
     ):
         raise ValueError("automatic_soak_invalid")
-    return evidence["soak_sec"]
+    return soak_sec
 
 
 def _automatic_window_seconds(intent: AutomaticIrrigationIntent, water_until, now: datetime) -> int:
@@ -1616,7 +1648,8 @@ def build_automatic_source(
     window_sec = _automatic_window_seconds(intent, canonical.get("valid_until"), now)
     valve_id, device_id = _single_valve(equipment.get("valves") or [])
     flow_evidence, soak = equipment.get("flow_evidence"), equipment.get("soak_evidence")
-    flow = _proven_flow_m3_h(flow_evidence, field_id, device_id, now, intent.valid_until)
+    until = intent.valid_until
+    flow = _proven_flow_m3_h(flow_evidence, field_id, valve_id, device_id, now, until)
     run = automatic_run_numbers(
         net_depth_mm=net,
         application_efficiency=efficiency,
@@ -1625,6 +1658,8 @@ def build_automatic_source(
         soak_sec=_soak_seconds(soak, field_id, now),
         window_sec=window_sec,
     )
+    # A single opening uses no soak, so none is sealed as if it did.
+    soak = None if run["soak_sec"] is None else dict(soak)
     water = {
         "canonical": canonical,
         "applied_water_status": applied_status,
@@ -1649,8 +1684,8 @@ def build_automatic_source(
         "valid_until": intent.valid_until.isoformat(),
         "flow_evidence": dict(flow_evidence),
         "flow_evidence_digest": digest(flow_evidence),
-        # A single opening uses no soak, so none is sealed as if it did.
-        "soak_evidence": None if run["soak_sec"] is None else dict(soak),
+        "soak_evidence": soak,
+        "soak_evidence_digest": None if soak is None else digest(soak),
         "water_truth": water,
         "water_truth_digest": digest(water),
     }

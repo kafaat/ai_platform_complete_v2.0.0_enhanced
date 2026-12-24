@@ -8,8 +8,7 @@ run) and a real decision-service process on its own database, both as NOBYPASSRL
 * a header, the creator and the policy bridge cannot approve a run;
 * nothing opens a valve from such a plan.
 
-Simulated: weather-service and soil-service (as in the journey harness), and, in one test only and
-by name, the field's soak, which no table records.
+Simulated: weather-service and soil-service, as in the journey harness.
 
 Requires TEST_DATABASE_URL (restricted role) and TEST_DATABASE_ADMIN_URL.
 AUTOMATIC_RUN_SOURCE_CERTIFICATION_REQUIRED=1 turns every skip into a failure.
@@ -74,9 +73,69 @@ def switched_on():
 class _AutoFarm(_Farm):
     """A farm whose people sign their requests, with one metered valve on a small field."""
 
+    async def __aenter__(self):
+        await super().__aenter__()
+        from core.canonical_schemas import UserRole, UserSchema
+
+        for name in ("technician", "agronomist"):
+            self.people[name] = UserSchema(
+                user_id=str(uuid.uuid4()),
+                tenant_id=self.tenant,
+                role=UserRole.MANAGER if name == "technician" else UserRole.AGRONOMIST,
+                name_ar="u",
+            )
+        return self
+
+    async def specialty(self, person, *, revoke=False):
+        """The tenant owner grants or revokes the irrigation specialty, in the real store (v317)."""
+        from api.platform_runtime import tenant_connection
+        from api.routers import rbac
+
+        write = rbac.revoke_specialty if revoke else rbac.grant_specialty
+        async with tenant_connection(self.people["planner"]) as conn:
+            subject = self.people[person].user_id
+            await write(conn, self.people["planner"], subject, "irrigation", reason="lab 2026-12")
+
+    async def record(self, record, *, person="agronomist", expect=200, key=None, **body):
+        """One commissioning record through the platform's route."""
+        self.platform.headers["Idempotency-Key"] = key or str(uuid.uuid4())
+        path = "/api/v1/irrigation/engineering/commissioning/certificates"
+        try:
+            answer = await self.call(
+                "POST", path, {"record": record, **body}, person=person, expect=expect
+            )
+        finally:
+            self.platform.headers.pop("Idempotency-Key", None)
+        return answer if expect == 200 else answer.get("detail")
+
+    async def flow_test(self, valve, *, m3=60.0, sec=900, ended=None, approve=True, **kwargs):
+        """The technician measures 60 m3 in 15 minutes (240 m3/h); the agronomist approves it."""
+        ended = ended or dt.datetime.now(UTC) - dt.timedelta(minutes=5)
+        test = await self.record(
+            "valve_flow_test",
+            person="technician",
+            valve_id=valve,
+            measured_volume_m3=m3,
+            duration_sec=sec,
+            instrument="portable ultrasonic meter",
+            tested_at=ended.isoformat(),
+            **kwargs,
+        )
+        if not approve:
+            return test
+        return await self.record(
+            "valve_flow_approval",
+            record_id=test["record_id"],
+            content_digest=test["content_digest"],
+        )
+
     async def call(self, method, path, body=None, *, person="planner", expect=200, signed=True):
+        import api.main as main
         import jwt
 
+        # Two farms in one test: the caller's person, not that of the farm entered last.
+        overrides = main.app.dependency_overrides
+        self.mp.setitem(overrides, main.get_current_user, lambda: self.acting)
         self.platform.headers.pop("Authorization", None)
         if signed:
             now = dt.datetime.now(UTC)
@@ -108,7 +167,8 @@ class _AutoFarm(_Farm):
         )
         await self.admin.execute(
             "INSERT INTO irrigation_valves (valve_id, tenant_id, name, field_id, device_id,"
-            " flow_rate_lpm) VALUES ($1, $2::uuid, $1, $3, $4, 9999)",
+            " flow_rate_lpm, created_at)"
+            " VALUES ($1, $2::uuid, $1, $3, $4, 9999, now() - interval '1 year')",
             valve,
             tenant,
             field,
@@ -189,6 +249,8 @@ class _AutoFarm(_Farm):
         async with self.admin.transaction():
             await self.admin.execute("SET LOCAL session_replication_role = replica")
             for table in (
+                "irrigation_commissioning_tests_v2",
+                "user_specialty_events",
                 "irrigation_valves",
                 "irrigation_water_ledger_reconciliations",
                 "canonical_as_applied_irrigation_truths",
@@ -292,31 +354,19 @@ async def test_the_sealed_run_is_approved_and_only_that_run_is_planned(
             assert ("automatic_run_has_no_runner" in answer.text) is (status == 409)
 
 
-async def test_the_worked_example_with_a_soak_no_table_records_yet(
+async def test_the_worked_example_with_the_soak_an_agronomist_recorded(
     monkeypatch,
     decision_service,  # noqa: F811
 ):
-    """51.2 mm net, 64 gross, 2,560 m3, 22 openings. Only the soak is simulated, at its reader."""
-    from api import irrigation_state_guard as guard
-
+    """51.2 mm net, 64 gross, 2,560 m3, 22 openings."""
     async with _AutoFarm(monkeypatch, decision_service) as farm:
         field = await farm.ready_field(area_ha=4)
         await farm.root_policy()
         _valve, device = await farm.valve(field)
         await farm.metered_run(field, device)
         assert await farm.refused(field) == "automatic_soak_missing"
-        read = guard.recorded_run_equipment
-
-        async def with_soak(conn, tenant_id, field_id):
-            soak = {
-                "field_id": field_id,
-                "soak_sec": 300,
-                "set_by": "agronomist-1",
-                "set_at": "2026-12-01T00:00:00+00:00",
-            }
-            return {**await read(conn, tenant_id, field_id), "soak_evidence": soak}
-
-        monkeypatch.setattr(guard, "recorded_run_equipment", with_soak)
+        await farm.specialty("agronomist")
+        await farm.record("field_soak", field_id=field, soak_sec=300, reason="clay loam, no runoff")
         approved = await farm.approved(field, automatic_execution=farm.window(field))
         source = approved["value"][SOURCE]
         assert (source["target_depth_mm"], source["target_volume_m3"]) == (64.0, 2560.0)

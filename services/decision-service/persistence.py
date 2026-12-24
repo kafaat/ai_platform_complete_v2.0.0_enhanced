@@ -2199,6 +2199,7 @@ _AUTOMATIC_REQUIRED = (
     "valid_from",
     "valid_until",
     "flow_evidence_digest",
+    "soak_evidence_digest",
     "water_truth_digest",
     *_AUTOMATIC_AMOUNTS,
     *_AUTOMATIC_COUNTS,
@@ -2262,32 +2263,60 @@ def _evidence_digest(value: Any) -> str | None:
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
+def _evidence_flow_m3_h(evidence: dict[str, Any], valve_id: str) -> Fraction | None:
+    """Volume over time, by the rules of its kind: a metered run, or an approved valve test."""
+    volume = _number(evidence.get("volume_m3"))
+    if volume is None or volume <= 0:
+        return None
+    poured = Fraction(Decimal(str(volume)))
+    if evidence.get("kind") == "metered_run":
+        minutes = _number(evidence.get("runtime_minutes"))
+        if evidence.get("volume_quality") != automatic_run.FLOW_VOLUME_QUALITY:
+            return None
+        if minutes is None or minutes <= 0:
+            return None
+        return 60 * poured / Fraction(Decimal(str(minutes)))
+    if evidence.get("kind") != "commissioning_test":
+        return None
+    seconds = evidence.get("duration_sec")
+    recorder, approver = (_text(evidence.get(key)) for key in ("recorded_by", "approved_by"))
+    shortest, longest = automatic_run.FLOW_TEST_SEC
+    if (
+        _text(evidence.get("test_id")) is None
+        or evidence.get("valve_id") != valve_id
+        or recorder is None
+        or approver is None
+        or recorder.casefold() == approver.casefold()
+        or type(seconds) is not int
+        or not shortest <= seconds <= longest
+    ):
+        return None
+    hourly = 3600 * poured / seconds
+    lowest, highest = (Fraction(str(limit)) for limit in automatic_run.FLOW_TEST_M3_H)
+    return hourly if lowest <= hourly <= highest else None
+
+
 def _automatic_flow_violation(source: dict[str, Any], valid_until: datetime) -> str | None:
-    """The flow must be what a recent metered run of this very valve delivered."""
+    """The flow must be what this very valve delivered, metered in a run or in an approved test."""
     evidence = source["flow_evidence"]
     if not isinstance(evidence, dict):
         return "automatic_irrigation_source_flow_unproven"
-    volume, minutes = _number(evidence.get("volume_m3")), _number(evidence.get("runtime_minutes"))
     measured_at = _aware_datetime(evidence.get("measured_at"))
+    try:
+        hourly = _evidence_flow_m3_h(evidence, source["valve_id"])
+        proven = hourly is not None and float(hourly) == source["proven_flow_m3_h"]
+    except OverflowError:
+        proven = False
     if (
-        evidence.get("kind") not in automatic_run.FLOW_EVIDENCE_KINDS
-        or evidence.get("volume_quality") != automatic_run.FLOW_VOLUME_QUALITY
+        not proven
         or evidence.get("field_id") != source["field_id"]
         or evidence.get("actuator_device_id") != source["actuator_device_id"]
         or measured_at is None
-        or volume is None
-        or minutes is None
-        or volume <= 0
-        or minutes <= 0
+        or measured_at > datetime.now(UTC)
     ):
         return "automatic_irrigation_source_flow_unproven"
-    try:
-        hourly = float(60 * Fraction(Decimal(str(volume))) / Fraction(Decimal(str(minutes))))
-    except OverflowError:
-        return "automatic_irrigation_source_flow_unproven"
-    if hourly != source["proven_flow_m3_h"]:
-        return "automatic_irrigation_source_flow_unproven"
-    if valid_until - measured_at > timedelta(days=automatic_run.FLOW_EVIDENCE_MAX_AGE_DAYS):
+    days = automatic_run.FLOW_EVIDENCE_MAX_AGE_DAYS[evidence["kind"]]
+    if valid_until - measured_at > timedelta(days=days):
         return automatic_run.FLOW_EVIDENCE_STALE
     return None
 
@@ -2300,11 +2329,12 @@ def _automatic_soak_violation(source: dict[str, Any]) -> str | None:
     else:
         proven = (
             type(soak) is int
-            and soak >= 0
+            and 0 <= soak <= automatic_run.MAX_SOAK_SEC
             and isinstance(evidence, dict)
             and type(evidence.get("soak_sec")) is int
             and evidence["soak_sec"] == soak
             and evidence.get("field_id") == source["field_id"]
+            and _text(evidence.get("record_id")) is not None
             and _text(evidence.get("set_by")) is not None
             and _aware_datetime(evidence.get("set_at")) is not None
         )
@@ -2388,9 +2418,13 @@ def _automatic_source_violation(value: dict[str, Any], field_id: Any, tenant_id:
         return "automatic_irrigation_source_amount_mismatch"
     if timedelta(seconds=expected["run_duration_sec"]) > end - start:
         return automatic_run.RUN_DOES_NOT_FIT_WINDOW
-    for body in ("flow_evidence", "water_truth"):
+    for body in _AUTOMATIC_EVIDENCE:
         digest = _evidence_digest(source[body])
-        if digest is None or digest != source[f"{body}_digest"]:
+        if body == "soak_evidence" and source[body] is None:  # one opening: nothing to digest
+            holds = source["soak_evidence_digest"] is None
+        else:
+            holds = digest is not None and digest == source[f"{body}_digest"]
+        if not holds:
             return "automatic_irrigation_source_evidence_digest_mismatch"
     return None
 

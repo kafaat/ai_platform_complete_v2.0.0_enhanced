@@ -12,16 +12,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from api.decision_service_client import get_execution_plan_state
+from api.idempotency import _idem_key
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CURRENT_CERTIFICATE_SQL,
+    CommissioningAnswer,
     CommissioningCertificate,
-    CommissioningCertificateInput,
+    CommissioningRequest,
     ExecutionAuthorization,
     ExecutionAuthorizationRequest,
     authorize_execution,
     build_commissioning_certificate,
     persist_commissioning_certificate,
+    store_commissioning_record,
 )
 from api.irrigation_engineering_contracts import CapabilityGraphPublicationRequest
 from api.irrigation_engineering_workspace import (
@@ -126,11 +129,14 @@ async def publish_capability_graph(
 
 
 # ── IRR-X1.1 Digital Commissioning Runtime ───────────────────────────────────
-@router.post("/commissioning/certificates", response_model=CommissioningCertificate)
+@router.post("/commissioning/certificates", response_model=CommissioningAnswer)
 async def issue_commissioning_certificate(
-    req: CommissioningCertificateInput,
+    req: CommissioningRequest,
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
-) -> CommissioningCertificate:
+    idem: str | None = Depends(_idem_key),
+) -> CommissioningAnswer:
+    if hasattr(req, "record"):  # a valve's flow test or a field's soak (ADR-0060)
+        return await store_commissioning_record(user, req, idem)
     if str(req.tenant_id) != str(user.tenant_id):
         raise HTTPException(status_code=403, detail="tenant mismatch")
     certificate = build_commissioning_certificate(req)
@@ -141,11 +147,9 @@ async def issue_commissioning_certificate(
             )
     except Exception as exc:
         # Preserve conflict semantics for duplicate version/digest; do not claim persistence.
-        if "duplicate" in str(exc).lower() or "unique" in str(exc).lower():
-            raise HTTPException(
-                status_code=409, detail="commissioning certificate conflict"
-            ) from exc
-        raise
+        if not any(word in str(exc).lower() for word in ("duplicate", "unique")):
+            raise
+        raise HTTPException(409, "commissioning certificate conflict") from exc
     return certificate
 
 
@@ -155,11 +159,7 @@ async def get_current_commissioning_certificate(
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_VIEW)),
 ) -> CommissioningCertificate:
     async with tenant_connection(user) as conn:
-        row = await conn.fetchrow(
-            CURRENT_CERTIFICATE_SQL,
-            str(user.tenant_id),
-            system_id,
-        )
+        row = await conn.fetchrow(CURRENT_CERTIFICATE_SQL, str(user.tenant_id), system_id)
     if row is None:
         raise HTTPException(status_code=404, detail="NO_VALID_COMMISSIONING_CERTIFICATE")
     snapshot = row["snapshot"]

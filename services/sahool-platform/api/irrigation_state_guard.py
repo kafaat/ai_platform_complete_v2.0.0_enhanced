@@ -23,6 +23,7 @@ from datetime import UTC, date, datetime
 
 from fastapi import HTTPException
 
+from api.irrigation_commissioning_runtime import newest_commissioning_records
 from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
@@ -361,12 +362,14 @@ _FIELD_AREA_SQL = "SELECT area_ha FROM fields WHERE field_id = $1 AND tenant_id 
 _FIELD_VALVES_SQL = """
 SELECT v.valve_id, v.device_id,
        (SELECT count(*) FROM irrigation_valves o
-         WHERE o.tenant_id = v.tenant_id AND o.device_id = v.device_id)::int AS valves_on_device
+         WHERE o.tenant_id = v.tenant_id AND o.device_id = v.device_id)::int AS valves_on_device,
+       -- Since when this valve, field and actuator belong together (v321; before it, the row's age).
+       GREATEST(v.created_at, (to_jsonb(v)->>'binding_changed_at')::timestamptz) AS bound_since
   FROM irrigation_valves v
  WHERE v.field_id = $1 AND v.tenant_id = $2::uuid
  ORDER BY v.valve_id
 """
-# The newest metered run of this very actuator. ``irrigation_valves.flow_rate_lpm`` and
+# The newest metered run of this very actuator since it moves this valve. ``irrigation_valves.flow_rate_lpm`` and
 # ``fields.flow_rate_m3h`` are typed by hand and prove nothing, so they are never read here. The
 # volume is read from the snapshot: the truth's ``actual_volume_m3`` column is not written.
 _VALVE_METERED_RUN_SQL = """
@@ -381,6 +384,7 @@ SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
    AND r.application_profile = 'fixed_block_valve'
    AND t.status = 'verified' AND t.verification_status = 'verified'
    AND t.snapshot->>'volume_quality' = $4 AND t.actual_end_at IS NOT NULL
+   AND t.actual_start_at > $5
  ORDER BY t.actual_end_at DESC, t.created_at DESC
  LIMIT 1
 """
@@ -389,12 +393,14 @@ SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
 async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
     """The recorded efficiency, area, valves and flow evidence; nothing assumed for what is absent.
 
-    ``soak_evidence`` is always None: no table records the soak an agronomist set for a field, so
-    a run of several openings is refused by name (``automatic_soak_missing``) until one does.
+    The flow evidence is the newest of two kinds: a metered run of the valve's actuator, and an
+    approved commissioning test of the valve (v321). An older proof never answers for a newer one
+    that expired. The soak is the newest record for the field; withdrawn, there is none.
     """
     area = await conn.fetchval(_FIELD_AREA_SQL, field_id, tenant_id)
     valves = [dict(row) for row in await conn.fetch(_FIELD_VALVES_SQL, field_id, tenant_id)]
-    evidence = None
+    records = await newest_commissioning_records(conn, tenant_id, field_id)
+    proofs = []
     if len(valves) == 1 and valves[0]["device_id"]:
         run = await conn.fetchrow(
             _VALVE_METERED_RUN_SQL,
@@ -402,16 +408,48 @@ async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
             field_id,
             valves[0]["device_id"],
             automatic_run.FLOW_VOLUME_QUALITY,
+            valves[0]["bound_since"],
         )
         if run is not None:
-            measured_at = run["measured_at"].isoformat()
-            evidence = {"kind": "metered_run", **dict(run), "measured_at": measured_at}
+            proofs.append({"kind": "metered_run", **dict(run)})
+        test = records["flow"].get(valves[0]["valve_id"])
+        if test is not None and test.state == "in_force":
+            proofs.append(
+                {
+                    "kind": "commissioning_test",
+                    "test_id": test.record_id,
+                    "valve_id": test.valve_id,
+                    "field_id": test.field_id,
+                    "actuator_device_id": test.actuator_device_id,
+                    "instrument": test.instrument,
+                    "volume_m3": test.measured_volume_m3,
+                    "duration_sec": test.duration_sec,
+                    "measured_at": test.tested_at,
+                    "recorded_by": test.recorded_by,
+                    "approved_by": test.approved_by,
+                    "test_digest": test.content_digest,
+                }
+            )
+    evidence = max(proofs, key=lambda proof: proof["measured_at"], default=None)
+    if evidence is not None:
+        evidence["measured_at"] = evidence["measured_at"].isoformat()
+    soak = records["soak"].get(field_id)
     return {
         "application_efficiency": await field_application_efficiency(conn, field_id),
         "irrigated_area_ha": None if area is None else float(area),
         "valves": valves,
         "flow_evidence": evidence,
-        "soak_evidence": None,
+        "soak_evidence": None
+        if soak is None or soak.state != "in_force"
+        else {
+            "record_id": soak.record_id,
+            "field_id": soak.field_id,
+            "soak_sec": soak.soak_sec,
+            "set_by": soak.recorded_by,
+            "set_at": soak.recorded_at.isoformat(),
+            "reason": soak.reason,
+            "record_digest": soak.content_digest,
+        },
     }
 
 

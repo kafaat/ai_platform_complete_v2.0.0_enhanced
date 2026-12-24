@@ -45,8 +45,33 @@ def enabled(monkeypatch):
     monkeypatch.setenv(FLAG, "1")
 
 
-def sealed(net, efficiency, area, volume, minutes, soak):
+def sealed(net, efficiency, area, volume, minutes, soak, tested=False):
     now = datetime.now(UTC)
+    evidence = {
+        "field_id": "f",
+        "actuator_device_id": "act",
+        "volume_m3": volume,
+        "measured_at": (now - timedelta(days=1)).isoformat(),
+    }
+    if tested:
+        evidence |= {
+            "kind": "commissioning_test",
+            "test_id": "t",
+            "valve_id": "v",
+            "instrument": "meter",
+            "duration_sec": int(minutes * 60),
+            "recorded_by": "technician",
+            "approved_by": "agronomist",
+            "test_digest": "d" * 64,
+        }
+    else:
+        evidence |= {
+            "kind": "metered_run",
+            "run_id": "r",
+            "volume_quality": "measured_meter",
+            "runtime_minutes": minutes,
+            "as_applied_digest": "e" * 64,
+        }
     canonical = {
         "tenant_id": TENANT,
         "field_id": "f",
@@ -75,18 +100,9 @@ def sealed(net, efficiency, area, volume, minutes, soak):
             "application_efficiency": efficiency,
             "irrigated_area_ha": area,
             "valves": [{"valve_id": "v", "device_id": "act", "valves_on_device": 1}],
-            "flow_evidence": {
-                "kind": "metered_run",
-                "run_id": "r",
-                "field_id": "f",
-                "actuator_device_id": "act",
-                "volume_quality": "measured_meter",
-                "volume_m3": volume,
-                "runtime_minutes": minutes,
-                "measured_at": (now - timedelta(days=1)).isoformat(),
-                "as_applied_digest": "e" * 64,
-            },
+            "flow_evidence": evidence,
             "soak_evidence": {
+                "record_id": "soak-1",
                 "field_id": "f",
                 "soak_sec": soak,
                 "set_by": "agronomist",
@@ -111,7 +127,7 @@ def refusal(value, **changes):
 
 def test_whatever_the_platform_seals_the_owner_accepts():
     rng = random.Random(62)
-    accepted = 0
+    accepted = by_test = 0
     for _ in range(3000):
         soak = rng.choice([0, 300, 1800])
         inputs = (
@@ -121,12 +137,15 @@ def test_whatever_the_platform_seals_the_owner_accepts():
             round(rng.uniform(0.5, 500), 3),
             rng.uniform(0.5, 60),
         )
+        tested = rng.random() < 0.5
         try:
-            value = sealed(*inputs, soak)
+            value = sealed(*inputs, soak, tested)
         except ValueError as exc:
-            assert str(exc) in {"RUN_DOES_NOT_FIT_WINDOW", "automatic_run_too_short"}
+            named = {"RUN_DOES_NOT_FIT_WINDOW", "automatic_run_too_short"}
+            assert str(exc) in named | ({"automatic_valve_flow_unproven"} if tested else set())
             continue
         accepted += 1
+        by_test += tested
         assert refusal(value) is None, inputs
         # The same source with any one number nudged is not the same run.
         key = rng.choice(["opening_count", "opening_duration_sec", "target_volume_m3"])
@@ -136,7 +155,7 @@ def test_whatever_the_platform_seals_the_owner_accepts():
             "automatic_irrigation_source_amount_mismatch",
             "automatic_irrigation_source_soak_unproven",
         }
-    assert accepted > 500
+    assert accepted > 500 and by_test > 150
 
 
 def test_both_arithmetics_give_identical_numbers():

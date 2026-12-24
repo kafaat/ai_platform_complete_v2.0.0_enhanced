@@ -66,6 +66,13 @@ def decision_value():
         "weather": {},
         "et0": {},
     }
+    soak = {
+        "record_id": "soak-1",
+        "field_id": "f",
+        "soak_sec": 300,
+        "set_by": "agronomist-1",
+        "set_at": (now - timedelta(days=20)).isoformat(),
+    }
     source = {
         "schema_version": "automatic-irrigation-source/v1",
         "tenant_id": TENANT,
@@ -91,12 +98,8 @@ def decision_value():
         "valid_until": (now + timedelta(hours=20)).isoformat(),
         "flow_evidence": flow,
         "flow_evidence_digest": canonical_digest(flow),
-        "soak_evidence": {
-            "field_id": "f",
-            "soak_sec": 300,
-            "set_by": "agronomist-1",
-            "set_at": (now - timedelta(days=20)).isoformat(),
-        },
+        "soak_evidence": soak,
+        "soak_evidence_digest": canonical_digest(soak),
         "water_truth": water,
         "water_truth_digest": canonical_digest(water),
     }
@@ -113,6 +116,8 @@ def decision_value():
 
 def redigest(source):
     source["flow_evidence_digest"] = canonical_digest(source["flow_evidence"])
+    soak = source["soak_evidence"]
+    source["soak_evidence_digest"] = None if soak is None else canonical_digest(soak)
     source["water_truth_digest"] = canonical_digest(source["water_truth"])
 
 
@@ -187,6 +192,7 @@ def test_an_equal_looking_boolean_is_not_the_signed_number():
         opening_duration_sec=300,
         soak_sec=None,
         soak_evidence=None,
+        soak_evidence_digest=None,
         run_duration_sec=300,
         planned_volume_m3=20.0,
         volume_shortfall_m3=0.0,
@@ -342,6 +348,7 @@ SRC = "automatic_execution_source"
         ((SRC, "soak_evidence", "set_by"), "", "automatic_irrigation_source_soak_unproven"),
         ((SRC, "soak_evidence", "field_id"), "g", "automatic_irrigation_source_soak_unproven"),
         ((SRC, "soak_evidence", "soak_sec"), 60, "automatic_irrigation_source_soak_unproven"),
+        ((SRC, "soak_evidence", "record_id"), " ", "automatic_irrigation_source_soak_unproven"),
         (
             (SRC, "water_truth", "canonical", "operational_eligible"),
             False,
@@ -371,8 +378,71 @@ def test_the_evidence_behind_the_numbers_is_checked(path, new, reason):
     assert recorded(mutate(path, new)) == reason
 
 
+def with_flow_test(**changes):
+    """The same run proven by an approved commissioning test of the valve: 60 m3 in 15 minutes."""
+    value = decision_value()
+    value[SRC]["flow_evidence"] = {
+        "kind": "commissioning_test",
+        "test_id": "test-1",
+        "valve_id": "v-1",
+        "field_id": "f",
+        "actuator_device_id": "act-1",
+        "instrument": "portable ultrasonic meter",
+        "volume_m3": 60.0,
+        "duration_sec": 900,
+        "measured_at": (datetime.now(UTC) - timedelta(days=60)).isoformat(),
+        "recorded_by": "technician-1",
+        "approved_by": "agronomist-1",
+        "test_digest": "d" * 64,
+        **changes,
+    }
+    redigest(value[SRC])
+    return value
+
+
+def test_an_approved_commissioning_test_proves_the_flow_and_nothing_less_does():
+    assert recorded(with_flow_test()) is None
+    assert violation(with_flow_test()) is None
+    for changes in (
+        {"valve_id": "v-2"},
+        {"valve_id": None},
+        {"field_id": "g"},
+        {"actuator_device_id": "act-2"},
+        {"test_id": " "},
+        {"approved_by": None},
+        {"recorded_by": ""},
+        {"approved_by": " Technician-1"},
+        {"volume_m3": 61.0},
+        {"volume_m3": True},
+        {"duration_sec": 901},
+        {"duration_sec": 900.0},
+        {"duration_sec": 0},
+        {"kind": "metered_run"},
+        {"kind": "design"},
+        {"duration_sec": None, "runtime_minutes": 15.0, "volume_quality": "measured_meter"},
+        # Dated after the decision was sealed for.
+        {"measured_at": (datetime.now(UTC) + timedelta(days=2)).isoformat()},
+    ):
+        assert recorded(with_flow_test(**changes)) == "automatic_irrigation_source_flow_unproven", (
+            changes
+        )
+    old = (datetime.now(UTC) - timedelta(days=179, hours=23)).isoformat()
+    assert recorded(with_flow_test(measured_at=old)) == "automatic_valve_flow_evidence_stale"
+
+
+def test_an_implausible_flow_test_is_refused_even_when_it_adds_up():
+    for volume, seconds in ((300.0, 900), (0.02, 900), (4.0, 59), (5760.0, 86401)):
+        value = with_flow_test(volume_m3=volume, duration_sec=seconds)
+        value[SRC]["proven_flow_m3_h"] = float(Fraction(str(volume)) * 3600 / seconds)
+        assert recorded(value) == "automatic_irrigation_source_flow_unproven"
+
+
 def test_evidence_changed_after_sealing_is_caught_by_its_digest():
-    for path in ((SRC, "flow_evidence", "run_id"), (SRC, "water_truth", "weather")):
+    for path in (
+        (SRC, "flow_evidence", "run_id"),
+        (SRC, "soak_evidence", "reason"),
+        (SRC, "water_truth", "weather"),
+    ):
         value = mutate(path, "changed", again=False)
         assert recorded(value) == "automatic_irrigation_source_evidence_digest_mismatch"
 

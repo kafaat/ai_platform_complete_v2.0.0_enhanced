@@ -682,7 +682,6 @@
       "irrigation_capability_graph_nodes",
       "irrigation_commissioning_certifications",
       "irrigation_commissioning_evidence",
-      "irrigation_commissioning_tests_v2",
       "irrigation_configs",
       "irrigation_controller_command_requests",
       "irrigation_controller_handshakes",

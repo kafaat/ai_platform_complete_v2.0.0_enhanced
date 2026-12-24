@@ -166,3 +166,76 @@ def test_digest_is_deterministic():
     a = build_commissioning_certificate(_payload(), now=datetime(2026, 7, 14, tzinfo=UTC))
     b = build_commissioning_certificate(_payload(), now=datetime(2026, 7, 14, tzinfo=UTC))
     assert a.certificate_digest == b.certificate_digest
+
+
+# ── a valve's flow test and a field's soak (v321, ADR-0060) ──────────────────
+
+
+def test_the_tested_flow_is_volume_over_time_inside_plausible_limits():
+    import random
+    from fractions import Fraction
+
+    from api.irrigation_commissioning_runtime import tested_flow_m3_h
+
+    assert tested_flow_m3_h(60.0, 900) == 240
+    assert tested_flow_m3_h(60, 900) == 240
+    assert float(tested_flow_m3_h(0.1, 60)) == 6.0  # exactly, not 6.000000000000001
+    edges = {(1000.0, 3600): 1000, (0.1, 3600): Fraction(1, 10), (2400.0, 86400): 100}
+    for (volume, seconds), flow in edges.items():
+        assert tested_flow_m3_h(volume, seconds) == flow
+    for volume, seconds in (
+        (1000.1, 3600),
+        (0.0999, 3600),
+        (1.0, 59),
+        (2400.0, 86401),
+        (0.0, 900),
+        (-60.0, 900),
+        (float("nan"), 900),
+        (float("inf"), 900),
+        (True, 900),
+        ("60", 900),
+        (None, 900),
+        (60.0, 900.0),
+        (60.0, True),
+        (60.0, None),
+    ):
+        assert tested_flow_m3_h(volume, seconds) is None, (volume, seconds)
+    rng = random.Random(321)
+    kept = 0
+    for _ in range(20_000):
+        volume, seconds = round(10 ** rng.uniform(-4, 5), 4), rng.randint(1, 100_000)
+        flow = tested_flow_m3_h(volume, seconds)
+        naive = volume * 3600 / seconds
+        if flow is None:
+            assert not (0.1001 <= naive <= 999.9 and 60 <= seconds <= 86400), (volume, seconds)
+            continue
+        kept += 1
+        assert 60 <= seconds <= 86400 and abs(float(flow) - naive) <= 1e-9 * naive
+        # Pouring that flow for that long gives back the volume that was measured.
+        assert flow * seconds / 3600 == Fraction(str(volume))
+    assert kept > 5000
+
+
+def test_the_body_is_a_certificate_unless_it_names_a_record():
+    from api import irrigation_commissioning_runtime as runtime
+    from pydantic import TypeAdapter, ValidationError
+
+    body = TypeAdapter(runtime.CommissioningRequest)
+    certificate = _payload()
+    for given in (certificate, certificate.model_dump(mode="json")):
+        assert type(body.validate_python(given)) is runtime.CommissioningCertificateInput
+    soak = {"record": "field_soak", "field_id": "f", "soak_sec": 0, "reason": "sandy soil here"}
+    assert type(body.validate_python(soak)) is runtime.FieldSoakRequest
+    withdrawal = {"record": "withdrawal", "record_id": "r", "reason": "sandy soil here"}
+    assert type(body.validate_python(withdrawal)) is runtime.RecordWithdrawalRequest
+    for bad in (
+        {**soak, "record": "soak"},
+        {**soak, "record": None},
+        {**soak, "record": "certificate"},
+        {**soak, "set_by": "someone"},
+        {**withdrawal, "record": "valve_flow_approval"},
+        [],
+        None,
+    ):
+        with pytest.raises(ValidationError):
+            body.validate_python(bad)

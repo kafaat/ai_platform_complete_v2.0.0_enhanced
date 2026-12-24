@@ -25,15 +25,19 @@ OPERATION = "automatic_irrigation"
 #: Owner decision: the window is at most 24 hours. Proposed: it also never outlives the evidence
 #: (the water evidence's own validity, and the flow evidence's below).
 MAX_WINDOW_SEC = 24 * 3600
-#: Proposed, owner to confirm: how recent a metered run must be to prove its valve's flow.
-FLOW_EVIDENCE_MAX_AGE_DAYS = 30
 #: Owner decision: a flow is proven by a commissioning test or a recent metered irrigation of that
-#: valve, never by the design figure. No table records a commissioning test per valve, so only the
-#: metered run can be accepted today; the test joins this list with the table that holds it.
-FLOW_EVIDENCE_KINDS = ("metered_run",)
-# Owner decision: the agronomist sets the soak between openings per field; there is no default, so
-# there is no constant here. Proposed, owner to confirm: a single opening needs no soak; and the
-# rounding rule, whole seconds cut down (see automatic_run_numbers).
+#: valve, never by the design figure. Nothing else is evidence. Proposed, owner to confirm: how
+#: many days each kind proves the flow, counted to the end of the window.
+FLOW_EVIDENCE_MAX_AGE_DAYS = {"metered_run": 30, "commissioning_test": 180}
+#: Proposed, owner to confirm: a valve's flow test outside these limits is a mistake, not a flow.
+#: Migration v321 holds the same numbers in a CHECK (tests_v9 compares them).
+FLOW_TEST_SEC = (60, 24 * 3600)
+FLOW_TEST_M3_H = (0.1, 1000)
+#: The longest soak that can be recorded: a longer one fits no window. Owner decision: the
+#: agronomist sets the soak per field (v321's field_soak records) and there is no default.
+MAX_SOAK_SEC = 24 * 3600
+# Proposed, owner to confirm: a single opening needs no soak; and the rounding rule, whole seconds
+# cut down (see automatic_run_numbers).
 
 EFFICIENCY_SOURCE = "fields.irrigation_efficiency_pct"
 AREA_SOURCE = "fields.area_ha"
@@ -51,11 +55,13 @@ __all__ = [
     "DISABLED",
     "EFFICIENCY_SOURCE",
     "FLAG",
-    "FLOW_EVIDENCE_KINDS",
     "FLOW_EVIDENCE_MAX_AGE_DAYS",
     "FLOW_EVIDENCE_STALE",
+    "FLOW_TEST_M3_H",
+    "FLOW_TEST_SEC",
     "FLOW_VOLUME_QUALITY",
     "MAX_OPEN_DURATION_SEC",
+    "MAX_SOAK_SEC",
     "MAX_WINDOW_SEC",
     "OPERATION",
     "RUN_DOES_NOT_FIT_WINDOW",

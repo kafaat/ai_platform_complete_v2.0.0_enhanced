@@ -29,6 +29,7 @@ pytestmark = pytest.mark.unit
 TENANT = "11111111-1111-1111-1111-111111111111"
 DAY = 24 * 3600
 SOAK = {
+    "record_id": "soak-1",
     "field_id": "fld_1",
     "soak_sec": 300,
     "set_by": "agronomist-1",
@@ -58,6 +59,26 @@ def flow_evidence(**changes):
         "runtime_minutes": 30.0,
         "measured_at": (datetime.now(UTC) - timedelta(days=2)).isoformat(),
         "as_applied_digest": "e" * 64,
+    }
+    data.update(changes)
+    return data
+
+
+def flow_test(**changes):
+    """An approved commissioning test of valve v-1: 60 m3 in 15 minutes."""
+    data = {
+        "kind": "commissioning_test",
+        "test_id": "test-1",
+        "valve_id": "v-1",
+        "field_id": "fld_1",
+        "actuator_device_id": "act-1",
+        "instrument": "portable ultrasonic meter",
+        "volume_m3": 60.0,
+        "duration_sec": 900,
+        "measured_at": (datetime.now(UTC) - timedelta(days=60)).isoformat(),
+        "recorded_by": "technician-1",
+        "approved_by": "agronomist-1",
+        "test_digest": "d" * 64,
     }
     data.update(changes)
     return data
@@ -264,6 +285,7 @@ def test_the_source_states_every_number_and_where_it_came_from():
     assert value["flow_evidence_digest"] == digest(value["flow_evidence"])
     assert value["water_truth_digest"] == digest(value["water_truth"])
     assert value["soak_evidence"]["set_by"] == "agronomist-1"
+    assert value["soak_evidence_digest"] == digest(value["soak_evidence"])
     assert (value["opening_count"], value["opening_duration_sec"], value["soak_sec"]) == (
         22,
         1745,
@@ -358,15 +380,52 @@ def test_an_unproven_flow_is_refused():
 
 def test_stale_flow_evidence_is_refused_when_it_expires_before_the_window_ends():
     window = intent()
-    edge = window.valid_until - timedelta(days=FLOW_EVIDENCE_MAX_AGE_DAYS)
-    ok = equipment(flow_evidence=flow_evidence(measured_at=edge.isoformat()))
-    assert source(intent=window, equipment=ok)["proven_flow_m3_h"] == 240.0
-    stale = (edge - timedelta(seconds=1)).isoformat()
-    refused(
-        "automatic_valve_flow_evidence_stale",
-        intent=window,
-        equipment=equipment(flow_evidence=flow_evidence(measured_at=stale)),
-    )
+    for evidence in (flow_evidence, flow_test):
+        days = FLOW_EVIDENCE_MAX_AGE_DAYS[evidence()["kind"]]
+        edge = window.valid_until - timedelta(days=days)
+        ok = equipment(flow_evidence=evidence(measured_at=edge.isoformat()))
+        assert source(intent=window, equipment=ok)["proven_flow_m3_h"] == 240.0
+        stale = (edge - timedelta(seconds=1)).isoformat()
+        refused(
+            "automatic_valve_flow_evidence_stale",
+            intent=window,
+            equipment=equipment(flow_evidence=evidence(measured_at=stale)),
+        )
+
+
+def test_an_approved_commissioning_test_of_this_valve_proves_its_flow():
+    value = source(equipment=equipment(flow_evidence=flow_test()))
+    assert value["proven_flow_m3_h"] == 240.0
+    assert value["flow_evidence"] == flow_test(measured_at=value["flow_evidence"]["measured_at"])
+    assert value["flow_evidence_digest"] == digest(value["flow_evidence"])
+    for changes in (
+        {"valve_id": "v-2"},
+        {"valve_id": None},
+        {"field_id": "fld_2"},
+        {"actuator_device_id": "act-2"},
+        {"approved_by": None},
+        {"approved_by": "  "},
+        {"recorded_by": None},
+        {"approved_by": "Technician-1 "},  # the recorder, spelled differently
+        {"test_id": ""},
+        {"volume_m3": 0.0},
+        {"volume_m3": float("inf")},
+        {"volume_m3": 300.0},  # 1200 m3/h
+        {"volume_m3": 0.01},  # 0.04 m3/h
+        {"duration_sec": 59, "volume_m3": 1.0},
+        {"duration_sec": 86401},
+        {"duration_sec": 900.0},
+        {"duration_sec": True},
+        {"duration_sec": None},
+        {"measured_at": (datetime.now(UTC) + timedelta(minutes=1)).isoformat()},
+        # The other kind's fields do not stand in for this one's.
+        {"kind": "metered_run"},
+        {"duration_sec": None, "runtime_minutes": 15.0, "volume_quality": "measured_meter"},
+    ):
+        refused(
+            "automatic_valve_flow_unproven",
+            equipment=equipment(flow_evidence=flow_test(**changes)),
+        )
 
 
 def test_a_soak_names_the_person_who_set_it_for_this_field():
@@ -377,7 +436,10 @@ def test_a_soak_names_the_person_who_set_it_for_this_field():
         {"set_at": "2026-12-01"},
         {"set_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()},
         {"field_id": "fld_2"},
+        {"record_id": None},
         {"soak_sec": True},
+        {"soak_sec": -1},
+        {"soak_sec": 86401},
     ):
         refused("automatic_soak_invalid", equipment=equipment(soak_evidence={**SOAK, **changes}))
 
