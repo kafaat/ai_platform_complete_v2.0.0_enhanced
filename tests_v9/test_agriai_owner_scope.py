@@ -170,7 +170,20 @@ def test_non_json_content_type_is_rejected_before_owner_lookup(routed):
     assert calls == []
 
 
-@pytest.mark.parametrize("claim", ["sub", "tenant_id"])
+def test_encoded_body_is_rejected_before_owner_lookup(routed):
+    client, calls, _ = routed
+    response = client.post(
+        "/v1/agriai/plan",
+        params=QUERY,
+        content=b"{}",
+        headers={"Content-Type": "application/json", "Content-Encoding": "gzip"},
+    )
+    assert response.status_code == 415
+    assert response.json()["detail"] == "agriai_json_required"
+    assert calls == []
+
+
+@pytest.mark.parametrize("claim", ["sub", "tenant_id", "_mcp_bearer"])
 def test_missing_verified_actor_claim_is_rejected_before_owner_lookup(
     routed, verified_actor, claim
 ):
