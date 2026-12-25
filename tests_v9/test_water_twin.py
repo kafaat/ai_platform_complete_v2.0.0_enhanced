@@ -125,3 +125,104 @@ def test_negative_day_value_raises():
     """قيمة يوميّة سالبة (ETc/مطر/ريّ) ⇒ ValueError."""
     with pytest.raises(ValueError):
         simulate_trajectory(0.0, 100.0, 40.0, days=[DayPlan(etc_mm=-1.0)])
+
+
+def test_fao56_example_37_reference():
+    # FAO Irrigation and Drainage Paper 56, Ch. 8, Example 37 (computed reference).
+    expected = [61.0, 67.0, 72.8, 78.3, 83.4, 88.2, 92.6, 96.9, 100.8, 104.5]
+    result = simulate_trajectory(55, 160, 64, [DayPlan(6)] * 10)
+    assert [s.depletion_mm for s in result.states] == pytest.approx(expected, abs=0.1)
+
+
+def test_fao56_example_38_early_wetting_closes_mass_balance():
+    # Example 38, first day: net irrigation before ET, 17 mm excess drains.
+    result = simulate_trajectory(
+        23, 39, 23, [DayPlan(4.5 * 1.21, irrigation_mm=40, wetting_before_et=True)]
+    )
+    day = result.states[0]
+    assert day.deep_percolation_mm == pytest.approx(17)
+    assert day.depletion_mm == pytest.approx(5.445)
+    assert day.depletion_mm == pytest.approx(23 + day.eta_mm - 40 + day.deep_percolation_mm)
+    assert result.to_dict()["model_assumptions"]["capillary_rise"] == "not_modelled"
+    assert day.to_dict()["wetting_order"] == "before_et"
+
+
+def test_late_wetting_conserves_water_without_inventing_et():
+    day = simulate_trajectory(90, 100, 40, [DayPlan(100, irrigation_mm=20)]).states[0]
+    assert day.eta_mm == pytest.approx(10)
+    assert day.depletion_mm == pytest.approx(80)
+    assert day.deep_percolation_mm == 0
+    assert day.to_dict()["wetting_order"] == "after_et_assumed"
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf"), True])
+@pytest.mark.parametrize("which", ["start", "taw", "raw", "etc", "rain", "irrigation", "scale"])
+def test_nonfinite_or_boolean_physical_input_refused(bad, which):
+    args = {"initial_depletion_mm": 1.0, "taw_mm": 100.0, "raw_mm": 40.0}
+    plan = {"etc_mm": 5.0, "rain_mm": 1.0, "irrigation_mm": 1.0}
+    if which == "scale":
+        with pytest.raises(ValueError):
+            scale_irrigation([DayPlan(**plan)], bad)
+        return
+    if which in {"start", "taw", "raw"}:
+        args[{"start": "initial_depletion_mm", "taw": "taw_mm", "raw": "raw_mm"}[which]] = bad
+    else:
+        plan[which + "_mm"] = bad
+    with pytest.raises(ValueError):
+        simulate_trajectory(**args, days=[DayPlan(**plan)])
+
+
+def test_explicit_wetting_order_survives_scenario_transform_until_delay():
+    base = [DayPlan(5, 0, 10, wetting_before_et=True), DayPlan(5)]
+    assert scale_irrigation(base, 0.5)[0].wetting_before_et is True
+    assert delay_irrigation(base, 0)[0].wetting_before_et is True
+    # Delayed water has no evidence of the original date's early timing.
+    shifted = delay_irrigation(base, 1)
+    assert shifted[1].wetting_before_et is False
+
+
+def test_seeded_mass_conservation_and_effective_water_limits():
+    import random
+
+    rng = random.Random(56085)
+    for _ in range(1000):
+        taw = rng.uniform(10, 300)
+        raw = taw * rng.uniform(0.05, 0.95)
+        prev = taw * rng.random()
+        et = rng.uniform(0, 100)
+        irrigation, rain = rng.uniform(0, 200), rng.uniform(0, 100)
+        early = rng.choice([False, True])
+        day = simulate_trajectory(
+            prev, taw, raw, [DayPlan(et, rain, irrigation, wetting_before_et=early)]
+        ).states[0]
+        assert day.depletion_mm == pytest.approx(
+            prev - irrigation - rain + day.eta_mm + day.deep_percolation_mm, abs=1e-10
+        )
+        assert 0 <= day.depletion_mm <= taw
+        available = taw - prev if not early else min(taw, taw - prev + irrigation + rain)
+        assert 0 <= day.eta_mm <= min(et, available) + 1e-10
+        assert day.deep_percolation_mm >= 0
+
+
+def test_delay_refuses_ambiguous_mixed_wetting_order():
+    # Delaying irrigation into an early-rain day must never shift its rain to late.
+    with pytest.raises(ValueError, match="wetting"):
+        delay_irrigation([DayPlan(5, 0, 10), DayPlan(5, 20, wetting_before_et=True)], 1)
+
+
+def test_irrigation_moved_onto_a_day_wetted_early_counts_as_late():
+    moved = delay_irrigation([DayPlan(5, 0, 10), DayPlan(5, wetting_before_et=True)], 1)
+    assert (moved[1].irrigation_mm, moved[1].wetting_before_et) == (10, False)
+
+
+@pytest.mark.parametrize(
+    ("days", "refused"),
+    [
+        ([DayPlan(5, 1e308, 1e308)], "Total wetting"),
+        ([DayPlan(0, 0, 1e308), DayPlan(0, 0, 1e308)], "totals"),
+        ([DayPlan(5, 0, 10, wetting_before_et="false")], "boolean"),
+    ],
+)
+def test_a_plan_that_cannot_be_summed_or_ordered_is_refused(days, refused):
+    with pytest.raises(ValueError, match=refused):
+        simulate_trajectory(10, 100, 40, days)

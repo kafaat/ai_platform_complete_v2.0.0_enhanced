@@ -740,6 +740,50 @@ def _row(depletion, decision):
             ],
             "inherited_unknown",
         ),
+        # What the worker's own notes left unknown stays unknown after its balance was cleared.
+        (
+            [
+                _row(40.0, "auto:daily_balance"),
+                _row(None, "auto:irrigation_unobserved"),
+                _row(50.0, "manual: probe"),
+            ],
+            "inherited_unknown",
+        ),
+        (
+            [
+                _row(0.0, "auto:daily_balance"),
+                _row(None, "auto:depletion_direction_unknown"),
+                _row(50.0, "manual: probe"),
+            ],
+            "inherited_unknown",
+        ),
+        # A cleared day that knew its water hides nothing of the person's balance before it.
+        (
+            [
+                _row(40.0, "auto:daily_balance"),
+                _row(None, "auto:daily_balance"),
+                _row(50.0, "manual: probe"),
+            ],
+            "recorded",
+        ),
+        # The latest balance speaks, not a day noted after it that has none.
+        (
+            [
+                _row(None, "looks dry"),
+                _row(40.0, "auto:daily_balance"),
+                _row(50.0, "manual: probe"),
+            ],
+            "recorded",
+        ),
+        # A start on a cleared day does not make the zero after it exact.
+        (
+            [
+                _row(0.0, "auto:daily_balance"),
+                _row(None, "auto:bootstrap_assumed_field_capacity"),
+                _row(30.0, "auto:depletion_direction_unknown"),
+            ],
+            "inherited_unknown",
+        ),
         # نفادُ النافذة بلا مرساة ⇒ لا دليلَ على بدايةٍ معلومة.
         ([_row(40.0, "auto:daily_balance"), _row(35.0, "auto:daily_balance")], "inherited_unknown"),
     ],

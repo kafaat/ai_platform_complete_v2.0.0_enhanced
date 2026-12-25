@@ -926,3 +926,57 @@ def test_route_carries_selected_salinity_sample_into_emitted_candidate(monkeypat
     assert blocked["status"] == "blocked"
     assert blocked["source_verdicts"][0]["water_quality_sample_id"] == "sample-c"
     assert len(emitted) == 2
+
+
+@_requires_fastapi
+@pytest.mark.parametrize("endpoint", ["plan", "simulate"])
+def test_mpc_http_confidence_never_coerces_booleans_or_nonfinite(endpoint):
+    import json
+
+    from api.routers import irrigation_mpc as route
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(route.router)
+    app.dependency_overrides[route.get_current_user] = _User
+    inputs = {
+        "field_id": "fld_a",
+        "forecast": [{"et0_mm": 10.0, "kc": 1.0}] * 7,
+        "taw_mm": 100.0,
+        "raw_fraction": 0.5,
+        "initial_depletion_mm": 45.0,
+        "crop": "maize",
+        "growth_stage": "flowering",
+        "submit": True,
+    }
+    path = "/api/v1/irrigation/mpc/" + endpoint
+    with TestClient(app, raise_server_exceptions=False) as client:
+        for raw in (
+            "true",
+            "false",
+            "1e309",
+            "NaN",
+            "Infinity",
+            "-Infinity",
+            '"NaN"',
+            '"Infinity"',
+        ):
+            # Actual raw JSON, including nonstandard IEEE literals that JSON parsers
+            # may accept. A 422 must be valid JSON, rather than a 500 on error rendering.
+            body = json.dumps(inputs)[:-1] + ', "depletion_confidence": ' + raw + "}"
+            rejected = client.post(path, content=body, headers={"Content-Type": "application/json"})
+            assert rejected.status_code == 422, (raw, rejected.status_code, rejected.text)
+            assert rejected.json()["detail"]
+
+        number = client.post(path, json={**inputs, "depletion_confidence": 0.99})
+        numeric_string = client.post(path, json={**inputs, "depletion_confidence": "0.99"})
+        assert number.status_code == numeric_string.status_code == 200
+        assert number.json() == numeric_string.json()  # compatibility, including solver identity
+        decision = number.json()["decision"]
+        assert decision["confidence"] <= 0.7
+        assert decision["execution_allowed"] is False and decision["approval_required"] is True
+        assert number.json()["emit"]["status"] in {
+            "rejected_simulation",
+            "not_applicable_simulation",
+        }

@@ -404,18 +404,107 @@ async def test_rain_a_person_reported_is_not_called_assumed_where_the_forecast_i
 
 async def test_rain_reported_while_the_worker_was_computing_is_kept(monkeypatch):
     async with Live(monkeypatch) as live:
+        from api.water_ledger_auto import _effective_rain
+
         await live.worker()
+        before = await live.today_row()
         from api import weather_service_client as weather
 
         asked = weather.get_et0_product
 
         async def meanwhile(**kw):
             await live.post(rain_mm=6.0)
+            await live.report(9.0)
             return await asked(**kw)
 
         monkeypatch.setattr(weather, "get_et0_product", meanwhile)
         await live.worker()
         assert (await _rain_row(live))[:2] == (6.0, None)
+        after = await live.today_row()
+        assert after["irrigation_mm"] == 9.0
+        # The same pass must use both newly reported inputs, not merely preserve
+        # their columns while persisting a balance computed from old values.
+        assert after["depletion_mm"] == pytest.approx(
+            before["depletion_mm"] - _effective_rain(6.0) - 9.0, abs=0.01
+        )
+        assert "irrigation_unobserved" not in after["decision"]
+
+
+async def test_prior_correction_during_weather_io_is_used_in_same_pass(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        before = await live.today_row()
+        from api import weather_service_client as weather
+
+        asked = weather.get_et0_product
+
+        async def meanwhile(**kw):
+            # A person's correction of the prior changes the recurrence, not just
+            # one column of today's result. This uses the real restricted router.
+            req = live.router.WaterLedgerUpsertRequest(
+                ledger_date=(_today() - _dt.timedelta(days=1)).isoformat(),
+                depletion_mm=10.0,
+            )
+            await live.router.upsert_water_ledger(
+                req=req, field_id=live.field_id, user=_user(live.tenant, live.farmer)
+            )
+            return await asked(**kw)
+
+        monkeypatch.setattr(weather, "get_et0_product", meanwhile)
+        await live.worker()
+        after = await live.today_row()
+        assert after["depletion_mm"] == pytest.approx(before["depletion_mm"] - 20.0, abs=0.01)
+
+
+@pytest.mark.parametrize("corrected", [False, True], ids=["stable-row", "corrected-after-commit"])
+async def test_bridge_does_not_submit_a_stale_row_after_ledger_commit(monkeypatch, corrected):
+    from api import water_decision_bridge as bridge
+
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "UPDATE water_ledger SET depletion_mm=80.0 WHERE field_id=$1 AND ledger_date=$2",
+            live.field_id,
+            _today() - _dt.timedelta(days=1),
+        )
+        monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "true")
+        entered_bridge = False
+        injected = False
+        entries = []
+
+        def enabled():
+            nonlocal entered_bridge
+            entered_bridge = True
+            return True
+
+        set_tenant = live.workers._set_tenant
+
+        async def meanwhile(conn, tenant):
+            nonlocal injected
+            if corrected and entered_bridge and not injected and str(tenant) == live.tenant:
+                # The worker committed the row before bridging. A real user then
+                # corrected it in an independent restricted transaction.
+                before = await live.today_row()
+                assert before is not None and before["deficit_mm"] > 0
+                await live.post(depletion_mm=0.0)
+                injected = True
+            await set_tenant(conn, tenant)
+
+        async def candidate(*, entry, **_kw):
+            entries.append(entry)
+            return {"status": "disabled"}  # no external service or event write
+
+        monkeypatch.setattr(bridge, "bridge_enabled", enabled)
+        monkeypatch.setattr(bridge, "process_water_deficit", candidate)
+        monkeypatch.setattr(live.workers, "_set_tenant", meanwhile)
+        await live.worker()
+        assert entered_bridge
+        if corrected:
+            assert injected
+            assert (await live.today_row())["depletion_mm"] == 0.0
+            assert entries == [], "a replaced row must not become a governed candidate"
+        else:
+            assert len(entries) == 1
+            assert entries[0]["depletion_mm"] == (await live.today_row())["depletion_mm"]
 
 
 async def test_negative_control_the_pre_fix_upsert_nulls_the_computed_balance(monkeypatch):

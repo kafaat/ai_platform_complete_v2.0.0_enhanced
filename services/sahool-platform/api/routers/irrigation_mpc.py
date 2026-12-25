@@ -59,6 +59,7 @@ from api.lexicographic_irrigation_mpc import (
 )
 from api.lexicographic_mpc_bridge import bridge_enabled, emit_mpc_candidate
 from api.platform_runtime import get_current_user, tenant_connection
+from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
 
 router = APIRouter()
 logger = logging.getLogger("sahool.irrigation_mpc")
@@ -72,7 +73,7 @@ class ForecastDayIn(BaseModel):
     runoff_mm: float = Field(default=0.0, ge=0)
 
 
-class MpcPlanRequest(BaseModel):
+class MpcPlanRequest(FiniteNumericInput):
     """مدخلات خطّة الريّ المعجميّة.
 
     جميع هذه المدخلات للمحاكاة فقط. عند غياب `initial_depletion_mm` يُقرأ Dr من
@@ -92,7 +93,7 @@ class MpcPlanRequest(BaseModel):
     max_application_mm: float | None = Field(default=None, ge=0)
     season_budget_mm: float | None = Field(default=None, ge=0)
     water_price_per_m3: float | None = Field(default=None, ge=0)
-    depletion_confidence: float | None = Field(default=None, ge=0, le=1)
+    depletion_confidence: FiniteNumber | None = Field(default=None, ge=0, le=1)
     submit: bool = False  # Legacy compatibility: simulation submissions are rejected.
 
 

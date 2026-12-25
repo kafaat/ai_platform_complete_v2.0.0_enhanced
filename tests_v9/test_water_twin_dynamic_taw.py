@@ -81,3 +81,104 @@ def test_missing_age_without_taw_raises():
     req = FieldWaterTwinRequest()
     with pytest.raises(ValueError, match="taw_mm"):
         resolve_taw_raw(req, "قمح", None)
+
+
+def test_scenario_route_reaches_fao56_early_water_order():
+    from api.routers.scenario import WaterTwinRequest, scenario_water_twin
+
+    req = WaterTwinRequest(
+        taw_mm=39,
+        raw_mm=23,
+        initial_depletion_mm=23,
+        days=[{"etc_mm": 4.5 * 1.21, "irrigation_mm": 40, "wetting_before_et": True}],
+    )
+    result = scenario_water_twin(req, user=None)
+    assert result["baseline"]["states"][0]["wetting_order"] == "before_et"
+    assert result["baseline"]["final_depletion_mm"] == pytest.approx(5.45, abs=0.01)
+    assert result["baseline"]["states"][0]["deep_percolation_mm"] == 17
+
+
+@pytest.mark.parametrize("bad", [True, float("inf"), float("nan")])
+def test_twin_request_rejects_nonfinite_or_boolean_input(bad):
+    from api.routers.scenario import WaterTwinRequest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        WaterTwinRequest(taw_mm=100, raw_mm=50, days=[{"etc_mm": 5}], scale_factor=bad)
+    with pytest.raises(ValidationError):
+        FieldWaterTwinRequest(scale_factor=bad)
+    with pytest.raises(ValidationError):
+        WaterTwinRequest(taw_mm=100, raw_mm=50, days=[{"etc_mm": bad}])
+
+
+def test_scenario_route_returns_422_on_mixed_order():
+    from api.routers.scenario import WaterTwinRequest, scenario_water_twin
+    from fastapi import HTTPException
+
+    req = WaterTwinRequest(
+        taw_mm=100,
+        raw_mm=50,
+        initial_depletion_mm=23,
+        days=[
+            {"etc_mm": 5, "irrigation_mm": 10},
+            {"etc_mm": 5, "rain_mm": 20, "wetting_before_et": True},
+        ],
+        scenario_kind="delay",
+        delay_days=1,
+    )
+    with pytest.raises(HTTPException) as exc:
+        scenario_water_twin(req, user=None)
+    assert exc.value.status_code == 422
+
+
+def test_scenario_http_refuses_overflow_and_accepts_explicit_fao_order():
+    from api.routers import scenario
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(scenario.router)
+    app.dependency_overrides[scenario.get_current_user] = lambda: None
+    with TestClient(app, raise_server_exceptions=False) as client:
+        path = "/api/v1/scenario/water-twin"
+        bad = client.post(
+            path,
+            content='{"taw_mm":100,"raw_mm":50,"days":[{"etc_mm":5}],"scenario_kind":"scale","scale_factor":1e309}',
+            headers={"Content-Type": "application/json"},
+        )
+        assert bad.status_code == 422, bad.text
+        good = client.post(
+            path,
+            json={
+                "taw_mm": 39,
+                "raw_mm": 23,
+                "initial_depletion_mm": 23,
+                "days": [{"etc_mm": 4.5 * 1.21, "irrigation_mm": 40, "wetting_before_et": True}],
+            },
+        )
+        assert good.status_code == 200, good.text
+        day = good.json()["baseline"]["states"][0]
+        assert day["wetting_order"] == "before_et"
+        assert day["depletion_mm"] == pytest.approx(5.45, abs=0.01)
+        assert day["deep_percolation_mm"] == 17
+
+
+async def test_the_fields_own_twin_follows_the_stated_wetting_order(monkeypatch):
+    from api import platform_runtime
+    from api.routers.water_twin import field_water_twin
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    end = {}
+    for early in (True, False):
+        req = FieldWaterTwinRequest(
+            taw_mm=39,
+            raw_mm=23,
+            initial_depletion_mm=23,
+            daily_etc_mm=5.445,
+            baseline_irrigation_mm=40,
+            horizon_days=1,
+            wetting_before_et=early,
+        )
+        result = await field_water_twin(req=req, field_id="f", user=None)
+        end[early] = result["baseline"]["final_depletion_mm"]
+    assert end == {True: pytest.approx(5.45, abs=0.01), False: 0.0}
