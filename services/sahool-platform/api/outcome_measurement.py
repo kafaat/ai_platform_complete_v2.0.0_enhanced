@@ -21,173 +21,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-# هامش تطابق الريّ (±) لاعتبار القرار «مُتَّبَعاً» — نسبة من المُخطَّط. تقديريّ.
-_IRRIGATION_TOLERANCE = 0.15
-# عتبة بلوغ الإنتاج المستهدف (نسبة من المتوقّع). تقديريّ.
-_YIELD_MET_FRACTION = 0.90
-# كلّ علم نجاح يُنسَب إلى مقياسه: n_success يعدّ المقاييس الناجحة لا الأعلام، فلا
-# يتجاوز n_evaluated. «stress_avoided» علمٌ إعلاميّ يرافق نجاح مقياس الإجهاد نفسه
-# (مرصود صفر مع متنبَّأ أعلى كان يُحتسَب نجاحين لمقياس واحد ⇒ نسبة نجاح ٢٫٠).
-_FLAG_METRIC = {
-    "irrigation_followed": "irrigation",
-    "stress_better": "stress",
-    "stress_avoided": "stress",
-    "yield_met": "yield",
-    "water_within_budget": "water_budget",
-}
-
-
-def _delta(actual: float | None, planned: float | None) -> float | None:
-    if actual is None or planned is None:
-        return None
-    return round(actual - planned, 2)
-
-
-def measure_outcome(planned: dict, actual: dict) -> dict:
-    """يقارن قرار/خطّة بالنتيجة الفعليّة المرصودة ⇒ تقييم لكلّ مقياس — نقيّ حتميّ.
-
-    planned: {recommended_irrigation_mm, predicted_stress_days, expected_yield_t_ha,
-              season_budget_mm}. actual: {actual_irrigation_mm, observed_stress_days,
-              actual_yield_t_ha, actual_water_used_mm}. كلّها اختياريّة.
-    صدق: مقياس بلا طرفَيه ⇒ status=needs_data (لا حكم مُختلق).
-    """
-    metrics: list[dict] = []
-    success_flags: list[str] = []
-    warnings_ar: list[str] = []
-
-    # ١) اتّباع الريّ: المرصود مقابل الموصى به.
-    rec = planned.get("recommended_irrigation_mm")
-    act_irr = actual.get("actual_irrigation_mm")
-    if rec is not None and act_irr is not None:
-        d = act_irr - rec
-        tol = abs(rec) * _IRRIGATION_TOLERANCE
-        if abs(d) <= tol:
-            status, label = "followed", "اتُّبِع الريّ الموصى به"
-            success_flags.append("irrigation_followed")
-        elif d < 0:
-            status, label = "under", "ريّ أقلّ من الموصى به (احتمال إجهاد)"
-        else:
-            status, label = "over", "ريّ أكثر من الموصى به (هدر محتمل)"
-        metrics.append(
-            {
-                "key": "irrigation",
-                "planned": rec,
-                "actual": act_irr,
-                "delta": round(d, 2),
-                "status": status,
-                "label_ar": label,
-            }
-        )
-    else:
-        metrics.append(
-            {
-                "key": "irrigation",
-                "status": "needs_data",
-                "label_ar": "يحتاج الريّ الموصى به والمرصود",
-            }
-        )
-
-    # ٢) الإجهاد: المرصود مقابل المُتنبَّأ (أقلّ = أفضل).
-    pred_s = planned.get("predicted_stress_days")
-    obs_s = actual.get("observed_stress_days")
-    if pred_s is not None and obs_s is not None:
-        if obs_s < pred_s:
-            status, label = "better", "إجهاد أقلّ من المتوقّع"
-            success_flags.append("stress_better")
-        elif obs_s == pred_s:
-            status, label = "as_predicted", "الإجهاد كما تُنبِّئ"
-        else:
-            status, label = "worse", "إجهاد أكثر من المتوقّع — راجِع الخطّة"
-        if obs_s == 0:
-            success_flags.append("stress_avoided")
-        metrics.append(
-            {
-                "key": "stress",
-                "predicted": pred_s,
-                "observed": obs_s,
-                "delta": obs_s - pred_s,
-                "status": status,
-                "label_ar": label,
-            }
-        )
-    else:
-        metrics.append(
-            {"key": "stress", "status": "needs_data", "label_ar": "يحتاج الإجهاد المتنبَّأ والمرصود"}
-        )
-
-    # ٣) الإنتاج: الفعليّ مقابل المتوقّع.
-    exp_y = planned.get("expected_yield_t_ha")
-    act_y = actual.get("actual_yield_t_ha")
-    if exp_y is not None and act_y is not None and exp_y > 0:
-        ratio = act_y / exp_y
-        if ratio >= 1.0:
-            status, label = "above", "تجاوز الإنتاج المتوقّع"
-            success_flags.append("yield_met")
-        elif ratio >= _YIELD_MET_FRACTION:
-            status, label = "met", "بلغ الإنتاج المستهدف تقريباً"
-            success_flags.append("yield_met")
-        else:
-            status, label = "below", "إنتاج دون المتوقّع"
-        metrics.append(
-            {
-                "key": "yield",
-                "expected": exp_y,
-                "actual": act_y,
-                "delta": _delta(act_y, exp_y),
-                "ratio": round(ratio, 3),
-                "status": status,
-                "label_ar": label,
-            }
-        )
-    else:
-        metrics.append(
-            {"key": "yield", "status": "needs_data", "label_ar": "يحتاج الإنتاج المتوقّع والفعليّ"}
-        )
-
-    # ٤) الوفر/الميزانيّة المائيّة: الماء الفعليّ مقابل الميزانيّة.
-    budget = planned.get("season_budget_mm")
-    used = actual.get("actual_water_used_mm")
-    if budget is not None and used is not None:
-        d = used - budget
-        if used <= budget:
-            status, label = "within", "ضمن الميزانيّة المائيّة"
-            success_flags.append("water_within_budget")
-        else:
-            status, label = "exceeded", "تجاوز الميزانيّة المائيّة"
-        metrics.append(
-            {
-                "key": "water_budget",
-                "planned": budget,
-                "actual": used,
-                "delta": round(d, 2),
-                "status": status,
-                "label_ar": label,
-            }
-        )
-    else:
-        metrics.append(
-            {
-                "key": "water_budget",
-                "status": "needs_data",
-                "label_ar": "يحتاج الميزانيّة والماء المستهلَك",
-            }
-        )
-
-    evaluated = [m for m in metrics if m["status"] != "needs_data"]
-    data_completeness = round(len(evaluated) / len(metrics), 2) if metrics else 0.0
-    if not evaluated:
-        warnings_ar.append("لا مقياس قابل للتقييم — زوّدنا بقياسات ميدانيّة (ريّ/إجهاد/إنتاج)")
-
-    return {
-        "metrics": metrics,
-        "success_flags": success_flags,
-        "n_evaluated": len(evaluated),
-        "n_success": len({_FLAG_METRIC[flag] for flag in success_flags}),
-        "data_completeness": data_completeness,
-        "calibrated": False,
-        "warnings_ar": warnings_ar,
-    }
-
+from shared.field_runtime_cohesion import derive_success, measure_outcome
 
 # Historical measured execution comparison: read-only and no causal savings claim.
 _SCENARIO_DIGEST = re.compile(r"^[0-9a-f]{64}$")
@@ -420,15 +254,217 @@ def compare_irrigation_executions(baseline: dict, candidate: dict) -> dict:
     }
 
 
-# حالات المقاييس السلبيّة (انحراف عن هدف القرار) — أيّ مقياس مُقيَّم فيها ⇒ ليس نجاحاً.
-# المحايد/الإيجابيّ: followed | better | as_predicted | above | met | within.
-_NEGATIVE_STATUSES = frozenset({"under", "over", "worse", "below", "exceeded"})
+class OutcomeReplayScopeError(ValueError):
+    """Storage receipt cannot be safely bound to the attempted operation."""
+
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
 
-def derive_success(metrics: list[dict]) -> bool | None:
-    """خلاصة نجاح صادقة من المقاييس: None إن لا مقياس مُقيَّم (لا حكم مُختلق)، وإلا
-    True إن لم ينحرف أيّ مقياس مُقيَّم سلبيّاً عن هدف القرار."""
-    evaluated = [m["status"] for m in metrics if m.get("status") != "needs_data"]
-    if not evaluated:
-        return None
-    return all(s not in _NEGATIVE_STATUSES for s in evaluated)
+_PLANNED_METRIC_KEYS = {
+    "irrigation": "recommended_irrigation_mm",
+    "stress": "predicted_stress_days",
+    "yield": "expected_yield_t_ha",
+    "water_budget": "season_budget_mm",
+}
+
+
+def durable_outcome_measurement(planned, actual, sources, *, decision_id, field_id, region, linked):
+    """Store the provenance and the idempotency scope with the measured report itself.
+
+    Client labels remain useful for diagnostics, but a report whose comparison relies
+    on an unverified label cannot enter settled-success or cumulative evidence counts.
+    """
+    metrics = measure_outcome(planned, actual)
+    unverified = [
+        item["key"]
+        for item in metrics["metrics"]
+        if item["status"] != "needs_data"
+        and sources.get(_PLANNED_METRIC_KEYS.get(item["key"])) != "decision_record"
+    ]
+    if unverified:
+        metrics["metrics"] = [
+            {
+                **item,
+                "comparison_status": item["status"],
+                "comparison_label_ar": item["label_ar"],
+                "status": "needs_data",
+                "label_ar": "مقارنة غير معتمدة: قيمة مخططة غير متحققة",
+            }
+            if item["status"] != "needs_data"
+            else item
+            for item in metrics["metrics"]
+        ]
+        metrics.update(n_evaluated=0, n_success=0, success_flags=[], data_completeness=0.0)
+        metrics["warnings_ar"].append("التسمية المخططة غير متحققة؛ لا تُحتسب هذه العينة في التعلم")
+    success = derive_success(metrics["metrics"])
+    metrics["outcome_provenance"] = {
+        "version": 1,
+        "requested_decision_id": decision_id,
+        "field_id": field_id,
+        "region": region,
+        "decision_link_status": "linked" if linked else "unlinked",
+        "planned_sources": sources,
+        "unverified_metrics": unverified,
+        "settlement": "unverified"
+        if unverified
+        else "settled"
+        if success is not None
+        else "not_evaluated",
+    }
+    return metrics, success
+
+
+def outcome_provenance_view(metrics):
+    recorded = metrics.get("outcome_provenance") if isinstance(metrics, dict) else None
+    if not isinstance(recorded, dict) or recorded.get("version") != 1:
+        return {"planned_sources": None, "decision_link_status": "unavailable"}
+    return {
+        "planned_sources": recorded.get("planned_sources"),
+        "decision_link_status": recorded.get("decision_link_status", "unavailable"),
+    }
+
+
+def _historical_parent_precedes_outcome(stored, canonical) -> bool:
+    if (
+        stored is None
+        or not stored.get("field_id")
+        or stored.get("field_id") != canonical.get("field_id")
+    ):
+        return False
+    try:
+        parent_at, outcome_at = stored.get("created_at"), canonical.get("created_at")
+        parent_at = datetime.fromisoformat(parent_at) if isinstance(parent_at, str) else parent_at
+        outcome_at = (
+            datetime.fromisoformat(outcome_at) if isinstance(outcome_at, str) else outcome_at
+        )
+        return bool(
+            parent_at
+            and outcome_at
+            and parent_at.tzinfo
+            and outcome_at.tzinfo
+            and parent_at <= outcome_at
+        )
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def require_same_outcome_scope(canonical, expected, stored=None) -> bool:
+    """Return True only for a provably linked historical receipt without scope metadata."""
+    metrics = canonical.get("metrics")
+    recorded = metrics.get("outcome_provenance") if isinstance(metrics, dict) else None
+    if recorded is None:
+        if (
+            expected["requested_decision_id"] is None
+            or expected["decision_link_status"] != "linked"
+        ):
+            raise OutcomeReplayScopeError(503, "authoritative replay provenance unavailable")
+        if (
+            canonical.get("decision_id") != expected["requested_decision_id"]
+            or canonical.get("field_id") != expected["field_id"]
+            or canonical.get("region") != expected["region"]
+        ):
+            raise OutcomeReplayScopeError(409, "idempotency_key_in_use")
+        if not _historical_parent_precedes_outcome(stored, canonical):
+            raise OutcomeReplayScopeError(503, "authoritative replay provenance unavailable")
+        return True
+    if not isinstance(recorded, dict) or recorded.get("version") != 1:
+        raise OutcomeReplayScopeError(503, "authoritative replay provenance unavailable")
+    scope_keys = ("requested_decision_id", "field_id", "region", "decision_link_status")
+    if not all(key in recorded for key in scope_keys):
+        raise OutcomeReplayScopeError(503, "authoritative replay provenance unavailable")
+    if (
+        any(recorded[key] != expected[key] for key in scope_keys)
+        or canonical.get("field_id") != recorded["field_id"]
+        or canonical.get("region") != recorded["region"]
+        or (
+            recorded["requested_decision_id"] is not None
+            and canonical.get("decision_id") != recorded["requested_decision_id"]
+        )
+    ):
+        raise OutcomeReplayScopeError(409, "idempotency_key_in_use")
+    return False
+
+
+def historical_replay_view(canonical):
+    """Retain the old outcome as historical evidence, never as a newly settled label."""
+    raw_metrics = canonical.get("historical_metrics", canonical.get("metrics")) or {}
+    return {
+        **canonical,
+        "historical_success": canonical.get("historical_success", canonical.get("success")),
+        "historical_metrics": raw_metrics,
+        "success": None,
+        "metrics": {
+            **measure_outcome({}, {}),
+            "historical_provenance": "unavailable",
+        },
+        "planned_sources": None,
+        "decision_link_status": "unavailable",
+    }
+
+
+def shape_outcome_row(row) -> dict:
+    """يحوّل صفّ outcome_record إلى dict عرض — يفكّ JSONB ويُنسّق الوقت (نقيّ)."""
+
+    def _loads(v):
+        if v is None:
+            return None
+        return json.loads(v) if isinstance(v, str) else v
+
+    created = row["created_at"]
+    metrics = _loads(row["metrics"])
+    return {
+        "outcome_id": row["outcome_id"],
+        "decision_id": row["decision_id"],
+        "field_id": row["field_id"],
+        "region": row["region"],
+        "stage": row["stage"],
+        "planned": _loads(row["planned"]),
+        "actual": _loads(row["actual"]),
+        "metrics": metrics,
+        **outcome_provenance_view(metrics),
+        "success": row["success"],
+        "created_by": row["created_by"],
+        "created_at": created.isoformat() if created is not None else None,
+    }
+
+
+def group_outcomes_by_decision(decision_ids, orows):
+    """يجمع نتائج الحقل تحت قراراتها بمطابقة decision_id (نقيّ، لا قاعدة).
+
+    يعيد (grouped, orphans): grouped قاموس {decision_id: [نتائج مُشكَّلة]}، وorphans
+    قائمة النتائج التي لا قرار مُدام لها (decision_id خارج المُمرَّر) — تُكشَف لا تُخفى.
+    """
+    known = set(decision_ids)
+    grouped: dict = {did: [] for did in known}
+    orphans: list = []
+    for r in orows:
+        shaped = shape_outcome_row(r)
+        did = shaped["decision_id"]
+        if did in known:
+            grouped[did].append(shaped)
+        else:
+            orphans.append(shaped)
+    return grouped, orphans
+
+
+def prepare_outcome_payload(payload, stored, planned, sources, requested_id):
+    field_id = payload["field_id"] or (stored.get("field_id") if stored is not None else None)
+    metrics, success = durable_outcome_measurement(
+        planned,
+        payload["actual"],
+        sources,
+        decision_id=payload["decision_id"] if requested_id else None,
+        field_id=field_id,
+        region=payload["region"],
+        linked=stored is not None,
+    )
+    return {
+        **payload,
+        "field_id": field_id,
+        "planned": planned,
+        "metrics": metrics,
+        "success": success,
+    }

@@ -1236,3 +1236,139 @@ async def test_sending_a_posted_sale_again_with_another_amount_is_refused(world,
     with pytest.raises(HTTPException) as refused:
         await world.seal(lot, sales=[{**posted, **change}])
     assert refused.value.detail == "sale_posting_conflict"
+
+
+async def _traceability_input(world, season=None):
+    """One actually applied input, scoped to the season."""
+    await world.db.execute(
+        """INSERT INTO activities(activity_id,tenant_id,field_id,season_id,activity_type,
+                    status,performed_on,details)
+           VALUES($1,$2::uuid,$3,$4,'planting','done',$5,'{"cost":840}'::jsonb)""",
+        uuid4().hex,
+        world.tenant,
+        world.field,
+        season or world.season,
+        _day(150),
+    )
+
+
+async def test_input_traceability_uses_sealed_harvest_not_outcome_shadow(world, monkeypatch):
+    from api import harvest_models
+    from api.routers import fields
+
+    await _traceability_input(world)
+    # A user-entered learning label is not a measured harvest.
+    await world.answer(None, actual_yield_t_ha=12, season_id=world.season)
+    assert (await fields.field_input_traceability(world.field, world.season, world.owner))[
+        "cost_per_ton"
+    ] is None
+
+    # In service-SOR mode the verified harvest may be pending delivery to the recommendation
+    # owner. Economics belongs to the season owner and is available without a shadow label.
+    rec = await world.advice()
+    monkeypatch.setattr(
+        harvest_models,
+        "get_platform_decision_sor_mode",
+        lambda: SimpleNamespace(strict_decision_service_required=True),
+    )
+    from api.harvest_models import HarvestReconciliationRequest
+    from api.routers import harvest_traceability as router
+
+    req = HarvestReconciliationRequest(
+        lot_ids=[await world.lot(kg=4200)],
+        harvested_area_ha=1,
+    )
+    actor = world.owner
+    sealed = await router.reconcile_field_harvest(
+        world.field,
+        world.season,
+        req,
+        actor,
+        actor,
+        actor,
+        actor,
+    )
+    assert sealed["outcomes"]["pending"] == 1
+    assert await world.stored(rec) == []
+    assert (
+        await world.db.fetchval(
+            "SELECT owner FROM harvest_outcome_links WHERE recommendation_id=$1", rec
+        )
+        == "decision-service"
+    )
+    # The field is 2ha but only 1ha was harvested: actual tonnage is 4.2, not 8.4.
+    ledger = await fields.field_input_traceability(world.field, world.season, actor)
+    assert ledger["harvest_yield_t_ha"] == 4.2
+    assert ledger["cost_per_ha"] == 420
+    assert ledger["cost_per_ton"] == 200
+    assert ledger["harvest_evidence"]["harvest_digest"] == sealed["harvest_digest"]
+    assert ledger["harvest_evidence"]["quantity_kg"] == 4200
+    assert ledger["harvest_evidence"]["source_authority"] == "sahool-platform"
+
+    # Retrying the reconciliation or reading it again does not count the crop twice.
+    await router.reconcile_field_harvest(
+        world.field,
+        world.season,
+        req,
+        actor,
+        actor,
+        actor,
+        actor,
+    )
+    assert await fields.field_input_traceability(world.field, world.season, actor) == ledger
+    assert (
+        await world.db.fetchval(
+            "SELECT count(*) FROM harvest_outcome_links WHERE recommendation_id=$1", rec
+        )
+        == 1
+    )
+    # A changed field area cannot rewrite the recorded season's economics.
+    await world.db.execute("UPDATE fields SET area_ha=3 WHERE field_id=$1", world.field)
+    assert await fields.field_input_traceability(world.field, world.season, actor) == ledger
+    # Unscoped activity totals must never divide by one arbitrary season's harvest.
+    assert (await fields.field_input_traceability(world.field, None, actor))["cost_per_ton"] is None
+
+
+async def test_input_traceability_does_not_reassign_sealed_harvest_to_another_farm(
+    world, monkeypatch
+):
+    from api.routers import fields
+    from core.canonical_schemas import UserRole, UserSchema
+
+    # Even with legacy farm RLS off, the new harvest evidence is separately grant-bound.
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "false")
+
+    await _traceability_input(world)
+    await world.seal(await world.lot())
+    owner = world.owner
+    assert (await fields.field_input_traceability(world.field, world.season, owner))[
+        "cost_per_ton"
+    ] == 100
+    previous = uuid4().hex
+    await world.add_season(previous, 400, 300, "closed")
+    await _traceability_input(world, previous)
+    assert (await fields.field_input_traceability(world.field, previous, owner))[
+        "cost_per_ton"
+    ] is None
+    other_tenant = UserSchema(str(uuid4()), str(uuid4()), UserRole.OWNER, "outsider")
+    assert (
+        await _status(fields.field_input_traceability(world.field, world.season, other_tenant))
+        == 404
+    )
+    assert (
+        await fields.field_input_traceability(world.field, world.season, world.manager(world.farm))
+    )["cost_per_ton"] == 100
+    outsider = world.manager("different-farm")
+    assert (await fields.field_input_traceability(world.field, world.season, outsider))[
+        "cost_per_ton"
+    ] is None
+    other = uuid4().hex
+    await world.db.execute(
+        "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2::uuid,$1)",
+        other,
+        world.tenant,
+    )
+    await world.db.execute("UPDATE fields SET farm_id=$2 WHERE field_id=$1", world.field, other)
+    assert (await fields.field_input_traceability(world.field, world.season, owner))[
+        "cost_per_ton"
+    ] is None

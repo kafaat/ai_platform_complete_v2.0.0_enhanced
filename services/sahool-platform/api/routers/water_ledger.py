@@ -149,6 +149,18 @@ async def upsert_water_ledger(
             await _assert_field_in_tenant(conn, field_id)
             await keep_report_times(conn, field_id)
             before = await day_before_entry(conn, field_id=field_id, entry=norm, columns=columns)
+            # day_before_entry holds the same field lock as the worker. A person
+            # can state a new balance with their confidence, not relabel the worker's.
+            if "confidence" in columns and norm["depletion_mm"] is None:
+                writer = await conn.fetchval(
+                    "SELECT created_by FROM water_ledger WHERE tenant_id=$1::uuid "
+                    "AND field_id=$2 AND ledger_date=$3 FOR UPDATE",
+                    str(user.tenant_id),
+                    field_id,
+                    norm["ledger_date"],
+                )
+                if writer == AUTO_CREATED_BY:
+                    raise HTTPException(409, "worker confidence requires a stated manual balance")
             await conn.execute(
                 LEDGER_UPSERT_SQL,
                 str(user.tenant_id),

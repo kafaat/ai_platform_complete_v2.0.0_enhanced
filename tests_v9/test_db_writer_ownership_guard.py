@@ -942,3 +942,90 @@ def test_transition_operations_stay_in_reviewed_callables():
             ("weather_signals", "INSERT", "module"),
         ]
     )
+
+
+def test_findings_reads_source_once_and_detects_changes_on_next_invocation(tmp_path, monkeypatch):
+    root = _sandbox(
+        tmp_path,
+        monkeypatch,
+        contract=_OWNED_ELSEWHERE,
+        source='SQL = "INSERT INTO ledger (a) VALUES ($1)"\n',
+    )
+    monkeypatch.setattr(MOD, "TRIAGE", root / "triage.json")
+    MOD.generate()
+    original = MOD._python_sources
+    scans = []
+
+    def counted(base):
+        scans.append(base)
+        yield from original(base)
+
+    monkeypatch.setattr(MOD, "_python_sources", counted)
+    assert MOD.findings() == []
+    assert len(scans) == 1, "one ownership decision must share one source pass"
+    scans.clear()
+    (root / "services/probe-service/store.py").write_text(
+        'SQL = "SELECT * FROM ledger"\n', encoding="utf-8"
+    )
+    assert MOD.findings(), "a second invocation must not reuse stale source evidence"
+    assert len(scans) == 1
+
+
+def test_snapshot_matches_standalone_scanners_for_all_evidence(tmp_path, monkeypatch):
+    root = _sandbox(
+        tmp_path,
+        monkeypatch,
+        contract=_OWNED_ELSEWHERE,
+        source=(
+            "import asyncpg\n"
+            'QUERY = "SELECT * FROM ledger"\n'
+            'UPDATE = "UPDATE ledger SET a=1"\n'
+            'NAME = "ledger"\n'
+            'DYNAMIC = f"SELECT * FROM {table}"\n'
+        ),
+    )
+    service = root / "services/probe-service"
+    (service / "a_sqlite.py").write_text(
+        'import sqlite3\nSQL = "INSERT INTO ledger (a) VALUES (1)"\n', encoding="utf-8"
+    )
+    (service / "b_sqlite.py").write_text(
+        'import aiosqlite\nSQL = "INSERT INTO ledger (a) VALUES (2)"\n', encoding="utf-8"
+    )
+    (service / "mixed.py").write_text(
+        'import sqlite3, asyncpg\nSQL = "DELETE FROM ledger WHERE a=2"\n', encoding="utf-8"
+    )
+    contract = MOD.load_contract()
+    sites, counts, excluded, raw_reads = MOD._scan_snapshot(root, contract)
+    assert (sites, counts) == MOD._write_inventory(root)
+    assert excluded == MOD.excluded_write_sites(root, contract)
+    assert raw_reads == MOD.read_scan(root, contract)
+    assert MOD.read_survey(root, contract, sites, scan=raw_reads) == MOD.read_survey(
+        root, contract, sites
+    )
+    assert sites["ledger::probe-service"] == [
+        "services/probe-service/mixed.py",
+        "services/probe-service/store.py",
+    ]
+    assert len(excluded["ledger::probe-service"]["files"]) == 2
+
+
+def test_generate_shares_one_source_pass(tmp_path, monkeypatch):
+    root = _sandbox(
+        tmp_path,
+        monkeypatch,
+        contract=_OWNED_ELSEWHERE,
+        source='SQL = "INSERT INTO ledger (a) VALUES ($1)"\n',
+    )
+    monkeypatch.setattr(MOD, "TRIAGE", root / "triage.json")
+    original = MOD._python_sources
+    scans = []
+
+    def counted(base):
+        scans.append(base)
+        yield from original(base)
+
+    monkeypatch.setattr(MOD, "_python_sources", counted)
+    MOD.generate()
+    assert len(scans) == 1
+    assert json.loads(MOD.BASELINE.read_text(encoding="utf-8"))["violation_count"] == 1
+    assert json.loads(MOD.TRIAGE.read_text(encoding="utf-8"))["counts"]["total"] == 1

@@ -111,7 +111,12 @@ def test_the_pack_model_and_payload_carry_the_outcomes_block():
 
 def test_the_outcome_set_has_a_fingerprint_that_changes_with_its_content(monkeypatch):
     def block(by_kind):
-        recon = {**RECON, "by_kind": by_kind}
+        recon = {
+            **RECON,
+            "by_kind": by_kind,
+            "success_count": by_kind["success"],
+            "success_rate": round(by_kind["success"] / RECON["evaluated_count"], 3),
+        }
         _install(
             monkeypatch, {"tenant_id": "t1", "field_id": "f1", "outcome_reconciliation": recon}
         )
@@ -156,6 +161,20 @@ def test_the_fingerprint_covers_the_field(monkeypatch):
         {"success_rate": True},
         {"by_kind": ["success", "failure"]},
         {"by_kind": {"success": "two"}},
+        {"success_rate": None},
+        {"success_rate": 0.1},
+        {"sample_count": 2},
+        {"unique_decisions": 5},
+        {"evaluated_count": 0},
+        {"success_count": 1},
+        {
+            "sample_count": 5,
+            "unique_decisions": 0,
+            "evaluated_count": 0,
+            "success_count": 0,
+            "success_rate": None,
+            "by_kind": {"success": 0, "failure": 0, "unknown": 0},
+        },
     ],
 )
 def test_a_malformed_owner_payload_degrades_only_the_outcomes_block(monkeypatch, change):

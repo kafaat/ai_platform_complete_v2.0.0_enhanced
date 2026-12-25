@@ -41,6 +41,7 @@ from shared.contracts.soil.moisture_policy import (
 )
 
 from .irrigation_policy import IrrigationPolicy, policy_params
+from .water_ledger_auto import CONFIDENCE_AUTO, stated_confidence
 from .weather_advice import irrigation_advice
 
 # كفاءة ريّ افتراضيّة (تنقيط/رشّ نموذجيّ) حين لا تُمرَّر — مُعلَنة في المخرَج.
@@ -549,12 +550,13 @@ def recommend_irrigation(
 #: Version of the rule set in ``recommend_irrigation`` + ``irrigation_candidate_confidence``.
 #: Bump it whenever the trigger/refill/salinity rules or the confidence heuristic change, so a
 #: stored decision names the rules it ran under.
-IRRIGATION_RULE_VERSION = "irrigation-recommendation-policy/1"
+IRRIGATION_RULE_VERSION = "irrigation-recommendation-policy/2"
 IRRIGATION_PRODUCER_ID = "sahool-platform/irrigation-recommendation"
 #: The confidence below is a transparent heuristic, NOT a calibrated probability.
 IRRIGATION_CONFIDENCE_METHOD = (
-    "heuristic_uncalibrated: stored depletion confidence (0.5 when absent) "
-    "- 0.15 per declared state/soil limitation - soil provenance penalty, floored at 0"
+    "heuristic_uncalibrated: stored depletion confidence, at most 0.7 (0.5 when absent, "
+    "0 when invalid) - 0.15 per declared state/soil limitation - soil provenance penalty, "
+    "floored at 0"
 )
 
 
@@ -562,7 +564,10 @@ def irrigation_candidate_confidence(
     depletion_confidence: float | None, limitations: list, soil_penalty: float
 ) -> float:
     """The confidence named by ``IRRIGATION_CONFIDENCE_METHOD`` (pure, deterministic)."""
-    base = float(depletion_confidence) if depletion_confidence is not None else 0.5
+    # A higher figure can only be a person's own estimate: no balance here is measured well enough
+    # to say more than the ledger says of a complete day.
+    stated = stated_confidence(depletion_confidence)
+    base = 0.5 if depletion_confidence is None else min(stated or 0.0, CONFIDENCE_AUTO)
     return round(max(0.0, base - 0.15 * len(limitations) - soil_penalty), 2)
 
 

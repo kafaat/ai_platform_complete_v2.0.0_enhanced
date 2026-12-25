@@ -179,6 +179,16 @@ def compose_canonical_field_state(
     evidence: dict[str, str] = {}
     for name, (value, prefixes) in specs.items():
         product, limitation = _require_product(name, value, prefixes)
+        # Some owner products (e.g. location weather) are not field/season scoped.
+        # When an owner DOES declare scope, a different field or stale season is
+        # not evidence for this state. Never re-label or hash it as current input.
+        if product is not None:
+            owner_field = product.get("field_id")
+            owner_season = product.get("season_id")
+            if owner_field is not None and owner_field != field_id:
+                product, limitation = None, f"{name}_field_scope_mismatch"
+            elif owner_season is not None and owner_season != season_id:
+                product, limitation = None, f"{name}_season_scope_mismatch"
         accepted[name] = product
         availability[name] = product is not None
         if limitation:

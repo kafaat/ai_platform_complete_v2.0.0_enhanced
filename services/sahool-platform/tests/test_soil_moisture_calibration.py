@@ -42,7 +42,13 @@ READING = {
     "observed_at": "2026-12-20T06:00:00+03:00",
 }
 # Loam-like root zone: FC 0.30, WP 0.15, TAW 90 mm (0.15 x 600 mm).
-ZONE = {"field_capacity": 0.30, "wilting_point": 0.15, "taw_mm": 90.0, "raw_mm": 45.0}
+ZONE = {
+    "field_capacity": 0.30,
+    "wilting_point": 0.15,
+    "taw_mm": 90.0,
+    "raw_mm": 45.0,
+    "root_depth_m": 0.6,
+}
 
 
 def _cal(slope=0.9, intercept=-2.0, **over):
@@ -117,6 +123,61 @@ def test_no_unapproved_expired_or_out_of_scope_calibration_is_applied(record, re
     assert select_calibration(READING, [record]) == (None, reason)
     dr, why = calibrated_prior_depletion(READING, [record], ZONE)
     assert dr is None and why == {"used": False, "reason": reason}
+
+
+@pytest.mark.parametrize(
+    "reading_over,payload_over,reason",
+    [
+        ({}, {"source_ids": "other-probe-7"}, "calibration_source_ids_invalid"),
+        (
+            {"depth_from_cm": None, "depth_to_cm": None},
+            {"depth_from_cm": None, "depth_to_cm": None},
+            "reading_depth_invalid",
+        ),
+        (
+            {"depth_from_cm": 30, "depth_to_cm": 10},
+            {"depth_from_cm": 30, "depth_to_cm": 10},
+            "reading_depth_invalid",
+        ),
+        ({}, {"reference_method": "unverified"}, "calibration_reference_method_invalid"),
+        ({}, {"depth_from_cm": True}, "calibration_depth_invalid"),
+        ({}, {"source_ids": ["probe-7", ""]}, "calibration_source_ids_invalid"),
+        ({}, {"approved_by": " "}, "calibration_approver_missing"),
+        (
+            {"observed_at": "2026-12-20T06:00:00"},
+            {},
+            "reading_time_unknown",
+        ),
+    ],
+)
+def test_malformed_owner_calibration_cannot_anchor(reading_over, payload_over, reason):
+    reading = {**READING, **reading_over}
+    prior, trace = calibrated_prior_depletion(reading, [_cal(payload=payload_over)], ZONE)
+    assert prior is None
+    assert trace == {"used": False, "reason": reason}
+
+
+@pytest.mark.parametrize("depth_from,depth_to", [(50, 70), (60, 80), (100, 120)])
+def test_calibrated_probe_outside_the_root_zone_is_not_a_root_zone_start(depth_from, depth_to):
+    depth = {"depth_from_cm": depth_from, "depth_to_cm": depth_to}
+    prior, trace = calibrated_prior_depletion({**READING, **depth}, [_cal(payload=depth)], ZONE)
+    assert prior is None
+    assert trace == {"used": False, "reason": "reading_outside_root_zone"}
+
+
+def test_a_calibrated_probe_ending_at_the_root_boundary_is_only_a_point_diagnostic():
+    depth = {"depth_from_cm": 40, "depth_to_cm": 60}
+    prior, trace = calibrated_prior_depletion({**READING, **depth}, [_cal(payload=depth)], ZONE)
+    assert prior == 57.0
+    assert trace["uncertainty_mm"] == 10.2
+    assert "sensor_point_taken_as_root_zone_mean" in trace["notes"]
+
+
+def test_a_probe_without_owner_root_depth_is_not_anchored():
+    zone = {k: v for k, v in ZONE.items() if k != "root_depth_m"}
+    prior, trace = calibrated_prior_depletion(READING, [_cal()], zone)
+    assert prior is None
+    assert trace == {"used": False, "reason": "root_zone_depth_unknown"}
 
 
 def test_no_calibration_no_value_and_no_invented_coefficients():

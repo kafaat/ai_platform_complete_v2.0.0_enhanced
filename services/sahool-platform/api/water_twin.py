@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 
@@ -28,7 +29,8 @@ class DayPlan:
 
     etc_mm: float  # ETc المحتمَل (بلا إجهاد) لليوم
     rain_mm: float = 0.0  # مطر فعّال يدخل منطقة الجذور
-    irrigation_mm: float = 0.0  # عمق الريّ المُطبَّق
+    irrigation_mm: float = 0.0  # عمق الريّ الصافي الداخل إلى الجذور
+    wetting_before_et: bool = False  # explicit early net wetting; otherwise assume late
 
 
 @dataclass
@@ -41,6 +43,8 @@ class DayState:
     ks: float  # معامل الإجهاد المائيّ المُطبَّق هذا اليوم (1 = بلا إجهاد)
     eta_mm: float  # ET الفعليّ = Ks·ETc (مُخفَّض تحت الإجهاد)
     stressed: bool  # هل تجاوز النضوب RAW (بدأ الإجهاد)؟
+    deep_percolation_mm: float = 0.0  # modelled excess, not an observed drain meter
+    wetting_order: str = "after_et_assumed"
 
     def to_dict(self) -> dict:
         return {
@@ -50,6 +54,8 @@ class DayState:
             "ks": round(self.ks, 3),
             "eta_mm": round(self.eta_mm, 2),
             "stressed": self.stressed,
+            "deep_percolation_mm": round(self.deep_percolation_mm, 2),
+            "wetting_order": self.wetting_order,
         }
 
 
@@ -75,6 +81,14 @@ class TrajectorySummary:
             "max_depletion_mm": round(self.max_depletion_mm, 2),
             "final_depletion_mm": round(self.final_depletion_mm, 2),
             "final_soil_moisture_pct": round(self.final_soil_moisture_pct, 1),
+            "model_assumptions": {
+                "status": "scenario_not_measurement",
+                "water_inputs": "net_root_zone_rain_and_irrigation",
+                "capillary_rise": "not_modelled",
+                "deep_percolation": "modelled_saturation_excess",
+                "et": "single_kc_stress_adjusted_water_limited",
+                "default_wetting_order": "after_et_assumed",
+            },
         }
         if include_states:
             d["states"] = [s.to_dict() for s in self.states]
@@ -96,6 +110,15 @@ def _ks(depletion_mm: float, taw_mm: float, raw_mm: float) -> float:
     return max(0.0, min(1.0, ks))
 
 
+def _finite_number(value: float) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def simulate_trajectory(
     initial_depletion_mm: float,
     taw_mm: float,
@@ -104,10 +127,13 @@ def simulate_trajectory(
 ) -> TrajectorySummary:
     """يحاكي نضوب منطقة الجذور يوماً بيوم (FAO-56 ميزان الماء، فصل ٨).
 
-    لكلّ يوم: يُحسَب Ks من نضوب بداية اليوم، ثمّ ET الفعليّ ``ETa = Ks·ETc`` (الإجهاد
-    يخفّض الامتصاص)، ثمّ يُحدَّث النضوب ``Dr = Dr_prev + ETa − مطر − ريّ`` ويُقصَر إلى
-    ``[0, TAW]`` (الفائض = تسرّب عميق؛ النضوب لا يَسلب). يرفع ``ValueError`` لمدخلات غير صالحة.
+    FAO-56 Ch.8, Eq. 84/85: net wetting is applied before ET when explicitly specified;
+    otherwise late wetting is an assumption. Drainage is the wetting excess over storage.
+    ET cannot exceed remaining root-zone water. Capillary rise, runoff and measured drainage
+    are not modelled here; this is a scenario, not an authenticated daily observation.
     """
+    if not all(_finite_number(v) for v in (initial_depletion_mm, taw_mm, raw_mm)):
+        raise ValueError("Initial depletion, TAW and RAW must be finite numbers.")
     if taw_mm <= 0:
         raise ValueError("TAW يجب أن يكون موجباً (مم).")
     if raw_mm <= 0 or raw_mm > taw_mm:
@@ -123,13 +149,26 @@ def simulate_trajectory(
     max_depletion = dr
 
     for i, plan in enumerate(days, start=1):
-        if plan.etc_mm < 0 or plan.rain_mm < 0 or plan.irrigation_mm < 0:
-            raise ValueError(f"اليوم {i}: ETc/مطر/ريّ يجب ألّا تكون سالبة.")
+        values = (plan.etc_mm, plan.rain_mm, plan.irrigation_mm)
+        if not all(_finite_number(v) and v >= 0 for v in values):
+            raise ValueError(f"اليوم {i}: ETc/مطر/ريّ يجب أن تكون أرقاماً منتهيةً غير سالبة.")
+        if not isinstance(plan.wetting_before_et, bool):
+            raise ValueError("Wetting order must be a boolean.")
+        wetting = plan.rain_mm + plan.irrigation_mm
+        if not _finite_number(wetting):
+            raise ValueError("Total wetting must be finite.")
+        # Explicitly account for saturation excess and the order, rather than clipping
+        # away irrigation excess or reporting water consumption beyond available water.
+        drainage = 0.0
+        if plan.wetting_before_et:
+            drainage = max(0.0, wetting - dr)
+            dr = max(0.0, dr - wetting)
         ks = _ks(dr, taw_mm, raw_mm)
-        eta = ks * plan.etc_mm
-        dr = dr + eta - plan.rain_mm - plan.irrigation_mm
-        # القصّ الفيزيائيّ: النضوب لا يَسلب (الفائض تسرّب عميق) ولا يتجاوز TAW (الذبول التامّ).
-        dr = max(0.0, min(dr, taw_mm))
+        eta = min(ks * plan.etc_mm, taw_mm - dr)
+        dr = min(taw_mm, dr + eta)
+        if not plan.wetting_before_et:
+            drainage = max(0.0, wetting - dr)
+            dr = max(0.0, dr - wetting)
         stressed = dr > raw_mm
         soil_pct = (taw_mm - dr) / taw_mm * 100.0
         states.append(
@@ -140,10 +179,14 @@ def simulate_trajectory(
                 ks=ks,
                 eta_mm=eta,
                 stressed=stressed,
+                deep_percolation_mm=drainage,
+                wetting_order=("before_et" if plan.wetting_before_et else "after_et_assumed"),
             )
         )
         total_irrigation += plan.irrigation_mm
         total_eta += eta
+        if not _finite_number(total_irrigation) or not _finite_number(total_eta):
+            raise ValueError("Trajectory totals must be finite.")
         stress_days += 1 if stressed else 0
         max_depletion = max(max_depletion, dr)
 
@@ -167,22 +210,30 @@ def delay_irrigation(days: list[DayPlan], delay_days: int) -> list[DayPlan]:
     الأيّام المنزاحة خارج الأفق تُفقَد (الريّ لم يحدث ضمن النافذة). ``delay_days`` ≤ 0 ⇒ نسخة كما هي.
     """
     if delay_days <= 0:
-        return [DayPlan(d.etc_mm, d.rain_mm, d.irrigation_mm) for d in days]
+        return [DayPlan(d.etc_mm, d.rain_mm, d.irrigation_mm, d.wetting_before_et) for d in days]
     n = len(days)
-    out = [DayPlan(d.etc_mm, d.rain_mm, 0.0) for d in days]
+    out = [DayPlan(d.etc_mm, d.rain_mm, 0.0, d.wetting_before_et) for d in days]
     for idx, d in enumerate(days):
         if d.irrigation_mm > 0:
             tgt = idx + delay_days
             if tgt < n:
+                if out[tgt].wetting_before_et and out[tgt].rain_mm > 0:
+                    raise ValueError(
+                        "Mixed wetting order after delay: use an explicit daily scenario."
+                    )
                 out[tgt].irrigation_mm += d.irrigation_mm
+                # Shifted irrigation timing is not evidence of early wetting on the new date.
+                out[tgt].wetting_before_et = False
     return out
 
 
 def scale_irrigation(days: list[DayPlan], factor: float) -> list[DayPlan]:
     """يضرب عمق الريّ بمعامل (مثل 0.8 لخفض ٢٠٪). ``factor`` < 0 ⇒ ValueError."""
-    if factor < 0:
+    if not _finite_number(factor) or factor < 0:
         raise ValueError("معامل الريّ يجب ألّا يكون سالباً.")
-    return [DayPlan(d.etc_mm, d.rain_mm, d.irrigation_mm * factor) for d in days]
+    return [
+        DayPlan(d.etc_mm, d.rain_mm, d.irrigation_mm * factor, d.wetting_before_et) for d in days
+    ]
 
 
 # ─── المقارنة (أساس مقابل بديل) ────────────────────────────────────────────────

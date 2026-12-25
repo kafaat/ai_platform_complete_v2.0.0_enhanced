@@ -41,6 +41,7 @@ from api.canonical_water_stress import WATER_STRESS_CRITICAL_AWF
 from api.irrigation_mpc import ForecastDay, IrrigationPlan, plan_irrigation
 from api.irrigation_policy import IrrigationPolicy
 from api.soil_water import available_water_fraction
+from api.water_ledger_auto import stated_confidence
 
 # إصدار الحلّال — يدخل في النَّسَب والعقد؛ يُرفَع عند أيّ تغيير سلوكيّ.
 SOLVER_VERSION = "lex-mpc.v1"
@@ -595,6 +596,19 @@ def solve_lexicographic_irrigation(
             growth_stage,
             ReasonCode.MISSING_CRITICAL_INPUTS,
             "استنزاف ابتدائيّ غير صالح — فشل مُغلَق",
+        )
+    if depletion_confidence is not None and (
+        not isinstance(depletion_confidence, (int, float))
+        or stated_confidence(depletion_confidence) is None
+    ):
+        return _emergency_decision(
+            tenant_id,
+            field_id,
+            season_id,
+            crop,
+            growth_stage,
+            ReasonCode.MISSING_CRITICAL_INPUTS,
+            "ثقة الاستنزاف غير صالحة — فشل مُغلَق",
         )
     # أفق فيه قيم غير منتهية ⇒ فشل-مُغلَق.
     for _d in forecast:

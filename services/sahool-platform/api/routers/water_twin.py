@@ -31,7 +31,7 @@ from core.engines.fao56 import root_depth_for_crop, taw_from_root_depth, theta_f
 from core.field_twin import water_twin_crop_context
 from core.season_phenology import crop_kc_profile, resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException, Path
-from pydantic import BaseModel, Field
+from pydantic import Field, StrictBool
 
 from api import field_context, platform_runtime
 from api.device_registry import get_device_type
@@ -50,13 +50,14 @@ from api.water_twin_seed import (
     seed_initial_depletion,
     sensor_depletion_mm,
 )
+from shared.agronomy.numeric_validation import FiniteInteger, FiniteNumber, FiniteNumericInput
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 
-class FieldWaterTwinRequest(BaseModel):
+class FieldWaterTwinRequest(FiniteNumericInput):
     """طلب محاكاة توأم المياه لحقل، مُغذّى بالدفتر.
 
     ``taw_mm``/``raw_mm`` **اختياريّان**: إن غابا يُشتقّان ديناميكيّاً من عمق الجذور Zr
@@ -65,35 +66,40 @@ class FieldWaterTwinRequest(BaseModel):
     إن غابا يُشتقّان من الدفتر؛ وإن تعذّر ⇒ 422 صادق.
     """
 
-    taw_mm: float | None = Field(
+    taw_mm: FiniteNumber | None = Field(
         default=None, gt=0, description="إجماليّ الماء المتاح بمنطقة الجذور (وإلّا يُشتقّ من Zr)"
     )
-    raw_mm: float | None = Field(
+    raw_mm: FiniteNumber | None = Field(
         default=None, gt=0, description="الماء المتاح بسهولة = p·TAW (وإلّا = taw·raw_fraction)"
     )
     texture: str = Field(default="loam", description="قوام التربة (لاشتقاق θFC/θWP — Table 19)")
-    zr_min: float = Field(default=0.10, gt=0, description="أدنى عمق جذور Zr_min (m) عند الزراعة")
-    zr_max: float = Field(default=1.0, gt=0, description="أقصى عمق جذور Zr_max (m) عند النضج")
-    raw_fraction: float = Field(
+    zr_min: FiniteNumber = Field(
+        default=0.10, gt=0, description="أدنى عمق جذور Zr_min (m) عند الزراعة"
+    )
+    zr_max: FiniteNumber = Field(
+        default=1.0, gt=0, description="أقصى عمق جذور Zr_max (m) عند النضج"
+    )
+    raw_fraction: FiniteNumber = Field(
         default=0.5, gt=0, le=1, description="نسبة الاستنزاف المسموح p (RAW = p·TAW)"
     )
-    horizon_days: int = Field(default=7, ge=1, le=60, description="أفق المحاكاة الأماميّ")
-    baseline_irrigation_mm: float = Field(
+    horizon_days: FiniteInteger = Field(default=7, ge=1, le=60, description="أفق المحاكاة الأماميّ")
+    baseline_irrigation_mm: FiniteNumber = Field(
         default=0.0, ge=0, description="الريّ اليوميّ المخطّط (سيناريو الأساس)"
     )
-    daily_rain_mm: float = Field(default=0.0, ge=0, description="مطر فعّال يوميّ متوقَّع")
-    daily_etc_mm: float | None = Field(
+    daily_rain_mm: FiniteNumber = Field(default=0.0, ge=0, description="مطر فعّال يوميّ متوقَّع")
+    daily_etc_mm: FiniteNumber | None = Field(
         default=None, ge=0, description="ETc يوميّ صريح (وإلّا متوسّط الدفتر الأخير)"
     )
-    initial_depletion_mm: float | None = Field(
+    initial_depletion_mm: FiniteNumber | None = Field(
         default=None, ge=0, description="نضوب ابتدائيّ صريح (وإلّا من أحدث صفّ دفتر)"
     )
-    recent_days_window: int = Field(
+    recent_days_window: FiniteInteger = Field(
         default=7, ge=1, le=60, description="عدد صفوف الدفتر الأخيرة لتقدير ETc"
     )
+    wetting_before_et: StrictBool = False
     scenario_kind: Literal["delay", "scale"] = "scale"
-    delay_days: int = Field(default=0, ge=0)
-    scale_factor: float = Field(default=0.8, ge=0)
+    delay_days: FiniteInteger = Field(default=0, ge=0)
+    scale_factor: FiniteNumber = Field(default=0.8, ge=0)
 
 
 def resolve_taw_raw(
@@ -301,16 +307,15 @@ async def field_water_twin(
             ),
         )
 
-    baseline = [
-        DayPlan(daily_etc, req.daily_rain_mm, req.baseline_irrigation_mm)
-        for _ in range(req.horizon_days)
-    ]
-    if req.scenario_kind == "delay":
-        scenario = delay_irrigation(baseline, req.delay_days)
-    else:  # scale
-        scenario = scale_irrigation(baseline, req.scale_factor)
-
     try:
+        baseline = [
+            DayPlan(daily_etc, req.daily_rain_mm, req.baseline_irrigation_mm, req.wetting_before_et)
+            for _ in range(req.horizon_days)
+        ]
+        if req.scenario_kind == "delay":
+            scenario = delay_irrigation(baseline, req.delay_days)
+        else:
+            scenario = scale_irrigation(baseline, req.scale_factor)
         result = compare_scenarios(taw_mm, raw_mm, init_dr, baseline, scenario)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e

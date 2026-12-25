@@ -347,6 +347,7 @@ const CALIBRATION_ERRORS_AR: Record<string, string> = {
   calibration_override_changed: 'تغيّر التجاوز المُدام أثناء التطبيق — أعد تحميل الصفحة وحاول ثانية.',
   review_outcomes_missing_or_out_of_scope: 'بعض النتائج غير موجودة أو خارج المنطقة.',
   review_requires_paired_stress_days: 'كلّ نتيجة تحتاج أيّام إجهاد متوقّعة ومرصودة (أعداد صحيحة غير سالبة).',
+  review_requires_prediction_from_the_decision: 'التوقّع في إحدى النتائج لم يأتِ من القرار المحفوظ، فلا تدخل المراجعة.',
   review_requires_distinct_decisions: 'كلّ نتيجة يجب أن تتبع قراراً مختلفاً.',
 };
 

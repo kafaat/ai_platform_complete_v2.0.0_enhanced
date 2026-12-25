@@ -801,9 +801,12 @@ _PAST_CHAIN_SQL = (
     " WHERE field_id = $1 AND ledger_date >= $2 AND ledger_date < $3"
     " ORDER BY ledger_date FOR UPDATE"
 )
+#: ``updated_at`` tells the days after it that the balance they stand on has moved: a day whose
+#: confidence or notes alone are written again keeps its time ($9: two balances are one within it).
 _REBUILT_ROW_SQL = (
     "UPDATE water_ledger SET depletion_mm=$3, deficit_mm=$4, confidence=$5, decision=$6,"
-    " updated_at=now()"
+    " updated_at=CASE WHEN abs(depletion_mm - $3::float8) <= $9::float8"
+    " THEN updated_at ELSE now() END"
     " WHERE field_id=$1 AND ledger_date=$2 AND created_by=$7"
     " AND depletion_mm IS NOT DISTINCT FROM $8"
 )
@@ -955,6 +958,8 @@ async def store_rebuilt_chain(
     conn, field_id: str, updates, stale_from, note: str = STALE_CHAIN_NOTE
 ) -> tuple[list[str], Any]:
     """Write a rebuild plan and mark with ``note`` the first day that it could not reach."""
+    from api.water_ledger_inputs import SAME_BALANCE_MM
+
     recomputed: list[str] = []
     for upd in updates:
         status = await conn.execute(
@@ -967,6 +972,7 @@ async def store_rebuilt_chain(
             upd["decision"],
             AUTO_CREATED_BY,
             upd["expected_depletion_mm"],
+            SAME_BALANCE_MM,
         )
         if not str(status).endswith(" 1"):  # changed since it was read
             stale_from = upd["ledger_date"]

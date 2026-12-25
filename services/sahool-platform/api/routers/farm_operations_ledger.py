@@ -655,10 +655,10 @@ async def get_season_profitability(
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("تحليل ربحية الموسم", e) from e
     income = income.with_costs(actuals, unpriced)
-    profit = income.profitability(season_id, actuals, yield_quantity, unit)
+    profit = income.profitability(season_id, actuals)
     return {
         "season_id": season_id,
-        **income.metadata,
+        **income.profit_metadata(yield_quantity, unit),
         "profitability": profit.__dict__ if profit else None,
         "currency": cur,
         "provenance": {
@@ -910,13 +910,13 @@ async def get_economic_state(
     # an unpriced category is not an underspend: its variance line is dropped, as in /variance
     variances, coverage = ledger_core.priced_variance(budgets, actuals, *unpriced)
     income = income.with_costs(actuals, unpriced)
-    profit = income.profitability(season_id, actuals, yield_quantity, unit)
+    profit = income.profitability(season_id, actuals)
     state = build_economic_state(
-        season_id, summary, area_ha=area_ha, profitability=profit, variances=variances
+        season_id, summary, area_ha=income.field_area_ha, profitability=profit, variances=variances
     )
     return {
         "season_id": season_id,
-        **income.metadata,
+        **income.economic_metadata(area_ha, yield_quantity, unit),
         "canonical_economics_enabled": _flag_enabled(_CANONICAL_ECONOMICS_FLAG),
         "would_write_canonical_state": False,
         "disabled_reason": None if _flag_enabled(_CANONICAL_ECONOMICS_FLAG) else "feature_flag_off",

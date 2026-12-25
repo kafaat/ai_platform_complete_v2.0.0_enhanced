@@ -145,6 +145,32 @@ void main() {
     },
   );
 
+  testWidgets('withheld proposals are not rendered as pending approvals', (
+    tester,
+  ) async {
+    final adapter = FakeAdapter(
+      (_) async => FakeReply(
+        200,
+        chatReply(extra: {
+          'approvals_withheld': {
+            'count': 2,
+            'reason': 'advice_receipt_unconfirmed',
+            'retryable': true,
+            'retry_with': 'new_idempotency_key',
+          },
+        }),
+      ),
+    );
+    await pumpAdvisor(tester, adapter);
+    await ask(tester, 'ما حالة الحقل؟');
+
+    expect(find.byKey(const Key('advisor-approvals-withheld')), findsOneWidget);
+    expect(find.textContaining('لم تُتح للموافقة (2)'), findsOneWidget);
+    expect(find.textContaining('طلب جديد'), findsOneWidget);
+    expect(find.textContaining('بانتظار موافقة بشريّة (2)'), findsNothing);
+    expect(adapter.requests.where((r) => r.path == _chatPath), hasLength(1));
+  });
+
   testWidgets('no gap notice appears when the server reports none', (
     tester,
   ) async {
@@ -158,6 +184,7 @@ void main() {
       'advisor-unverified-references',
       'advisor-evidence-missing',
       'advisor-audit-not-persisted',
+      'advisor-approvals-withheld',
     ]) {
       expect(find.byKey(Key(key)), findsNothing);
     }

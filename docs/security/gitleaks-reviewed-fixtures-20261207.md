@@ -21,6 +21,7 @@ all-refs history scan. A future new expression or path needs its own review.
 | `sahool-brain/decisions/ledger.md` | `e71fcd67` | 5282 | Documentation quoting a prior scanner false-positive on a test URL; no operational credential established. |
 | `tests_v9/test_mcp_token_revocation.py` | `9f9b86c2` | 34 | Explicitly named unit-test fixture with FakeStore; no operational credential established. |
 | `tests_v9/test_token_revocation_consumers.py` | `2f551db3` | 34 | Explicitly named unit-test fixture with FakeStore; no operational credential established. |
+| `tests_v9/test_lexicographic_irrigation_mpc.py` | `ba9a4df4` | 125 | Expected digest of a fixed plan, computed from the test's own inputs; no credential. |
 | `tests_v9/test_redis_password_wiring.py` | `df5555b2` | 33 | Same synthetic substitution fixture in two historical commits; used for in-memory YAML/URL wiring checks. |
 | `tests_v9/test_redis_password_wiring.py` | `b49c7d61` | 33 | Same synthetic substitution fixture in two historical commits; used for in-memory YAML/URL wiring checks. |
 | `services/raster-service/wapor_worldcereal.py` | `3bf5ab16` | 70 | Public access-status metadata string in readiness data; not a credential-bearing field. |
