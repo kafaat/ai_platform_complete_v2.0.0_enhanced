@@ -255,3 +255,49 @@ def _design(partial=False):
     for key in ("outer", "boundary_crs", "currency", "unit_rates"):
         del survey[key]
     return {"levelling_design": {**survey, "field_id": "pivot-a"}}
+
+
+@pytest.mark.parametrize("pivot", ["A", "B"])
+def test_a_misspelled_scenario_is_named_and_the_budget_still_answers(client, pivot):
+    http, _ = client
+    body = _payload(pivot)
+    body["earthwork_cost_scenario"] = body.pop("earthworks_cost_scenario")
+    answer = http.post(URL, json=body)
+    assert answer.status_code == 200
+    assert "earthworks_cost_scenario" not in answer.json()
+    assert answer.json()["ignored_request_keys"] == ["earthwork_cost_scenario"]
+
+
+def test_a_request_the_server_reads_whole_carries_no_notice(client):
+    http, _ = client
+    whole = _payload()
+    budget = {k: whole[k] for k in ("area_ha", "yield_t_per_ha", "price_per_t", "total_cost")}
+    for body in (whole, budget, budget | {"include_feasibility_digest": True}):
+        answer = http.post(URL, json=body)
+        assert answer.status_code == 200
+        assert "ignored_request_keys" not in answer.json()
+
+
+def test_an_unread_key_does_not_break_a_pinned_estimate(client):
+    http, _ = client
+    body = {"area_ha": 50, "yield_t_per_ha": 4, "price_per_t": 300, "total_cost": 10000}
+    pin = http.post(URL, json=body | {"include_feasibility_digest": True}).json()
+    again = http.post(
+        URL, json=body | {"app": "old", "expected_feasibility_digest": pin["feasibility_digest"]}
+    )
+    assert again.status_code == 200
+    assert again.json() == pin | {"ignored_request_keys": ["app"]}
+
+
+def test_the_notice_repeats_names_only_and_only_plain_ones(client):
+    http, _ = client
+    body = {"area_ha": 50, "yield_t_per_ha": 4, "price_per_t": 300}
+    row = "A-0-0,500050,1700050,101.0,EPSG:32638"  # a mark of a survey sent as a name
+    odd = {row: "secret value", "n" * 200: 1, "zone": "secret value"}
+    answer = http.post(URL, json=body | odd)
+    assert answer.status_code == 200
+    assert answer.json()["ignored_request_keys"] == ["zone", "…"]
+    assert "secret value" not in answer.text and "500050" not in answer.text
+    many = http.post(URL, json=body | {"k" + c + d: 1 for c in "abcdef" for d in "abcdef"})
+    told = many.json()["ignored_request_keys"]
+    assert len(told) == 21 and told[-1] == "…"

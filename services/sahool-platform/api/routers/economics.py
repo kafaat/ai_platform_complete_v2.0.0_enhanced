@@ -53,6 +53,7 @@ from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 # after its first marks, whatever separates its lines, whatever it is called and however it is sent.
 _ECHOED_REQUEST = 300
 _ECHOED_NAME = 40
+_TOLD_KEYS = 20
 
 
 def _repeatable(step, *, echo: bool) -> bool:
@@ -61,6 +62,21 @@ def _repeatable(step, *, echo: bool) -> bool:
     if isinstance(step, int):
         return True
     return len(step) <= _ECHOED_NAME and (echo or sum(map(str.isnumeric, step)) < 2)
+
+
+async def _name_ignored_keys(result: dict, request: Request | None) -> dict:
+    """Name the sections of a budget request that were not read, in ``ignored_request_keys``.
+
+    ``FeasibilityRequest`` ignores a name it does not know, and older callers may send one, so it is
+    not refused. A misspelled optional scenario must still not vanish without a word. The notice is
+    added after the digest: it describes the request, not the estimate.
+    """
+    body = await request.json() if request is not None else {}
+    unread = [name for name in body if name not in FeasibilityRequest.model_fields]
+    if unread:
+        told = sorted(name for name in unread if _repeatable(name, echo=False))[:_TOLD_KEYS]
+        result["ignored_request_keys"] = told + ["…"] * (len(told) < len(unread))
+    return result
 
 
 def _budget_errors(exc: RequestValidationError, *, echo: bool) -> RequestValidationError:
@@ -330,6 +346,8 @@ async def economics_feasibility_endpoint(
     schedule (``derived_from``); a schedule referenced by digest only is read from this
     tenant's stored schedules before costing.
 
+    A key this request does not have is not read; the answer names it in ``ignored_request_keys``.
+
     Send only ``levelling_design`` to assess the field's earthworks without a budget.
     """
     if isinstance(req, FieldLevellingRequest):
@@ -412,7 +430,7 @@ async def economics_feasibility_endpoint(
     if earthworks_quote is not None:
         result["earthworks_cost_scenario"] = earthworks_quote
     if not req.include_feasibility_digest and req.expected_feasibility_digest is None:
-        return result
+        return await _name_ignored_keys(result, request)
     # Bind the actual snapshot, including the resolved ledger evidence. Pins are
     # preconditions, not inputs. Never return the old result on failed validation.
     try:
@@ -439,7 +457,7 @@ async def economics_feasibility_endpoint(
     ):
         raise HTTPException(409, detail="feasibility_evaluation_changed")
     result["feasibility_digest"] = fingerprint
-    return result
+    return await _name_ignored_keys(result, request)
 
 
 @router.get("/api/v1/economics/break-even")
