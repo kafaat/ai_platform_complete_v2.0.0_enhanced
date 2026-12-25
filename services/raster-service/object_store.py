@@ -206,13 +206,16 @@ def to_gdal_path(uri: str) -> str:
 
 def exists_locally(uri: str) -> bool:
     """فحص التوافر: لـ`file://` نفحص القرص؛ لـ`s3://`/`/vsis3` نُرجِع True
-    (نؤجّل التحقّق من الوجود إلى rasterio — لا نستعلم عن الكائن هنا)."""
+    (نؤجّل التحقّق من الوجود إلى rasterio — لا نستعلم عن الكائن هنا).
+
+    ما ليس ملفّاً عاديّاً (أنبوب، مجلّد) غير متاح: فتحُ GDAL لأنبوب ينتظر بلا حدّ. ويفتح GDAL المسار
+    بعد هذا الفحص بنفسه، فمجلّد الصور يجب ألّا يكتب فيه غير هذه الخدمة."""
     if uri.startswith("file://"):
-        return os.path.exists(uri[len("file://") :])
+        return os.path.isfile(uri[len("file://") :])
     if uri.startswith("s3://") or uri.startswith("/vsis3"):
         return True
     # مسار قرص خام (بلا scheme) — افحصه كما هو.
-    return os.path.exists(uri)
+    return os.path.isfile(uri)
 
 
 # اضبط GDAL مرّة عند الاستيراد (S3 no-op إن لم يُضبط؛ مهلات HTTP دائماً).

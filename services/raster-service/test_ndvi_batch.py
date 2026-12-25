@@ -1,12 +1,15 @@
 """Current NDVI batch: service boundary, source pixels and local cache coherence."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import field_series
 import layer_lookup
 import ndvi_batch
 import numpy as np
+import object_store
 import pytest
+import raster_field_runtime as runtime
 import raster_security_context as security
 import raster_settings
 import rasterio
@@ -355,3 +358,59 @@ def test_the_route_takes_the_tenants_prepared_summaries_first(api, monkeypatch):
     assert warmed == [(TENANT, [])]
     assert client.post(PATH, headers={"X-Tenant-Id": TENANT}, json=BODY).status_code == 401
     assert len(warmed) == 1
+
+
+def _key(layer):
+    return layer_lookup._local_cache_key(layer, "ndvi", DAY, 16, TENANT)
+
+
+@pytest.mark.parametrize("change", ["pipe", "link", "file", "written"])
+def test_a_file_replaced_while_it_is_identified_has_no_identity(
+    tmp_path, layer, monkeypatch, change
+):
+    """The figures of one file must not be kept under what was seen of another."""
+    path, other = tmp_path / "field.tif", tmp_path / "other"
+    path.write_bytes(b"first")
+    other.write_bytes(b"other")
+    look, lookups = os.lstat, []
+
+    def replaced(name, *args, **kwargs):
+        seen = look(name, *args, **kwargs)
+        if os.fspath(name) == str(path) and not lookups:
+            lookups.append(name)
+            if change == "written":
+                path.write_bytes(b"again")
+                os.utime(path, ns=(1, 1))
+                return seen
+            path.unlink()
+            if change == "pipe":
+                os.mkfifo(path)
+            elif change == "link":
+                path.symlink_to(other)
+            else:
+                other.rename(path)
+        return seen
+
+    assert _key(layer)
+    monkeypatch.setattr(os, "lstat", replaced)
+    pool = ThreadPoolExecutor(1)
+    try:
+        assert pool.submit(_key, layer).result(timeout=5) is None
+    finally:
+        if change == "pipe":  # lets go of a reader that waits for somebody to write
+            os.close(os.open(path, os.O_RDWR | os.O_NONBLOCK))
+        pool.shutdown()
+    assert lookups
+
+
+@pytest.mark.parametrize("kind", ["pipe", "directory"])
+def test_what_is_not_a_file_is_refused_before_gdal(tmp_path, layer, monkeypatch, kind):
+    """GDAL would wait on a pipe for ever, and hold one of the few image threads."""
+    path = tmp_path / "field.tif"
+    os.mkfifo(path) if kind == "pipe" else path.mkdir()
+    monkeypatch.setattr(rasterio, "open", lambda *a, **k: pytest.fail("reached GDAL"))
+    with pytest.raises(layer_lookup.CogReadFailure):
+        _read({**layer, "_report_cog_io_failure": True})
+    with pytest.raises(layer_lookup.CogReadFailure):
+        runtime._grid_from_cog({**layer, "_report_cog_io_failure": True}, "ndvi", DAY, 16)
+    assert not object_store.exists_locally(str(path))

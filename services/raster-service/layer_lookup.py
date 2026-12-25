@@ -227,17 +227,22 @@ def _local_cache_key(layer, index, date, grid, tenant):
         # The directory's change time says less: every field's images arrive in the same one.
         if any(os.path.lexists(path + s) for t in _SIDECARS for s in (t, t.upper())):
             return None
-        fingerprint = (
-            meta.st_dev,
-            meta.st_ino,
-            meta.st_ctime_ns,
-            meta.st_mtime_ns,
-        )
-        descriptor = json.dumps([layer, date, grid, fingerprint], sort_keys=True, allow_nan=False)
-        with open(path, "rb") as stream:
+
+        def version(seen):
+            return seen.st_dev, seen.st_ino, seen.st_ctime_ns, seen.st_mtime_ns, seen.st_size
+
+        # What lies at the path now may no longer be what was looked at: a link is not followed,
+        # a pipe is not waited for, and the bytes must be those of the file seen above.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with open(fd, "rb") as stream:
+            if version(os.fstat(fd)) != version(meta):
+                return None
             payload = stream.read(meta.st_size + 1)
-        if len(payload) != meta.st_size:
-            return None
+            if len(payload) != meta.st_size or version(os.fstat(fd)) != version(meta):
+                return None
+        descriptor = json.dumps(
+            [layer, date, grid, version(meta)[:4]], sort_keys=True, allow_nan=False
+        )
         return hashlib.sha256(descriptor.encode() + b"\0" + payload).digest()
     except (OSError, ValueError, TypeError, OverflowError):
         return None

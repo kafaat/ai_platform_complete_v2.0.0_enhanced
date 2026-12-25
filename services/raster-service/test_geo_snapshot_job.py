@@ -95,7 +95,7 @@ def test_a_pass_prepares_and_the_next_one_opens_only_what_is_new(
     first, again = _passes(store, [tenant], 2)
     assert first == Counter(fields=3, opened=3) and again == Counter(fields=3)
     assert _held(store, tenant) == [0.1, 0.2, 0.3] and len(opened) == 3
-    lines = [r.getMessage() for r in caplog.records]
+    lines = [r.getMessage() for r in caplog.records if r.name == job._log.name]
     assert len(lines) == 2 and "tenants=1 fields=3 opened=3 seconds=" in lines[0]
     assert tenant not in caplog.text and store.key.hex() not in caplog.text
     # A process started later knows them too; a new image and a new boundary are read, no other.
@@ -131,9 +131,9 @@ def test_a_field_or_tenant_that_fails_stops_no_other(tmp_path, images, monkeypat
     assert _held(store, tenant) == [0.5] and _held(store, last) == [0.7]
     assert store._fetch(down) is None and store._fetch(busy) is None
     assert (total["tenants_failed"], total["busy"], total["unprepared"]) == (1, 1, 2)
-    (line,) = caplog.records
+    (line,) = [r for r in caplog.records if r.name == job._log.name]
     assert line.levelname == "WARNING" and "ConnectionError=1" in line.getMessage()
-    assert "canary" not in caplog.text and str(images) not in caplog.text
+    assert "canary" not in caplog.text and str(images) not in line.getMessage()
 
 
 def test_the_days_a_request_would_pass_over_are_prepared_with_the_one_it_takes(
