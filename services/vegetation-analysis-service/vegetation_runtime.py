@@ -13,6 +13,8 @@ import math
 import os
 import re
 import uuid
+from contextlib import asynccontextmanager, nullcontext
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -86,6 +88,7 @@ _PUBLISHED_AS = {
 }
 
 RASTER_SERVICE_TOKEN = os.getenv("SAHOOL_AGENT_TOKEN", "")
+VEGETATION_NDVI_BATCH_READ = os.getenv("VEGETATION_NDVI_BATCH_READ", "0") == "1"
 FIELD_SERVICE_TENANT_ASSERTION_KEY = os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "")
 FIELD_SERVICE_TENANT_ASSERTION_KEY_ID = os.getenv(
     "FIELD_SERVICE_TENANT_ASSERTION_KEY_ID", "current"
@@ -423,6 +426,40 @@ async def list_fields_from_platform(tenant_id: str) -> list[dict]:
         raise HTTPException(502, "field_owner_auth_contract")
     if response.status_code != 200:
         raise HTTPException(503, "field_owner_unavailable")
+    if VEGETATION_NDVI_BATCH_READ:
+        # A corrupt or partial catalog must never look like an empty tenant
+        # or reduce the number of fields submitted to the raster owner.
+        try:
+            items = response.json()
+        except (ValueError, RecursionError):
+            raise HTTPException(502, "invalid_field_catalog") from None
+        if isinstance(items, dict):
+            envelope = items
+            keys = [key for key in ("fields", "items", "data") if key in envelope]
+            # Anything else in the envelope may say the list is cut short or failed.
+            known = {"tenant_id", "count", "total", "success", "partial", "has_more"}
+            if (
+                len(keys) != 1
+                or not set(envelope) <= {*keys, *known, "next_cursor", "error"}
+                or envelope.get("tenant_id", tenant_id) != tenant_id
+                or envelope.get("success", True) is not True
+                or envelope.get("partial", False) is not False
+                or envelope.get("has_more", False) is not False
+                or envelope.get("next_cursor")
+                or envelope.get("error")
+            ):
+                raise HTTPException(502, "invalid_field_catalog")
+            items = envelope[keys[0]]
+            for key in ("count", "total"):
+                if key in envelope and (
+                    type(envelope[key]) is not int
+                    or not isinstance(items, list)
+                    or envelope[key] != len(items)
+                ):
+                    raise HTTPException(502, "invalid_field_catalog")
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise HTTPException(502, "invalid_field_catalog")
+        return items
     payload = response.json()
     if isinstance(payload, dict):
         items = payload.get("fields") or payload.get("items") or payload.get("data") or []
@@ -1246,6 +1283,191 @@ def _ndvi_unavailable_detail(field_id: str, code: str) -> dict:
     }
 
 
+_batch_client: ContextVar[tuple[str, httpx.AsyncClient] | None] = ContextVar(
+    "vegetation_raster_batch_client", default=None
+)
+
+
+@asynccontextmanager
+async def raster_batch(tenant_id: str):
+    """Reuse connections only inside one authenticated all_fields request."""
+    async with httpx.AsyncClient(timeout=15) as client:
+        token = _batch_client.set((tenant_id, client))
+        try:
+            yield
+        finally:
+            _batch_client.reset(token)
+
+
+def _validated_ndvi_point(point: dict, now: datetime) -> tuple[datetime, float] | None:
+    """Validate measurements once per series, using the raster owner's units and UTC clock."""
+    # An older provider can ignore validated_ndvi=true, so each point must prove itself.
+    if (
+        point.get("quality_gate_passed") is not True
+        or point.get("degraded", False) is not False
+        or point.get("estimated", False) is not False
+    ):
+        return None
+    value = point.get("mean")
+    if type(value) not in (int, float) or not -1 <= value <= 1:
+        return None
+    for key, maximum in (("coverage_ratio", 1), ("quality_score", 100), ("cloud_pct", 100)):
+        number = point.get(key)
+        if number is not None and (
+            type(number) not in (int, float)
+            or not 0 <= number <= maximum
+            or (key == "coverage_ratio" and number == 0)
+        ):
+            return None
+    observed_at = point.get("datetime") or point.get("date")
+    scene_id = point.get("scene_id") or point.get("asset_id")
+    if (
+        not isinstance(scene_id, str)
+        or not scene_id.strip()
+        or not isinstance(observed_at, str)
+        or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?"
+            r"(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?",
+            observed_at,
+        )
+    ):
+        return None
+    try:
+        captured = datetime.fromisoformat(observed_at)
+        if captured.tzinfo is None:
+            captured = captured.replace(tzinfo=UTC)  # raster dates/naive captures are UTC
+        captured = captured.astimezone(UTC)
+        if captured > now:
+            return None
+    except (ValueError, OverflowError):
+        return None
+    # المالكُ يُصدِر النسبةَ (0..1)؛ ولا تقوم مئويّةٌ معروضة مقام النسبة المقيسة.
+    valid_pixel_pct = point.get("valid_pixel_pct")
+    ratio = point.get("valid_pixel_ratio")
+    # Bound before float conversion: an arbitrarily large JSON integer can overflow.
+    # Zero valid pixels cannot support a mean, even though a mean of zero is a valid measurement.
+    if type(ratio) not in (int, float) or not 0 < ratio <= 1:
+        return None
+    pct = ratio * 100.0
+    if valid_pixel_pct is not None:
+        if (
+            type(valid_pixel_pct) not in (int, float)
+            or not 0 < valid_pixel_pct <= 100
+            or not math.isclose(valid_pixel_pct, pct, abs_tol=0.0005)
+        ):
+            return None
+        pct = min(valid_pixel_pct, pct)  # Keep precision at decision thresholds.
+    return captured, pct
+
+
+# A row says whose it is and holds a point or null; a row that says more may be a failed read.
+_BATCH_ROW = {"field_id", "tenant_id", "index", "point"}
+_UNREADABLE = "raster_image_unreadable"
+
+
+def _batch_observations(data: dict, tenant: str, requested: list[str]) -> dict:
+    """Validate all identities and points before any part of the batch is returned."""
+    invalid = HTTPException(502, "invalid_raster_batch")
+
+    def trusted(row):
+        return (
+            isinstance(row, dict)
+            and row.get("tenant_id", tenant) == tenant
+            and row.get("index", "ndvi") == "ndvi"
+            and row.get("degraded", False) is False
+            and row.get("synthetic", False) is False
+            and row.get("estimated", False) is False
+            and row.get("available", True) is True
+            and row.get("quality_gate_passed", True) is True
+            and row.get("real_data", True) is True
+        )
+
+    if (
+        not trusted(data)
+        or set(data) != {"tenant_id", "index", "observations"}
+        or data["tenant_id"] != tenant
+        or data["index"] != "ndvi"
+    ):
+        raise invalid
+    rows = data.get("observations")
+    if not isinstance(rows, list) or len(rows) != len(requested):
+        raise invalid
+    pending = set(requested)
+    now = datetime.now(UTC)
+    cutoff = now.date() - timedelta(days=45)
+    observations = {}
+    for row in rows:
+        if not trusted(row) or "point" not in row:
+            raise invalid
+        extra = {k: row[k] for k in row if k not in _BATCH_ROW}
+        # The one thing a row without a point may add: this field's newest image is unreadable.
+        if extra and (row["point"] is not None or extra != {"reason": _UNREADABLE}):
+            raise invalid
+        fid = row.get("field_id")
+        if not isinstance(fid, str) or fid not in pending:
+            raise invalid
+        pending.remove(fid)
+        point = row["point"]
+        if point is None:
+            if extra:
+                logger.warning("current NDVI of %s: its newest image cannot be read", fid)
+            observations[fid] = None
+            continue
+        if (
+            not trusted(point)
+            or point.get("field_id", fid) != fid
+            or point.get("quality_gate_passed") is not True
+            or point.get("real_data") is not True
+            or point.get("valid_pixel_ratio") is None
+            or not point.get("scene_id")
+            or not isinstance(point.get("datetime"), str)
+            or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", point["datetime"])
+        ):
+            raise invalid
+        checked = _validated_ndvi_point(point, now)
+        if checked is None or checked[0].date() < cutoff:
+            raise invalid
+        observations[fid] = {
+            "value": float(point["mean"]),
+            "observed_at": point["datetime"],
+            "scene_id": point["scene_id"],
+        }
+    return observations
+
+
+async def current_ndvi_batch(field_ids: list[str], tenant: str) -> list[dict | None]:
+    """Issue a bounded read per 100 distinct fields; never retry as a per-field fanout."""
+    if not field_ids:
+        return []
+    if not tenant or not RASTER_SERVICE_TOKEN.strip():
+        raise HTTPException(503, "raster_batch_not_configured")
+    if any(
+        not isinstance(fid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", fid)
+        for fid in field_ids
+    ):
+        raise HTTPException(502, "invalid_catalog_field")
+    unique = list(dict.fromkeys(field_ids))
+    headers = {"X-Agent-Token": RASTER_SERVICE_TOKEN, "X-Tenant-Id": tenant}
+    observations = {}
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+            for start in range(0, len(unique), 100):
+                requested = unique[start : start + 100]
+                response = await client.post(
+                    f"{RASTER_SERVICE_URL}/internal/v1/ndvi/current-batch",
+                    headers=headers,
+                    json={"field_ids": requested},
+                )
+                if response.status_code != 200:
+                    raise HTTPException(503, "raster_batch_unavailable")
+                observations.update(_batch_observations(response.json(), tenant, requested))
+    except httpx.HTTPError:
+        raise HTTPException(503, "raster_batch_unavailable") from None
+    except (ValueError, RecursionError):
+        raise HTTPException(502, "invalid_raster_batch") from None
+    return [observations[fid] for fid in field_ids]
+
+
 async def _real_timeseries_from_raster(
     field_id: str,
     index: str,
@@ -1268,6 +1490,8 @@ async def _real_timeseries_from_raster(
     today = datetime.now(UTC).date()
     cutoff = today - timedelta(days=days) if days is not None else None
     params: dict[str, str | int] = {"index": index}
+    if index == "ndvi":
+        params["validated_ndvi"] = "true"
     if cutoff is not None:
         params["since"] = cutoff.isoformat()
     else:
@@ -1284,7 +1508,13 @@ async def _real_timeseries_from_raster(
             headers["X-Tenant-Id"] = str(tenant_id)
         if RASTER_SERVICE_TOKEN:
             headers["X-Agent-Token"] = RASTER_SERVICE_TOKEN
-        async with httpx.AsyncClient(timeout=15) as c:
+        batch = _batch_client.get()
+        connection = (
+            nullcontext(batch[1])
+            if batch is not None and tenant_id and batch[0] == tenant_id
+            else httpx.AsyncClient(timeout=15)
+        )
+        async with connection as c:
             r = await c.get(
                 f"{RASTER_SERVICE_URL}/v1/fields/{field_id}/timeseries",
                 params=params,
@@ -1296,6 +1526,8 @@ async def _real_timeseries_from_raster(
     if r.status_code in (401, 403):
         return None, "RASTER_AUTH_FAILURE"
     if r.status_code != 200:
+        if _UNREADABLE in r.text:
+            logger.warning("NDVI of %s: its newest image cannot be read", field_id)
         return None, "RASTER_DEPENDENCY_UNAVAILABLE"
     try:
         data = r.json()
@@ -1303,19 +1535,66 @@ async def _real_timeseries_from_raster(
         return None, "RASTER_RESPONSE_INVALID"
     if not isinstance(data, dict):
         return None, "RASTER_RESPONSE_INVALID"
-    if cutoff is None and (data.get("field_id") != field_id or data.get("index") != index):
+    # Bind usable observations to the requested identity, not just archive reads.
+    # Older unavailable responses may omit IDs; preserve their diagnostic codes.
+    requires_identity = cutoff is None or data.get("available") is True
+    flags = ("real_data", "available", "imagery_outside_window", "synthetic")
+    if (
+        (requires_identity and ("field_id" not in data or "index" not in data))
+        or data.get("field_id", field_id) != field_id
+        or data.get("index", index) != index
+        or (tenant_id and data.get("tenant_id", tenant_id) != tenant_id)
+        or any(not isinstance(data.get(key, False), bool) for key in flags)
+        or data.get("synthetic")
+        or data.get("degraded", False) is not False
+        or (index == "ndvi" and data.get("estimated", False) is not False)
+        or data.get("quality_gate_passed", True) is not True
+    ):
         return None, "RASTER_RESPONSE_INVALID"
     if data.get("imagery_outside_window"):
         # Scenes exist but none inside the window: the same answer the local filter gave.
-        return {**data, "available": True, "real_data": True, "points": []}, "OK"
+        if data.get("points"):
+            return None, "RASTER_RESPONSE_INVALID"
+        return {
+            "field_id": field_id,
+            "index": index,
+            "available": True,
+            "real_data": True,
+            "points": [],
+        }, "OK"
     if not data.get("available") or not data.get("real_data"):
+        if index == "ndvi" and data.get("reason") == "NO_VALIDATED_NDVI_ASSET":
+            return None, "NO_VALIDATED_NDVI_ASSET"
         return None, "NO_PROCESSED_IMAGERY"
     points = data.get("points")
     if not isinstance(points, list) or any(not isinstance(p, dict) for p in points):
         return None, "RASTER_RESPONSE_INVALID"
-    if cutoff is not None:
-        points = [p for p in points if str(p.get("datetime", ""))[:10] >= cutoff.isoformat()]
-    return {**data, "points": points}, "OK"
+    selected = []
+    now = datetime.now(UTC)
+    # Points inherit the trusted envelope, never contradict it.
+    for point in points:
+        if (
+            point.get("field_id", field_id) != field_id
+            or point.get("index", index) != index
+            or (tenant_id and point.get("tenant_id", tenant_id) != tenant_id)
+            or point.get("real_data", True) is not True
+            or point.get("available", True) is not True
+            or point.get("synthetic", False) is not False
+        ):
+            return None, "RASTER_RESPONSE_INVALID"
+        if index == "ndvi":
+            checked = _validated_ndvi_point(point, now)
+            if checked is None:
+                return None, "RASTER_RESPONSE_INVALID"
+            if cutoff is not None and checked[0].date() < cutoff:
+                continue
+        elif cutoff is not None and str(point.get("datetime", ""))[:10] < cutoff.isoformat():
+            continue
+        selected.append(point)
+    if not selected or len(selected) != len(points):
+        # A trend computed on excluded captures is not a trend for the requested window.
+        data = {**data, "monthly_composite": [], "trend": None, "anomalies": []}
+    return {**data, "points": selected}, "OK"
 
 
 async def _current_ndvi_from_raster(
@@ -1337,46 +1616,18 @@ async def _current_ndvi_from_raster(
     if not points:
         # المنتج متوفّر عموماً (available) لكن لا مشاهدة صالحة في النافذة الحديثة.
         return None, "NO_VALIDATED_NDVI_ASSET"
-    points.sort(key=lambda p: str(p.get("datetime") or p.get("date") or ""))
-    point = points[-1]
-    # مفتاحُ القيمة كما يُصدِره المالك: ``mean`` (نقطةُ ``/v1/fields/{id}/timeseries`` —
-    # ``datetime``/``mean``/``valid_pixel_ratio``/``coverage_ratio``/``cloud_pct``، ويقرؤها
-    # كذلك ``api.raster_service_client`` وindicators-service). كان هنا ``value``/``ndvi`` —
-    # مفتاحان لم يُصدِرهما المالكُ قطّ — فأجاب ``/v1/ndvi/current`` بـ424
-    # ``RASTER_RESPONSE_INVALID`` لكلّ حقلٍ له NDVI حقيقيّ (مقيسٌ حيّاً 2026-09-29).
-    value = point.get("mean")
-    if isinstance(value, bool):
-        return None, "RASTER_RESPONSE_INVALID"
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return None, "RASTER_RESPONSE_INVALID"
-    if not math.isfinite(value) or not -1 <= value <= 1:
-        return None, "RASTER_RESPONSE_INVALID"
+    # Do not sort ISO strings with mixed offsets; a larger local day can be older.
+    now = datetime.now(UTC)
+    candidates = []
+    for item in points:
+        checked = _validated_ndvi_point(item, now)
+        if checked is None:
+            return None, "RASTER_RESPONSE_INVALID"
+        candidates.append((checked[0], checked[1], item))
+    _, valid_pixel_pct, point = max(candidates, key=lambda row: row[0])
     observed_at = point.get("datetime") or point.get("date")
     scene_id = point.get("scene_id") or point.get("asset_id")
-    if (
-        not scene_id
-        or not isinstance(observed_at, str)
-        or not re.fullmatch(
-            r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?",
-            observed_at,
-        )
-    ):
-        return None, "RASTER_RESPONSE_INVALID"
-    try:
-        captured = datetime.fromisoformat(observed_at)
-        if captured.tzinfo is None:
-            captured = captured.replace(tzinfo=UTC)  # raster dates/naive captures are UTC
-        if captured > datetime.now(UTC):
-            return None, "RASTER_RESPONSE_INVALID"
-    except (ValueError, OverflowError):
-        return None, "RASTER_RESPONSE_INVALID"
-    # المالكُ يُصدِر النسبةَ (0..1) لا المئويّة؛ غيابُها يبقى غياباً لا صفراً.
-    valid_pixel_pct = point.get("valid_pixel_pct")
-    ratio = point.get("valid_pixel_ratio")
-    if valid_pixel_pct is None and isinstance(ratio, (int, float)) and not isinstance(ratio, bool):
-        valid_pixel_pct = round(float(ratio) * 100.0, 3) if math.isfinite(ratio) else None
+    value = float(point["mean"])
     return {
         "value": value,
         "observed_at": observed_at,

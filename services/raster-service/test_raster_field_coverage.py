@@ -103,3 +103,74 @@ async def test_only_saved_boundary_can_supply_field_denominator(tmp_path, monkey
     assert await for_published_asset(req, stats, meta) is None
     saved.clear()
     assert await for_published_asset(req, stats, meta) is None
+
+
+def test_a_corner_on_a_pixel_centre_counts_as_on_the_image_itself(tmp_path):
+    """The field window starts elsewhere than the image, and rounding then moved such cells."""
+    from raster_field_coverage import align_scenes_to_field_grid
+    from rasterio.features import geometry_mask
+
+    path, west, north, size = tmp_path / "grid.tif", 44.2, 15.4, 1e-4
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=40,
+        width=40,
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(west, north, size, size),
+    ) as src:
+        src.write(np.ones((1, 40, 40), dtype="float32"))
+    rng, windowed = np.random.default_rng(5), 0
+    for _ in range(40):
+        corners = [
+            (west + (a + 0.5) * size, north - (b + 0.5) * size)
+            for a, b in rng.integers(4, 34, (4, 2))
+        ]
+        field = polygon([*corners, corners[0]])
+        with rasterio.open(path) as src:
+            own = int(geometry_mask([field], src.shape, src.transform, invert=True).sum())
+        if not own:
+            continue
+        assert measure_field_coverage(path, field, 1)["field_pixels"] == own
+        scene = {"datetime": "2026-01-01", "scene_id": "s", "path": path, "geometry_revision": 1}
+        aligned = align_scenes_to_field_grid([scene], field, 1)
+        assert int(aligned["field_mask"].sum()) == own
+        windowed += 1
+    assert windowed > 30
+
+
+@pytest.mark.parametrize("limit", [16777216, 1], ids=["own-grid", "image-over-the-limit"])
+def test_a_field_reaching_past_the_upper_left_of_the_image(tmp_path, monkeypatch, limit):
+    """The image's own cells land where the image lies in the field's window, not at its corner."""
+    import raster_field_coverage as coverage
+    from rasterio.features import geometry_mask
+
+    monkeypatch.setattr(coverage, "MAX_NATIVE_PIXELS", limit)
+    path, west, north, size = tmp_path / "part.tif", 44.2, 15.4, 1e-4
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=20,
+        width=20,
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(west, north, size, size),
+    ) as src:
+        src.write(np.ones((1, 20, 20), dtype="float32"))
+    at = [(-7.3, -5.2), (12.4, 3.1), (9.2, 14.6), (-3.1, 11.7)]
+    corners = [(west + a * size, north - b * size) for a, b in at]
+    field = polygon([*corners, corners[0]])
+    with rasterio.open(path) as src:
+        on_image = geometry_mask([field], src.shape, src.transform, invert=True)
+        assert (coverage._native_cells(src, field) is None) == (limit == 1)
+    measured = measure_field_coverage(path, field, 1)
+    assert measured["valid_pixels"] == int(on_image.sum()) > 0
+    assert measured["field_pixels"] > measured["valid_pixels"]
+    scene = {"datetime": "2026-01-01", "scene_id": "s", "path": path, "geometry_revision": 1}
+    aligned = coverage.align_scenes_to_field_grid([scene], field, 1)
+    assert int(aligned["field_mask"].sum()) == measured["field_pixels"]

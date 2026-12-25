@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 SERVICE_DIR = Path(__file__).resolve().parent
 if str(SERVICE_DIR) not in sys.path:
@@ -184,7 +185,7 @@ def _field_geometry() -> dict:
     return transform_geom("EPSG:32638", "EPSG:4326", {"type": "Polygon", "coordinates": [ring]})
 
 
-async def _route(monkeypatch, tmp_path, scenes, revisions=None, **kwargs):
+async def _route(monkeypatch, tmp_path, scenes, revisions=None, *, lookup=None, **kwargs):
     import db_persist
     from routers import fields
 
@@ -209,7 +210,7 @@ async def _route(monkeypatch, tmp_path, scenes, revisions=None, **kwargs):
 
     monkeypatch.setattr(fields, "_require_field_tenant", allow_field)
     monkeypatch.setattr(fields, "_real_field_grid", real_grid)
-    monkeypatch.setattr(db_persist, "fetch_field_geometry_with_revision", saved_geometry)
+    monkeypatch.setattr(db_persist, "fetch_field_geometry_with_revision", lookup or saved_geometry)
     return await fields.field_timeseries(
         "field-1", index="ndvi", dates=",".join(grids), grid=16, **kwargs
     )
@@ -270,3 +271,132 @@ async def test_route_declares_an_unavailable_mask_instead_of_falling_back(monkey
     assert new["common_mask"]["status"] == "unavailable"
     assert new["common_mask"]["reason"] == "no_readable_scene"
     assert new["unmasked_trend"]["direction"] == "improving"
+
+
+@pytest.mark.parametrize("failure", ["no_snapshot", "db_error", "no_revision"])
+async def test_mixed_boundaries_compare_only_the_newest_stated_revision(
+    monkeypatch, tmp_path, failure
+):
+    async def lookup(field_id, tenant_id=None):
+        if failure == "db_error":
+            raise ConnectionError("owner catalog offline")
+        if failure == "no_revision":
+            return {"geometry": _field_geometry(), "revision": None}
+        return None
+
+    scenes = [(f"2026-{i:02d}-10", _scene(2, 18) * (0.5 if i <= 3 else 1), 0) for i in range(1, 7)]
+    revisions = {date: 1 if i < 3 else 2 for i, (date, _, _) in enumerate(scenes)}
+    out = await _route(monkeypatch, tmp_path, scenes, revisions, lookup=lookup, common_mask=True)
+    cm = out["common_mask"]
+    assert cm["status"] == "ok"
+    assert cm["field_mask_basis"] == "scene_valid_union"
+    assert cm["geometry_revision"] == 2
+    assert cm["geometry_revision_basis"] == "newest_scene_revision"
+    assert cm["scenes_excluded"] == 3 and cm["scenes_used"] == 3
+    assert [s["reason"] for s in cm["exclusions"]] == ["geometry_revision_mismatch"] * 3
+    assert out["trend"]["direction"] == "stable"
+    assert out["unmasked_trend"]["direction"] == "improving"
+    assert [p["common_mask_mean"] for p in out["points"]] == [None] * 3 + [0.5] * 3
+
+
+@pytest.mark.parametrize("with_geometry", [False, True])
+@pytest.mark.parametrize("revision", [None, False, True, 1.0, "1", -1])
+def test_no_saved_revision_rejects_unknown_and_different_scenes(tmp_path, revision, with_geometry):
+    from raster_field_coverage import align_scenes_to_field_grid
+
+    path = _write_tif(tmp_path / "scene.tif", _scene(2, 18))
+    scenes = [{"path": path, "geometry_revision": rev} for rev in (1, 2, 2, None)]
+    aligned = align_scenes_to_field_grid(
+        scenes, _field_geometry() if with_geometry else None, revision
+    )
+    assert "scenes" in aligned and "error" not in aligned
+    assert [s.get("excluded_reason") for s in aligned["scenes"]] == [
+        "geometry_revision_mismatch",
+        None,
+        None,
+        "geometry_revision_unknown",
+    ]
+    assert aligned["field_mask_basis"] == "scene_valid_union"
+    assert aligned["geometry_revision"] == 2
+
+
+def test_newest_is_by_acquisition_not_row_order_or_revision_number(tmp_path):
+    from raster_field_coverage import align_scenes_to_field_grid
+
+    path = _write_tif(tmp_path / "scene.tif", _scene(2, 18))
+    scenes = [
+        {"path": path, "geometry_revision": rev, "datetime": f"2026-03-{day:02d}"}
+        for rev, day in [(1, 20), (1, 15), (True, 25), (2, 10), (2, 12)]
+    ]
+    newest = align_scenes_to_field_grid(scenes)
+    assert newest["geometry_revision"] == 1
+    assert [s.get("excluded_reason") for s in newest["scenes"]] == [
+        None,
+        None,
+        "geometry_revision_unknown",
+        "geometry_revision_mismatch",
+        "geometry_revision_mismatch",
+    ]
+    # A saved revision is authoritative even if the polygon cannot be loaded.
+    saved = align_scenes_to_field_grid(scenes, None, 2)
+    assert saved["geometry_revision"] == 2
+    assert saved["geometry_revision_basis"] == "saved_field_revision"
+    assert saved["field_mask_basis"] == "scene_valid_union"
+    assert [s.get("excluded_reason") for s in saved["scenes"]] == [
+        "geometry_revision_mismatch",
+        "geometry_revision_mismatch",
+        "geometry_revision_unknown",
+        None,
+        None,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("revisions", "reason"),
+    [
+        ([None, False, True, 1.0, "1", -1], "geometry_revision_unknown"),
+        ([1, 2], "geometry_revision_mismatch"),
+        ([1, None], "no_readable_scene"),
+    ],
+)
+def test_no_eligible_revision_never_opens_a_cog(monkeypatch, revisions, reason):
+    import rasterio
+    from raster_field_coverage import align_scenes_to_field_grid
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unverified scenes must be rejected before raster I/O")
+
+    monkeypatch.setattr(rasterio, "open", forbidden)
+    scenes = [{"path": "unused", "geometry_revision": rev} for rev in revisions]
+    assert align_scenes_to_field_grid(scenes, _field_geometry(), 4)["error"] == reason
+
+
+def test_images_that_open_but_cannot_be_read_are_not_a_comparison(tmp_path):
+    from raster_field_coverage import align_scenes_to_field_grid
+
+    scenes = []
+    for day in ("2026-01-10", "2026-03-10"):
+        path = Path(_write_tif(tmp_path / f"{day}.tif", _scene(2, 18)))
+        path.write_bytes(path.read_bytes()[:700])  # the header is whole, the pixels are cut off
+        scenes.append({"path": str(path), "datetime": day, "geometry_revision": 4})
+    found = align_scenes_to_field_grid(scenes, _field_geometry(), 4)
+    assert found == {"error": "scene_unreadable"}
+
+
+async def test_all_unknown_without_reference_is_not_a_comparison(monkeypatch, tmp_path):
+    async def no_geometry(field_id, tenant_id=None):
+        return None
+
+    scenes = [("2026-01-10", _scene(2, 14), 0), ("2026-03-10", _scene(6, 18), 0)]
+    revisions = {d: None for d, _, _ in scenes}
+    out = await _route(
+        monkeypatch, tmp_path, scenes, revisions, lookup=no_geometry, common_mask=True
+    )
+    assert out["common_mask"]["status"] == "unavailable"
+    assert out["common_mask"]["reason"] == "geometry_revision_unknown"
+    assert out["common_mask"]["scenes_excluded"] == 2
+    assert out["scenes_used"] == out["common_mask"]["scenes_used"] == 0
+    assert out["monthly_composite"] == [] and out["anomalies"] == []
+    assert out["trend"]["direction"] == "insufficient_common_coverage"
+    assert out["trend"]["slope"] is None
+    assert all(p["common_mask_mean"] is None for p in out["points"])

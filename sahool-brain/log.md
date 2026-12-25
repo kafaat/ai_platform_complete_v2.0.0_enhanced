@@ -13065,6 +13065,14 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-25 — معرّف عمليّة المزامنة يعني عمليّةً واحدة
 
 - أُصلحت الفجوة `SYNC-OP-ID-ANSWERS-FOR-ANOTHER-OPERATION-01` في الفرع `claude/sync-op-id-identity-20261225` فوق حامل طلب الدمج 2077. القاعدة في ADR-0053 تحت «The offline journal».
+
+## 2026-12-25 — الحزمة الجغرافيّة R5
+
+- طُبّقت حزمة المالك R5 كما هي في الفرع `claude/geo-r5-20261225`، ثمّ صُحّح فوقها ما كشفته المجموعات الكاملة. الباقي في `GEO-R5-REMAINING-01`.
+
+## 2026-12-25 — الحزمة الجغرافيّة R6
+
+- طُبّقت حزمة المالك R6 كما هي فوق R5 المصحَّحة في الفرع `claude/geo-r6-20261225`، وأُصلح فوقها عائقان من المراجعة المستقلّة لـR5. الباقي في `GEO-R6-BATCH-READ-01`.
 ## 2026-12-25 — رحلة 180 هكتاراً على أحدث كود: محوران من اعتمادٍ واحد لكلٍّ منهما حتى التوصية التالية
 
 - الفرع `claude/farm180-journey-20261225` فوق #2078. اختبار الرحلة 22 حالة: 21 ناجحة و`xfail` صارم واحد ينتظر قراراً.
@@ -13084,6 +13092,9 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 
 - `frontend/src/sections/CorrectiveFindings.tsx` في صفحة المهام. الحالة وما بقي في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`). لا نشر.
 
+## 2026-12-25 — الحزمة الجغرافيّة R7
+
+- قورنت حزمة المالك R7 بالفرع `claude/geo-r6-20261225` بنداً بنداً، وأُخذ منها ما هو أصحّ. خولفت في بند واحد: الصورة التالفة تُسمّى لحقلها وحده ولا تُسقط ردّ بقيّة الحقول. الباقي في `GEO-R7-QUALIFICATION-01`.
 ## 2026-12-25 — خمسة حوامل بعد [#2062](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2062)، وتصحيح انحدار الـDEM (جلسة الجسر)
 
 - **ما دُمج:** [#2067](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2067) يحمل 2063 و2065؛ [#2071](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2071) يحمل 2066 وفيه v334؛ [#2077](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2077) يحمل 2068 و2069 و2072 و2073؛ [#2086](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2086)؛ [#2088](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2088) يحمل 2079 و2080 و2082 و2083 و2084 و2085. كلٌّ برأسٍ واحد: CI أخضر، ومراجعة مستقلّة من جلسة المستشفى، وإيصال مختبر.
