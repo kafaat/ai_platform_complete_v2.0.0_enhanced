@@ -263,7 +263,10 @@ class DenialStore:
         """يوقف العامل ثمّ يُفرغ ما تبقّى مرّةً أخيرة (قبل إغلاق المسبح) ويفكّ الربط."""
         task, self._task = self._task, None
         if task is not None:
-            task.cancel()
+            # بعد الدفعة الجارية لا أثناءها: سجلّاتُها خارج الطابور، فإلغاؤها يُضيّعها بلا عدّ.
+            # والانتظارُ محدود بـ``write_timeout``.
+            async with self._current_lock():
+                task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         await self.flush()
