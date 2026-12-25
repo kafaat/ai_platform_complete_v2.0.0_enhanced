@@ -210,6 +210,21 @@ describe('ExecutionFeedbackPage', () => {
     expect(screen.queryByText(/لا قرارات مُدامة بعد/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    [{ planned_volume_m3: 100, applied_volume_m3: 1 }, 'وصل الحقل 1 م³ من مخطَّط 100 م³'],
+    [{ planned_volume_m3: 777, applied_volume_m3: 3.214 }, 'وصل الحقل 3.21 م³ من مخطَّط 777 م³'],
+    [{ planned_volume_m3: 100, applied_volume_m3: 0 }, 'وصل الحقل 0 م³ من مخطَّط 100 م³'],
+    [{ applied_volume_m3: 5 }, 'وصل الحقل 5 م³ من مخطَّط غير معروف'],
+  ])('يعرض الماء الواصل بجانب المخطَّط %j', (delivery, text) => {
+    stub(qData({
+      ...SAMPLE,
+      decisions: [SAMPLE.decisions[0], { ...SAMPLE.decisions[1], execution_evidence: { deliveries: [delivery] } }],
+    }));
+    render(<ExecutionFeedbackPage />);
+    const lines = screen.getAllByText(/وصل الحقل/);
+    expect(lines.map((line) => line.textContent)).toEqual([text]);
+  });
+
   it('(و) بانر القراءة فقط + بانر الصدق provenance.note_ar حاضران', () => {
     stub(qData(SAMPLE));
     render(<ExecutionFeedbackPage />);

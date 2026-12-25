@@ -103,6 +103,6 @@ def test_the_failure_path_does_not_bypass_the_guarded_runtime() -> None:
     assert len(handlers) == 1
     source = ast.unparse(handlers[0])
     assert "logger.warning" in source
-    assert "_runtime_failure_outcome()" in source
+    assert "_runtime_failure_outcome(" in source
     assert "return JSONResponse" in source
     assert "return None" not in source

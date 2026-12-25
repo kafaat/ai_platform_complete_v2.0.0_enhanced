@@ -954,6 +954,8 @@ export interface ExecutionFeedbackDecision {
   loop_status_ar:    string;
   color:             'green' | 'red' | 'amber' | 'gray';
   note_ar:           string | null;                // تفسير صادق للحالة المجهولة/غير المقيسة
+  // ماء وصل الحقل بإيصالاته: المقيس قد يقلّ كثيراً عن المخطَّط، فيُعرَضان معاً.
+  execution_evidence?: { deliveries?: { planned_volume_m3?: number | null; applied_volume_m3?: number | null }[] };
 }
 export interface ExecutionFeedbackResult {
   generated_at:   string;

@@ -38,10 +38,7 @@ from api.api_models import DecisionRecordRequest
 from api.decision_lineage import (
     decision_is_executable as _decision_is_executable,
 )
-from api.decision_lineage import (
-    ensure_decision_id,
-    lineage_stage,
-)
+from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.decision_lineage import (
     replayed_decision_matches as _replayed_decision_matches,
 )
@@ -78,6 +75,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
+from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -444,7 +442,7 @@ class OutcomeActualIn(BaseModel):
     actual_water_used_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
-class OutcomeRecordRequest(BaseModel):
+class OutcomeRecordRequest(FiniteNumericInput):
     """مدخلات إدامة نتيجة قرار: المُخطَّط + المرصود، مربوطان بـdecision_id (نَسَب).
 
     `decision_id` يربط القياس بالقرار المُدام (إن وُجد) — وإن غاب يُسَكّ (قياس مستقلّ).

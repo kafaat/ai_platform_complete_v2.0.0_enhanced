@@ -513,6 +513,26 @@ def test_no_measurement_is_negative_or_without_end(name, value):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-1e309"])
+@pytest.mark.parametrize("part", ["actual", "planned"])
+def test_a_number_json_cannot_hold_is_refused_and_not_a_server_error(part, number):
+    """The refusal repeats what was sent, and an answer cannot hold such a number either."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+
+    @app.post("/")
+    async def outcome(req: dr.OutcomeRecordRequest):
+        return {}
+
+    name = {"actual": "actual_irrigation_mm", "planned": "recommended_irrigation_mm"}[part]
+    answer = TestClient(app).post("/", content=f'{{"{part}": {{"{name}": {number}}}}}')
+    assert answer.status_code == 422, answer.text
+    assert TestClient(app).post("/", json={part: {name: 1.5}}).status_code == 200
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("replay_decision", ["dec_label", "dec_other"])
 async def test_strict_outcome_replay_does_not_claim_new_measurement(monkeypatch, replay_decision):
     from types import SimpleNamespace

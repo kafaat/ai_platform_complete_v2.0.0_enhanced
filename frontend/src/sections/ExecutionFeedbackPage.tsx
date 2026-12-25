@@ -144,6 +144,11 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
+// حجم بالمتر المكعّب — غائب ⇒ «غير معروف» (لا صفر مُختلَق).
+function volumeText(value: number | null | undefined): string {
+  return typeof value === 'number' && Number.isFinite(value) ? `${Number(value.toFixed(2))} م³` : 'غير معروف';
+}
+
 // صفّ قرار واحد. صفوف execution_unknown/executed_unmeasured مميّزة بصريّاً (حدّ
 // جانبيّ ملوّن + ملاحظة note_ar) لإبراز الفجوة الصادقة (رماديّ/كهرمانيّ) لا نجاحاً.
 function DecisionRow({ decision }: { decision: ExecutionFeedbackDecision }) {
@@ -160,7 +165,14 @@ function DecisionRow({ decision }: { decision: ExecutionFeedbackDecision }) {
       <td className="px-3 py-2 text-sahool-text">{decision.field_id ?? '—'}</td>
       <td className="px-3 py-2 text-sahool-text whitespace-nowrap">{shortDate(decision.created_at)}</td>
       <td className="px-3 py-2"><LoopBadge decision={decision} /></td>
-      <td className="px-3 py-2 text-sahool-text">{outcomeText(decision.execution_outcome)}</td>
+      <td className="px-3 py-2 text-sahool-text">
+        <div>{outcomeText(decision.execution_outcome)}</div>
+        {(decision.execution_evidence?.deliveries ?? []).map((delivery, i) => (
+          <div key={i} className="text-[11px] text-sahool-muted mt-1">
+            وصل الحقل {volumeText(delivery.applied_volume_m3)} من مخطَّط {volumeText(delivery.planned_volume_m3)}
+          </div>
+        ))}
+      </td>
       <td className="px-3 py-2 text-sahool-text whitespace-nowrap">
         <span className="inline-flex items-center gap-1">
           <Clock className="w-3 h-3 text-sahool-muted" aria-hidden="true" />
