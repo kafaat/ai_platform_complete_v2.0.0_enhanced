@@ -138,6 +138,8 @@ def verify_actuator_water_preopen(request: Request, tenant_id: str) -> None:
         "duration_ms",
         "execution_request_id",
         "dispatch_authorization_id",
+        "execution_plan_id",
+        "run_opening",
     }
     if len(keys) != len(set(keys)) or not set(keys) <= allowed:
         raise HTTPException(422, "invalid_water_preopen_parameters")

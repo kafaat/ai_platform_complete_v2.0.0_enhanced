@@ -377,6 +377,8 @@ SELECT v.valve_id, v.device_id,
 # volume is read from the snapshot: the truth's ``actual_volume_m3`` column is not written.
 # A run whose confirmed interval may be longer than its water ran ($8) shows no flow: read as one,
 # it would be too small, and the opening computed from it too long.
+# An opening of the run being checked ($9) is no newer proof of its own flow: without that, a run would
+# stop itself once its first opening was measured.
 # v334 keeps these rows from being changed; both are still read whole and checked against the
 # digests they were written with, so that a changed one proves nothing where v334 is missing.
 _VALVE_METERED_RUN_SQL = """
@@ -389,6 +391,7 @@ SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
   FROM canonical_as_applied_irrigation_truths t
   JOIN as_applied_irrigation_runs r ON r.tenant_id = t.tenant_id AND r.id = t.run_id
  WHERE t.tenant_id = $1::uuid AND r.field_id = $2 AND r.actuator_device_id = $3
+   AND r.execution_plan_id IS DISTINCT FROM $9
    AND r.application_profile = 'fixed_block_valve'
    AND t.status = 'verified' AND t.verification_status = 'verified'
    AND t.snapshot->>'volume_quality' = $4 AND t.actual_end_at IS NOT NULL
@@ -419,7 +422,9 @@ def _as_recorded(run_row, truth_row) -> bool:
     return False
 
 
-async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
+async def recorded_run_equipment(
+    conn, tenant_id: str, field_id: str, *, own_plan_id: str | None = None
+) -> dict:
     """The recorded efficiency, area, valves and flow evidence; nothing assumed for what is absent.
 
     The flow evidence is the newest of two kinds: a metered run of the valve's actuator, and an
@@ -441,6 +446,7 @@ async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
             automatic_run.FLOW_RUN_MIN_MINUTES,
             automatic_run.FLOW_RUN_MIN_M3,
             list(RUN_LENGTH_UNCERTAIN),
+            own_plan_id,
         )
         test = records["flow"].get(valves[0]["valve_id"])
         if test is not None:
@@ -507,16 +513,18 @@ async def seal_automatic_source(connect, intent, *, tenant_id: str, field_id: st
         )
 
 
-async def changed_run_evidence(connect, source: dict, *, tenant_id: str, field_id: str) -> list:
+async def changed_run_evidence(
+    connect, source: dict, *, tenant_id: str, field_id: str, own_plan_id: str | None = None
+) -> list:
     """What a sealed run rests on that the records no longer say: withdrawn, replaced or changed.
 
-    Read when somebody approves the run, not when it is planned or opened. No lock: a withdrawal
-    committed after this read is not seen here.
+    Read when somebody approves the run and before each of its openings (``own_plan_id``), not when
+    it is planned. No lock: a withdrawal committed after this read is not seen here.
     """
     from api.irrigation_engineering_workspace import _sealed, _single_valve, digest
 
     async with connect() as conn:
-        equipment = await recorded_run_equipment(conn, tenant_id, field_id)
+        equipment = await recorded_run_equipment(conn, tenant_id, field_id, own_plan_id=own_plan_id)
     flow, soak = equipment["flow_evidence"], equipment["soak_evidence"]
     flow = flow and digest(_sealed(flow, automatic_run.FLOW_EVIDENCE_KEYS[flow["kind"]]))
     soak = soak and digest(_sealed(soak, automatic_run.SOAK_EVIDENCE_KEYS))
@@ -534,6 +542,49 @@ async def changed_run_evidence(connect, source: dict, *, tenant_id: str, field_i
         "soak_evidence": source.get("soak_evidence_digest") in (None, soak),
     }
     return [name for name, still in holds.items() if not still]
+
+
+async def sealed_run_source(
+    *,
+    tenant_id: str,
+    field_id: str,
+    dispatch_authorization_id: str | None,
+    execution_plan_id: str | None,
+    run_opening: int | None,
+) -> dict | str | None:
+    """What decision-service holds of the sealed run this opening belongs to (ADR-0060).
+
+    ``None``: the opening is of an ordinary plan. A name: it may not open. ``HTTPException`` when the
+    owner does not answer, or when an actuator that does not name the plan asks while runs may open:
+    nothing could tell whether its opening belongs to one.
+    """
+    from api.decision_service_client import get_execution_plan_state
+
+    if execution_plan_id is None:
+        named = run_opening is not None
+        if named or (dispatch_authorization_id and automatic_run.automatic_runner_enabled()):
+            raise HTTPException(503, "water_preopen_unavailable")
+        return None
+    if run_opening is None and not automatic_run.automatic_runner_enabled():
+        return None
+    try:
+        state = await get_execution_plan_state(execution_plan_id, tenant_id=tenant_id)
+    except HTTPException as exc:  # unknown there, or no answer: not this field's 404
+        raise HTTPException(503, "water_preopen_unavailable") from exc
+    if str(state.get("operation_type") or "").strip().lower() != automatic_run.OPERATION:
+        return None if run_opening is None else automatic_run.NOT_IN_FORCE
+    source = state.get("automatic_run_source")
+    if (
+        run_opening is None
+        or state.get("bound") is not True
+        or state.get("field_id") != field_id
+        or not dispatch_authorization_id
+        or state.get("dispatch_authorization_id") != dispatch_authorization_id
+    ):
+        return automatic_run.NOT_IN_FORCE
+    if not isinstance(source, dict) or not source.keys() >= set(automatic_run.RECHECKED_KEYS):
+        raise HTTPException(503, "water_preopen_unavailable")  # an older decision-service
+    return source
 
 
 #: Half the last digit of ``fields.irrigation_efficiency_pct`` (NUMERIC(5,2) percent), as a

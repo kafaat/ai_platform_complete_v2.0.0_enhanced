@@ -1279,6 +1279,47 @@ async def test_water_preopen_accepts_only_a_matching_owner_verdict(
     assert len(requests) == 1
 
 
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ({"allowed": True, "reason": None}, None),
+        (
+            {"allowed": False, "reason": "automatic_run_evidence_changed"},
+            "automatic_run_evidence_changed",
+        ),
+        ({"allowed": False, "reason": "automatic_run_not_in_force"}, "automatic_run_not_in_force"),
+        # An answer about another opening, or one that does not say which, opens nothing.
+        ({"allowed": True, "reason": None, "run_opening": 2}, "water_preopen_unavailable"),
+        ({"allowed": True, "reason": None, "run_opening": None}, "water_preopen_unavailable"),
+        ({"allowed": True, "reason": None, "execution_plan_id": "p"}, "water_preopen_unavailable"),
+        ({"allowed": True, "reason": None, "execution_plan_id": None}, "water_preopen_unavailable"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_the_opening_of_a_run_is_named_to_the_platform(act, monkeypatch, reply, expected):
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", secrets.token_urlsafe(32))
+    monkeypatch.setenv("ACTUATOR_WATER_PLATFORM_URL", "http://water-owner.test")
+    binding = {
+        "tenant_id": TENANT,
+        "field_id": "field-9",
+        "device_id": "valve-a",
+        "duration_ms": 60_000,
+        "execution_request_id": "exec-req-1",
+        "dispatch_authorization_id": "owner-authorized",
+        "execution_plan_id": "plan-1",
+        "run_opening": 3,
+    }
+    asked = []
+
+    def owner(request: httpx.Request) -> httpx.Response:
+        asked.append(dict(request.url.params))
+        return httpx.Response(200, json={**binding, **reply})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(owner)) as client:
+        assert await act._water_preopen_blocker(client, **binding) == expected
+    assert [(q["execution_plan_id"], q["run_opening"]) for q in asked] == [("plan-1", "3")]
+
+
 @pytest.mark.parametrize("configured_key", [None, "short"])
 @pytest.mark.asyncio
 async def test_water_preopen_without_a_valid_key_does_not_contact_platform(

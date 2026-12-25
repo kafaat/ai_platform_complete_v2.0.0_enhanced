@@ -59,6 +59,18 @@ NO_RUNNER = "automatic_run_has_no_runner"
 
 #: What an opening's command says in its payload: which opening of the run it is, from 1.
 OPENING_KEY = "run_opening"
+#: What of the signed source the platform compares with its records again before every opening.
+RECHECKED_KEYS = (
+    "irrigated_area_ha",
+    "application_efficiency",
+    "valve_id",
+    "actuator_device_id",
+    "flow_evidence_digest",
+    "soak_evidence_digest",
+)
+#: The two final refusals of that check, as the platform names them and the actuator knows them.
+EVIDENCE_CHANGED = "automatic_run_evidence_changed"
+NOT_IN_FORCE = "automatic_run_not_in_force"
 #: The one ending of a run that did all it was approved for. Any other name is a stop, and a
 #: stopped run is never resumed.
 RUN_COMPLETED = "completed"
@@ -102,6 +114,7 @@ __all__ = [
     "AREA_SOURCE",
     "DISABLED",
     "EFFICIENCY_SOURCE",
+    "EVIDENCE_CHANGED",
     "FLAG",
     "FLOW_EVIDENCE_KEYS",
     "FLOW_EVIDENCE_MAX_AGE_DAYS",
@@ -114,9 +127,11 @@ __all__ = [
     "MAX_OPEN_DURATION_SEC",
     "MAX_SOAK_SEC",
     "MAX_WINDOW_SEC",
+    "NOT_IN_FORCE",
     "NO_RUNNER",
     "OPENING_KEY",
     "OPERATION",
+    "RECHECKED_KEYS",
     "RUNNER_FLAG",
     "RUN_COMPLETED",
     "RUN_DOES_NOT_FIT_WINDOW",

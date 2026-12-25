@@ -38,6 +38,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from shared import automatic_irrigation_run as sealed_run
+
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
 # Switch read before any import (test_certification_switch_precedes_importorskip): on the
@@ -3473,6 +3475,42 @@ async def test_the_record_of_an_opening_keeps_its_number(runtime, world, dispatc
     [row] = await _rows(tenant)
     recorded = json.loads(row["payload"])
     assert (recorded["run_opening"], recorded["execution_plan_id"]) == (3, "plan-1")
+
+
+async def test_the_platform_is_told_which_opening_of_which_plan_is_asked_for(
+    runtime, world, dispatch
+):
+    """Both names are decision-service's. What the requester wrote about the plan is not used."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    ordinary = _item(
+        device,
+        "open_valve",
+        {"duration_sec": 60, "field_id": field, "execution_plan_id": "plan-typed"},
+    )
+    for item, named in (
+        (_run_opening(device, field), ("plan-1", 2)),
+        (ordinary, (None, None)),
+    ):
+        runtime._water_preopen_blocker.reset_mock()
+        await dispatch(tenant, item)
+        asked = [call.kwargs for call in runtime._water_preopen_blocker.await_args_list]
+        assert asked, "the opening was sent without the platform's verdict"
+        assert {(q.get("execution_plan_id"), q.get("run_opening")) for q in asked} == {named}
+
+
+@pytest.mark.parametrize("reason", [sealed_run.EVIDENCE_CHANGED, sealed_run.NOT_IN_FORCE])
+async def test_an_opening_whose_run_no_longer_stands_is_refused_for_good(
+    runtime, world, dispatch, monkeypatch, reason
+):
+    tenant, field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "_water_preopen_blocker", AsyncMock(return_value=reason))
+    seen = await dispatch(tenant, _run_opening(device, field))
+    [receipt] = seen.receipts
+    said = receipt["receipt_payload"]
+    assert (receipt["receipt_status"], said["device_validation"]) == ("failed", reason)
+    assert said["nothing_sent"] is True and _wire() == []
 
 
 async def test_no_time_left_in_the_window_is_refused_and_proves_nothing_was_sent(

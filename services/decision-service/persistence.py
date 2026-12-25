@@ -3042,6 +3042,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                        d.review_state, d.decision_value_digest AS current_decision_value_digest,
                        d.field_id, d.created_at AS decided_at,
                        COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
+                       d.decision_value->$4 AS automatic_source,
                        a.dispatch_authorization_id, a.authorized_at,
                        x.execution_request_id, x.target_type, x.target_id, x.command_payload,
                        x.status AS request_state, x.receipt_status, x.receipt_payload,
@@ -3064,6 +3065,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                 tenant_id,
                 execution_plan_id,
                 automatic_run.OPERATION,
+                automatic_run.SOURCE_KEY,
             )
             run = (
                 await _automatic_run_state(
@@ -3086,6 +3088,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
     # command leaves no other trace, and the platform returns the water it held only on this proof.
     receipt = _request_receipt(row)
     plan_digest = row["plan_decision_value_digest"]
+    sealed = _jsonish(row["automatic_source"])
     bound = (
         row["review_state"] == "approved"
         and plan_digest is not None
@@ -3123,6 +3126,12 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                 "receipt": receipt,
             }
             if row["execution_request_id"]
+            else None
+        ),
+        # What a sealed run rests on, for the platform to compare with its records before each opening.
+        "automatic_run_source": (
+            {key: sealed.get(key) for key in automatic_run.RECHECKED_KEYS}
+            if isinstance(sealed, dict)
             else None
         ),
         # The openings of a sealed run that was started (ADR-0060); None for every other plan.

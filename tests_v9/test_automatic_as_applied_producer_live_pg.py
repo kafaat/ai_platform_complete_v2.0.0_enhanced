@@ -189,7 +189,7 @@ class Live:
         )
 
     # ── evidence, as its owners would have written it ──
-    def plan(self, *, start: _dt.datetime, volume: float = 100.0, tenant: str | None = None):
+    def plan(self, *, start: _dt.datetime, volume=100.0, tenant=None, plan_id=None):
         tenant = tenant or self.tenant
         actuator = self.actuator if tenant == self.tenant else self.other_actuator
         field = self.field_id if tenant == self.tenant else self.other_field
@@ -201,7 +201,7 @@ class Live:
             controller_id=self.rt.actuator_controller_uuid(tenant, actuator),
             decision_id=f"dec-{uuid.uuid4().hex[:6]}",
             authorization_id="auth-1",
-            execution_plan_id=f"plan-{uuid.uuid4().hex[:10]}",
+            execution_plan_id=plan_id or f"plan-{uuid.uuid4().hex[:10]}",
             planned_start_at=start,
             planned_end_at=start + _dt.timedelta(minutes=30),
             planned_depth_mm=volume / (_AREA_HA * 10.0),

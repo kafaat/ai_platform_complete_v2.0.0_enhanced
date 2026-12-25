@@ -32,6 +32,7 @@ from aiomqtt import Client as MQTTClient
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_duration import MAX_OPEN_DURATION_SEC, open_duration_refusal
 from shared.actuation_killswitch import (
     FAIL_CLOSED_REASON,
@@ -610,6 +611,8 @@ _WATER_REFUSAL_REASONS = (
     "water_salinity_gate_blocked",
     "water_quality_evidence_required",
     "water_quality_sample_required",
+    "automatic_run_evidence_changed",
+    "automatic_run_not_in_force",
 )
 
 
@@ -622,6 +625,8 @@ async def _water_preopen_blocker(
     duration_ms: int,
     execution_request_id: str,
     dispatch_authorization_id: str | None = None,
+    execution_plan_id: str | None = None,
+    run_opening: int | None = None,
 ) -> str | None:
     """Fail closed unless the platform decision matches this exact opening."""
     key = _water_assertion_key()
@@ -638,6 +643,11 @@ async def _water_preopen_blocker(
     }
     if dispatch_authorization_id is not None:
         binding["dispatch_authorization_id"] = dispatch_authorization_id
+    # The platform compares a sealed run's evidence with its records before each opening (ADR-0060).
+    if execution_plan_id is not None:
+        binding["execution_plan_id"] = execution_plan_id
+    if run_opening is not None:
+        binding["run_opening"] = run_opening
     query = urlencode({"water_preopen": "1", **binding})
     path = f"/internal/fields/{field}/state?{query}"
     request_id = str(uuid4())
@@ -1095,6 +1105,11 @@ async def _dispatch_items(
                                 )
                             ):
                                 return processed, True
+                            named = {
+                                "dispatch_authorization_id": authorization,
+                                "execution_plan_id": recorded_payload.get("execution_plan_id"),
+                                "run_opening": payload.get(automatic_run.OPENING_KEY),
+                            }
                             water_check = partial(
                                 _water_preopen_blocker,
                                 client,
@@ -1103,11 +1118,7 @@ async def _dispatch_items(
                                 device_id=device_id,
                                 duration_ms=_wire_duration_ms(payload),
                                 execution_request_id=req_id,
-                                **(
-                                    {"dispatch_authorization_id": authorization}
-                                    if authorization
-                                    else {}
-                                ),
+                                **{key: value for key, value in named.items() if value},
                             )
                             queue, sent, refusal = await _dispatch_governed_open(
                                 tenant_id=tenant_id,

@@ -19,7 +19,7 @@ import pytest_asyncio
 from test_migration_033_pg16 import OTHER, TENANT
 from test_migration_033_pg16 import database as database
 
-from shared.automatic_irrigation_run import FLAG, RUNNER_FLAG
+from shared.automatic_irrigation_run import FLAG, RECHECKED_KEYS, RUNNER_FLAG, SOURCE_KEY
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
@@ -38,7 +38,9 @@ class World:
     def __init__(self, admin):
         self.admin = admin
 
-    async def plan(self, *, field="f-1", device="act-1", operation="automatic_irrigation"):
+    async def plan(
+        self, *, field="f-1", device="act-1", operation="automatic_irrigation", value=None
+    ):
         """An approved, authorized plan as 003 and 004 store one."""
         tag = uuid4().hex
         signed = {
@@ -52,10 +54,11 @@ class World:
         await self.admin.execute(
             "INSERT INTO decision_record(decision_id,tenant_id,decision_type,stage,field_id,"
             "decision_value,review_state,candidate_lineage_id)"
-            " VALUES($1,$2::uuid,'irrigation','candidate',$3,'{}','approved',$1)",
+            " VALUES($1,$2::uuid,'irrigation','candidate',$3,$4::jsonb,'approved',$1)",
             run.decision,
             TENANT,
             field,
+            json.dumps(value or {}),
         )
         await self.admin.execute(
             "INSERT INTO decision_reviews(review_id,decision_id,tenant_id,action,previous_state,"
@@ -167,6 +170,20 @@ class World:
 
 def refused(reason):
     return {"status": "conflict", "reason": reason}
+
+
+async def test_the_plan_says_what_its_run_rests_on_and_nothing_else_of_the_source(world):
+    """The platform compares these with its records before each opening; a missing one is None."""
+    ordinary = await world.plan()
+    assert (await world.state(ordinary))["automatic_run_source"] is None
+    names = "irrigated_area_ha application_efficiency valve_id actuator_device_id"
+    digests = "flow_evidence_digest soak_evidence_digest"
+    assert set(RECHECKED_KEYS) == set(f"{names} {digests}".split())
+    sealed = {key: f"signed {key}" for key in RECHECKED_KEYS if key != "soak_evidence_digest"}
+    source = {**sealed, "water_truth": {"depletion_mm": 64}}
+    run = await world.plan(field="f-2", device="act-2", value={SOURCE_KEY: source})
+    said = (await world.state(run))["automatic_run_source"]
+    assert said == {**sealed, "soak_evidence_digest": None}
 
 
 async def test_a_run_opens_in_order_and_is_completed_once(world):

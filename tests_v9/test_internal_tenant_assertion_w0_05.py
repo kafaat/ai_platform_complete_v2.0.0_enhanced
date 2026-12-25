@@ -180,6 +180,49 @@ def test_signed_water_preopen_requires_a_device_binding(client, monkeypatch):
     assert response.json()["detail"] == "invalid_water_preopen_parameters"
 
 
+@pytest.mark.parametrize("opening", ["0", "-1", "one", "1.5"])
+def test_signed_water_preopen_needs_a_real_opening_number(client, monkeypatch, opening):
+    from secrets import token_urlsafe
+
+    key = token_urlsafe(32)
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", key)
+    monkeypatch.delenv("ACTUATOR_WATER_ASSERTION_ALLOWED_CALLERS", raising=False)
+    target = (
+        f"{STATE_PATH}?tenant_id={TENANT_A}&water_preopen=1&device_id=valve-1&duration_ms=60000"
+        f"&execution_plan_id=plan-1&run_opening={opening}"
+    )
+    headers = _signed(TENANT_A, target, "GET", service="actuator-service", key=key)
+    assert client.get(target, headers=headers).status_code == 422
+
+
+def test_signed_water_preopen_hands_on_the_plan_and_the_opening(client, monkeypatch):
+    from secrets import token_urlsafe
+
+    from api import irrigation_runtime_orchestrator as orchestrator
+
+    key, said = token_urlsafe(32), {}
+
+    async def verdict(**named):
+        said.update(named)
+        return {"allowed": False, "reason": "automatic_run_evidence_changed"}
+
+    monkeypatch.setattr(orchestrator, "automatic_irrigation_preopen", verdict)
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", key)
+    monkeypatch.delenv("ACTUATOR_WATER_ASSERTION_ALLOWED_CALLERS", raising=False)
+    target = (
+        f"{STATE_PATH}?tenant_id={TENANT_A}&water_preopen=1&device_id=valve-1&duration_ms=60000"
+        "&dispatch_authorization_id=auth-1&execution_plan_id=plan-1&run_opening=2"
+    )
+    headers = _signed(TENANT_A, target, "GET", service="actuator-service", key=key)
+    answer = client.get(target, headers=headers)
+    assert (answer.status_code, answer.json()["allowed"]) == (200, False), answer.text
+    assert (said["execution_plan_id"], said["run_opening"]) == ("plan-1", 2)
+    assert said["dispatch_authorization_id"] == "auth-1"
+    # What was signed is what is read: another opening under the same signature is refused.
+    changed = client.get(target.replace("run_opening=2", "run_opening=3"), headers=headers)
+    assert changed.status_code in (401, 403), changed.text
+
+
 def test_ai_advice_without_assertion_is_401_and_wrong_tenant_403(client):
     body = {"tenant_id": TENANT_A, "field_id": "fld_1", "question": "q"}
     r = client.post(ADVICE_PATH, json=body, headers={"X-Agent-Token": TOKEN})

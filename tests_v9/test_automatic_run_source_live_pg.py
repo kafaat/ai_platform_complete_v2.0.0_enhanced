@@ -193,7 +193,16 @@ class _AutoFarm(_Farm):
             )
 
     async def metered_run(
-        self, field, device, *, days_ago=RUN_DAYS_AGO, m3=120.0, minutes=30, meter=True, flow=None
+        self,
+        field,
+        device,
+        *,
+        days_ago=RUN_DAYS_AGO,
+        m3=120.0,
+        minutes=30,
+        meter=True,
+        flow=None,
+        plan_id=None,
     ):
         """Confirmed minutes of that valve, recorded by the real as-applied producer."""
         live = Live(self.mp)
@@ -204,7 +213,7 @@ class _AutoFarm(_Farm):
         await live.add_device(live.meter, "water_meter", self.tenant, field, device)
         start = _local_noon(days_ago)
         end = start + dt.timedelta(minutes=minutes)
-        plan = live.plan(start=start, volume=100.0)
+        plan = live.plan(start=start, volume=100.0, plan_id=plan_id)
         opened = await live.command(plan, "open", start)
         closed = await live.command(plan, "close", end)
         if meter:
