@@ -2074,7 +2074,8 @@ def test_the_waiting_operations_counted_for_a_person_are_their_own(monkeypatch, 
 
 
 def test_an_edit_that_waits_is_kept_while_its_author_has_lost_the_farm(monkeypatch):
-    """Sent again meanwhile it is refused, not closed: with the farm given back it is carried out."""
+    """Sent again meanwhile it is refused, not closed. Given back before the author's next request,
+    it is carried out."""
 
     async def case(w):
         await w.grant("nobody", "b")
