@@ -24,13 +24,19 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
+    StringConstraints,
     Tag,
     ValidatorFunctionWrapHandler,
     WrapValidator,
     model_validator,
 )
 
-from api.farm_scope import enforcement_requested, on_visible_field, refuse_ungranted_field
+from api.farm_scope import (
+    enforcement_requested,
+    on_visible_field,
+    person_uuid,
+    refuse_ungranted_field,
+)
 from shared import automatic_irrigation_run as automatic_run
 from shared.security.specialty_authority import (
     AuthorityRefused,
@@ -38,6 +44,16 @@ from shared.security.specialty_authority import (
     require_specialty,
     same_actor,
 )
+
+# A person as the auth service names them: the number of ``users.id``, or a UUID. Each has one
+# spelling, so the issuer and the reviewer of a certificate cannot be one person written twice.
+PersonId = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^([1-9][0-9]{0,9}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$",
+        to_lower=True,
+    ),
+]
 
 
 class CommissioningState(StrEnum):
@@ -156,8 +172,8 @@ class CommissioningCertificateInput(BaseModel):
     safety_interlocks: dict[str, bool] = Field(default_factory=dict)
     execution_limits: dict[str, float | int | str | bool | None] = Field(default_factory=dict)
     requested_execution_modes: list[str] = Field(default_factory=list)
-    issued_by: str
-    reviewed_by: str
+    issued_by: PersonId
+    reviewed_by: PersonId
     supersedes_certificate_id: str | None = None
 
     @model_validator(mode="after")
@@ -504,8 +520,9 @@ async def persist_commissioning_certificate(
         json.dumps(certificate.warnings),
         certificate.model_dump_json(),
         certificate.certificate_digest,
-        certificate.issued_by,
-        certificate.reviewed_by,
+        # The certificate itself keeps both as the request named them.
+        person_uuid(tenant_id, certificate.issued_by),
+        person_uuid(tenant_id, certificate.reviewed_by),
         certificate.supersedes_certificate_id,
     )
 

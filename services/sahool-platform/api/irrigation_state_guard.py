@@ -24,6 +24,7 @@ from datetime import UTC, date, datetime
 from fastapi import HTTPException
 
 from api.canonical_as_applied_irrigation import RUN_LENGTH_UNCERTAIN
+from api.farm_scope import person_uuid
 from api.irrigation_commissioning_runtime import newest_commissioning_records
 from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
@@ -345,7 +346,7 @@ async def persist_manual_specification(conn, source: dict, user_id: str) -> None
         source["system_id"],
         json.dumps(spec),
         source["specification_digest"],
-        user_id,
+        person_uuid(spec["tenant_id"], user_id),
     )
 
 
