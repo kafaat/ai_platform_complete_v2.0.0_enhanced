@@ -415,6 +415,8 @@ def test_with_the_flag_off_an_outcome_still_needs_the_grant(monkeypatch, decisio
         for who, key in (("nobody", "a"), ("nobody", "b"), ("a", "b")):
             body = _outcome(w.field[key], stored[key])
             assert _code(await w.ask(who, "POST", f"{RECS}/outcomes", body)) == NOT_HIS_REC
+        nowhere = _outcome(f"fd-gone-{w.tag}")  # the owner reads such a record, and adds none
+        assert _code(await w.ask("owner", "POST", f"{RECS}/outcomes", nowhere)) == NOT_HIS_REC
         assert await _outcomes(w) == before
         for who, key in (("a", "a"), ("nobody", "none")):
             body = _outcome(w.field[key], stored[key])
