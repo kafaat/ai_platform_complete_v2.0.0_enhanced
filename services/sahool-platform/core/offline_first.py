@@ -220,6 +220,13 @@ class OfflineQueue:
                 return True
         return False
 
+    def discard(self, tenant_id: str, op_id: str) -> None:
+        """يُخرج عمليّة رُفض معرّفها: ما بقي بهذا المعرّف ليس عمليّة هذا الطابور."""
+        q = self._queues.get(tenant_id) or ()
+        self._queues[tenant_id] = deque(
+            (op for op in q if op.op_id != op_id), maxlen=self.max_per_tenant
+        )
+
     def clear_synced(self, tenant_id: str, older_than_hours: int = 24) -> int:
         """ينظّف العمليّات المُنجزة. retention للـaudit."""
         cutoff = datetime.now(UTC) - timedelta(hours=older_than_hours)

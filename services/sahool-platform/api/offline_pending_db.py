@@ -23,6 +23,7 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - نوعيّ فقط
@@ -81,9 +82,21 @@ ORDER BY synced
 def operation_identity(user_id: object, kind: object, payload: dict | None) -> tuple:
     """What an operation id stands for: who made it, its kind and its content.
 
-    None of the three is ever updated once stored, so a comparison stays true.
+    None of the three is ever updated once stored, so a comparison stays true. Numbers are compared
+    by value, as jsonb keeps them: it gives 1e23 back as an integer, which no float equals. And 1 is
+    not ``true``.
     """
-    return str(user_id), _kind_value(kind), payload or {}
+
+    def number(text: str) -> tuple:
+        return "number", Decimal(text)
+
+    content = json.loads(
+        json.dumps(payload or {}, default=str),
+        parse_int=number,
+        parse_float=number,
+        parse_constant=str,
+    )
+    return str(user_id), _kind_value(kind), content
 
 
 async def stored_operations(conn: asyncpg.Connection, op_ids: list[str]) -> dict[str, dict]:
