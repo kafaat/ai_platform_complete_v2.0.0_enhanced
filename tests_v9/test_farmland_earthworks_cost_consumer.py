@@ -308,7 +308,9 @@ def test_the_notice_repeats_names_only_and_only_plain_ones(client):
 )
 def test_a_name_that_cannot_be_shown_is_counted_and_not_repeated(client, name):
     http, _ = client
-    body = '{"area_ha":50,"yield_t_per_ha":4,"price_per_t":300,"مساحة":1,"%s":1}' % name
+    body = '{"area_ha":50,"yield_t_per_ha":4,"price_per_t":300,"مساحة":1,"NAME":1}'.replace(
+        "NAME", name
+    )
     answer = http.post(URL, content=body.encode(), headers={"content-type": "application/json"})
     assert answer.status_code == 200
     assert answer.json()["ignored_request_keys"] == ["مساحة", "…"]
