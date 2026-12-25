@@ -762,6 +762,8 @@ async def test_after_its_window_a_signed_run_returns_its_water_whatever_changed(
     assert await _refused(ctx, authorization) == (409, refusal)
     assert await _states(ctx, authorization) == ["reserved", "reserved"]
     await asyncio.sleep(2.2)
+    # Just past the end the owner's clock may still be inside the window: still checked.
+    assert await _refused(ctx, authorization) == (409, refusal)
     monkeypatch.setattr(mod, "_PLAN_CLOCK_SKEW", timedelta(0))
     assert await _refused(ctx, authorization) == (409, "plan_expired")
     assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
