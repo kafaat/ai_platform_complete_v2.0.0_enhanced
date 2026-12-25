@@ -131,8 +131,7 @@ MAIN = (ROOT / "services" / "decision-service" / "main.py").read_text(encoding="
 
 def _recorder_body() -> str:
     start = PERSISTENCE.index("async def record_reservation_dispatch_intent")
-    nxt = PERSISTENCE.index("\nasync def create_execution_request", start)
-    return PERSISTENCE[start:nxt]
+    return PERSISTENCE[start : PERSISTENCE.index("\n\n\n", start)]
 
 
 def test_inbox_migration_does_not_touch_execution_requests():

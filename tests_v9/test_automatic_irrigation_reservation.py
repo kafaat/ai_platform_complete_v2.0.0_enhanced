@@ -446,6 +446,8 @@ def _owner_state(state="failed", ends=None, authorization="auth-1", **receipt):
         (_owner_state("delivering", NOW - timedelta(hours=1)), None),
         (_owner_state("queued"), None),
         (_owner_state("queued", NOW - timedelta(seconds=59)), None),
+        # An owner 60 s behind still takes the plan at this instant.
+        (_owner_state("queued", NOW - timedelta(seconds=60)), None),
         (_owner_state("queued", NOW - timedelta(seconds=61)), "window_closed_before_dispatch"),
         (_owner_state(None), None),
         (

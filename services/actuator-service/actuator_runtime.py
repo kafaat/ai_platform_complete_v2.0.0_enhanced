@@ -928,17 +928,15 @@ async def _dispatch_items(
             and "claimed_at" in item
         )
         # `_consult_killswitch`: CLOSE لا يستعير اتّصالاً أصلاً، فتعذّرُ المجمّع لا يحجبه.
-        halted, halt_reason = await _consult_killswitch(
-            tenant_id, None, None, command=pre[1] if pre else None
-        )
         # The emergency stop ends a sealed run (ADR-0060): an opening of it does not wait for the
-        # switch to be released. A switch nobody can read is not an engaged one: that one waits.
-        run_stopped = (
-            halted
-            and halt_reason != FAIL_CLOSED_REASON
-            and pre is not None
-            and pre[2].get("run_opening") is not None
+        # switch to be released, and is refused by a stop engaged since it was asked for even if
+        # nobody saw it on. A switch nobody can read is not an engaged one: that opening waits.
+        of_run = pre is not None and pre[2].get("run_opening") is not None
+        stop_since = _requested_at(item) if of_run else None
+        halted, halt_reason = await _consult_killswitch(
+            tenant_id, None, None, command=pre[1] if pre else None, since=stop_since
         )
+        run_stopped = halted and halt_reason != FAIL_CLOSED_REASON and of_run
         if halted and req_id not in drop_held and not recovering_open and not run_stopped:
             logger.warning(
                 f"dispatch consumer: kill-switch مُشتبَك ({halt_reason}) — الطلب {req_id} يبقى مصفوفاً"
@@ -1053,7 +1051,11 @@ async def _dispatch_items(
                     # Re-check the scoped kill-switch after the command has been parsed: tenant + field + device.
                     # A command that names no field is held by the field its device is registered in.
                     scoped_halted, scoped_reason = await _consult_killswitch(
-                        tenant_id, field_id or device_field, device_id, command=cmd
+                        tenant_id,
+                        field_id or device_field,
+                        device_id,
+                        command=cmd,
+                        since=stop_since,
                     )
                     if scoped_halted:
                         sent = False
@@ -1129,6 +1131,7 @@ async def _dispatch_items(
                                 command_id=command_id,
                                 issued_at=issued_at,
                                 requested_us=requested_us,
+                                stop_since=stop_since,
                                 window_end=window_end,
                                 claim_end=claim_end,
                                 prepare=prepare,
@@ -1351,6 +1354,7 @@ async def _dispatch_governed_open(
     command_id: str,
     issued_at: str | None,
     requested_us: int,
+    stop_since: datetime | None,
     window_end: float | None,
     claim_end: float | None,
     prepare: Callable[..., Awaitable[_Publication | None]],
@@ -1412,7 +1416,7 @@ async def _dispatch_governed_open(
                 blocker = "superseded_by_close"
                 return False
             halted, reason = await _consult_killswitch(
-                tenant_id, field_id, device_id, command=command
+                tenant_id, field_id, device_id, command=command, since=stop_since
             )
         except Exception as exc:
             logger.warning("Final dispatch checks unavailable for %s: %r", command_id, exc)
@@ -2200,7 +2204,11 @@ def _inverse_command(command: str) -> str | None:
 
 
 async def _consult_killswitch(
-    tenant_id: str, field_id: str | None, valve_id: str | None, command: str | None = None
+    tenant_id: str,
+    field_id: str | None,
+    valve_id: str | None,
+    command: str | None = None,
+    since: datetime | None = None,
 ) -> tuple[bool, str | None]:
     """مَفصِلُ استشارة مفتاح الطوارئ — بنفس نطاق ``evaluate_rules`` (مستأجِر+حقل+صمّام).
 
@@ -2216,7 +2224,12 @@ async def _consult_killswitch(
     try:
         async with _db() as ks_conn:
             return await is_actuation_halted(
-                ks_conn, tenant_id, field_id=field_id, valve_id=valve_id, command=command
+                ks_conn,
+                tenant_id,
+                field_id=field_id,
+                valve_id=valve_id,
+                command=command,
+                since=since,
             )
     except Exception:
         # An acquisition error is subject to the same fail-closed policy as a read error.

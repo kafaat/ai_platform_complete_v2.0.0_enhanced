@@ -1374,7 +1374,7 @@ async def test_a_replay_shows_nothing_of_a_farm_its_sender_lost(monkeypatch):
                     if active:
                         assert answer == told
                     else:
-                        assert isinstance(answer, str) and told["record_id"] not in answer
+                        assert answer == {"error": "commissioning_record_not_found"}
 
 
 async def test_only_a_manager_of_the_fields_own_farm_approves_or_withdraws(monkeypatch):

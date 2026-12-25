@@ -3934,6 +3934,15 @@ async def _admit_automatic_opening(
     if number == 1:
         if run is not None:
             return "automatic_run_opening_already_requested"
+        # One authorization has room for one CLOSE. Asked for already, it has done what a CLOSE does
+        # to a run, and there would be none left to stop this one with.
+        if await conn.fetchval(
+            """SELECT EXISTS (SELECT 1 FROM decision_execution_requests
+                 WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2)""",
+            tenant_id,
+            auth["dispatch_authorization_id"],
+        ):
+            return "automatic_run_was_closed"
         soak = signed.get("soak_sec")
         started = await conn.fetchval(
             """INSERT INTO decision_automatic_irrigation_runs
@@ -4401,7 +4410,7 @@ async def _automatic_opening_not_claimable(conn: Any, request: Any) -> str | Non
     if not automatic_run.automatic_runner_enabled():
         return automatic_run.NO_RUNNER
     standing = await conn.fetchrow(
-        """SELECT u.ended_at, a.status AS authorization_state, p.status AS plan_state,
+        """SELECT u.ended_at, u.started_at, u.actuator_device_id, a.status AS authorization_state, p.status AS plan_state,
                   d.review_state
              FROM decision_automatic_irrigation_runs u
              JOIN decision_dispatch_authorizations a
@@ -4423,6 +4432,12 @@ async def _automatic_opening_not_claimable(conn: Any, request: Any) -> str | Non
         "approved",
     ):
         return "authorization_not_executable"
+    # Asked again here: a CLOSE that was being written while this opening was admitted was not seen
+    # then, and carries the earlier time, so the adapter would not count it either.
+    if await _closed_since(
+        conn, str(request["tenant_id"]), standing["actuator_device_id"], standing["started_at"]
+    ):
+        return "automatic_run_was_closed"
     return None
 
 

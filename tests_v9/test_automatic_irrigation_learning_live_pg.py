@@ -244,6 +244,7 @@ _ALTERED = {
     "not_booked": (_RECONCILIATION.format("status='persisted'"), None),
     "never_reconciled": (_RECONCILIATION.format("reconciled_at=NULL"), None),
     "swept_run": (_RUN.format("application_profile='swept_controller'"), None),
+    "one_opening_of_a_run": (_RUN.format("run_opening=1"), None),
     "truth_unverified": (_TRUTH.format("verification_status='unverified'"), None),
     "truth_blocked": (_TRUTH.format("status='blocked'"), None),
     "truth_ineligible": (_TRUTH.format("water_ledger_eligible=false"), None),

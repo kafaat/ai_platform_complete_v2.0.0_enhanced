@@ -98,7 +98,12 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
   it, once, with a reason. One live run per field and per valve controller.
 - **Each opening is its own numbered request**, exactly as long as was signed. The next one is refused
   until the one before it was accepted by its adapter and its length and soak have passed since it was
-  claimed, and refused for good once somebody asked for a close of that valve or the run ended.
+  claimed, and refused for good once somebody asked for a close of that valve or the run ended. An
+  opening admitted while that close was being written is refused when it is claimed.
+- **An authorization has one close.** Asked for before the run started, it stops the start: the run
+  needs a new approval, and would have no close left to stop it with.
+- **A run holds its water until it is over**, also when the valve refused an opening. An opening that
+  only flow samples call empty keeps the whole hold (`OPENING_ZERO_NOT_PROVEN`), as for a run of one.
   decision-service does not see the confirmed close or the evidence below: the runner must.
 - **An ended run opens nothing.** An opening not handed out yet is refused. One already claimed is
   answered with no time left in the window, so its adapter refuses it and writes a receipt; without a
@@ -106,6 +111,9 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
 - **An emergency stop is final for a run's opening.** The actuator refuses it with a receipt instead of
   keeping it queued, or it would open when the switch is released. A switch nobody can read is not an
   engaged one: that opening waits. A stop that covers one field or valve already refused by receipt.
+  A stop engaged after the opening was asked for refuses it even if it was released, or ran out,
+  before the actuator looked. One released before the opening was asked for does not: whoever asks for
+  the next opening must end the run when a stop is engaged.
 - **What each opening used is recorded by itself** (v335), so the balance knows the water at once.
 
 ## Where the evidence is recorded (migration v321)

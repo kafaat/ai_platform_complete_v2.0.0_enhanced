@@ -23,9 +23,17 @@ from api.boundary_models import (
     BoundaryReviewRequest,
     BoundaryScoreRequest,
 )
+from api.farm_scope import on_visible_field, refuse_ungranted_field
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
+
+_NO_BOUNDARY = "لا حدّ لهذا الحقل ضمن هذا المستأجِر"
+# A neighbour is another field: its id is told only to those who may see its farm too.
+_ON_VISIBLE_EDGE = (
+    f"{on_visible_field('field_boundary_graph.field_id')} "
+    f"AND {on_visible_field('field_boundary_graph.neighbor_field_id')}"
+)
 
 
 @router.patch("/api/v1/fields/{field_id}/boundary/review")
@@ -53,6 +61,7 @@ async def review_field_boundary(
         )
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, field_id, _NO_BOUNDARY)
             updated = await conn.fetchval(
                 "UPDATE field_boundaries SET review_status = $1 "
                 "WHERE field_id = $2 RETURNING field_id",
@@ -62,7 +71,7 @@ async def review_field_boundary(
             if updated is None:
                 raise HTTPException(
                     status_code=404,
-                    detail="لا حدّ لهذا الحقل ضمن هذا المستأجِر",
+                    detail=_NO_BOUNDARY,
                 )
     except HTTPException:
         raise
@@ -119,13 +128,14 @@ async def score_field_boundary(
     derived_props: dict | None = None
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, field_id, _NO_BOUNDARY)
             if req.props is None:
                 # اشتقاق props من الهندسة المخزَّنة (لا توجد props من العميل).
                 drow = await conn.fetchrow(_DERIVED_PROPS_SQL, field_id)
                 if drow is None:
                     raise HTTPException(
                         status_code=404,
-                        detail="لا حدّ لهذا الحقل ضمن هذا المستأجِر",
+                        detail=_NO_BOUNDARY,
                     )
                 derived_props = {
                     "is_valid": drow["is_valid"],
@@ -160,7 +170,7 @@ async def score_field_boundary(
             if updated is None:
                 raise HTTPException(
                     status_code=404,
-                    detail="لا حدّ لهذا الحقل ضمن هذا المستأجِر",
+                    detail=_NO_BOUNDARY,
                 )
     except HTTPException:
         raise
@@ -194,6 +204,7 @@ async def clean_field_boundary(
     """
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, field_id, _NO_BOUNDARY)
             # قراءة الحالة قبل التنظيف (تتحقّق أيضاً من وجود الصفّ ⇒ 404).
             before = await conn.fetchrow(
                 "SELECT ST_NPoints(geom) AS vertex_count_before, "
@@ -204,7 +215,7 @@ async def clean_field_boundary(
             if before is None:
                 raise HTTPException(
                     status_code=404,
-                    detail="لا حدّ لهذا الحقل ضمن هذا المستأجِر",
+                    detail=_NO_BOUNDARY,
                 )
             # التنظيف الحتميّ في عبارة واحدة، مع إرجاع الحالة بعد التحديث.
             after = await conn.fetchrow(
@@ -271,7 +282,7 @@ async def get_field_boundary_graph(
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
                 "SELECT neighbor_field_id, relation_type, shared_edge_length_m "
-                "FROM field_boundary_graph WHERE field_id = $1 "
+                f"FROM field_boundary_graph WHERE field_id = $1 AND {_ON_VISIBLE_EDGE} "
                 "ORDER BY shared_edge_length_m DESC NULLS LAST",
                 field_id,
             )

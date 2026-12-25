@@ -94,7 +94,9 @@ class World:
         )
         return run
 
-    async def ask(self, run, number=None, command="open", *, key=None, tenant=TENANT, **inner):
+    async def ask(
+        self, run, number=None, command="open", *, key=None, tenant=TENANT, outer=None, **inner
+    ):
         """The execute route. ``number`` is written as the platform writes it: in the payload."""
         said = {"device_id": run.device, "field_id": run.field}
         if command == "open":
@@ -108,7 +110,7 @@ class World:
             target_type="equipment",
             target_id=run.device,
             operation_type="automatic_irrigation",
-            command_payload={"command": command, "payload": said},
+            command_payload={"command": command, "payload": said, **(outer or {})},
             idempotency_key=key or f"run:{run.auth}:{number}:{command}",
         )
         return await persistence.create_execution_request(
@@ -170,6 +172,16 @@ class World:
 
 def refused(reason):
     return {"status": "conflict", "reason": reason}
+
+
+async def blocked_by(world, pid):
+    for _ in range(100):
+        if await world.admin.fetchval(
+            "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", pid
+        ):
+            return
+        await asyncio.sleep(0.05)
+    pytest.fail("nothing waited for the open transaction")
 
 
 async def test_the_plan_says_what_its_run_rests_on_and_nothing_else_of_the_source(world):
@@ -284,11 +296,54 @@ async def test_a_close_alone_is_not_the_dispatch_of_the_run(world):
     assert (await world.ask(run, command="close"))["status"] == "ok"
     state = await world.state(run)
     assert state["execution_request"] is None and state["automatic_run"] is None
-    # It was asked for before the run began, and does not stop it.
-    first = await world.ask(run, 1)
-    assert first["status"] == "ok"
-    await world.delivered(first)
-    assert (await world.ask(run, 2))["status"] == "ok"
+
+
+async def test_no_run_starts_once_its_only_close_was_used(world):
+    """An authorization has room for one CLOSE: a run begun after it could not be stopped by one."""
+    run, other = await world.plan(), await world.plan(field="f-2", device="act-2")
+    assert (await world.ask(run, command="close"))["status"] == "ok"
+    assert await world.ask(run, 1) == refused("automatic_run_was_closed")
+    assert (await world.state(run))["automatic_run"] is None and await world.live() == []
+    assert (await world.ask(other, 1))["status"] == "ok", "another valve's CLOSE stops nothing"
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+async def test_a_close_written_while_an_opening_was_admitted_still_stops_it(
+    world, database, claimed
+):
+    """It has the earlier time and was not visible yet: the opening itself does not follow it."""
+    run = await world.plan()
+    other = await world.plan(operation="irrigation")
+    await world.delivered(await world.ask(run, 1))
+    closing = await database.app_connection()
+    try:
+        async with closing.transaction():
+            await closing.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT)
+            await closing.execute(
+                "INSERT INTO decision_execution_requests(execution_request_id,tenant_id,"
+                "dispatch_authorization_id,execution_plan_id,decision_id,target_type,target_id,"
+                "operation_type,command_payload,status,idempotency_key,request_hash,requested_by)"
+                " VALUES($1,$2::uuid,$3,$4,$5,'equipment',$6,'irrigation',$7::jsonb,'queued',$1,"
+                "$1,'u')",
+                f"c-{uuid4().hex}",
+                TENANT,
+                other.auth,
+                other.plan,
+                other.decision,
+                run.device,
+                json.dumps({"command": "close", "payload": {}}),
+            )
+            second = await world.ask(run, 2)
+            assert second["status"] == "ok"
+            if claimed:
+                assert (await world.claim(second))["plan_window_remaining_s"] > 0
+    finally:
+        await closing.close()
+    answer = await world.claim(second)
+    if claimed:
+        assert (answer["status"], answer["plan_window_remaining_s"]) == ("ok", 0)
+    else:
+        assert answer == refused("automatic_run_was_closed")
 
 
 @pytest.mark.parametrize("same", [{"field": "f-1"}, {"device": "act-1"}])
@@ -321,6 +376,7 @@ async def test_two_callers_of_the_same_opening_get_one(world):
         {"run_opening": "1"},
         {"run_opening": None},
         {"run_opening": COUNT + 1},
+        {"run_opening": 1, "outer": {"run_opening": 2}},
     ],
 )
 async def test_an_opening_names_its_number(world, said):
@@ -361,6 +417,30 @@ async def test_an_approval_that_no_longer_stands_is_not_handed_out(world):
     assert await world.claim(waiting) == refused("authorization_not_executable")
 
 
+async def test_two_endings_at_once_keep_the_first(world, database):
+    run = await world.plan()
+    assert (await world.ask(run, 1))["status"] == "ok"
+    first = await database.app_connection()
+    try:
+        async with first.transaction():
+            await first.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT)
+            await first.execute(
+                "UPDATE decision_automatic_irrigation_runs SET ended_at=now(),"
+                " end_reason='close_unconfirmed', ended_by='u' WHERE dispatch_authorization_id=$1",
+                run.auth,
+            )
+            pid = await first.fetchval("SELECT pg_backend_pid()")
+            second = asyncio.create_task(world.end(run))
+            await blocked_by(world, pid)
+        answer = await second
+    finally:
+        await first.close()
+    assert answer["replay"] is True
+    assert answer["automatic_run"]["end_reason"] == "close_unconfirmed"
+    # The platform settles the run's water on this answer, so the plan must say it too.
+    assert (await world.state(run))["automatic_run"]["ended_at"] is not None
+
+
 async def test_an_ending_waits_for_a_claim_under_way(world, database):
     """The two never cross: the ending is recorded after the claim, or the claim sees it."""
     run = await world.plan()
@@ -376,15 +456,7 @@ async def test_an_ending_waits_for_a_claim_under_way(world, database):
             )
             pid = await ending.fetchval("SELECT pg_backend_pid()")
             claim = asyncio.create_task(world.claim(waiting))
-            for _ in range(100):
-                if await world.admin.fetchval(
-                    "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
-                    pid,
-                ):
-                    break
-                await asyncio.sleep(0.05)
-            else:
-                pytest.fail("the claim did not wait")
+            await blocked_by(world, pid)
             assert not claim.done()
         assert await claim == refused("automatic_run_ended")
     finally:

@@ -18,12 +18,19 @@ from fastapi import APIRouter, Depends
 
 from api.api_models import OnboardingSubmitRequest
 from api.command_store import CommandStore
+from api.farm_scope import on_visible_field, refuse_ungranted_field
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.onboarding import get_questionnaire
 from api.onboarding import validate_response as _ob_validate
 from api.platform_runtime import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
+
+# Farm scope (ADR-0053): a manager sees the answers on his farms, and always his own.
+_ON_VISIBLE_ANSWER = (
+    f"({on_visible_field('onboarding_responses.field_id')} "
+    "OR farmer_id = current_setting('app.current_user_id', true))"
+)
 
 
 @router.get("/api/v1/onboarding/questionnaire")
@@ -51,6 +58,8 @@ async def submit_onboarding(
     import json as _json
 
     async with tenant_connection(user) as conn:
+        if req.field_id is not None:
+            await refuse_ungranted_field(conn, user, req.field_id)
 
         async def _work():
             row = await conn.fetchrow(
@@ -99,12 +108,14 @@ async def list_onboarding(
         if field_id:
             rows = await conn.fetch(
                 "SELECT id, field_id, is_complete, answered_count, created_at "
-                "FROM onboarding_responses WHERE field_id = $1 ORDER BY created_at DESC",
+                f"FROM onboarding_responses WHERE field_id = $1 AND {_ON_VISIBLE_ANSWER} "
+                "ORDER BY created_at DESC",
                 field_id,
             )
         else:
             rows = await conn.fetch(
                 "SELECT id, field_id, is_complete, answered_count, created_at "
-                "FROM onboarding_responses ORDER BY created_at DESC LIMIT 100"
+                f"FROM onboarding_responses WHERE {_ON_VISIBLE_ANSWER} "
+                "ORDER BY created_at DESC LIMIT 100"
             )
     return {"responses": [dict(r) for r in rows]}

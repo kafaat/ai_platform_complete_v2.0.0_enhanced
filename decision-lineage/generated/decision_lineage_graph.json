@@ -1777,11 +1777,12 @@
       "kind": "lineage_stage",
       "stage": "decision",
       "order": 3,
-      "evidence_count": 250,
+      "evidence_count": 251,
       "owners": [
         "database",
         "decision-service",
         "field-management-service",
+        "remote-sensing-workspace-bff",
         "sahool-platform",
         "scout-ingest-service",
         "shared",
@@ -1888,6 +1889,7 @@
         "services/decision-service/tests/test_wx11_4_model_activation_request.py",
         "services/field-management-service/fm_task_authority.py",
         "services/field-management-service/test_fm_task_authority_live_pg.py",
+        "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
         "services/sahool-platform/api/agronomic_context_composer.py",
         "services/sahool-platform/api/agronomic_replay.py",
         "services/sahool-platform/api/api_models.py",
@@ -4073,6 +4075,7 @@
         "services/decision-service/tests/test_wx10_8_review_queue.py",
         "services/decision-service/tests/test_wx10_9_execution_plan.py",
         "services/decision-service/tests/test_wx11_1_calibration_dataset.py",
+        "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
         "services/sahool-platform/api/agronomic_context_composer.py",
         "services/sahool-platform/api/api_models.py",
         "services/sahool-platform/api/calibration_ingest.py",
@@ -4111,11 +4114,10 @@
         "services/sahool-platform/api/routers/rbac.py",
         "services/sahool-platform/api/routers/recommendations.py",
         "services/sahool-platform/api/routers/seasons.py",
-        "services/sahool-platform/api/routers/sync.py",
-        "services/sahool-platform/api/routers/tasks.py"
+        "services/sahool-platform/api/routers/sync.py"
       ],
       "source_evidence_count": 664,
-      "target_evidence_count": 250,
+      "target_evidence_count": 251,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4226,7 +4228,7 @@
         "services/sahool-platform/tests/test_specialty_authority.py",
         "services/sahool-platform/tests/test_water_decision_bridge.py"
       ],
-      "source_evidence_count": 250,
+      "source_evidence_count": 251,
       "target_evidence_count": 534,
       "static_supported": true,
       "runtime_verified": false
@@ -4530,5 +4532,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "cd1c94f489f2c0ef18559e70808fc1819972fb60d829e200ac1d2c94711cb91c"
+  "content_sha256": "ffd390c9262160a0536eb15c11ea4a5f030c397332d139c07c6c48e8105ad019"
 }

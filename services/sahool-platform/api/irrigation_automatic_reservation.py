@@ -129,7 +129,8 @@ SELECT count(*) FROM irrigation_resource_reservation_events e
           AND d.payload ->> 'attempt_id' = e.payload ->> 'attempt_id')
 """
 # Automatic reservations still 'reserved' whose plan's dispatched OPEN ended in a state that
-# proves the device never opened, with no other OPEN of that plan in any other state.
+# proves the device never opened, with no other OPEN of that plan in any other state. Never the hold
+# of a sealed run: its next opening relies on it, whatever became of this one (``settle_ended_run``).
 _NEVER_RAN_SQL = """
 SELECT DISTINCT r.execution_ref_id
   FROM irrigation_resource_reservations r
@@ -151,9 +152,10 @@ SELECT DISTINCT r.execution_ref_id
         WHERE l.tenant_id = r.tenant_id
           AND l.payload ->> 'execution_plan_id' = e.payload ->> 'execution_plan_id'
           AND lower(btrim(l.command)) = ANY($2::text[])
-          AND NOT COALESCE((l.delivery_state = ANY($3::text[])
+          AND (l.payload ? 'run_opening'
+               OR NOT COALESCE((l.delivery_state = ANY($3::text[])
                OR (l.delivery_state = 'publish_failed'
-                   AND l.delivery_reason = 'not_handed_to_broker')), false))
+                   AND l.delivery_reason = 'not_handed_to_broker')), false)))
  ORDER BY r.execution_ref_id
 """
 # Would this command water a field twice for one deficit? (ADR-0058 §9.) Two plans are never proven
@@ -877,21 +879,21 @@ async def _hold_water(
         return []
     area = await conn.fetchval(_FIELD_AREA_SQL, fields[0])
     signed_volume = None
-    if not reused or current[1]["ends_at"] + _PLAN_CLOCK_SKEW > now:
-        # A retry is checked again before it reuses the hold, until the owner's clock must have
-        # passed the end too. After that nothing can open: the owner is asked, whatever has
-        # changed since, so that the water comes back.
+    # A retry is checked again before it reuses the hold, until the owner's clock must have
+    # passed the end too. After that nothing can open: the owner is asked, whatever has
+    # changed since, so that the water comes back.
+    may_open = not reused or current[1]["ends_at"] + _PLAN_CLOCK_SKEW >= now
+    if may_open:
         signed_volume = signed_reservation_volume(
             plan, tenant_id=tenant_id, target_id=request.get("target_id"), area_ha=area
         )
     if reused:
         rows, charged = current
-        if charged["ends_at"] > now and any(row["state"] != "reserved" for row in rows):
+        if may_open and any(row["state"] != "reserved" for row in rows):
             raise AutomaticReservationRefused("AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
-        if charged["ends_at"] > now:
-            wells = await _field_wells(
-                conn, tenant_id, charged, fields[0], start=now, end=charged["ends_at"]
-            )
+        if may_open:
+            until = max(now, charged["ends_at"])
+            wells = await _field_wells(conn, tenant_id, charged, fields[0], start=now, end=until)
             if [well["charged"] for well in wells] != [True]:
                 raise AutomaticReservationRefused("AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION")
         evidence = {
@@ -1963,11 +1965,20 @@ def run_openings(
     """
     out: dict[str, str] = {}
     done = {row["opening"] for row in booked if row["booked"]}
+    # Only a totalizer proves that a valve that opened let nothing through (as in ``_settle``). The
+    # sum of the run would hide it.
+    empty = {
+        row["opening"]
+        for row in booked
+        if row["booked"] and row["m3"] == 0 and row["quality"] != "measured_meter"
+    }
     asked = {str(request.get("run_opening") or "?"): request for request in requested}
     recorded = {row["opening"] for row in (*commands, *booked)}
     for number in sorted({*asked, *recorded}, key=lambda n: (len(n), n)):
         sent = [row for row in commands if row["opening"] == number and not row["never_ran"]]
-        if number in done:
+        if number in empty:
+            out[number] = "OPENING_ZERO_NOT_PROVEN"
+        elif number in done:
             out[number] = OPENING_BOOKED
         elif any(row["delivery_state"] == "device_acked" for row in sent):
             out[number] = "OPENING_NOT_MEASURED"

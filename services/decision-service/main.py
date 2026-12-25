@@ -285,6 +285,7 @@ LOOP_TABLES = [
     "decision_dispatch_authorizations",
     "decision_execution_requests",
     "decision_execution_delivery_attempts",
+    "decision_automatic_irrigation_runs",
     "decision_learning_attributions",
     "decision_model_evaluation_runs",
     "decision_model_promotion_decisions",

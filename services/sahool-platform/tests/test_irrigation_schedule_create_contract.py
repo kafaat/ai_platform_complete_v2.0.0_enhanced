@@ -48,6 +48,7 @@ def _harness(monkeypatch, *, valves=None, fields=("field-a", "field-b")):
             return [
                 {
                     "schedule_id": s["schedule_id"],
+                    "seen": True,  # its farm, asked with the farm scope on
                     "start_time": s["start_time"],
                     "duration_min": s["duration_min"],
                     "days_of_week": s["days_of_week"],

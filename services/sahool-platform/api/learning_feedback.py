@@ -26,6 +26,7 @@ from fastapi import HTTPException
 
 from api.api_models import OutcomeRecordRequest
 from api.event_bus import EventSource
+from api.farm_scope import on_visible_field
 
 # عتبة نسبة النجاح التي تحت‌ها تُقترَح مراجعة المعايرة. ⚠ تقديريّة.
 _LOW_SUCCESS_THRESHOLD = 0.6
@@ -993,6 +994,16 @@ async def process_season_closed_event(
     }
 
 
+# The farm questions about ``recommendation_outcomes``, asked here for every module: they move with
+# the table (S5-EXEC-01). The second: whether the recommendation $1 has an outcome on a farm the
+# caller may not see.
+ON_VISIBLE_RECOMMENDATION_OUTCOME = on_visible_field("recommendation_outcomes.field_id")
+HIDDEN_RECOMMENDATION_OUTCOME = (
+    "EXISTS (SELECT 1 FROM recommendation_outcomes "
+    f"WHERE recommendation_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION_OUTCOME})"
+)
+
+
 async def existing_recommendation_outcome(conn, tenant_id: str, recommendation_id: str):
     """The stored outcome row for (tenant, recommendation_id), or None.
 
@@ -1228,11 +1239,12 @@ async def server_outcome_labels(
         raise HTTPException(status_code=422, detail=e.detail) from e
 
 
-async def require_outcome_farm(conn, user, field_id, issued_farm=None):
+async def require_outcome_farm(conn, user, field_id, issued_farm=None, *, reading=False):
     """Check current server grant even for cached commands, not the mobile farm hint.
 
     ``issued_farm`` is the farm the record was made for. After the field moves to another farm,
-    reading that record takes a grant on both.
+    reading that record takes a grant on both. ``reading`` a stored record whose field was
+    deleted since is the owner's.
     """
     from core.authorization import Permission
 
@@ -1244,6 +1256,8 @@ async def require_outcome_farm(conn, user, field_id, issued_farm=None):
         str(user.tenant_id),
         field_id,
     )
+    if field is None and reading and user.farm_access_all:
+        return
     if field is None or not all(
         allowed_on_stored_farm(user, Permission.RECOMMENDATION_REQUEST, farm)
         for farm in {field["farm_id"], issued_farm or field["farm_id"]}
