@@ -272,6 +272,171 @@ def test_batch_sql_rejects_misbound_rows_before_the_reader():
 
 
 @pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+def test_the_job_prepares_every_named_tenant_and_only_its_own_fields(tmp_path, monkeypatch):
+    """The service itself, started as the restricted role: nobody asks for a preparation."""
+    import logging
+    import secrets
+    from collections import OrderedDict
+
+    import main
+    from geo_prepared import Snapshot
+
+    key, root = tmp_path / "signing", tmp_path / "snapshots"
+    key.write_bytes(secrets.token_bytes(32))
+    key.chmod(0o600)
+    root.mkdir(mode=0o700)
+    tenant, other, unnamed = (str(uuid4()) for _ in range(3))
+    for name, value in (
+        ("RASTER_NDVI_SNAPSHOT_DIR", str(root)),
+        ("RASTER_NDVI_SNAPSHOT_KEY_FILE", str(key)),
+        ("RASTER_NDVI_SNAPSHOT_INTERVAL_SECONDS", "30"),
+        ("RASTER_NDVI_SNAPSHOT_TENANTS", f"{tenant},{other}"),
+        ("RASTER_NDVI_BATCH_READ", "1"),
+        ("RASTER_LAYER_EVICT_ENABLED", "false"),
+        ("DATABASE_URL", DSN),
+    ):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", DSN)
+    monkeypatch.setattr(raster_settings, "AGENT_TOKEN", "test-batch")
+    monkeypatch.setattr(ndvi_batch, "_summaries", OrderedDict())
+    # The service's own logging takes the root handlers, pytest's among them.
+    lines, listener = [], logging.Handler()
+    listener.emit = lambda record: lines.append(record.getMessage())
+    logger = logging.getLogger("raster-service.prepared")
+    monkeypatch.setattr(logger, "handlers", [listener])
+    monkeypatch.setattr(logger, "level", logging.INFO)
+    day = datetime.now(UTC).date() - timedelta(days=2)
+    # More fields than one request may ask for, so that no batch replaces another.
+    mine = [f"{uuid4().hex}" for _ in range(120)]
+    theirs, taken, hidden = uuid4().hex, uuid4().hex, uuid4().hex
+    opened, real = [], rasterio.open
+    path = tmp_path / "one.tif"
+    with real(
+        path,
+        "w",
+        driver="GTiff",
+        width=16,
+        height=16,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32638",
+        transform=from_origin(410000, 1550000, 10, 10),
+    ) as ds:
+        ds.write(np.full((16, 16), 0.25, dtype="float32"), 1)
+    monkeypatch.setattr(rasterio, "open", lambda *a, **k: opened.append(a) or real(*a, **k))
+
+    async def ask(owner, ids):
+        scope = security.REQ_TENANT.set(owner)
+        try:
+            request = ndvi_batch.CurrentFields(field_ids=ids)
+            result = await observation_feed.current_ndvi_batch(request, "test-batch")
+        finally:
+            security.REQ_TENANT.reset(scope)
+        return {o["point"] and o["point"]["mean"] for o in result["observations"]}
+
+    def held(owner):
+        return Snapshot(key.read_bytes()).restore(owner, (root / f"{owner}.ndvi").read_bytes())
+
+    async def started(until):
+        """One life of the service, long enough for its first pass."""
+        ndvi_batch._summaries.clear()
+        opened.clear()
+        lines.clear()
+        async with main.app.router.lifespan_context(main.app):
+            async with asyncio.timeout(60):
+                while not lines:
+                    await asyncio.sleep(0.02)
+            passed = len(opened)
+            await until()
+        (line,) = lines
+        return line, passed
+
+    async def run():
+        conn, second = await asyncpg.connect(DSN), await asyncpg.connect(DSN)
+
+        async def use(owner):
+            await conn.execute("SELECT set_config('app.current_tenant',$1,false)", owner)
+
+        async def asset(field, owner, scene="s", when=day):
+            await conn.execute(
+                """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
+                  index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
+                  quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash)
+                VALUES ($1::text,$2::uuid,$3::text,$4,'ndvi',$5,'test-v1','{}','ready',$1||$3||($2::uuid)::text,90,1,1,1,$1)""",
+                field,
+                owner,
+                scene,
+                when,
+                path.as_uri(),
+            )
+
+        async def answered():
+            before = len(opened)
+            assert await ask(tenant, mine[:100]) == {0.25}
+            assert await ask(tenant, mine[20:]) == {0.25}
+            assert await ask(other, [theirs]) == {0.25}
+            assert len(opened) == before, "prepared, yet reopened"
+
+        async def nothing():
+            pass
+
+        try:
+            for owner, fields_of in ((tenant, mine), (other, [theirs, taken]), (unnamed, [hidden])):
+                await use(owner)
+                for name in fields_of:
+                    await conn.execute(
+                        "INSERT INTO fields(field_id,tenant_id,name) VALUES($1::text,$2::uuid,$1::text)",
+                        name,
+                        owner,
+                    )
+                    await asset(name, owner)
+            await use(tenant)
+            await asset(taken, tenant)  # images this tenant has of a field that is not its own
+            line, passed = await started(answered)
+            assert "tenants=2 fields=122 opened=122 seconds=" in line and passed == 122
+            assert (len(held(tenant)), len(held(other))) == (120, 2)
+            assert sorted(p.name for p in root.iterdir()) == sorted(
+                f"{t}.ndvi" for t in (tenant, other)
+            )
+            # After a restart they are there before the first request; a new image is the only one
+            # that is opened.
+            await use(tenant)
+            await asset(mine[0], tenant, "newer", day + timedelta(days=1))
+            line, passed = await started(answered)
+            assert "fields=122 opened=1 " in line and passed == 1 and len(held(tenant)) == 120
+            # Another process is at one tenant: this one leaves it alone and prepares the other.
+            await second.execute(
+                "SELECT pg_advisory_lock(hashtextextended($1, 0))",
+                f"sahool:ndvi-snapshot:{tenant}",
+            )
+            for owner in (tenant, other):
+                (root / f"{owner}.ndvi").unlink()
+            line, passed = await started(nothing)
+            assert "tenants=2 busy=1 fields=2 " in line and passed == 2
+            assert [p.name for p in root.iterdir()] == [f"{other}.ndvi"]
+            await second.execute("SELECT pg_advisory_unlock_all()")
+            # The claim ends with the pass, not with the process.
+            await started(lambda: free(second))
+        finally:
+            for owner in (tenant, other, unnamed):
+                await use(owner)
+                for table in ("raster_assets", "fields"):
+                    await conn.execute(
+                        f"DELETE FROM {table} WHERE tenant_id=$1::uuid",  # noqa: S608
+                        owner,
+                    )
+            await conn.close()
+            await second.close()
+
+    async def free(conn):
+        for owner in (tenant, other):
+            key = f"sahool:ndvi-snapshot:{owner}"
+            assert await conn.fetchval("SELECT pg_try_advisory_lock(hashtextextended($1, 0))", key)
+
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
 def test_prepared_figures_follow_the_owner_the_boundary_and_the_image(tmp_path, monkeypatch):
     """The snapshot saves opening the images. It decides nothing about whose field it is."""
     import secrets

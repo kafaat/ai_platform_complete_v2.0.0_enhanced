@@ -53,6 +53,10 @@ REQUIRED_CASES = {
         "test_ndvi_batch_pg",
         "test_prepared_figures_follow_the_owner_the_boundary_and_the_image",
     ),
+    (
+        "test_ndvi_batch_pg",
+        "test_the_job_prepares_every_named_tenant_and_only_its_own_fields",
+    ),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 }

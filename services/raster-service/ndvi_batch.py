@@ -65,13 +65,18 @@ async def select_candidates(ids, tenant):
     if conn is None:
         raise HTTPException(503, "raster_store_unavailable")
     try:
+        return await candidates(conn, ids, tenant)
+    finally:
+        await conn.close()
+
+
+async def candidates(conn, ids, tenant):
+    try:
         now = datetime.now(UTC).date()
         await conn.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
         rows = await conn.fetch(_QUERY, ids, tenant, now - timedelta(days=45), now)
     except Exception as exc:
         raise HTTPException(503, "raster_lookup_failed") from exc
-    finally:
-        await conn.close()
     if {r["fid"] for r in rows} != set(ids) or any(r["owned"] is not True for r in rows):
         raise HTTPException(403, "field_ownership_required")
     grouped = {fid: [] for fid in ids}
@@ -113,23 +118,36 @@ def _file_state(uri):
     return seen.st_ino, seen.st_size, seen.st_mtime_ns, seen.st_ctime_ns
 
 
-def _source_summary(layer, index, day, grid, *, prepared=True):
+def _source_summary(layer, index, day, grid):
     """One file's figures. Read again if that file, and not a neighbour, was replaced meanwhile."""
     for _ in range(2):
         before = _file_state(layer["cog_url"])
-        stats = _read_summary(layer, index, day, grid, prepared)
+        stats = _read_summary(layer, index, day, grid)
         if before == _file_state(layer["cog_url"]):
             return stats
     raise OSError("asset replaced while it was read")
 
 
-def _read_summary(layer, index, day, grid, prepared):
-    """Cache only local, self-contained products after ownership and row selection."""
+def _measure(uri):
+    """The figures of the image's own pixels, and whether that one file is all they come from."""
     import indicator_grid
-    import layer_lookup
     import rasterio
-    from raster_security_context import REQ_TENANT
     from rasterio.enums import ColorInterp
+
+    with rasterio.open(object_store.to_gdal_path(uri)) as src:
+        if src.crs is None:
+            raise OSError("asset without georeferencing")
+        if any(b != ColorInterp.alpha for b in src.colorinterp[1:]):
+            # "No measurement" would let an older day answer for this one.
+            raise OSError("asset with an unexpected band")
+        stats = indicator_grid.source_pixel_stats(src, coalesce_small=True)
+        return stats, src.driver == "GTiff" and len(src.files) == 1
+
+
+def _read_summary(layer, index, day, grid):
+    """Cache only local, self-contained products after ownership and row selection."""
+    import layer_lookup
+    from raster_security_context import REQ_TENANT
 
     uri = layer["cog_url"]
     if not object_store.exists_locally(uri):
@@ -141,18 +159,12 @@ def _read_summary(layer, index, day, grid, prepared):
             if key in _summaries:
                 _summaries.move_to_end(key)
                 return dict(_summaries[key])
-            ready = _prepared.get(tenant) if prepared else None
+            ready = _prepared.get(tenant)
             if ready and key in ready[1]:
                 return dict(ready[1][key])
-    with rasterio.open(object_store.to_gdal_path(uri)) as src:
-        if src.crs is None:
-            raise OSError("asset without georeferencing")
-        if any(b != ColorInterp.alpha for b in src.colorinterp[1:]):
-            # "No measurement" would let an older day answer for this one.
-            raise OSError("asset with an unexpected band")
-        stats = indicator_grid.source_pixel_stats(src, coalesce_small=True)
-        if src.driver != "GTiff" or len(src.files) != 1:
-            key = None
+    stats, alone = _measure(uri)
+    if not alone:
+        key = None
     if stats["mean"] is None:
         return None
     if key is not None and key == layer_lookup._local_cache_key(layer, index, day, grid, tenant):
@@ -167,9 +179,7 @@ def _read_summary(layer, index, day, grid, prepared):
 def read_stats(layer, index, day, grid):
     """No map, downsampling or transformation. Keep the source pixel definition."""
     import layer_lookup
-    import raster_indicator_product
     import rasterio
-    from raster_validated_product import ProvenanceRecord
 
     try:
         stats = _source_summary(layer, index, day, grid)
@@ -177,8 +187,14 @@ def read_stats(layer, index, day, grid):
         if layer.get("_report_cog_io_failure"):
             raise layer_lookup.CogReadFailure(type(exc).__name__) from exc
         return None
-    if stats is None:
-        return None
+    return None if stats is None else measured(layer, index, day, stats)
+
+
+def measured(layer, index, day, stats):
+    """One image's figures with where they come from, as the checks of an observation need them."""
+    import raster_indicator_product
+    from raster_validated_product import ProvenanceRecord
+
     result = {
         "field_id": layer["field_id"],
         "date": layer["acquisition_date"],
@@ -236,9 +252,32 @@ def forget_snapshots(tenant=None):
         _prepared.clear() if tenant is None else _prepared.pop(tenant, None)
 
 
+def prepared_entry(layer, known=(), blank=()):
+    """(key, figures, whether the image was opened) of one image for a snapshot.
+
+    Figures already ``known`` for this very image are kept; None: its pixels hold no measurement.
+    """
+    import layer_lookup
+    from raster_security_context import REQ_TENANT
+
+    args = (layer, "ndvi", layer["acquisition_date"], 16, REQ_TENANT.get())
+    key = layer_lookup._local_cache_key(*args)
+    if key is None:
+        raise ValueError("ineligible source")
+    if key in blank:
+        return key, None, False
+    if key in known:
+        return key, known[key], False
+    stats, alone = _measure(layer["cog_url"])
+    if key != layer_lookup._local_cache_key(*args):
+        raise OSError("asset replaced while it was read")
+    if not alone:
+        raise ValueError("uncacheable source")
+    return key, stats if stats["mean"] is not None else None, True
+
+
 def export_snapshot(tenant, secret, layers):
     """For trusted preparation jobs, after the owner checks. Never accepts figures from a caller."""
-    import layer_lookup
     from geo_prepared import Snapshot
     from raster_security_context import REQ_TENANT
 
@@ -246,16 +285,9 @@ def export_snapshot(tenant, secret, layers):
         raise ValueError("invalid scope")
     entries = {}
     for layer in layers:
-        args = (layer, "ndvi", layer["acquisition_date"], 16)
-        key = layer_lookup._local_cache_key(*args, tenant)
-        if key is None:
-            raise ValueError("ineligible source")
-        stats = _source_summary(*args, prepared=False)
-        if not stats or key != layer_lookup._local_cache_key(*args, tenant):
+        key, stats, _ = prepared_entry(layer)
+        if stats is None:
             raise ValueError("unstable source")
-        with _summary_lock:
-            if key not in _summaries or dict(_summaries[key]) != stats:
-                raise ValueError("uncacheable source")
         entries[key] = stats
     return Snapshot(secret).build(tenant, entries)
 

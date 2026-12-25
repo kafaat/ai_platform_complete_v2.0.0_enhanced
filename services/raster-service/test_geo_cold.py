@@ -591,8 +591,7 @@ def test_a_new_preparation_reads_the_images_and_not_the_last_preparation(tmp_pat
 
     async def work():
         await store.prepare(tenant, ["f"])
-        (key,) = ndvi_batch._summaries
-        ndvi_batch._summaries.clear()
+        (key,) = Snapshot(store.key).restore(tenant, await store.fetch(tenant))
         wrong = Snapshot(store.key).build(tenant, {key: {"min": 0.1, "mean": 0.1, "max": 0.1}})
         ndvi_batch.install_snapshot(tenant, store.key, wrong)
         await store.prepare(tenant, ["f"])
