@@ -2862,6 +2862,7 @@ RUNNER_PASS_SECONDS = 25.0  # a pass ends before the next one of this process is
 # is ended rather than left to block its field.
 RUN_GIVEN_UP_SEC = 25 * 3600
 _FIRST_RUN_TENANT = 0  # as ``_FIRST_TENANT``, for the runner
+_NEXT_RUN: dict[str, str] = {}  # per tenant, the first run its last pass had no time for
 # decision-service's refusals of an opening that a later pass may ask for again.
 _OPENING_NOT_YET = frozenset(
     {"automatic_run_soak_not_over", "automatic_run_opening_before_not_confirmed"}
@@ -2879,11 +2880,13 @@ SELECT l.command_id, l.device_id, l.device_acked_at,
    AND l.triggered_by = $5 AND l.delivery_state = 'device_acked' AND l.device_acked_at IS NOT NULL
  ORDER BY l.log_id DESC LIMIT 1
 """
-_OPENING_BOOKED_SQL = """
+# Its verified volume. 'persisted' is verified too: the field's balance could not take it, because a
+# person had stated that day's.
+_OPENING_MEASURED_SQL = """
 SELECT w.applied_volume_m3::float8
   FROM as_applied_irrigation_runs r
   JOIN irrigation_water_ledger_reconciliations w
-    ON w.tenant_id = r.tenant_id AND w.run_id = r.id AND w.status = 'reconciled'
+    ON w.tenant_id = r.tenant_id AND w.run_id = r.id AND w.status IN ('reconciled', 'persisted')
  WHERE r.execution_plan_id = $1 AND to_jsonb(r) ->> 'run_opening' = $2::text
 """
 
@@ -2927,10 +2930,10 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
             return RunStep("end", "opening_not_confirmed", True)
         return RunStep("wait")
     closing = seen["closing"] or {}
+    grace = timedelta(seconds=automatic_run.CLOSE_CONFIRMATION_GRACE_SEC)
     if not closing.get("command_id"):
         if closing.get("reason") == "ANOTHER_OPEN_BEFORE_CLOSE":
             return RunStep("end", "field_valve_opened_by_another_command", True)
-        grace = timedelta(seconds=automatic_run.CLOSE_CONFIRMATION_GRACE_SEC)
         if now > opened + duration + grace:
             return RunStep("end", "close_unconfirmed", True)
         return RunStep("wait")
@@ -2939,6 +2942,8 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
     if closed < opened + duration - slack:
         # Somebody, or the valve itself, ended it: whoever did may not want the next one either.
         return RunStep("end", "opening_cut_short")
+    if closed > opened + duration + grace:
+        return RunStep("end", "closed_late")
     booked = seen["booked_m3"]
     if booked is None:
         if now < closed + timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES):
@@ -3015,7 +3020,7 @@ async def _see_run(user, run: dict[str, Any], state: dict[str, Any]) -> dict[str
             str(user.tenant_id),
             field_id=run["field_id"],
             valve_id=device,
-            since=_timestamp(run["started_at"]),
+            since=_timestamp(run["started_at"]) - timedelta(seconds=60),  # two clocks
         )
         if halted and why == FAIL_CLOSED_REASON:
             raise _Unsettleable("EMERGENCY_STOP_UNREADABLE")  # not a stop: look again
@@ -3032,7 +3037,7 @@ async def _see_run(user, run: dict[str, Any], state: dict[str, Any]) -> dict[str
             seen["opened_at"] = seen["command"]["device_acked_at"]
             seen["closing"] = await closing_command(conn, seen["command"]["command_id"])
             seen["booked_m3"] = await conn.fetchval(
-                _OPENING_BOOKED_SQL, run["execution_plan_id"], str(last["run_opening"])
+                _OPENING_MEASURED_SQL, run["execution_plan_id"], str(last["run_opening"])
             )
     return seen
 
@@ -3057,8 +3062,10 @@ async def _alert_run_stopped(user, run: dict[str, Any], step: RunStep) -> None:
     from api.platform_runtime import _emit_domain_event, tenant_connection
 
     severity, title, message = _run_alert(run, step.what, close=step.close)
-    # One alert per run: a pass that is repeated, or a second replica, finds it there.
-    name = uuid5(NAMESPACE_URL, f"{user.tenant_id}:{run['dispatch_authorization_id']}:stopped")
+    # One alert per run: a pass that is repeated, or a second replica, finds it there. A valve that
+    # may still be open is said even when a milder alert was written before.
+    what = "open" if step.close else "stopped"
+    name = uuid5(NAMESPACE_URL, f"{user.tenant_id}:{run['dispatch_authorization_id']}:{what}")
     alert_id = f"alr_{name.hex}"
     async with tenant_connection(user) as conn:
         added = await conn.fetchval(
@@ -3110,7 +3117,14 @@ async def _end_run(user, run: dict[str, Any], step: RunStep) -> dict[str, Any]:
         await _alert_run_stopped(user, run, step)
     if unasked is not None:
         raise unasked
-    await end_automatic_run(authorization, step.what, tenant_id=tenant_id, ended_by=user.user_id)
+    # Refused when another pass asked for one more opening since ``run`` was read: look again.
+    await end_automatic_run(
+        authorization,
+        step.what,
+        tenant_id=tenant_id,
+        ended_by=user.user_id,
+        last_opening=run["openings"][-1]["run_opening"],
+    )
     return out
 
 
@@ -3129,6 +3143,9 @@ async def advance_automatic_run(
     now = now or datetime.now(UTC)
     tenant_id = str(user.tenant_id)
     state = await _read_plan_state(run["execution_plan_id"], tenant_id=tenant_id)
+    run = state.get("automatic_run") or run  # the list was read once, before the runs ahead of it
+    if run.get("ended_at"):
+        return {"outcome": "waiting"}
     seen = await _see_run(user, run, state)
     step = next_run_step(run, seen, now=now)
     if step.do == "measure":
@@ -3195,7 +3212,16 @@ async def run_live_automatic_runs(jobs_pool, *, now: datetime | None = None) -> 
             counts["failed"] += 1
             _logger.warning("automatic runs of %s not read: %s", tenant_id, type(exc).__name__)
             continue
-        for run in runs:
+        first = _NEXT_RUN.pop(tenant_id, None)
+        names = [run["dispatch_authorization_id"] for run in runs]
+        turn = names.index(first) if first in names else 0
+        runs = runs[turn:] + runs[:turn]
+        for number, run in enumerate(runs):
+            if time.monotonic() >= deadline:
+                # Its next pass begins here, after the other tenants had their turn.
+                _NEXT_RUN[tenant_id] = run["dispatch_authorization_id"]
+                counts["deferred"] += len(runs) - number
+                break
             try:
                 try:
                     done = await advance_automatic_run(user, run, now=now)
@@ -3261,7 +3287,8 @@ def _register_sweep(scheduler, cluster_singleton, *, name, interval, sweep, pool
     # The scheduler's cluster lock keeps a jobs connection and the admission lock every scheduled
     # job of this pool shares, for as long as its function runs. So it covers only the claim of
     # this period; the pass, which asks decision-service over HTTP, runs after both are released.
-    # Two replicas may then overlap, which costs work and nothing else: every write is keyed.
+    # Two passes may then overlap. Every write is keyed, and a run is ended only at the opening the
+    # pass saw (``_end_run``).
     claimed: list[bool] = []
 
     async def _claim() -> None:

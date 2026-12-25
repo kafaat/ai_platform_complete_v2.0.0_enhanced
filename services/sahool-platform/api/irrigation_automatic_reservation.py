@@ -58,6 +58,7 @@ from api.irrigation_authoritative_reservation import (
     reserved_m3,
     settle_measured_use,
 )
+from api.water_ledger_auto import LEDGER_CHAIN_WINDOW, run_closed_sql
 from shared import automatic_irrigation_run as automatic_run
 from shared.runtime_worker_contracts import env_bool
 
@@ -205,15 +206,23 @@ SELECT 2, u.other, u.plan_id, CASE WHEN u.known_at IS NULL THEN 'unbooked' ELSE 
 """
 # What else a sealed run's dose no longer accounts for (ADR-0060): water a person gave the field,
 # another command that may have opened its valve, or a balance or a day's water a person stated, all
-# since the decision ($3). ``$4``: the run's own plan.
-_FIELD_WATER_SINCE_SQL = """
+# since the decision ($3). ``$4``: the run's own plan. A row's ``created_at`` is when a person stated
+# its figure, but for water added to a day whose balance a person stated: only ``updated_at`` moves
+# then. The farm ledger's water is read from its own records: a day may hold them and not show it.
+_FIELD_WATER_SINCE_SQL = f"""
 SELECT CASE
   WHEN EXISTS (SELECT 1 FROM irrigation_manual_executions m
                 WHERE m.tenant_id = $1 AND m.field_id = $2
                   AND (m.state = 'started' OR m.started_at >= $3 OR m.stopped_at >= $3
-                       OR m.confirmed_at >= $3)) THEN 'field_irrigated_by_hand_since'
+                       OR m.confirmed_at >= $3))
+    OR EXISTS (SELECT 1 FROM irrigation_runs i
+                WHERE i.tenant_id = $1 AND i.field_id = $2
+                  AND NOT (i.status = 'completed' AND i.volume_mm IS NOT DISTINCT FROM 0)
+                  AND COALESCE(i.stopped_at, {run_closed_sql("i")}, 'infinity') >= $3)
+       THEN 'field_irrigated_by_hand_since'
   WHEN EXISTS (SELECT 1 FROM device_commands_log l
-                WHERE l.tenant_id = $1 AND l.sent_at >= $3 AND lower(btrim(l.command)) = ANY($5::text[])
+                WHERE l.tenant_id = $1 AND lower(btrim(l.command)) = ANY($5::text[])
+                  AND GREATEST(l.sent_at, l.published_at, l.device_acked_at) >= $3
                   AND (l.device_id = $6 OR l.payload ->> 'field_id' = $2)
                   AND l.payload ->> 'execution_plan_id' IS DISTINCT FROM $4
                   AND COALESCE(l.delivery_state, 'untracked') <> ALL($7::text[])
@@ -222,9 +231,18 @@ SELECT CASE
                   AND NOT (l.delivery_state IS NULL AND l.status = ANY($8::text[]))
               ) THEN 'field_valve_opened_by_another_command'
   WHEN EXISTS (SELECT 1 FROM water_ledger w
-                WHERE w.field_id = $2 AND w.created_at >= $3
-                  AND (w.created_by IS DISTINCT FROM $9
-                       OR w.irrigation_reported_by !~ '^(manual_)?as_applied:'))
+                WHERE w.field_id = $2
+                  AND (w.created_at >= $3
+                       AND (w.created_by IS DISTINCT FROM $9
+                            OR w.irrigation_reported_by !~ '^(manual_)?as_applied:')
+                       OR w.updated_at >= $3 AND w.created_by IS DISTINCT FROM $9
+                       AND w.irrigation_reported_by IS NOT NULL))
+    OR EXISTS (SELECT 1 FROM farm_water_records f JOIN farm_operation_ledger o
+                   ON o.tenant_id = f.tenant_id AND o.operation_id = f.operation_id
+                WHERE f.tenant_id = $1 AND f.field_id = $2 AND o.status = 'completed'
+                  AND f.water_volume_m3 IS DISTINCT FROM 0
+                  AND f.record_date >= $3::date - {LEDGER_CHAIN_WINDOW}
+                  AND GREATEST(f.created_at, o.updated_at) >= $3)
        THEN 'field_water_stated_since' END
 """
 # The field's opened runs whose volume no balance has booked.
@@ -291,11 +309,13 @@ SELECT COALESCE(l.payload ->> 'run_opening', '?') AS opening, l.delivery_state, 
    AND lower(btrim(l.command)) = ANY($3::text[])
  ORDER BY l.log_id
 """
-# The record of each opening of a run: what the ledger booked, and what a later reading said.
+# The record of each opening of a run: its verified volume, and what a later reading said. The well
+# asks what flowed; whether the field's own balance could take it ('persisted') is not its question.
 _RUN_BOOKINGS_SQL = """
 SELECT COALESCE(to_jsonb(r) ->> 'run_opening', '?') AS opening,
        r.field_id, r.season_id, r.planned_start_at, r.planned_end_at,
-       COALESCE(w.status = 'reconciled', false) AS booked, w.applied_volume_m3::numeric AS m3,
+       COALESCE(w.status IN ('reconciled', 'persisted'), false) AS booked,
+       w.applied_volume_m3::numeric AS m3,
        w.payload ->> 'volume_quality' AS quality,
        (w.payload #>> '{truth,actual_start_at}')::timestamptz AS started,
        (w.payload #>> '{truth,actual_end_at}')::timestamptz AS ended,
@@ -1262,7 +1282,7 @@ async def refuse_changed_field_water(
         _FIELD_WATER_SINCE_SQL,
         UUID(tenant_id),
         plan["field_id"],
-        _instant(plan["decided_at"]),
+        _instant(plan["decided_at"]) - _PLAN_CLOCK_SKEW,  # decision-service's clock
         plan["execution_plan_id"],
         sorted(OPEN_COMMANDS),
         device_id,

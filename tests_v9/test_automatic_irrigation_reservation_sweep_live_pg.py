@@ -10,6 +10,7 @@ reservation, the producer or the settlement. Budgets are synthetic and no valve 
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import json
 import os
 import uuid
@@ -33,7 +34,10 @@ from tests_v9.test_automatic_settlement_sweep_live_pg import (
     MIN,
     World,
     _ago,
+    _farm_record,
     _one,
+    _person_posts,
+    _today,
     decision_service,  # noqa: F401 — the fixture this module builds on
 )
 
@@ -1679,16 +1683,19 @@ async def test_the_runner_takes_a_run_from_its_first_opening_to_its_settlement(s
     assert await _balance(well.ctx) == (79, 0, 921)
 
 
-async def test_an_emergency_stop_ends_the_whole_run_and_closes_its_valve(sealed_run, well):
+@pytest.mark.parametrize("scope", ["field", "valve"])
+async def test_an_emergency_stop_ends_the_whole_run_and_closes_its_valve(sealed_run, well, scope):
     """Released again before the runner looked: the run stays stopped (ADR-0060)."""
     run = sealed_run
     await run.start()
     await run.opens(_ago(60), m3=40)
     await well.admin.execute(
-        "INSERT INTO actuation_killswitch (tenant_id, scope, field_id, active, reason, engaged_by)"
-        " VALUES ($1::uuid, 'field', $2, FALSE, 'leak', 'u')",
+        "INSERT INTO actuation_killswitch (tenant_id, scope, field_id, valve_id, active, reason,"
+        " engaged_by) VALUES ($1::uuid, $4, $2, $3, FALSE, 'leak', 'u')",
         well.tenant,
-        well.field_id,
+        well.field_id if scope == "field" else None,
+        well.actuator if scope == "valve" else None,
+        scope,
     )
     assert await run.passes() == {"ended": 1}
     assert await run.ended() == ("emergency_stop", "system-scheduler")
@@ -1722,6 +1729,7 @@ async def test_an_opening_the_device_never_confirmed_stops_the_run(sealed_run, w
         (30, 10, "opening_volume_not_as_signed", "warning", 0),
         (None, 10, "opening_not_measured", "warning", 0),
         (40, 5, "opening_cut_short", "warning", 0),
+        (40, 35, "closed_late", "warning", 0),
         (40, 0, "close_unconfirmed", "critical", 1),
     ],
 )
@@ -1764,6 +1772,106 @@ async def _another_open(well, run):
     await well.raw_command("open", _ago(15), "device_acked", _ago(15))
 
 
+async def _another_open_confirmed_since(well, run):
+    await well.raw_command("open", _ago(125), "device_acked", _ago(118))
+
+
+async def _another_valve_of_the_field_opened(well, run):
+    await well.raw_command("open", _ago(15), "device_acked", _ago(15), "another-valve")
+    await well.admin.execute(
+        "UPDATE device_commands_log SET payload = jsonb_build_object('field_id', $2::text)"
+        " WHERE tenant_id = $1::uuid AND device_id = 'another-valve'",
+        well.tenant,
+        well.field_id,
+    )
+
+
+async def _by_hand_and_still_running(well, run):
+    await well.manual(_ago(180), None, "started")
+
+
+async def _by_the_valve_route(well, run):
+    await well._planted(
+        "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at, status,"
+        " trigger_source) VALUES ($1::uuid, $2, $3, $4, 'completed', 'valve_api')",
+        well.tenant,
+        well.field_id,
+        _ago(130),
+        _ago(5),
+    )
+
+
+async def _written_before_the_decision(well):
+    await well.admin.execute(
+        "UPDATE water_ledger SET created_at = $2, updated_at = $2 WHERE field_id = $1",
+        well.field_id,
+        _ago(180),
+    )
+
+
+async def _farm_book(well, run):
+    """The farm ledger's water of a day whose row the worker opened before the decision."""
+    from api.platform_runtime import tenant_connection
+    from api.water_ledger_auto import AUTO_CREATED_BY
+    from api.water_ledger_compute import project_farm_water_to_ledger
+
+    await well.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, decision,"
+        " created_by, created_at) VALUES ($1::uuid, $2, $3, 60, 'auto:daily_balance', $4, $5)"
+        " ON CONFLICT (field_id, ledger_date) DO NOTHING",
+        well.tenant,
+        well.field_id,
+        _today(),
+        AUTO_CREATED_BY,
+        _ago(180),
+    )
+    await _farm_record(well, _today(), _ago(1))
+    async with tenant_connection(well._user()) as conn:
+        await project_farm_water_to_ledger(
+            conn,
+            tenant_id=well.tenant,
+            field_id=well.field_id,
+            record_date=_today(),
+            reporter="farmer",
+            auto_created_by=AUTO_CREATED_BY,
+        )
+
+
+async def _more_water_on_a_stated_day(well, run):
+    """A person's balance the decision knew, and an irrigation reported on top of it since."""
+    day = _today() - dt.timedelta(days=1)
+    await _person_posts(well, day, depletion_mm=60.0)
+    await _written_before_the_decision(well)
+    await _person_posts(well, day, irrigation_mm=20.0)
+
+
+async def _stated_as_it_was_decided(well, run):
+    """Half a minute before, by a clock that is not decision-service's."""
+    decided = dt.datetime.fromisoformat((await run.state())["decided_at"])
+    await well.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, created_by,"
+        " created_at) VALUES ($1::uuid, $2, current_date + 2, 12, 'u-person', $3)",
+        well.tenant,
+        well.field_id,
+        decided - dt.timedelta(seconds=30),
+    )
+
+
+SINCE_THE_DECISION = [
+    (_by_hand, "field_irrigated_by_hand_since"),
+    (_by_hand_and_still_running, "field_irrigated_by_hand_since"),
+    (_by_the_valve_route, "field_irrigated_by_hand_since"),
+    (_balance_stated, "field_water_stated_since"),
+    (_water_reported, "field_water_stated_since"),
+    (_farm_book, "field_water_stated_since"),
+    (_more_water_on_a_stated_day, "field_water_stated_since"),
+    (_stated_as_it_was_decided, "field_water_stated_since"),
+    (_another_open, "field_valve_opened_by_another_command"),
+    (_another_open_confirmed_since, "field_valve_opened_by_another_command"),
+    (_another_valve_of_the_field_opened, "field_valve_opened_by_another_command"),
+]
+
+
 async def _withdrawn(well, run):
     await run.decision(
         "UPDATE decision_record SET review_state = 'rejected' WHERE decision_id = $1",
@@ -1772,14 +1880,7 @@ async def _withdrawn(well, run):
 
 
 @pytest.mark.parametrize(
-    "happens,reason",
-    [
-        (_by_hand, "field_irrigated_by_hand_since"),
-        (_balance_stated, "field_water_stated_since"),
-        (_water_reported, "field_water_stated_since"),
-        (_another_open, "field_valve_opened_by_another_command"),
-        (_withdrawn, "approval_not_standing"),
-    ],
+    "happens,reason", [*SINCE_THE_DECISION, (_withdrawn, "approval_not_standing")]
 )
 async def test_what_the_decision_did_not_know_of_ends_the_run(sealed_run, well, happens, reason):
     run = sealed_run
@@ -1791,16 +1892,88 @@ async def test_what_the_decision_did_not_know_of_ends_the_run(sealed_run, well, 
     assert len(await run.openings()) == 1 and len(await run.alerts()) == 1
 
 
-@pytest.mark.parametrize("happens", [_by_hand, _balance_stated, _water_reported, _another_open])
+@pytest.mark.parametrize("happens,reason", SINCE_THE_DECISION)
 async def test_a_run_does_not_start_on_water_the_decision_did_not_know_of(
-    sealed_run, well, happens
+    sealed_run, well, happens, reason
 ):
     run = sealed_run
     await happens(well, run)
     with pytest.raises(HTTPException) as refused:
         await run.start()
-    assert refused.value.status_code == 409
+    assert (refused.value.status_code, refused.value.detail) == (409, reason)
     assert (await run.openings(), await well.states(run.req)) == ([], [])
+
+
+async def test_a_run_waits_for_the_last_ones_volume_on_a_field_without_a_reservation_too(
+    sealed_run, well, monkeypatch
+):
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", "false")
+    await well.irrigate(_ago(300))
+    await well.sweep()
+    with pytest.raises(HTTPException) as refused:
+        await sealed_run.start()
+    assert refused.value.detail["code"] == "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED"
+
+
+async def _balance_known(well):
+    await _person_posts(well, _today(), depletion_mm=60.0)
+
+
+async def _report_known(well):
+    await _person_posts(well, _today(), irrigation_mm=3.0)
+
+
+@pytest.mark.parametrize("known", [_balance_known, _report_known])
+async def test_water_the_balance_cannot_take_was_measured_all_the_same(sealed_run, well, known):
+    """The day is a person's, as the platform asks them to state it before a new decision."""
+    run = sealed_run
+    await known(well)
+    await _written_before_the_decision(well)
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    assert await run.passes() == {"opening_asked": 1}
+    assert not await well.admin.fetchval(
+        "SELECT bool_or(status <> 'persisted') FROM irrigation_water_ledger_reconciliations"
+        " WHERE field_id = $1",
+        well.field_id,
+    ), "the field's balance did not take it"
+    await run.opens(_ago(30), m3=40)
+    assert await run.passes() == {"ended": 1}
+    assert (await run.ended(), await run.alerts()) == (("completed", "system-scheduler"), [])
+    await well.sweep()
+    assert await _balance(well.ctx) == (80, 0, 920), "the well knows what flowed"
+    assert (await _refused_request(well))[1] == "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED"
+
+
+async def test_a_pass_that_read_the_run_before_its_next_opening_does_not_end_it_open(
+    sealed_run, well, monkeypatch
+):
+    """Two passes overlap: the slow one still sees the first opening as the last."""
+    from api.decision_service_client import list_live_automatic_runs
+
+    run, rt = sealed_run, well.rt
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    (stale,), old_state = await list_live_automatic_runs(tenant_id=well.tenant), await run.state()
+    assert await run.passes() == {"opening_asked": 1}
+    await run.opens(_ago(1), minutes=0)
+    await _by_hand(well, run)
+    with monkeypatch.context() as patch:
+
+        async def as_it_was(*_a, **_k):
+            return old_state
+
+        patch.setattr(rt, "_read_plan_state", as_it_was)
+        with pytest.raises(HTTPException) as refused:
+            await rt.advance_automatic_run(well._user(), stale)
+    assert (refused.value.status_code, await run.ended()) == (409, (None, None))
+    # A list that is old costs nothing: the run itself is read again.
+    assert await rt.advance_automatic_run(well._user(), stale) == {"outcome": "waiting"}
+    # And the milder alert the slow pass wrote does not silence the one about the open valve.
+    assert await run.passes(now=_ago(-20)) == {"ended": 1}
+    assert await run.ended() == ("close_unconfirmed", "system-scheduler")
+    assert sorted(level for level, _, _ in await run.alerts()) == ["critical", "warning"]
+    assert await run.closes() == ["system-scheduler"]
 
 
 async def test_no_further_opening_once_the_runs_water_was_given_back(sealed_run, well):
