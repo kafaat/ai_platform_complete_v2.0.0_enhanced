@@ -1239,3 +1239,53 @@ async def test_authoritative_target_binding_covers_entire_window(live, windows, 
             tenant,
             target,
         )
+
+
+async def test_a_run_loads_the_pump_with_its_opening_and_the_well_with_its_volume(live):
+    """From the owner's R3 package: 187.5 m3/h over 20 h, passed at 240 while a valve is open."""
+    adapter, kernel = _adapter()
+    app, tenant, project, pump = (live["app"], live["tenant"], live["project"], live["n1"])
+    end = START + timedelta(hours=20)
+
+    async def budget(conn, req):
+        return kernel.PeriodVolumeBudget(START, end, Decimal("7500"), "native-peak-test")
+
+    async def reserve(ref, cap, *, opening="240", flow="187.5"):
+        async with app.transaction():
+            return await adapter.reserve_and_request_dispatch_db(
+                app,
+                tenant_id=tenant,
+                project_id=project,
+                requested_start=START,
+                requested_end=end,
+                resources=[
+                    adapter.ResourceRequest(
+                        pump,
+                        kernel.ResourcePolicy.SHARED_CAPACITY,
+                        Decimal(flow),
+                        Decimal(cap),
+                        requires_period_volume_budget=opening is not None,
+                    )
+                ],
+                execution_ref_type="execution_request" if opening else "manual_execution",
+                execution_ref_id=ref,
+                calculation_model_version="peak-test/1",
+                opening_flow_m3h=Decimal(opening) if opening else None,
+                execution_port=_Port(),
+                correlation_id=tenant,
+                resolve_period_volume_budget=budget if opening else None,
+            )
+
+    first = await reserve("run-1", "400")
+    for ref, asked in (("run-2", {}), ("by-hand", {"opening": None, "flow": "170"})):
+        with pytest.raises(adapter.CapacityNotAdmissible) as failure:
+            await reserve(ref, "400", **asked)
+        assert failure.value.admission.blocking_code == "CONCURRENT_LOAD_EXCEEDED"
+    assert failure.value.admission.peak_with_request_m3h == Decimal("410")
+    second = await reserve("run-2", "480")
+    rows = await live["admin"].fetch(
+        "SELECT reserved_flow_m3h FROM irrigation_resource_reservations"
+        " WHERE evaluation_id = ANY($1::uuid[])",
+        [UUID(first.evaluation_id), UUID(second.evaluation_id)],
+    )
+    assert [row["reserved_flow_m3h"] for row in rows] == [Decimal("187.5")] * 2

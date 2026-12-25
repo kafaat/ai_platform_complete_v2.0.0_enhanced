@@ -5,8 +5,10 @@
 // «غير محسوبة» لا 0%؛ (و) بانر القراءة فقط حاضر؛ (ز) 404 ⇒ «الميزة غير مُفعَّلة»؛
 // (ح) 503 ⇒ خطأ صادق. المحاكاة في الاختبار فقط — حتميّة.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
+// Isolate only the data hook; the real page, state views and DOM remain under test.
+vi.mock('../hooks/useApi', () => ({ useExecutionFeedback: vi.fn() }));
 import * as useApiModule from '../hooks/useApi';
 import type { ExecutionFeedbackResult } from '../services/api';
 import ExecutionFeedbackPage from './ExecutionFeedbackPage';
@@ -62,7 +64,7 @@ const qError = (status: number): Q => ({
 });
 
 function stub(q: Q) {
-  vi.spyOn(useApiModule, 'useExecutionFeedback').mockReturnValue(q as never);
+  vi.mocked(useApiModule.useExecutionFeedback).mockReturnValue(q as never);
 }
 
 beforeEach(() => {
@@ -136,6 +138,76 @@ describe('ExecutionFeedbackPage', () => {
     render(<ExecutionFeedbackPage />);
     expect(screen.getByText('غير محسوبة')).toBeInTheDocument();
     expect(screen.queryByText('0%')).not.toBeInTheDocument();
+  });
+
+  it('does not present unavailable outcome or failure evidence as measured zeros', () => {
+    stub(qData({
+      ...SAMPLE,
+      decisions: [SAMPLE.decisions[1]], decision_count: 1,
+      by_status: { closed_ok: 0, executed_off_plan: 0, executed_unmeasured: 1, execution_failed: 0, execution_unknown: 0 },
+      totals: { executed: 1, failed: 0, measured: 0, closed_ok: 0 }, closure_rate: null,
+      provenance: {
+        ...SAMPLE.provenance, independent_outcome_source: 'unavailable', execution_failure_source: 'unavailable',
+        decision_window_limit: 200, decision_window_may_be_truncated: true, execution_evidence_truncated: true,
+      },
+    }));
+    render(<ExecutionFeedbackPage />);
+    expect(within(screen.getByText('نتائج مقيسة').parentElement!).getByText('غير متاح')).toBeInTheDocument();
+    expect(within(screen.getByText('حلقات مغلقة').parentElement!).getByText('غير متاح')).toBeInTheDocument();
+    for (const label of screen.getAllByText('فشل التنفيذ')) {
+      expect(within(label.parentElement!).getByText('غير متاح')).toBeInTheDocument();
+    }
+    expect(screen.getByText(/آخر 200 قرار/)).toBeInTheDocument();
+    expect(screen.getByText(/لم يُفحص كل دليل تنفيذ/)).toBeInTheDocument();
+  });
+
+  it('distinguishes wholly unavailable execution evidence from a covered zero', () => {
+    stub(qData({
+      ...SAMPLE, decisions: [SAMPLE.decisions[2]], decision_count: 1,
+      by_status: { closed_ok: 0, executed_off_plan: 0, executed_unmeasured: 0, execution_failed: 0, execution_unknown: 1 },
+      totals: { executed: 0, failed: 0, measured: 0, closed_ok: 0 }, closure_rate: null,
+      provenance: { ...SAMPLE.provenance, execution_scope: 'unavailable',
+        independent_outcome_source: 'unavailable', execution_failure_source: 'unavailable', decision_window_limit: 200 },
+    }));
+    render(<ExecutionFeedbackPage />);
+    expect(within(screen.getByText('تنفيذ مثبت ضمن التغطية').parentElement!).getByText('غير متاح')).toBeInTheDocument();
+    expect(within(screen.getByText('نُفِّذ بلا قياس').parentElement!).getByText('غير متاح')).toBeInTheDocument();
+    expect(within(screen.getAllByText('يحتاج بيانات (غير مُسجَّل)')[0].parentElement!).getByText('1')).toBeInTheDocument();
+    expect(screen.getByText('القرارات المعروضة')).toBeInTheDocument();
+    expect(screen.queryByText('إجماليّ القرارات')).not.toBeInTheDocument();
+  });
+
+  it('retains a real zero when sources are available', () => {
+    stub(qData({
+      ...SAMPLE, decisions: [SAMPLE.decisions[1]], decision_count: 1,
+      by_status: { closed_ok: 0, executed_off_plan: 0, executed_unmeasured: 1, execution_failed: 0, execution_unknown: 0 },
+      totals: { executed: 1, failed: 0, measured: 0, closed_ok: 0 }, closure_rate: null,
+      provenance: { ...SAMPLE.provenance, execution_scope: 'verified_completed_automatic_irrigation_only', decision_window_limit: 200, independent_outcome_source: 'available', execution_failure_source: 'available' },
+    }));
+    render(<ExecutionFeedbackPage />);
+    expect(within(screen.getByText('نتائج مقيسة').parentElement!).getByText('0')).toBeInTheDocument();
+    expect(within(screen.getByText('حلقات مغلقة').parentElement!).getByText('0')).toBeInTheDocument();
+    expect(screen.queryByText('غير متاح')).not.toBeInTheDocument();
+    expect(screen.getByText('القرارات المعروضة')).toBeInTheDocument();
+  });
+
+  it('exposes loading as a live status and does not show invented totals', () => {
+    stub({ isLoading: true, isError: false, data: undefined, refetch: vi.fn() });
+    render(<ExecutionFeedbackPage />);
+    const loading = screen.getByRole('status');
+    expect(loading).toHaveAttribute('aria-busy', 'true');
+    expect(within(loading).getByText(/جارٍ جلب رصد حلقة التنفيذ/)).toBeInTheDocument();
+    expect(screen.queryByText('نتائج مقيسة')).not.toBeInTheDocument();
+  });
+
+  it('does not claim no persisted decisions when the bounded visible window is empty', () => {
+    stub(qData({
+      ...SAMPLE, decisions: [], decision_count: 0, closure_rate: null,
+      provenance: { ...SAMPLE.provenance, decision_window_limit: 200, decision_window_may_be_truncated: true },
+    }));
+    render(<ExecutionFeedbackPage />);
+    expect(screen.getByText(/لا قرارات ظاهرة ضمن النافذة المحدودة/)).toBeInTheDocument();
+    expect(screen.queryByText(/لا قرارات مُدامة بعد/)).not.toBeInTheDocument();
   });
 
   it('(و) بانر القراءة فقط + بانر الصدق provenance.note_ar حاضران', () => {

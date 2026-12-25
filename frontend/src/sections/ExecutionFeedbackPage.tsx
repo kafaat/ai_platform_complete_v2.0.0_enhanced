@@ -9,7 +9,7 @@
 // outcome_success=null حين لا تُقاس ⇒ «—» لا ✗.
 //
 // العلم مُطفأً (FEATURE_EXECUTION_FEEDBACK) ⇒ 404 ⇒ «الميزة غير مُفعَّلة» (لا انهيار).
-// 503 ⇒ القاعدة غير متاحة (ErrorState صادقة). decisions:[] ⇒ «لا قرارات مُدامة بعد».
+// 503 ⇒ القاعدة غير متاحة (ErrorState صادقة). decisions:[] ⇒ لا قرارات ظاهرة في النطاق الحالي.
 // ═══════════════════════════════════════════════════════════════
 import { Repeat, AlertTriangle, Lock, CircleHelp, CheckCircle2, XCircle, Clock } from 'lucide-react';
 import { useExecutionFeedback } from '../hooks/useApi';
@@ -88,7 +88,7 @@ function LoopBadge({ decision }: { decision: ExecutionFeedbackDecision }) {
 }
 
 // رقاقة عدّ حالة (للأسطورة في الترويسة) — لونها من حالة الحلقة.
-function ByStatusChip({ status, count }: { status: ExecutionLoopStatus; count: number }) {
+function ByStatusChip({ status, count }: { status: ExecutionLoopStatus; count: number | string }) {
   const color = STATUS_COLOR[status];
   const hex = colorHex(color);
   return (
@@ -175,6 +175,21 @@ function DecisionRow({ decision }: { decision: ExecutionFeedbackDecision }) {
 export default function ExecutionFeedbackPage() {
   const query = useExecutionFeedback();
   const data: ExecutionFeedbackResult | undefined = query.data;
+  const provenance = data?.provenance;
+  const executionUnavailable = provenance?.execution_scope === 'unavailable';
+  const failureUnavailable = executionUnavailable || provenance?.execution_failure_source === 'unavailable';
+  const outcomeUnavailable = executionUnavailable || provenance?.independent_outcome_source === 'unavailable';
+  const limitedWindow = provenance?.decision_window_may_be_truncated === true;
+  const windowLimit = provenance?.decision_window_limit;
+  const scopedDecisions = limitedWindow || windowLimit != null || provenance?.execution_scope != null;
+  const partialExecution = provenance?.execution_evidence_truncated === true
+    || (provenance?.execution_evidence_unavailable_count ?? 0) > 0;
+  const closureRate = outcomeUnavailable ? null : data?.closure_rate ?? null;
+  const evidenceCount = (count: number, unavailable: boolean) => unavailable ? 'غير متاح' : String(count);
+  const unavailableStatus = (status: ExecutionLoopStatus) =>
+    (executionUnavailable && status === 'executed_unmeasured')
+    || (failureUnavailable && status === 'execution_failed')
+    || (outcomeUnavailable && (status === 'closed_ok' || status === 'executed_off_plan'));
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto" dir="rtl">
@@ -202,14 +217,27 @@ export default function ExecutionFeedbackPage() {
         />
       )}
 
-      {/* decisions:[] — لا قرارات مُدامة بعد */}
+      {data && (limitedWindow || partialExecution) && (
+        <div className="rounded-xl border p-3 text-sm text-ops-warning space-y-1" role="status">
+          {limitedWindow && (
+            <p>{typeof windowLimit === 'number' && Number.isSafeInteger(windowLimit) && windowLimit > 0
+              ? `النتائج تخصّ نافذة آخر ${windowLimit} قرار؛ قد توجد قرارات أخرى خارجها.`
+              : 'النتائج تخصّ نافذة محدودة؛ قد توجد قرارات أخرى خارجها.'}</p>
+          )}
+          {partialExecution && <p>لم يُفحص كل دليل تنفيذ أو تعذّر التحقّق منه؛ الأرقام تخصّ الأدلة المتاحة فقط.</p>}
+        </div>
+      )}
+
+      {/* decisions:[] — لا قرارات ظاهرة ضمن النطاق */}
       {data && data.decisions.length === 0 && (
         <div
           className="rounded-xl border p-4 text-sm text-sahool-muted"
           style={{ background: 'rgb(var(--sahool-surface))', borderColor: 'rgb(var(--sahool-border))' }}
           role="status"
         >
-          لا قرارات مُدامة بعد — لا تتوفّر بيانات لرصد حلقة التنفيذ.
+          {limitedWindow
+            ? 'لا قرارات ظاهرة ضمن النافذة المحدودة — لا يعني ذلك عدم وجود قرارات أخرى.'
+            : 'لا قرارات ظاهرة ضمن نطاق العرض — لا تتوفّر بيانات لرصد حلقة التنفيذ.'}
         </div>
       )}
 
@@ -224,17 +252,17 @@ export default function ExecutionFeedbackPage() {
               <div>
                 <div
                   className="text-4xl font-extrabold leading-none"
-                  style={{ color: data.closure_rate != null ? '#34d399' : '#9ca3af' }}
+                  style={{ color: closureRate != null ? '#34d399' : '#9ca3af' }}
                 >
-                  {closureText(data.closure_rate)}
+                  {closureText(closureRate)}
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1">نسبة إغلاق الحلقة</div>
               </div>
-              <MiniStat label="إجماليّ القرارات" value={String(data.decision_count)} />
-              <MiniStat label="نُفِّذ" value={String(data.totals.executed)} />
-              <MiniStat label="فشل التنفيذ" value={String(data.totals.failed)} />
-              <MiniStat label="نتائج مقيسة" value={String(data.totals.measured)} />
-              <MiniStat label="حلقات مغلقة" value={String(data.totals.closed_ok)} />
+              <MiniStat label={scopedDecisions ? 'القرارات المعروضة' : 'إجماليّ القرارات'} value={String(data.decision_count)} />
+              <MiniStat label={provenance?.execution_scope ? 'تنفيذ مثبت ضمن التغطية' : 'نُفِّذ'} value={evidenceCount(data.totals.executed, executionUnavailable)} />
+              <MiniStat label="فشل التنفيذ" value={evidenceCount(data.totals.failed, failureUnavailable)} />
+              <MiniStat label="نتائج مقيسة" value={evidenceCount(data.totals.measured, outcomeUnavailable)} />
+              <MiniStat label="حلقات مغلقة" value={evidenceCount(data.totals.closed_ok, outcomeUnavailable)} />
               <div className="text-[11px] text-slate-500 mr-auto self-center">
                 آخر تحديث: <span className="text-slate-400">{data.generated_at}</span>
               </div>
@@ -243,7 +271,7 @@ export default function ExecutionFeedbackPage() {
             {/* رقائق عدّ حالات الحلقة (by_status) ملوّنة */}
             <div className="flex flex-wrap gap-2">
               {STATUS_ORDER.map((st) => (
-                <ByStatusChip key={st} status={st} count={data.by_status?.[st] ?? 0} />
+                <ByStatusChip key={st} status={st} count={evidenceCount(data.by_status?.[st] ?? 0, unavailableStatus(st))} />
               ))}
             </div>
           </section>

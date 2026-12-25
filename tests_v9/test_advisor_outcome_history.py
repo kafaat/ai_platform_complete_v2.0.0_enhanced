@@ -233,7 +233,9 @@ def test_a_field_without_results_is_told_there_are_none_not_that_reading_failed(
     assert block["available"] is True
 
 
-@pytest.mark.parametrize("kind", ["foreign", "other_field", "nonzero", "no_owner", "offline"])
+@pytest.mark.parametrize(
+    "kind", ["foreign", "other_field", "nonzero", "no_owner", "offline", "missing_rate"]
+)
 def test_an_empty_history_is_only_the_owners_own_empty_answer(monkeypatch, kind):
     pack = _memory(0, 0, 0)
     block = pack["outcomes_context"]
@@ -245,6 +247,8 @@ def test_an_empty_history_is_only_the_owners_own_empty_answer(monkeypatch, kind)
         block["summary"]["by_kind"]["failure"] = 2
     elif kind == "no_owner":
         del block["source_authority"]
+    elif kind == "missing_rate":
+        del block["summary"]["success_rate"]
     else:
         pack["outcomes_context"] = {"available": False, "total": 0, "unavailable_reason": "x"}
     answer = _ask(monkeypatch, pack)["answer_ar"]

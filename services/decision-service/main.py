@@ -111,6 +111,7 @@ from persistence import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from shared.agronomy.numeric_validation import FiniteNumericInput
 from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
@@ -411,7 +412,7 @@ class DispatchDecisionIn(KeepsUndeclaredKeys):
     created_by: str | None = None
 
 
-class OutcomeRecordIn(BaseModel):
+class OutcomeRecordIn(FiniteNumericInput):
     outcome_id: str | None = None
     decision_id: str
     field_id: str | None = None
@@ -1292,7 +1293,16 @@ async def record_outcome(
     tenant = _tenant(x_tenant_id)
     oid = payload.outcome_id or "out_" + uuid4().hex[:16]
     if sor_enabled():
-        persisted = await persist_outcome_record(tenant_id=tenant, payload=payload, outcome_id=oid)
+        try:
+            persisted = await persist_outcome_record(
+                tenant_id=tenant, payload=payload, outcome_id=oid
+            )
+        except ValueError as exc:
+            if str(exc) == "outcome_replay_scope_mismatch":
+                raise HTTPException(409, "idempotency_key_in_use") from None
+            if str(exc) == "outcome_replay_provenance_unavailable":
+                raise HTTPException(503, "authoritative replay provenance unavailable") from None
+            raise
         return {
             "accepted": True,
             "authoritative": True,
@@ -1300,8 +1310,9 @@ async def record_outcome(
             "tenant_id": tenant,
             "outcome_id": persisted["outcome_id"],
             "replayed": bool(persisted.get("replayed", False)),
-            "decision_id": payload.decision_id,
-            "success": payload.success,
+            "decision_id": persisted["outcome"]["decision_id"],
+            "success": persisted["outcome"]["success"],
+            "outcome": persisted["outcome"],
             "outbox": "decision_outbox_events",
         }
     return _mirror_ack(

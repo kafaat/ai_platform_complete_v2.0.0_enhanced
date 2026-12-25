@@ -442,6 +442,106 @@ def _runtime_engine(req, api_req):
     return _engine
 
 
+def _runtime_blocked_outcome(
+    status_code: int, status: str, detail: str, *, reasons: list[str] | None = None
+) -> tuple[int, dict]:
+    """A pre-engine block: no decision, review or event could have been produced."""
+    runtime = {
+        "status": status,
+        "canonical_field_state_passed_to_engine": False,
+        "review_id": None,
+        "review_persistence": None,
+        "events_published": 0,
+        "event_delivery": "not_published",
+    }
+    if reasons is not None:
+        runtime["reasons"] = reasons
+    return status_code, {"runtime_pipeline": runtime, "detail": detail}
+
+
+def _runtime_state_block(state, *, tenant_id: str, field_id: str) -> tuple[int, dict] | None:
+    """Honor the canonical composer's proposal verdict, not mere product presence.
+
+    This is a scope and shape check on a server-composed product, not a second
+    freshness policy, digest authenticator, recommendation engine or approval.
+    Any unrecognized contract is refused. No raw owner payload is exposed.
+    """
+    from core.canonical_field_state import SCHEMA_VERSION
+    from shared.ai.recommendation_runtime.multi_tenant_runtime_validator import (
+        TenantIsolationViolation,
+        validate_tenant_payload,
+    )
+
+    missing = (422, "blocked_missing_field_state", "No canonical field state is available.")
+    invalid = (503, "blocked_invalid_field_state", "The canonical field state contract is invalid.")
+    mismatch = (
+        503,
+        "blocked_field_state_scope_mismatch",
+        "The canonical field state does not match the authorized field scope.",
+    )
+    if state is None or state == {}:
+        return _runtime_blocked_outcome(*missing)
+    if not isinstance(state, dict) or state.get("schema_version") != SCHEMA_VERSION:
+        return _runtime_blocked_outcome(*invalid)
+    if state.get("field_id") != field_id:
+        return _runtime_blocked_outcome(*mismatch)
+    try:
+        validate_tenant_payload(tenant_id, state)
+    except TenantIsolationViolation:
+        return _runtime_blocked_outcome(*mismatch)
+    for key in ("weather", "water", "soil", "spectral"):
+        product = state.get(key)
+        if product is None:
+            continue
+        if not isinstance(product, dict):
+            return _runtime_blocked_outcome(*invalid)
+        if product.get("field_id") not in (None, field_id) or product.get("season_id") not in (
+            None,
+            state.get("season_id"),
+        ):
+            return _runtime_blocked_outcome(*mismatch)
+    eligibility = state.get("eligibility")
+    proposal = eligibility.get("propose") if isinstance(eligibility, dict) else None
+    if not isinstance(proposal, dict) or not isinstance(proposal.get("allowed"), bool):
+        return _runtime_blocked_outcome(*invalid)
+    reasons = proposal.get("reasons")
+    if not isinstance(reasons, list) or not all(isinstance(reason, str) for reason in reasons):
+        return _runtime_blocked_outcome(*invalid)
+    if not proposal["allowed"]:
+        return _runtime_blocked_outcome(
+            422,
+            "blocked_ineligible_field_state",
+            "The canonical owners do not currently qualify this field state for recommendations.",
+            reasons=[reason[:200] for reason in reasons[:16]],
+        )
+    # The proposal verdict cannot authorize a recommendation from absent required products.
+    availability = state.get("availability")
+    if (
+        reasons
+        or state.get("operational_eligible") is not True
+        or not isinstance(availability, dict)
+        or any(availability.get(key) is not True for key in ("weather", "water", "soil"))
+        or any(not isinstance(state.get(key), dict) for key in ("weather", "water", "soil"))
+    ):
+        return _runtime_blocked_outcome(*invalid)
+    return None
+
+
+def _runtime_failure_outcome() -> tuple[int, dict]:
+    """Failure during owner I/O or runtime: do not infer delivery or durability."""
+    return 503, {
+        "runtime_pipeline": {
+            "status": "guarded_runtime_failed",
+            "canonical_field_state_passed_to_engine": None,
+            "review_id": None,
+            "review_persistence": "unknown",
+            "events_published": None,
+            "event_delivery": "unknown",
+        },
+        "detail": "The guarded recommendation path failed; no legacy recommendation was issued.",
+    }
+
+
 def _runtime_refusal_outcome() -> tuple[int, dict]:
     """The explicit answer when the engine could not be given the state that was read."""
     return 501, {

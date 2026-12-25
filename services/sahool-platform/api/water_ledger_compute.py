@@ -299,6 +299,8 @@ def normalize_ledger_input(payload: dict) -> dict:
             out[key] = None
         elif isinstance(val, str):
             stripped = val.strip()
+            if key == "decision" and stripped.startswith("auto:"):
+                raise ValueError("auto: is reserved for the water-balance worker")
             out[key] = stripped or None
         else:
             raise ValueError(f"الحقل {key} يجب أن يكون نصّاً أو None")

@@ -4145,3 +4145,138 @@ async def test_a_run_no_pass_could_follow_is_ended_after_its_day(sealed_run, mon
     assert await run.passes() == {"ended": 1}
     assert await run.ended() == ("run_not_followed", "system-scheduler")
     assert (await run.alerts())[0][0] == "critical"
+
+
+async def test_execution_feedback_reads_complete_sealed_run_without_writing(
+    sealed_run, well, monkeypatch
+):
+    """Use the real decision owner, producer, reconciliations and completion receipt."""
+    from api.routers import execution_feedback as feedback
+
+    run = sealed_run
+    await well.admin.execute(
+        "INSERT INTO seasons(season_id,field_id,tenant_id,crops,sowing_date,status)"
+        " VALUES($1,$2,$3::uuid,'[\"wheat\"]',CURRENT_DATE-30,'active')",
+        well.season_id,
+        well.field_id,
+        well.tenant,
+    )
+    monkeypatch.setenv("FEATURE_EXECUTION_FEEDBACK", "1")
+    strict = {"strict_decision_service_required": True}
+    monkeypatch.setattr(
+        feedback, "get_platform_decision_sor_mode", lambda: SimpleNamespace(**strict)
+    )
+
+    async def whole():
+        return await feedback.execution_feedback_endpoint(user=well._user())
+
+    async def report():
+        value = await whole()
+        item = next(d for d in value["decisions"] if d["decision_id"] == run.plan_id)
+        assert value["closure_rate"] is None and not item["outcome_measured"]
+        return item
+
+    assert (await report())["execution_evidence"]["status"] == "no_bound_automatic_delivery"
+    told = (await whole())["provenance"]
+    assert told["execution_scope"] == "verified_completed_automatic_irrigation_only"
+    assert "incomplete_or_stopped_runs" in told["excluded_execution_scopes"]
+    await run.start()
+    await run.opens(_ago(60), m3=41)
+    assert await run.passes() == {"opening_asked": 1}
+    await well.sweep()
+    assert (await report())["loop_status"] == "execution_unknown"
+    await run.opens(_ago(30), m3=38)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    (event,) = await _completions(run)
+    item = await report()
+    assert item["loop_status"] == "executed_unmeasured", item
+    (delivery,) = item["execution_evidence"]["deliveries"]
+    assert delivery["applied_volume_m3"] == pytest.approx(79)
+    assert delivery["actual_depth_mm"] == pytest.approx(3.95)
+    assert delivery["volume_quality"] == "measured_meter"
+    assert delivery["water_ledger_event_digest"] == event["payload"]["ledger_event_digest"]
+    assert delivery["opening_count"] == 2
+    assert await _completions(run) == [event]
+    assert not await well.admin.fetch(
+        "SELECT 1 FROM irrigation_outcome_evidence WHERE execution_plan_id=$1", run.plan_id
+    ), "GET must not persist learning evidence"
+    # A pointer with the right plan/count but the wrong aggregate digest is not completion.
+    await well._planted(
+        "UPDATE events SET payload = jsonb_set(payload,'{ledger_event_digest}',to_jsonb($2::text))"
+        " WHERE event_id=$1::uuid",
+        event["event_id"],
+        "0" * 64,
+    )
+    try:
+        refused = await report()
+        assert refused["loop_status"] == "execution_unknown"
+        assert refused["execution_evidence"]["partial"] is True
+    finally:
+        await well._planted(
+            "UPDATE events SET payload=$2::jsonb WHERE event_id=$1::uuid",
+            event["event_id"],
+            json.dumps(event["payload"]),
+        )
+    # The receipt is coupled to the booked opening, not merely to a plan's ID.
+    booking_id = delivery["opening_run_ids"][0]
+    await well._planted(
+        "UPDATE irrigation_water_ledger_reconciliations SET applied_volume_m3=applied_volume_m3+1"
+        " WHERE run_id=$1::uuid",
+        booking_id,
+    )
+    try:
+        assert (await report())["loop_status"] == "execution_unknown"
+    finally:
+        await well._planted(
+            "UPDATE irrigation_water_ledger_reconciliations SET applied_volume_m3=applied_volume_m3-1"
+            " WHERE run_id=$1::uuid",
+            booking_id,
+        )
+    assert (await report())["loop_status"] == "executed_unmeasured"
+    assert not await well.admin.fetch(
+        "SELECT 1 FROM irrigation_outcome_evidence WHERE execution_plan_id=$1", run.plan_id
+    )
+    # The field was taken from this person while the owner was being asked: nothing of it is told.
+    seen, looks = feedback.visible_rows, []
+
+    async def then_taken(user, rows):
+        looks.append(len(rows))
+        return await seen(user, rows) if len(looks) == 1 else []
+
+    with monkeypatch.context() as taken:
+        taken.setattr(feedback, "visible_rows", then_taken)
+        after = await whole()
+    assert len(looks) == 2 and looks[1]
+    assert after["decisions"] == [] and after["totals"]["executed"] == 0
+    # The platform's own store: a dispatch and an outcome spelled like the decision prove nothing.
+    strict["strict_decision_service_required"] = False
+    await well.admin.execute(
+        "INSERT INTO execution_ledger(ledger_id,tenant_id,decision_id,field_id,action_type,outcome,"
+        "content_hash) VALUES($1,$2::uuid,$3,$4,'irrigation','executed','x')",
+        uuid.uuid4().hex,
+        well.tenant,
+        run.plan_id,
+        well.field_id,
+    )
+    await well.admin.execute(
+        "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,field_id,planned,actual,"
+        "metrics,success) VALUES($1,$2::uuid,$3,$4,'{}','{}','{}',true)",
+        uuid.uuid4().hex,
+        well.tenant,
+        run.plan_id,
+        well.field_id,
+    )
+    await well.admin.execute(
+        "INSERT INTO decision_record(decision_id,tenant_id,decision_type,field_id,decision_value)"
+        " VALUES($1,$2::uuid,'irrigation',$3,'{}') ON CONFLICT DO NOTHING",
+        run.plan_id,
+        well.tenant,
+        well.field_id,
+    )
+    assert (await report())["loop_status"] == "execution_unknown"
+    old = await whole()
+    assert old["totals"]["measured"] == old["totals"]["closed_ok"] == 0
+    assert old["provenance"]["decision_window_may_be_truncated"] is False
+    monkeypatch.setattr(feedback, "_MAX_DECISIONS", 1)
+    assert (await whole())["provenance"]["decision_window_may_be_truncated"] is True

@@ -2750,14 +2750,13 @@ jobs:
         working-directory: services/decision-service
         run: pytest tests/test_learning_update_review_contract.py -q -p no:cacheprovider
       # S5-EXEC-01 recommendation_outcomes cutover (static/text-inspection, no DB): compat shim,
-      # decision_record immutability, outcome_record idempotency, and the preflight guard that
-      # blocks the cutover until the new writer path is proven — none touch Postgres.
+      # decision_record immutability, and the preflight guard that blocks the cutover until the new
+      # writer path is proven — none touch Postgres (outcome_record idempotency does: next step).
       - name: S5-EXEC-01 recommendation_outcomes cutover tests
         working-directory: services/decision-service
         run: >-
           pytest -q -p no:cacheprovider
           tests/test_s5_exec_01_decision_record_immutable.py
-          tests/test_s5_exec_01_outcome_record_idempotency.py
           tests/test_s5_exec_01_recommendation_outcomes_compat.py
           tests/test_s5_exec_01_recommendation_outcomes_preflight.py
       # WX-10.9..10.12 post-approval execution chain (real Postgres, SoR on): each stage is an
@@ -2776,6 +2775,7 @@ jobs:
           tests/test_wx10_11b_execution_delivery_receipt.py
           tests/test_wx10_12_execution_outcome.py
           tests/test_outcome_reconcile_order_live_pg.py
+          tests/test_s5_exec_01_outcome_record_idempotency.py
           tests/test_snapshot_id_validation.py
       # IRR-F01 Gate B-delivery (thin inbox, real Postgres): a delivered reservation dispatch
       # INTENT is recorded idempotently (dedup on tenant+source_event_id), a corrupted redelivery

@@ -355,3 +355,92 @@ async def test_blocked_delivery_rows_never_hide_a_proposal_ready_for_review(monk
             for kind in (None, "irrigation"):
                 page = await list_pending_learning_proposals(conn, kind=kind, limit=2)
                 assert [item["status"] for item in page] == ["review_ready", "blocked"], kind
+
+
+async def test_execution_feedback_consumes_bound_metered_delivery_not_agronomic_success(
+    monkeypatch,
+):
+    """The actual producer's immutable rows feed the report; the owner HTTP contract is mocked."""
+    async with Live(monkeypatch) as live:
+        from api.routers import execution_feedback as router
+
+        plan, opened, closed = await _measured_run(live, end_m3=1060)
+        await live.admin.execute(
+            """INSERT INTO seasons(season_id,field_id,tenant_id,crops,sowing_date,status)
+               VALUES($1,$2,$3::uuid,'["wheat"]',CURRENT_DATE-30,'active')""",
+            live.season_id,
+            live.field_id,
+            live.tenant,
+        )
+        try:
+            rec = await live.produce(plan, opened, closed)
+            assert rec["status"] == "reconciled", rec
+            monkeypatch.setenv("FEATURE_EXECUTION_FEEDBACK", "1")
+            monkeypatch.setattr(
+                router,
+                "get_platform_decision_sor_mode",
+                lambda: SimpleNamespace(strict_decision_service_required=True),
+            )
+            monkeypatch.setattr(
+                router,
+                "read_decision_owner",
+                AsyncMock(
+                    return_value={
+                        "authoritative": True,
+                        "tenant_id": live.tenant,
+                        "count": 1,
+                        "decisions": [
+                            {
+                                "decision_id": plan.decision_id,
+                                "field_id": live.field_id,
+                                "decision_type": "irrigation",
+                                "created_at": plan.planned_start_at,
+                            }
+                        ],
+                    }
+                ),
+            )
+            owner_state = {
+                "authoritative": True,
+                "bound": True,
+                "tenant_id": live.tenant,
+                "execution_plan_id": plan.execution_plan_id,
+                "decision_id": plan.decision_id,
+                "field_id": live.field_id,
+                "season_id": plan.season_id,
+                "dispatch_authorization_id": plan.authorization_id,
+                "decision_value_digest": plan.decision_content_digest,
+            }
+            owner = AsyncMock(return_value=owner_state)
+            monkeypatch.setattr(router, "get_execution_plan_state", owner)
+            report = await router.execution_feedback_endpoint(user=live._user())
+            (decision,) = report["decisions"]
+            assert decision["loop_status"] == "executed_unmeasured", decision
+            assert decision["outcome_measured"] is False and decision["outcome_success"] is None
+            assert report["totals"] == {"executed": 1, "failed": 0, "measured": 0, "closed_ok": 0}
+            assert report["closure_rate"] is None
+            (delivery,) = decision["execution_evidence"]["deliveries"]
+            assert delivery["volume_quality"] == "measured_meter"
+            assert delivery["measurement_status"] == "measured"
+            assert delivery["applied_volume_m3"] == pytest.approx(60)
+            assert delivery["actual_depth_mm"] == pytest.approx(3)
+            owner.assert_awaited_once_with(plan.execution_plan_id, tenant_id=live.tenant)
+            # Refuse the exact same physical rows if the purported owner reply names another
+            # tenant, plan/decision, field, season, authorization, or reviewed version.
+            for key in (
+                "tenant_id",
+                "execution_plan_id",
+                "decision_id",
+                "field_id",
+                "season_id",
+                "dispatch_authorization_id",
+                "decision_value_digest",
+            ):
+                owner.return_value = {**owner_state, key: "other"}
+                report = await router.execution_feedback_endpoint(user=live._user())
+                (decision,) = report["decisions"]
+                assert decision["loop_status"] == "execution_unknown", (key, decision)
+                assert decision["execution_evidence"]["status"] == "unavailable"
+                assert decision["execution_evidence"]["deliveries"] == []
+        finally:
+            await live.admin.execute("DELETE FROM seasons WHERE season_id=$1", live.season_id)

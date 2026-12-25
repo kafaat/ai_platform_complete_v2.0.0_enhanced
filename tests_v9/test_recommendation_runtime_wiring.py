@@ -90,8 +90,19 @@ def test_the_live_certification_artefact_records_a_real_reach() -> None:
     assert evidence["live_db"]["public_tables"] > 300, evidence["live_db"]
 
 
-def test_the_failure_path_falls_back_instead_of_breaking_the_request() -> None:
-    """الخطُّ الساقطُ يهبط إلى الموروث — والهبوطُ مُعلَنٌ بتحذير، غيرُ مبتلَع."""
-    source = ast.get_source_segment(CALL_SITE.read_text(encoding="utf-8"), _helper()) or ""
-    assert "logger.warning" in source, "هبوطٌ صامتٌ يجعل رايةً مقلوبةً تبدو عاملةً وهي ساقطة"
-    assert "return None" in source
+def test_the_failure_path_does_not_bypass_the_guarded_runtime() -> None:
+    """Only a disabled flag can return None and permit the legacy engine."""
+    helper = _helper()
+    handlers = [
+        handler
+        for node in ast.walk(helper)
+        if isinstance(node, ast.Try)
+        for handler in node.handlers
+        if ast.unparse(handler.type) == "Exception"
+    ]
+    assert len(handlers) == 1
+    source = ast.unparse(handlers[0])
+    assert "logger.warning" in source
+    assert "_runtime_failure_outcome()" in source
+    assert "return JSONResponse" in source
+    assert "return None" not in source

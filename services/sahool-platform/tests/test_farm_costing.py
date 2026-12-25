@@ -152,3 +152,33 @@ def test_profitability_without_a_named_currency_still_refuses_a_mix():
             compute_profitability("s", revenue=500, cost_lines=lines)
     with pytest.raises(ValueError, match="cost_scope_currency_mismatch"):
         compute_profitability("s", revenue=500, cost_lines=[blank], currency="YER")
+
+
+def test_ledger_margin_does_not_turn_caller_yield_into_measured_unit_cost():
+    from api.farm_ledger_amounts import SeasonIncome
+
+    actual = [ActualCostLine("a", "s", "harvest", actual_cost=300)]
+    income = SeasonIncome("YER", amount=1200)
+    profit = income.profitability("s", actual, 1, "ton")
+    assert profit.gross_margin == 900
+    assert profit.yield_quantity is None
+    assert profit.unit is None
+    assert profit.cost_per_unit is None
+    assert profit.revenue_per_unit is None
+
+
+def test_ledger_margin_uses_sealed_harvest_mass_even_with_conflicting_query():
+    from api.farm_ledger_amounts import SeasonIncome
+
+    actual = [ActualCostLine("a", "s", "harvest", actual_cost=300)]
+    income = SeasonIncome("YER", amount=1200, measured_yield_kg=4000)
+    profit = income.profitability("s", actual, 1, "ton")
+    assert profit.gross_margin == 900
+    assert profit.yield_quantity == 4000
+    assert profit.unit == "kg"
+    assert profit.cost_per_unit == 0.075
+    assert profit.revenue_per_unit == 0.3
+    assert income.metadata["yield_evidence"] == {
+        "source": "sealed_harvest_lots",
+        "quantity_kg": 4000,
+    }
