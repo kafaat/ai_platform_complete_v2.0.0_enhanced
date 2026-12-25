@@ -224,7 +224,7 @@ def _ask(monkeypatch, pack):
 
 def test_a_field_without_results_is_told_there_are_none_not_that_reading_failed(monkeypatch):
     body = _ask(monkeypatch, _memory(0, 0, 0))
-    assert "لا توجد نتائج مسجّلة" in body["answer_ar"] and "تعذّر توثيق" not in body["answer_ar"]
+    assert "لا توجد نتائج مسجّلة" in body["answer_ar"] and "تعذّر التحقّق من" not in body["answer_ar"]
     assert "field_outcome_history" not in body
     block = body["annotations"]["canonical_field_state"]["ai_context_pack"]["outcomes_context"]
     assert block["available"] is True
@@ -245,7 +245,7 @@ def test_an_empty_history_is_only_the_owners_own_empty_answer(monkeypatch, kind)
     else:
         pack["outcomes_context"] = {"available": False, "total": 0, "unavailable_reason": "x"}
     answer = _ask(monkeypatch, pack)["answer_ar"]
-    assert "تعذّر توثيق" in answer and "لا توجد نتائج مسجّلة" not in answer
+    assert "تعذّر التحقّق من" in answer and "لا توجد نتائج مسجّلة" not in answer
 
 
 def test_the_platforms_own_packing_of_the_owners_answer_is_accepted(monkeypatch):
@@ -284,3 +284,122 @@ def test_the_platforms_own_packing_of_the_owners_answer_is_accepted(monkeypatch)
     assert (seen["success"], seen["failure"], seen["unknown"]) == (1, 1, 1)
     assert _history(packed([])) is None
     assert runtime._no_outcomes_recorded(packed([]), TENANT, FIELD)
+
+
+def test_undecided_results_are_counted_as_undecided_and_never_as_zero_successes(monkeypatch):
+    answer = _ask(monkeypatch, _memory(0, 0, 3))["answer_ar"]
+    assert "لا توجد نتائج محسومة بعد" in answer and "غير المحسومة 3" in answer
+    assert "نجحت 0" not in answer
+
+
+def test_the_owners_own_reason_for_an_unavailable_history_is_kept(monkeypatch):
+    pack = _memory()
+    pack["outcomes_context"] = {
+        "available": False,
+        "total": 0,
+        "unavailable_reason": "outcome_owner_timeout",
+    }
+    body = _ask(monkeypatch, pack)
+    block = body["annotations"]["canonical_field_state"]["ai_context_pack"]["outcomes_context"]
+    assert block["unavailable_reason"] == "outcome_owner_timeout"
+
+
+@pytest.mark.parametrize(
+    "change", ["success_count", "rate_without_results", "fingerprint", "truthy"]
+)
+def test_a_history_that_contradicts_itself_is_withheld(change):
+    pack = _memory(0, 0, 3) if change == "rate_without_results" else _memory()
+    block = pack["outcomes_context"]
+    if change == "success_count":
+        block["summary"]["success_count"] = 1
+    elif change == "rate_without_results":
+        block["summary"]["success_rate"] = 0.5
+    elif change == "fingerprint":
+        block["evidence_fingerprint"] = "not a digest!"
+    else:
+        block["available"] = "yes"
+    assert _history(pack) is None
+
+
+@pytest.mark.parametrize("change", ["tenant", "available"])
+def test_an_empty_history_of_another_tenant_or_unread_is_not_none_recorded(change):
+    pack = _memory(0, 0, 0)
+    assert runtime._no_outcomes_recorded(pack, TENANT, FIELD)
+    if change == "tenant":
+        pack["tenant_id"] = OTHER
+    else:
+        pack["outcomes_context"]["available"] = False
+    assert not runtime._no_outcomes_recorded(pack, TENANT, FIELD)
+
+
+async def _built(monkeypatch, mode="chat", **query):
+    from services.ai_agronomist.main import AdvisorQuery
+
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"annotations": [], "edges": []})
+    )
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    stable = state()
+    stable["ai_context_pack"] = _memory(3, 1, 2)
+    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=stable))
+    return stable, lambda: runtime.build_evidence_response(
+        AdvisorQuery(question="قياسات الحقل", field_id=FIELD, **query),
+        endpoint_mode=mode,
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+
+
+@pytest.mark.parametrize("mode", ["chat", "query", "explain", "recommend", "dated", "voice"])
+async def test_only_an_ordinary_chat_answer_states_the_history(monkeypatch, mode):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
+    monkeypatch.setattr(
+        runtime, "_record_ai_advice_event", AsyncMock(return_value={"persisted": True})
+    )
+    query = {}
+    if mode == "dated":
+        query = {"selected_imagery_date": "2026-09-14"}
+    elif mode == "voice":
+        monkeypatch.setattr(runtime, "_require_voice_policy", lambda *_: None)
+        query = {"voice_read_only": True}
+    _, build = await _built(monkeypatch, "chat" if query else mode, **query)
+    result = await build()
+    told = mode == "chat"
+    assert ("بحسب سجلّ توصيات الحقل" in result["answer_ar"]) is told, result["answer_ar"]
+    assert ("field_outcome_history" in result) is told
+
+
+async def test_a_validated_model_answer_replaces_the_history_instead_of_repeating_it(monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from tests_v9.test_b6m4_structured_advisory import document
+    from tests_v9.test_v25_advisory_publication import GenResult, owner
+
+    module = owner(monkeypatch)
+    stable, build = await _built(monkeypatch)
+    monkeypatch.setattr(module, "_compose_canonical", AsyncMock(return_value=stable))
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
+    monkeypatch.setattr(runtime.ai_generation, "resolve_generation", lambda _: None)
+    monkeypatch.setattr(
+        runtime.policy_envelope, "gate_generation", lambda *a, **k: {"decision": "allowed"}
+    )
+    text = json.dumps(document(stable))
+    answer = GenResult(text=text, model="fixture", provider="local")
+    monkeypatch.setattr(runtime.ai_generation, "generate", AsyncMock(return_value=answer))
+
+    async def record(**kwargs):
+        checked = {}
+        if "model_output" in kwargs:
+            checked["advisory_validation"] = await module._preview_advice_facts(
+                object(), SimpleNamespace(**kwargs)
+            )
+        return {"persisted": True, **checked}
+
+    monkeypatch.setattr(runtime, "_record_ai_advice_event", record)
+    result = await build()
+    assert result["generation_surfaced"] is True and result["mode"] == "validated_field_facts"
+    assert "field_outcome_history" not in result
+    assert "بحسب سجلّ توصيات الحقل" not in result["answer_ar"]

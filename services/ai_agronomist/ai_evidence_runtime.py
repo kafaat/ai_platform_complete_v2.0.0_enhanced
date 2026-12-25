@@ -1899,7 +1899,7 @@ async def build_evidence_response(
         elif none_recorded:
             answer_ar += " لا توجد نتائج مسجّلة لتوصيات سابقة لهذا الحقل."
         elif ai_pack and "outcomes_context" in ai_pack:
-            answer_ar += " تعذّر توثيق نتائج التوصيات السابقة لهذا الحقل."
+            answer_ar += " تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل."
     answer_ar += " أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز."
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
