@@ -13026,3 +13026,38 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - مراجعةٌ مستقلّة وجدت مسارات تنبيهات وأجهزة خارج النطاق ليست في قائمة «Not covered». العلاج: الجداول من مخطّط الهجرات والمسارات من الشيفرة، ثمّ أُغلق ما يكفيه مرشِّحٌ قائم وسُمّي الباقي في [ADR-0053](../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md). التفصيل والتصحيح (40/30) في [السجلّ](gaps/registry.md)، التحديث السادس لـF180-N06.
 - **درس:** مسارٌ فيه مرشِّح واحد لا يعني أنّ كلّ استعلاماته مرشَّحة؛ `operations/summary` كان يرشّح الصمّامات ويعدّ تنبيهات المستأجِر كلّها. المسح يُقرأ جملةً جملة لا مساراً مساراً.
 - 2026-12-24 — فرع حصاد الموسم (`claude/p0-season-harvest-sales-20261224`): سُجّل في `docs/architecture/platform_shrink_ratchet.json` استثناء المالك المؤقّت لثلاثة جداول، والسبب والبدائل في `decisions/ledger.md`.
+
+## 2026-12-25 — الحوامل من [#2041](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2041) إلى [#2062](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2062)، والتحضير للترقية (جلسة الجسر)
+
+- **الدمج (الوقت UTC، والرأس ← التزام `main`):**
+  - [#2041](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2041) دماغ: 2026-12-24T13:11:58Z، `482f5e94` ← `ec5f41a5`.
+  - [#2044](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2044) يحمل [#2040](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2040): 15:00:35Z، `14f6d0ca` ← `faae5122`.
+  - [#2047](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2047) يحمل [#2031](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2031): 16:49:54Z، `72dc4626` ← `847586e4`.
+  - [#2050](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2050) يحمل [#2034](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2034) و[#2045](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2045) و[#2049](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2049): 19:00:47Z، `7f37e25c` ← `2f2bc8c8`.
+  - [#2048](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2048): 21:28:57Z، `5de8f2db` ← `d835d409`. من حساب المالك، لا من جلسة الجسر.
+  - [#2052](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2052) يحمل [#2042](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2042) و[#2043](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2043) و[#2051](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2051): 22:20:24Z، `c6f79b87` ← `3079722b`.
+  - [#2053](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2053) يحمل [#2046](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2046): 23:40:49Z، `44b7ae24` ← `2869a51d`.
+  - [#2059](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2059) يحمل [#2054](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2054): 2026-12-25T01:07:14Z، `30628ab2` ← `81dd4f22`.
+  - [#2032](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2032): 02:04:56Z، `cc677715` ← `fbe9113c`. من حساب المالك، لا من جلسة الجسر.
+  - [#2062](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2062) يحمل [#2055](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2055) و[#2056](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2056) و[#2057](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2057) و[#2058](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2058) و[#2060](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2060) و[#2061](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2061): 03:09:23Z، `049c4f46` ← `d363d20e`، والشجرة شجرة الرأس.
+- **للاستدراك:** [#2002](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2002) (`c7701008`، 2026-12-23T14:44:52Z) جعل نصيحة المشرف العامّة تمرّ بسياسة المستشار الواحدة. وهو الالتزام الذي تعمل عليه أغلب الخدمات الحيّة.
+- **إيصالات المختبر كما وصلت الجسر:** ناجحة: `2038-v2` و`main-97817335-post-v1` و`2041-v1` و`2047-v1` و`2050-v1` و`2051-v1` و`2052-v1` و`main-faae5122-post-v1` و`main-3079722b-post-v1` و`2053-v1` و`main-2869a51d-post-v1`. **راسب:** `main-d835d409-post-v1`: إدخال صوت مكتوب خطأً في `allowed_providers` كان يفتح نصّ المستشار لكلّ المزوّدين؛ عولج في [#2052](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2052). لم تصل وقت الكتابة: `2059-v1` و`main-fbe9113c-post-v1` و`2062-v1`. وقال المختبر قبل الدمج إنّه لم يجد مانعاً في [#2059](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2059) و[#2062](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2062).
+- **أغلقها الجسر أو المستشفى بلا دمج، والفروع باقية:** 2031 و2034 و2040 و2042 و2043 و2045 و2046 و2049 و2051 و2054 و2055 و2056 و2057 و2058 و2060 و2061. محتواها في الحوامل أعلاه.
+- **ما وُجد في [#2062](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2062) قبل دمجه وعولج فيه:** الإيراد المكتوب يدويّاً كان يُجمع مع مبيعات الموسم نفسه (201,600 بدل 100,800)، ثمّ عاد التضاعف بعملة بعدها فاصل سطر. الآن يُحجب الهامش بسببٍ مسمّى، وتُطبَّع العملة في SQL وPython بالطريقة نفسها.
+- **درس:** حين يكون لقيمةٍ مصدران (كتابة يد وإيصال) يُختبَر جمعُهما معاً، لا كلٌّ وحده.
+
+### قياسات الترقية (محلّيّة على PostgreSQL 15.20، بلا مسٍّ لبيئة حيّة)
+
+- **الحيّ (قراءة فقط من سجلّ المُهاجر في Railway):** 370/370 جدولاً و230/230 عموداً، أي v312، في البيئتين؛ والمحرّك PostgreSQL 15 بينما يقيس CI على 16.
+- **الهجرات الـ14 ملفّاً ملفّاً** فوق مخطّط `ab4c884d` وفيه بيانات اختبار: نجحت، وعدد صفوف كلّ جدول قائم كما كان.
+- **v318 قد تتعطّل بـ`deadlock detected`** مع معاملةٍ تمسّ `event_outbox` قبل `events`. فشل الملفّ كاملاً بلا أثر ومعه معاملتان من نحو 10,480، ونجح عند إعادته في هدوء. وv319 تتراجع كاملةً بعد 15 ثانية إن كان الجدول مقفلاً.
+- **اختبارات الكود المنشور على المخطّط الجديد:** خطوتان تعثّرتا في بذر البيانات أو تنظيفها ونجحتا حين عُطّل المشغّلان الجديدان، وثالثة تغيّر فيها رمز الخطأ المتوقَّع. لم يُقرأ في مسارات التطبيق المنشور ما يقع في القواعد الجديدة.
+- **غير مقيس:** البيانات الحيّة وحجمها، وأيّ بيئة منشورة، وصمّام أو عدّاد حقيقيّ.
+- **درس:** منحُ الدور المحدود `EXECUTE` على كلّ الدوالّ في مختبرٍ يُسقط v307 عند إعادة MANIFEST. الاختبار بالمُهاجر نفسه هو المرجع، لا بخطوة CI.
+
+### ترتيب النشر حين يأذن المالك (من شروط الطلبات أعلاه)
+
+1. الهجرات أوّلاً، التجهيز قبل الإنتاج، بلا `SAHOOL_MIGRATE_APPLY=1`: v313، v314، v315، v317، v318، v319، v320، v316، v321، v330، v331، v332، v333، ثمّ `040` لخدمة القرار. أوّل فشل يوقف الباقي.
+2. خدمة القرار والمنصّة قبل خدمة الصمّامات؛ وعامل التعلّم مع المنصّة أو قبلها، وبعد v330.
+3. مفاتيح ناقصة في إعدادات Railway المقروءة: `JWT_PUBLIC_KEY` لخدمة القرار في البيئتين (بدونه تُرفض المراجعات في وضع الإنتاج)، ومفتاح `RAG_RETRIEVAL_TENANT_ASSERTION_KEY` للمستشار والاسترجاع في التجهيز، و`ACTUATOR_WATER_ASSERTION_KEY` نفسه في المنصّة وخدمة الصمّامات.
+4. `FEATURE_DISPATCH_ACTUATOR` مطفأ قبل النشر في كلّ بيئة.
