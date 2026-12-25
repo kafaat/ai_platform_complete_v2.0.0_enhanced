@@ -15,6 +15,7 @@ every skip into a failure.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -176,6 +177,9 @@ async def auto(manual_live, monkeypatch):  # noqa: F811
     monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
     monkeypatch.setattr(platform_runtime, "_DB_POOL", ctx["pool"])
     owner = Owner(ctx, ctx["pool"])
+    # A router that takes these by name on its first import must take the real ones: patched ones
+    # would stay in it for every test file that runs after this one.
+    importlib.import_module("api.routers.irrigation_engineering")
     for name in (
         "get_execution_plan_state",
         "get_decision_agronomic_evidence",

@@ -424,7 +424,8 @@ def test_timed_out_thread_keeps_its_slot_until_it_finishes(monkeypatch):
     gate = _Gate(main)
     monkeypatch.setattr(main.wa, "simulate", gate)
     monkeypatch.setattr(main, "SIMULATION_TIMEOUT_S", 0.1)
-    monkeypatch.setattr(main, "REQUEST_DEADLINE_S", 0.4)
+    # Long enough to read the body on a busy machine (0.4 s was not), shorter than the gate's 5 s.
+    monkeypatch.setattr(main, "REQUEST_DEADLINE_S", 2.0)
     client = TestClient(main.app)
     body = {"crop": _crop(), **SIM_INPUTS}
     try:
