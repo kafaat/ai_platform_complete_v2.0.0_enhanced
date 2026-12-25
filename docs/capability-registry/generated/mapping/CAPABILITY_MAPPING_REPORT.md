@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **51**
-- Files scanned: **8392**
+- Files scanned: **8393**
 - Ambiguous artifacts queued: **318**
-- Unmapped artifacts queued: **3971**
+- Unmapped artifacts queued: **3968**
 
 ## Capability coverage
 
@@ -31,23 +31,23 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 5 | 93 | 60 | 15 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 51 | 6 |
-| FM-002 | farm_management | 46 | 52 | 100 | 42 | 22 | 36 | 97 | 7 |
+| FM-002 | farm_management | 48 | 59 | 100 | 49 | 22 | 36 | 99 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 18 | 7 |
-| FM-004 | farm_management | 36 | 82 | 82 | 48 | 20 | 19 | 82 | 7 |
+| FM-004 | farm_management | 36 | 82 | 82 | 49 | 20 | 19 | 82 | 7 |
 | FM-005 | farm_management | 14 | 0 | 0 | 15 | 5 | 1 | 9 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 0 | 3 | 0 | 2 | 3 |
 | FM-007 | farm_management | 9 | 19 | 8 | 1 | 1 | 4 | 9 | 7 |
 | FM-008 | farm_management | 10 | 32 | 5 | 3 | 0 | 0 | 11 | 5 |
 | GIS-001 | gis | 0 | 0 | 1 | 0 | 1 | 0 | 1 | 3 |
 | GIS-002 | gis | 2 | 4 | 0 | 0 | 4 | 0 | 2 | 4 |
-| GIS-003 | gis | 36 | 100 | 11 | 54 | 13 | 4 | 45 | 7 |
+| GIS-003 | gis | 36 | 100 | 11 | 55 | 13 | 4 | 45 | 7 |
 | GIS-004 | gis | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 3 |
 | INT-001 | farm_management | 0 | 3 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-002 | farm_management | 8 | 19 | 9 | 100 | 0 | 0 | 27 | 5 |
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-004 | precision | 5 | 9 | 8 | 12 | 0 | 0 | 3 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 14 | 0 | 0 | 0 | 1 | 2 |
-| IRR-002 | irrigation | 3 | 16 | 14 | 6 | 0 | 0 | 7 | 5 |
+| IRR-002 | irrigation | 3 | 16 | 14 | 7 | 0 | 0 | 7 | 5 |
 | IRR-003 | irrigation | 1 | 0 | 4 | 2 | 0 | 0 | 4 | 4 |
 | IRR-004 | irrigation | 3 | 1 | 0 | 0 | 0 | 0 | 2 | 3 |
 | IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 8 | 4 |
@@ -71,14 +71,14 @@
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 70 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
-| SAT-003 | satellite | 63 | 43 | 5 | 83 | 39 | 5 | 97 | 7 |
+| SAT-003 | satellite | 63 | 43 | 5 | 84 | 39 | 5 | 97 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 10 | 3 | 0 | 11 | 6 |
 | SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 15 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 29 | 6 |
-| SEC-001 | security | 18 | 20 | 100 | 49 | 0 | 0 | 100 | 5 |
+| SEC-001 | security | 18 | 20 | 100 | 52 | 0 | 0 | 100 | 5 |
 | SEC-002 | security | 4 | 5 | 0 | 15 | 0 | 0 | 9 | 4 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 21 | 17 | 5 | 5 | 15 | 7 |
@@ -89,10 +89,10 @@
 | SOIL-001 | soil | 10 | 16 | 14 | 20 | 0 | 0 | 5 | 5 |
 | SOIL-002 | soil | 13 | 32 | 14 | 15 | 3 | 1 | 11 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 2 | 1 | 3 | 6 |
-| SOIL-004 | soil | 3 | 6 | 7 | 0 | 0 | 0 | 0 | 3 |
+| SOIL-004 | soil | 3 | 6 | 7 | 1 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 4 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| WX-002 | weather | 15 | 21 | 6 | 40 | 8 | 1 | 28 | 7 |
+| WX-002 | weather | 15 | 21 | 6 | 41 | 8 | 1 | 28 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |
 | WX-004 | weather | 3 | 0 | 23 | 1 | 0 | 0 | 10 | 4 |
 | WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
