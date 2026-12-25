@@ -780,9 +780,8 @@ def _after_skipped_days(row, before, rows, runs) -> dict | None:
     """``row``, which follows skipped days, estimated again from the balance ``before`` them.
 
     As the worker does (``compute_daily_ledger_entry``): each skipped day used today's ETc and got
-    the water stored for it. A person who wrote to one of the days without giving its balance did
-    so later: a worker that finds such a day last starts from field capacity, not from an
-    estimate. ``None`` when the worker had computed one of the days and its balance is gone.
+    the water stored for it, or stated there by a person who gave no balance. ``None`` when the worker had
+    computed one of the days and its balance is gone.
     """
     from api.water_ledger_auto import (
         AUTO_CREATED_BY,

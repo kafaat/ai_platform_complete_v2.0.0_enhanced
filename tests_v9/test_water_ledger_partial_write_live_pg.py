@@ -572,6 +572,69 @@ async def test_a_write_that_states_no_depletion_leaves_the_day_to_the_worker(mon
         assert (await live.today_row())["depletion_mm"] == before["depletion_mm"]
 
 
+@pytest.mark.parametrize(
+    "note", [{"soil_moisture_pct": 31.0}, {"rain_mm": 0.0}, {"stage": "tillering"}]
+)
+async def test_a_note_without_a_balance_does_not_refill_the_soil(monkeypatch, note):
+    """A person's note on a day nobody computed says nothing of its balance. Read as the prior day,
+    it started today from field capacity: a dry field looked full."""
+    async with Live(monkeypatch) as live:
+        yesterday = _today() - _dt.timedelta(days=1)
+        await live.admin.execute(
+            "UPDATE water_ledger SET ledger_date = $2 WHERE field_id = $1",
+            live.field_id,
+            yesterday - _dt.timedelta(days=1),
+        )
+        await live.worker()
+        without = await live.today_row()
+        assert without["depletion_mm"] > 30, dict(without)
+        await live.admin.execute(
+            "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today(),
+        )
+        req = live.router.WaterLedgerUpsertRequest(ledger_date=yesterday.isoformat(), **note)
+        await live.router.upsert_water_ledger(
+            req=req, field_id=live.field_id, user=_user(live.tenant, live.farmer)
+        )
+        await live.worker()
+        row = await live.today_row()
+        assert (row["depletion_mm"], row["decision"]) == (
+            without["depletion_mm"],
+            without["decision"],
+        ), dict(row)
+
+
+async def test_water_stated_beside_a_note_counts_on_its_skipped_day(monkeypatch):
+    """The same entry with 12 mm in it: 12 mm less depletion, and nothing of the day is guessed."""
+    async with Live(monkeypatch) as live:
+        yesterday = _today() - _dt.timedelta(days=1)
+        await live.admin.execute(
+            "UPDATE water_ledger SET ledger_date = $2 WHERE field_id = $1",
+            live.field_id,
+            yesterday - _dt.timedelta(days=1),
+        )
+        seen = {}
+        for mm in (0.0, 12.0):
+            await live.router.upsert_water_ledger(
+                req=live.router.WaterLedgerUpsertRequest(
+                    ledger_date=yesterday.isoformat(), irrigation_mm=mm, stage="tillering"
+                ),
+                field_id=live.field_id,
+                user=_user(live.tenant, live.farmer),
+            )
+            await live.admin.execute(
+                "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+                live.field_id,
+                _today(),
+            )
+            await live.worker()
+            seen[mm] = await live.today_row()
+        assert seen[0.0]["depletion_mm"] - seen[12.0]["depletion_mm"] == pytest.approx(12)
+        for row in seen.values():
+            assert "missing_days_irrigation" not in row["decision"], row["decision"]
+
+
 async def test_another_tenants_report_is_404_and_changes_nothing(monkeypatch):
     from fastapi import HTTPException
 
