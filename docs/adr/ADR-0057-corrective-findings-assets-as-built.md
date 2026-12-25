@@ -48,11 +48,22 @@ What it did not hold:
    id and digest, and the comparison is stored with it. A version that differs is refused until it
    carries a reason, and the database refuses a comparison that leaves a measured value or a
    difference out. A design quantity nobody measured is stored as `as_built_unknown`.
-   The only writer of `irrigation_system_specifications` stores two quantities, the irrigated area
-   and the application efficiency. So a measured flow or length usually has nothing to be compared
-   with. Every version says how many measured quantities were compared and which were not, and one
-   with none reads `nothing_compared`, never a match.
-   A specification names a field, not an asset. Where the asset's irrigation row leads to a field,
+   Every version says how many measured quantities were compared and which were not, and one with
+   none reads `nothing_compared`, never a match.
+   The design of an asset is written by sahool-platform, which owns
+   `irrigation_system_specifications`: a request with `record: "asset_design"` to the existing
+   `POST /api/v1/irrigation/engineering/commissioning/certificates` (added on 2026-12-25, after the
+   acceptance above, which does not cover it). It names the asset, a field of the asset's farm, the
+   drawing, and any of: flow, pressure, power, length, depth, internal diameter, volume, irrigated
+   area, application efficiency. The key fixes the unit; what the drawing does not say is left out.
+   A newer design is one entered later, whatever the date on the drawing. A design follows its field:
+   when the field moves to another farm, the asset's list no longer shows it.
+   The design is declared by a person: nobody checks the drawing. A retired asset, a road, a
+   building, or an asset whose irrigation row is of another field takes none, and an as-built of
+   another asset cannot name it. The register lists each asset's designs with what an as-built needs
+   to name one. A manual irrigation plan still stores its own two quantities, the area and the
+   efficiency, for a field and no asset.
+   Where the asset's irrigation row leads to a field,
    the specification must be of that field (`same_field`). Where nothing links the asset to a
    field, the version stores `not_checkable`. A road or a building takes no irrigation
    specification.
@@ -60,6 +71,14 @@ What it did not hold:
    under the existing `/api/v1/field-tasks/` gateway location, so nginx and the platform's route
    budget are unchanged. No permission is added. A caller who is not an owner needs an active
    `farm_access_grants` row for the farm (ADR-0053), whatever `SAHOOL_FARM_SCOPE_ENFORCE` says.
+8. **A due date that passes is told once.** Added on 2026-12-25, after the acceptance above, which
+   does not cover it. The platform's scheduler reads the findings every hour and never writes them.
+   An overdue finding becomes one row in `alerts` and one `alert.created` event in the same
+   transaction: if the event cannot be written the alert is not kept, and the next hour tries again.
+   The finding's severity sets the alert's (`critical`, then `warning` for major, `info` for minor).
+   Work on the finding does not repeat it. Closing the finding or giving it another date resolves
+   the alert, and a second delay is told again, also when the new date came and went between two
+   runs. An alert that was resolved otherwise is not told again until the finding changes.
 
 ## Alternatives
 
@@ -76,8 +95,18 @@ What it did not hold:
   route. The clause is stored as declared and every answer says `declared_not_checked`.
 - **A reference to `irrigation_mainlines`.** Left out: no code writes that table.
 
+- **An event from field-management-service itself.** Refused: nothing is written when a date passes,
+  and that service has no scheduler and no alerts. The platform has both.
+
 ## Limits
 
+- The alert's text is read in the platform. Outside it, people whose notification preferences list
+  `alert.created` are only told that there is an alert: the event carries its type, field and
+  severity, and the notification agent prints neither them nor the finding, as for every
+  `alert.created`. The finding's named owner is not addressed in person. A pass can be up to an
+  hour late.
+- `api/routers/policy_learning.py` counts a resolved alert as useful to people. The alerts resolved by this
+  job are counted there too, under the type `other`.
 - A writer with raw SQL can post-date `recorded_at` on inspection evidence (v274 does not set it),
   and so make old evidence look newer than the action. The inspection routes never write it.
 - The parent-cycle check relies on READ COMMITTED, which the service uses. Two writers under

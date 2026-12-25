@@ -374,21 +374,27 @@ async def get_reclamation(field_id: str, x_agent_token: str = Header(None)):
         field_id, x_agent_token, "soil_reclamation_assessments", "reclamation assessment not found"
     )
     provenance = out.get("provenance")
-    if (
-        not isinstance(provenance, dict)
-        or provenance.get("drainage_need_source") != "stored_drainage_assessment"
+    if not isinstance(provenance, dict) or provenance.get("drainage_need_source") not in (
+        "stored_drainage_assessment",
+        "caller_asserted",
     ):
         return out
     tenant = _tenant()
+    # The caller's own statement is taken only while the field has no stored assessment: once one
+    # exists, it is what a new assessment would be made on.
+    asserted = provenance["drainage_need_source"] == "caller_asserted"
     source_id = provenance.get("drainage_assessment_product_id")
     expected_digest = provenance.get("drainage_assessment_snapshot_digest")
     status = "unproven"
     if (
-        isinstance(source_id, str)
-        and source_id.strip()
-        and isinstance(expected_digest, str)
-        and len(expected_digest) == 64
-        and all(c in "0123456789abcdef" for c in expected_digest)
+        (
+            asserted
+            or isinstance(source_id, str)
+            and source_id.strip()
+            and isinstance(expected_digest, str)
+            and len(expected_digest) == 64
+            and all(c in "0123456789abcdef" for c in expected_digest)
+        )
         and out.get("tenant_id") == tenant
         and out.get("field_id") == field_id
     ):
@@ -403,7 +409,8 @@ async def get_reclamation(field_id: str, x_agent_token: str = Header(None)):
             and current.get("field_id") == field_id
         ):
             if (
-                current.get("product_id") != source_id
+                asserted
+                or current.get("product_id") != source_id
                 or _drainage_snapshot_digest(current) != expected_digest
             ):
                 status = "changed"

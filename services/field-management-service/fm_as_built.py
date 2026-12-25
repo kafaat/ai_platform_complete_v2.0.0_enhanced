@@ -1,11 +1,10 @@
 """What was installed against what was designed (v320, ADR-0057). Pure: no database, no I/O.
 
-A design is a stored irrigation specification (v185). Its only writer today is sahool-platform's
-``persist_manual_specification``, which stores two quantities, ``irrigated_area_ha`` and
-``application_efficiency``, beside identity and provenance. So most of what a person measures (a
-flow, a length) has no design value to be compared with. ``summary`` says how many measured
-quantities were compared, and a version with none never reads as matching its design. The
-comparison itself is generic: a quantity a later writer stores is compared without a change here.
+A design is a stored irrigation specification (v185), written by sahool-platform. One of an asset
+(``asset_design``) holds the quantities its drawing states: a flow, a length, a pressure. One of a
+manual irrigation plan holds only ``irrigated_area_ha`` and ``application_efficiency``. What a
+person measures and the design does not state has nothing to be compared with: ``summary`` says how
+many measured quantities were compared, and a version with none never reads as matching its design.
 
 A measurement of a design quantity uses the design's key, whose name fixes the unit. Nothing is
 rounded and no tolerance is applied: whether a difference is acceptable is a person's decision,
@@ -40,6 +39,7 @@ NOT_A_QUANTITY = frozenset(
         "field_id",
         "season_id",
         "system_id",
+        "asset_id",
         "evidence_level",
         "source_reference",
         "observed_at",

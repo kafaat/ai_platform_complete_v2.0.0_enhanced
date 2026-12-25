@@ -3,8 +3,7 @@
 ميزة «بطاقة المحصول»: تعرض المعرفة المرجعيّة المُهيكَلة (محايدة الموقع) لبطاقات
 المحاصيل (فيزياء/فسيولوجيا: Kc، ملوحة، حراري، حاكمات) وبطاقات الأصناف المحلّية
 (UPOV/Bioversity: جواز + تمايز + صفات)، من ``core.crop_cards`` (ملفّات YAML مُتحقَّقة،
-بلا قاعدة بيانات). مُقيَّدة بالدور (FIELD_VIEW) اتّساقاً مع لوحات الحقل المرجعيّة.
-"""
+بلا قاعدة بيانات). مُقيَّدة بالدور (FIELD_VIEW) اتّساقاً مع لوحات الحقل المرجعيّة."""
 
 from __future__ import annotations
 
@@ -26,6 +25,7 @@ from core.variety_suitability import (
 )
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from api.api_models import VarietySalinityQuery
 from api.platform_runtime import require_permission
 
 router = APIRouter()
@@ -84,14 +84,14 @@ async def variety_card_detail(
 @router.get("/api/v1/crop-cards/variety/{variety_id}/salinity-suitability")
 async def variety_salinity_suitability(
     variety_id: str,
-    ece: float = Query(description="ملوحة التربة/الماء المقيسة ECe (dS/m)"),
+    measurement: VarietySalinityQuery = Query(),
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """ملاءمة ملوحة حقل لصنف: عتبة الصنف (عتبة المحصول + معامل تحمّل الصنف) مقابل
     القياس + خسارة الغلّة المتوقّعة (Maas-Hoffman). 404 إن جُهِل الصنف."""
     if load_variety_card(variety_id) is None:
         raise HTTPException(status_code=404, detail="بطاقة الصنف غير موجودة")
-    return salinity_suitability(variety_id, ece)
+    return salinity_suitability(variety_id, measurement.ece)
 
 
 @router.get("/api/v1/crop-cards/variety/{variety_id}/expected-harvest")

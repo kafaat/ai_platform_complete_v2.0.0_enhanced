@@ -34,6 +34,8 @@ from core.engines.fuzzy import (
     TrapezoidParams,
     trapezoidal_score,
 )
+from shared.agronomy.numeric_validation import finite_number
+from shared.agronomy.suitability import weighted_mean
 
 
 class SuitabilityClass(str, Enum):
@@ -56,7 +58,12 @@ class GoverningFactor:
     source: str
 
     def passes(self) -> bool:
-        return self.min_acceptable <= self.value <= self.max_acceptable
+        value = finite_number(self.value, self.name)
+        lower = finite_number(self.min_acceptable, "min_acceptable")
+        upper = finite_number(self.max_acceptable, "max_acceptable")
+        if lower > upper:
+            raise ValueError("invalid governing interval")
+        return lower <= value <= upper
 
 
 @dataclass
@@ -90,7 +97,10 @@ def _confidence_from_errors(errors: list[float]) -> Confidence:
     """Weakest link: confidence driven by the largest measurement error."""
     if not errors:
         return Confidence.LOW
-    worst = max(errors)
+    validated = [finite_number(e, "measurement_error") for e in errors]
+    if min(validated) < 0:
+        raise ValueError("measurement_error must be non-negative")
+    worst = max(validated)
     if worst <= 0.10:
         return Confidence.HIGH
     if worst <= 0.25:
@@ -124,12 +134,11 @@ def evaluate_suitability(
         )
 
     # --- Gate 1b: weighted modifying factors ---
-    total_w = sum(m.weight for m in modifying) or 1.0
-    score = 0.0
+    components = []
     breakdown = []
     for m in modifying:
         s = m.score()
-        score += s * m.weight
+        components.append((s, m.weight))
         breakdown.append(
             {
                 "factor": m.name_ar,
@@ -140,7 +149,7 @@ def evaluate_suitability(
                 "source": m.source,
             }
         )
-    final = (score / total_w) * 100.0
+    final = weighted_mean(components) * 100.0
 
     if final >= 85:
         cls = SuitabilityClass.S1

@@ -716,24 +716,24 @@ tables:
   corrective_findings:
     owner: field-management-service
     writers: [field-management-service]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v320_corrective_findings_assets_as_built.sql"
   corrective_finding_events:
     owner: field-management-service
     writers: [field-management-service]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v320_corrective_findings_assets_as_built.sql"
   farm_assets:
     # The v320 guards also read irrigation_projects and irrigation_water_sources, in SQL and under
     # the caller's policies, to find the farm and the field of the irrigation row an asset names.
     owner: field-management-service
     writers: [field-management-service]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v320_corrective_findings_assets_as_built.sql"
   farm_asset_revisions:
     owner: field-management-service
     writers: [field-management-service]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v320_corrective_findings_assets_as_built.sql"
   asset_as_built_versions:
     owner: field-management-service

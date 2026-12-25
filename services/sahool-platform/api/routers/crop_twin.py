@@ -42,6 +42,7 @@ from api.irrigation_mpc import ForecastDay, plan_irrigation
 from api.irrigation_policy import PolicyContext, resolve_policy
 from api.platform_runtime import get_current_user, tenant_connection
 from api.season_simulation import crop_gdd_policy
+from api.soil_hydraulic_client import read_reclamation_context
 from api.soil_water import soil_water_params
 from api.unified_decision import unified_decision
 from api.water_balance import kc_from_ndvi, kc_map_for_crop
@@ -418,6 +419,18 @@ async def _field_at_point(
 
 
 async def _preview_spatial_context(req: CropDecisionRequest, user: UserSchema):
+    req, context = await _point_context(req, user)
+    read = await read_reclamation_context(user, req.field_id)
+    if read:
+        geometry, evidence = read
+        context.setdefault("field_geometry", geometry)
+        context.update(
+            field_id=req.field_id, tenant_id=str(user.tenant_id), reclamation_evidence=evidence
+        )
+    return req, context
+
+
+async def _point_context(req: CropDecisionRequest, user: UserSchema):
     """Resolve the point before field-dependent composition; release the DB before retrieval."""
     if req.georag is None:
         return req, {}

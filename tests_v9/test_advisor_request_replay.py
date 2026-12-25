@@ -1363,3 +1363,69 @@ async def test_shard_byte_quota_returns_each_answer_once(monkeypatch, advisor):
     assert dropped.status_code == 409
     assert dropped.json()["detail"] == "advisor_response_not_retained"
     assert len(audit) == 2
+
+
+@pytest.mark.parametrize("current", ["unchanged", "missing", "changed", "revoked"])
+async def test_cached_soil_answer_requires_current_owner_evidence(advisor, monkeypatch, current):
+    from shared.contracts.soil.reclamation_evidence import _digest
+
+    client, _, audit, _ = advisor
+    real_client = httpx.AsyncClient
+    authorization = "Bearer " + make_token(user_id="farmer-1", role="farmer", tenant_id=TENANT)
+    headers = {**HEADERS, "Authorization": authorization}
+    block = {
+        "source": "soil-service",
+        "tenant_id": TENANT,
+        "field_id": FIELD,
+        "geometry_hash": "e" * 64,
+        "execution_authorized": False,
+        "local_compliance_evaluated": False,
+        "input_quality": "caller_supplied_unverified",
+        "gypsum": {"gypsum_t_per_ha": 15.668},
+    }
+    block["evidence_digest"] = _digest(block)
+    checks = []
+
+    async def execute(request, *, save_agent_tool_audit, **_):
+        save_agent_tool_audit({"field_id": request.field_id, "outcome": "called"})
+        return {"reclamation_evidence": block, "answer_ar": "تقدير الجبس 15.668 طن/هكتار"}
+
+    def owner(request):
+        assert request.headers["Authorization"] == authorization
+        assert request.headers["X-User-Id"] == "farmer-1"
+        assert request.url.params["replay_authorization"] == "true"
+        assert request.url.params["engine_proposals"] == "true"
+        receipt = {
+            "status": "authorized",
+            "tenant_id": TENANT,
+            "field_id": FIELD,
+            "user_id": "farmer-1",
+        }
+        if request.url.params.get("reclamation_replay") == "true":
+            checks.append(current)
+            if current == "revoked":
+                return httpx.Response(409)
+            if current != "missing":
+                receipt["reclamation_digest"] = (
+                    block["evidence_digest"] if current == "unchanged" else "0" * 64
+                )
+        return httpx.Response(200, json=receipt)
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", execute)
+    monkeypatch.setattr(
+        advisor_request, "authorize_advisor_replay", runtime.authorize_advisor_replay
+    )
+    monkeypatch.setattr(runtime, "AGENT_TOKEN", "test-service-token")
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", "a" * 32)
+    monkeypatch.setattr(
+        runtime.httpx, "AsyncClient", lambda: real_client(transport=httpx.MockTransport(owner))
+    )
+    first = await client.post("/v1/chat", headers=headers, json=REQUEST)
+    assert first.status_code == 200 and "15.668" in first.text and not checks
+    second = await client.post("/v1/chat", headers=headers, json=REQUEST)
+    if current == "unchanged":
+        assert second.status_code == 200 and second.json() == first.json()
+    else:
+        assert second.status_code == 409
+        assert "15.668" not in second.text and "reclamation_evidence" not in second.text
+    assert len(audit) == 1 and checks == [current]

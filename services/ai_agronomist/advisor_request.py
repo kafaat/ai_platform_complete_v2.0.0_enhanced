@@ -13,6 +13,7 @@ from fastapi import Header, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
+from shared.contracts.soil.reclamation_evidence import verified_reclamation
 from shared.security.gateway_deps import require_authenticated_user
 
 from .agent_stores import (
@@ -255,6 +256,24 @@ async def run_advisor_request(
     except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
+        # Cached prose can contain the estimate. Refuse the entire answer when
+        # the delegated actor can no longer read the identical owner snapshot.
+        if "reclamation_evidence" in cached:
+            block = cached["reclamation_evidence"]
+            if (
+                not req.field_id
+                or not actor_headers.get("Authorization")
+                or actor_headers.get("X-User-Id") != user_id
+                or not verified_reclamation(block, tenant_id=tenant_id, field_id=req.field_id)
+            ):
+                raise HTTPException(409, "advisor_soil_snapshot_unavailable")
+            await authorize_advisor_replay(
+                tenant_id=tenant_id,
+                field_id=req.field_id,
+                voice_read_only=req.voice_read_only,
+                actor_headers=actor_headers,
+                reclamation_digest=block["evidence_digest"],
+            )
         return cached
     if token is None:
         raise HTTPException(503, "advisor_idempotency_store_unavailable")

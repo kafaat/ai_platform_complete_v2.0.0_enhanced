@@ -268,6 +268,13 @@ def _on_segment(p: tuple[float, float], a: tuple[float, float], b: tuple[float, 
     return min(a[0], b[0]) <= p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
 
 
+def _edge_distance(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    along = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
+    along = min(1.0, max(0.0, along))
+    return math.hypot(p[0] - a[0] - along * dx, p[1] - a[1] - along * dy)
+
+
 def _orient(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> int:
     """Sign of the turn a→b→c (+1 left, −1 right, 0 collinear), exact near zero.
 
@@ -420,6 +427,18 @@ class FieldBoundary:
 
     def rings(self) -> tuple[Ring, ...]:
         return (self.outer, *self.holes)
+
+    def covers_mark(self, x: float, y: float, accuracy_m: float = 0.0) -> bool:
+        """Survey marks may lie on an edge, never outside the field nor inside an exclusion.
+
+        A mark is on an edge when it is no farther from it than its own stated accuracy: a
+        projected edge and a measured mark never agree to the last digit.
+        """
+        if any(_edge_distance((x, y), a, b) <= accuracy_m for a, b in _edges(self)):
+            return True
+        return _inside_or_on((x, y), self.outer) and not any(
+            _inside_or_on((x, y), hole) for hole in self.holes
+        )
 
 
 @dataclass(frozen=True)
@@ -1180,6 +1199,12 @@ def compute_earthworks_from_rtk(
     min_points_per_cell: int = 1,
     on_grade_tolerance_m: float | None = None,
     check_survey: SurveyIntakeResult | None = None,
+    swell_pct: float | None = None,
+    shrink_pct: float | None = None,
+    topsoil_strip_depth_m: float | None = None,
+    topsoil_scope: str | None = None,
+    section: dict | None = None,
+    report_point_distance: bool = False,
 ) -> dict:
     """Consume the validated RTK intake directly in the earthworks engine.
 
@@ -1227,7 +1252,27 @@ def compute_earthworks_from_rtk(
         horizontal_unit="m",
         vertical_unit="m",
     )
-    result = compute_earthworks(surface, boundary, plane, on_grade_tolerance_m=on_grade_tolerance_m)
+    result = compute_earthworks(
+        surface,
+        boundary,
+        plane,
+        on_grade_tolerance_m=on_grade_tolerance_m,
+        swell_pct=swell_pct,
+        shrink_pct=shrink_pct,
+        topsoil_strip_depth_m=topsoil_strip_depth_m,
+        topsoil_scope=topsoil_scope,
+    )
+    if section is not None:
+        from shared.farmland_gis import section_report
+
+        result["sections"] = section_report(
+            revision=result["source_digest"],
+            surface=surface,
+            plane=plane,
+            boundary=boundary,
+            cross_section=cross_section,
+            **section,
+        )
     if check_survey is not None:
         # Distinct point IDs and locations do not prove independent field acquisition.
         # Report sample errors separately; never change volumes or assert accuracy.
@@ -1248,6 +1293,18 @@ def compute_earthworks_from_rtk(
         "min_points_per_cell": grid["min_points_per_cell"],
         "grid_accuracy_verified": False,
     }
+    if report_point_distance:
+        # "Measured" only says that a point lies within the search radius the caller chose.
+        excluded = set(grid["excluded_outlier_ids"])
+        used = [(p.x, p.y) for p in survey.accepted if p.point_id not in excluded]
+        result["rtk_grid_provenance"]["farthest_cell_from_point_m"] = max(
+            (
+                min(math.dist(surface.cell_centre(r, c), point) for point in used)
+                for r, c in member_cells(surface, boundary)
+                if 0 <= r < surface.rows and 0 <= c < surface.cols and surface.z[r][c] is not None
+            ),
+            default=None,
+        )
     # QuantityItem in the existing lifecycle feasibility contract forbids extra
     # fields. Project only complete, costable design quantities; keep coverage
     # and descriptive evidence in the original result rather than silently

@@ -83,7 +83,6 @@ import SpecialtyCropsCard from '../components/fieldview/SpecialtyCropsCard';
 import DistrictsWeatherCard from '../components/fieldview/DistrictsWeatherCard';
 import AgronomyConsistencyCard from '../components/fieldview/AgronomyConsistencyCard';
 import CropPropagationCard from '../components/fieldview/CropPropagationCard';
-import GisTemporalOpsCard from '../components/fieldview/GisTemporalOpsCard';
 import LearningEvidenceCard from '../components/fieldview/LearningEvidenceCard';
 import ClimateRiskCard from '../components/fieldview/ClimateRiskCard';
 import type { EvidenceAvailability } from '../lib/fieldObjectiveEngine';
@@ -139,6 +138,8 @@ import { buildPivotDrawFeature, summarizePivotDesign, createDrawingFeatureOfflin
 // العرض ثلاثيّ الأبعاد مقسوم بالكود — لا يُحمَّل إلا عند تفعيل وضع التضاريس،
 // فلا يُثقِل الحزمة الأساسيّة (يحوي مستقبلاً maplibre-gl الثقيل).
 const FarmerMetricsCard = lazy(() => import('../components/fieldview/FarmerMetricsCard'));
+const GisTemporalOpsCard = lazy(() => import('../components/fieldview/GisTemporalOpsCard'));
+const LevellingDesignCard = lazy(() => import('../components/fieldview/LevellingDesignCard'));
 const TerrainView3D = lazy(() => import('../components/maphub/TerrainView3D'));
 
 // محرّك MapLibre GL (WebGL) — إثبات مفهوم المرحلة 2 خلف عَلَم MAP_ENGINE. مقسوم
@@ -2937,6 +2938,16 @@ function MapHubCore() {
       )}
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (
+        <Suspense fallback={<LoadingState message="جارٍ تحميل تصميم التسوية…" />}>
+          <LevellingDesignCard
+            key={JSON.stringify([drawingOwnerScope, selected.id, selected.geometry])}
+            fieldId={selected.id}
+            authScope={drawingOwnerScope}
+          />
+        </Suspense>
+      )}
+
+      {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <FieldEconomicsCard
           key={JSON.stringify([drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
@@ -3153,7 +3164,9 @@ function MapHubCore() {
       {/* عمليّات GIS الهندسيّة + التحكيم الزمني + محاكاة ماذا-لو + مخاطر المرحلة +
           إعادة البناء + رابط النَّسَب + تحليل التجارب (P3، خلف أعلام ميزات). */}
       {selected && fieldMode === 'expert' && (
-        <GisTemporalOpsCard fieldId={fieldId ?? null} cropLabel={selected.crop} enabled={expertMode} />
+        <Suspense fallback={<LoadingState message="جارٍ تحميل العمليات المكانية الزمنية…" />}>
+          <GisTemporalOpsCard fieldId={fieldId ?? null} cropLabel={selected.crop} enabled={expertMode} />
+        </Suspense>
       )}
 
       {/* التعلُّم والدليل (P3، إرشاديّ صرف): تفعيل التعلُّم · معايرة · مزج سابقة · عتبات ·

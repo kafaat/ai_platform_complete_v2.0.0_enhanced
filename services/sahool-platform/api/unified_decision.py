@@ -20,6 +20,7 @@ import json
 import math
 from typing import Any
 
+from shared.contracts.soil.reclamation_evidence import verified_reclamation
 from shared.knowledge.georag_evidence import (
     envelope_annotations_valid,
     envelope_valid,
@@ -363,6 +364,7 @@ def unified_decision(
     georag_evidence: dict | None = None,
     field_geometry: dict | None = None,
     zone_id: str | None = None,
+    reclamation_evidence: dict | None = None,
 ) -> dict:
     """يؤلّف قراراً موحّداً من حالات محسوبة مسبقاً — نقيّ حتميّ.
 
@@ -498,6 +500,17 @@ def unified_decision(
         georag = not_supplied_envelope("georag_envelope_invalid")
     else:
         georag = georag_evidence
+    # Field-wide P3 screening cannot ground a zone, change a plan or raise confidence.
+    include_reclamation = (
+        zone_id is None
+        and bool(geometry_hash)
+        and (state_field is None or state_field == decision_field)
+        and (field_state or {}).get("tenant_id", tenant_id) == tenant_id
+        and (field_state or {}).get("zone_id") is None
+        and (field_state or {}).get("geometry_hash", geometry_hash) == geometry_hash
+        and verified_reclamation(reclamation_evidence, tenant_id=tenant_id, field_id=decision_field)
+        and reclamation_evidence["geometry_hash"] == geometry_hash
+    )
     decision_scope = {
         "field_id": decision_field,
         "zone_id": zone_id,
@@ -535,6 +548,7 @@ def unified_decision(
         "nutrient_salinity_ledger": nutrient_ledger,
         "spectral_action_candidate": spectral_candidate,
         "precision_yield_response": yield_response,
+        **({"reclamation_evidence": reclamation_evidence} if include_reclamation else {}),
         "georag_evidence": georag,
         "decision_scope": decision_scope,
     }

@@ -29,7 +29,14 @@ from pydantic import (
 from api.irrigation_commissioning_runtime import tested_flow_m3_h
 from api.irrigation_network import HourlyScenario, PumpingTest, simulate_hours
 from shared import automatic_irrigation_run as automatic_run
-from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
+from shared.agronomy.numeric_validation import (
+    MIN_APPLICATION_EFFICIENCY,
+    FiniteNumber,
+    FiniteNumericInput,
+    validate_finite_result,
+)
+from shared.contracts.soil.drainage_design import DrainSpacingScenario
+from shared.precision_agriculture.nutrient_units import concentration_mg_l
 from shared.security.specialty_authority import same_actor
 
 # Catch-can diagnostics are local to the irrigation engineering workspace.
@@ -174,8 +181,8 @@ class IrrigationSystemSpecification(BaseModel):
     adapter_type: str | None = None
     execution_mode: ExecutionMode = ExecutionMode.RECOMMENDATION_ONLY
 
-    irrigated_area_ha: float = Field(gt=0)
-    application_efficiency: float = Field(default=0.8, gt=0, le=1)
+    irrigated_area_ha: FiniteNumber = Field(gt=0)
+    application_efficiency: FiniteNumber = Field(default=0.8, gt=0, le=1)
     available_hours_per_day: float = Field(default=24.0, gt=0, le=24)
     design_flow_lps: float | None = Field(default=None, gt=0)
     measured_flow_lps: float | None = Field(default=None, gt=0)
@@ -412,7 +419,7 @@ class CropWaterContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
     crop_type: str | None = None
     growth_stage: str | None = None
-    kc: float | None = Field(default=None, gt=0, le=2.5)
+    kc: FiniteNumber | None = Field(default=None, gt=0, le=2.5)
     root_depth_m: float | None = Field(default=None, gt=0, le=5)
     allowable_depletion_fraction: float | None = Field(default=None, gt=0, le=1)
 
@@ -420,18 +427,18 @@ class CropWaterContext(BaseModel):
 class SoilWaterContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
     soil_type: str | None = None
-    taw_mm: float | None = Field(default=None, ge=0)
+    taw_mm: FiniteNumber | None = Field(default=None, ge=0)
     raw_mm: float | None = Field(default=None, ge=0)
-    depletion_mm: float | None = Field(default=None, ge=0)
+    depletion_mm: FiniteNumber | None = Field(default=None, ge=0)
     infiltration_rate_mm_h: float | None = Field(default=None, gt=0)
     moisture_quality: EvidenceLevel = EvidenceLevel.UNKNOWN
 
 
 class WeatherWaterContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    et0_mm_day: float | None = Field(default=None, ge=0)
-    forecast_days: float = Field(default=1.0, gt=0, le=14)
-    effective_rain_mm: float = Field(default=0.0, ge=0)
+    et0_mm_day: FiniteNumber | None = Field(default=None, ge=0)
+    forecast_days: FiniteNumber = Field(default=1.0, gt=0, le=14)
+    effective_rain_mm: FiniteNumber = Field(default=0.0, ge=0)
     forecast_quality: EvidenceLevel = EvidenceLevel.UNKNOWN
 
 
@@ -447,7 +454,7 @@ class PipeFittingsInput(BaseModel):
 class InteractiveWaterDemandInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: str = Field(default="sahool", pattern=r"^(sahool|manual)$")
-    manual_net_depth_mm: float | None = Field(default=None, gt=0)
+    manual_net_depth_mm: FiniteNumber | None = Field(default=None, gt=0)
     crop: CropWaterContext = Field(default_factory=CropWaterContext)
     soil: SoilWaterContext = Field(default_factory=SoilWaterContext)
     weather: WeatherWaterContext = Field(default_factory=WeatherWaterContext)
@@ -501,7 +508,47 @@ def _assess_deficit_scenario(scenario: DeficitScenarioInput) -> dict[str, Any]:
     }
 
 
-class InteractiveIrrigationCalculationRequest(BaseModel):
+class FertigationScenario(BaseModel):
+    """Compare a supplied elemental N mass with a declared window. Never select a dose."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    recipe_ref: EvidenceText
+    nitrogen_kg: float = Field(gt=0)
+    injection_fraction: float = Field(gt=0, le=1)
+    max_concentration_mg_l: float | None = Field(default=None, gt=0)
+
+    def estimate(self, system: IrrigationSystemType, gross_m3: float) -> dict[str, Any]:
+        result = {
+            **self.model_dump(),
+            "status": "not_evaluated",
+            "input_quality": "operator_supplied_unverified",
+            "injection_water_m3": None,
+            "concentration_mg_l": None,
+            "whole_irrigation_average_mg_l": None,
+            "exceeds_declared_limit": None,
+            "requires_agronomist_review": True,
+            "execution_authorized": False,
+        }
+        if gross_m3 == 0:
+            return {**result, "reason": "no_water_need"}
+        if system != IrrigationSystemType.DRIP:
+            return {**result, "reason": "unsupported_system"}
+
+        window = gross_m3 * self.injection_fraction
+        during = concentration_mg_l(self.nitrogen_kg, window)
+        limit = self.max_concentration_mg_l
+        return {
+            **result,
+            "status": "estimated",
+            "reason": None,
+            "injection_water_m3": window,
+            "concentration_mg_l": during,
+            "whole_irrigation_average_mg_l": concentration_mg_l(self.nitrogen_kg, gross_m3),
+            "exceeds_declared_limit": None if limit is None else during > limit,
+        }
+
+
+class InteractiveIrrigationCalculationRequest(FiniteNumericInput):
     model_config = ConfigDict(extra="forbid")
     specification: IrrigationSystemSpecification
     water_demand: InteractiveWaterDemandInput
@@ -510,6 +557,8 @@ class InteractiveIrrigationCalculationRequest(BaseModel):
     installed_motor_power_kw: float | None = Field(default=None, gt=0)
     uniformity_survey: UniformitySurvey | None = None
     deficit_scenario: DeficitScenarioInput | None = None
+    drainage_design: DrainSpacingScenario | None = None
+    fertigation_scenario: FertigationScenario | None = None
 
 
 class InteractiveIrrigationCalculationResult(BaseModel):
@@ -659,18 +708,18 @@ def calculate_interactive_irrigation_engineering(
         if blockers
         else (QualityStatus.DEGRADED if warnings or assumptions else QualityStatus.PASS)
     )
+    gross_m3 = (
+        net_depth_mm
+        / req.specification.application_efficiency
+        * req.specification.irrigated_area_ha
+        * 10.0
+    )
     calc.update(
         {
             "net_depth_mm": round(net_depth_mm, 4),
             "gross_depth_mm": round(net_depth_mm / req.specification.application_efficiency, 4),
             "net_volume_m3": round(net_depth_mm * req.specification.irrigated_area_ha * 10.0, 3),
-            "gross_volume_m3": round(
-                net_depth_mm
-                / req.specification.application_efficiency
-                * req.specification.irrigated_area_ha
-                * 10.0,
-                3,
-            ),
+            "gross_volume_m3": round(gross_m3, 3),
             "minor_fittings_loss_m": round(fittings_loss_m, 4),
             "required_tdh_m": round(tdh_m, 4) if tdh_m is not None else None,
             "required_pressure_bar": round(required_pressure_bar, 4)
@@ -691,6 +740,24 @@ def calculate_interactive_irrigation_engineering(
         calc["runtime_h"] = round(calc["gross_volume_m3"] / calc["flow_m3_h"], 4)
 
     request_payload = req.model_dump(mode="json")
+    # Keep both the legacy response shape and the digest when no extra evidence was supplied.
+    design = {}
+    if req.drainage_design is None:
+        request_payload.pop("drainage_design")
+    else:
+        design["drainage_design"] = {
+            **req.drainage_design.assessment(),
+            "input_quality": "operator_supplied_unverified",
+            "execution_authorized": False,
+        }
+    nutrients = {}
+    if req.fertigation_scenario is None:
+        request_payload.pop("fertigation_scenario")
+    else:
+        # Use the actual net demand before rounding, never the positive hydraulic placeholder.
+        nutrients["fertigation_scenario"] = req.fertigation_scenario.estimate(
+            req.specification.system_type, gross_m3
+        )
     uniformity = None
     if req.uniformity_survey is None:
         # Preserve the pre-existing digest for requests without a survey.
@@ -706,6 +773,8 @@ def calculate_interactive_irrigation_engineering(
 
     payload = {
         "request": request_payload,
+        **design,
+        **nutrients,
         "status": status.value,
         "calculations": calc,
         "warnings": sorted(set(warnings)),
@@ -714,6 +783,8 @@ def calculate_interactive_irrigation_engineering(
         "assumptions": assumptions,
         "input_quality": critical_quality,
     }
+    if nutrients or design:
+        validate_finite_result(payload)
     if uniformity is not None:
         payload["uniformity"] = uniformity
     if deficit_scenario is not None:
@@ -722,6 +793,7 @@ def calculate_interactive_irrigation_engineering(
         status=status,
         calculations=calc,
         water_demand={
+            **nutrients,
             **({"deficit_scenario": deficit_scenario} if deficit_scenario is not None else {}),
             "mode": req.water_demand.mode,
             "crop_type": req.water_demand.crop.crop_type,
@@ -739,6 +811,7 @@ def calculate_interactive_irrigation_engineering(
             "split_application_recommended": split_application,
         },
         hydraulics={
+            **design,
             **({"uniformity": uniformity} if uniformity is not None else {}),
             "flow_source": flow_source,
             "flow_m3_h": calc.get("flow_m3_h"),
@@ -902,7 +975,7 @@ class IrrigationMachineInput(BaseModel):
         return self.wetted_area_ha
 
 
-class ReservoirBoosterNetworkRequest(BaseModel):
+class ReservoirBoosterNetworkRequest(FiniteNumericInput):
     model_config = ConfigDict(extra="forbid")
     tenant_id: str
     field_id: str

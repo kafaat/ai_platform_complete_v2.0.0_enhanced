@@ -675,7 +675,7 @@ class ReadinessRequest(BaseModel):
     provided_fields: list[str]
 
 
-class CropSuitabilityRequest(BaseModel):
+class _CropFieldConditions(FiniteNumericInput):
     # F-SN-03: the scoring compares ``ec_dsm`` with ECe tolerances (policy input
     # ``Quantity.SOIL_ECE``, shared/agronomy/crop_salinity.py). The request says so, and
     # metadata it cannot honour (another EC quantity, extraction, medium, temperature) is
@@ -683,13 +683,30 @@ class CropSuitabilityRequest(BaseModel):
     # labels it ECe) keeps working.
     model_config = ConfigDict(extra="forbid")
 
-    ph: float
-    ec_dsm: float = Field(description="Soil ECe (saturated-paste extract, dS/m at 25 °C)")
+    ph: FiniteNumber = Field(ge=0, le=14)
+    ec_dsm: FiniteNumber = Field(
+        ge=0, description="Soil ECe (saturated-paste extract, dS/m at 25 °C)"
+    )
     ec_quantity: Literal["soil_ece"] = "soil_ece"
-    season_rain_mm: float | None = None
-    temp_mean_c: float | None = None
+    season_rain_mm: FiniteNumber | None = Field(default=None, ge=0)
+    temp_mean_c: FiniteNumber | None = None
     irrigated: bool = True
+
+
+class CropSuitabilityRequest(_CropFieldConditions):
     crops: list[str] | None = None
+
+
+class VarietySalinityQuery(BaseModel):
+    """Reject alternate EC quantities and unsupported measurement metadata."""
+
+    model_config = ConfigDict(extra="forbid")
+    ece: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+        description="ملوحة مستخلص عجينة التربة المشبعة ECe (dS/m عند 25°م)",
+    )
+    ec_quantity: Literal["soil_ece"] = "soil_ece"
 
 
 class WhatIfTempRequest(BaseModel):
@@ -815,13 +832,8 @@ class SeedSourceRequest(BaseModel):
     germination_pct: float | None = None
 
 
-class FieldFitRequest(BaseModel):
+class FieldFitRequest(_CropFieldConditions):
     crop: str
-    ph: float
-    ec_dsm: float
-    season_rain_mm: float | None = None
-    temp_mean_c: float | None = None
-    irrigated: bool = True
 
 
 class InternalAIAdviceEventRequest(BaseModel):

@@ -13065,3 +13065,21 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-25 — معرّف عمليّة المزامنة يعني عمليّةً واحدة
 
 - أُصلحت الفجوة `SYNC-OP-ID-ANSWERS-FOR-ANOTHER-OPERATION-01` في الفرع `claude/sync-op-id-identity-20261225` فوق حامل طلب الدمج 2077. القاعدة في ADR-0053 تحت «The offline journal».
+## 2026-12-25 — رحلة 180 هكتاراً على أحدث كود: محوران من اعتمادٍ واحد لكلٍّ منهما حتى التوصية التالية
+
+- الفرع `claude/farm180-journey-20261225` فوق #2078. اختبار الرحلة 22 حالة: 21 ناجحة و`xfail` صارم واحد ينتظر قراراً.
+- كشف الاختبار ثلاثة أشياء: برنامجٌ منتهٍ لم يبلّغ دورة التعلّم، وبلاغُ صفرٍ يمحو الماء المقيس (أُصلحا)، وحجزٌ بمتوسّط التدفّق (سُجِّل مفتوحاً). التفصيل في `sahool-brain/gaps/registry.md`.
+- لم يُشغَّل صمّام حقيقيّ، ولم تُنشَر خدمة، ولم تُطبَّق هجرة.
+## 2026-12-25 — رقم المستخدم الحقيقيّ في أعمدة uuid
+
+- خطّة الريّ اليدويّ كانت تفشل بـ500 لكلّ حساب حقيقيّ. الحالة والدليل في `sahool-brain/gaps/registry.md` (`PERSON-ID-SENT-TO-UUID-COLUMN-01`)، والعلاج في `services/sahool-platform/api/farm_scope.py`. لا ترحيل ولا نشر.
+
+## 2026-12-25 — تصميم الأصل يُسجَّل بكمّيّاته ويُقارَن بما نُفِّذ
+
+- `asset_design` في مسار شهادات التشغيل القائم يخزّن كمّيّات تصميم الأصل، وتقرؤها `services/field-management-service/fm_farm_assets.py`. الحالة والدليل في `sahool-brain/gaps/registry.md` (`AS-BUILT-DESIGN-HOLDS-TWO-QUANTITIES-01`). لا ترحيل ولا مسار جديد ولا نشر.
+## 2026-12-25 — تنبيهٌ واحد لكلّ مخالفة تجاوزت موعدها
+
+- مهمّة ساعيّة في `services/sahool-platform/api/scheduler.py` تقرأ مخالفات `field-management-service` ولا تكتبها، وتُسوّي التنبيه عند الإغلاق أو عند موعد جديد. القرار 8 في `docs/adr/ADR-0057-corrective-findings-assets-as-built.md`، والحالة في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`، البند 5). لا ترحيل ولا مسار جديد ولا نشر.
+## 2026-12-25 — شاشة ويب للمخالفات والإجراءات التصحيحيّة
+
+- `frontend/src/sections/CorrectiveFindings.tsx` في صفحة المهام. الحالة وما بقي في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`). لا نشر.

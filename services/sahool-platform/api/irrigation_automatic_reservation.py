@@ -2553,25 +2553,20 @@ def run_openings(
     return out
 
 
-async def settle_ended_run(
-    conn: Any, *, tenant_id: str, row: Any, state: dict[str, Any], now: datetime
-) -> tuple[dict[str, Any] | None, list[str]]:
-    """Settle a run's hold once nothing more can open: its answer, and why water is still unknown.
+async def openings_of_run(
+    conn: Any, *, tenant_id: str, plan_id: str, state: dict[str, Any], now: datetime
+) -> tuple[bool, dict[str, str], list[Any]]:
+    """Whether a run is over, what is known of each opening (``run_openings``), and its bookings.
 
-    The run is over when decision-service says it ended, or its window has closed: neither a new
-    opening nor one still waiting is handed out after that. Every opening that may have run must be
-    booked; one that is not keeps the whole hold, by name. ``state`` was read before this
-    transaction, so no opening asked for since then can be missed.
+    It is over when decision-service says it ended, or its window has closed: neither a new opening
+    nor one still waiting is handed out after that. ``state`` was read before this transaction, so
+    no opening asked for since then can be missed.
     """
-    run = state.get("automatic_run")
-    if state.get("dispatch_authorization_id") != row["authorization_id"] or not run:
-        return None, ["RUN_STATE_IS_NOT_THIS_RESERVATIONS"]
     from api.irrigation_closed_loop_runtime import OPEN_COMMANDS
 
+    run = state["automatic_run"]
     ends = _instant(state.get("planned_end"))
     over = bool(run.get("ended_at")) or (ends is not None and now > ends + _PLAN_CLOCK_SKEW)
-    authorization, plan_id = row["authorization_id"], row["execution_plan_id"]
-    await _lock_authorization(conn, tenant_id, authorization)
     commands = await conn.fetch(
         _RUN_COMMANDS_SQL,
         UUID(tenant_id),
@@ -2579,8 +2574,25 @@ async def settle_ended_run(
         sorted(OPEN_COMMANDS),
         list(_NEVER_RAN_DELIVERY_STATES),
     )
-    rows = await conn.fetch(_RUN_BOOKINGS_SQL, UUID(tenant_id), authorization)
+    rows = await conn.fetch(_RUN_BOOKINGS_SQL, UUID(tenant_id), state["dispatch_authorization_id"])
     openings = run_openings(run.get("openings") or [], commands, rows, over=over, now=now)
+    return over, openings, rows
+
+
+async def settle_ended_run(
+    conn: Any, *, tenant_id: str, row: Any, state: dict[str, Any], now: datetime
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Settle a run's hold once nothing more can open: its answer, and why water is still unknown.
+
+    Every opening that may have run must be booked; one that is not keeps the whole hold, by name.
+    """
+    authorization = row["authorization_id"]
+    if state.get("dispatch_authorization_id") != authorization or not state.get("automatic_run"):
+        return None, ["RUN_STATE_IS_NOT_THIS_RESERVATIONS"]
+    await _lock_authorization(conn, tenant_id, authorization)
+    over, openings, rows = await openings_of_run(
+        conn, tenant_id=tenant_id, plan_id=row["execution_plan_id"], state=state, now=now
+    )
     unknown = [
         f"{why}#{number}"
         for number, why in openings.items()

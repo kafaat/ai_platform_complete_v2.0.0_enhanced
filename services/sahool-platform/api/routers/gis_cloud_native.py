@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from api.farm_scope import ON_VISIBLE_RASTER, refuse_ungranted_field
+from api.farm_scope import ON_VISIBLE_RASTER, person_uuid, refuse_ungranted_field
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
 from shared.gis.cloud_native_gis import score_scene_quality
@@ -383,7 +383,7 @@ async def editing_session_undo_redo(
                 """,
                 str(user.tenant_id),
                 req.field_id,
-                str(user.user_id),
+                person_uuid(user.tenant_id, user.user_id),
             )
             current = (
                 dict(row)
@@ -410,7 +410,7 @@ async def editing_session_undo_redo(
                 """,
                 str(user.tenant_id),
                 req.field_id,
-                str(user.user_id),
+                person_uuid(user.tenant_id, user.user_id),
                 json.dumps(updated.get("viewport") or {}),
                 json.dumps(updated.get("enabled_layers") or []),
                 updated.get("active_tool"),
@@ -613,7 +613,7 @@ async def upsert_editing_session(
                 """,
                 str(user.tenant_id),
                 req.field_id,
-                str(user.user_id),
+                person_uuid(user.tenant_id, user.user_id),
                 json.dumps(req.viewport),
                 json.dumps(req.enabled_layers),
                 req.active_tool,
@@ -649,7 +649,7 @@ async def acquire_geometry_lock(
                 """,
                 str(user.tenant_id),
                 req.field_id,
-                str(user.user_id),
+                person_uuid(user.tenant_id, user.user_id),
                 req.ttl_seconds,
                 req.reason,
             )
@@ -675,7 +675,7 @@ async def release_geometry_lock(
                 "DELETE FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 AND locked_by=$3::uuid RETURNING 1",
                 str(user.tenant_id),
                 field_id,
-                str(user.user_id),
+                person_uuid(user.tenant_id, user.user_id),
             )
         return {"released": bool(deleted)}
     except Exception as exc:  # noqa: BLE001

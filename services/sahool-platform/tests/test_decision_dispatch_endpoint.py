@@ -126,7 +126,7 @@ def test_shape_dispatch_row_decodes_jsonb_and_time():
     assert out2["command"] is None
 
 
-def test_unified_flag_off_returns_404(monkeypatch):
+async def test_unified_flag_off_returns_404(monkeypatch):
     from api.routers.decision_dispatch import (
         UnifiedDecisionRequest,
         unified_decision_endpoint,
@@ -135,11 +135,11 @@ def test_unified_flag_off_returns_404(monkeypatch):
     monkeypatch.delenv("SAHOOL_DECISION_DISPATCH", raising=False)
     req = UnifiedDecisionRequest(field_id="f1", signals=[])
     with pytest.raises(HTTPException) as e:
-        unified_decision_endpoint(req=req, user=_USER)
+        await unified_decision_endpoint(req=req, user=_USER)
     assert e.value.status_code == 404
 
 
-def test_unified_reconciles_irrigation_vs_spray(monkeypatch):
+async def test_unified_reconciles_irrigation_vs_spray(monkeypatch):
     from api.routers.decision_dispatch import (
         DomainSignalIn,
         UnifiedDecisionRequest,
@@ -164,7 +164,7 @@ def test_unified_reconciles_irrigation_vs_spray(monkeypatch):
             ),
         ],
     )
-    out = unified_decision_endpoint(req=req, user=_USER)
+    out = await unified_decision_endpoint(req=req, user=_USER)
     assert out["state"] == "ready"
     assert out["dry_run"] is True
     assert out["reconciled_by"] == "u-eval"
@@ -175,7 +175,7 @@ def test_unified_reconciles_irrigation_vs_spray(monkeypatch):
     assert len(out["reconciliations_ar"]) == 2
 
 
-def test_unified_applies_water_optimization(monkeypatch):
+async def test_unified_applies_water_optimization(monkeypatch):
     from api.routers.decision_dispatch import (
         DomainSignalIn,
         UnifiedDecisionRequest,
@@ -192,7 +192,7 @@ def test_unified_applies_water_optimization(monkeypatch):
         ],
         min_mm_for_yield=12.0,  # يفعّل أمثَلة الماء (الشريحة 7)
     )
-    out = unified_decision_endpoint(req=req, user=_USER)
+    out = await unified_decision_endpoint(req=req, user=_USER)
     irr = next(a for a in out["action_plan"] if "irrig" in a["action"])
     # أُمثِلت الكمّيّة إلى حدّ الغلّة تقريباً (خفضٌ مُخطَّط) مع إرفاق المفاضلة.
     assert irr["params"]["water_mm"] <= 20.0
@@ -201,7 +201,7 @@ def test_unified_applies_water_optimization(monkeypatch):
     assert irr["optimization"]["planned_reduction_mm"] >= 0
 
 
-def test_optimization_names_a_planned_reduction_not_water_saved(monkeypatch):
+async def test_optimization_names_a_planned_reduction_not_water_saved(monkeypatch):
     """PLANNED-REDUCTION-NAMED-WATER-SAVED-IN-CROSS-DOMAIN-01: الخفضُ المُخطَّط ليس وفراً.
 
     كان ``optimization.water_saved_mm`` يعرض «المطلوب − المُخطَّط» ماءً موفَّراً قبل أيّ تطبيقٍ
@@ -223,7 +223,7 @@ def test_optimization_names_a_planned_reduction_not_water_saved(monkeypatch):
         ],
         min_mm_for_yield=12.0,
     )
-    out = unified_decision_endpoint(req=req, user=_USER)
+    out = await unified_decision_endpoint(req=req, user=_USER)
     irr = next(a for a in out["action_plan"] if "irrig" in a["action"])
     opt = irr["optimization"]
     assert "water_saved_mm" not in opt
@@ -243,7 +243,7 @@ def test_optimization_names_a_planned_reduction_not_water_saved(monkeypatch):
     assert not any("وُفِّر" in t for t in opt["tradeoffs_ar"])
 
 
-def test_unified_halt_blocks(monkeypatch):
+async def test_unified_halt_blocks(monkeypatch):
     from api.routers.decision_dispatch import (
         DomainSignalIn,
         UnifiedDecisionRequest,
@@ -258,7 +258,7 @@ def test_unified_halt_blocks(monkeypatch):
             DomainSignalIn(domain="governance", action="none", halt=True, reason_ar="PHI"),
         ],
     )
-    out = unified_decision_endpoint(req=req, user=_USER)
+    out = await unified_decision_endpoint(req=req, user=_USER)
     assert out["state"] == "blocked"
     assert out["action_plan"] == []
     assert "PHI" in out["halt_reasons"]
