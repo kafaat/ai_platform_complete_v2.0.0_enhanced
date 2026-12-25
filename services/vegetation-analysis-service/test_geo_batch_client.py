@@ -237,3 +237,25 @@ def test_a_malformed_service_token_never_reaches_the_log(monkeypatch, caplog, to
         asyncio.run(run())
     said = [r.getMessage() for r in caplog.records if r.name == runtime.logger.name]
     assert len(said) == len(calls) and not [line for line in said if "canary" in line]
+
+
+def test_a_failed_field_load_or_publication_logs_no_error_text(monkeypatch, caplog):
+    import nats
+
+    async def broken(*args, **kwargs):
+        raise OSError("nats://user:canary@host refused")
+
+    monkeypatch.setattr(runtime, "FEATURE_SENTINEL_DB_FIELDS", True)
+    monkeypatch.setattr(runtime, "_load_field_from_db", broken)
+    monkeypatch.setattr(runtime, "_nc", None)
+    monkeypatch.setattr(nats, "connect", broken)
+    monkeypatch.setattr(runtime.logger, "propagate", True)
+
+    async def run():
+        await runtime.load_field("1", "a")
+        return await runtime._publish_analysis("1", "a", {}, "s", event_id="e")
+
+    assert asyncio.run(run())["published"] is False
+    said = [r.getMessage() for r in caplog.records if r.name == runtime.logger.name]
+    assert [line for line in said if line.startswith("db_field_load_error") and "OSError" in line]
+    assert "NATS publish failed: OSError" in said and "canary" not in caplog.text

@@ -136,8 +136,9 @@ class GroundVerificationBridge:
                 response = await client.post(
                     f"{base_url}{SCOUTING_TASKS_PATH}", json=body, headers=headers
                 )
-        except httpx.HTTPError as exc:
-            raise RuntimeError("task_service_unavailable") from exc
+        except (httpx.HTTPError, UnicodeEncodeError):
+            # Not chained: the library quotes the header it refused, and that may be the token.
+            raise RuntimeError("task_service_unavailable") from None
         if response.status_code == 409:
             existing = _conflict_task_ref(response, body)
             if existing:
@@ -146,8 +147,8 @@ class GroundVerificationBridge:
             raise RuntimeError(f"task_service_rejected:{response.status_code}")
         try:
             data = response.json()
-        except ValueError as exc:  # a 2xx the owner processed but whose body is unreadable
-            raise RuntimeError("task_service_persistence_unconfirmed") from exc
+        except ValueError:  # a 2xx the owner processed but whose body is unreadable
+            raise RuntimeError("task_service_persistence_unconfirmed") from None
         if not isinstance(data, dict) or data.get("persisted") is not True:
             raise RuntimeError("task_service_persistence_unconfirmed")
         task_ref = data.get("task_ref") or data.get("task_id")
