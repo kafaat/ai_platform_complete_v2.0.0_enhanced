@@ -956,3 +956,40 @@ def test_one_key_alone_never_falls_back_to_an_unsigned_or_unchecked_stamp(
         _check_signed(signed)
     assert refused.value.status_code == 503
     assert contract.sign_configured_stamp(_stamp()) == _stamp(), "neither key: as before"
+
+
+@pytest.mark.parametrize(
+    "carrier",
+    [
+        [{"advice_receipt_id": RECEIPT}],
+        f"ai_advice:{RECEIPT}",
+        type("Command", (contract.BaseModel,), {"model_config": {"extra": "allow"}})(
+            advice_receipt_id=RECEIPT
+        ),
+    ],
+    ids=["list", "text", "model"],
+)
+def test_a_carrier_that_is_no_object_cannot_hide_a_citation(carrier):
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.check_stamped_receipt(carrier, tenant_id=TENANT, field_id="F1")
+    assert refused.value.reason == "owner_verification_missing"
+    assert not contract.check_stamped_receipt(["open"], tenant_id=TENANT, field_id="F1").cited
+
+
+@pytest.mark.parametrize("word", ["maybe", "required", "2"])
+def test_an_unknown_signature_switch_is_not_read_as_off(monkeypatch, word):
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", word)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "block",
+    [{**_stamp(), "payload_hash": "a" * 5000}, {**_stamp(), "more": "x"}, {"event_id": RECEIPT}],
+    ids=["long", "extra", "short"],
+)
+def test_only_the_nine_short_fields_are_signed(receipt_signature_keys, block):
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(block)
+    assert refused.value.reason == "receipt_signature_invalid"

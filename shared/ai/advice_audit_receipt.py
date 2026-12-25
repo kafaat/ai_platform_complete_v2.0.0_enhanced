@@ -293,14 +293,20 @@ def advice_citation(
             raise AdviceReceiptRefused(UNVERIFIED, "ambiguous_receipt")
 
     stack: list[tuple[Any, int, int]] = [
-        ({k: v for k, v in value.items() if k != RECEIPT_KEY}, _TEXT, 1),
+        (
+            {k: v for k, v in value.items() if k != RECEIPT_KEY}
+            if value is carrier
+            else carrier,  # a list, a text or a model: it has no place for a stamp, only citations
+            _TEXT,
+            1,
+        ),
         ({"created_by": created_by, "provenance": provenance}, _TEXT, 0),
         (beside, _TEXT, 1),
     ]
     while stack:
         node, role, depth = stack.pop()
         if isinstance(node, BaseModel):
-            node = node.__dict__
+            node = {**node.__dict__, **(node.__pydantic_extra__ or {})}
         if isinstance(node, Mapping | list | tuple | set):
             values += len(node)
             if depth > MAX_DEPTH or values > MAX_VALUES:
@@ -529,7 +535,7 @@ def check_stamped_receipt(
         return citation
     receipt_id = require_receipt_id(citation)
     require_same_field(citation, field_id)
-    block = (carrier or {}).get(RECEIPT_KEY)
+    block = carrier.get(RECEIPT_KEY) if isinstance(carrier, Mapping) else None
     if not isinstance(block, Mapping):
         raise AdviceReceiptRefused(REQUIRED, "owner_verification_missing")
     if (
