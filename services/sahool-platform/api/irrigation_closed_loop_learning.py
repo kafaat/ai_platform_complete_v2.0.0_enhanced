@@ -240,12 +240,17 @@ def build_automatic_run_evidence(
     reasons = ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
     if depth == 0:
         reasons.append("NO_MEASURED_WATER_APPLIED")
-    # Each booking takes its own water from the balance it found, which holds none of the other
-    # openings of that day: the run's balance is the first one's less all of it.
+    # Each booking takes its own water from the balance it found: that of the day before, so it
+    # holds none of that day's other openings, and what the crop used on the days before it. The
+    # run's balance is the last day's, less the water of that day.
     after = None
     if all(None not in (e.depletion_before_mm, e.depletion_after_mm) for e in proved):
-        stored = math.fsum(e.depletion_before_mm - e.depletion_after_mm for e in proved)
-        after = max(0.0, first.depletion_before_mm - stored)
+        last_day = [
+            e.depletion_before_mm - e.depletion_after_mm
+            for e, (_, booking) in zip(proved, openings, strict=True)
+            if booking.get("ledger_date") == openings[-1][1].get("ledger_date")
+        ]
+        after = max(0.0, last.depletion_before_mm - math.fsum(last_day))
     if end_reason != RUN_COMPLETED:
         reasons.append(f"RUN_ENDED_EARLY:{end_reason}")
     payload = {

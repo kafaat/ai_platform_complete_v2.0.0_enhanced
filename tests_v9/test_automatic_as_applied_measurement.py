@@ -755,6 +755,25 @@ def test_a_sealed_run_is_the_sum_of_its_openings():
         "NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT",
         "RUN_ENDED_EARLY:field_rained_since",
     ]
+    # Over midnight: the second day found the first day's water and the crop's use in its balance.
+    night = [
+        _opening(
+            1, 90, depletion_before_mm=before, applied_balance_depletion_mm=after, ledger_date=day
+        )
+        for before, after, day in [(6.0, 4.0, "2026-12-24")]
+    ] + [
+        _opening(
+            n, 60, depletion_before_mm=5.5, applied_balance_depletion_mm=after, ledger_date=day
+        )
+        for n, after, day in [(2, 4.5, "2026-12-25"), (3, 4.0, "2026-12-25")]
+    ]
+    whole, _ = build_automatic_run_evidence(night, signed_openings=3, end_reason="completed")
+    assert (whole.depletion_before_mm, whole.depletion_after_mm) == (6.0, pytest.approx(3.0))
+    full = [
+        _opening(n, 60, depletion_before_mm=5.0, applied_balance_depletion_mm=1.0) for n in (1, 2)
+    ]
+    whole, _ = build_automatic_run_evidence(full, signed_openings=2, end_reason="completed")
+    assert whole.depletion_after_mm == 0, "more water than the soil lacked is not a negative lack"
     done, _ = build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
     assert done.reason_codes == ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
     assert done.outcome_evidence_digest != whole.outcome_evidence_digest

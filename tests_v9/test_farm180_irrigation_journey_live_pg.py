@@ -1311,12 +1311,14 @@ async def test_a_report_may_not_take_measured_water_out_of_the_balance(farm):
     for key, (row, day) in booked.items():
         stored = row["irrigation_mm"]
         assert stored > 0.5
-        for less in (0, None, stored - 0.01):
+        for less in (0, None, stored - 0.007):
             detail = (await report(key, day, 409, irrigation_mm=less, stage="mid"))["detail"]
             assert detail["error"] == "irrigation_below_measured_water"
             assert detail["booked_mm"] == pytest.approx(stored, abs=0.006)
+            assert f"{stored:.2f}" in detail["message_ar"]
             assert await farm.ledger(key, day) == row
         await report(key, day, 409, irrigation_mm=0, depletion_mm=None)  # states no balance
+        await report(key, day, irrigation_mm=stored - 0.004)  # as told, to the hundredth
         await report(key, day, irrigation_mm=stored)
         await report(key, day, irrigation_mm=stored + 3)
         assert (await farm.ledger(key, day))["irrigation_mm"] == pytest.approx(stored + 3)
@@ -1595,7 +1597,7 @@ async def test_two_pivots_are_irrigated_by_one_approval_each_until_the_next_advi
         assert answer["detail"]["error"] == "irrigation_below_measured_water"
         assert await farm.ledger("C", 0) == days[1]
 
-    # The learning loop hears of each run once, as a whole.
+    # The learning loop hears of each run once, as a whole, with the balance the ledger has.
     for key in ("A", "C"):
         (event,) = await farm.completions(runs[key]["plan_id"])
         envelope = await farm.envelope(event)
@@ -1612,6 +1614,17 @@ async def test_two_pivots_are_irrigated_by_one_approval_each_until_the_next_advi
         assert [a["status"] for a in answers] == ["completed", "replayed"]
         assert answers[0]["applied_depth_mm"] == pytest.approx(total[key] / 500)
         assert answers[0]["applied_volume_quality"] == "measured_meter"
+        kept = json.loads(
+            await farm.admin.fetchval(
+                "SELECT payload FROM irrigation_outcome_evidence WHERE execution_plan_id = $1",
+                runs[key]["plan_id"],
+            )
+        )
+        days = [await farm.ledger(key, back) for back in (0, 1)]
+        end = next(day for day in days if day["irrigation_mm"])
+        assert kept["depletion_after_mm"] == pytest.approx(
+            end["depletion_mm"] - end["etc_mm"], abs=0.02
+        )
 
 
 # ── what the farm's size does to the loop ───────────────────────────────────────────────────
