@@ -9,8 +9,10 @@ keeps public ``main._*`` compatibility wrappers small while avoiding importing
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable
 from math import isfinite
+from threading import Lock
 from typing import Any
 
 import ndvi_revision
@@ -150,12 +152,55 @@ class CogReadFailure(RuntimeError):
     """I/O/decode failed; distinct from reading valid all-NoData pixels."""
 
 
+def _local_cache_key(layer, index, date, grid, tenant):
+    """Only small, single-file, versioned field products. Called off the ASGI loop."""
+    import hashlib
+    import json
+    import os
+    import stat
+
+    uri = layer.get("cog_url", "")
+    if not (
+        tenant and tenant == layer.get("tenant_id") and layer.get("field_id")
+        and index == layer.get("index") == "ndvi" and grid <= 16
+        and layer.get("asset_status") == "ready" and layer.get("scene_id")
+        and layer.get("algorithm_version") and type(layer.get("geometry_revision")) is int
+        and isinstance(uri, str) and uri.startswith("file:///") and uri.endswith(".tif")
+    ):
+        return None
+    path = uri[7:]
+    if path.startswith(("/vsi", "//")):
+        return None
+    try:
+        meta = os.lstat(path)
+        if not stat.S_ISREG(meta.st_mode) or not 0 < meta.st_size <= 1024 * 1024:
+            return None
+        # A newly created sidecar invalidates a prior self-contained TIFF.
+        parent = os.stat(os.path.dirname(path))
+        fingerprint = (parent.st_dev, parent.st_ino, parent.st_mtime_ns,
+                       meta.st_dev, meta.st_ino, meta.st_ctime_ns, meta.st_mtime_ns)
+        descriptor = json.dumps([layer, date, grid, fingerprint], sort_keys=True, allow_nan=False)
+        with open(path, "rb") as stream:
+            payload = stream.read(meta.st_size + 1)
+        if len(payload) != meta.st_size:
+            return None
+        return hashlib.sha256(descriptor.encode() + b"\0" + payload).digest()
+    except (OSError, ValueError, TypeError, OverflowError):
+        return None
+
+
+_local_grids: OrderedDict[bytes, bytes] = OrderedDict()
+_grid_lock = Lock()
+
+
 def grid_from_cog(
     layer: dict[str, Any],
     index: str,
     date: str,
     grid: int,
     object_store_module: Any,
+    *,
+    cache_tenant: str | None = None,
 ) -> dict[str, Any] | None:
     """Read a COG and downsample it to a classified grid.
 
@@ -171,10 +216,22 @@ def grid_from_cog(
     except Exception:  # noqa: BLE001
         return None
 
+    import json
+
+    key = _local_cache_key(layer, index, date, grid, cache_tenant)
+    if key is not None:
+        with _grid_lock:
+            cached = _local_grids.get(key)
+            if cached is not None:
+                _local_grids.move_to_end(key)
+        if cached is not None:
+            return json.loads(cached)
     cog_url = layer["cog_url"]
     path = object_store_module.to_gdal_path(cog_url)
     try:
         with rasterio.open(path) as src:
+            if key and (src.driver != "GTiff" or len(src.files) != 1):
+                key = None
             thermal_unit = None
             if index == "lst":
                 from shared.contracts.remote_sensing.thermal import observation_unit
@@ -292,6 +349,16 @@ def grid_from_cog(
         and result["indicator_product"].get("quality_gate_passed") is True
     ):
         result["signed_ndvi_verified"] = True
+    if key is not None and key == _local_cache_key(layer, index, date, grid, cache_tenant):
+        try:
+            encoded = json.dumps(result, allow_nan=False).encode()
+        except (ValueError, TypeError, OverflowError):
+            return result
+        if len(encoded) <= 32768:
+            with _grid_lock:
+                _local_grids[key] = encoded
+                if len(_local_grids) > 256:
+                    _local_grids.popitem(last=False)
     return result
 
 

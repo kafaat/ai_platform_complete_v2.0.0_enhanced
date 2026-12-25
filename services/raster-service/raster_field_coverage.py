@@ -132,8 +132,7 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         if (
             geometry is not None
             and type(revision) is int
-            and type(scene_revision) is int
-            and scene_revision != revision
+            and (type(scene_revision) is not int or scene_revision != revision)
         ):
             out[i]["excluded_reason"] = "geometry_revision_mismatch"
             continue

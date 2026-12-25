@@ -11,6 +11,29 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "services/raster-service"))
 
 
+def valid_samples(red, nir, scl):
+    import numpy as np
+
+    return (
+        np.isfinite(red) & np.isfinite(nir)
+        & np.isin(scl, [2, 4, 5, 6, 7])
+        & (red >= 0) & (nir >= 0)
+        & (red <= 1.2) & (nir <= 1.2)
+        & ((red + nir) > 0)
+    )
+
+
+def checked_error(actual, reference):
+    import numpy as np
+
+    if actual.shape != reference.shape or not actual.size:
+        raise AssertionError("empty or unmatched NDVI")
+    error = float(np.max(np.abs(actual - reference)))
+    if not np.isfinite(error) or error > 1e-6:
+        raise AssertionError("invalid NDVI or error above 1e-6")
+    return error
+
+
 def compare_window(paths, geometry, directory):
     import band_math
     import numpy as np
@@ -59,17 +82,7 @@ def compare_window(paths, geometry, directory):
                 )
 
     def validity(bands):
-        return (
-            inside
-            & np.isfinite(bands["red"])
-            & np.isfinite(bands["nir"])
-            & ~np.isin(bands["scl"], [3, 8, 9, 10, 11])
-            & (bands["red"] >= -0.05)
-            & (bands["red"] <= 1.2)
-            & (bands["nir"] >= -0.05)
-            & (bands["nir"] <= 1.2)
-            & ((bands["red"] + bands["nir"]) != 0)
-        )
+        return inside & valid_samples(bands["red"], bands["nir"], bands["scl"])
 
     av, rv = validity(actual), validity(reference)
     if not np.array_equal(av, rv):
@@ -79,9 +92,7 @@ def compare_window(paths, geometry, directory):
     actual_ndvi = band_math.ndvi(actual["red"][av], actual["nir"][av], np)
     r, n = reference["red"][rv], reference["nir"][rv]
     expected = (n - r) / (n + r)
-    error = float(np.max(np.abs(actual_ndvi - expected)))
-    if error > 1e-5:
-        raise AssertionError(f"NDVI maximum error {error} exceeds 1e-5")
+    error = checked_error(actual_ndvi, expected)
     # A separate diagnostic; these operations intentionally have different meanings.
     order_delta = float(np.mean(expected) - (np.mean(n) - np.mean(r)) / (np.mean(n) + np.mean(r)))
     return {
@@ -131,18 +142,11 @@ def benchmark_windows(paths, geometries, repeats=20):
         nir = band_math.to_reflectance(
             data[1], source.scales[mapping["nir"] - 1], source.offsets[mapping["nir"] - 1], np
         )
-        valid = (
-            np.isfinite(red)
-            & np.isfinite(nir)
-            & ~np.isin(data[2], [3, 8, 9, 10, 11])
-            & (red >= -0.05)
-            & (red <= 1.2)
-            & (nir >= -0.05)
-            & (nir <= 1.2)
-            & ((nir + red) != 0)
-        )
+        valid = valid_samples(red, nir, data[2])
         values = np.full(red.shape, np.nan)
         values[valid] = band_math.ndvi(red[valid], nir[valid], np)
+        if not np.isfinite(values[valid]).all():
+            raise AssertionError("nonfinite valid NDVI")
         return values, transform, data.nbytes + values.nbytes
 
     timings = {"per_field_vrt": [], "shared_scene_vrt": []}
@@ -211,7 +215,7 @@ def benchmark_windows(paths, geometries, repeats=20):
                 if not np.array_equal(np.isfinite(a), np.isfinite(b)):
                     raise AssertionError("candidate mask differs")
                 if not np.isfinite(a).any() or not np.allclose(
-                    a, b, atol=1e-5, rtol=0, equal_nan=True
+                    a, b, atol=1e-6, rtol=0, equal_nan=True
                 ):
                     raise AssertionError("candidate NDVI differs or is empty")
     summaries = {

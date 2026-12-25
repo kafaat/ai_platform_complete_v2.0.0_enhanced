@@ -55,19 +55,34 @@ def test_current_ndvi_asks_for_one_point_inside_the_window(monkeypatch):
     today = date.today()
     calls = _recorder(
         monkeypatch,
-        {"available": True, "real_data": True, "points": [_point(today.isoformat())]},
+        {
+            "field_id": "f1",
+            "index": "ndvi",
+            "available": True,
+            "real_data": True,
+            "points": [_point(today.isoformat())],
+        },
     )
     observed, code = asyncio.run(runtime._current_ndvi_from_raster("f1", tenant_id="t1"))
     assert calls == [
-        {"index": "ndvi", "since": (today - timedelta(days=45)).isoformat(), "latest": 1}
+        {
+            "index": "ndvi", "validated_ndvi": "true",
+            "since": (today - timedelta(days=45)).isoformat(), "latest": 1,
+        }
     ]
     assert code == "OK" and observed["value"] == 0.61
 
 
 def test_a_series_read_sends_the_window_but_no_count(monkeypatch):
-    calls = _recorder(monkeypatch, {"available": True, "real_data": True, "points": []})
+    calls = _recorder(
+        monkeypatch,
+        {"field_id": "f1", "index": "ndvi", "available": True, "real_data": True, "points": []},
+    )
     asyncio.run(runtime._real_timeseries_from_raster("f1", "ndvi", 90, tenant_id="t1"))
-    assert calls == [{"index": "ndvi", "since": (date.today() - timedelta(days=90)).isoformat()}]
+    assert calls == [{
+        "index": "ndvi", "validated_ndvi": "true",
+        "since": (date.today() - timedelta(days=90)).isoformat(),
+    }]
 
 
 def test_old_imagery_only_keeps_its_diagnostic_code(monkeypatch):

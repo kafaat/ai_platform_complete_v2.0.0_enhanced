@@ -13,6 +13,7 @@ import asyncio
 from datetime import date, timedelta
 
 import main
+import vegetation_runtime
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 router = APIRouter()
@@ -56,6 +57,8 @@ async def timeseries(
     real, reason = await main._real_timeseries_from_raster(
         field_id, "ndvi", days, tenant_id=tenant_id
     )
+    if real is not None and not real.get("points"):
+        real, reason = None, "NO_VALIDATED_NDVI_ASSET"
     if real is None:
         if main.VEGETATION_REAL_ONLY:
             raise HTTPException(424, detail=main._ndvi_unavailable_detail(field_id, reason))
@@ -171,7 +174,11 @@ async def all_fields(token: str = Depends(main.security)):
             observed, _reason = await main._current_ndvi_from_raster(fid, tenant_id=tenant_id)
             return observed
 
-    observed_all = await asyncio.gather(*[_observe(fid) for fid, _ in valid])
+    async with vegetation_runtime.raster_batch(tenant_id):
+        # Wait for the children, including cancellations, before closing the pool.
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(_observe(fid)) for fid, _ in valid]
+        observed_all = [task.result() for task in tasks]
     fields_out = []
     for (fid, item), observed in zip(valid, observed_all, strict=True):
         value = observed.get("value") if observed else None

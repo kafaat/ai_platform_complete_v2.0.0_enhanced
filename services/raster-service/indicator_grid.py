@@ -32,6 +32,13 @@ def _block_mean_downsample(arr, grid: int):
     if rows == 0 or cols == 0:
         return np.full((0, 0), np.nan, dtype="float64"), 0, 0
 
+    # GDAL has already reduced most COGs to the display grid. Each block
+    # then contains exactly one sample; preserve non-finite cells as gaps.
+    if (rows, cols) == (h, w) and not np.ma.isMaskedArray(arr):
+        out = arr.astype("float64", copy=True)
+        out[~np.isfinite(out)] = np.nan
+        return out, rows, cols
+
     out = np.full((rows, cols), np.nan, dtype="float64")
     # حدود الكتل (تقسيم متساوٍ تقريبيّاً يغطّي كلّ البكسلات)
     r_edges = [int(round(i * h / rows)) for i in range(rows + 1)]

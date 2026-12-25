@@ -1306,9 +1306,6 @@ async def list_asset_dates(
     ASC+LIMIT كان يُبقي أقدم 100 تاريخ ويُسقط الأحدث — عكس المطلوب في شريط زمنيّ.
     نُرجِع النتيجة مفروزةً تصاعديّاً (يعتمد المُستدعي ترتيباً زمنيّاً).
     """
-    conn = await _connect()
-    if conn is None:
-        return []
     # DESC + LIMIT ⇒ نحتفظ بأحدث `limit` تاريخاً؛ ثمّ نعكس للترتيب التصاعديّ.
     from ndvi_revision import serveable_sql
 
@@ -1327,6 +1324,11 @@ async def list_asset_dates(
         ) recent
         ORDER BY ad ASC
     """.replace("/* applicable_ndvi_revision */", serveable_sql())
+    from raster_read_pool import connect as connect_read
+
+    conn = await connect_read(DATABASE_URL, _connect)
+    if conn is None:
+        return []
     try:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, false)",
