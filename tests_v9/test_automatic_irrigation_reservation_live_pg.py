@@ -2181,7 +2181,10 @@ async def test_the_preopen_proof_is_for_this_opening_only(auto):
     assert await _states(ctx, authorization) == ["reserved", "reserved"]  # it changed nothing
 
 
-async def test_governed_preopen_requires_held_water_and_current_quality(auto, monkeypatch):
+@pytest.mark.parametrize("assignment_change", ["validity_boundary", "source_id"])
+async def test_governed_preopen_requires_held_water_and_current_quality(
+    auto, monkeypatch, assignment_change
+):
     from api import irrigation_runtime_orchestrator as orchestrator
 
     ctx = auto
@@ -2246,12 +2249,22 @@ async def test_governed_preopen_requires_held_water_and_current_quality(auto, mo
     async def change_assignment_after_reservation(*args, **kwargs):
         reason = await read_reservation(*args, **kwargs)
         assert reason is None
-        await ctx["admin"].execute(
-            "UPDATE field_irrigation_source_assignments SET valid_to = now() + interval '1 minute' "
-            "WHERE tenant_id = $1 AND field_id = $2",
-            ctx["tenant"],
-            ctx["f1"],
-        )
+        if assignment_change == "source_id":
+            # Keep the validity interval unchanged so only the source identity check can refuse.
+            await ctx["admin"].execute(
+                "UPDATE field_irrigation_source_assignments SET water_source_id = $3 "
+                "WHERE tenant_id = $1 AND field_id = $2",
+                ctx["tenant"],
+                ctx["f1"],
+                ctx["other_source"],
+            )
+        else:
+            await ctx["admin"].execute(
+                "UPDATE field_irrigation_source_assignments SET valid_to = now() + interval '1 minute' "
+                "WHERE tenant_id = $1 AND field_id = $2",
+                ctx["tenant"],
+                ctx["f1"],
+            )
         return reason
 
     with monkeypatch.context() as during_reservation:
@@ -2264,10 +2277,11 @@ async def test_governed_preopen_requires_held_water_and_current_quality(auto, mo
         "water_source_assignment_changes_in_horizon",
     )
     await ctx["admin"].execute(
-        "UPDATE field_irrigation_source_assignments SET valid_to = NULL "
+        "UPDATE field_irrigation_source_assignments SET water_source_id = $3, valid_to = NULL "
         "WHERE tenant_id = $1 AND field_id = $2",
         ctx["tenant"],
         ctx["f1"],
+        ctx["source"],
     )
     await _record(ctx, "9", certified=True)
     unsafe_water = await verdict(authorization)

@@ -24,7 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import asyncpg
 import httpx
@@ -571,7 +571,20 @@ async def _validate_dispatch_device(
 
 def _dispatch_tenants(env_value: str | None) -> list[str]:
     """دالّة نقيّة: قائمة المستأجرين من CSV — فارغة تعني «لا تشغيل» لا «كلّ المستأجرين»."""
-    return [t.strip() for t in (env_value or "").split(",") if t.strip()]
+    tenants: dict[str, None] = {}
+    for configured in (env_value or "").split(","):
+        tenant = configured.strip()
+        if not tenant:
+            continue
+        try:
+            # PostgreSQL and the owners return canonical UUID text. Use the same identity
+            # for the registry, owner assertions and the claim token on every cycle.
+            tenant = str(UUID(tenant))
+        except ValueError:
+            # Preserve exact development tenant labels without treating them as UUID aliases.
+            pass
+        tenants[tenant] = None
+    return list(tenants)
 
 
 async def _decision_request(client, method: str, path: str, tenant_id: str, json_body=None):
