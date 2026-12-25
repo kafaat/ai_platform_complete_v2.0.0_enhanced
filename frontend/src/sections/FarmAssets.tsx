@@ -4,90 +4,19 @@ import { useFarms } from '../hooks/useApi';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { inspectionScope, inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
 import { normalizeRole } from '../lib/permissions';
-import { refusalCode, sessionGet, sessionPost, western } from '../lib/sessionRequests';
+import {
+  BUTTON, FIELD, KIND, STATUS, farmPath, point, refusal, refused, shown, when,
+  type Asset, type Detail, type Geometry, type Kind, type Revision, type State, type Status,
+} from '../lib/farmAssets';
+import { refusalCode, sessionGet, sessionPost } from '../lib/sessionRequests';
 import type { Equipment } from '../services/api';
+import { AsBuiltVersion, Quantity } from './AsBuiltVersion';
 
-const KIND = {
-  well: 'بئر', pump: 'مضخة', pivot: 'رشاش محوري', valve: 'صمام', tank: 'خزان',
-  main_line: 'خط رئيسي', road: 'طريق', building: 'مبنى',
-};
-const STATUS = {
-  planned: 'مخطط', under_construction: 'قيد الإنشاء', in_service: 'في الخدمة',
-  out_of_service: 'خارج الخدمة', retired: 'متقاعد',
-};
-type Kind = keyof typeof KIND;
-type Status = keyof typeof STATUS;
-type Geometry = { type: 'Point' | 'LineString' | 'Polygon'; coordinates: unknown[] };
-type State = { name: string; status: Status; parent_asset_id: string | null; geometry: Geometry | null };
-type Asset = State & { asset_id: string; kind: Kind; revision: number; as_built_version: number | null };
-type Revision = State & { revision: number; reason: string; recorded_by: string; recorded_at: string };
-type Row = {
-  key: string; design?: unknown; as_built?: unknown; difference?: number; difference_pct?: number | null; offset_m?: number;
-  status: 'matches' | 'differs' | 'as_built_unknown' | 'design_unknown' | 'not_in_design' | 'register_unknown';
-};
-type AsBuilt = {
-  version: number; comparison: Row[]; difference_reason: string | null; design_specification_id: string | null;
-  design_relation: 'same_field' | 'not_checkable' | null; newer_design_exists: boolean;
-  measurements: Record<string, { unit: string | null }>; recorded_by: string; recorded_at: string;
-  design_comparison: { result: string; measured: number; compared: number };
-};
-type Design = {
-  design: { specification_id: string }; quantities: Record<string, unknown>; source_reference: string; observed_at: string;
-};
-type Detail = Omit<Asset, 'as_built_version'> & {
-  reference: { type: string; id: string; current: Record<string, unknown> | null } | null;
-  revisions: Revision[]; revisions_truncated: boolean; designs: Design[]; designs_truncated: boolean;
-  as_built: AsBuilt[]; as_built_truncated: boolean;
-};
 type Change = State & { reason: string };
 
-// The keys asset designs use (sahool-platform, DesignQuantities); the name fixes the unit.
-const QUANTITY: Record<string, [string, string]> = {
-  flow_lps: ['التدفق', 'ل/ث'], pressure_bar: ['الضغط', 'بار'], power_kw: ['القدرة', 'ك.واط'], length_m: ['الطول', 'م'],
-  depth_m: ['العمق', 'م'], internal_diameter_mm: ['القطر الداخلي', 'مم'], volume_m3: ['الحجم', 'م³'],
-  irrigated_area_ha: ['المساحة المروية', 'هـ'], application_efficiency: ['كفاءة الإضافة', 'من 1'],
-};
-const COMPARED: Record<Row['status'], string> = {
-  matches: 'مطابق', differs: 'مختلف', as_built_unknown: 'لم يُقَس', design_unknown: 'التصميم لا يذكر قيمته',
-  not_in_design: 'ليس في التصميم', register_unknown: 'لا موقع مسجلًا للمقارنة',
-};
-const RESULT: Record<string, string> = {
-  no_design: 'سُجّل بلا تصميم محفوظ، فلم يُقارَن بشيء.',
-  nothing_compared: 'لا شيء مما قيس مذكور في التصميم، فلم تُقارَن أي كمية.',
-  differs: 'ما رُكّب يختلف عن التصميم.',
-  some_compared_match: 'ما أمكنت مقارنته مطابق، وبعض ما قيس لا يذكره التصميم.',
-  all_compared_match: 'كل ما قيس مطابق للتصميم.',
-};
 const REFERENCE: Record<string, string> = {
   equipment: 'معدّة', well: 'بئر في سجل الري', pump: 'مضخة في سجل الري', machine: 'آلة ري', hydraulic_node: 'عقدة هيدروليكية',
 };
-// The names field-management-service and v320's guards answer with.
-const REFUSAL: Record<string, string> = {
-  asset_revision_conflict: 'تغيّر الأصل منذ فتحه. راجع حالته الآن ثم أعد التعديل.',
-  asset_retired: 'الأصل متقاعد، ولا يُعدَّل.',
-  asset_parent_retired: 'الأصل الأعلى متقاعد. اختر غيره.',
-  asset_parent_cycle: 'لا يصح أن يتبع الأصل أصلًا يتبعه.',
-  asset_reference_already_registered: 'هذا السجل مرتبط بأصل آخر غير متقاعد.',
-  asset_reference_kind_mismatch: 'السجل المرتبط من نوع آخر.',
-  asset_reference_other_farm: 'السجل المرتبط لمزرعة أخرى.',
-  asset_reference_farm_unknown: 'مزرعة السجل المرتبط غير معروفة.',
-  reference_not_found: 'لم يُعثر على السجل المرتبط أو الأصل الأعلى.',
-  geometry_type_not_for_this_asset: 'شكل الموقع لا يناسب هذا النوع.',
-  farm_not_found: 'المزرعة غير موجودة.',
-  farm_access_denied: 'لا صلاحية لك على هذه المزرعة.',
-  permission_denied: 'دورك لا يسمح بهذا الإجراء.',
-  account_inactive_or_role_changed: 'حسابك موقوف أو تغيّر دوره. سجّل الدخول من جديد.',
-};
-const refused = (error: unknown): string | undefined => REFUSAL[refusalCode(error) ?? ''];
-const refusal = (error: unknown) => refused(error) ?? 'تعذّر تأكيد الحفظ. راجع السجل قبل المحاولة مجددًا.';
-
-const FIELD = 'mt-1 block w-full max-w-md rounded border bg-white px-2 py-1';
-const BUTTON = 'self-start rounded border px-3 py-1 disabled:opacity-50';
-const when = (value: string) => new Date(value).toLocaleString('ar');
-const farmPath = (farmId: string) => '/api/v1/field-tasks/farms/' + encodeURIComponent(farmId) + '/assets';
-const shown = (value: unknown) => value === null || value === undefined ? '—'
-  : typeof value === 'number' ? String(Number(value.toPrecision(7))) : String(value);
-
 type Place = { context: InspectionScope; farmId: string };
 
 function location(geometry: Geometry | null): string {
@@ -95,14 +24,6 @@ function location(geometry: Geometry | null): string {
   if (geometry.type === 'Point') return `طول ${geometry.coordinates[0]}، عرض ${geometry.coordinates[1]}`;
   const line = geometry.type === 'LineString' ? geometry.coordinates : geometry.coordinates[0] as unknown[];
   return `${geometry.type === 'LineString' ? 'خط' : 'مضلع'} من ${line.length} نقطة`;
-}
-
-/** The point as typed: a geometry, null for "not known", undefined while it is not a place on Earth. */
-function point(lon: string, lat: string): Geometry | null | undefined {
-  const [x, y] = [western(lon), western(lat)];
-  if (!x && !y) return null;
-  const at = [x, y].map(text => /^-?\d{1,3}(\.\d+)?$/.test(text) ? Number(text) : NaN);
-  return Math.abs(at[0]) <= 180 && Math.abs(at[1]) <= 90 ? { type: 'Point', coordinates: at } : undefined;
 }
 
 type Draft = { name: string; status: Status; parent: string; lon: string; lat: string; reason: string };
@@ -144,34 +65,6 @@ function StateFields({ kind, draft, kept, assets, self, onChange }: {
         </div>}
     <label className="block">سبب التسجيل أو التعديل <textarea className={FIELD} value={draft.reason} maxLength={2000} onChange={e => set({ reason: e.target.value })} /></label>
   </>;
-}
-
-function Quantity({ name, unit }: { name: string; unit?: string | null }) {
-  if (name === 'geometry') return <>الموقع</>;
-  const known = QUANTITY[name];
-  return known ? <>{known[0]} ({known[1]})</> : <><code dir="ltr" className="break-all">{name}</code>{unit && <> ({unit})</>}</>;
-}
-
-function AsBuiltVersion({ version }: { version: AsBuilt }) {
-  const { design_comparison: found } = version;
-  return <div className="space-y-1">
-    <p><strong>{RESULT[found.result] ?? 'نتيجة المقارنة غير معروفة.'}</strong> قورن {found.compared} من {found.measured} كميات قيست.</p>
-    {version.newer_design_exists && <p role="status">سُجّل تصميم أحدث بعد هذه المقارنة.</p>}
-    {version.design_relation === 'not_checkable' && <p role="status">لا سجل يثبت أن التصميم لحقل هذا الأصل.</p>}
-    <div className="overflow-x-auto"><table className="text-right">
-      <caption className="text-right">النسخة {version.version} · {when(version.recorded_at)} · سجّلها {version.recorded_by}</caption>
-      <thead><tr>{['الكمية', 'التصميم', 'المركّب', 'النتيجة'].map(h => <th key={h} scope="col" className="px-1 sm:px-2">{h}</th>)}</tr></thead>
-      <tbody>{version.comparison.map(row => <tr key={row.key} className="align-top">
-        <th scope="row" className="px-1 font-normal sm:px-2"><Quantity name={row.key} unit={version.measurements[row.key]?.unit} /></th>
-        <td className="px-1 sm:px-2" dir="ltr">{row.key === 'geometry' ? '' : shown(row.design)}</td>
-        <td className="px-1 sm:px-2" dir="ltr">{row.key === 'geometry' ? '' : shown(row.as_built)}</td>
-        <td className="px-1 sm:px-2">{COMPARED[row.status] ?? row.status}
-          {row.difference !== undefined && <> · الفرق <span dir="ltr">{shown(row.difference)}</span>
-            {row.difference_pct != null && <> (<span dir="ltr">{row.difference_pct.toFixed(1)}%</span>)</>}</>}
-          {row.offset_m !== undefined && <> · يبعد {shown(row.offset_m)} م عن الموقع المسجل</>}</td>
-      </tr>)}</tbody></table></div>
-    {version.difference_reason && <p>سبب الاختلاف: {version.difference_reason}</p>}
-  </div>;
 }
 
 const isStored = (stored: Revision | undefined, change: Change, actor: string) => stored !== undefined &&
