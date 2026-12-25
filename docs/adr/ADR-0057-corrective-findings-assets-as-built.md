@@ -1,6 +1,7 @@
 # ADR-0057 — Corrective findings, a farm asset register and as-built records in field-management-service
 
-- **Status:** Accepted by the owner on 2026-12-24 (16:50 UTC). Not deployed: acceptance applies no migration
+- **Status:** Accepted by the owner on 2026-12-24 (16:50 UTC); decisions 6 and 8, as written after that,
+  on 2026-12-25 (20:04 UTC). Not deployed: acceptance applies no migration
   and switches nothing on, and v320 in Staging or Production needs its own approval.
 - **Date:** 2026-12-24
 - **Scope:** `services/field-management-service/` (`fm_farm_scope.py`, `fm_corrective_findings.py`,
@@ -52,8 +53,8 @@ What it did not hold:
    none reads `nothing_compared`, never a match.
    The design of an asset is written by sahool-platform, which owns
    `irrigation_system_specifications`: a request with `record: "asset_design"` to the existing
-   `POST /api/v1/irrigation/engineering/commissioning/certificates` (added on 2026-12-25, after the
-   acceptance above, which does not cover it). It names the asset, a field of the asset's farm, the
+   `POST /api/v1/irrigation/engineering/commissioning/certificates` (added on 2026-12-25 and
+   accepted that day). It names the asset, a field of the asset's farm, the
    drawing, and any of: flow, pressure, power, length, depth, internal diameter, volume, irrigated
    area, application efficiency. The key fixes the unit; what the drawing does not say is left out.
    A newer design is one entered later, whatever the date on the drawing. A design follows its field:
@@ -71,8 +72,8 @@ What it did not hold:
    under the existing `/api/v1/field-tasks/` gateway location, so nginx and the platform's route
    budget are unchanged. No permission is added. A caller who is not an owner needs an active
    `farm_access_grants` row for the farm (ADR-0053), whatever `SAHOOL_FARM_SCOPE_ENFORCE` says.
-8. **A due date that passes is told once.** Added on 2026-12-25, after the acceptance above, which
-   does not cover it. The platform's scheduler reads the findings every hour and never writes them.
+8. **A due date that passes is told once.** Added on 2026-12-25 and accepted
+   that day. The platform's scheduler reads the findings every hour and never writes them.
    An overdue finding becomes one row in `alerts` and one `alert.created` event in the same
    transaction: if the event cannot be written the alert is not kept, and the next hour tries again.
    The finding's severity sets the alert's (`critical`, then `warning` for major, `info` for minor).
