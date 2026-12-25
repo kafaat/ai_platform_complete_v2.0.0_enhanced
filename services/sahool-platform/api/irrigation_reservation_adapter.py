@@ -53,16 +53,20 @@ SET_TENANT_SQL = "SELECT set_config('app.current_tenant', $1, true)"
 
 ADVISORY_XACT_LOCK_SQL = "SELECT pg_advisory_xact_lock($1)"
 
-# Existing reserved/active windows on one resource node overlapping the request.
+# Existing reserved/active windows on one resource node overlapping the request, with the flow of an
+# open valve where the reserved one is an average (a run of several openings).
 OVERLAP_WINDOWS_SQL = """
-SELECT lower(active_interval) AS starts_at,
-       upper(active_interval) AS ends_at,
-       reserved_flow_m3h
-FROM irrigation_resource_reservations
-WHERE tenant_id = $1
-  AND resource_node_id = $2
-  AND state IN ('reserved', 'active')
-  AND active_interval && tstzrange($3, $4, '[)')
+SELECT lower(r.active_interval) AS starts_at,
+       upper(r.active_interval) AS ends_at,
+       r.reserved_flow_m3h,
+       e.derating_factors ->> 'opening_flow_m3h' AS opening_flow_m3h
+FROM irrigation_resource_reservations r
+JOIN hydraulic_capacity_evaluations e
+  ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
+WHERE r.tenant_id = $1
+  AND r.resource_node_id = $2
+  AND r.state IN ('reserved', 'active')
+  AND r.active_interval && tstzrange($3, $4, '[)')
 """
 
 # Outstanding reservations charged to one SHARED period budget (for example an aquifer drawn
@@ -72,7 +76,8 @@ WHERE tenant_id = $1
 SHARED_RESOURCE_WINDOWS_SQL = """
 SELECT lower(r.active_interval) AS starts_at,
        upper(r.active_interval) AS ends_at,
-       r.reserved_flow_m3h
+       r.reserved_flow_m3h,
+       NULL::text AS opening_flow_m3h
 FROM irrigation_resource_reservations r
 JOIN hydraulic_capacity_evaluations e
   ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
@@ -159,7 +164,10 @@ PARTIALLY_TERMINAL_RECOVERED = "PARTIALLY_TERMINAL_RECOVERED"
 
 def _window(row: Any) -> ReservationWindow:
     return ReservationWindow(
-        row["starts_at"], row["ends_at"], Decimal(str(row["reserved_flow_m3h"]))
+        row["starts_at"],
+        row["ends_at"],
+        Decimal(str(row["reserved_flow_m3h"])),
+        Decimal(row["opening_flow_m3h"] or 0),
     )
 
 
@@ -266,6 +274,7 @@ async def reserve_and_request_dispatch_db(
     resolve_period_volume_budget: (
         Callable[[Any, ResourceRequest], Awaitable[PeriodVolumeBudget | None]] | None
     ) = None,
+    opening_flow_m3h: Decimal | None = None,
 ) -> ReservationOutcome:
     """Lock-before-evaluate reserve + dispatch-REQUEST inside the caller's tx.
 
@@ -297,6 +306,10 @@ async def reserve_and_request_dispatch_db(
     its own node) is charged with every outstanding reservation recorded against that shared
     resource (``SHARED_RESOURCE_WINDOWS_SQL``), while peak flow stays per node. At most one
     resource of a request may carry a given shared budget (``SHARED_RESOURCE_BUDGET_DUPLICATED``).
+
+    ``opening_flow_m3h``: what the valve passes while it is open, when the requested flow is an
+    average over the window. It counts as this request's load on every node of the path, and is
+    kept with the evaluation so that later requests see it as well.
     """
 
     if not resources:
@@ -405,10 +418,17 @@ async def reserve_and_request_dispatch_db(
             derated_capacity_m3h=req.derated_capacity_m3h,
             period_volume_budget=budget,
             period_existing=period_existing,
+            opening_flow_m3h=opening_flow_m3h,
         )
         if not admission.eligible:
             raise CapacityNotAdmissible(str(req.resource_node_id), admission)
         peak_over_all = max(peak_over_all, admission.peak_with_request_m3h)
+
+    factors: dict[str, Any] = {}
+    if period_evidence:
+        factors["period_volume_budgets"] = period_evidence
+    if opening_flow_m3h is not None:
+        factors["opening_flow_m3h"] = str(opening_flow_m3h)
 
     # A caller may catch a port error and still commit its outer transaction.
     # Keep evaluation, reservation events and outbox intent in one savepoint.
@@ -448,7 +468,7 @@ async def reserve_and_request_dispatch_db(
             True,
             json.dumps([]),
             json.dumps([]),
-            json.dumps({"period_volume_budgets": period_evidence} if period_evidence else {}),
+            json.dumps(factors),
             capability_digest,
             telemetry_snapshot_version,
             calculation_model_version,

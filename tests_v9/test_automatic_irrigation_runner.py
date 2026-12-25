@@ -218,6 +218,23 @@ def test_rain_or_a_newer_decision_stops_what_is_left(rt, why, the_run, what, ste
     assert rt.next_run_step(the_run, what, now=NOW) == expected, why
 
 
+@pytest.mark.parametrize(
+    "refused,changed,reason",
+    [
+        ("superseded_by_close", "field_rained_since", "field_rained_since"),
+        ("duration_exceeds_plan_window", "newer_decision_for_field", "newer_decision_for_field"),
+        ("superseded_by_close", None, "superseded_by_close"),
+        # What the valve or the well said is told, whatever the weather.
+        ("well_quota_used", "field_rained_since", "well_quota_used"),
+    ],
+)
+def test_an_opening_the_close_overtook_is_told_as_what_closed_it(rt, refused, changed, reason):
+    for nothing_sent in (True, False):
+        failed = run(state="failed", reason=refused, nothing_sent=nothing_sent)
+        step = rt.next_run_step(failed, not_open(changed=changed), now=NOW)
+        assert step == ("end", reason, not nothing_sent, True)
+
+
 WAS_AND_IS = (("queued", None), ("delivering", 1.0))
 
 

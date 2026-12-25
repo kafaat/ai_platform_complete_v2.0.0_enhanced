@@ -1075,6 +1075,8 @@ async def test_never_opened_is_refused_whatever_record_says_otherwise(well, reco
         ((("end", -3, 0), ("end", 3, 0), ("end", 8, 80)), False),
         (((-11, 0), (5, 80), (9, 80)), False),
         ((("end", -5, 0), ("end", 12, 80)), False),
+        # Two readings of one moment, stored the higher first: a total only grows.
+        (((-2, 80), (-2, 0), (5, 80)), False),
     ],
 )
 async def test_the_meter_is_read_on_both_sides_of_the_window(well, readings, ran):
@@ -1206,6 +1208,111 @@ async def test_water_flowing_only_beside_the_window_is_another_irrigations(well)
     await well.reading("water_flow_rate", 30.0, "m3/h", window["a"] - 5 * MIN)
     await well.reading("water_flow_rate", 30.0, "m3/h", window["b"] + 5 * MIN)
     assert (await _states_it(well, run))["water_reservation"]["status"] == "released_as_stated"
+
+
+async def _record_of_a_run(well, authorization, plan, *states):
+    """A run on record with these receipts, written as its owner would."""
+    async with well.admin.transaction():
+        await well.admin.execute("SET LOCAL session_replication_role = replica")
+        run = await well.admin.fetchval(
+            "INSERT INTO as_applied_irrigation_runs (tenant_id, field_id, season_id, machine_id,"
+            " controller_id, decision_id, authorization_id, execution_plan_id, plan_digest,"
+            " planned_depth_mm, planned_volume_m3, planned_area_ha, irrigation_capability_digest,"
+            " commissioning_certification_digest, decision_content_digest)"
+            " VALUES ($1::uuid, 'another-field', 's', gen_random_uuid(), gen_random_uuid(), 'd',"
+            " $2, $3, $4, 5, 50, 1, $4, $4, $4) RETURNING id",
+            well.tenant,
+            authorization,
+            plan,
+            "a" * 64,
+        )
+        for number, state in enumerate(states):
+            await well.admin.execute(
+                "INSERT INTO as_applied_irrigation_receipts (tenant_id, run_id, controller_id,"
+                " receipt_id, state, sequence_number, observed_at, controller_command_digest,"
+                " payload_digest, receipt_digest) SELECT tenant_id, id, controller_id, $2, $2, $3,"
+                " now() - interval '1 hour', $4, $4, $5 FROM as_applied_irrigation_runs WHERE id = $1",
+                run,
+                state,
+                number,
+                "a" * 64,
+                uuid.uuid4().hex * 2,
+            )
+
+
+async def _another_run_opened(well, run):
+    await _record_of_a_run(well, "another-authorization", "another-plan", "running")
+
+
+async def _its_own_run_ended_without_an_opening(well, run):
+    await _record_of_a_run(well, run["authorization_id"], run["plan_id"], "completed")
+
+
+async def _another_plan_opened_its_valve(well, run):
+    await well.raw_command("open", _ago(60), "device_acked", _ago(60), "another-valve")
+    async with well.admin.transaction():
+        await well.admin.execute("SET LOCAL session_replication_role = replica")
+        await well.admin.execute(
+            'UPDATE device_commands_log SET payload = payload || \'{"execution_plan_id": "another"}\''
+            " WHERE tenant_id = $1::uuid AND device_id = 'another-valve'",
+            well.tenant,
+        )
+
+
+async def _its_meter_now_stands_in_another_field(well, run):
+    starts = (await _window(well, run))["a"]
+    await well.reading("water_meter_total", 1000.0, "m3", starts + 1 * MIN)
+    await well.reading("water_meter_total", 1080.0, "m3", starts + 5 * MIN)
+    assert await _opened_on_record(well, run) == "METER_RAN_IN_THE_RESERVED_WINDOW"
+    other = f"f-{uuid.uuid4().hex}"
+    await well.admin.execute(
+        "INSERT INTO fields (field_id, tenant_id, name) VALUES ($1, $2::uuid, 'x')",
+        other,
+        well.tenant,
+    )
+    await well.admin.execute(
+        "UPDATE iot_devices SET field_id = $2 WHERE device_id = $1", well.meter, other
+    )
+
+
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        _another_run_opened,
+        _its_own_run_ended_without_an_opening,
+        _another_plan_opened_its_valve,
+        _its_meter_now_stands_in_another_field,
+    ],
+)
+async def test_what_does_not_say_that_this_valve_opened_blocks_no_statement(well, elsewhere):
+    run = await _unanswered(well)
+    await _agronomist(well)
+    await elsewhere(well, run)
+    assert await _opened_on_record(well, run) is None
+    assert (await _states_it(well, run))["water_reservation"]["status"] == "released_as_stated"
+
+
+async def test_a_person_s_statement_about_a_run_is_no_other_dose_of_that_run(well):
+    from api.irrigation_automatic_reservation import (
+        AutomaticReservationRefused,
+        _refuse_a_second_dose,
+    )
+
+    run = await _unanswered(well)
+    await _agronomist(well)
+    await _states_it(well, run, **METERED)
+    asked = {
+        "tenant_id": well.tenant,
+        "dispatch_authorization_id": "next-opening",
+        "field_id": well.field_id,
+        "decided_at": _ago(300),
+        "now": dt.datetime.now(dt.UTC),
+    }
+    async with well.admin.transaction():
+        await _refuse_a_second_dose(well.admin, **asked, own_plan_id=run["plan_id"])
+        with pytest.raises(AutomaticReservationRefused) as refused:
+            await _refuse_a_second_dose(well.admin, **asked, own_plan_id="another-plan")
+    assert refused.value.detail["code"] == "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED"
 
 
 async def test_a_confirmed_opening_is_a_record_before_any_sweep_read_it(well):
@@ -2362,6 +2469,8 @@ class RunnerRun:
             "actuator_device_id": well.actuator,
             "planned_volume_m3": cls.VOLUME,
             "target_volume_m3": cls.VOLUME,
+            # decision-service signs no run without it: what the valve passes while it is open.
+            "proven_flow_m3_h": cls.VOLUME * 3600 / (cls.COUNT * cls.SECONDS),
             "irrigated_area_ha": area,
         }
         digest = uuid.uuid4().hex * 2
@@ -2611,6 +2720,163 @@ async def test_a_finished_run_is_learned_from_once_and_as_a_whole(sealed_run, we
         run.plan_id,
     )
     assert [tuple(row) for row in closed] == [(True, False)]
+    ended = await well.admin.fetch(
+        "SELECT t.actual_end_at FROM canonical_as_applied_irrigation_truths t"
+        " JOIN as_applied_irrigation_runs r ON r.id = t.run_id WHERE r.execution_plan_id = $1",
+        run.plan_id,
+    )
+    occurred = await well.admin.fetchval(
+        "SELECT occurred_at FROM events WHERE event_id = $1::uuid", event["event_id"]
+    )
+    assert occurred == max(row["actual_end_at"] for row in ended), "when it ended, not when told"
+
+
+async def _booked_but_untold(run, well) -> None:
+    """A stopped run whose one opening is booked and of which nobody was told yet."""
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(well.rt, "_report_finished_runs", _nothing)
+        await well.sweep()
+    assert await _completions(run) == []
+
+
+_STORED = {
+    # what is changed in the database once the run was told: (sql, change of the message, answer)
+    "a_key_more": (
+        "UPDATE events SET payload = payload || '{\"note\": 1}' WHERE event_id = $1::uuid",
+        {"note": 1},
+        "AUTOMATIC_COMPLETION_POINTER_REQUIRED",
+    ),
+    "not_the_systems": (
+        "UPDATE events SET source = 'web' WHERE event_id = $1::uuid",
+        {},
+        "AUTOMATIC_COMPLETION_NOT_VISIBLE",
+    ),
+    "other_bookings": (
+        "UPDATE events SET payload = payload || jsonb_build_object('ledger_event_digest',"
+        " repeat('0', 64)) WHERE event_id = $1::uuid",
+        {"ledger_event_digest": "0" * 64},
+        "AUTOMATIC_COMPLETION_POINTER_MISMATCH",
+    ),
+    "another_plan": (
+        "UPDATE as_applied_irrigation_runs r SET plan_digest = repeat('0', 64) FROM events e"
+        " WHERE e.event_id = $1::uuid AND r.execution_plan_id = e.entity_id",
+        {},
+        "AUTOMATIC_COMPLETION_PLAN_MISMATCH",
+    ),
+    "another_depth": (
+        "UPDATE irrigation_water_ledger_reconciliations w SET applied_depth_mm = 1 FROM events e"
+        " WHERE e.event_id = $1::uuid AND w.execution_plan_id = e.entity_id",
+        {},
+        "AUTOMATIC_COMPLETION_POINTER_MISMATCH",
+    ),
+}
+
+
+@pytest.mark.parametrize("changed", _STORED)
+async def test_a_sealed_run_whose_records_disagree_is_not_learned_from(sealed_run, well, changed):
+    from workers.canonical_execution_learning_worker import handle_envelope
+
+    sql, message, answer = _STORED[changed]
+    run = sealed_run
+    await _booked_but_untold(run, well)
+    await well.sweep()
+    (event,) = await _completions(run)
+    async with well.admin.transaction():
+        await well.admin.execute("SET LOCAL session_replication_role = replica")
+        assert await well.admin.execute(sql, event["event_id"]) == "UPDATE 1"
+    event = {**event, "payload": event["payload"] | message}
+    if answer.endswith("NOT_VISIBLE"):
+        said = await handle_envelope(well.app_pool, event)
+        assert said == {"status": "blocked", "reason": answer}
+    else:
+        with pytest.raises(ValueError, match=answer):
+            await handle_envelope(well.app_pool, event)
+    assert not await well.admin.fetchval(
+        "SELECT count(*) FROM irrigation_outcome_evidence WHERE execution_plan_id = $1", run.plan_id
+    )
+
+
+async def test_a_run_its_window_ended_is_not_called_completed(sealed_run, well):
+    """Nobody ended it: its last hour passed. That is said, and the openings that ran count."""
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await _booked_but_untold(run, well)
+    state = await run.state()
+    state["automatic_run"] = {**state["automatic_run"], "end_reason": None}
+    async with tenant_connection(well._user()) as conn:
+        assert await well.rt._emit_run_completion(
+            conn,
+            tenant_id=well.tenant,
+            plan_id=run.plan_id,
+            state=state,
+            now=dt.datetime.now(dt.UTC) + dt.timedelta(days=2),
+        )
+    (event,) = await _completions(run)
+    assert event["payload"]["end_reason"] == "window_over"
+
+
+async def test_openings_of_an_earlier_approval_are_not_the_plans_run(sealed_run, well, monkeypatch):
+    run = sealed_run
+    await _booked_but_untold(run, well)
+    state, asked = await run.state(), []
+
+    async def emit(_conn, *, plan_id, **_):
+        asked.append(plan_id)
+
+    monkeypatch.setattr(well.rt, "_emit_run_completion", emit)
+    for authorization, reported in (("a-later-approval", []), (run.authorization, [run.plan_id])):
+        answer = {**state, "dispatch_authorization_id": authorization}
+        monkeypatch.setattr(well.rt, "_plan_state_in_pass", _answers(answer))
+        await well.rt._report_finished_runs(
+            well._user(), current=well.rt._Pass(), now=dt.datetime.now(dt.UTC)
+        )
+        assert asked == reported
+
+
+async def test_a_run_that_cannot_be_reported_does_not_stop_the_next(sealed_run, well, monkeypatch):
+    run = sealed_run
+    await _booked_but_untold(run, well)
+    read, asked = well.rt._plan_state_in_pass, []
+
+    async def state(current, plan_id, *, tenant_id):
+        asked.append(plan_id)
+        if plan_id == "unreadable":
+            raise RuntimeError("its records cannot be read")
+        return await read(current, plan_id, tenant_id=tenant_id)
+
+    monkeypatch.setattr(well.rt, "_plan_state_in_pass", state)
+    monkeypatch.setattr(
+        well.rt,
+        "_UNREPORTED_RUNS_SQL",
+        "SELECT 'unreadable' AS execution_plan_id, 'none' AS authorization_id"
+        f" UNION ALL SELECT * FROM ({well.rt._UNREPORTED_RUNS_SQL}) q",
+    )
+    await well.rt._report_finished_runs(
+        well._user(), current=well.rt._Pass(), now=dt.datetime.now(dt.UTC)
+    )
+    assert asked == ["unreadable", run.plan_id]
+    assert len(await _completions(run)) == 1
+
+
+@pytest.mark.parametrize("why", ["out_of_time", "owner_down"])
+async def test_a_pass_that_is_over_reports_no_more_runs(sealed_run, well, why):
+    run = sealed_run
+    await _booked_but_untold(run, well)
+    current = well.rt._Pass()
+    if why == "out_of_time":
+        current.deadline = 0
+    else:
+        current.owner_down = "decision_service_unavailable"
+    now = dt.datetime.now(dt.UTC)
+    await well.rt._report_finished_runs(well._user(), current=current, now=now)
+    assert await _completions(run) == []
+    await well.rt._report_finished_runs(well._user(), current=well.rt._Pass(), now=now)
+    assert len(await _completions(run)) == 1
 
 
 async def _balance_before(well, depletion_mm) -> None:
@@ -2705,6 +2971,16 @@ async def test_a_run_that_opened_nothing_teaches_nothing(sealed_run, well):
     assert await run.passes() == {"ended": 1}
     await well.sweep()
     assert await _completions(run) == []
+    # The sweep does not list such a run. Asked by name, the answer is no, not an error.
+    import api.irrigation_automatic_reservation as reservation
+    from api.platform_runtime import tenant_connection
+
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+    async with tenant_connection(well._user()) as conn:
+        over, openings, _ = await reservation.openings_of_run(conn, **said)
+        assert over and set(openings.values()) == {reservation.NEVER_OPENED}
+        assert await well.rt._emit_run_completion(conn, **said) is False
 
 
 async def test_the_completion_of_a_run_only_points_to_its_bookings(sealed_run, well):
@@ -2781,6 +3057,110 @@ async def test_a_run_is_reported_only_with_the_bookings_of_its_own_openings(seal
     assert await _completions(run) == []
     await well.sweep()
     assert len(await _completions(run)) == 1
+
+
+async def test_a_run_with_an_opening_nobody_signed_is_not_reported(sealed_run, well):
+    """No path of the product stores such a number, so the record is changed past its own guards:
+    both readings then agree on it, and the run's one event must still not be spent."""
+    import api.irrigation_automatic_reservation as reservation
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    assert await run.passes() == {"opening_asked": 1}
+    await run.opens(_ago(30), m3=39)
+    assert await run.passes() == {"ended": 1}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(well.rt, "_report_finished_runs", _nothing)
+        await well.sweep()  # books both openings
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+    assert said["state"]["automatic_run"]["opening_count"] == 2
+
+    async def number(old, new):
+        async with well.admin.transaction():
+            await well.admin.execute("SET LOCAL session_replication_role = replica")
+            assert await well.admin.fetchval(
+                "UPDATE as_applied_irrigation_runs SET run_opening = $3"
+                " WHERE execution_plan_id = $1 AND run_opening = $2 RETURNING run_opening",
+                run.plan_id,
+                old,
+                new,
+            )
+
+    await number(2, 3)
+    booked = dict.fromkeys(("1", "3"), reservation.OPENING_BOOKED)
+    async with tenant_connection(well._user()) as conn:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(reservation, "openings_of_run", _answers((True, booked, [])))
+            for end in ("completed", "field_rained_since"):
+                signed = said["state"]["automatic_run"] | {"end_reason": end}
+                state = said["state"] | {"automatic_run": signed}
+                with pytest.raises(well.rt._Unsettleable, match="EVIDENCE_MISMATCH"):
+                    await well.rt._emit_run_completion(conn, **said | {"state": state})
+    assert await _completions(run) == []
+    await number(3, 2)
+    await well.sweep()
+    (event,) = await _completions(run)
+    assert event["payload"]["openings"] == 2
+
+
+async def test_a_run_is_not_reported_with_water_booked_under_another_approval(sealed_run, well):
+    """A plan has one authorization for good, so the record is changed past its own guards. The
+    owner's reading then misses that opening; were it to list it all the same, the run's one event
+    must still not be spent."""
+    import api.irrigation_automatic_reservation as reservation
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    assert await run.passes() == {"opening_asked": 1}
+    await run.opens(_ago(30), m3=39)
+    assert await run.passes() == {"ended": 1}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(well.rt, "_report_finished_runs", _nothing)
+        await well.sweep()  # books both openings
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+    current = said["state"]["dispatch_authorization_id"]
+    listed = _answers((True, dict.fromkeys(("1", "2"), reservation.OPENING_BOOKED), []))
+
+    async def book_under(authorization_id, *numbers):
+        async with well.admin.transaction():
+            await well.admin.execute("SET LOCAL session_replication_role = replica")
+            changed = await well.admin.execute(
+                "UPDATE as_applied_irrigation_runs SET authorization_id = $3"
+                " WHERE execution_plan_id = $1 AND run_opening = ANY($2::int[])",
+                run.plan_id,
+                list(numbers),
+                authorization_id,
+            )
+        assert changed == f"UPDATE {len(numbers)}"
+
+    async def refused(**state):
+        for end in ("completed", "field_rained_since"):
+            signed = said["state"]["automatic_run"] | {"end_reason": end}
+            changed = said["state"] | {"automatic_run": signed} | state
+            async with tenant_connection(well._user()) as conn:
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setattr(reservation, "openings_of_run", listed)
+                    with pytest.raises(well.rt._Unsettleable, match="EVIDENCE_MISMATCH"):
+                        await well.rt._emit_run_completion(conn, **said | {"state": changed})
+
+    for others in ((2,), (1,), (1, 2)):
+        await book_under("an-older-approval", *others)
+        async with tenant_connection(well._user()) as conn:
+            assert await well.rt._emit_run_completion(conn, **said) is False
+        await refused()
+        await book_under(current, *others)
+    for unknown in (None, ""):  # the column takes no NULL, but the owner's answer might
+        await refused(dispatch_authorization_id=unknown)
+    assert await _completions(run) == []
+    await well.sweep()
+    (event,) = await _completions(run)
+    assert (event["payload"]["openings"], event["payload"]["end_reason"]) == (2, "completed")
 
 
 async def test_two_passes_at_once_report_a_run_once(sealed_run, well):
@@ -3199,6 +3579,11 @@ async def _decided_again(well, run, state="approved", at=None, **other):
         )
 
 
+async def _rained_and_decided_again(well, run):
+    await _gauge_rained(well, run)
+    await _decided_again(well, run)
+
+
 RAIN_OR_A_DECISION_SINCE = [
     (_gauge_rained, "field_rained_since"),
     (_gauge_rained_in_showers, "field_rained_since"),
@@ -3491,7 +3876,13 @@ async def _withdrawn(well, run):
 
 
 @pytest.mark.parametrize(
-    "happens,reason", [*SINCE_THE_DECISION, (_withdrawn, "approval_not_standing")]
+    "happens,reason",
+    [
+        *SINCE_THE_DECISION,
+        (_withdrawn, "approval_not_standing"),
+        # Both at once: the person is told of the decision, which is what to follow now.
+        (_rained_and_decided_again, "newer_decision_for_field"),
+    ],
 )
 async def test_what_the_decision_did_not_know_of_ends_the_run(sealed_run, well, happens, reason):
     run = sealed_run

@@ -572,6 +572,497 @@ async def test_a_write_that_states_no_depletion_leaves_the_day_to_the_worker(mon
         assert (await live.today_row())["depletion_mm"] == before["depletion_mm"]
 
 
+@pytest.mark.parametrize(
+    "note", [{"soil_moisture_pct": 31.0}, {"rain_mm": 0.0}, {"stage": "tillering"}]
+)
+async def test_a_note_without_a_balance_does_not_refill_the_soil(monkeypatch, note):
+    """A person's note on a day nobody computed says nothing of its balance. Read as the prior day,
+    it started today from field capacity: a dry field looked full."""
+    async with Live(monkeypatch) as live:
+        yesterday = _today() - _dt.timedelta(days=1)
+        await live.admin.execute(
+            "UPDATE water_ledger SET ledger_date = $2 WHERE field_id = $1",
+            live.field_id,
+            yesterday - _dt.timedelta(days=1),
+        )
+        await live.worker()
+        without = await live.today_row()
+        assert without["depletion_mm"] > 30, dict(without)
+        await live.admin.execute(
+            "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today(),
+        )
+        req = live.router.WaterLedgerUpsertRequest(ledger_date=yesterday.isoformat(), **note)
+        await live.router.upsert_water_ledger(
+            req=req, field_id=live.field_id, user=_user(live.tenant, live.farmer)
+        )
+        await live.worker()
+        row = await live.today_row()
+        assert (row["depletion_mm"], row["decision"]) == (
+            without["depletion_mm"],
+            without["decision"],
+        ), dict(row)
+
+
+async def test_water_stated_beside_a_note_counts_on_its_skipped_day(monkeypatch):
+    """The same entry with 12 mm in it: 12 mm less depletion, and nothing of the day is guessed."""
+    async with Live(monkeypatch) as live:
+        yesterday = _today() - _dt.timedelta(days=1)
+        await live.admin.execute(
+            "UPDATE water_ledger SET ledger_date = $2 WHERE field_id = $1",
+            live.field_id,
+            yesterday - _dt.timedelta(days=1),
+        )
+        seen = {}
+        for mm in (0.0, 12.0):
+            await live.router.upsert_water_ledger(
+                req=live.router.WaterLedgerUpsertRequest(
+                    ledger_date=yesterday.isoformat(), irrigation_mm=mm, stage="tillering"
+                ),
+                field_id=live.field_id,
+                user=_user(live.tenant, live.farmer),
+            )
+            await live.admin.execute(
+                "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+                live.field_id,
+                _today(),
+            )
+            await live.worker()
+            seen[mm] = await live.today_row()
+        assert seen[0.0]["depletion_mm"] - seen[12.0]["depletion_mm"] == pytest.approx(12)
+        for row in seen.values():
+            assert "missing_days_irrigation" not in row["decision"], row["decision"]
+
+
+async def _note_yesterday(live, *, hour: int | None = None, **body) -> None:
+    """A person's balance of the day before yesterday, and their entry for yesterday, made at
+    ``hour`` of that day."""
+    yesterday = _today() - _dt.timedelta(days=1)
+    await live.admin.execute(
+        "UPDATE water_ledger SET ledger_date = $2, created_by = $3, decision = NULL,"
+        " created_at = $4, updated_at = $4 WHERE field_id = $1",
+        live.field_id,
+        yesterday - _dt.timedelta(days=1),
+        live.farmer,
+        _dt.datetime.combine(yesterday, _dt.time(), ZoneInfo(_TZ)),
+    )
+    await live.router.upsert_water_ledger(
+        req=live.router.WaterLedgerUpsertRequest(ledger_date=yesterday.isoformat(), **body),
+        field_id=live.field_id,
+        user=_user(live.tenant, live.farmer),
+    )
+    if hour is not None:
+        await live.admin.execute(
+            "UPDATE water_ledger SET created_at = $3, updated_at = $3"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            yesterday,
+            _dt.datetime.combine(yesterday, _dt.time(hour), ZoneInfo(_TZ)),
+        )
+        await live.admin.execute(
+            "UPDATE settings SET created_at = now() - interval '9 days'"
+            " WHERE tenant_id = $1::uuid AND key = 'water_report_times_since'",
+            live.tenant,
+        )
+
+
+async def _valve_ran_yesterday(live, *, hour: int, minutes: int, mm: float) -> str:
+    started = _dt.datetime.combine(_today() - _dt.timedelta(days=1), _dt.time(hour), ZoneInfo(_TZ))
+    await live.admin.execute(
+        "INSERT INTO irrigation_valves (valve_id, tenant_id, field_id, name, status,"
+        " last_changed_at) VALUES ($1, $2::uuid, $1, 'v', 'closed', now())",
+        live.field_id,
+        live.tenant,
+    )
+    return await live.admin.fetchval(
+        "INSERT INTO irrigation_runs (tenant_id, field_id, valve_id, started_at, stopped_at,"
+        " status, volume_mm) VALUES ($1::uuid, $2, $2, $3, $4, 'completed', $5)"
+        " RETURNING 'irrigation_run:' || id",
+        live.tenant,
+        live.field_id,
+        started,
+        started + _dt.timedelta(minutes=minutes),
+        mm,
+    )
+
+
+@pytest.mark.parametrize("noted_at", [6, 12])
+@pytest.mark.parametrize("hour, minutes", [(10, 60), (23, 90)])
+@pytest.mark.parametrize("body", [{"stage": "tillering"}, {}])
+async def test_a_valve_that_ran_after_the_days_water_was_stated_holds_the_field(
+    monkeypatch, body, hour, minutes, noted_at
+):
+    """A person's figure is the day's water as they knew it. A run that ended later is in no
+    balance, whether a note stands beside the figure or not."""
+    _platform()
+    from api.water_ledger_auto import applied_water_facts, provisional_automatic_runs
+
+    async with Live(monkeypatch) as live:
+        try:
+            await _note_yesterday(live, hour=noted_at, irrigation_mm=5.0, **body)
+            run = await _valve_ran_yesterday(live, hour=hour, minutes=minutes, mm=20.0)
+            await live.report(0.0)
+            await live.worker()
+            facts = await applied_water_facts(live.admin, live.field_id)
+            held = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+            if noted_at > hour:  # stated once the valve had closed: the figure is all there was
+                assert (held, facts["applied_water_status"]) == ([], "recorded")
+            else:
+                assert held == [run]
+                assert facts["applied_water_status"] != "recorded", facts
+        finally:
+            for table in ("irrigation_runs", "irrigation_valves"):
+                await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
+
+
+@pytest.mark.parametrize("body", [{"irrigation_mm": 0.0}, {}])
+async def test_the_rain_a_person_stated_on_a_skipped_day_wets_the_soil(monkeypatch, body):
+    """40 mm left out of a skipped day called for irrigation the field did not need."""
+    _platform()
+    from api.water_balance import _effective_rain
+    from api.water_ledger_auto import applied_water_facts
+
+    seen = {}
+    for mm in (0.0, 5.0, 40.0):
+        async with Live(monkeypatch) as live:
+            await _note_yesterday(live, rain_mm=mm, **body)
+            await live.report(0.0)
+            await live.worker()
+            seen[mm] = await live.today_row()
+            facts = await applied_water_facts(live.admin, live.field_id)
+            hold = facts["applied_water_hold"]
+            assert hold is None, ("the later check must read the day as the worker did", hold)
+            assert (facts["applied_water_status"] == "recorded") is bool(body), facts
+    dry = seen[0.0]
+    assert dry["depletion_mm"] - seen[5.0]["depletion_mm"] == pytest.approx(
+        _effective_rain(5.0), abs=0.02
+    )
+    # More than the soil lacked: full at the end of that day, and no fuller.
+    assert seen[40.0]["depletion_mm"] == dry["etc_mm"]
+    assert (dry["deficit_mm"] > 0, seen[40.0]["deficit_mm"]) == (True, 0)
+
+
+async def test_a_note_that_states_no_water_leaves_the_days_run_counted(monkeypatch):
+    """The worker sums the run of such a day itself, so it holds nothing, however early the note."""
+    _platform()
+    from api.water_ledger_auto import provisional_automatic_runs
+
+    async with Live(monkeypatch) as live:
+        try:
+            await _note_yesterday(live, hour=6, stage="tillering")
+            await _valve_ran_yesterday(live, hour=10, minutes=60, mm=20.0)
+            await live.worker()
+            held = await provisional_automatic_runs(live.admin, live.field_id)
+            assert held["blocking"] == []
+        finally:
+            for table in ("irrigation_runs", "irrigation_valves"):
+                await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
+
+
+async def _balance_two_days_ago(live) -> None:
+    """A person's balance of the day before yesterday. The worker has not computed yesterday."""
+    yesterday = _today() - _dt.timedelta(days=1)
+    await live.admin.execute(
+        "UPDATE water_ledger SET ledger_date = $2, created_by = $3, decision = NULL,"
+        " created_at = $4, updated_at = $4 WHERE field_id = $1",
+        live.field_id,
+        yesterday - _dt.timedelta(days=1),
+        live.farmer,
+        _dt.datetime.combine(yesterday, _dt.time(), ZoneInfo(_TZ)),
+    )
+    await live.admin.execute(
+        "UPDATE fields SET area_ha = 1, irrigation_efficiency_pct = 100 WHERE field_id = $1",
+        live.field_id,
+    )
+
+
+async def _farm_recorded_yesterday(live, mm: float) -> str:
+    """One completed irrigation in the farm book, carried to the ledger as its route does it."""
+    from api.water_ledger_auto import AUTO_CREATED_BY
+    from api.water_ledger_compute import project_farm_water_to_ledger
+
+    operation, day = uuid.uuid4().hex, _today() - _dt.timedelta(days=1)
+    async with live.admin.transaction():
+        await live.admin.execute("SELECT set_config('app.current_tenant', $1, true)", live.tenant)
+        await live.admin.execute(
+            "INSERT INTO farm_operation_ledger (operation_id, tenant_id, field_id, operation_type,"
+            " operation_date, status) VALUES ($1, $2::uuid, $3, 'irrigation', $4, 'completed')",
+            operation,
+            live.tenant,
+            live.field_id,
+            day,
+        )
+        await live.admin.execute(
+            "INSERT INTO farm_water_records (tenant_id, operation_id, record_date, field_id,"
+            " water_volume_m3) VALUES ($1::uuid, $2, $3, $4, $5)",
+            live.tenant,
+            operation,
+            day,
+            live.field_id,
+            mm * 10.0,  # 1 mm on 1 ha
+        )
+        await project_farm_water_to_ledger(
+            live.admin,
+            tenant_id=live.tenant,
+            field_id=live.field_id,
+            record_date=day,
+            reporter=live.farmer,
+            auto_created_by=AUTO_CREATED_BY,
+        )
+    return f"farm_operation:{operation}"
+
+
+async def _booked_yesterday(live, *, hour: int, mm: float) -> dict:
+    from api.irrigation_closed_loop_runtime import book_verified_irrigation
+
+    at = _dt.datetime.combine(_today() - _dt.timedelta(days=1), _dt.time(hour), ZoneInfo(_TZ))
+    async with live.admin.transaction():
+        await live.admin.execute("SELECT set_config('app.current_tenant', $1, true)", live.tenant)
+        booked = await book_verified_irrigation(
+            live.admin,
+            field_id=live.field_id,
+            observed_at=at,
+            gross_depth_mm=mm,
+            reporter=f"as_applied:{hour}",
+        )
+    assert booked["ledger_booked"], booked
+    return booked
+
+
+async def _remark_on_yesterday(live, **body) -> None:
+    """A person's entry that names neither the day's water nor its balance."""
+    await live.router.upsert_water_ledger(
+        req=live.router.WaterLedgerUpsertRequest(
+            ledger_date=(_today() - _dt.timedelta(days=1)).isoformat(), **body
+        ),
+        field_id=live.field_id,
+        user=_user(live.tenant, live.farmer),
+    )
+
+
+async def _remove_water(live) -> None:
+    async with live.admin.transaction():
+        await live.admin.execute("SET LOCAL session_replication_role = replica")
+        for table in ("farm_water_records", "farm_operation_ledger"):
+            await live.admin.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", live.tenant)
+        for table in ("irrigation_runs", "irrigation_valves"):
+            await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
+
+
+_REMARKS = [{"soil_moisture_pct": 20.0}, {"stage": "tillering"}, {"decision": "looks dry"}]
+
+
+@pytest.mark.parametrize("entries", [[{}], [{"decision": "looks dry"}], _REMARKS])
+async def test_a_note_does_not_hide_what_the_days_before_it_leave_unknown(monkeypatch, entries):
+    """Yesterday has a report and no balance; the one it rests on has irrigation nobody recorded
+    and rain that was only forecast. Whatever is noted on yesterday, today still says both."""
+    _platform()
+    from api.water_ledger_auto import (
+        AUTO_CREATED_BY,
+        resolve_applied_water_status,
+        resolve_forecast_rain_in_chain,
+    )
+
+    async with Live(monkeypatch) as live:
+        await _balance_two_days_ago(live)
+        await live.admin.execute(
+            "UPDATE water_ledger SET created_by = $2, decision = 'auto:irrigation_unobserved',"
+            " taw_mm = 90, rain_mm = 20, rain_source = 'forecast' WHERE field_id = $1",
+            live.field_id,
+            AUTO_CREATED_BY,
+        )
+        await _remark_on_yesterday(live, irrigation_mm=0.0)
+        for said in filter(None, entries):
+            await _remark_on_yesterday(live, **said)
+        await live.post(irrigation_mm=0.0)
+        await live.worker()
+        row = await live.today_row()
+        assert row["depletion_mm"] is not None
+        status = await resolve_applied_water_status(live.admin, live.field_id, dict(row))
+        assert status == "inherited_unknown"
+        rain = await resolve_forecast_rain_in_chain(live.admin, live.field_id)
+        assert rain is not None and rain["forecast_rain_mm"] == 20.0
+
+
+@pytest.mark.parametrize("remark", _REMARKS, ids=lambda body: next(iter(body)))
+@pytest.mark.parametrize("source", ["farm", "booking"])
+async def test_a_remark_does_not_stop_the_days_later_water(monkeypatch, source, remark):
+    """Taken over by a remark, the day no longer received what a meter measured afterwards, and
+    the field read as recorded without it."""
+    _platform()
+    from api.water_ledger_auto import applied_water_facts, provisional_automatic_runs
+
+    seen = {}
+    for remarked in (False, True):
+        async with Live(monkeypatch) as live:
+            try:
+                await _balance_two_days_ago(live)
+                for hour, mm in ((7, 4.0), (11, 9.0)):
+                    if source == "farm":
+                        await _farm_recorded_yesterday(live, mm)
+                    else:
+                        await _booked_yesterday(live, hour=hour, mm=mm)
+                    if remarked and hour == 7:
+                        await _remark_on_yesterday(live, **remark)
+                await live.report(0.0)
+                await live.worker()
+                row = await live.today_row()
+                facts = await applied_water_facts(live.admin, live.field_id)
+                held = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+                seen[remarked] = (row["depletion_mm"], facts["applied_water_status"], held)
+            finally:
+                await _remove_water(live)
+    assert seen[True] == seen[False]
+    # 30 mm and two days of ETc, less the 13 mm.
+    assert seen[True] == (pytest.approx(30 + 2 * row["etc_mm"] - 13, abs=0.02), "recorded", [])
+
+
+@pytest.mark.parametrize("remark", _REMARKS, ids=lambda body: next(iter(body)))
+async def test_a_remark_does_not_turn_a_booking_into_the_days_whole_water(monkeypatch, remark):
+    """6 mm were booked, and a valve gave 20 mm that no booking holds. A remark is no statement
+    that 6 mm were all there was."""
+    _platform()
+    from api.water_ledger_auto import applied_water_facts, provisional_automatic_runs
+
+    async with Live(monkeypatch) as live:
+        try:
+            await _balance_two_days_ago(live)
+            await _booked_yesterday(live, hour=8, mm=6.0)
+            run = await _valve_ran_yesterday(live, hour=5, minutes=60, mm=20.0)
+            await _remark_on_yesterday(live, **remark)
+            await live.report(0.0)
+            await live.worker()
+            facts = await applied_water_facts(live.admin, live.field_id)
+            held = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+            assert held == [run]
+            assert facts["applied_water_status"] != "recorded", facts
+        finally:
+            await _remove_water(live)
+
+
+@pytest.mark.parametrize("remark", _REMARKS, ids=lambda body: next(iter(body)))
+async def test_a_day_with_a_remark_is_still_one_the_worker_never_computed(monkeypatch, remark):
+    """For a booking that reaches it later, and for a person who then states the day's water."""
+    async with Live(monkeypatch) as live:
+        try:
+            await _balance_two_days_ago(live)
+            first = await _booked_yesterday(live, hour=7, mm=4.0)
+            await _remark_on_yesterday(live, **remark)
+            second = await _booked_yesterday(live, hour=11, mm=9.0)
+            chain = ("ledger_chain_stale_from", "ledger_recomputed_dates", "ledger_limitations")
+            assert [second.get(key) for key in chain] == [first.get(key) for key in chain]
+
+            await _remark_on_yesterday(live, irrigation_mm=20.0, stage="tillering")
+            row = await live.admin.fetchrow(
+                "SELECT created_by, irrigation_mm, irrigation_reported_by FROM water_ledger"
+                " WHERE field_id = $1 AND ledger_date = $2",
+                live.field_id,
+                _today() - _dt.timedelta(days=1),
+            )
+            assert tuple(row) == (live.farmer, 20.0, None)
+        finally:
+            await _remove_water(live)
+
+
+async def test_a_balance_cleared_later_still_names_its_forecast_rain(monkeypatch):
+    """Today's balance was computed on yesterday's, forecast rain included. Clearing yesterday's
+    balance afterwards takes that rain out of nothing."""
+    _platform()
+    from api.water_ledger_auto import AUTO_CREATED_BY, resolve_forecast_rain_in_chain
+
+    async with Live(monkeypatch) as live:
+        await _note_yesterday(live, depletion_mm=40.0, irrigation_mm=0.0)
+        await live.admin.execute(
+            "UPDATE water_ledger SET created_by = $2, decision = 'auto:daily_balance', taw_mm = 90,"
+            " rain_mm = 20, rain_source = 'forecast'"
+            " WHERE field_id = $1 AND ledger_date = $3",
+            live.field_id,
+            AUTO_CREATED_BY,
+            _today() - _dt.timedelta(days=1),
+        )
+        await live.post(irrigation_mm=0.0)
+        await live.worker()
+        before = (await live.today_row())["depletion_mm"]
+        named = {
+            "forecast_rain_mm": 20.0,
+            "forecast_rain_days": [str(_today() - _dt.timedelta(days=1))],
+        }
+        assert await resolve_forecast_rain_in_chain(live.admin, live.field_id) == named
+        await _remark_on_yesterday(live, depletion_mm=None)
+        assert before is not None and (await live.today_row())["depletion_mm"] == before
+        assert await resolve_forecast_rain_in_chain(live.admin, live.field_id) == named
+
+
+async def test_clearing_a_figure_does_not_take_the_day_from_the_worker(monkeypatch):
+    """An irrigation of null states no water: the day still waits to be computed."""
+    _platform()
+    from api.water_ledger_auto import AUTO_CREATED_BY
+
+    async with Live(monkeypatch) as live:
+        await _balance_two_days_ago(live)
+        await _farm_recorded_yesterday(live, 4.0)
+        await _remark_on_yesterday(live, irrigation_mm=None, stage="tillering")
+        assert AUTO_CREATED_BY == await live.admin.fetchval(
+            "SELECT created_by FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today() - _dt.timedelta(days=1),
+        )
+
+
+async def test_farm_water_on_a_day_a_remark_once_took_holds_the_field(monkeypatch):
+    """As the code before this one left it: the farm's figure on a person's row, which the
+    projection no longer writes. A record made since is not in it."""
+    _platform()
+    from api.water_ledger_auto import provisional_automatic_runs
+
+    async with Live(monkeypatch) as live:
+        try:
+            await _balance_two_days_ago(live)
+            first = await _farm_recorded_yesterday(live, 4.0)
+            await live.admin.execute(
+                "UPDATE water_ledger SET created_by = $2, irrigation_reported_by = NULL"
+                " WHERE field_id = $1 AND irrigation_source = 'farm_ledger'",
+                live.field_id,
+                live.farmer,
+            )
+            later = await _farm_recorded_yesterday(live, 9.0)
+            await live.report(0.0)
+            await live.worker()
+            held = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+            assert held == sorted([first, later])
+        finally:
+            await _remove_water(live)
+
+
+async def test_forecast_rain_on_a_skipped_day_is_nobodys_statement(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await _note_yesterday(live, rain_mm=20.0)
+        await live.admin.execute(
+            "UPDATE water_ledger SET rain_source = 'forecast' WHERE field_id = $1"
+            " AND rain_mm IS NOT NULL",
+            live.field_id,
+        )
+        await live.worker()
+        assert (await live.today_row())["deficit_mm"] > 0
+
+
+async def test_a_skipped_day_without_an_author_is_still_counted(monkeypatch):
+    seen = {}
+    for mm in (0.0, 9.0):
+        async with Live(monkeypatch) as live:
+            await _note_yesterday(live, irrigation_mm=mm, stage="tillering")
+            await live.admin.execute(
+                "UPDATE water_ledger SET created_by = NULL WHERE field_id = $1 AND ledger_date < $2"
+                " AND stage IS NOT NULL",
+                live.field_id,
+                _today(),
+            )
+            await live.worker()
+            seen[mm] = (await live.today_row())["depletion_mm"]
+    assert seen[0.0] - seen[9.0] == pytest.approx(9.0)
+
+
 async def test_another_tenants_report_is_404_and_changes_nothing(monkeypatch):
     from fastapi import HTTPException
 

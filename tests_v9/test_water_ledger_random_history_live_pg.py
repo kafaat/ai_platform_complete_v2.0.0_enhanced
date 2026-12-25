@@ -1626,8 +1626,9 @@ async def test_the_deficit_event_says_why_a_field_is_held(monkeypatch):
 
     entries = []
 
-    async def candidate(*, entry, **_kwargs):
-        entries.append(entry)
+    async def candidate(*, entry, field_id, **_kwargs):
+        if field_id == field.field:  # the pass goes over every field of the database
+            entries.append(entry)
         return {"status": "candidate_created"}
 
     monkeypatch.setattr(bridge, "process_water_deficit", candidate)

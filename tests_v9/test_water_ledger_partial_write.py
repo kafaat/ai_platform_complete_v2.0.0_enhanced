@@ -213,12 +213,16 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
         "a full entry that clears the figure must clear the reporter"
     )
     assert (
-        "created_by = CASE WHEN $16::text IS NULL AND (water_ledger.created_by = $18"
-        " AND water_ledger.decision IS NULL)"
+        "created_by = CASE WHEN $16::text IS NULL AND ((water_ledger.created_by = $18"
+        " AND (water_ledger.decision IS NULL OR water_ledger.depletion_mm IS NULL"
+        " AND water_ledger.decision NOT LIKE 'auto:%'))"
+        " AND ('irrigation_mm' = ANY($17::text[]) AND EXCLUDED.irrigation_mm IS NOT NULL"
+        " OR 'depletion_mm' = ANY($17::text[]) AND EXCLUDED.depletion_mm IS NOT NULL))"
         f" THEN $19 {takes} THEN $19 ELSE water_ledger.created_by END"
     ) in update, (
-        "a full entry takes any worker day the worker has not computed (a report opened it, or "
-        "a farm-ledger projection opened it and later withdrew its figure, W1-13)"
+        "an entry that states the day's water or balance takes any worker day the worker has not "
+        "computed (a report opened it, or a farm-ledger projection opened it and later withdrew "
+        "its figure, W1-13); a remark takes nothing"
     )
 
 
@@ -309,7 +313,8 @@ def test_a_carry_ends_at_another_persons_day():
 
 
 def test_a_booking_before_a_persons_day_without_a_balance_reaches_no_new_start():
-    """The worker starts anew after such a day: that start lacks nothing of the booked water."""
+    """An older worker started anew after such a day: that start lacks nothing of the booked water.
+    Today's worker reads both days as skipped ones, and counts the water itself."""
     from api.irrigation_closed_loop_runtime import plan_verified_chain_recompute
 
     person, booked, unstated, anew = _chain(
@@ -326,7 +331,7 @@ def test_a_booking_before_a_persons_day_without_a_balance_reaches_no_new_start()
     assert stale_from == anew["ledger_date"]
     booked.update(decision=None, depletion_mm=None)
     assert plan_verified_chain_recompute([person, booked], day) == ([], None, True)
-    assert plan_verified_chain_recompute([person, booked, unstated], day) == ([], None, False)
+    assert plan_verified_chain_recompute([person, booked, unstated], day) == ([], None, True)
 
 
 async def test_an_empty_write_is_refused_before_the_database(wl_mod, monkeypatch):

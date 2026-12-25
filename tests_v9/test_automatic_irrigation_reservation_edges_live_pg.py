@@ -285,6 +285,36 @@ async def test_any_opening_on_record_keeps_the_water(auto, by):  # noqa: F811
     assert len(await return_unsent_water(_user(ctx), **say)) == 2
 
 
+async def test_an_opening_recorded_while_the_water_is_asked_back_keeps_it(auto):  # noqa: F811
+    """Whoever holds the authorization is waited for, and what they wrote is read afterwards."""
+    from api.irrigation_automatic_reservation import _lock_authorization, return_unsent_water
+
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    plan = ctx["owner"].plans[authorization]
+    request = ctx["owner"].requests[authorization]["id"]
+    receipt = {"status": "failed", "nothing_sent": True, "age_s": 3600, "reason": "refused"}
+    said = {"execution_request_id": request, "state": "failed", "receipt": receipt}
+    say = dict(authorization_id=authorization, plan_id=plan["execution_plan_id"])
+    async with ctx["admin"].transaction():
+        await _lock_authorization(ctx["admin"], ctx["tenant"], authorization)
+        await ctx["admin"].execute(
+            "INSERT INTO device_commands_log (tenant_id, device_id, command, payload, status,"
+            " triggered_by, command_id, delivery_state, queued_at, published_at, ack_deadline)"
+            " VALUES ($1, 'valve-1', 'open_valve', '{}', 'x', 'decision_dispatch', $2,"
+            " 'published', now(), now(), now() + interval '2 minutes')",
+            ctx["tenant"],
+            request,
+        )
+        asked = asyncio.create_task(
+            return_unsent_water(_user(ctx), **say, state={**plan, "execution_request": said})
+        )
+        await _until_waiting(asked)
+    assert await asked == []
+    assert await _states(ctx, authorization) == KEPT
+
+
 async def _unreserved_run(ctx, monkeypatch, state):
     monkeypatch.setenv(FLAG, "false")
     run = await Run(ctx, await _dispatched(ctx)).start(state, close=False)

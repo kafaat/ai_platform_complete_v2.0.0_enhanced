@@ -742,13 +742,14 @@ def test_a_sealed_run_is_the_sum_of_its_openings():
     openings = [
         _opening(1, 90, depletion_before_mm=20.0, applied_balance_depletion_mm=16.4),
         # As the ledger books it: on the same day each opening finds the same balance.
-        _opening(3, 60, depletion_before_mm=20.0, applied_balance_depletion_mm=17.6),
+        _opening(2, 60, depletion_before_mm=20.0, applied_balance_depletion_mm=17.6),
     ]
     whole, booking = build_automatic_run_evidence(
         openings, signed_openings=4, end_reason="field_rained_since"
     )
     assert (whole.applied_volume_m3, whole.planned_depth_mm) == (150, 20)
     assert whole.actual_depth_mm == pytest.approx(7.5) == booking["applied_depth_mm"]
+    assert booking["applied_volume_m3"] == 150, "the record holds every opening, not the last"
     assert (whole.depletion_before_mm, whole.depletion_after_mm) == (20.0, pytest.approx(14.0))
     assert whole.expected_depletion_after_mm is None
     assert whole.reason_codes == [
@@ -813,9 +814,22 @@ def test_a_sealed_run_that_does_not_add_up_is_refused(openings, signed):
         build_automatic_run_evidence(made, signed_openings=signed, end_reason="field_rained_since")
 
 
-@pytest.mark.parametrize("who", ["tenant_id", "field_id", "season_id", "decision_id"])
+def test_a_sealed_run_without_water_says_so():
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence
+
+    dry, _ = build_automatic_run_evidence(
+        [_opening(1, 0), _opening(2, 0)], signed_openings=2, end_reason="completed"
+    )
+    assert dry.actual_depth_mm == 0
+    assert "NO_MEASURED_WATER_APPLIED" in dry.reason_codes
+
+
+_SUBJECT = ["tenant_id", "field_id", "season_id", "decision_id"]
+
+
+@pytest.mark.parametrize("who", [*_SUBJECT, "execution_plan_id", "authorization_id", "content"])
 def test_openings_of_two_subjects_are_not_one_run(who, monkeypatch):
-    """Each proved by itself, one plan and one authorization: only the subject differs."""
+    """Each proved by itself: only the one named thing differs."""
     from dataclasses import replace
 
     import api.irrigation_closed_loop_learning as learning
@@ -831,9 +845,39 @@ def test_openings_of_two_subjects_are_not_one_run(who, monkeypatch):
         lambda *, plan, reconciliation: proofs[plan.run_opening],
     )
     learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
-    openings[1] = (replace(openings[1][0], **{who: "another"}), openings[1][1])
+    if who == "content":  # one decision by its number, another by what it says
+        other = proofs[2].source_digests | {"decision_content_digest": "f" * 64}
+        proofs[2] = replace(proofs[2], source_digests=other)
+    else:
+        openings[1] = (replace(openings[1][0], **{who: "another"}), openings[1][1])
     with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
         learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
+
+
+def test_openings_of_two_decision_texts_are_not_one_run():
+    """The second opening is proved by itself too, against another text of the same decision."""
+    from dataclasses import replace
+
+    from api.irrigation_closed_loop_learning import (
+        build_automatic_delivery_evidence,
+        build_automatic_run_evidence,
+    )
+
+    first, (plan, booking) = _opening(1, 90), _opening(2, 60)
+    build_automatic_run_evidence(
+        [first, (plan, booking)], signed_openings=2, end_reason="completed"
+    )
+    another = "0" * 64
+    assert plan.decision_content_digest != another
+    plan = replace(plan, decision_content_digest=another)
+    truth = booking["truth"]
+    lineage = truth["source_lineage"] | {"decision_content_digest": another}
+    booking = booking | {"truth": truth | {"source_lineage": lineage}}
+    build_automatic_delivery_evidence(plan=plan, reconciliation=booking)
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        build_automatic_run_evidence(
+            [first, (plan, booking)], signed_openings=2, end_reason="completed"
+        )
 
 
 def test_a_completed_run_holds_every_signed_opening():
@@ -844,6 +888,58 @@ def test_a_completed_run_holds_every_signed_opening():
         build_automatic_run_evidence(openings, signed_openings=3, end_reason="completed")
     stopped, _ = build_automatic_run_evidence(openings, signed_openings=3, end_reason="closed_late")
     assert stopped.applied_volume_m3 == 150, "a stopped run keeps the water it used"
+
+
+@pytest.mark.parametrize(
+    "numbers,signed,end_reason",
+    [
+        ([1, 3], 2, "completed"),
+        ([3], 2, "field_rained_since"),
+        ([0], 2, "field_rained_since"),
+        ([True], 2, "field_rained_since"),
+        (["1", 2], 2, "completed"),
+        ([1.0, 2], 2, "completed"),
+    ],
+)
+def test_an_opening_that_was_not_signed_is_not_the_runs(numbers, signed, end_reason, monkeypatch):
+    """As many openings as signed is not enough: they must be the signed ones."""
+    from dataclasses import replace
+
+    import api.irrigation_closed_loop_learning as learning
+
+    openings = [_opening(n, 90 - n) for n in range(1, len(numbers) + 1)]
+    learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="closed_late")
+    proof = learning.build_automatic_delivery_evidence(
+        plan=openings[0][0], reconciliation=openings[0][1]
+    )
+    monkeypatch.setattr(learning, "build_automatic_delivery_evidence", lambda **_: proof)
+    openings = [(replace(p, run_opening=n), b) for n, (p, b) in zip(numbers, openings, strict=True)]
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        learning.build_automatic_run_evidence(
+            openings, signed_openings=signed, end_reason=end_reason
+        )
+
+
+@pytest.mark.parametrize(
+    "numbers,signed,end_reason,held",
+    [
+        (["1", "2"], 2, "completed", True),
+        (["2"], 2, "field_rained_since", True),
+        (["1"], 2, None, True),
+        (["1", "3"], 2, "completed", False),
+        (["3"], 2, "field_rained_since", False),
+        (["?"], 2, "field_rained_since", False),
+        (["01"], 2, "field_rained_since", False),
+        (["1", "1"], 2, "field_rained_since", False),
+        (["1"], 2, "completed", False),
+        (["1"], True, "field_rained_since", False),
+        ([], 2, "field_rained_since", False),
+    ],
+)
+def test_the_openings_of_a_signed_run(numbers, signed, end_reason, held):
+    from api.irrigation_closed_loop_learning import holds_signed_openings
+
+    assert holds_signed_openings(numbers, signed=signed, end_reason=end_reason) is held
 
 
 def test_a_run_without_openings_has_no_evidence():
@@ -873,3 +969,11 @@ def test_automatic_delivery_refuses_unbooked_or_mismatched_evidence(change):
     plan, booking = _delivery()
     with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION"):
         build_automatic_delivery_evidence(plan=plan, reconciliation=booking | change)
+
+
+def test_no_duration_is_made_up_for_a_run_stored_without_its_end():
+    """An older row has a start and no end; ``reconcile_irrigation_run`` stops at ``blocked``."""
+    from api.irrigation_closed_loop_runtime import _plan_from_row
+
+    row = {"id": "run-1", "planned_start_at": T0, "planned_end_at": None}
+    assert _plan_from_row(row) == {"blocked": "AUTHORIZED_PLAN_TIME_WINDOW_REQUIRED"}

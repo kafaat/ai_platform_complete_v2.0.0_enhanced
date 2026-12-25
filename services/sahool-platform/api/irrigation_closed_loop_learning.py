@@ -204,6 +204,21 @@ def openings_digest(ledger_event_digests: list[str]) -> str:
     return _digest(ledger_event_digests)
 
 
+def holds_signed_openings(names: list[str], *, signed: Any, end_reason: str | None) -> bool:
+    """Every opening is one of the signed run's ``1..signed``, once; a completed run holds them all.
+
+    decision-service hands out no other number. Two readings that agree with each other on an
+    opening nobody signed are still not this run.
+    """
+    return (
+        type(signed) is int
+        and 0 < len(names) <= signed
+        and len(set(names)) == len(names)
+        and set(names) <= {str(number) for number in range(1, signed + 1)}
+        and (end_reason != RUN_COMPLETED or len(names) == signed)
+    )
+
+
 def build_automatic_run_evidence(
     openings: list[tuple[Any, dict[str, Any]]], *, signed_openings: int, end_reason: str
 ) -> tuple[AutomaticDeliveryEvidence, dict[str, Any]]:
@@ -221,11 +236,11 @@ def build_automatic_run_evidence(
     ]
     plan, first, last = openings[0][0], proved[0], proved[-1]
     if (
-        type(signed_openings) is not int
-        or not 0 < len(proved) <= signed_openings
-        # The runner calls a run completed only once every signed opening ran and was measured.
-        or (end_reason == RUN_COMPLETED and len(proved) != signed_openings)
-        or len({p.run_opening for p, _ in openings} - {None}) != len(proved)
+        not holds_signed_openings(
+            [repr(p.run_opening) for p, _ in openings],  # an integer: 1, not "1", 1.0 or True
+            signed=signed_openings,
+            end_reason=end_reason,
+        )
         or len({e.source_digests["decision_content_digest"] for e in proved}) != 1
         or len(
             {

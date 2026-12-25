@@ -398,7 +398,7 @@ async def _emit_run_completion(
 ) -> bool:
     """One completion for a whole sealed run, once it is over and all the water it used is booked."""
     from api.irrigation_automatic_reservation import NEVER_OPENED, OPENING_BOOKED, openings_of_run
-    from api.irrigation_closed_loop_learning import openings_digest
+    from api.irrigation_closed_loop_learning import holds_signed_openings, openings_digest
 
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{plan_id}")
     if await conn.fetchval(
@@ -422,7 +422,14 @@ async def _emit_run_completion(
     ):
         return False
     run = state["automatic_run"]
-    if run.get("end_reason") == automatic_run.RUN_COMPLETED and len(ran) != run["opening_count"]:
+    # decision-service keeps one authorization per plan for good, and the openings were read by it.
+    # Water booked under another one is a contradiction: refused, not left out of the sum.
+    approved = state.get("dispatch_authorization_id")
+    if any(row["authorization_id"] != approved for row in booked) or (
+        not holds_signed_openings(
+            ran, signed=run["opening_count"], end_reason=run.get("end_reason")
+        )
+    ):
         # Its own worker would refuse the event, and the run's one event would be spent.
         raise _Unsettleable("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
     event_id = await conn.fetchval(
@@ -846,7 +853,7 @@ def plan_verified_chain_recompute(
     it and the walk ends there, or it did not, and the anchor is withdrawn with its reason.
     ``water_at`` None is water of unknown time: nothing shows the reading followed it.
     """
-    from api.water_ledger_auto import _BOOTSTRAP_NOTE, ledger_notes_from_decision
+    from api.water_ledger_auto import _BOOTSTRAP_NOTE, ledger_notes_from_decision, never_computed
     from api.water_ledger_inputs import (
         _finite,
         _row_rebuildable,
@@ -859,7 +866,7 @@ def plan_verified_chain_recompute(
     previous = None
     carry: float | None = None
     booked_uncomputed = False
-    unstated = False  # a person's row without a depletion: the worker's next day starts anew
+    unstated = False  # a person's row without a depletion: an older worker started anew after it
     for row in rows:
         day = row["ledger_date"]
         if day < booked_date:
@@ -870,7 +877,7 @@ def plan_verified_chain_recompute(
                 return updates, None, False  # a person's entry anchors what follows
             carry, previous, unstated = None, row, True
             continue
-        if row["decision"] is None:  # a day the worker never computed: it holds water only
+        if never_computed(row, auto_created_by):  # it holds water only
             booked_uncomputed = booked_uncomputed or day == booked_date
             carry, previous = None, row
             continue
@@ -907,7 +914,7 @@ def plan_verified_chain_recompute(
         if anchored and withdrawn is None:
             return updates, None, False  # nothing after it rests on the booked water
         carry, previous = fixed["depletion_mm"], {**row, **fixed}
-    return updates, None, booked_uncomputed and not unstated
+    return updates, None, booked_uncomputed
 
 
 async def _recompute_past_chain(
@@ -3045,6 +3052,9 @@ _NEXT_RUN: dict[str, str] = {}  # per tenant, the first run its last pass had no
 _OPENING_NOT_YET = frozenset(
     {"automatic_run_soak_not_over", "automatic_run_opening_before_not_confirmed"}
 )
+# The actuator's names for an opening that came too late to be sent. When rain or a newer decision
+# is why it was asked to close, people are told that instead.
+_OVERTAKEN = frozenset({"superseded_by_close", "duration_exceeds_plan_window"})
 _OPENING_COMMAND_SQL = """
 SELECT l.command_id, l.device_id, l.device_acked_at,
        l.payload ->> 'execution_plan_id' AS execution_plan_id, l.payload ->> 'field_id' AS field_id,
@@ -3105,6 +3115,8 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
     if last["state"] == "failed":
         reason = str(receipt.get("reason") or "")
         named = reason if re.fullmatch(r"[a-z][a-z0-9_]{2,63}", reason) else "opening_refused"
+        if changed and reason in _OVERTAKEN:
+            named = changed
         return RunStep("end", named, receipt.get("nothing_sent") is not True)
     opened = seen["opened_at"]
     if opened is None:
@@ -3332,8 +3344,9 @@ async def _end_run(user, run: dict[str, Any], step: RunStep) -> dict[str, Any]:
     if step.close:
         out["close"], unasked, _ = await _ask_the_valve_to_close(user, run)
         if not step.look and unasked is None:
-            # Nobody had taken the opening when it was read. After the CLOSE nobody can: so if it is
-            # taken now it was handed out in between, and it is closed and measured like any other.
+            # Nobody had taken the opening when it was read. If it is taken now it was handed out in
+            # between, and it is closed and measured like any other. A claim that commits after this
+            # look is refused by the actuator, which finds the CLOSE before it asks the valve.
             state = await _read_plan_state(run["execution_plan_id"], tenant_id=tenant_id)
             if state["automatic_run"]["openings"][-1]["claimed_at"] is not None:
                 return {"outcome": "waiting", "close": out["close"]}

@@ -251,7 +251,9 @@ async def test_levelling_never_reads_another_tenants_field(farm):
 
 
 # A boundary that crosses itself, or is no GeoJSON, cannot be stored: the database refuses it.
-@pytest.mark.parametrize("case", ["none", "multi", "other_zone", "south", "point"])
+@pytest.mark.parametrize(
+    "case", ["none", "multi", "other_zone", "zone_to_the_west", "south", "point"]
+)
 async def test_a_boundary_that_cannot_be_projected_is_refused_by_name(farm, case):
     good = await farm.boundary()
     ring = good["coordinates"][0]
@@ -261,6 +263,10 @@ async def test_a_boundary_that_cannot_be_projected_is_refused_by_name(farm, case
         "other_zone": {
             "type": "Polygon",
             "coordinates": [[[x + 6, y] for x, y in ring]],
+        },
+        "zone_to_the_west": {
+            "type": "Polygon",
+            "coordinates": [[[x - 6, y] for x, y in ring]],
         },
         "south": {"type": "Polygon", "coordinates": [[[x, -y] for x, y in ring]]},
         "point": {"type": "Point", "coordinates": ring[0]},
@@ -438,11 +444,11 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
     audit = AsyncMock(return_value={"status": "recorded", "persisted": True})
     monkeypatch.setattr(runtime, "_record_ai_advice_event", audit)
 
-    def chat():
+    def chat(headers=None, **more):
         response = TestClient(main.app).post(
             "/v1/chat",
-            json={"field_id": FIELD, "question": "ما تقدير الجبس وتصنيف الأرض؟"},
-            headers={"X-Tenant-Id": TENANT},
+            json={"field_id": FIELD, "question": "ما تقدير الجبس وتصنيف الأرض؟"} | more,
+            headers={"X-Tenant-Id": TENANT} | (headers or {}),
         )
         assert response.status_code == 200
         return response.json()
@@ -457,6 +463,13 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
         "reclamation_evidence"
         not in body["annotations"]["canonical_field_state"]["ai_context_pack"]
     )
+    # The same intact block, sent by a service caller instead of read from the owner.
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "service-token")
+    handed = chat(
+        {"X-Agent-Token": "service-token"}, current_field_state=json.loads(json.dumps(stable))
+    )
+    assert "reclamation_evidence" not in handed and ref not in handed["evidence_ids"]
+    assert "تقدير الجبس" not in handed["answer_ar"]
     stable["ai_context_pack"]["reclamation_evidence"]["tenant_id"] = "other-tenant"
     rejected = chat()
     assert "reclamation_evidence" not in rejected and ref not in rejected["evidence_ids"]
@@ -490,6 +503,23 @@ async def test_a_mark_on_the_edge_belongs_to_the_field_within_its_accuracy(farm,
         for i, (x, y) in enumerate(marks)
     )
     assert (await farm.post(farm.owner, body)).status_code == status
+
+
+@pytest.mark.parametrize(
+    "mark",
+    [(499950, 1700000), (501080, 1700000), (501080, 1700500), (500000, 1699940), (500000, 1700560)],
+    ids=["west", "east", "north-east", "south", "north"],
+)
+async def test_a_mark_in_line_with_an_edge_but_past_its_corner_is_outside(farm, mark):
+    """The distance is to the edge as far as it goes, not to the line it lies on."""
+    field = await farm.add_field(await farm.boundary())
+    body = design(field)
+    assert (await farm.post(farm.owner, body)).status_code == 200, "every other mark is inside"
+    body["levelling_design"]["survey_csv"] += (
+        f"PAST,{mark[0]},{mark[1]},101,EPSG:32638,"
+        "rtk_fixed,0.01,0.015,2026-11-20T08:00:00+03:00,1.8,BASE-A,EGM2008\n"
+    )
+    assert (await farm.post(farm.owner, body)).status_code == 422
 
 
 async def test_a_mark_inside_a_hole_is_not_in_the_field(farm):

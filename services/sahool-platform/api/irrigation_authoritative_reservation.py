@@ -123,6 +123,7 @@ async def reserve_authoritative_intent(
     activation_guard=None,
     aquifer_budget_digest: str | None = None,
     idempotency_key: str | None = None,
+    opening_flow_m3h: Decimal | None = None,
 ) -> ReservationOutcome:
     """Reserve one target's resolved path; a well field also charges its aquifer share.
 
@@ -131,6 +132,7 @@ async def reserve_authoritative_intent(
     (``AQUIFER_BUDGET_DIGEST_REQUIRED``) and ignored otherwise.
     ``idempotency_key`` defaults to the adapter's ``<ref type>:<ref id>``; a caller that may
     reserve again for one execution after an earlier reservation was released names its own.
+    ``opening_flow_m3h``: see ``reserve_and_request_dispatch_db``.
     Unless explicitly injected by an internal test, use the existing owner activation
     adapter; it reads the enforcement flag fresh and refuses before reservation writes.
     """
@@ -215,6 +217,7 @@ async def reserve_authoritative_intent(
         ),
         validate_locked_resources=validate_locked_resources,
         resolve_period_volume_budget=resolve_budget,
+        opening_flow_m3h=opening_flow_m3h,
     )
 
 
@@ -314,6 +317,7 @@ async def reserve_field_volume(
     aquifer_budget_digest: str | None = None,
     activation_guard: Any = None,
     idempotency_key: str | None = None,
+    opening_flow: Decimal | None = None,
 ) -> dict[str, Any]:
     """Reserve a well field's planned volume through the governed reservation entry point.
 
@@ -354,6 +358,7 @@ async def reserve_field_volume(
             activation_guard=activation_guard,
             aquifer_budget_digest=aquifer_budget_digest,
             idempotency_key=idempotency_key,
+            opening_flow_m3h=opening_flow,
         )
     except CapacityNotAdmissible as exc:
         raise refusal(exc.admission.blocking_code or "CAPACITY_NOT_ADMISSIBLE") from exc

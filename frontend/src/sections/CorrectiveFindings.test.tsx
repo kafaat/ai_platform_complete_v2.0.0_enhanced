@@ -146,6 +146,8 @@ it.each([
   ['stored from another tab with a maintenance record', { ...planned, maintenance_id: 'mnt_9' }, 'استبدال الوصلة'],
   ['refused, for one stored from another tab', planned, 'استبدال الوصلة',
     refuse('finding_revision_conflict'), 'تغيّرت المخالفة منذ فتحها'],
+  ['refused, because the account was stopped', null, 'استبدال الوصلة',
+    refuse('account_inactive_or_role_changed'), 'حسابك موقوف أو تغيّر دوره'],
   ['stored by somebody else', { ...planned, actor: '9' }, 'استبدال الوصلة'],
   ['not stored', null, 'استبدال الوصلة'],
 ])('a plan whose answer was lost does not stay ready to be sent again when it was %s', async (_name, event, left, answered: Error = new Error('lost'), said = 'تعذّر تأكيد الإجراء') => {
@@ -213,7 +215,15 @@ it('asks for the maintenance record before work on equipment is confirmed, and r
   const button = await screen.findByRole('button', { name: 'تأكيد تنفيذ الإجراء' });
   write('الملاحظة', 'استُبدلت الوصلة');
   expect(button).toBeDisabled();
-  write('رقم سجل الصيانة', 'mnt_9');
+  // A number the service would refuse without naming the field is told here, before it is sent.
+  write('رقم سجل الصيانة', 'صيانة ٩');
+  expect(screen.getByRole('alert')).toHaveTextContent('أحرف لاتينية وأرقام');
+  expect(button).toBeDisabled();
+  for (const accepted of ['MNT-2026-9', 'mnt_9']) {
+    write('رقم سجل الصيانة', accepted);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(button).toBeEnabled();
+  }
   const reads = get.mock.calls.filter(([url]) => url === list + '/f-1').length;
   const post = vi.spyOn(kongApi, 'post').mockRejectedValue(refuse('maintenance_not_for_finding_equipment'));
   fireEvent.click(button);
@@ -223,6 +233,22 @@ it('asks for the maintenance record before work on equipment is confirmed, and r
   await waitFor(() => expect(get.mock.calls.filter(([url]) => url === list + '/f-1')).toHaveLength(reads + 1));
   // What was written stays, so it can be corrected.
   expect(screen.getByLabelText('الملاحظة')).toHaveValue('استُبدلت الوصلة');
+});
+
+it('a maintenance number the service refuses holds back only what sends it', async () => {
+  await open({ one: { ...detail, equipment_id: 'eqp_1', allowed_actions: ['plan', 'complete', 'close', 'reopen'] } });
+  await show();
+  await screen.findByRole('option', { name: 'سالم' });
+  await screen.findByText(/يُغلَق بالنسخة المعتمدة 3/);
+  write('الملاحظة', 'لا تسرّب');
+  write('المسؤول عن الإجراء', '5');
+  write('موعد الإنجاز', '2027-01-05T08:00');
+  const enabled = () => ['تسجيل خطة الإجراء', 'تأكيد تنفيذ الإجراء', 'إغلاق بعد التحقق', 'إعادة فتح'].map(name =>
+    !(screen.getByRole('button', { name }) as HTMLButtonElement).disabled);
+  write('رقم سجل الصيانة', 'mnt_9');
+  expect(enabled()).toEqual([true, true, true, true]);
+  write('رقم سجل الصيانة', 'mnt 9');
+  expect(enabled()).toEqual([false, false, true, true]);
 });
 
 it('closes with this inspection only when its result is approved', async () => {

@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "a6bef543f9572a0361818738d01bd8d223c404bf",
+  "measured_on": "402165438e6e35688ecce5642e7be42faeef2f76",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "50755f9295afcb915eaeb2aa213280769048e2b16e42a33530cc4e4cf4e7fbb2",
+  "measurement_input_digest": "a4c9a5fb689ff6e53d7c8409de79c8a6dfdfa8c06847fac614ab6d111ee89844",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "4e7fc2d0383de1c20b1b9933a92ca908fcc9608573b63829231a5abd741d5c8b",
+  "measurement_basis_digest": "22e7633f93063344350de4ca3cd6c39c1d0b0d05fcd034bd7d41bdfaa1b2cba8",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -172,7 +172,7 @@
     },
     {
       "path": "services/sahool-platform/api/farm_scope.py",
-      "sha256": "dc05f0113ac2bde4e62a34ebec0e9f9e9f81eab0ee0b1416fc2ac59396d5f7af"
+      "sha256": "dc9a320349f3f65a9edef81c86f823b4d2eea25d4f6eba4f0e49fd48cf092502"
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
@@ -180,7 +180,7 @@
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_adapter.py",
-      "sha256": "79b3aa151ef4b4ee49c717314ce8637e56f283564dcf96a39eefe9620fec67d1"
+      "sha256": "7006d58992a84cf255266d59dc5f7c9d0744c6a57031f342050b1d6d9767043e"
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
@@ -192,7 +192,7 @@
     },
     {
       "path": "services/sahool-platform/api/phase_runtime_workers.py",
-      "sha256": "0210f0361aa9b9d7a4e8659b1af1910911ae5f5348635135f3d01fa3ef289aab"
+      "sha256": "8cec2697c567630b10f051d44c0e582c4cbf189cf7ad5d0e4c6ca056bed87729"
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",

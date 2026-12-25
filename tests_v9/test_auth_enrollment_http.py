@@ -8,6 +8,7 @@ import asyncio
 import importlib
 import logging
 import re
+import sys
 import time
 from contextlib import asynccontextmanager
 
@@ -29,6 +30,13 @@ PASSWORD = "Synthet1c-Password!"
 TENANT = "00000000-0000-0000-0000-000000000007"
 # 160-bit base32 (pyotp.random_base32 length): pyotp >= 2.12 refuses secrets under 112 bits.
 SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+
+@pytest.fixture(autouse=True)
+def _this_services_main(monkeypatch):
+    """``mfa_enrollment`` asks for ``main`` by name at each call, and another test file may have
+    loaded another service under that name since this one was collected."""
+    monkeypatch.setitem(sys.modules, "main", main)
 
 
 def user(role="farmer", mfa=False):
