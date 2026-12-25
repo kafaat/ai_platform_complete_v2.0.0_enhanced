@@ -918,6 +918,7 @@ def build_fixed_block_as_applied_truth(
         "authorization_id": plan.authorization_id,
         "application_profile": PROFILE_FIXED_BLOCK_VALVE,
     }
+    # The same keys as FIXED_BLOCK_DIGESTED: a stored truth is checked against its digest by them.
     payload = {
         "schema_version": SCHEMA_VERSION,
         "application_profile": PROFILE_FIXED_BLOCK_VALVE,
@@ -976,6 +977,37 @@ def build_fixed_block_as_applied_truth(
         volume_quality=volume_quality,
         provisional_volume_m3=provisional_volume,
         measurement=measurement,
+    )
+
+
+#: What a fixed-block truth's digest covers, by the names its stored snapshot uses.
+FIXED_BLOCK_DIGESTED = (
+    "schema_version",
+    "tenant_id",
+    "execution_plan_id",
+    "actual_start_at",
+    "actual_end_at",
+    "actual_runtime_minutes",
+    "actual_volume_m3",
+    "actual_depth_mm",
+    "volume_quality",
+    "provisional_volume_m3",
+    "measurement",
+    "source_receipt_digests",
+    "source_observation_digests",
+    "source_lineage",
+    "blocking_reasons",
+    "limitations",
+)
+
+
+def fixed_block_truth_digest(snapshot: dict[str, Any]) -> str:
+    """The digest a stored snapshot of :func:`build_fixed_block_as_applied_truth` must carry."""
+    return _digest(
+        {
+            "application_profile": PROFILE_FIXED_BLOCK_VALVE,
+            **{key: snapshot.get(key) for key in FIXED_BLOCK_DIGESTED},
+        }
     )
 
 

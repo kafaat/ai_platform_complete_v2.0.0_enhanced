@@ -377,12 +377,15 @@ SELECT v.valve_id, v.device_id,
 # volume is read from the snapshot: the truth's ``actual_volume_m3`` column is not written.
 # A run whose confirmed interval may be longer than its water ran ($8) shows no flow: read as one,
 # it would be too small, and the opening computed from it too long.
+# v334 keeps these rows from being changed; both are still read whole and checked against the
+# digests they were written with, so that a changed one proves nothing where v334 is missing.
 _VALVE_METERED_RUN_SQL = """
 SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
        t.snapshot->>'volume_quality' AS volume_quality,
        (t.snapshot->>'actual_volume_m3')::float8 AS volume_m3,
        t.actual_runtime_minutes AS runtime_minutes, t.actual_end_at AS measured_at,
-       t.as_applied_digest::text AS as_applied_digest
+       t.as_applied_digest::text AS as_applied_digest,
+       to_jsonb(t) AS truth_row, to_jsonb(r) AS run_row
   FROM canonical_as_applied_irrigation_truths t
   JOIN as_applied_irrigation_runs r ON r.tenant_id = t.tenant_id AND r.id = t.run_id
  WHERE t.tenant_id = $1::uuid AND r.field_id = $2 AND r.actuator_device_id = $3
@@ -395,6 +398,25 @@ SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
  ORDER BY t.actual_end_at DESC, t.created_at DESC
  LIMIT 1
 """
+
+
+def _as_recorded(run_row, truth_row) -> bool:
+    """The metered run is what was written: no row of it was changed since (ADR-0060)."""
+    from api.irrigation_closed_loop_runtime import run_is_as_recorded
+
+    run, truth = (json.loads(row) if isinstance(row, str) else row for row in (run_row, truth_row))
+    try:
+        for row, names in (
+            (run, ("planned_start_at", "planned_end_at", "created_at")),
+            (truth, ("actual_start_at", "actual_end_at")),
+        ):
+            row.update({name: datetime.fromisoformat(row[name]) for name in names if row.get(name)})
+        if run_is_as_recorded(run, truth):
+            return True
+    except ValueError:  # 'infinity' is a time to the database only
+        pass
+    _LOG.error("metered_run_changed_after_it_was_recorded run_id=%s", run.get("id"))
+    return False
 
 
 async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
@@ -440,7 +462,12 @@ async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
                 }
             )
         if run is not None:
-            proofs.append({"kind": "metered_run", "valve_id": valves[0]["valve_id"], **dict(run)})
+            run = dict(run)
+            intact = _as_recorded(run.pop("run_row"), run.pop("truth_row"))
+            if run["measured_at"].tzinfo is None:  # how the driver gives 'infinity'
+                run["measured_at"] = run["measured_at"].replace(tzinfo=UTC)
+            proof = {"kind": "metered_run", "valve_id": valves[0]["valve_id"], **run}
+            proofs.append({**proof, "in_force": intact})
     # The newest one speaks. A withdrawn test newer than a metered run leaves no proof: that run is
     # what somebody chose to measure again, perhaps after the valve was changed.
     evidence = max(proofs, key=lambda proof: proof["measured_at"], default=None)

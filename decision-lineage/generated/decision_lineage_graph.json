@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1024,
+      "evidence_count": 1026,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -125,6 +125,8 @@
         "migrations/v321_valve_flow_and_field_soak_records.sql",
         "migrations/v330_season_learning_refresh.sql",
         "migrations/v331_harvest_reconciliation.sql",
+        "migrations/v334_as_applied_evidence_append_only.down.sql",
+        "migrations/v334_as_applied_evidence_append_only.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -4004,7 +4006,7 @@
         "services/sahool-platform/api/event_catalog.py",
         "services/sahool-platform/api/evidence_corroboration.py"
       ],
-      "source_evidence_count": 1024,
+      "source_evidence_count": 1026,
       "target_evidence_count": 664,
       "static_supported": true,
       "runtime_verified": false
@@ -4532,5 +4534,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ffd390c9262160a0536eb15c11ea4a5f030c397332d139c07c6c48e8105ad019"
+  "content_sha256": "4da68cf4c2dff6571cf52abfb895d761773372c1e145cb07d1fecb0d185f59c8"
 }

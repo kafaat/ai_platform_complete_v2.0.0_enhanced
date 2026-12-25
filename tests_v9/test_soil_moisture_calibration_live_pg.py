@@ -784,10 +784,13 @@ async def test_evidence_after_the_booking_blocks_the_anchor(evidence):
 async def test_a_booked_truth_that_does_not_support_its_booking_blocks(change, expected):
     async with _Measured() as live:
         run = await live.automatic(_at("06:00"))
-        await live.admin.execute(
-            f"UPDATE canonical_as_applied_irrigation_truths SET {change} WHERE run_id = $1::uuid",
-            run["id"],
-        )
+        async with live.admin.transaction():
+            await live.admin.execute("SET LOCAL session_replication_role = replica")  # past v334
+            await live.admin.execute(
+                "UPDATE canonical_as_applied_irrigation_truths"
+                f" SET {change} WHERE run_id = $1::uuid",
+                run["id"],
+            )
         assert await _anchored(live) == (False, expected)
 
 

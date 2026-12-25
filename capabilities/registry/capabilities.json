@@ -4129,6 +4129,10 @@
         {
           "type": "repository",
           "path": "migrations/v316_automatic_as_applied_producer.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v334_as_applied_evidence_append_only.down.sql"
         }
       ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=0, tests=3, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
