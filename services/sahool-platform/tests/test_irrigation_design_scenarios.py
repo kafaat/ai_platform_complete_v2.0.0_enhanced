@@ -340,3 +340,20 @@ def test_a_number_no_pipe_can_have_is_refused_not_a_server_error(client, url, pa
         url, content=_changed(body, path, raw), headers={"Content-Type": "application/json"}
     )
     assert answer.status_code == 422, answer.text
+
+
+@pytest.mark.parametrize("raw", ["1e300", "1e-70"])
+def test_the_plain_calculator_refuses_such_a_bore_too(client, raw):
+    asked = interactive_request().model_dump(mode="json")
+    body = {"specification": asked["specification"], "water_demand": {"net_depth_mm": 10}}
+    body["specification"].update(
+        design_flow_lps=5, mainline_internal_diameter_mm=100, mainline_length_m=100
+    )
+    url = "/api/v1/irrigation/engineering/calculate"
+    assert client.post(url, json=body).status_code == 200
+    answer = client.post(
+        url,
+        content=_changed(body, "specification.mainline_internal_diameter_mm", raw),
+        headers={"Content-Type": "application/json"},
+    )
+    assert answer.status_code == 422, answer.text

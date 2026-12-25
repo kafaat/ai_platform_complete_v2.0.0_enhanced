@@ -526,14 +526,20 @@ async def test_a_mark_left_out_is_not_near_any_cell(farm):
     assert told["farthest_cell_from_point_m"] == pytest.approx(100, abs=0.1)
 
 
-@pytest.mark.parametrize("where", ["budget", "misspelled", "top", "list", "nested"])
+@pytest.mark.parametrize(
+    "where", ["budget", "misspelled", "top", "other_name", "value", "list", "nested", "text", "key"]
+)
 async def test_no_refusal_echoes_a_survey(farm, where):
     survey = _payload()["earthworks_cost_scenario"]["survey_csv"]
     budget = {key: v for key, v in _payload().items() if key != "earthworks_cost_scenario"}
     body = {
         "budget": {**_payload(), "area_ha": "many"},
         "misspelled": {"levelling_desing": {"survey_csv": survey}},
-        "top": {**budget, "area_ha": "many", "survey_csv": survey},
+        "top": {"survey_csv": survey},
+        "other_name": {"survey": survey},
+        "value": {**budget, "area_ha": survey},
+        "text": survey,
+        "key": {**budget, "costs": {survey: "many"}},
         "list": [{"survey_csv": survey}],
         "nested": {**budget, "lifecycle_scenario": {"survey_csv": survey}},
     }[where]

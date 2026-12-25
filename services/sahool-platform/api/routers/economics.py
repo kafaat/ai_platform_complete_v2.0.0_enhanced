@@ -50,11 +50,13 @@ from api.platform_runtime import get_current_user
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 
-def _budget_errors(exc: RequestValidationError) -> RequestValidationError:
+def _budget_errors(exc: RequestValidationError, *, echo: bool) -> RequestValidationError:
     """The budget's own errors, at the paths its callers know (``body.total_cost``).
 
     The body is a levelling request or a budget, and Pydantic names the model it tried in each
     path. This request names no levelling design, so that model's errors say nothing about it.
+
+    ``echo`` says whether what was sent goes back too (``input``, ``ctx``).
     """
     details = []
     for error in exc.errors():
@@ -64,7 +66,9 @@ def _budget_errors(exc: RequestValidationError) -> RequestValidationError:
             continue
         if FeasibilityRequest.__name__ in model:
             path = path[1:]
-        details.append({**error, "loc": (where, *path)})
+        path = [step if len(str(step)) <= 80 else "…" for step in path]
+        kept = error if echo else {key: error[key] for key in ("type", "msg")}
+        details.append({**kept, "loc": (where, *path)})
     return RequestValidationError(details, body=exc.body)
 
 
@@ -76,32 +80,25 @@ class _EconomicsValidationRoute(APIRoute):
             try:
                 return await original(request)
             except RequestValidationError as exc:
-                # Union validation can echo the entire raw survey as a missing
-                # budget's input. Never reflect CSV rows in a validation error.
                 if isinstance(exc.body, dict) and "levelling_design" in exc.body:
                     raise HTTPException(422, detail="invalid_levelling_design") from exc
-                exc = _budget_errors(exc)
-                earthworks = isinstance(exc.body, dict) and exc.body.get("earthworks_cost_scenario")
-                if earthworks and any(
-                    "earthworks_cost_scenario" in error["loc"] for error in exc.errors()
+                told = _budget_errors(exc, echo=False)
+                if (
+                    isinstance(exc.body, dict)
+                    and exc.body.get("earthworks_cost_scenario")
+                    and any("earthworks_cost_scenario" in error["loc"] for error in told.errors())
                 ):
                     raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
-                # A survey can also stand under a misspelled key, at the top level or in a list.
-                if earthworks or "survey_csv" in str(exc.body):
-                    exc = RequestValidationError(
-                        [{key: e[key] for key in ("type", "loc", "msg")} for e in exc.errors()]
-                    )
-                try:
-                    return await request_validation_exception_handler(request, exc)
-                except ValueError:
-                    # Pydantic can retain a nonfinite JSON number in input or ctx.
-                    details = [
-                        {key: error[key] for key in ("type", "loc", "msg")}
-                        for error in exc.errors()
-                    ]
-                    return await request_validation_exception_handler(
-                        request, RequestValidationError(details)
-                    )
+                # A survey can stand anywhere in a wrong body, and only a survey has lines.
+                sent = repr(exc.body)
+                if "\\n" not in sent and "\\r" not in sent:
+                    try:
+                        return await request_validation_exception_handler(
+                            request, _budget_errors(exc, echo=True)
+                        )
+                    except ValueError:
+                        pass  # Pydantic can retain a nonfinite JSON number in input or ctx.
+                return await request_validation_exception_handler(request, told)
 
         return handler
 
@@ -264,13 +261,14 @@ async def _preview_levelling(design: LevellingDesign, user: UserSchema, request:
     try:
         async with platform_runtime.tenant_connection(user, read_only=True) as conn:
             await farm_scope.require_server_farm_scope(conn, user)
+            farms = authorization.farm_restriction(user)  # None: every farm of the tenant
             row = await conn.fetchrow(
                 _FIELD_DESIGN_SQL,
                 tenant_id,
                 design.field_id,
                 int(design.plane.crs[5:]),
-                user.farm_access_all,
-                user.farm_ids_access,
+                farms is None,
+                sorted(farms or ()),
             )
     except HTTPException:
         raise
@@ -278,7 +276,7 @@ async def _preview_levelling(design: LevellingDesign, user: UserSchema, request:
         raise platform_runtime._db_unavailable("قراءة حدود الحقل للتسوية", exc) from exc
     if (
         row is None
-        or (not row["farm_id"] and not user.farm_access_all)
+        or (not row["farm_id"] and farms is not None)
         or not all(
             farm_scope.allowed_on_server_farm(user, permission, row["farm_id"])
             for permission in permissions

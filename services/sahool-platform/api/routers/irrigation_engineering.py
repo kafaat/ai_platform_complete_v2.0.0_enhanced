@@ -87,7 +87,10 @@ async def calculate_engineering(
     # Tenant identity is server-authoritative. Reject cross-tenant payloads before calculation.
     if str(req.specification.tenant_id) != str(user.tenant_id):
         raise HTTPException(status_code=403, detail="tenant mismatch")
-    return calculate_irrigation_engineering(req.specification, req.water_demand)
+    try:
+        return calculate_irrigation_engineering(req.specification, req.water_demand)
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise HTTPException(422, detail="the result exceeds the numeric range") from exc
 
 
 @router.post("/interactive-calculate", response_model=InteractiveIrrigationCalculationResult)
