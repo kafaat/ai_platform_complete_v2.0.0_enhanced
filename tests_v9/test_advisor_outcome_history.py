@@ -89,6 +89,7 @@ def test_unknown_is_separate_and_raw_duplicates_do_not_inflate_decided_count():
         "foreign_block",
         "unavailable",
         "wrong_total",
+        "more_results_than_records",
         "negative",
         "not_int",
         "contradiction",
@@ -117,6 +118,8 @@ def test_unbound_inconsistent_or_untraceable_history_is_withheld(kind):
         block["available"] = False
     elif kind == "wrong_total":
         block["total"] = 1
+    elif kind == "more_results_than_records":
+        block["total"] = block["summary"]["sample_count"] = 1
     elif kind == "negative":
         block["summary"]["by_kind"]["unknown"] = -1
     elif kind == "not_int":

@@ -1,15 +1,17 @@
 """What a harvest seal and an outcome must keep, refuse and undo, on real PostgreSQL."""
 
+import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from live_connection import rolled_back_connection
+from live_connection import LiveConnection, rolled_back_connection
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -66,14 +68,14 @@ class World:
         user.farm_scope_loaded, user.farm_ids_access = True, list(farms)
         return user
 
-    async def advice(self, *, issued=140, season="_", farm="_", yield_t_ha=4.0):
+    async def advice(self, *, issued=140, season="_", farm="_", yield_t_ha=4.0, delivered=True):
         rec = f"rec_{uuid4().hex}"
         season = self.season if season == "_" else season
         sealed = {"input_snapshot": {"canonical_agronomic_context": {"season_id": season}}}
         await self.db.execute(
             """INSERT INTO recommendations(rec_id,tenant_id,farm_id,field_id,crop,delivered,
                                            recommendation,provenance,issued_at)
-               VALUES($1,$2::uuid,$3,$4,'wheat',true,$5::jsonb,$6::jsonb,$7)""",
+               VALUES($1,$2::uuid,$3,$4,'wheat',$8,$5::jsonb,$6::jsonb,$7)""",
             rec,
             self.tenant,
             self.farm if farm == "_" else farm,
@@ -81,6 +83,7 @@ class World:
             json.dumps({"predicted_yield_t_ha": yield_t_ha}),
             json.dumps(sealed if season else {}),
             _at(issued),
+            delivered,
         )
         return rec
 
@@ -637,6 +640,50 @@ async def test_a_lost_delivery_waits_longer_each_time_and_is_confirmed_once(worl
     assert (await state())["outcome_id"] == 77
 
 
+@pytest.mark.parametrize("late", ["receipt", "refusal"])
+async def test_the_late_answer_of_an_older_attempt_changes_nothing(world, monkeypatch, late):
+    from api import harvest_models
+    from fastapi import HTTPException
+
+    rec = await world.advice()
+    remote = SimpleNamespace(strict_decision_service_required=True)
+    monkeypatch.setattr(harvest_models, "get_platform_decision_sor_mode", lambda: remote)
+    assert (await world.seal(await world.lot()))["outcomes"]["pending"] == 1
+
+    async def slow(_payload, **_kw):
+        # While this answer is on its way the job is due again and a second attempt is made.
+        await world.db.execute("UPDATE harvest_outcome_links SET next_attempt_at=now()")
+        assert await harvest_models.dispatch_harvest(world.db, AsyncMock(return_value={})) == 0
+        if late == "refusal":
+            raise HTTPException(422, "refused")
+        return dict(
+            authoritative=True,
+            persisted=True,
+            tenant_id=world.tenant,
+            recommendation_id=rec,
+            outcome_id=77,
+        )
+
+    await world.db.execute("UPDATE harvest_outcome_links SET next_attempt_at=now()")
+    assert await harvest_models.dispatch_harvest(world.db, slow) == 0
+    link = await world.db.fetchrow(
+        """SELECT attempts, outcome_id, refused_status FROM harvest_outcome_links
+            WHERE recommendation_id=$1""",
+        rec,
+    )
+    assert tuple(link) == (2, None, None)
+
+
+async def test_a_harvest_grades_only_advice_that_was_delivered_for_this_farm(world):
+    mine = await world.advice()
+    unsent = await world.advice(delivered=False)
+    elsewhere = await world.advice(farm="another-farm")
+    result = await world.seal(await world.lot())
+    assert result["outcomes"]["recorded"] == 1 and result["outcomes"]["ineligible"] == 0
+    assert len(await world.stored(mine)) == 1
+    assert await world.stored(unsent) == [] == await world.stored(elsewhere)
+
+
 async def test_one_failing_season_is_reported_and_does_not_hold_the_others(world, monkeypatch):
     from types import SimpleNamespace
 
@@ -859,3 +906,248 @@ async def test_a_field_with_no_farm_cannot_be_sealed_even_by_sql(world):
                      harvested_area_ha=1, harvest_reconciled_by='u', harvest_reconciled_at=now()
                WHERE season_id=$1"""
     assert await world.refused(seal, world.season) == ("55000", "harvest_farm_unavailable")
+
+
+@pytest.fixture
+async def saved(monkeypatch):
+    """A sealed-to-be season that is committed, so that two connections can compete for it.
+
+    Custody rows cannot be deleted, so the rows stay; each run has a tenant of its own.
+    """
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("needs migrated disposable PostgreSQL")
+    pytest.importorskip("asyncpg")
+    from api import harvest_models, platform_runtime
+    from api.routers import harvest_traceability
+    from core.canonical_schemas import UserRole, UserSchema
+
+    monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "true")
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    for module in (harvest_models, harvest_traceability):
+        monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
+    owner = UserSchema(str(uuid4()), str(uuid4()), UserRole.OWNER, "owner")
+    world = World(None, owner)
+    async with _party(world) as party:
+        party.act()
+        await world.build()
+        world.weighed = await world.lot()
+        world.sale = await world.custody(world.weighed, "sales", 100, 9)
+        await party.commit()
+    yield world
+
+
+@asynccontextmanager
+async def _party(world):
+    """One connection with an open transaction. ``act`` makes the world's calls run on it."""
+    import asyncpg
+    from api import platform_runtime
+
+    conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
+    outer = conn.transaction()
+    await outer.start()
+    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", world.tenant)
+
+    def act():
+        world.db = platform_runtime._DB_POOL = LiveConnection(conn)
+
+    try:
+        yield SimpleNamespace(conn=conn, act=act, commit=outer.commit)
+    finally:
+        await conn.close()
+
+
+async def _one_after_the_other(world, first, second):
+    """``second`` starts while ``first`` is not committed, must wait for it, then answers."""
+    async with _party(world) as ahead, _party(world) as behind:
+        ahead.act()
+        await first()
+        behind.act()
+        waiting = asyncio.create_task(second())
+        try:
+            async with asyncio.timeout(10):
+                while ahead.conn.get_server_pid() not in await ahead.conn.fetchval(
+                    "SELECT pg_blocking_pids($1)", behind.conn.get_server_pid()
+                ):
+                    assert not waiting.done(), "the second writer did not wait for the first"
+                    await asyncio.sleep(0.02)
+            await ahead.commit()
+            async with asyncio.timeout(10):
+                await waiting
+            await behind.commit()
+        finally:
+            waiting.cancel()
+            await asyncio.gather(waiting, return_exceptions=True)
+
+
+async def _income_of(world):
+    async with _party(world) as party:
+        return [
+            float(row["amount"])
+            for row in await party.conn.fetch(
+                "SELECT amount FROM farm_revenue_records WHERE tenant_id=$1::uuid", world.tenant
+            )
+        ]
+
+
+async def test_a_receipt_waits_for_income_typed_at_the_same_moment(saved):
+    from fastapi import HTTPException
+
+    async with _party(saved) as party:
+        party.act()
+        await saved.seal(saved.weighed)
+        await party.commit()
+    with pytest.raises(HTTPException) as refused:
+        await _one_after_the_other(
+            saved,
+            lambda: saved.income(1200),
+            lambda: saved.seal(saved.weighed, sales=[_sale(saved.sale, "A")]),
+        )
+    assert refused.value.detail == "possible_manual_revenue_requires_review"
+    assert await _income_of(saved) == [1200]
+
+
+async def test_typed_income_waits_for_a_receipt_posted_at_the_same_moment(saved):
+    import asyncpg
+
+    with pytest.raises(asyncpg.PostgresError, match="possible_harvest_revenue_requires_review"):
+        await _one_after_the_other(
+            saved,
+            lambda: saved.seal(saved.weighed, sales=[_sale(saved.sale, "A")]),
+            lambda: saved.income(1200),
+        )
+    assert await _income_of(saved) == [1200]
+
+
+async def test_two_people_posting_one_sale_leave_one_receipt(saved):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as refused:
+        await _one_after_the_other(
+            saved,
+            lambda: saved.seal(saved.weighed, sales=[_sale(saved.sale, "A")]),
+            lambda: saved.seal(saved.weighed, sales=[_sale(saved.sale, "B")]),
+        )
+    assert refused.value.status_code == 409
+    assert await _income_of(saved) == [1200]
+
+
+async def _arriving_lot(world, assigned):
+    await world.db.execute(
+        """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,season_id,crop,
+                                    harvest_date,quantity_kg)
+           VALUES($1,$2::uuid,$3,$4,'wheat',$5,100)""",
+        uuid4().hex,
+        world.tenant,
+        world.field,
+        world.season if assigned else None,
+        _day(10),
+    )
+
+
+@pytest.mark.parametrize("assigned", [True, False], ids=["in the season", "no season yet"])
+async def test_a_seal_and_a_lot_arriving_together_never_miss_each_other(saved, assigned):
+    import asyncpg
+    from fastapi import HTTPException
+
+    def seal():
+        return saved.seal(saved.weighed)
+
+    with pytest.raises(asyncpg.PostgresError, match="harvest_season_unavailable_or_sealed"):
+        async with _party(saved) as party:  # the seal first, and undone afterwards
+            party.act()
+            await seal()
+            await _arriving_lot(saved, assigned)
+    with pytest.raises(HTTPException) as refused:
+        await _one_after_the_other(saved, lambda: _arriving_lot(saved, assigned), seal)
+    assert refused.value.status_code == 409
+
+
+async def test_a_lot_arriving_during_a_seal_waits_and_is_refused(saved):
+    import asyncpg
+
+    for assigned in (True, False):
+        with pytest.raises(asyncpg.PostgresError, match="harvest_season_unavailable_or_sealed"):
+            await _one_after_the_other(
+                saved,
+                lambda: saved.seal(saved.weighed),
+                lambda assigned=assigned: _arriving_lot(saved, assigned),
+            )
+
+
+async def test_an_answer_with_a_season_holds_the_learning_pool_until_it_is_saved(saved):
+    """The evaluation takes the same lock, so it never reads the pool between two answers."""
+    free = "SELECT pg_try_advisory_xact_lock(hashtextextended('season-learning-pool:'||$1,0))"
+    async with _party(saved) as writer, _party(saved) as reader:
+        writer.act()
+        rec = await saved.advice()
+        await saved.old_outcome(rec)
+        assert await reader.conn.fetchval(free, saved.tenant) is True
+    async with _party(saved) as writer, _party(saved) as reader:
+        writer.act()
+        rec = await saved.advice()
+        await saved.old_outcome(rec, season_id=saved.season)
+        assert await reader.conn.fetchval(free, saved.tenant) is False
+
+
+async def test_a_saved_answer_is_not_repeated_after_the_field_moved_farm(world):
+    from api.routers import harvest_traceability as router
+    from fastapi import HTTPException
+
+    other = uuid4().hex
+    await world.db.execute(
+        "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2::uuid,$1)", other, world.tenant
+    )
+    manager, key = world.manager(world.farm, other), str(uuid4())
+    body = router.HarvestLotCreateRequest(
+        field_id=world.field,
+        season_id=world.season,
+        crop="wheat",
+        harvest_date=_day(10).isoformat(),
+        quantity_kg=8400,
+    )
+    lot = (await router.create_harvest_lot(body, key, manager))["harvest_lot_id"]
+    assert (await router.create_harvest_lot(body, key, manager))["harvest_lot_id"] == lot
+    await world.custody(lot, "harvest", 8400, 10)
+    await world.seal(lot)
+    await world.db.execute("UPDATE fields SET farm_id=$2 WHERE field_id=$1", world.field, other)
+    with pytest.raises(HTTPException) as refused:
+        await router.create_harvest_lot(body, key, manager)
+    assert (refused.value.status_code, refused.value.detail) == (404, "harvest_lot_not_found")
+
+
+async def test_a_sealed_season_cannot_be_deleted(world):
+    await world.seal(await world.lot())
+    state, message = await world.refused("DELETE FROM seasons WHERE season_id=$1", world.season)
+    assert state == "55000" and "harvest_seal_immutable" in message
+
+
+async def test_one_sale_with_no_price_withholds_the_result_of_the_seal(world):
+    lot = await world.lot()
+    first, _ = [await world.custody(lot, "sales", kg, 9) for kg in (100, 200)]
+    economics = (await world.seal(lot, sales=[_sale(first, "A")]))["economics"]
+    assert economics["available"] is False and economics["gross_margin"] is None
+    assert (economics["sales"], economics["pending"]) == (2, 1)
+    assert economics["reason"] == "unpriced_custody"
+
+
+async def test_a_price_the_ledger_cannot_hold_exactly_is_refused(world):
+    from fastapi import HTTPException
+
+    lot = await world.lot()
+    sale = await world.custody(lot, "sales", 99.99, 9)
+    with pytest.raises(HTTPException) as refused:
+        await world.seal(lot, sales=[_sale(sale, "A", "12345678.123457")])
+    assert refused.value.detail == "sale_amount_precision_loss"
+
+
+@pytest.mark.parametrize("change", [{"unit_price": "13"}, {"currency": "USD"}])
+async def test_sending_a_posted_sale_again_with_another_amount_is_refused(world, change):
+    from fastapi import HTTPException
+
+    lot = await world.lot()
+    posted = _sale(await world.custody(lot, "sales", 100, 9), "A")
+    await world.seal(lot, sales=[posted])
+    assert (await world.seal(lot, sales=[posted]))["replayed"] is True
+    with pytest.raises(HTTPException) as refused:
+        await world.seal(lot, sales=[{**posted, **change}])
+    assert refused.value.detail == "sale_posting_conflict"

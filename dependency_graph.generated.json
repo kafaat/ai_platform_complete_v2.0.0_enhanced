@@ -1,5 +1,5 @@
 {
-  "edge_count": 1506,
+  "edge_count": 1507,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -7109,6 +7109,16 @@
       "relation": "READS",
       "resource": "db://recommendation_outcomes",
       "to": "db://recommendation_outcomes",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_scope.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://recommendations",
+      "to": "db://recommendations",
       "to_kind": "resource"
     },
     {
@@ -15080,7 +15090,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 871,
+    "READS": 872,
     "ROUTES_TO": 86,
     "WRITES": 474
   },
@@ -15097,8 +15107,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1347,
-      "resolved": 1345,
+      "observed": 1348,
+      "resolved": 1346,
       "unresolved_component_paths": 0
     }
   }

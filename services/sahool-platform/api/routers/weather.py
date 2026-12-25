@@ -2516,13 +2516,13 @@ async def weather_alerts_notify(
         _record_weather_observation("weather-alerts-notify", cache_state="dry_run")
         return {"created": False, "dry_run": True, "would_notify": rows, "alerts": derived}
 
-    import uuid as _uuid
-
+    from api.farm_scope import refuse_ungranted_field
     from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
 
     created: list[dict] = []
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, req.field_id)
             existing = await conn.fetch(
                 "SELECT alert_type FROM alerts "
                 "WHERE tenant_id = $1::uuid AND field_id = $2 AND status = 'active'",
@@ -2533,7 +2533,7 @@ async def weather_alerts_notify(
             for row in rows:
                 if row["alert_type"] in existing_types:
                     continue
-                alert_id = "alr_" + _uuid.uuid4().hex[:12]
+                alert_id = "alr_" + uuid4().hex[:12]
                 await conn.execute(
                     """INSERT INTO alerts
                         (alert_id, tenant_id, field_id, alert_type, severity,

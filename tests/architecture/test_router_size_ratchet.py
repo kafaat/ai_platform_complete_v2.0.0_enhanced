@@ -100,7 +100,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # Budget and revenue totals are now resolved once at the request boundary.
     # 950 → 942 (DATA-03): ownership and scope-consistency checks moved to api.farm_ledger_amounts.
     # 942 → 930: validated revenue and posting arguments now live on their request models.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 930,
+    # 930 → 929 (farm scope, ADR-0053): the two list filters share one rule in api.farm_scope.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 929,
     # 920 → 917: shared authoritative-response validation lives with the decision client.
     # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
     # tenant, uses that shared validation instead of an inline copy.

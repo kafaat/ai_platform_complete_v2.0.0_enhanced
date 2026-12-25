@@ -23,7 +23,13 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.agronomic_replay import build_agronomic_replay, historical_weather_replay_row
-from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
+from api.farm_scope import enforcement_requested
+from api.platform_runtime import (
+    _assert_field_in_tenant,
+    _db_unavailable,
+    require_permission,
+    tenant_connection,
+)
 from api.routers.decision_record import ON_VISIBLE_DECISION, ON_VISIBLE_OUTCOME
 
 router = APIRouter()
@@ -67,6 +73,15 @@ async def agronomic_replay_endpoint(
             status_code=404,
             detail="ميزة إعادة تشغيل الموسم غير مُفعَّلة (اضبط FEATURE_REPLAY_MAP).",
         )
+    # Farm scope (ADR-0053): asked before any track, as raster-service checks the tenant only.
+    try:
+        if enforcement_requested():
+            async with tenant_connection(user) as conn:
+                await _assert_field_in_tenant(conn, field_id)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 — كقراءة المسارات أدناه: 503 موثَّق
+        raise _db_unavailable("التحقّق من الحقل", e) from e
     # Canonical NDVI track: the scalar per-date index mean from raster-service (live
     # from the field's clipped COGs) via the allowlisted HTTP facade — NOT the legacy
     # ``ndvi_timeseries`` table (seed-only, no live writer). Fail-soft: any failure ⇒

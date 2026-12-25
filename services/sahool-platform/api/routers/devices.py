@@ -29,11 +29,24 @@ from api.device_models import (
     resolve_recorded_at,
     telemetry_freshness,
 )
+from api.farm_scope import (
+    ON_VISIBLE_DEVICE,
+    on_visible_field,
+    refuse_ungranted_field,
+    refuse_ungranted_row,
+)
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.platform_runtime import _db_unavailable, get_pool, require_permission, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger("sahool.devices")
+
+_DEVICE_FIELD = "SELECT field_id FROM iot_devices WHERE device_id = $1"
+_NO_DEVICE = "الجهاز غير مسجّل"
+# A reading names its device only; the device names the field.
+_ON_VISIBLE_READING = on_visible_field(
+    "(SELECT d.field_id FROM iot_devices d WHERE d.device_id = device_telemetry.device_id)"
+)
 
 
 @router.post("/api/v1/devices", status_code=201)
@@ -58,6 +71,7 @@ async def register_device(
         # كان pass صامتاً؛ نسجّل debug للتشخيص دون تغيير السلوك (لا رفع/لا رفض).
         logging.debug("تعذّر التحقّق الاختياريّ من نوع الجهاز %s", req.type, exc_info=True)
     async with tenant_connection(user) as conn:
+        await refuse_ungranted_field(conn, user, req.field_id)
 
         async def _work():
             await conn.execute(
@@ -97,10 +111,10 @@ async def list_devices(user: UserSchema = Depends(require_permission(Permission.
     """قائمة الأجهزة مع حالة الصحّة المحسوبة (online إن ظهر مؤخّراً)."""
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            """SELECT device_id, name, type, field_id, status, last_seen_at, firmware_version,
+            f"""SELECT device_id, name, type, field_id, status, last_seen_at, firmware_version,
                       (last_seen_at IS NOT NULL
                        AND last_seen_at > NOW() - make_interval(mins => $1)) AS online
-               FROM iot_devices ORDER BY type, name""",
+               FROM iot_devices WHERE {ON_VISIBLE_DEVICE} ORDER BY type, name""",
             _DEVICE_ONLINE_WINDOW_MIN,
         )
     return [
@@ -133,11 +147,10 @@ async def ingest_telemetry(
     except TelemetryTimeRejected as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
     async with tenant_connection(user) as conn:
-        device = await conn.fetchrow(
-            "SELECT field_id FROM iot_devices WHERE device_id = $1", device_id
-        )
+        await refuse_ungranted_row(conn, user, _DEVICE_FIELD, device_id, _NO_DEVICE)
+        device = await conn.fetchrow(_DEVICE_FIELD, device_id)
         if device is None:
-            raise HTTPException(status_code=404, detail="الجهاز غير مسجّل")
+            raise HTTPException(status_code=404, detail=_NO_DEVICE)
         await conn.execute(
             """INSERT INTO device_telemetry
                 (tenant_id, device_id, sensor_type, value, unit, recorded_at)
@@ -220,8 +233,8 @@ async def list_telemetry(
 ):
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            """SELECT sensor_type, value, unit, recorded_at
-               FROM device_telemetry WHERE device_id = $1
+            f"""SELECT sensor_type, value, unit, recorded_at
+               FROM device_telemetry WHERE device_id = $1 AND {_ON_VISIBLE_READING}
                ORDER BY recorded_at DESC LIMIT $2""",
             device_id,
             limit,
@@ -256,9 +269,9 @@ async def devices_fleet_health(
     try:
         async with tenant_connection(user) as conn:
             devs = await conn.fetch(
-                """SELECT device_id, name, type, field_id,
+                f"""SELECT device_id, name, type, field_id,
                           EXTRACT(EPOCH FROM (NOW() - last_seen_at)) / 60 AS mins_since
-                   FROM iot_devices"""
+                   FROM iot_devices WHERE {ON_VISIBLE_DEVICE}"""
             )
             for d in devs:
                 rows.append(

@@ -313,15 +313,16 @@ async def test_a_sale_and_the_declaration_that_names_it_can_be_sent_together(far
 
 
 @pytest.mark.parametrize(
-    "change",
+    "change,reason",
     [
-        {"distinct_from_receipt_line": "unknown"},
-        {"revenue_id": "unknown"},
-        {"receipt_line": "invoice-B"},
-        {"revenue_id": "a posted sale"},
+        ({"distinct_from_receipt_line": "unknown"}, "posted_sale_receipt_required"),
+        ({"revenue_id": "unknown"}, "typed_income_not_found"),
+        ({"receipt_line": "invoice-B"}, "harvest_receipt_conflict"),
+        ({"revenue_id": "a posted sale"}, "typed_income_not_found"),
+        ({"revenue_id": "another season"}, "typed_income_not_found"),
     ],
 )
-async def test_a_declaration_needs_an_open_typed_row_and_a_posted_sale(farm, change):
+async def test_a_declaration_needs_an_open_typed_row_and_a_posted_sale(farm, change, reason):
     await farm.event(False)
     straw = await farm.manual(amount=500)
     await _two_priced_sales(farm)
@@ -331,10 +332,53 @@ async def test_a_declaration_needs_an_open_typed_row_and_a_posted_sale(farm, cha
                 "SELECT revenue_id FROM farm_revenue_records WHERE harvest_receipt_line='invoice-B'"
             )
         }
+    elif change.get("revenue_id") == "another season":
+        other = await _type_directly(farm, 500, "YER", season=await _other_season(farm))
+        change = {"revenue_id": other}
     with pytest.raises(HTTPException) as refused:
         await farm.reconcile(typed_income=[{**own_receipt(straw), **change}])
-    assert refused.value.status_code == 409
+    assert (refused.value.status_code, refused.value.detail) == (409, reason)
     assert (await farm.report())["reason"] == "typed_income_overlap"
+
+
+@pytest.mark.parametrize("blank", ["", "  "])
+async def test_the_database_refuses_a_blank_receipt_for_typed_income(farm, blank):
+    import asyncpg
+
+    await farm.event(False)
+    straw = await farm.manual(amount=500)
+    await _two_priced_sales(farm)
+    with pytest.raises(asyncpg.PostgresError, match="harvest_revenue_immutable"):
+        async with farm.db.transaction():
+            await _declare_in_sql(farm, straw, ref=blank)
+    with pytest.raises(asyncpg.PostgresError, match="possible_harvest_revenue_requires_review"):
+        async with farm.db.transaction():
+            await farm.db.execute(
+                """INSERT INTO farm_revenue_records(revenue_id,tenant_id,season_id,field_id,
+                       revenue_date,amount,currency,source,created_by,harvest_receipt_line,
+                       distinct_from_receipt_line)
+                   VALUES($1,$2::uuid,$3,$4,$5,700,'YER','manual','owner',$6,'invoice-A')""",
+                uuid4().hex,
+                farm.actor.tenant_id,
+                farm.season,
+                farm.field,
+                farm.day,
+                blank,
+            )
+
+
+@pytest.mark.parametrize("second", [{"revenue_id": "row-1"}, {"receipt_line": "straw-1"}])
+async def test_one_request_names_a_typed_row_and_a_receipt_once(second):
+    first = {
+        "revenue_id": "row-1",
+        "receipt_line": "straw-1",
+        "distinct_from_receipt_line": "invoice-A",
+    }
+    other = {**first, "revenue_id": "row-2", "receipt_line": "straw-2"}
+    body = {"harvested_area_ha": 2, "lot_ids": ["lot"]}
+    hr.HarvestReconciliationRequest(**body, typed_income=[first, other])
+    with pytest.raises(ValueError, match="duplicate_sale_or_receipt"):
+        hr.HarvestReconciliationRequest(**body, typed_income=[first, {**other, **second}])
 
 
 async def test_a_declared_row_keeps_its_first_receipt(farm):
@@ -1253,7 +1297,9 @@ async def test_named_lot_failure_is_atomic(farm, case, reason):
     )
 
 
-@pytest.mark.parametrize("change", ["crop", "farm", "area", "missing", "stale", "assigned"])
+@pytest.mark.parametrize(
+    "change", ["crop", "farm", "area", "season", "missing", "stale", "assigned"]
+)
 async def test_named_lot_rejects_stale_review_before_sealing(farm, change):
     # With no assigned crop there is no other row to catch a changed season.
     await farm.db.execute("DELETE FROM harvest_lots WHERE harvest_lot_id=$1", farm.lot)
@@ -1269,6 +1315,8 @@ async def test_named_lot_rejects_stale_review_before_sealing(farm, change):
         )
     if change == "area":
         await farm.db.execute("UPDATE fields SET area_ha=3 WHERE field_id=$1", farm.field)
+    if change == "season":  # a column the review does not name one by one
+        await farm.db.execute("UPDATE seasons SET cultivar='x' WHERE season_id=$1", farm.season)
     if change == "farm":
         new_farm = uuid4().hex
         await farm.db.execute(

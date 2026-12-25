@@ -2059,6 +2059,7 @@
         "tests_v9/test_farm_ledger_cost_coverage_live_pg.py",
         "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
         "tests_v9/test_farm_scope_decisions_live_pg.py",
+        "tests_v9/test_farm_scope_remaining_live_pg.py",
         "tests_v9/test_farm_water_ledger_projection_live_pg.py",
         "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
@@ -2174,6 +2175,11 @@
           "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/offline_sync/operation_store_unreadable_screens_test.dart",
           "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -2436,6 +2442,11 @@
           "signal": "pytest.mark.integration"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farm_scope_remaining_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_farm_water_ledger_projection.py",
           "signal": "pytest.mark.unit"
@@ -2577,6 +2588,7 @@
         "mobile/sahool_app/test/features/maps/farm_map_screen_test.dart",
         "mobile/sahool_app/test/features/more/more_screen_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_store_unreadable_screens_test.dart",
+        "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
         "services/sahool-platform/tests/test_authorization.py",
         "services/sahool-platform/tests/test_canonical_schemas.py",
         "services/sahool-platform/tests/test_district_baseline.py",
@@ -14446,7 +14458,7 @@
         "backend": true,
         "database": true,
         "documentation": true,
-        "events": false,
+        "events": true,
         "integration_tests": false,
         "mobile": false,
         "production": false,
@@ -14477,7 +14489,7 @@
           "type": "documentation"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "events"
         },
@@ -14517,7 +14529,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 4,
+      "evidence_score": 5,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",

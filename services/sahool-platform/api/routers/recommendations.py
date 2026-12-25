@@ -25,7 +25,11 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
-from api.farm_scope import on_the_fields_farm
+from api.farm_scope import (
+    ON_VISIBLE_RECOMMENDATION,
+    on_the_fields_farm,
+    refuse_ungranted_recommendation_outcome,
+)
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
 from api.harvest_models import attach_yield_forecast
@@ -538,7 +542,7 @@ async def _cutover_outcome_labels(user, req: OutcomeRecordRequest) -> dict:
     """
     try:
         async with tenant_connection(user) as conn:
-            await require_outcome_farm(conn, user, req.field_id)
+            await refuse_ungranted_recommendation_outcome(conn, user, req)
             labels = await _server_outcome_labels(conn, req)
     except HTTPException:
         raise
@@ -609,7 +613,7 @@ async def record_recommendation_outcome(
     # Pre-cutover bridge: platform is the only authoritative writer.
     try:
         async with tenant_connection(user) as conn:
-            await require_outcome_farm(conn, user, req.field_id)
+            await refuse_ungranted_recommendation_outcome(conn, user, req)
 
             async def _work():
                 return await _record_platform_outcome(conn, req, user, service_payload)
@@ -763,18 +767,18 @@ async def get_recommendation(
 
     async with tenant_connection(user) as conn:
         row = await conn.fetchrow(
-            """SELECT rec_id, farm_id, field_id, crop, delivered, reason_ar,
+            f"""SELECT rec_id, farm_id, field_id, crop, delivered, reason_ar,
                       recommendation, cross_reference, provenance, issued_at, created_at,
-                      provenance #>> '{input_snapshot,canonical_agronomic_context,season_id}'
+                      provenance #>> '{{input_snapshot,canonical_agronomic_context,season_id}}'
                           AS issued_season_id
                FROM recommendations
-               WHERE rec_id = $1
+               WHERE rec_id = $1 AND {ON_VISIBLE_RECOMMENDATION}
                ORDER BY created_at DESC
                LIMIT 1""",
             rec_id,
         )
         if row:
-            await require_outcome_farm(conn, user, row["field_id"], row["farm_id"])
+            await require_outcome_farm(conn, user, row["field_id"], row["farm_id"], reading=True)
     if row is None:
         raise HTTPException(status_code=404, detail="recommendation not found")
     return {

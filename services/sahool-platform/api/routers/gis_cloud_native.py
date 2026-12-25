@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from api.farm_scope import ON_VISIBLE_RASTER, refuse_ungranted_field
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
 from shared.gis.cloud_native_gis import score_scene_quality
@@ -163,13 +164,17 @@ class ManagementZoneRequest(BaseModel):
     n_zones: int = Field(default=3, ge=2, le=7)
 
 
-async def _records(conn, *, field_id: str | None, index_type: str | None, limit: int):
-    rows = await conn.fetch(
-        """
-        SELECT id, tenant_id, field_id, scene_id, product_date, index_type, cog_url,
+_RASTERS = f"""SELECT id, tenant_id, field_id, scene_id, product_date, index_type, cog_url,
                cloud_pct, quality_score, resolution_m, bbox, bands, metadata
           FROM raster_registry
-         WHERE ($1::text IS NULL OR field_id = $1)
+         WHERE {ON_VISIBLE_RASTER}"""
+
+
+async def _records(conn, *, field_id: str | None, index_type: str | None, limit: int):
+    rows = await conn.fetch(
+        f"""
+        {_RASTERS}
+           AND ($1::text IS NULL OR field_id = $1)
            AND ($2::text IS NULL OR index_type = $2)
          ORDER BY product_date DESC, quality_score DESC NULLS LAST
          LIMIT $3
@@ -369,6 +374,7 @@ async def editing_session_undo_redo(
 ):
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, req.field_id)
             row = await conn.fetchrow(
                 """
                 SELECT undo_stack, redo_stack, viewport, enabled_layers, active_tool
@@ -541,15 +547,7 @@ async def raster_tilejson(
 ):
     try:
         async with tenant_connection(user) as conn:
-            row = await conn.fetchrow(
-                """
-                SELECT id, tenant_id, field_id, scene_id, product_date, index_type, cog_url,
-                       cloud_pct, quality_score, resolution_m, bbox, bands, metadata
-                  FROM raster_registry
-                 WHERE id::text = $1
-                """,
-                raster_id,
-            )
+            row = await conn.fetchrow(f"{_RASTERS} AND id::text = $1", raster_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Raster not found")
         return tilejson_for_cog(record_from_db_row(row), rescale)
@@ -571,9 +569,7 @@ async def raster_cog_tile(
     """Resolve the COG under tenant RLS before contacting the internal tile service."""
     try:
         async with tenant_connection(user) as conn:
-            row = await conn.fetchrow(
-                "SELECT cog_url, index_type FROM raster_registry WHERE id::text = $1", raster_id
-            )
+            row = await conn.fetchrow(f"{_RASTERS} AND id::text = $1", raster_id)
     except HTTPException:
         raise
     except Exception as exc:
@@ -600,6 +596,7 @@ async def upsert_editing_session(
 ):
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, req.field_id)
             row = await conn.fetchrow(
                 """
                 INSERT INTO geometry_editing_sessions
@@ -624,6 +621,8 @@ async def upsert_editing_session(
                 json.dumps(req.redo_stack),
             )
         return dict(row)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise _db_unavailable("حفظ جلسة تحرير الهندسة", exc) from exc
 
@@ -635,6 +634,7 @@ async def acquire_geometry_lock(
 ):
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, req.field_id)
             row = await conn.fetchrow(
                 """
                 INSERT INTO geometry_locks (tenant_id, field_id, locked_by, locked_at, expires_at, reason)
