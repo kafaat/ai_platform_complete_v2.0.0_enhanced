@@ -9,6 +9,7 @@ import {
 } from '../../hooks/useFieldIrrigationRecommendation';
 import { fmtNum, parseMeasure } from '../../lib/irrigationDecisionAids';
 import { T } from '../ds';
+import FieldWaterBalance from './FieldWaterBalance';
 import IrrigationDrainageEvidence from './IrrigationDrainageEvidence';
 import { kongApi } from '../../services/api';
 
@@ -241,6 +242,8 @@ export default function IrrigationDecisionCard({ fieldId, cropLabel, enabled = t
               <span style={{ color: T.faint }}>المرحلة:</span> {data.inputs.stage}
             </span>
           </div>
+
+          <FieldWaterBalance key={fieldId} fieldId={fieldId} hold={data.inputs.applied_water_hold} onSaved={() => void refetch()} />
 
           {data.evidence_ids?.length > 0 && <details className="text-[11px]">
             <summary>مراجع بيانات التوصية</summary>
