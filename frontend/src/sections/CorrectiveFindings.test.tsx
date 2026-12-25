@@ -38,6 +38,7 @@ async function open({ role = 'owner', findings = [row] as unknown[], one = detai
   const get = vi.spyOn(kongApi, 'get').mockImplementation(async url => {
     if (url === list) return { data: { findings, truncated } };
     if (url === list + '/f-1') return { data: one };
+    if (url === field + '/tasks/t1/handoff' && handoff instanceof Error) throw handoff;
     if (url === field + '/tasks/t1/handoff') return { data: handoff };
     if (url === field + '/inspection-assignees') return { data: { assignees: [{ id: 5, full_name: 'سالم' }] } };
     throw new Error('unexpected ' + url);
@@ -89,6 +90,76 @@ it('raises a finding on the approved version, and repeats the same request with 
   expect(third.client_operation_id).not.toBe(first.client_operation_id);
 });
 
+it('keeps the id of a request whose answer was lost, and reads the list again', async () => {
+  const get = await open({ findings: [] });
+  const raise = async (title: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: 'مخالفة جديدة من هذا التفتيش' }));
+    await screen.findByRole('option', { name: 'سالم' });
+    write('المخالفة', title);
+    write('الوصف وما يجب تصحيحه', 'رطوبة');
+    write('المسؤول عن الإجراء', '5');
+    write('موعد الإنجاز', '2027-01-05T08:00');
+    fireEvent.click(screen.getByRole('button', { name: 'تسجيل المخالفة' }));
+  };
+  const post = vi.spyOn(kongApi, 'post').mockRejectedValueOnce(new Error('lost')).mockResolvedValue({ data: detail });
+  const reads = () => get.mock.calls.filter(([url]) => url === list).length;
+  await screen.findByText(/لا مخالفات/);
+  const before = reads();
+  await raise('تسرّب');
+  expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تأكيد الإجراء');
+  await waitFor(() => expect(reads()).toBe(before + 1));
+  // The whole section is closed and opened, and the same finding written again.
+  const section = screen.getByRole('button', { name: 'المخالفات والإجراءات التصحيحية' });
+  fireEvent.click(section);
+  fireEvent.click(section);
+  await raise('تسرّب');
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByLabelText('تسجيل مخالفة')).not.toBeInTheDocument());
+  // Once it is answered, the same words are another finding.
+  await raise('تسرّب');
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(screen.queryByLabelText('تسجيل مخالفة')).not.toBeInTheDocument());
+  const ids = post.mock.calls.map(([, body]) => (body as { client_operation_id: string }).client_operation_id);
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[0]);
+});
+
+it('says so when it cannot tell whether the inspection is approved, instead of calling it unapproved', async () => {
+  await open({ handoff: new Error('503'), one: { ...detail, state: 'action_done', revision: 3, allowed_actions: ['close'] } });
+  await show();
+  expect(await screen.findByText(/تعذّر معرفة هل نتيجة هذا التفتيش معتمدة/)).toHaveAttribute('role', 'alert');
+  await screen.findByLabelText('الملاحظة');
+  write('الملاحظة', 'لا تسرّب');
+  expect(screen.getByRole('button', { name: 'إغلاق بعد التحقق' })).toBeDisabled();
+  expect(screen.queryByText(/بعد اعتماد نتيجة|بطاقة تفتيش جديد معتمد/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'مخالفة جديدة من هذا التفتيش' })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['stored', { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة' }, ''],
+  ['stored by somebody else', { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة', actor: '9' }, 'استبدال الوصلة'],
+  ['not stored', null, 'استبدال الوصلة'],
+])('a plan whose answer was lost does not stay ready to be sent again when it was %s', async (_name, event, left) => {
+  const get = await open();
+  await show();
+  await screen.findByRole('option', { name: 'سالم' });
+  write('الملاحظة', 'استبدال الوصلة');
+  write('المسؤول عن الإجراء', '5');
+  write('موعد الإنجاز', '2027-01-05T08:00');
+  const answer = get.getMockImplementation()!;
+  vi.spyOn(kongApi, 'post').mockImplementation(async () => {
+    if (event) get.mockImplementation(async url => url === list + '/f-1'
+      ? { data: { ...detail, state: 'action_planned', revision: 2, events: [raised, event] } } : answer(url));
+    throw new Error('lost');
+  });
+  const reads = get.mock.calls.filter(([url]) => url === list + '/f-1').length;
+  fireEvent.click(screen.getByRole('button', { name: 'تسجيل خطة الإجراء' }));
+  await waitFor(() => expect(get.mock.calls.filter(([url]) => url === list + '/f-1')).toHaveLength(reads + 1));
+  if (left) expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تأكيد الإجراء');
+  else await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByLabelText('الملاحظة')).toHaveValue(left));
+});
+
 it.each([
   ['an unapproved result', { evidence_approved: false, approved_evidence: { version: 3 } }],
   ['no result', { approved_evidence: null }],
@@ -113,9 +184,15 @@ it('lets an agronomist name the owner by account number, without the list they m
   write('المخالفة', 'تسرّب');
   write('الوصف وما يجب تصحيحه', 'رطوبة');
   write('موعد الإنجاز', '2027-01-05T08:00');
-  write('رقم حساب المسؤول عن الإجراء', 'سالم');
-  expect(screen.getByRole('button', { name: 'تسجيل المخالفة' })).toBeDisabled();
-  write('رقم حساب المسؤول عن الإجراء', '5');
+  const account = screen.getByLabelText(/^رقم حساب المسؤول عن الإجراء/);
+  for (const wrong of ['سالم', '2147483648']) {
+    fireEvent.change(account, { target: { value: wrong } });
+    expect(screen.getByRole('button', { name: 'تسجيل المخالفة' })).toBeDisabled();
+    expect(screen.getByText('ليس رقم حساب صالحًا.')).toBeInTheDocument();
+  }
+  fireEvent.change(account, { target: { value: '٥' } });
+  expect(account).toHaveValue('5');
+  expect(screen.queryByText('ليس رقم حساب صالحًا.')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'تسجيل المخالفة' })).toBeEnabled();
   expect(get.mock.calls.some(([url]) => url.includes('assignees'))).toBe(false);
 });
@@ -173,7 +250,7 @@ it('says so when the findings cannot be read, and never shows an empty field ins
   vi.spyOn(kongApi, 'get').mockRejectedValue(new Error('503'));
   render(<QueryClientProvider client={new QueryClient()}><CorrectiveFindings fieldId="wheat" taskId="t1" /></QueryClientProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'المخالفات والإجراءات التصحيحية' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر جلب مخالفات الحقل');
+  expect(await screen.findByText('تعذّر جلب مخالفات الحقل')).toHaveAttribute('role', 'alert');
   expect(screen.queryByText(/لا مخالفات/)).not.toBeInTheDocument();
 });
 

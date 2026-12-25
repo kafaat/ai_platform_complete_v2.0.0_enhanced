@@ -34,6 +34,7 @@ const ACTION: Record<Action, string> = {
 const EVENT: Record<Event['action'], string> = {
   raise: 'سجّل المخالفة', plan: 'وضع الخطة', complete: 'أكّد التنفيذ', close: 'أغلق المخالفة', reopen: 'أعاد فتحها',
 };
+const MAINTENANCE: Record<string, string> = { planned: 'مخطّطة', done: 'منجزة', skipped: 'متجاوَزة', cancelled: 'ملغاة' };
 // The names field-management-service and v320's guards answer with.
 const REFUSAL: Record<string, string> = {
   finding_source_not_reviewed: 'نتيجة التفتيش غير معتمدة، أو تغيّرت بعد اعتمادها.',
@@ -41,7 +42,7 @@ const REFUSAL: Record<string, string> = {
   action_owner_required: 'لا يؤكد التنفيذ إلا المسؤول المسمّى عنه.',
   action_owner_not_available: 'هذا الحساب لا يستطيع تولّي الإجراء.',
   due_date_not_in_the_future: 'اختر موعدًا لم يمضِ.',
-  done_maintenance_required: 'المخالفة على معدّة: اذكر سجل صيانة مكتملًا لها.',
+  done_maintenance_required: 'المخالفة على معدّة: اذكر سجل صيانة لها أُنجز بعد تسجيل المخالفة أو بعد آخر إعادة فتح.',
   maintenance_not_for_finding_equipment: 'سجل الصيانة لمعدّة أخرى.',
   maintenance_already_used: 'استُعمل سجل الصيانة هذا في جولة سابقة.',
   self_verification_refused: 'من نفّذ الإجراء لا يغلق المخالفة.',
@@ -83,6 +84,8 @@ async function send(context: InspectionScope, path: string, body: object): Promi
 }
 
 type Owner = { person: string; due: string };
+const western = (value: string) => value.trim().replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x0660));
+const isAccount = (person: string) => /^[1-9]\d{0,9}$/.test(person) && Number(person) <= 2147483647;
 /** Who does the work and until when. The list of names needs field:edit; an agronomist who may
  *  raise a finding but not read the list writes the account number. */
 function OwnerFields({ context, fieldId, value, onChange }: {
@@ -98,37 +101,49 @@ function OwnerFields({ context, fieldId, value, onChange }: {
   return <>
     {listed && !team.isError
       ? <label className="block">المسؤول عن الإجراء <select className={FIELD} value={value.person} onChange={e => onChange({ ...value, person: e.target.value })}>
-        <option value="">اختر المسؤول</option>
+        <option value="">{team.data?.length === 0 ? 'لا أحد متاح لهذا الحقل' : 'اختر المسؤول'}</option>
         {team.data?.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
       </select></label>
       : <label className="block">رقم حساب المسؤول عن الإجراء <input className={FIELD} inputMode="numeric" value={value.person}
-        onChange={e => onChange({ ...value, person: e.target.value.trim() })} /></label>}
+        onChange={e => onChange({ ...value, person: western(e.target.value) })} />
+        {value.person && !isAccount(value.person) && <span role="status">ليس رقم حساب صالحًا.</span>}</label>}
     <label className="block">موعد الإنجاز <input className={FIELD} type="datetime-local" value={value.due}
       onChange={e => onChange({ ...value, due: e.target.value })} /></label>
   </>;
 }
 function ownerBody({ person, due }: Owner) {
   const due_at = instant(due);
-  return /^[1-9]\d{0,9}$/.test(person) && due_at ? { owner_user_id: Number(person), due_at } : null;
+  return isAccount(person) && due_at ? { owner_user_id: Number(person), due_at } : null;
 }
 
-function RaiseFinding({ context, fieldId, taskId, version, onDone }: Place & { version: number; onDone: (f: Detail) => void }) {
+// One id per request as written, for as long as the card is on the page: a request whose answer was
+// lost is the same one when it is written again, also in a form that was closed meanwhile.
+type Requests = Map<string, string>;
+function RaiseFinding({ context, fieldId, taskId, version, requests, onDone }: Place & {
+  version: number; requests: Requests; onDone: (f: Detail) => void;
+}) {
+  const cache = useQueryClient();
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [severity, setSeverity] = useState<Severity>('major');
   const [owner, setOwner] = useState<Owner>({ person: '', due: '' });
-  // One id per request as written: a retry after a lost answer is the same request, an edited one is not.
-  const attempt = useRef({ content: '', id: '' });
   const named = ownerBody(owner);
   const raise = useMutation({
     mutationFn: async () => {
       const body = { source_task_id: taskId, source_evidence_version: version, severity,
         title: title.trim(), note: note.trim(), ...named };
-      const content = JSON.stringify(body);
-      if (attempt.current.content !== content) attempt.current = { content, id: crypto.randomUUID() };
-      return send(context, findingsPath(fieldId), { ...body, client_operation_id: attempt.current.id });
+      const content = JSON.stringify([context.session, fieldId, body]);
+      const client_operation_id = requests.get(content) ?? crypto.randomUUID();
+      requests.set(content, client_operation_id);
+      const finding = await send(context, findingsPath(fieldId), { ...body, client_operation_id });
+      requests.delete(content);
+      return finding;
     },
     onSuccess: finding => { if (inspectionSessionMatches(context)) onDone(finding); },
+    // Read again whatever the answer was: a finding whose answer was lost shows in the list.
+    onSettled: () => {
+      if (inspectionSessionMatches(context)) void cache.invalidateQueries({ queryKey: ['corrective-findings', context.scope, fieldId] });
+    },
   });
   return <form aria-label="تسجيل مخالفة" className="my-2 border-r-2 pr-3 flex flex-col gap-2" onSubmit={e => { e.preventDefault(); raise.mutate(); }}>
     <p>تُسجَّل على النسخة المعتمدة {version} من نتيجة هذا التفتيش.</p>
@@ -143,7 +158,11 @@ function RaiseFinding({ context, fieldId, taskId, version, onDone }: Place & { v
   </form>;
 }
 
-function FindingDetail({ context, fieldId, taskId, version, findingId }: Place & { version: number | null; findingId: string }) {
+/** The approved version of this inspection, null when there is none, undefined when that is not known. */
+type Version = number | null | undefined;
+const NOT_KNOWN = 'تعذّر معرفة هل نتيجة هذا التفتيش معتمدة. أعد فتح القسم للمحاولة مجددًا.';
+
+function FindingDetail({ context, fieldId, taskId, version, findingId }: Place & { version: Version; findingId: string }) {
   const cache = useQueryClient();
   const path = findingsPath(fieldId) + '/' + encodeURIComponent(findingId);
   const key = ['corrective-finding', context.scope, fieldId, findingId, ...context.session.slice(1)];
@@ -155,6 +174,7 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
   const [maintenance, setMaintenance] = useState('');
   const [owner, setOwner] = useState<Owner>({ person: '', due: '' });
   const named = ownerBody(owner);
+  const empty = () => { setNote(''); setMaintenance(''); setOwner({ person: '', due: '' }); };
   const act = useMutation({
     mutationFn: ({ action, revision }: { action: Action; revision: number }) => send(context, path + '/actions', {
       action, expected_revision: revision, note: note.trim(),
@@ -163,16 +183,20 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
       ...((action === 'plan' || action === 'complete') && maintenance ? { maintenance_id: maintenance } : {}),
     }),
     onSuccess: () => {
-      if (!inspectionSessionMatches(context)) return;
-      setNote(''); setMaintenance(''); setOwner({ person: '', due: '' });
+      if (inspectionSessionMatches(context)) empty();
     },
     // The owner's record is read again whatever the answer was: a lost answer may have been stored.
-    onSettled: async () => {
+    onSettled: async (_data, error, { action, revision }) => {
       if (!inspectionSessionMatches(context)) return;
+      const said = note.trim();
       await Promise.all([
         cache.invalidateQueries({ queryKey: key }),
         cache.invalidateQueries({ queryKey: ['corrective-findings', context.scope, fieldId] }),
       ]);
+      // Was it stored although its answer was lost? Then it must not stand ready to be sent again.
+      const stored = error && cache.getQueryData<Detail>(key)?.events.some(e => e.revision === revision + 1 &&
+        e.action === action && e.actor === String(context.session[1]) && e.note === said);
+      if (stored && inspectionSessionMatches(context)) { empty(); act.reset(); }
     },
   });
   if (query.isError) return <p role="alert">تعذّر جلب المخالفة</p>;
@@ -180,11 +204,11 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
   if (!data) return <p>جارٍ جلب المخالفة…</p>;
   const onEquipment = data.equipment_id !== null;
   const ready = (action: Action) => !!note.trim() && (action !== 'plan' || !!named) &&
-    (action !== 'close' || version !== null) && (action !== 'complete' || !onEquipment || !!maintenance);
+    (action !== 'close' || typeof version === 'number') && (action !== 'complete' || !onEquipment || !!maintenance);
   return <div className="my-2 space-y-2 border-r-2 pr-3">
     {data.equipment_id && <p>المعدّة: {data.equipment_id}</p>}
     {data.standard_ref && <p>البند: {data.standard_ref} · {data.clause_id} (كما كتبه المفتش؛ لم يُراجَع على نص المعيار)</p>}
-    {data.maintenance && <p>سجل الصيانة: {data.maintenance.maintenance_id} · {data.maintenance.status}</p>}
+    {data.maintenance && <p>سجل الصيانة: {data.maintenance.maintenance_id} · {MAINTENANCE[data.maintenance.status] ?? data.maintenance.status}</p>}
     <ol aria-label="سجل المخالفة">{data.events.map(event => <li key={event.revision}>
       {event.actor} {EVENT[event.action]} · {event.note} · {when(event.occurred_at)}
     </li>)}</ol>
@@ -194,7 +218,7 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
       {onEquipment && data.allowed_actions.some(a => a === 'plan' || a === 'complete') &&
         <label className="block">رقم سجل الصيانة <input className={FIELD} value={maintenance} maxLength={50}
           onChange={e => setMaintenance(e.target.value.trim())} /></label>}
-      {data.allowed_actions.includes('close') && <p>{version === null
+      {data.allowed_actions.includes('close') && version !== undefined && <p>{version === null
         ? 'للإغلاق افتح المخالفة من بطاقة تفتيش جديد معتمد أُجري بعد تنفيذ الإجراء.'
         : `يُغلَق بالنسخة المعتمدة ${version} من نتيجة هذا التفتيش. يجب أن يكون أحدث من تنفيذ الإجراء.`}</p>}
       <div className="flex flex-wrap gap-2">{data.allowed_actions.map(action =>
@@ -205,8 +229,7 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
   </div>;
 }
 
-function FieldFindings({ context, fieldId, taskId }: Place) {
-  const cache = useQueryClient();
+function FieldFindings({ context, fieldId, taskId, requests }: Place & { requests: Requests }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [raising, setRaising] = useState(false);
   const enabled = inspectionSessionMatches(context);
@@ -221,7 +244,8 @@ function FieldFindings({ context, fieldId, taskId }: Place) {
     queryFn: ({ signal }) => read<Handoff>(context, fieldPath(fieldId) + '/tasks/' + encodeURIComponent(taskId) + '/handoff', signal),
   });
   // Only the current, approved version of this inspection can start or close a finding.
-  const version = (handoff.data?.evidence_approved === true && handoff.data.approved_evidence?.version) || null;
+  const version: Version = handoff.isError || !handoff.data ? undefined
+    : (handoff.data.evidence_approved === true && handoff.data.approved_evidence?.version) || null;
   const reviewer = ['owner', 'manager', 'agronomist'].includes(normalizeRole(context.session[2]));
   return <div className="space-y-2">
     {list.isError ? <p role="alert">تعذّر جلب مخالفات الحقل</p>
@@ -239,14 +263,11 @@ function FieldFindings({ context, fieldId, taskId }: Place) {
         </li>)}</ul>
         {list.data.truncated && <p role="status">تظهر أول مئة مخالفة فقط، والمفتوحة قبل المغلقة.</p>}
       </>}
-    {reviewer && (version === null
-      ? handoff.data && <p>تُسجَّل المخالفة بعد اعتماد نتيجة هذا التفتيش.</p>
-      : <button type="button" className={BUTTON} aria-expanded={raising} onClick={() => setRaising(!raising)}>مخالفة جديدة من هذا التفتيش</button>)}
-    {raising && version !== null && <RaiseFinding context={context} fieldId={fieldId} taskId={taskId} version={version}
-      onDone={finding => {
-        setRaising(false); setSelected(finding.finding_id);
-        void cache.invalidateQueries({ queryKey: ['corrective-findings', context.scope, fieldId] });
-      }} />}
+    {handoff.isError && <p role="alert">{NOT_KNOWN}</p>}
+    {reviewer && version === null && <p>تُسجَّل المخالفة بعد اعتماد نتيجة هذا التفتيش.</p>}
+    {reviewer && !!version && <button type="button" className={BUTTON} aria-expanded={raising} onClick={() => setRaising(!raising)}>مخالفة جديدة من هذا التفتيش</button>}
+    {raising && !!version && <RaiseFinding context={context} fieldId={fieldId} taskId={taskId} version={version}
+      requests={requests} onDone={finding => { setRaising(false); setSelected(finding.finding_id); }} />}
   </div>;
 }
 
@@ -256,12 +277,13 @@ export function CorrectiveFindings({ fieldId, taskId }: { fieldId: string; taskI
   const session = useAuthSessionQueryIdentity();
   const token = useAuthStore(s => s.token);
   const [open, setOpen] = useState(false);
+  const requests = useRef<Requests>(new Map());
   const context = inspectionScope(session, token);
   if (!context) return null;
   return <section aria-label="المخالفات والإجراءات التصحيحية" className="my-2 space-y-2 text-sm">
     <button type="button" className="underline" aria-expanded={open} onClick={() => setOpen(!open)}>المخالفات والإجراءات التصحيحية</button>
     {open && <FieldFindings key={JSON.stringify([context.session, fieldId, taskId])}
-      context={context} fieldId={fieldId} taskId={taskId} />}
+      context={context} fieldId={fieldId} taskId={taskId} requests={requests.current} />}
   </section>;
 }
 
