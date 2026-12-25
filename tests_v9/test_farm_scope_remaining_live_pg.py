@@ -652,16 +652,13 @@ def test_what_a_moved_valve_left_on_the_other_farm_is_not_named(monkeypatch, fla
 
     async def case(w):
         valves, schedules = await _watered(w)
-        await w.admin.execute(
-            "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1",
-            valves["b"],
-            w.field["a"],
-        )
-        await w.admin.execute(
-            "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1",
-            valves["a"],
-            w.field["b"],
-        )
+        async with w.admin.transaction():
+            # Moved without the mark of a change: v321's rollback, tested elsewhere, refuses it.
+            await w.admin.execute("SET LOCAL session_replication_role = replica")
+            for valve, to in ((valves["b"], w.field["a"]), (valves["a"], w.field["b"])):
+                await w.admin.execute(
+                    "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1", valve, to
+                )
         body = {"name": "n", "start_time": "05:10", "duration_min": 5, "valve_id": valves["b"]}
         for who, named in (("owner", True), ("a", not flag)):
             clash = await w.ask(who, "POST", SCHEDULES, body)
