@@ -487,6 +487,8 @@ async def test_only_the_run_that_was_authorised_may_open(
 
             monkeypatch.setattr(decision_service_client, "get_execution_plan_state", said)
             assert await run.ask() == answer, change
+            if change == {"operation_type": "irrigation"}:  # an ordinary plan is not held by it
+                assert await run.ask(run_opening=None) is None
         for source in (None, {}, {"valve_id": run.facts[1]}):
 
             async def older(*args, _source=source, **kwargs):
