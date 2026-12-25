@@ -5,7 +5,8 @@ checks it before the decision is stored and before a plan is accepted. Both read
 limits. Each keeps its OWN arithmetic (``automatic_run_numbers`` on the platform,
 ``_automatic_run_expected`` in decision-service), so one mistake cannot approve itself.
 
-The owner accepted every value here on 2026-12-24 (ADR-0060). This file is their only home.
+The owner accepted every value here on 2026-12-24 (ADR-0060), except the block marked PROPOSED, which
+waits for the owner: its switch stays off until then. This file is their only home.
 """
 
 from __future__ import annotations
@@ -75,6 +76,16 @@ NOT_IN_FORCE = "automatic_run_not_in_force"
 #: stopped run is never resumed.
 RUN_COMPLETED = "completed"
 
+# PROPOSED (ADR-0060, "The runner"): not accepted by the owner yet.
+#: An opening is what was signed when its measured water is within this share of it, either way.
+OPENING_VOLUME_TOLERANCE = 0.15
+#: How long after it was handed out an opening may stay without the device's confirmation, and how
+#: long after its signed length a CLOSE may.
+OPENING_ANSWER_GRACE_SEC = 120
+CLOSE_CONFIRMATION_GRACE_SEC = 120
+#: How often the runner looks at the live runs.
+RUNNER_PERIOD_SEC = 30
+
 #: Everything the evidence bodies may say. decision-service refuses any other key, so nothing
 #: unchecked travels with a signed run; below these levels a body is a copy for the reader, and no
 #: number is ever taken from it.
@@ -112,6 +123,7 @@ WATER_TRUTH_KEYS = {
 
 __all__ = [
     "AREA_SOURCE",
+    "CLOSE_CONFIRMATION_GRACE_SEC",
     "DISABLED",
     "EFFICIENCY_SOURCE",
     "EVIDENCE_CHANGED",
@@ -129,10 +141,13 @@ __all__ = [
     "MAX_WINDOW_SEC",
     "NOT_IN_FORCE",
     "NO_RUNNER",
+    "OPENING_ANSWER_GRACE_SEC",
     "OPENING_KEY",
+    "OPENING_VOLUME_TOLERANCE",
     "OPERATION",
     "RECHECKED_KEYS",
     "RUNNER_FLAG",
+    "RUNNER_PERIOD_SEC",
     "RUN_COMPLETED",
     "RUN_DOES_NOT_FIT_WINDOW",
     "RUN_TOO_SHORT",

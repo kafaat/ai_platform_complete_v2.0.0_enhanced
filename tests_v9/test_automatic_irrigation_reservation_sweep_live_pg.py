@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -25,6 +26,7 @@ from test_manual_irrigation_reservation_live_pg import (
     manual_live,  # noqa: F401 — the fixture this module builds on
 )
 
+from shared import automatic_irrigation_run as automatic_run
 from tests_v9.test_automatic_settlement_sweep_live_pg import (
     _ADMIN_DSN,
     _APP_DSN,
@@ -1436,3 +1438,459 @@ async def test_the_state_of_another_authorization_settles_nothing(well, monkeypa
     item = await run.sweep()
     assert (item["outcome"], item["reasons"]) == ("held", ["RUN_STATE_IS_NOT_THIS_RESERVATIONS"])
     assert await well.states(run.req) == ["reserved", "reserved"]
+
+
+# ── the runner (ADR-0060): the same run, asked for, opened, measured and ended by itself ────
+class RunnerRun:
+    """A sealed run in the real decision-service, taken from opening to opening by the runner.
+
+    The plan is planted as sealing stores it (its own tests hold that). From there on everything
+    is the owners' own: the platform's route starts the run, the actuator claims, publishes and
+    answers, the runner measures and asks for the next. Times are moved into the past instead of
+    waited for, and no valve is moved.
+    """
+
+    COUNT, SECONDS, SOAK, VOLUME = 2, 600, 900, 80.0
+
+    def __init__(self, well):
+        self.well, tag = well, uuid.uuid4().hex
+        self.plan_id, self.authorization = f"p-{tag}", f"a-{tag}"
+        self.req = {"plan_id": self.plan_id, "authorization_id": self.authorization}
+
+    @classmethod
+    async def sealed(cls, well, monkeypatch):
+        ends, decided = _ago(-60), _ago(120)
+        from api import scheduler
+
+        for flag in (automatic_run.FLAG, automatic_run.RUNNER_FLAG):
+            monkeypatch.setenv(flag, "1")
+        named = scheduler.list_sweep_tenant_ids
+
+        async def ours(pool, *, sweep):  # a shared database keeps other tests' tenants
+            return sorted({well.tenant, well.other} & set(await named(pool, sweep=sweep)))
+
+        monkeypatch.setattr(scheduler, "list_sweep_tenant_ids", ours)
+        run = cls(well)
+        area = await well.admin.fetchval(
+            "SELECT area_ha::float8 FROM fields WHERE field_id = $1", well.field_id
+        )
+        terms = {
+            "schema_version": automatic_run.SCHEMA_VERSION,
+            "tenant_id": well.tenant,
+            "field_id": well.field_id,
+            "season_id": well.season_id,
+            "valid_from": (decided + MIN).isoformat(),
+            "valid_until": ends.isoformat(),
+            "opening_count": cls.COUNT,
+            "opening_duration_sec": cls.SECONDS,
+            "soak_sec": cls.SOAK,
+            "actuator_device_id": well.actuator,
+            "planned_volume_m3": cls.VOLUME,
+            "target_volume_m3": cls.VOLUME,
+            "irrigated_area_ha": area,
+        }
+        digest = uuid.uuid4().hex * 2
+        for sql, *args in (
+            (
+                "INSERT INTO decision_record (decision_id, tenant_id, decision_type, stage, field_id,"
+                " decision_value, review_state, candidate_lineage_id, created_at,"
+                " decision_value_digest) VALUES ($1, $2::uuid, 'irrigation', 'candidate', $3,"
+                " $4::jsonb, 'approved', $1, $5, $6)",
+                well.field_id,
+                json.dumps({"season_id": well.season_id, "requested_mm": 4.0}),
+                decided,
+                digest,
+            ),
+            (
+                "INSERT INTO decision_reviews (review_id, decision_id, tenant_id, action,"
+                " previous_state, new_state, reason, reviewed_by, candidate_lineage_id,"
+                " idempotency_key, request_hash, policy_version) VALUES ($1, $1, $2::uuid,"
+                " 'approve', 'pending_approval', 'approved', 'ok', 'r', $1, $1, $1, 'p1')",
+            ),
+            (
+                "INSERT INTO decision_execution_plans (execution_plan_id, tenant_id, decision_id,"
+                " review_id, candidate_lineage_id, operation_type, status, idempotency_key,"
+                " request_hash, created_by, target_zone_ids, required_resources, constraints,"
+                " planned_start, planned_end, decision_value_digest) VALUES ($1, $2::uuid, $1, $1,"
+                " $1, 'automatic_irrigation', 'planned', $1, $1, 'p', $3::jsonb, $4::jsonb,"
+                " $5::jsonb, $6, $7, $8)",
+                "[]",
+                json.dumps([{"type": "irrigation_device", "device_id": well.actuator}]),
+                json.dumps(terms),
+                decided + MIN,
+                ends,
+                digest,
+            ),
+            (
+                "INSERT INTO decision_dispatch_authorizations (dispatch_authorization_id, tenant_id,"
+                " execution_plan_id, decision_id, review_id, candidate_lineage_id,"
+                " expected_plan_state, status, policy_version, weather_snapshot_id,"
+                " resource_snapshot_id, authorization_reason, idempotency_key, request_hash,"
+                " authorized_by) VALUES ($3, $2::uuid, $1, $1, $1, $1, 'planned', 'authorized',"
+                " 'p1', 'w1', 'r1', 'ok', $3, $3, 'm')",
+                run.authorization,
+            ),
+        ):
+            await run.decision(sql, run.plan_id, well.tenant, *args)
+        return run
+
+    async def decision(self, sql, *args, fetch=None):
+        conn = await asyncpg.connect(self.well.decision_dsn)
+        try:
+            if fetch:
+                return await getattr(conn, fetch)(sql, *args)
+            async with conn.transaction():
+                await conn.execute("SET LOCAL session_replication_role = replica")
+                return await conn.execute(sql, *args)
+        finally:
+            await conn.close()
+
+    async def start(self, **inner):
+        """What the person who starts it sends: an opening without a number."""
+        body = {
+            "dispatch_authorization_id": self.authorization,
+            "execution_plan_id": self.plan_id,
+            "decision_id": self.plan_id,
+            "target_type": "equipment",
+            "target_id": self.well.actuator,
+            "operation_type": automatic_run.OPERATION,
+            "command_payload": {
+                "device_id": self.well.actuator,
+                "command": "open",
+                "field_id": self.well.field_id,
+                "payload": {
+                    "execution_plan_id": self.plan_id,
+                    "duration_sec": self.SECONDS,
+                    **inner,
+                },
+            },
+            "idempotency_key": f"x-{self.authorization}",
+        }
+        path = f"/v1/dispatch-authorizations/{self.authorization}/execute"
+        return await self.well._post(path, body, self.well.tenant)
+
+    async def opens(self, at, *, m3=None, minutes=10, before=2, after=5):
+        """The opening waiting at decision-service: sent, confirmed at ``at``, closed, metered."""
+        asked = (await self.openings())[-1]
+        assert asked["state"] == "queued", asked
+        assert await self.well.dispatch() == 1
+        await self.well.device_ack(
+            {
+                "tenant": self.well.tenant,
+                "device": self.well.actuator,
+                "command_id": asked["execution_request_id"],
+            },
+            at,
+        )
+        await self.decision(
+            "UPDATE decision_execution_delivery_attempts SET claimed_at = $2"
+            " WHERE execution_request_id = $1",
+            asked["execution_request_id"],
+            at - MIN / 30,
+        )
+        if minutes:
+            closing = SimpleNamespace(
+                tenant_id=self.well.tenant, execution_plan_id=self.plan_id, run_opening=None
+            )
+            await self.well.command(closing, "close", at + minutes * MIN)
+        if m3 is not None:
+            await self.well.reading("water_meter_total", self.total, "m3", at - before * MIN)
+            self.total += m3
+            await self.well.reading(
+                "water_meter_total", self.total, "m3", at + (minutes + after) * MIN
+            )
+        return asked["execution_request_id"]
+
+    total = 1000.0
+
+    async def booked(self):
+        return sorted(b["m3"] for b in await self.well.booked(self.req))
+
+    async def openings(self) -> list[dict]:
+        run = (await self.state())["automatic_run"]
+        return run["openings"] if run else []
+
+    async def state(self):
+        return await self.well.rt._read_plan_state(self.plan_id, tenant_id=self.well.tenant)
+
+    async def ended(self) -> tuple:
+        run = (await self.state())["automatic_run"]
+        return run["end_reason"], run["ended_by"]
+
+    async def passes(self, now=None) -> dict[str, int]:
+        """One scheduled pass over this test's tenants; what it did, without the zeros."""
+        counts = await self.well.rt.run_live_automatic_runs(self.well.jobs_pool, now=now)
+        return {name: number for name, number in counts.items() if number}
+
+    async def closes(self) -> list[str]:
+        rows = await self.decision(
+            "SELECT requested_by FROM decision_execution_requests WHERE run_opening IS NULL"
+            " AND dispatch_authorization_id = $1",
+            self.authorization,
+            fetch="fetch",
+        )
+        return [row["requested_by"] for row in rows]
+
+    async def alerts(self) -> list[tuple]:
+        rows = await self.well.admin.fetch(
+            "SELECT a.severity, a.message_ar, (SELECT count(*) FROM events e"
+            " WHERE e.entity_id = a.alert_id AND e.event_type = 'alert.created') AS told"
+            " FROM alerts a WHERE a.tenant_id = $1::uuid AND a.field_id = $2",
+            self.well.tenant,
+            self.well.field_id,
+        )
+        return [(row["severity"], row["message_ar"], row["told"]) for row in rows]
+
+
+@pytest.fixture
+async def sealed_run(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    return await RunnerRun.sealed(well, monkeypatch)
+
+
+async def test_the_runner_takes_a_run_from_its_first_opening_to_its_settlement(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    assert await well.states(run.req) == ["reserved", "reserved"], "the whole run, once"
+    assert [o["run_opening"] for o in await run.openings()] == [1]
+    assert await run.passes() == {"waiting": 1}
+
+    await run.opens(_ago(60), m3=41)
+    assert await run.passes(now=_ago(45)) == {"waiting": 1}, "the meter's last reading"
+    assert await run.booked() == []
+    assert await run.passes(now=_ago(37)) == {"waiting": 1}, "measured; the soil still soaks"
+    assert await run.booked() == [41.0]
+    assert len(await run.openings()) == 1
+    assert await run.passes() == {"opening_asked": 1}
+    second = (await run.openings())[1]
+    assert (second["run_opening"], second["state"]) == (2, "queued")
+    assert second["command_payload"]["payload"]["duration_sec"] == run.SECONDS
+    assert await run.passes() == {"waiting": 1}
+
+    await run.opens(_ago(30), m3=38)
+    assert await run.ended() == (None, None)
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == ("completed", "system-scheduler")
+    assert await run.booked() == [38.0, 41.0]
+    assert await run.passes() == {}, "an ended run is on nobody's list"
+    assert (await run.closes(), await run.alerts()) == ([], [])
+    await well.sweep()
+    assert await well.states(run.req) == ["released", "released"]
+    assert await _balance(well.ctx) == (79, 0, 921)
+
+
+async def test_an_emergency_stop_ends_the_whole_run_and_closes_its_valve(sealed_run, well):
+    """Released again before the runner looked: the run stays stopped (ADR-0060)."""
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await well.admin.execute(
+        "INSERT INTO actuation_killswitch (tenant_id, scope, field_id, active, reason, engaged_by)"
+        " VALUES ($1::uuid, 'field', $2, FALSE, 'leak', 'u')",
+        well.tenant,
+        well.field_id,
+    )
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == ("emergency_stop", "system-scheduler")
+    assert await run.closes() == ["system-scheduler"]
+    ((severity, text, told),) = await run.alerts()
+    assert (severity, told) == ("critical", 1) and "emergency_stop" in text
+    assert well.actuator in text and well.field_id in text
+    assert len(await run.openings()) == 1
+
+
+async def test_an_opening_the_device_never_confirmed_stops_the_run(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    assert await well.dispatch() == 1
+    assert await run.passes() == {"waiting": 1}
+    await run.decision(
+        "UPDATE decision_execution_delivery_attempts SET claimed_at = now() - interval '3 minutes'"
+        " WHERE execution_request_id = $1",
+        (await run.openings())[0]["execution_request_id"],
+    )
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == ("opening_not_confirmed", "system-scheduler")
+    assert (await run.closes(), (await run.alerts())[0][0]) == (["system-scheduler"], "critical")
+    await well.sweep()
+    assert await well.states(run.req) == ["reserved", "reserved"], "nobody knows what flowed"
+
+
+@pytest.mark.parametrize(
+    "m3,minutes,reason,severity,closes",
+    [
+        (30, 10, "opening_volume_not_as_signed", "warning", 0),
+        (None, 10, "opening_not_measured", "warning", 0),
+        (40, 5, "opening_cut_short", "warning", 0),
+        (40, 0, "close_unconfirmed", "critical", 1),
+    ],
+)
+async def test_an_opening_that_was_not_what_was_signed_is_the_last(
+    sealed_run, m3, minutes, reason, severity, closes
+):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=m3, minutes=minutes)
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == (reason, "system-scheduler")
+    assert len(await run.openings()) == 1 and len(await run.closes()) == closes
+    assert [(level, told) for level, _, told in await run.alerts()] == [(severity, 1)]
+
+
+async def _by_hand(well, run):
+    await well.manual(_ago(20), _ago(10), "confirmed")
+
+
+async def _balance_stated(well, run):
+    await well.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, created_by)"
+        " VALUES ($1::uuid, $2, current_date + 2, 12, 'u-person')",
+        well.tenant,
+        well.field_id,
+    )
+
+
+async def _water_reported(well, run):
+    await well.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm, created_by,"
+        " irrigation_reported_by) VALUES ($1::uuid, $2, current_date + 2, 6,"
+        " 'water-balance-auto', 'u-person')",
+        well.tenant,
+        well.field_id,
+    )
+
+
+async def _another_open(well, run):
+    await well.raw_command("open", _ago(15), "device_acked", _ago(15))
+
+
+async def _withdrawn(well, run):
+    await run.decision(
+        "UPDATE decision_record SET review_state = 'rejected' WHERE decision_id = $1",
+        run.plan_id,
+    )
+
+
+@pytest.mark.parametrize(
+    "happens,reason",
+    [
+        (_by_hand, "field_irrigated_by_hand_since"),
+        (_balance_stated, "field_water_stated_since"),
+        (_water_reported, "field_water_stated_since"),
+        (_another_open, "field_valve_opened_by_another_command"),
+        (_withdrawn, "approval_not_standing"),
+    ],
+)
+async def test_what_the_decision_did_not_know_of_ends_the_run(sealed_run, well, happens, reason):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await happens(well, run)
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == (reason, "system-scheduler")
+    assert len(await run.openings()) == 1 and len(await run.alerts()) == 1
+
+
+@pytest.mark.parametrize("happens", [_by_hand, _balance_stated, _water_reported, _another_open])
+async def test_a_run_does_not_start_on_water_the_decision_did_not_know_of(
+    sealed_run, well, happens
+):
+    run = sealed_run
+    await happens(well, run)
+    with pytest.raises(HTTPException) as refused:
+        await run.start()
+    assert refused.value.status_code == 409
+    assert (await run.openings(), await well.states(run.req)) == ([], [])
+
+
+async def test_a_person_starts_a_run_with_its_first_opening_only(sealed_run):
+    with pytest.raises(HTTPException) as refused:
+        await sealed_run.start(run_opening=2)
+    assert refused.value.detail == "automatic_run_starts_with_its_first_opening"
+    first = await sealed_run.start(run_opening=1)
+    again = await sealed_run.start()
+    assert again["execution_request_id"] == first["execution_request_id"]
+
+
+async def test_a_pass_that_fails_in_the_middle_of_a_stop_is_repeated_without_a_trace(
+    sealed_run, well, monkeypatch
+):
+    """The alert and the CLOSE were written, the end was not: the next pass ends the run."""
+    from api import decision_service_client as client
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), minutes=0)
+    real, asked = client.end_automatic_run, []
+
+    async def unavailable(*args, **kw):
+        asked.append(args)
+        raise HTTPException(503, "down")
+
+    monkeypatch.setattr(client, "end_automatic_run", unavailable)
+    assert await run.passes() == {"failed": 1}
+    assert len(asked) == 1 and await run.ended() == (None, None)
+    monkeypatch.setattr(client, "end_automatic_run", real)
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == ("close_unconfirmed", "system-scheduler")
+    assert (len(await run.closes()), len(await run.alerts())) == (1, 1)
+
+
+async def test_a_run_is_not_ended_while_its_close_could_not_be_asked_for(
+    sealed_run, well, monkeypatch
+):
+    """People are told at once; the CLOSE is asked for again as long as nobody answered it."""
+    from api import decision_service_client as client
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), minutes=0)
+
+    async def down(*_a, **_k):
+        raise HTTPException(503, "down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "create_execution_request", down)
+        for _ in range(2):
+            assert await run.passes() == {"failed": 1}
+        assert (await run.ended(), len(await run.alerts())) == ((None, None), 1)
+    assert await run.passes() == {"ended": 1}
+    assert (len(await run.closes()), len(await run.alerts())) == (1, 1)
+
+
+async def test_a_stop_that_cannot_be_read_neither_opens_nor_ends_the_run(
+    sealed_run, well, monkeypatch
+):
+    from shared import actuation_killswitch as killswitch
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+
+    async def unreadable(*_a, **_k):
+        return True, killswitch.FAIL_CLOSED_REASON
+
+    with monkeypatch.context() as patch:
+        patch.setattr(killswitch, "is_actuation_halted", unreadable)
+        assert await run.passes() == {"failed": 1}
+    assert (len(await run.openings()), await run.ended()) == (1, (None, None))
+    assert await run.passes() == {"opening_asked": 1}
+
+
+async def test_a_run_no_pass_could_follow_is_ended_after_its_day(sealed_run, monkeypatch):
+    run = sealed_run
+    await run.start()
+
+    async def broken(*_a, **_k):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(run.well.rt, "_see_run", broken)
+    assert await run.passes() == {"failed": 1}
+    await run.decision(
+        "UPDATE decision_automatic_irrigation_runs SET started_at = now() - interval '26 hours'"
+        " WHERE dispatch_authorization_id = $1",
+        run.authorization,
+    )
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == ("run_not_followed", "system-scheduler")
+    assert (await run.alerts())[0][0] == "critical"

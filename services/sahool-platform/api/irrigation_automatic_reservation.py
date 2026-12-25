@@ -58,6 +58,7 @@ from api.irrigation_authoritative_reservation import (
     reserved_m3,
     settle_measured_use,
 )
+from shared import automatic_irrigation_run as automatic_run
 from shared.runtime_worker_contracts import env_bool
 
 logger = logging.getLogger("sahool.irrigation.automatic_reservation")
@@ -164,7 +165,7 @@ SELECT DISTINCT r.execution_ref_id
 # one: ``held``, water held for an opening nobody has recorded; ``unbooked``, a run whose volume is
 # in no balance and since which nobody has stated the field's balance; ``earlier``, a run booked, or
 # a balance stated, after the decision was made. A run whose meter proved that nothing flowed is no
-# dose.
+# dose. ``$6``: the plan of a sealed run that has started, whose own openings are the same dose.
 _OTHER_DOSE_SQL = """
 SELECT 1 AS rank, r.execution_ref_id AS other, e.payload ->> 'execution_plan_id' AS plan_id,
        'held' AS why, e.occurred_at AS since, NULL::timestamptz AS ended, false AS closed
@@ -173,7 +174,7 @@ SELECT 1 AS rank, r.execution_ref_id AS other, e.payload ->> 'execution_plan_id'
     ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
    AND e.event_type = 'reserved' AND e.payload ->> 'attempt_state' = 'requested'
  WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request' AND r.state = 'reserved'
-   AND e.payload ->> 'field_id' = $2
+   AND e.payload ->> 'field_id' = $2 AND e.payload ->> 'execution_plan_id' IS DISTINCT FROM $6
 UNION ALL
 SELECT 2, u.other, u.plan_id, CASE WHEN u.known_at IS NULL THEN 'unbooked' ELSE 'earlier' END,
        COALESCE(u.known_at, u.ended), u.ended, u.closed
@@ -196,10 +197,35 @@ SELECT 2, u.other, u.plan_id, CASE WHEN u.known_at IS NULL THEN 'unbooked' ELSE 
           LEFT JOIN irrigation_water_ledger_reconciliations w
             ON w.tenant_id = r.tenant_id AND w.run_id = r.id
          WHERE r.tenant_id = $1 AND r.field_id = $2 AND r.application_profile = 'fixed_block_valve'
+           AND r.execution_plan_id IS DISTINCT FROM $6
            AND NOT COALESCE(w.applied_volume_m3 = 0
                             AND w.payload ->> 'volume_quality' = 'measured_meter', false)) u
  WHERE u.known_at IS NULL OR u.known_at > $3
  ORDER BY 1, 4 DESC, 6 DESC, 2 LIMIT 1
+"""
+# What else a sealed run's dose no longer accounts for (ADR-0060): water a person gave the field,
+# another command that may have opened its valve, or a balance or a day's water a person stated, all
+# since the decision ($3). ``$4``: the run's own plan.
+_FIELD_WATER_SINCE_SQL = """
+SELECT CASE
+  WHEN EXISTS (SELECT 1 FROM irrigation_manual_executions m
+                WHERE m.tenant_id = $1 AND m.field_id = $2
+                  AND (m.state = 'started' OR m.started_at >= $3 OR m.stopped_at >= $3
+                       OR m.confirmed_at >= $3)) THEN 'field_irrigated_by_hand_since'
+  WHEN EXISTS (SELECT 1 FROM device_commands_log l
+                WHERE l.tenant_id = $1 AND l.sent_at >= $3 AND lower(btrim(l.command)) = ANY($5::text[])
+                  AND (l.device_id = $6 OR l.payload ->> 'field_id' = $2)
+                  AND l.payload ->> 'execution_plan_id' IS DISTINCT FROM $4
+                  AND COALESCE(l.delivery_state, 'untracked') <> ALL($7::text[])
+                  AND NOT COALESCE(l.delivery_state = 'publish_failed'
+                                   AND l.delivery_reason = 'not_handed_to_broker', false)
+                  AND NOT (l.delivery_state IS NULL AND l.status = ANY($8::text[]))
+              ) THEN 'field_valve_opened_by_another_command'
+  WHEN EXISTS (SELECT 1 FROM water_ledger w
+                WHERE w.field_id = $2 AND w.created_at >= $3
+                  AND (w.created_by IS DISTINCT FROM $9
+                       OR w.irrigation_reported_by !~ '^(manual_)?as_applied:'))
+       THEN 'field_water_stated_since' END
 """
 # The field's opened runs whose volume no balance has booked.
 _UNBOOKED_RUNS_SQL = """
@@ -1062,6 +1088,7 @@ async def _refuse_a_second_dose(
     field_id: str,
     decided_at: Any,
     now: datetime,
+    own_plan_id: str | None = None,
 ) -> None:
     """One automatic dose per field at a time, each decided after the last one's water was known.
 
@@ -1094,6 +1121,7 @@ async def _refuse_a_second_dose(
         decided - _PLAN_CLOCK_SKEW,
         AUTO_CREATED_BY,
         sorted(_LEGACY_AS_APPLIED_DECISIONS),
+        own_plan_id,
     )
     if row is None:
         # A balance was stated since each unbooked run. Does the field's balance rest on it, by the
@@ -1101,7 +1129,7 @@ async def _refuse_a_second_dose(
         unbooked = await conn.fetch(_UNBOOKED_RUNS_SQL, UUID(tenant_id), field_id)
         if unbooked:
             blocking = set((await provisional_automatic_runs(conn, field_id))["blocking"])
-            unbooked = [run for run in unbooked if run["plan_id"] in blocking]
+            unbooked = [run for run in unbooked if run["plan_id"] in blocking - {own_plan_id}]
         if not unbooked:
             return
         row, why = max(unbooked, key=lambda run: run["ended"]), "unbooked"
@@ -1203,8 +1231,83 @@ async def _reserve_for_execute(
         raise AutomaticReservationRefused("AQUIFER_RESERVATION_UNAVAILABLE", 503) from exc
 
 
+# ── a sealed run (ADR-0060) ─────────────────────────────────────────────────────────────────
+async def refuse_changed_field_water(
+    conn: Any,
+    *,
+    tenant_id: str,
+    dispatch_authorization_id: str,
+    plan: dict[str, Any],
+    device_id: str,
+    now: datetime,
+) -> None:
+    """Before every opening of a sealed run: is its dose still the answer to the field's deficit?
+
+    Asked for every field, with or without a well. The run's own openings are part of the dose.
+    Raises ``AutomaticReservationRefused`` with the name of what the decision could not have known.
+    """
+    from api.irrigation_closed_loop_runtime import _NEVER_SENT_STATUSES, OPEN_COMMANDS
+    from api.water_ledger_auto import AUTO_CREATED_BY
+
+    await _refuse_a_second_dose(
+        conn,
+        tenant_id=tenant_id,
+        dispatch_authorization_id=dispatch_authorization_id,
+        field_id=plan["field_id"],
+        decided_at=plan.get("decided_at"),
+        now=now,
+        own_plan_id=plan["execution_plan_id"],
+    )
+    since = await conn.fetchval(
+        _FIELD_WATER_SINCE_SQL,
+        UUID(tenant_id),
+        plan["field_id"],
+        _instant(plan["decided_at"]),
+        plan["execution_plan_id"],
+        sorted(OPEN_COMMANDS),
+        device_id,
+        list(_NEVER_RAN_DELIVERY_STATES),
+        _NEVER_SENT_STATUSES,
+        AUTO_CREATED_BY,
+    )
+    if since:
+        raise AutomaticReservationRefused(since)
+
+
+async def _begin_run(
+    dispatch_authorization_id: str, request: dict[str, Any], *, user: Any
+) -> dict[str, Any]:
+    """The request a person starts a sealed run with: always its first opening, numbered here."""
+    from api.decision_service_client import get_execution_plan_state
+    from api.platform_runtime import tenant_connection
+
+    layers = _command_layers(request["command_payload"])
+    key = automatic_run.OPENING_KEY
+    if any(type(layer.get(key, 1)) is not int or layer.get(key, 1) != 1 for layer in layers):
+        raise HTTPException(409, "automatic_run_starts_with_its_first_opening")
+    command = request["command_payload"]
+    inner = command.get("payload") if isinstance(command.get("payload"), dict) else {}
+    request = {**request, "command_payload": {**command, "payload": {**inner, key: 1}}}
+    tenant_id = str(user.tenant_id)
+    plan = await get_execution_plan_state(request["execution_plan_id"], tenant_id=tenant_id)
+    if plan.get("automatic_run") or plan.get("dispatch_authorization_id") != (
+        dispatch_authorization_id
+    ):
+        return request  # started already (a replay), or not this plan's: the owner answers
+    async with tenant_connection(user) as conn:
+        await refuse_changed_field_water(
+            conn,
+            tenant_id=tenant_id,
+            dispatch_authorization_id=dispatch_authorization_id,
+            plan=plan,
+            device_id=str(request["target_id"]),
+            now=datetime.now(UTC),
+        )
+    return request
+
+
 # ── after the owner answered ────────────────────────────────────────────────────────────────
-def _refusal_reason(detail: Any) -> str:
+def refusal_reason(detail: Any) -> str:
     while isinstance(detail, dict):
         detail = detail.get("detail") or detail.get("reason")
     return str(detail or "")
@@ -1245,7 +1348,7 @@ async def _after_refusal(held: HeldReservation, exc: HTTPException, *, user: Any
     from api.decision_service_client import get_execution_plan_state
     from api.platform_runtime import tenant_connection
 
-    reason = _refusal_reason(exc.detail)
+    reason = refusal_reason(exc.detail)
     if not 400 <= exc.status_code < 500 or exc.status_code in _INCONCLUSIVE_CLIENT_CODES:
         return
     if reason == _REQUEST_EXISTS_REASON:
@@ -1294,12 +1397,31 @@ async def execute_dispatch_authorization(
 ) -> dict[str, Any]:
     """Ask decision-service for the execution request, holding the well's water when it needs it.
 
-    With the flag off, or for a CLOSE/stop, this is the owner call and nothing else. The
-    reservation is committed before the call and no connection is held while it runs.
+    With the flags off, or for a CLOSE/stop, this is the owner call and nothing else. The
+    reservation is committed before the call and no connection is held while it runs. A sealed run
+    starts here, with its first opening; ``run_live_automatic_runs`` asks for the later ones.
     """
     from api.decision_service_client import create_execution_request
 
     held, flags = None, []
+    if (
+        automatic_run.automatic_runner_enabled()
+        and str(request.get("operation_type") or "").strip().lower() == automatic_run.OPERATION
+        and may_open_water(request.get("command_payload"))
+    ):
+        import asyncpg
+
+        try:
+            request = await _begin_run(dispatch_authorization_id, request, user=user)
+        except AutomaticReservationRefused as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
+            logger.exception("the field's water could not be read before a sealed run")
+            raise HTTPException(503, "field_water_unavailable") from exc
+        except HTTPException as exc:
+            if exc.status_code in _ENGINE_DOWN_CODES:
+                raise HTTPException(503, "decision-service execution unavailable") from exc
+            raise
     if automatic_reservation_enabled() and reservation_applies(request):
         try:
             answer = await _reserve_for_execute(dispatch_authorization_id, request, user=user)
