@@ -4786,7 +4786,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 316,
+    "line": 334,
     "method": "GET",
     "path": "/api/v1/economics/cost-categories",
     "function": "economics_categories_endpoint"
@@ -4794,7 +4794,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 322,
+    "line": 340,
     "method": "POST",
     "path": "/api/v1/economics/feasibility",
     "function": "economics_feasibility_endpoint"
@@ -4802,7 +4802,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 446,
+    "line": 466,
     "method": "GET",
     "path": "/api/v1/economics/break-even",
     "function": "economics_break_even_endpoint"

@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "dd31fb24e90af37d009fc0e84590ce3dff1d0edcbb3f599b97de62de2b847916",
+  "inventory_sha256": "c59671252dd0184e9e710131b0e6396de9889f50f8d168828a58c8be9115f60a",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "e842f5f0213bcda5ec9c94a3599edd5ed76a08ecc2c9229768627fdea85a6c16"
+    "policy_sha256": "c1668d460c15eda1a731116ad87f5c2710420772f9ecc708d40fa11218cf8468"
   },
   "routes": [
     {
@@ -802,7 +802,7 @@
     {
       "classification": "domain",
       "function": "economics_break_even_endpoint",
-      "line": 445,
+      "line": 465,
       "method": "GET",
       "path": "/api/v1/economics/break-even",
       "source": "api/routers/economics.py"
@@ -810,7 +810,7 @@
     {
       "classification": "domain",
       "function": "economics_categories_endpoint",
-      "line": 315,
+      "line": 333,
       "method": "GET",
       "path": "/api/v1/economics/cost-categories",
       "source": "api/routers/economics.py"
@@ -3290,7 +3290,7 @@
     {
       "classification": "domain",
       "function": "economics_feasibility_endpoint",
-      "line": 321,
+      "line": 339,
       "method": "POST",
       "path": "/api/v1/economics/feasibility",
       "source": "api/routers/economics.py"

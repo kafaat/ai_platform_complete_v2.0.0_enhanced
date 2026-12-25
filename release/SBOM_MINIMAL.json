@@ -30665,7 +30665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2c77175ae5858aae66401583782e23d09cb9c12e719d30cbea65679c96850bb9"
+          "content": "8fb4fd82c679421931902e528fe83d056d7b26c20f86d96ec9f8131c9f702846"
         }
       ],
       "name": "services/sahool-platform/api/routers/economics.py",
