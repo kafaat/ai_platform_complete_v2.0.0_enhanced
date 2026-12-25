@@ -223,6 +223,8 @@ def build_automatic_run_evidence(
     if (
         type(signed_openings) is not int
         or not 0 < len(proved) <= signed_openings
+        # decision-service calls a run completed only when the valve took every signed opening.
+        or (end_reason == RUN_COMPLETED and len(proved) != signed_openings)
         or len({p.run_opening for p, _ in openings} - {None}) != len(proved)
         or len({e.source_digests["decision_content_digest"] for e in proved}) != 1
         or len(

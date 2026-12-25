@@ -810,7 +810,7 @@ def test_a_sealed_run_that_does_not_add_up_is_refused(openings, signed):
 
         made[-1] = (replace(made[-1][0], run_opening=None), made[-1][1])
     with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
-        build_automatic_run_evidence(made, signed_openings=signed, end_reason="completed")
+        build_automatic_run_evidence(made, signed_openings=signed, end_reason="field_rained_since")
 
 
 @pytest.mark.parametrize("who", ["tenant_id", "field_id", "season_id", "decision_id"])
@@ -834,6 +834,16 @@ def test_openings_of_two_subjects_are_not_one_run(who, monkeypatch):
     openings[1] = (replace(openings[1][0], **{who: "another"}), openings[1][1])
     with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
         learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
+
+
+def test_a_completed_run_holds_every_signed_opening():
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence
+
+    openings = [_opening(1, 90), _opening(2, 60)]
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        build_automatic_run_evidence(openings, signed_openings=3, end_reason="completed")
+    stopped, _ = build_automatic_run_evidence(openings, signed_openings=3, end_reason="closed_late")
+    assert stopped.applied_volume_m3 == 150, "a stopped run keeps the water it used"
 
 
 def test_a_run_without_openings_has_no_evidence():
