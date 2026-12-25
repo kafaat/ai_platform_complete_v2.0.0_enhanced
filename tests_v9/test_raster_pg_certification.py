@@ -123,7 +123,7 @@ def test_complete_report_reaches_existing_guard_with_actual_junit_path(
             "--junit",
             str(actual_path),
             "--min-executed",
-            "11",
+            "12",
             "--evidence",
             str(actual_path.with_suffix(".evidence.json")),
             "--schema-contract",
