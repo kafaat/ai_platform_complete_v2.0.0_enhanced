@@ -133,15 +133,20 @@ platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs
 | the same for the last opening of the run | ends the run, `completed` |
 | anything else | ends the run by name; the rest of the dose needs a new decision and approval |
 
-- **What ends it early:** an emergency stop engaged at any time since the run started, also one released
-  since (`emergency_stop`); an opening the device had not confirmed when a pass looked more than 120 s
+- **What ends it early:** an emergency stop engaged at any time since the run started (less 60 s, since
+  two clocks are compared: one engaged and released just before the start counts), also one released since
+  (`emergency_stop`); an opening the device had not confirmed when a pass looked more than 120 s
   after it was handed out, or refused; a close not confirmed within 120 s of the signed length
-  (`close_unconfirmed`), or confirmed later than that (`closed_late`); an opening that was cut short, not
+  (`close_unconfirmed`), or confirmed later than that with openings still to come
+  (`closed_late`; the last one is judged by its volume alone); an opening that was cut short, not
   measured, or not what was signed; an approval that no longer stands; a window with no room for one more
   opening; and water the decision did not know of: a manual irrigation, a run of the valve route, another
   command that opened the valve, a farm-ledger water record, or a balance or a day's irrigation a person
   stated, all since the decision was made (less 60 s, since two clocks are compared). A farm-ledger record
-  counts when it was last changed, whatever changed. The same water also refuses the start. It is asked for every field, with or without a well. A reservation that
+  counts when it was last changed, whatever changed; so does a day's irrigation reported again on a day whose
+  balance a person stated, also with the same figure. The same water also refuses the start: a balance stated
+  less than 60 s before the decision refuses it although the decision knew of it, and the decision has to be
+  made again. It is asked for every field, with or without a well. A reservation that
   was released or settled between two openings ends the run too (`run_water_no_longer_held`).
 - **Measured is not booked.** On a day whose balance a person stated, the field's ledger cannot take a
   verified volume. The run goes on with it all the same, and the well is settled with it. The field then
@@ -166,8 +171,9 @@ Limits, stated so that nobody relies on more:
 - Rain since the decision does not end a run. That waits for the owner.
 - Every pass asks decision-service once for each tenant that has a field: about 60 ms each on the test
   machine. After 25 s a pass starts no further run; the next one begins with the tenants, and in the
-  tenant it stopped at with the run, that were left out. One run may take 15 s more. A tenant's 200 oldest
-  live runs are followed.
+  tenant it stopped at with the run, that were left out. The run in hand may then take up to about a minute
+  more, when each service it asks answers just inside its time limit. A tenant's 200 oldest live runs are
+  followed.
 - After the window has closed, or once the approval no longer stands, decision-service refuses the runner's
   CLOSE too. The alert is what is left.
 - Somebody else's command that opens the valve while the soil soaks ends the run with a warning and no
@@ -175,6 +181,8 @@ Limits, stated so that nobody relies on more:
 - Switching the runner off in the middle of a run leaves the run live and tells nobody. The valve closes by
   its own timer, and the hold on the well is settled once the window is over.
 - An alert is one row and one event. Whether it reaches a phone at night is the notification agent's work.
+- decision-service has to be deployed before the platform's runner is switched on: an older one ignores
+  `last_opening`, so a slow pass could end a run whose next opening it never saw.
 - No device was run.
 
 ## Where the evidence is recorded (migration v321)

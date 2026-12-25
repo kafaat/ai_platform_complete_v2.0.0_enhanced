@@ -2446,7 +2446,59 @@ async def _stated_as_it_was_decided(well, run):
     )
 
 
+async def _farm_water(well, m3, recorded, *, day=0, **times):
+    await _farm_record(well, _today() + dt.timedelta(days=day), recorded, **times)
+    await well._planted(
+        "UPDATE farm_water_records SET water_volume_m3 = $2 WHERE field_id = $1", well.field_id, m3
+    )
+
+
+async def _farm_water_unmeasured(well, run):
+    await _farm_water(well, None, _ago(1))
+
+
+async def _farm_water_of_yesterday(well, run):
+    await _farm_water(well, 200, _ago(1), day=-1)
+
+
+async def _farm_water_amended(well, run):
+    await _farm_water(well, 200, _ago(400), completed=_ago(1))
+
+
+async def _valve_run(well, started, stopped, status="completed", mm=None, valve=None):
+    await well._planted(
+        "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at, status,"
+        " volume_mm, valve_id, trigger_source)"
+        " VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, 'valve_api')",
+        well.tenant,
+        well.field_id,
+        started,
+        stopped,
+        status,
+        mm,
+        valve,
+    )
+
+
+async def _by_the_valve_route_and_still_running(well, run):
+    await _valve_run(well, _ago(500), None, "running")
+
+
+async def _another_open_published_since(well, run):
+    command = await well.raw_command("open", _ago(125), "published")
+    await well.admin.execute(
+        "UPDATE device_commands_log SET published_at = $2 WHERE command_id = $1",
+        command,
+        _ago(118),
+    )
+
+
 SINCE_THE_DECISION = [
+    (_farm_water_unmeasured, "field_water_stated_since"),
+    (_farm_water_of_yesterday, "field_water_stated_since"),
+    (_farm_water_amended, "field_water_stated_since"),
+    (_by_the_valve_route_and_still_running, "field_irrigated_by_hand_since"),
+    (_another_open_published_since, "field_valve_opened_by_another_command"),
     (_by_hand, "field_irrigated_by_hand_since"),
     (_by_hand_and_still_running, "field_irrigated_by_hand_since"),
     (_by_the_valve_route, "field_irrigated_by_hand_since"),
@@ -2459,6 +2511,88 @@ SINCE_THE_DECISION = [
     (_another_open_confirmed_since, "field_valve_opened_by_another_command"),
     (_another_valve_of_the_field_opened, "field_valve_opened_by_another_command"),
 ]
+
+
+async def _farm_water_known(well):
+    await _farm_water(well, 200, _ago(200))
+
+
+async def _farm_water_of_nothing(well):
+    await _farm_water(well, 0, _ago(1))
+
+
+async def _farm_water_planned(well):
+    await _farm_water(well, 200, _ago(1), day=1, status="planned")
+
+
+async def _farm_water_cancelled(well):
+    await _farm_water(well, 200, _ago(200), completed=_ago(1), status="cancelled")
+
+
+async def _valve_run_of_nothing(well):
+    await _valve_run(well, _ago(30), _ago(5), mm=0)
+
+
+async def _valve_run_closed_with_its_valve_before(well):
+    """Never ended by itself, but its valve was recorded closed before the decision."""
+    valve = f"v-{uuid.uuid4().hex}"
+    await well._planted(
+        "INSERT INTO irrigation_valves (valve_id, tenant_id, name, field_id, status,"
+        " last_changed_at) VALUES ($1, $2::uuid, $1, $3, 'closed', $4)",
+        valve,
+        well.tenant,
+        well.field_id,
+        _ago(300),
+    )
+    await _valve_run(well, _ago(500), None, "running", valve=valve)
+
+
+async def _stated_day_touched_without_water(well):
+    await _person_posts(well, _today(), depletion_mm=60.0)
+    await well.admin.execute(
+        "UPDATE water_ledger SET created_at = $2, updated_at = now() WHERE field_id = $1",
+        well.field_id,
+        _ago(180),
+    )
+
+
+@pytest.mark.parametrize(
+    "known",
+    [
+        _farm_water_known,
+        _farm_water_of_nothing,
+        _farm_water_planned,
+        _farm_water_cancelled,
+        _valve_run_of_nothing,
+        _valve_run_closed_with_its_valve_before,
+        _stated_day_touched_without_water,
+    ],
+)
+async def test_what_the_decision_knew_or_was_no_water_does_not_stop_the_run(
+    sealed_run, well, known
+):
+    run = sealed_run
+    await known(well)
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    assert await run.passes() == {"opening_asked": 1}
+
+
+@pytest.mark.parametrize("seconds,stops", [(30, True), (90, False)])
+async def test_a_stop_released_just_before_the_start_counts(sealed_run, well, seconds, stops):
+    """Two clocks are compared, so the last minute before the start is asked about too."""
+    run = sealed_run
+    await well.admin.execute(
+        "INSERT INTO actuation_killswitch (tenant_id, scope, field_id, active, reason,"
+        " engaged_by, engaged_at) VALUES ($1::uuid, 'field', $2, FALSE, 'leak', 'u', $3)",
+        well.tenant,
+        well.field_id,
+        dt.datetime.now(dt.UTC) - dt.timedelta(seconds=seconds),
+    )
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    assert await run.passes() == ({"ended": 1} if stops else {"opening_asked": 1})
+    assert (await run.ended())[0] == ("emergency_stop" if stops else None)
 
 
 async def _withdrawn(well, run):

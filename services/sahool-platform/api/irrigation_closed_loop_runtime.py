@@ -2942,7 +2942,8 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
     if closed < opened + duration - slack:
         # Somebody, or the valve itself, ended it: whoever did may not want the next one either.
         return RunStep("end", "opening_cut_short")
-    if closed > opened + duration + grace:
+    if closed > opened + duration + grace and last["run_opening"] < run["opening_count"]:
+        # The last opening is judged by its volume alone: no water is left to withhold.
         return RunStep("end", "closed_late")
     booked = seen["booked_m3"]
     if booked is None:
