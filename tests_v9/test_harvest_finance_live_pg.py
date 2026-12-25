@@ -106,9 +106,9 @@ async def farm(monkeypatch):
             req = hr.HarvestReconciliationRequest(harvested_area_ha=2, lot_ids=[lot], **kwargs)
             return await router.reconcile_field_harvest(field, season, req, user=user)
 
-        async def manual(revenue_date=day, **kwargs):
+        async def manual(revenue_date=day, amount=1200, **kwargs):
             req = ledger.RevenueRecordIn(
-                season_id=season, field_id=field, revenue_date=revenue_date, amount=1200, **kwargs
+                season_id=season, field_id=field, revenue_date=revenue_date, amount=amount, **kwargs
             )
             return (await ledger.create_revenue_record(req, user=actor))["revenue_id"]
 
@@ -231,6 +231,77 @@ async def test_distinct_equal_amount_requires_different_evidence(farm):
     with pytest.raises(HTTPException) as again:
         await farm.manual(distinct_receipt_line="different", distinct_from_receipt_line="invoice-A")
     assert again.value.status_code == 409
+
+
+async def _two_priced_sales(farm):
+    """Two sales of 1200, each with its own receipt."""
+    first, second = await farm.event(), await farm.event(hour="11")
+    return await farm.reconcile(sales=[receipt(first, "invoice-A"), receipt(second, "invoice-B")])
+
+
+@pytest.mark.parametrize("typed", [2400, 2399.5, 500])
+@pytest.mark.parametrize("typed_first", [True, False])
+async def test_typed_income_beside_receipts_is_never_added_to_them(farm, typed, typed_first):
+    """One typed row may hold the season's total: no single sale has its amount."""
+    await farm.event(False)
+    if typed_first:
+        await farm.manual(amount=typed)
+        assert (await farm.report())["profitability"]["gross_margin"] == typed - 300
+    economics = (await _two_priced_sales(farm))["economics"]
+    if not typed_first:
+        assert economics["gross_margin"] == 2100
+        await farm.manual(amount=typed)
+        economics = (await farm.reconcile())["economics"]
+    assert economics["available"] is False and economics["gross_margin"] is None
+    assert economics["reason"] == "typed_income_overlap" and economics["note_ar"]
+    report = await farm.report()
+    assert report["profitability"] is None and report["reason"] == "typed_income_overlap"
+
+
+async def test_typed_income_with_its_own_receipt_is_added_to_the_sales(farm):
+    await farm.event(False)
+    await _two_priced_sales(farm)
+    await farm.manual(
+        amount=500, distinct_receipt_line="straw-1", distinct_from_receipt_line="invoice-A"
+    )
+    assert (await farm.report())["profitability"]["gross_margin"] == 2600
+
+
+async def test_typed_income_counts_again_once_every_receipt_is_reversed(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.manual(amount=500)
+    await farm.reconcile(sales=[receipt(eid)])
+    assert (await farm.report())["reason"] == "typed_income_overlap"
+    await farm.reconcile(
+        reversals=[dict(custody_event_id=eid, receipt_line="void-A", reason="returned")]
+    )
+    assert (await farm.report())["profitability"]["gross_margin"] == 200
+
+
+async def test_the_guardrail_facts_never_state_a_doubled_revenue(farm):
+    """The finance guardrails read the season and the trailing year from the same rows."""
+    from core.farm_operations_ledger import build_governance_farm_context
+
+    async def facts():
+        ctx = await build_governance_farm_context(
+            farm.db, farm.actor.tenant_id, field_id=farm.field, season_id=farm.season
+        )
+        return ctx, [ctx.get(f"{scope}_revenue_usd") for scope in ("season", "annual")]
+
+    await farm.event(False)
+    first, second = await farm.event(), await farm.event(hour="11")
+    typed = {"amount": 2400, "currency": "USD"}
+    await farm.manual(**typed)
+    assert (await facts())[1] == [2400, 2400]
+    sales = [{**receipt(e, ref), "currency": "USD"} for e, ref in ((first, "A"), (second, "B"))]
+    await farm.reconcile(sales=sales)
+    ctx, stated = await facts()
+    assert stated == [None, None]
+    for scope in ("season", "annual"):
+        assert ctx["unavailable"][f"{scope}_revenue_usd"] == "typed_income_overlap:USD"
+        assert ctx[f"{scope}_economics"]["revenue_by_currency"] == {}
+        assert ctx[f"{scope}_economics"]["revenue_overlap_currencies"] == ["USD"]
 
 
 async def test_currency_and_book_amounts_are_not_silently_excluded(farm):

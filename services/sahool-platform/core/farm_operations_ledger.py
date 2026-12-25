@@ -1204,9 +1204,21 @@ _SEASON_COSTS_SQL = f"""
      WHERE tenant_id = $1::uuid AND season_id = $2 AND {ACTUAL_OPERATION_SQL}
      GROUP BY 1 ORDER BY 1"""
 
-_SEASON_REVENUE_SQL = """
-    SELECT upper(trim(currency)) AS currency, SUM(amount)::float AS amount, COUNT(*)::int AS rows
-      FROM farm_revenue_records WHERE tenant_id = $1::uuid AND season_id = $2
+#: True for a group of revenue rows (alias ``r``) of one season and currency that holds both
+#: receipts of weighed sales and typed income with no receipt of its own. The typed row may be
+#: the total of those same sales, so their sum is not a known revenue. Before v331 no row has
+#: these columns, and the answer is false.
+TYPED_INCOME_OVERLAP_SQL = """(
+           COALESCE(bool_or(to_jsonb(r)->>'custody_event_id' IS NOT NULL
+                            AND to_jsonb(r)->>'harvest_reversal_ref' IS NULL), false)
+           AND COALESCE(bool_or(to_jsonb(r)->>'custody_event_id' IS NULL
+                                AND to_jsonb(r)->>'distinct_from_receipt_line' IS NULL
+                                AND r.amount <> 0), false))"""
+
+_SEASON_REVENUE_SQL = f"""
+    SELECT upper(trim(currency)) AS currency, SUM(amount)::float AS amount, COUNT(*)::int AS rows,
+           {TYPED_INCOME_OVERLAP_SQL} AS overlap
+      FROM farm_revenue_records r WHERE tenant_id = $1::uuid AND season_id = $2
      GROUP BY 1 ORDER BY 1"""
 
 _ANNUAL_COSTS_SQL = f"""
@@ -1218,10 +1230,13 @@ _ANNUAL_COSTS_SQL = f"""
      WHERE tenant_id = $1::uuid AND operation_date >= $2 AND {ACTUAL_OPERATION_SQL}
      GROUP BY 1 ORDER BY 1"""
 
-_ANNUAL_REVENUE_SQL = """
-    SELECT upper(trim(currency)) AS currency, SUM(amount)::float AS amount, COUNT(*)::int AS rows
-      FROM farm_revenue_records
-     WHERE tenant_id = $1::uuid AND revenue_date >= $2 AND revenue_date <= $3
+_ANNUAL_REVENUE_SQL = f"""
+    SELECT currency, SUM(amount)::float AS amount, SUM(rows)::int AS rows, bool_or(overlap) AS overlap
+      FROM (SELECT upper(trim(currency)) AS currency, SUM(amount) AS amount, COUNT(*) AS rows,
+                   {TYPED_INCOME_OVERLAP_SQL} AS overlap
+              FROM farm_revenue_records r
+             WHERE tenant_id = $1::uuid AND revenue_date >= $2 AND revenue_date <= $3
+             GROUP BY season_id, 1) seasons
      GROUP BY 1 ORDER BY 1"""
 
 #: Water records of the field in the season: linked to a completed operation of the season,
@@ -1279,6 +1294,15 @@ def usd_total(
     if currencies != ["USD"]:
         return None, "currency_not_usd:" + ",".join(currencies)
     return round(amounts["USD"], 2), "ok"
+
+
+def _revenue_facts(rows: list[Any]) -> tuple[dict[str, float], list[str], float | None, str]:
+    """Revenue by currency without the overlapping ones, those currencies, and the USD total."""
+    overlap = sorted({normalize_currency(r["currency"]) or "UNKNOWN" for r in rows if r["overlap"]})
+    amounts = {c: v for c, v in _by_currency(rows).items() if c not in overlap}
+    if overlap:
+        return amounts, overlap, None, "typed_income_overlap:" + ",".join(overlap)
+    return amounts, overlap, *usd_total(amounts, rows=sum(r["rows"] for r in rows))
 
 
 def merge_season_water(
@@ -1399,7 +1423,8 @@ async def build_governance_farm_context(
     if season is not None:
         costs = await conn.fetch(_SEASON_COSTS_SQL, tenant_id, season_id)
         revenue = await conn.fetch(_SEASON_REVENUE_SQL, tenant_id, season_id)
-        cost_amounts, revenue_amounts = _by_currency(costs), _by_currency(revenue)
+        cost_amounts = _by_currency(costs)
+        revenue_amounts, overlap, revenue_usd, revenue_why = _revenue_facts(revenue)
         priced = sum(r["priced"] for r in costs)
         unpriced = sum(r["unpriced"] for r in costs)
         revenue_rows = sum(r["rows"] for r in revenue)
@@ -1412,6 +1437,7 @@ async def build_governance_farm_context(
             **season_src,
             "costs_by_currency": cost_amounts,
             "revenue_by_currency": revenue_amounts,
+            "revenue_overlap_currencies": overlap,
             "priced_operations": priced,
             "unpriced_operations": unpriced,
             "cost_coverage": "partial" if unpriced else "recorded_operations",
@@ -1423,11 +1449,12 @@ async def build_governance_farm_context(
             emit("season_costs_usd", value, {**season_src, "source": "farm_operation_ledger"})
         else:
             unavailable["season_costs_usd"] = why
-        value, why = usd_total(revenue_amounts, rows=revenue_rows)
-        if value is not None:
-            emit("season_revenue_usd", value, {**season_src, "source": "farm_revenue_records"})
+        if revenue_usd is not None:
+            emit(
+                "season_revenue_usd", revenue_usd, {**season_src, "source": "farm_revenue_records"}
+            )
         else:
-            unavailable["season_revenue_usd"] = why
+            unavailable["season_revenue_usd"] = revenue_why
 
         if field_id and field_row is not None:
             start, end = season["start_date"], season["end_date"] or today
@@ -1478,7 +1505,8 @@ async def build_governance_farm_context(
     }
     costs = await conn.fetch(_ANNUAL_COSTS_SQL, tenant_id, since)
     revenue = await conn.fetch(_ANNUAL_REVENUE_SQL, tenant_id, since, today)
-    cost_amounts, revenue_amounts = _by_currency(costs), _by_currency(revenue)
+    cost_amounts = _by_currency(costs)
+    revenue_amounts, overlap, revenue_usd, revenue_why = _revenue_facts(revenue)
     priced = sum(r["priced"] for r in costs)
     unpriced = sum(r["unpriced"] for r in costs)
     revenue_rows = sum(r["rows"] for r in revenue)
@@ -1486,6 +1514,7 @@ async def build_governance_farm_context(
         **annual_src,
         "costs_by_currency": cost_amounts,
         "revenue_by_currency": revenue_amounts,
+        "revenue_overlap_currencies": overlap,
         "priced_operations": priced,
         "unpriced_operations": unpriced,
         "revenue_records": revenue_rows,
@@ -1495,11 +1524,10 @@ async def build_governance_farm_context(
         emit("annual_costs_usd", value, {**annual_src, "source": "farm_operation_ledger"})
     else:
         unavailable["annual_costs_usd"] = why
-    value, why = usd_total(revenue_amounts, rows=revenue_rows)
-    if value is not None:
-        emit("annual_revenue_usd", value, {**annual_src, "source": "farm_revenue_records"})
+    if revenue_usd is not None:
+        emit("annual_revenue_usd", revenue_usd, {**annual_src, "source": "farm_revenue_records"})
     else:
-        unavailable["annual_revenue_usd"] = why
+        unavailable["annual_revenue_usd"] = revenue_why
 
     unavailable["cash_reserve_usd"] = NO_SERVER_SOURCE
     ctx["provenance"] = provenance

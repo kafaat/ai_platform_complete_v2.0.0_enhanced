@@ -188,7 +188,7 @@ BEGIN
         END IF;
         RETURN NEW;
     END IF;
-    -- Manual income with a matching amount is distinct only on explicit evidence.
+    -- Typed income beside receipts is distinct only on explicit evidence, whatever its amount.
     IF TG_OP='INSERT' AND NEW.custody_event_id IS NULL THEN
         PERFORM 1 FROM seasons WHERE tenant_id=NEW.tenant_id AND season_id=NEW.season_id
             AND field_id=NEW.field_id AND harvest_digest IS NOT NULL FOR SHARE;
@@ -203,7 +203,6 @@ BEGIN
               AND r.field_id=NEW.field_id AND r.season_id=NEW.season_id
               AND r.custody_event_id IS NOT NULL AND r.currency=upper(trim(NEW.currency))
               AND r.harvest_receipt_line=NEW.distinct_from_receipt_line
-              AND COALESCE(r.harvest_reversed_amount,r.amount)::numeric=NEW.amount::numeric
            ) THEN
             RAISE EXCEPTION 'possible_harvest_revenue_requires_review' USING ERRCODE = '55000';
         END IF;

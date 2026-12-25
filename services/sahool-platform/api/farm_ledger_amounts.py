@@ -314,6 +314,7 @@ _INCOME_NOTES = {
     "missing_revenue": "لا يوجد إيراد مسجّل لهذه العملة والموسم بعد.",
     "unpriced_custody": "توجد مبيعات حصاد بانتظار مطابقة سعر البيع مع الإيصال.",
     "revenue_overlap": "توجد مبيعات في دفتر المزرعة وسجلّ العمليات. يلزم التحقق من تطابقها قبل عرض الهامش.",
+    "typed_income_overlap": "في الموسم إيراد مُدخل يدويًّا بجانب مبيعات حصاد لها إيصالات. قد يكون المبلغ نفسه، فلا يُعرض هامش قبل مراجعته.",
     "book_expenses": "في دفتر المزرعة مصروفات لهذا الموسم لا تدخل في التكلفة. قد يتكرر بعضها في سجلّ العمليات، فلا يُعرض هامش قبل مراجعتها.",
     "unverified_income": "تحتاج مبيعات الموسم إلى مراجعة المصدر أو المزامنة قبل عرض الهامش.",
 }
@@ -402,7 +403,8 @@ _BOOK_SALES = """
            e.entry_type,e.category,count(*) AS entries,
            bool_or(e.sync_status <> 'synced' OR e.occurred_on > $5::date
                    OR nullif(btrim(e.created_by),'') IS NULL OR e.settles_entry_id IS NOT NULL
-                   OR e.currency !~ '^[A-Z]{3}$' OR r.entry_id IS NOT NULL) AS invalid
+                   OR e.currency !~ '^[A-Z]{3}$' OR r.entry_id IS NOT NULL) AS invalid,
+           false AS overlap
       FROM farm_ledger_entries e
       LEFT JOIN farm_ledger_entries r ON r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
      WHERE e.tenant_id=$1::uuid AND e.season_id=$2
@@ -414,13 +416,14 @@ _BOOK_SALES = """
             AND r.occurred_on BETWEEN e.occurred_on AND $5::date)
      GROUP BY 1, e.currency, e.entry_type, e.category
 """
-_OPERATIONAL_REVENUE = """
+_OPERATIONAL_REVENUE = f"""
     SELECT 'farm_revenue_records' AS source, upper(trim(currency)) AS currency,
            sum(amount) AS amount, NULL::text AS amount_text,NULL::text AS entry_type,NULL::text AS category,count(*) AS entries,
            bool_or(revenue_date > CASE WHEN custody_event_id IS NULL THEN $5::date
-                                     ELSE greatest($5::date,(now() AT TIME ZONE 'UTC')::date) END OR amount < 0 OR upper(trim(currency)) !~ '^[A-Z]{3}$'
-                   OR (field_id IS NOT NULL AND $4::text IS NOT NULL AND field_id <> $4)) AS invalid
-      FROM farm_revenue_records
+                                     ELSE greatest($5::date,(now() AT TIME ZONE 'UTC')::date) END OR amount < 0 OR upper(trim(currency)) !~ '^[A-Z]{{3}}$'
+                   OR (field_id IS NOT NULL AND $4::text IS NOT NULL AND field_id <> $4)) AS invalid,
+           {ledger_core.TYPED_INCOME_OVERLAP_SQL} AS overlap
+      FROM farm_revenue_records r
      WHERE tenant_id=$1::uuid AND season_id=$2 AND ($3::text IS NULL OR $3 <> '')
        AND harvest_reversal_ref IS NULL
      GROUP BY upper(trim(currency))
@@ -518,6 +521,9 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     if not selected:
         return replace(result, reason="missing_revenue")
     row = selected[0]
+    # A typed row can be the total of the very sales that have receipts, and nothing ties the two.
+    if row.get("overlap"):
+        return replace(result, reason="typed_income_overlap")
     if row["invalid"] or not isfinite(row["amount"]):
         return replace(result, reason="unverified_income")
     # An expense in the book may repeat a row of the operations ledger and nothing links the two,
