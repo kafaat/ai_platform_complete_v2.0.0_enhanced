@@ -17,6 +17,10 @@ from shared.actuation_duration import MAX_OPEN_DURATION_SEC  # the device's own 
 #: One flag for both services, off by default. Off: no source is sealed, stored or planned.
 FLAG = "AUTOMATIC_IRRIGATION_RUN_ENABLED"
 
+#: Whether a sealed run may open its valve, off by default. Separate from ``FLAG``: runs can be
+#: sealed, approved and planned long before anything may execute one.
+RUNNER_FLAG = "AUTOMATIC_IRRIGATION_RUNNER_ENABLED"
+
 SOURCE_KEY = "automatic_execution_source"
 SCHEMA_VERSION = "automatic-irrigation-source/v1"
 OPERATION = "automatic_irrigation"
@@ -51,6 +55,13 @@ SOAK_MISSING = "automatic_soak_missing"
 FLOW_EVIDENCE_STALE = "automatic_valve_flow_evidence_stale"
 WINDOW_TOO_LONG = "automatic_window_too_long"
 DISABLED = "automatic_irrigation_run_disabled"
+NO_RUNNER = "automatic_run_has_no_runner"
+
+#: What an opening's command says in its payload: which opening of the run it is, from 1.
+OPENING_KEY = "run_opening"
+#: The one ending of a run that did all it was approved for. Any other name is a stop, and a
+#: stopped run is never resumed.
+RUN_COMPLETED = "completed"
 
 #: Everything the evidence bodies may say. decision-service refuses any other key, so nothing
 #: unchecked travels with a signed run; below these levels a body is a copy for the reader, and no
@@ -103,7 +114,11 @@ __all__ = [
     "MAX_OPEN_DURATION_SEC",
     "MAX_SOAK_SEC",
     "MAX_WINDOW_SEC",
+    "NO_RUNNER",
+    "OPENING_KEY",
     "OPERATION",
+    "RUNNER_FLAG",
+    "RUN_COMPLETED",
     "RUN_DOES_NOT_FIT_WINDOW",
     "RUN_TOO_SHORT",
     "SCHEMA_VERSION",
@@ -112,6 +127,7 @@ __all__ = [
     "SOURCE_KEY",
     "WATER_TRUTH_KEYS",
     "WINDOW_TOO_LONG",
+    "automatic_runner_enabled",
     "automatic_runs_enabled",
 ]
 
@@ -119,3 +135,13 @@ __all__ = [
 def automatic_runs_enabled() -> bool:
     """Read per call; anything but an explicit yes is off."""
     return os.getenv(FLAG, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def automatic_runner_enabled() -> bool:
+    """Whether a sealed run may open. Needs ``FLAG`` too: a switched-off run is never executed."""
+    return automatic_runs_enabled() and os.getenv(RUNNER_FLAG, "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }

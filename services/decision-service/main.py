@@ -63,6 +63,7 @@ from persistence import (
     create_retraining_request,
     create_rollout_plan,
     create_runtime_schedule,
+    end_automatic_run,
     field_evidence_counts,
     get_active_model_state,
     get_context_snapshot,
@@ -72,6 +73,7 @@ from persistence import (
     list_decision_records,
     list_dispatch_decisions,
     list_inflight_execution_requests,
+    list_live_automatic_runs,
     list_queued_execution_requests,
     list_review_queue,
     list_runtime_work,
@@ -1793,6 +1795,57 @@ async def execute_authorized_dispatch(
     if result.get("status") == "not_found":
         raise HTTPException(status_code=404, detail="dispatch authorization not found")
     raise HTTPException(status_code=409, detail=result.get("reason", "execution request conflict"))
+
+
+class AutomaticRunEndIn(BaseModel):
+    reason: str = Field(pattern=r"^[a-z][a-z0-9_]{2,63}$")
+
+
+@app.post("/v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end")
+async def end_automatic_irrigation_run(
+    dispatch_authorization_id: str,
+    payload: AutomaticRunEndIn,
+    x_tenant_id: str | None = Header(default=None),
+    x_requested_by: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """End a sealed automatic run (ADR-0060). It closes no valve: whoever ends it asks for that."""
+    tenant = _tenant(x_tenant_id)
+    ended_by = (x_requested_by or "").strip()
+    if not ended_by:
+        raise HTTPException(status_code=400, detail="X-Requested-By is required")
+    if not sor_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="decision-service is not the system-of-record — automatic runs unavailable",
+        )
+    result = await end_automatic_run(
+        tenant_id=tenant,
+        dispatch_authorization_id=dispatch_authorization_id,
+        reason=payload.reason,
+        ended_by=ended_by,
+    )
+    if result.get("status") == "not_found":
+        raise HTTPException(status_code=404, detail="automatic run not found")
+    if result.get("status") != "ok":
+        raise HTTPException(status_code=409, detail=result.get("reason", "automatic run conflict"))
+    return {"tenant_id": tenant, **result}
+
+
+@app.get("/v1/automatic-runs/live")
+async def live_automatic_irrigation_runs(
+    x_tenant_id: str | None = Header(default=None), limit: int = Query(default=50, ge=1, le=200)
+) -> dict[str, Any]:
+    """The tenant's sealed runs that nobody has ended yet, with their openings (read-only)."""
+    tenant = _tenant(x_tenant_id)
+    if not sor_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="decision-service is not the system-of-record — automatic runs unavailable",
+        )
+    return {
+        "tenant_id": tenant,
+        **await list_live_automatic_runs(tenant_id=tenant, limit=limit),
+    }
 
 
 class ReservationDispatchIntentIn(BaseModel):

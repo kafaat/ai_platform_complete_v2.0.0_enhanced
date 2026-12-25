@@ -1,0 +1,424 @@
+"""A sealed run opens its valve one numbered opening at a time, on PostgreSQL 16 (041, ADR-0060).
+
+The real functions as the restricted NOBYPASSRLS role of the 033 fixture. Nothing here moves a
+valve: the adapter's side is its claim and its receipt.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+import asyncpg
+import migration_runner as runner
+import persistence
+import pytest
+import pytest_asyncio
+from test_migration_033_pg16 import OTHER, TENANT
+from test_migration_033_pg16 import database as database
+
+from shared.automatic_irrigation_run import FLAG, RUNNER_FLAG
+
+pytestmark = [pytest.mark.integration, pytest.mark.slow]
+
+COUNT, DURATION, SOAK = 3, 600, 900
+
+
+@pytest_asyncio.fixture
+async def world(database, monkeypatch):
+    assert (await runner.apply_migrations())["ok"]
+    monkeypatch.setenv(FLAG, "1")
+    monkeypatch.setenv(RUNNER_FLAG, "1")
+    return World(database.admin)
+
+
+class World:
+    def __init__(self, admin):
+        self.admin = admin
+
+    async def plan(self, *, field="f-1", device="act-1", operation="automatic_irrigation"):
+        """An approved, authorized plan as 003 and 004 store one."""
+        tag = uuid4().hex
+        signed = {
+            "opening_count": COUNT,
+            "opening_duration_sec": DURATION,
+            "soak_sec": SOAK,
+            "actuator_device_id": device,
+        }
+        run = SimpleNamespace(auth=f"a-{tag}", plan=f"p-{tag}", decision=f"d-{tag}", device=device)
+        run.field = field
+        await self.admin.execute(
+            "INSERT INTO decision_record(decision_id,tenant_id,decision_type,stage,field_id,"
+            "decision_value,review_state,candidate_lineage_id)"
+            " VALUES($1,$2::uuid,'irrigation','candidate',$3,'{}','approved',$1)",
+            run.decision,
+            TENANT,
+            field,
+        )
+        await self.admin.execute(
+            "INSERT INTO decision_reviews(review_id,decision_id,tenant_id,action,previous_state,"
+            "new_state,reason,reviewed_by,candidate_lineage_id,idempotency_key,request_hash,"
+            "policy_version) VALUES($1,$1,$2::uuid,'approve','pending_approval','approved','ok',"
+            "'r',$1,$1,$1,'p1')",
+            run.decision,
+            TENANT,
+        )
+        await self.admin.execute(
+            "INSERT INTO decision_execution_plans(execution_plan_id,tenant_id,decision_id,review_id,"
+            "candidate_lineage_id,operation_type,status,idempotency_key,request_hash,created_by,"
+            "required_resources,constraints,planned_start,planned_end)"
+            " VALUES($1,$2::uuid,$3,$3,$3,$4,'planned',$1,$1,'p',$5::jsonb,$6::jsonb,"
+            " now() - interval '3 hours', now() + interval '3 hours')",
+            run.plan,
+            TENANT,
+            run.decision,
+            operation,
+            json.dumps([{"device_id": device}]),
+            json.dumps(signed),
+        )
+        await self.admin.execute(
+            "INSERT INTO decision_dispatch_authorizations(dispatch_authorization_id,tenant_id,"
+            "execution_plan_id,decision_id,review_id,candidate_lineage_id,expected_plan_state,"
+            "status,policy_version,weather_snapshot_id,resource_snapshot_id,authorization_reason,"
+            "idempotency_key,request_hash,authorized_by) VALUES($1,$2::uuid,$3,$4,$4,$4,'planned',"
+            "'authorized','p1','w1','r1','ok',$1,$1,'m')",
+            run.auth,
+            TENANT,
+            run.plan,
+            run.decision,
+        )
+        return run
+
+    async def ask(self, run, number=None, command="open", *, key=None, tenant=TENANT, **inner):
+        """The execute route. ``number`` is written as the platform writes it: in the payload."""
+        said = {"device_id": run.device, "field_id": run.field}
+        if command == "open":
+            said["duration_sec"] = DURATION
+        if number is not None:
+            said["run_opening"] = number
+        said |= inner
+        payload = SimpleNamespace(
+            execution_plan_id=run.plan,
+            decision_id=run.decision,
+            target_type="equipment",
+            target_id=run.device,
+            operation_type="automatic_irrigation",
+            command_payload={"command": command, "payload": said},
+            idempotency_key=key or f"run:{run.auth}:{number}:{command}",
+        )
+        return await persistence.create_execution_request(
+            tenant_id=tenant,
+            dispatch_authorization_id=run.auth,
+            requested_by="runner",
+            payload=payload,
+        )
+
+    async def claim(self, request):
+        return await persistence.claim_execution_request(
+            tenant_id=TENANT,
+            execution_request_id=request["execution_request_id"],
+            adapter_id="actuator",
+            adapter_kind="equipment",
+            delivery_token="t" * 32,
+        )
+
+    async def delivered(self, request, *, status="accepted", ago=DURATION + SOAK + 1):
+        """Claimed, answered by the device, and long enough ago."""
+        claimed = await self.claim(request)
+        assert claimed["status"] == "ok", claimed
+        out = await persistence.record_execution_receipt(
+            tenant_id=TENANT,
+            execution_request_id=request["execution_request_id"],
+            adapter_id="actuator",
+            delivery_token="t" * 32,
+            receipt_id=f"r-{uuid4().hex}",
+            receipt_status=status,
+            receipt_payload={"reason": "device_acked"},
+        )
+        assert out["status"] == "ok", out
+        await self.claimed(request, ago)
+
+    async def claimed(self, request, ago):
+        async with self.admin.transaction():
+            await self.admin.execute("SET LOCAL session_replication_role = replica")
+            await self.admin.execute(
+                "UPDATE decision_execution_delivery_attempts"
+                " SET claimed_at = now() - $2 * interval '1 second' WHERE execution_request_id=$1",
+                request["execution_request_id"],
+                float(ago),
+            )
+
+    async def end(self, run, reason="emergency_stop", *, tenant=TENANT):
+        return await persistence.end_automatic_run(
+            tenant_id=tenant, dispatch_authorization_id=run.auth, reason=reason, ended_by="u-1"
+        )
+
+    async def state(self, run, *, tenant=TENANT):
+        return await persistence.get_execution_plan_state(
+            tenant_id=tenant, execution_plan_id=run.plan
+        )
+
+    async def live(self, *, tenant=TENANT):
+        found = await persistence.list_live_automatic_runs(tenant_id=tenant)
+        return [item["dispatch_authorization_id"] for item in found["items"]]
+
+
+def refused(reason):
+    return {"status": "conflict", "reason": reason}
+
+
+async def test_a_run_opens_in_order_and_is_completed_once(world):
+    run = await world.plan()
+    assert (await world.state(run))["automatic_run"] is None
+    assert await world.ask(run, 2) == refused("automatic_run_not_started")
+    asked = []
+    for number in range(1, COUNT + 1):
+        answer = await world.ask(run, number)
+        assert answer["status"] == "ok" and answer["replay"] is False, answer
+        assert (await world.ask(run, number))["replay"] is True
+        asked.append(answer["execution_request_id"])
+        assert await world.end(run, "completed") == refused("automatic_run_not_complete")
+        await world.delivered(answer)
+    assert await world.ask(run, COUNT + 1) == refused("automatic_run_opening_unknown")
+    state = await world.state(run)
+    # The dispatch the rest of the platform knows is the first opening.
+    assert state["execution_request"]["execution_request_id"] == asked[0]
+    said = state["automatic_run"]
+    assert [o["execution_request_id"] for o in said["openings"]] == asked
+    assert [o["run_opening"] for o in said["openings"]] == [1, 2, 3]
+    assert said["openings"][0]["receipt"] == {
+        "status": "accepted",
+        "reason": "device_acked",
+        "nothing_sent": False,
+        "age_s": pytest.approx(0, abs=60),
+    }
+    assert (said["opening_count"], said["opening_duration_sec"], said["soak_sec"]) == (
+        COUNT,
+        DURATION,
+        SOAK,
+    )
+    assert said["ended_at"] is None and await world.live() == [run.auth]
+    first = await world.end(run, "completed")
+    assert first["replay"] is False and first["automatic_run"]["end_reason"] == "completed"
+    again = await world.end(run, "emergency_stop")
+    assert again["replay"] is True and again["automatic_run"]["end_reason"] == "completed"
+    assert await world.live() == []
+    events = await world.admin.fetch(
+        "SELECT payload FROM decision_outbox_events WHERE event_type=$1",
+        "AUTOMATIC_IRRIGATION_RUN_ENDED",
+    )
+    assert [json.loads(e["payload"])["end_reason"] for e in events] == ["completed"]
+
+
+async def test_the_next_opening_waits_for_the_one_before_it_and_for_its_soak(world):
+    run = await world.plan()
+    first = await world.ask(run, 1)
+    assert await world.ask(run, 3) == refused("automatic_run_opening_out_of_order")
+    assert await world.ask(run, 2) == refused("automatic_run_opening_before_not_confirmed")
+    await world.claim(first)
+    assert await world.ask(run, 2) == refused("automatic_run_opening_before_not_confirmed")
+    await world.delivered(first, ago=DURATION + SOAK - 30)
+    assert await world.ask(run, 2) == refused("automatic_run_soak_not_over")
+    await world.claimed(first, DURATION + SOAK + 1)
+    second = await world.ask(run, 2)
+    assert second["status"] == "ok"
+    await world.delivered(second, status="failed")
+    assert await world.ask(run, 3) == refused("automatic_run_opening_before_not_confirmed")
+
+
+async def test_an_ended_run_never_opens_again(world):
+    run = await world.plan()
+    await world.delivered(await world.ask(run, 1))
+    second = await world.ask(run, 2)
+    assert (await world.end(run))["automatic_run"]["end_reason"] == "emergency_stop"
+    # Asked for before the end and not handed out yet: it is not handed out any more.
+    assert await world.claim(second) == refused("automatic_run_ended")
+    for number in (1, 3):
+        assert await world.ask(run, number, key=uuid4().hex) == refused("automatic_run_ended")
+    # Its valve may still be closed under the same authorization, after an opening too.
+    closing = await world.ask(run, command="close")
+    assert closing["status"] == "ok" and (await world.claim(closing))["status"] == "ok"
+
+
+async def test_a_close_asked_for_during_the_run_stops_the_next_opening(world):
+    run = await world.plan()
+    await world.delivered(await world.ask(run, 1))
+    assert (await world.ask(run, command="close"))["status"] == "ok"
+    assert await world.ask(run, 2) == refused("automatic_run_was_closed")
+
+
+async def test_a_close_alone_is_not_the_dispatch_of_the_run(world):
+    """The platform reserves the well's water only while no opening was asked for."""
+    run = await world.plan()
+    assert (await world.ask(run, command="close"))["status"] == "ok"
+    state = await world.state(run)
+    assert state["execution_request"] is None and state["automatic_run"] is None
+    # It was asked for before the run began, and does not stop it.
+    first = await world.ask(run, 1)
+    assert first["status"] == "ok"
+    await world.delivered(first)
+    assert (await world.ask(run, 2))["status"] == "ok"
+
+
+@pytest.mark.parametrize("same", [{"field": "f-1"}, {"device": "act-1"}])
+async def test_one_live_run_per_field_and_per_valve_controller(world, same):
+    first = await world.plan()
+    second = await world.plan(**{"field": "f-2", "device": "act-2", **same})
+    apart = await world.plan(field="f-3", device="act-3")
+    assert (await world.ask(first, 1))["status"] == "ok"
+    assert await world.ask(second, 1) == refused("another_automatic_run_is_live")
+    assert (await world.ask(apart, 1))["status"] == "ok"
+    await world.end(first)
+    assert (await world.ask(second, 1))["status"] == "ok"
+
+
+async def test_two_callers_of_the_same_opening_get_one(world):
+    run = await world.plan()
+    answers = await asyncio.gather(
+        *(world.ask(run, 1, key=f"caller-{n}") for n in range(4)), return_exceptions=True
+    )
+    assert sorted(a["status"] for a in answers) == ["conflict"] * 3 + ["ok"], answers
+    assert {a.get("reason") for a in answers} == {None, "automatic_run_opening_already_requested"}
+    assert (await world.state(run))["automatic_run"]["openings"][0]["run_opening"] == 1
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"run_opening": 0},
+        {"run_opening": True},
+        {"run_opening": "1"},
+        {"run_opening": None},
+        {"run_opening": COUNT + 1},
+    ],
+)
+async def test_an_opening_names_its_number(world, said):
+    run = await world.plan()
+    assert await world.ask(run, **said) == refused("automatic_run_opening_unknown")
+
+
+async def test_an_opening_is_as_long_as_was_signed(world):
+    run = await world.plan()
+    for seconds in (DURATION - 1, DURATION + 1):
+        assert await world.ask(run, 1, duration_sec=seconds) == refused(
+            "automatic_run_opening_duration_mismatch"
+        )
+    assert await world.live() == []
+
+
+@pytest.mark.parametrize("off", [FLAG, RUNNER_FLAG])
+async def test_switched_off_nothing_opens_and_a_run_can_still_be_closed_and_ended(
+    world, monkeypatch, off
+):
+    run = await world.plan()
+    waiting = await world.ask(run, 1)
+    monkeypatch.delenv(off)
+    assert await world.claim(waiting) == refused("automatic_run_has_no_runner")
+    assert await world.ask(run, 2) == refused("automatic_run_has_no_runner")
+    assert (await world.ask(run, command="close"))["status"] == "ok"
+    assert (await world.end(run))["status"] == "ok"
+
+
+async def test_an_approval_that_no_longer_stands_is_not_handed_out(world):
+    run = await world.plan()
+    waiting = await world.ask(run, 1)
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        await world.admin.execute(
+            "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1", run.decision
+        )
+    assert await world.claim(waiting) == refused("authorization_not_executable")
+
+
+async def test_an_ending_waits_for_a_claim_under_way(world, database):
+    """The two never cross: the ending is recorded after the claim, or the claim sees it."""
+    run = await world.plan()
+    waiting = await world.ask(run, 1)
+    ending = await database.app_connection()
+    try:
+        async with ending.transaction():
+            await ending.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT)
+            await ending.execute(
+                "UPDATE decision_automatic_irrigation_runs SET ended_at=now(),"
+                " end_reason='emergency_stop', ended_by='u' WHERE dispatch_authorization_id=$1",
+                run.auth,
+            )
+            pid = await ending.fetchval("SELECT pg_backend_pid()")
+            claim = asyncio.create_task(world.claim(waiting))
+            for _ in range(100):
+                if await world.admin.fetchval(
+                    "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+                    pid,
+                ):
+                    break
+                await asyncio.sleep(0.05)
+            else:
+                pytest.fail("the claim did not wait")
+            assert not claim.done()
+        assert await claim == refused("automatic_run_ended")
+    finally:
+        await ending.close()
+
+
+async def test_another_tenant_sees_and_ends_nothing(world):
+    run = await world.plan()
+    assert (await world.ask(run, 1))["status"] == "ok"
+    assert await world.live(tenant=OTHER) == []
+    assert (await world.end(run, tenant=OTHER))["status"] == "not_found"
+    assert (await world.ask(run, 2, tenant=OTHER))["status"] == "not_found"
+    assert await world.live() == [run.auth]
+
+
+async def test_a_number_belongs_to_a_sealed_run_only(world):
+    run = await world.plan(operation="irrigation")
+    assert await world.ask(run, 1) == refused("operation_type_mismatch")
+    violation = persistence._execution_request_plan_violation(
+        {"plan_operation_type": "irrigation", "planned_end": None},
+        SimpleNamespace(
+            operation_type="irrigation",
+            target_type="equipment",
+            command_payload={"command": "open", "payload": {"run_opening": 1}},
+        ),
+        now=persistence.datetime.now(persistence.UTC),
+    )
+    assert violation == "run_opening_needs_an_automatic_run"
+
+
+async def test_what_a_run_was_and_how_it_ended_cannot_be_rewritten(world, database):
+    run = await world.plan()
+    request = await world.ask(run, 1)
+    await world.end(run)
+    for statement, key in (
+        ("UPDATE decision_automatic_irrigation_runs SET ended_at=NULL, end_reason=NULL,"
+         " ended_by=NULL WHERE dispatch_authorization_id=$1", run.auth),
+        ("UPDATE decision_automatic_irrigation_runs SET end_reason='completed'"
+         " WHERE dispatch_authorization_id=$1", run.auth),
+        ("DELETE FROM decision_automatic_irrigation_runs WHERE dispatch_authorization_id=$1",
+         run.auth),
+        ("UPDATE decision_execution_requests SET run_opening=2 WHERE execution_request_id=$1",
+         request["execution_request_id"]),
+    ):  # fmt: skip
+        with pytest.raises(asyncpg.RaiseError):
+            await database.admin.execute(statement, key)
+    live = await world.plan(field="f-9", device="act-9")
+    await world.ask(live, 1)
+    for change in ("opening_count=9", "field_id='x'", "started_at=now()"):
+        with pytest.raises(asyncpg.RaiseError):
+            await database.admin.execute(
+                f"UPDATE decision_automatic_irrigation_runs SET {change}"
+                " WHERE dispatch_authorization_id=$1",
+                live.auth,
+            )
+
+
+async def test_041_can_be_applied_again_and_hands_on_the_runtime_roles_rights(world, database):
+    sql = next(m.sql for m in runner.load_migrations() if m.version.startswith("041_"))
+    await database.admin.execute(sql)
+    rights = await database.admin.fetch(
+        "SELECT privilege_type FROM information_schema.role_table_grants"
+        " WHERE table_name='decision_automatic_irrigation_runs' AND grantee=$1",
+        database.role,
+    )
+    assert {row[0] for row in rights} == {"SELECT", "INSERT", "UPDATE"}
