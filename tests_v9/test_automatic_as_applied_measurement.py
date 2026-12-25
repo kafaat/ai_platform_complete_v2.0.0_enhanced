@@ -786,6 +786,8 @@ def test_a_sealed_run_is_the_sum_of_its_openings():
         [openings[0], _opening(2, None, flows)], signed_openings=2, end_reason="completed"
     )
     assert mixed.volume_quality == booking["volume_quality"] == "derived_flow_time"
+    # One opening without a balance: the run's is unknown, not the one the others give.
+    assert mixed.depletion_after_mm is None
 
 
 @pytest.mark.parametrize(

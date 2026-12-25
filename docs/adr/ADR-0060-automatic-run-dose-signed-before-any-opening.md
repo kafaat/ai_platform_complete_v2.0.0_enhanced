@@ -218,7 +218,8 @@ over and every opening that may have run is booked in the field's ledger. One op
 it says nothing by itself and cannot be closed by itself. The event only points: the learning worker reads
 the bookings again, checks each opening as it checks a run of one, and keeps one closure with their sum.
 Its balance is a calculation, not a measurement: the last ledger day's balance as the booking found it, less
-the water of that day's openings.
+the water of that day's openings. A booking that comes before the ledger's own pass finds the balance as that
+pass last left it.
 A run that was stopped carries `RUN_ENDED_EARLY:<reason>`, so that the water it was not allowed to give is not
 read as water the valve could not give. An opening with no booking keeps the whole run untold; the
 pass asks again for 7 days after its last opening was recorded. A run that opened nothing is told to nobody.
