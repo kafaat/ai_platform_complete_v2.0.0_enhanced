@@ -242,6 +242,18 @@ async def test_an_ended_run_never_opens_again(world):
     assert closing["status"] == "ok" and (await world.claim(closing))["status"] == "ok"
 
 
+async def test_an_opening_claimed_before_the_run_ended_is_answered_with_no_time_left(world):
+    """Refusing the replay would leave it in delivery for ever, and its water held with it."""
+    run = await world.plan()
+    opening = await world.ask(run, 1)
+    assert (await world.claim(opening))["plan_window_remaining_s"] > 0
+    assert (await world.claim(opening))["plan_window_remaining_s"] > 0
+    await world.end(run)
+    again = await world.claim(opening)
+    assert (again["status"], again["replay"]) == ("ok", True)
+    assert again["plan_window_remaining_s"] == 0
+
+
 async def test_a_close_asked_for_during_the_run_stops_the_next_opening(world):
     run = await world.plan()
     await world.delivered(await world.ask(run, 1))

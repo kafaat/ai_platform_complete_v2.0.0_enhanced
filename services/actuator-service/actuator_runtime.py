@@ -921,7 +921,15 @@ async def _dispatch_items(
         halted, halt_reason = await _consult_killswitch(
             tenant_id, None, None, command=pre[1] if pre else None
         )
-        if halted and req_id not in drop_held and not recovering_open:
+        # The emergency stop ends a sealed run (ADR-0060): an opening of it does not wait for the
+        # switch to be released. A switch nobody can read is not an engaged one: that one waits.
+        run_stopped = (
+            halted
+            and halt_reason != FAIL_CLOSED_REASON
+            and pre is not None
+            and pre[2].get("run_opening") is not None
+        )
+        if halted and req_id not in drop_held and not recovering_open and not run_stopped:
             logger.warning(
                 f"dispatch consumer: kill-switch مُشتبَك ({halt_reason}) — الطلب {req_id} يبقى مصفوفاً"
             )
@@ -971,6 +979,8 @@ async def _dispatch_items(
             (
                 "killswitch_unreadable_and_queue_full"
                 if halt_reason == FAIL_CLOSED_REASON
+                else f"killswitch:{halt_reason}"
+                if run_stopped
                 else "killswitch_held_and_queue_full",
             )
             if halted and not recovering_open
@@ -1016,6 +1026,10 @@ async def _dispatch_items(
                 sent = previously_published
                 receipt_status = "accepted" if sent else "failed"
                 device_reason = "previous_dispatch"
+            elif run_stopped and field_id:
+                # Claimed, and the look above found no row of it: it never left this service.
+                sent, receipt_status = False, "failed"
+                device_reason = f"killswitch:{halt_reason}"
             elif halted:
                 continue
             else:

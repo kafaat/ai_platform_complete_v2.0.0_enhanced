@@ -4471,10 +4471,11 @@ async def claim_execution_request(
                 or (now - requested_at).total_seconds() > _execution_request_max_age_s()
             ):
                 return {"status": "conflict", "reason": "execution_request_expired"}
-            if request.get("run_opening") is not None and (
-                refusal := await _automatic_opening_not_claimable(conn, request)
-            ):
-                return {"status": "conflict", "reason": refusal}
+            run_over = None
+            if request.get("run_opening") is not None:
+                run_over = await _automatic_opening_not_claimable(conn, request)
+                if run_over and not prior:
+                    return {"status": "conflict", "reason": run_over}
             plan = await conn.fetchrow(
                 "SELECT planned_start, planned_end FROM decision_execution_plans WHERE tenant_id=$1::uuid AND execution_plan_id=$2",
                 tenant_id,
@@ -4497,6 +4498,11 @@ async def claim_execution_request(
                 if planned_end
                 else None,
             }
+            if run_over:
+                # Its adapter already claimed it and may have sent it: it is answered, so that the
+                # request gets a receipt instead of staying in delivery for ever. No time is left,
+                # which every adapter refuses to open in.
+                at_dispatch["plan_window_remaining_s"] = 0.0
             if prior:
                 return {**_authoritative_delivery(prior, replay=True), **at_dispatch}
             attempt_id = (
