@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -17,6 +16,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from live_connection import LiveConnection
 
 
 @pytest.mark.integration
@@ -94,22 +94,15 @@ async def _cycle(db, monkeypatch):
         farm,
     )
 
-    @asynccontextmanager
-    async def scoped(user):
-        assert str(user.tenant_id) == tenant
-        async with db.transaction():
-            yield db
-
     app = FastAPI()
-    monkeypatch.setattr(platform_runtime, "tenant_connection", scoped)
-    monkeypatch.setattr(platform_runtime, "_DB_POOL", object())
+    # The routes open their own tenant transactions on this one real connection.
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", LiveConnection(db))
     monkeypatch.setattr(
         rec, "_mirror_recommendation_outcome_to_service", AsyncMock(return_value={})
     )
     monkeypatch.setattr(advisor, "_owner_reads", AsyncMock(return_value=({}, {}, {}, {})))
     app.dependency_overrides[platform_runtime.get_current_user] = lambda: actor
     for module in (rec, fields, lots, advisor, learning):
-        monkeypatch.setattr(module, "tenant_connection", scoped)
         app.include_router(module.router)
 
     async def sow(sid, day, status):
