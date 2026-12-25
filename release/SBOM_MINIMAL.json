@@ -34915,7 +34915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "661bad80c1ff2b732e99d2b422db49ee951859ce096d4796b13b1f857f28def3"
+          "content": "a28bb93e45f95b1b5ed45c7eaffb632e05a97d03470fa1b6ee6ab6387c01bbad"
         }
       ],
       "name": "services/sahool-platform/core/offline_first.py",
@@ -39585,7 +39585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c3053c4e1dfd1c0abf15895868fac73c903d919a37d5901a5206b3dbbd79bb3b"
+          "content": "8ca8635906062ad46ee2743cb166e30e8027e5c1de1fc18b4e0421778f3bbf88"
         }
       ],
       "name": "services/sahool-platform/tests/test_offline_first.py",
