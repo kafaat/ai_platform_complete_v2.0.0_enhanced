@@ -13,7 +13,7 @@ from raster_security_context import REQ_TENANT
 
 def test_tenant_lifespan_and_signed_summary(monkeypatch):
     cache = OrderedDict()
-    monkeypatch.setattr(ndvi_batch, "_summaries", cache)
+    monkeypatch.setattr(ndvi_batch, "_prepared", cache)
     secret = secrets.token_bytes(32)
     key = bytes(32)
     stats = {"min": -1, "mean": 0.125, "max": 1}
@@ -32,7 +32,7 @@ def test_tenant_lifespan_and_signed_summary(monkeypatch):
                 assert await warm_tenant("b") == 0
                 assert not calls
                 assert await warm_tenant("a") == 1
-                assert dict(cache[key]) == stats
+                assert cache["a"][1] == {key: stats}
                 cache.clear()
                 REQ_TENANT.set("b")
                 assert await warm_tenant("b") == 0
@@ -47,7 +47,7 @@ def test_tenant_lifespan_and_signed_summary(monkeypatch):
 
 def test_non_native_or_modified_stats_cannot_replace_cache(monkeypatch):
     cache = OrderedDict()
-    monkeypatch.setattr(ndvi_batch, "_summaries", cache)
+    monkeypatch.setattr(ndvi_batch, "_prepared", cache)
     secret = secrets.token_bytes(32)
     payload = Snapshot(secret).build("a", {bytes(32): {"min": 0, "mean": 0.12345, "max": 1}})
     token = REQ_TENANT.set("a")

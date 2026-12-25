@@ -385,7 +385,8 @@ def test_what_is_prepared_and_what_is_read_back(tmp_path, monkeypatch):
                 entries = {bytes([part, i]) + bytes(30): stats for i in range(200)}
                 payload = Snapshot(store.key).build(tenant, entries)
                 assert ndvi_batch.install_snapshot(tenant, store.key, payload) == 200
-            assert len(ndvi_batch._summaries) == 256
+                # The new partition replaces the last one; no part of it stays behind.
+                assert ndvi_batch._prepared[tenant][1] == entries
         finally:
             REQ_TENANT.reset(token)
         with pytest.raises(ValueError, match="tenant context mismatch"):
@@ -415,20 +416,25 @@ def test_groups_of_images_are_read_side_by_side(tmp_path, monkeypatch):
 
 def test_the_same_summaries_are_installed_once(monkeypatch):
     """Installed on every request, stale ones would push other tenants' live summaries out."""
+    from geo_prepared import Snapshot
     from geo_summary_store import serve_snapshots
 
-    payloads, installed = [b"bad", b"bad", b"one", b"one", b"two", b"two"], []
+    def signed(mean):
+        return Snapshot(bytes(32)).build("a", {bytes(32): {"min": 0.0, "mean": mean, "max": 1.0}})
+
+    one, two = signed(0.1), signed(0.2)
+    payloads, installed = [b"bad", b"bad", one, one, two, two], []
 
     async def fetch(_tenant):
         return payloads.pop(0)
 
-    def install(_tenant, _secret, payload):
-        installed.append(payload)
-        if payload == b"bad":
-            raise ValueError("not this process's snapshot yet")
-        return 1
+    restore = Snapshot.restore
 
-    monkeypatch.setattr(ndvi_batch, "install_snapshot", install)
+    def counted(self, tenant, payload):
+        installed.append(payload)
+        return restore(self, tenant, payload)
+
+    monkeypatch.setattr(Snapshot, "restore", counted)
 
     async def run():
         token = REQ_TENANT.set("a")
@@ -440,4 +446,324 @@ def test_the_same_summaries_are_installed_once(monkeypatch):
 
     assert asyncio.run(run()) == [0, 0, 1, 0, 1, 0]
     # What failed to install is tried again.
-    assert installed == [b"bad", b"bad", b"one", b"two"]
+    assert installed == [b"bad", b"bad", one, two]
+
+
+def _store(tmp_path):
+    key, root = tmp_path / "signing", tmp_path / "snapshots"
+    key.write_bytes(secrets.token_bytes(32))
+    key.chmod(0o600)
+    root.mkdir(mode=0o700)
+    return files.Files(root, key)
+
+
+def _as_tenant(tenant, work):
+    """Run one coroutine function in the tenant's context, as the route does."""
+
+    async def run():
+        token = REQ_TENANT.set(tenant)
+        try:
+            return await work()
+        finally:
+            REQ_TENANT.reset(token)
+
+    return asyncio.run(run())
+
+
+def _prepared_field(tmp_path, monkeypatch, tenant):
+    """One field with one image in the shared image directory, and a snapshot of it on disk."""
+    images = tmp_path / "images"
+    images.mkdir()
+    _image(images / "f.tif", 0.5)
+    rows = {"f": [_row(images / "f.tif", "f") | {"tenant_id": tenant}]}
+
+    async def lookup(ids, owner):
+        return rows
+
+    monkeypatch.setattr(ndvi_batch, "select_candidates", lookup)
+    monkeypatch.setattr(ndvi_batch, "_summaries", OrderedDict())
+    return images, rows, _store(tmp_path)
+
+
+def test_prepared_figures_outlive_a_full_cache_of_live_ones(tmp_path, monkeypatch):
+    """Evicted by other tenants' reads, they stayed away for the life of the process."""
+    from geo_summary_store import serve_snapshots
+
+    tenant = str(uuid4())
+    _, rows, store = _prepared_field(tmp_path, monkeypatch, tenant)
+
+    async def work():
+        await store.prepare(tenant, ["f"])
+        ndvi_batch._summaries.clear()
+        with serve_snapshots(store.key, store.fetch):
+            await warm_tenant(tenant)
+            for i in range(256):
+                ndvi_batch._summaries[i.to_bytes(32, "big")] = (("mean", 0.1),)
+            while len(ndvi_batch._summaries) > 256:
+                ndvi_batch._summaries.popitem(last=False)
+            live = dict(ndvi_batch._summaries)
+            await warm_tenant(tenant)
+            monkeypatch.setattr(rasterio, "open", lambda *a: pytest.fail("prepared, yet reopened"))
+            read = await ndvi_batch._first_local(rows, tenant, runtime.read_resolved_grid)
+            assert read["f"][1]["stats"]["mean"] == 0.5
+            assert dict(ndvi_batch._summaries) == live, "prepared figures pushed live ones out"
+
+    _as_tenant(tenant, work)
+
+
+def test_a_file_of_another_field_does_not_void_what_is_prepared(tmp_path, monkeypatch):
+    """The images of all tenants lie in one directory, where a new one arrives at any moment."""
+    from geo_summary_store import serve_snapshots
+
+    tenant = str(uuid4())
+    images, rows, store = _prepared_field(tmp_path, monkeypatch, tenant)
+
+    async def work():
+        await store.prepare(tenant, ["f"])
+        ndvi_batch._summaries.clear()
+        _image(images / "another.tif", 0.9)
+        with serve_snapshots(store.key, store.fetch):
+            await warm_tenant(tenant)
+            with monkeypatch.context() as mp:
+                mp.setattr(rasterio, "open", lambda *a: pytest.fail("prepared, yet reopened"))
+                read = await ndvi_batch._first_local(rows, tenant, runtime.read_resolved_grid)
+                assert read["f"][1]["stats"]["mean"] == 0.5
+            # A mask beside the image itself changes what it says.
+            (images / "f.tif.msk").write_bytes(b"not a mask")
+            opened, real = [], rasterio.open
+            monkeypatch.setattr(rasterio, "open", lambda p: opened.append(p) or real(p))
+            await ndvi_batch._first_local(rows, tenant, runtime.read_resolved_grid)
+            assert opened
+
+    _as_tenant(tenant, work)
+
+
+def test_prepared_figures_are_only_the_tenants_own_and_leave_with_the_reader(tmp_path, monkeypatch):
+    from geo_summary_store import serve_snapshots
+
+    tenant, other = str(uuid4()), str(uuid4())
+    _, rows, store = _prepared_field(tmp_path, monkeypatch, tenant)
+
+    async def work():
+        await store.prepare(tenant, ["f"])
+        ndvi_batch._summaries.clear()
+        payload = await store.fetch(tenant)
+        with pytest.raises(ValueError, match="invalid binding"):
+            token = REQ_TENANT.set(other)
+            try:
+                ndvi_batch.install_snapshot(other, store.key, payload)
+            finally:
+                REQ_TENANT.reset(token)
+        with serve_snapshots(store.key, store.fetch):
+            await warm_tenant(tenant)
+            assert list(ndvi_batch._prepared) == [tenant]
+            for _ in range(40):
+                name = str(uuid4())
+                token = REQ_TENANT.set(name)
+                try:
+                    stats = {bytes(32): {"min": 0.0, "mean": 0.5, "max": 1.0}}
+                    signed = files_snapshot(store.key).build(name, stats)
+                    ndvi_batch.install_snapshot(name, store.key, signed)
+                finally:
+                    REQ_TENANT.reset(token)
+            assert len(ndvi_batch._prepared) == ndvi_batch._PREPARED_TENANTS
+            # Forgotten for forty others, and taken from the file again when it is asked.
+            assert tenant not in ndvi_batch._prepared
+            assert await warm_tenant(tenant) == 1
+            (store.root / (tenant + ".ndvi")).unlink()
+            await warm_tenant(tenant)
+            assert tenant not in ndvi_batch._prepared, "withdrawn by the operator, still served"
+        assert not ndvi_batch._prepared
+
+    from geo_prepared import Snapshot as files_snapshot
+
+    _as_tenant(tenant, work)
+
+
+def test_a_new_preparation_reads_the_images_and_not_the_last_preparation(tmp_path, monkeypatch):
+    tenant = str(uuid4())
+    _, _, store = _prepared_field(tmp_path, monkeypatch, tenant)
+    from geo_prepared import Snapshot
+
+    async def work():
+        await store.prepare(tenant, ["f"])
+        (key,) = ndvi_batch._summaries
+        ndvi_batch._summaries.clear()
+        wrong = Snapshot(store.key).build(tenant, {key: {"min": 0.1, "mean": 0.1, "max": 0.1}})
+        ndvi_batch.install_snapshot(tenant, store.key, wrong)
+        await store.prepare(tenant, ["f"])
+        made = Snapshot(store.key).restore(tenant, await store.fetch(tenant))
+        assert made[key]["mean"] == 0.5
+
+    _as_tenant(tenant, work)
+
+
+def test_a_hanging_volume_is_waited_for_once(tmp_path, monkeypatch):
+    """Each request used to pay the whole wait, and each left one more thread behind."""
+    import threading
+    import time
+
+    from geo_summary_store import serve_snapshots
+
+    tenant, other = str(uuid4()), str(uuid4())
+    _, _, store = _prepared_field(tmp_path, monkeypatch, tenant)
+    back, started, real = threading.Event(), [], files._read
+
+    def hanging(path, maximum):
+        started.append(path)
+        back.wait(20)
+        return real(path, maximum)
+
+    async def timed(name):
+        token = REQ_TENANT.set(name)
+        start = time.perf_counter()
+        try:
+            return await warm_tenant(name), time.perf_counter() - start
+        finally:
+            REQ_TENANT.reset(token)
+
+    async def work():
+        await store.prepare(tenant, ["f"])
+        monkeypatch.setattr(files, "_read", hanging)
+        try:
+            with serve_snapshots(store.key, store.fetch):
+                first = await timed(tenant)
+                assert first[0] == 0 and 0.7 < first[1] < 2
+                rest = await asyncio.gather(*(timed(n) for n in [tenant, other] * 10))
+                assert max(spent for _, spent in rest) < 0.3
+                assert len(started) == 1
+                back.set()
+                await asyncio.sleep(0.2)
+                # The late answer is not thrown away, and the volume is used again.
+                assert (await timed(tenant))[0] == 1
+                assert len(started) == 1
+                # Requests that arrive together share one read of the file.
+                started.clear()
+                await asyncio.gather(*(timed(tenant) for _ in range(20)))
+                assert len(started) == 1
+        finally:
+            back.set()
+
+    _as_tenant(tenant, work)
+
+
+def test_a_snapshot_does_not_queue_behind_the_services_other_threads(tmp_path, monkeypatch):
+    """Uploads, catalogue searches and storage checks share the loop's own few threads."""
+    import threading
+
+    from geo_summary_store import serve_snapshots
+
+    tenant = str(uuid4())
+    _, _, store = _prepared_field(tmp_path, monkeypatch, tenant)
+    done = threading.Event()
+
+    async def work():
+        await store.prepare(tenant, ["f"])
+        busy = [asyncio.ensure_future(asyncio.to_thread(done.wait, 10)) for _ in range(64)]
+        await asyncio.sleep(0.05)
+        try:
+            with serve_snapshots(store.key, store.fetch):
+                assert await warm_tenant(tenant) == 1
+        finally:
+            done.set()
+            await asyncio.gather(*busy)
+
+    _as_tenant(tenant, work)
+
+
+def test_a_key_behind_a_link_opens_and_still_must_lie_outside(tmp_path):
+    """Secret mounts (Kubernetes, Docker) present the key as a link into a hidden directory."""
+    store = _store(tmp_path)
+    real = tmp_path / "signing"
+    link = tmp_path / "mounted"
+    link.symlink_to(real)
+    assert files.Files(store.root, link).key == real.read_bytes()
+    hidden = store.root / "hidden"
+    hidden.write_bytes(real.read_bytes())
+    hidden.chmod(0o600)
+    outside, inside = tmp_path / "points_inside", store.root / "points_outside"
+    outside.symlink_to(hidden)
+    inside.symlink_to(real)
+    for path in (outside, inside):
+        with pytest.raises(ValueError, match="separate key"):
+            files.Files(store.root, path)
+    real.chmod(0o644)
+    with pytest.raises(ValueError, match="invalid private file"):
+        files.Files(store.root, link)
+
+
+def test_what_a_preparation_job_refuses(tmp_path, monkeypatch):
+    """Nothing is published unless every condition of the whole partition holds."""
+    import indicator_grid
+
+    tenant = str(uuid4())
+    images, rows, store = _prepared_field(tmp_path, monkeypatch, tenant)
+    layer = rows["f"][0]
+
+    async def refused(match, change=None, ids=("f",), kind=ValueError):
+        monkeypatch.setitem(rows, "f", [layer | (change or {})])
+        with pytest.raises(kind, match=match):
+            await store.prepare(tenant, list(ids))
+        assert not list(store.root.iterdir())
+
+    async def work():
+        await refused("duplicate field", ids=("f", "f"))
+        await refused("at most 100", ids=[f"f{i}" for i in range(101)])
+        await refused("at least 1", ids=())
+        await refused("incomplete partition", {"field_id": "another"})
+        await refused("ineligible source", {"cog_url": "s3://bucket/f.tif"})
+        await refused("ineligible source", {"tenant_id": str(uuid4())})
+        await refused("ineligible source", {"algorithm_version": None})
+        blank, double = images / "blank.tif", images / "double.tif"
+        _image(blank, np.nan)
+        _image(double, 0.5, count=2)
+        await refused("unstable source", {"cog_url": blank.as_uri()})
+        await refused("unexpected band", {"cog_url": double.as_uri()}, kind=OSError)
+        await refused("ineligible source", {"cog_url": (images / "gone.tif").as_uri()})
+        measure = indicator_grid.source_pixel_stats
+
+        def replaced(src, **kw):
+            seen = measure(src, **kw)
+            _image(images / "f.tif", 0.7)
+            return seen
+
+        with monkeypatch.context() as mp:
+            mp.setattr(indicator_grid, "source_pixel_stats", replaced)
+            await refused("replaced while it was read", kind=OSError)
+        for name in ("../x", tenant.upper(), "a"):
+            with pytest.raises(ValueError):
+                await store.prepare(name, ["f"])
+        with pytest.raises(ValueError, match="tenant mismatch"):
+            await store.prepare(str(uuid4()), ["f"])
+        with pytest.raises(ValueError, match="invalid scope"):
+            ndvi_batch.export_snapshot(tenant, store.key, [])
+
+    _as_tenant(tenant, work)
+
+
+def test_a_publication_that_fails_leaves_the_last_snapshot_whole(tmp_path, monkeypatch):
+    import os
+
+    tenant = str(uuid4())
+    images, _, store = _prepared_field(tmp_path, monkeypatch, tenant)
+
+    async def work():
+        await store.prepare(tenant, ["f"])
+        whole = await store.fetch(tenant)
+        _image(images / "f.tif", 0.75)
+        for step in ("fsync", "replace"):
+            with monkeypatch.context() as mp:
+
+                def full(*a):
+                    raise OSError(28, "no space left")
+
+                mp.setattr(os, step, full)
+                with pytest.raises(OSError, match="no space left"):
+                    await store.prepare(tenant, ["f"])
+            assert await store.fetch(tenant) == whole
+            assert [p.name for p in store.root.iterdir()] == [tenant + ".ndvi"]
+        # Prepared again without a change, the file is the same; with one, it is replaced.
+        await store.prepare(tenant, ["f"])
+        assert await store.fetch(tenant) != whole
+
+    _as_tenant(tenant, work)

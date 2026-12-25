@@ -1,7 +1,6 @@
 """Opt-in tenant snapshot reader registered for one ASGI application lifespan."""
 
 import asyncio
-import hashlib
 import logging
 from contextlib import contextmanager
 
@@ -18,11 +17,13 @@ def serve_snapshots(secret, fetch):
     loop = asyncio.get_running_loop()
     if loop in _readers or not callable(fetch) or type(secret) is not bytes or len(secret) < 32:
         raise ValueError("invalid snapshot reader")
-    _readers[loop] = (secret, fetch, {})
+    _readers[loop] = (secret, fetch, {}, set())
     try:
         yield
     finally:
-        del _readers[loop]
+        for task in _readers.pop(loop)[2].values():
+            task.cancel()
+        ndvi_batch.forget_snapshots()
 
 
 async def warm_tenant(tenant):
@@ -30,20 +31,27 @@ async def warm_tenant(tenant):
     reader = _readers.get(asyncio.get_running_loop())
     if not reader or not tenant or tenant != REQ_TENANT.get():
         return 0
-    secret, fetch, installed = reader
+    secret, fetch, reading, late = reader
+    # While a read that somebody has already waited for in vain is still out, the volume hangs:
+    # nobody waits again. Once it is back, its bytes are used and the volume with it.
+    if any(not task.done() for task in late):
+        return 0
+    late.clear()
+    task = reading.get(tenant)
+    if task is None:
+        task = reading[tenant] = asyncio.ensure_future(fetch(tenant))
     try:
-        async with asyncio.timeout(0.75):
-            payload = await fetch(tenant)
+        await asyncio.wait({task}, timeout=0.75)
+        if not task.done():
+            late.add(task)
+            raise TimeoutError
+        if reading.get(tenant) is task:
+            del reading[tenant]
+        payload = task.result()
         if payload is None:
+            ndvi_batch.forget_snapshots(tenant)
             return 0
-        # Once per process: installed again on every request, summaries of images that changed since
-        # would only push other tenants' live ones out of the shared cache.
-        digest = hashlib.sha256(payload).digest()
-        if installed.get(tenant) == digest:
-            return 0
-        count = ndvi_batch.install_snapshot(tenant, secret, payload)
-        installed[tenant] = digest
-        return count
+        return ndvi_batch.install_snapshot(tenant, secret, payload)
     except Exception as exc:
         _log.warning("NDVI snapshot unavailable (%s)", type(exc).__name__)
         return 0

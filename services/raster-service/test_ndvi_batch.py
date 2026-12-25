@@ -310,7 +310,7 @@ def test_another_fields_new_file_does_not_hide_a_healthy_image(tmp_path, layer, 
     monkeypatch.setattr(indicator_grid, "source_pixel_stats", neighbour_arrives)
     asked = {**layer, "_report_cog_io_failure": True}
     assert _read(asked)["stats"]["mean"] == 0.25
-    assert len(seen) == 1 and not ndvi_batch._summaries
+    assert len(seen) == 1 and len(ndvi_batch._summaries) == 1
 
 
 def test_an_image_that_lost_its_georeferencing_is_unreadable(tmp_path, layer):

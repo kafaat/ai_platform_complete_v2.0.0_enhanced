@@ -1253,7 +1253,7 @@ async def field_timeseries(
         dates_list, window = rhp.discovered_window(seen, since, before)
 
     points, rejected, gaps = await field_series.read_points(
-        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, not dates
+        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, dates, before
     )
     if not points:
         archived = window["archived_dates"] if window else 0

@@ -4,6 +4,7 @@ import asyncio
 import os
 import stat
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
@@ -35,20 +36,31 @@ class Files:
         info = self.root.lstat()
         if not self.root.is_absolute() or not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077:
             raise ValueError("private absolute directory required")
-        if (
-            not Path(secret_file).is_absolute()
-            or self.root.resolve() in Path(secret_file).resolve().parents
+        named = Path(secret_file)
+        # Secret mounts present the key as a link; neither the link nor its target may lie inside.
+        found = named.resolve()
+        if not named.is_absolute() or self.root.resolve() in (
+            *found.parents,
+            *(named.parent.resolve() / named.name).parents,
         ):
             raise ValueError("use a separate key outside snapshot storage")
-        self.key = _read(secret_file, 32)
+        self.key = _read(found, 32)
         if len(self.key) != 32:
             raise ValueError("requires a 32-byte key")
+        # One thread of its own: behind uploads and catalogue searches in the loop's shared ones,
+        # a healthy read missed its time, and a hanging volume would have taken those as well.
+        self._reader = ThreadPoolExecutor(1, "ndvi-snapshot")
 
     async def fetch(self, tenant):
         try:
-            return await asyncio.to_thread(_read, self.root / _name(tenant), MAX_BYTES)
+            return await asyncio.get_running_loop().run_in_executor(
+                self._reader, _read, self.root / _name(tenant), MAX_BYTES
+            )
         except FileNotFoundError:
             return None
+
+    def close(self):
+        self._reader.shutdown(wait=False, cancel_futures=True)
 
     def _publish(self, tenant, payload):
         target = self.root / _name(tenant)
@@ -101,5 +113,8 @@ def configured_files():
     from geo_summary_store import serve_snapshots
 
     store = Files(directory, secret)
-    with serve_snapshots(store.key, store.fetch):
-        yield store
+    try:
+        with serve_snapshots(store.key, store.fetch):
+            yield store
+    finally:
+        store.close()

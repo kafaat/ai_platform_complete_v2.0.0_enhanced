@@ -158,6 +158,9 @@ class CogReadFailure(RuntimeError):
     """I/O/decode failed; distinct from reading valid all-NoData pixels."""
 
 
+_SIDECARS = (".msk", ".aux.xml", ".ovr")
+
+
 def _local_cache_key(layer, index, date, grid, tenant):
     """Only small, single-file, versioned field products. Called off the ASGI loop."""
     import hashlib
@@ -188,12 +191,11 @@ def _local_cache_key(layer, index, date, grid, tenant):
         meta = os.lstat(path)
         if not stat.S_ISREG(meta.st_mode) or not 0 < meta.st_size <= 1024 * 1024:
             return None
-        # A newly created sidecar invalidates a prior self-contained TIFF.
-        parent = os.stat(os.path.dirname(path))
+        # GDAL reads these beside a TIFF, and the figures would no longer be the file's own.
+        # The directory's change time says less: every field's images arrive in the same one.
+        if any(os.path.lexists(path + s) for t in _SIDECARS for s in (t, t.upper())):
+            return None
         fingerprint = (
-            parent.st_dev,
-            parent.st_ino,
-            parent.st_mtime_ns,
             meta.st_dev,
             meta.st_ino,
             meta.st_ctime_ns,

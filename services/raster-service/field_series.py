@@ -62,12 +62,13 @@ async def archived_days(
     return seen
 
 
-async def read_points(field_id, index, days, grid, latest, read, validated, discovered):
+async def read_points(field_id, index, days, grid, latest, read, validated, dates="", before=""):
     """The points of ``days``, how many days were read and refused as a current NDVI, and which
     images could not be read.
 
     An unreadable image refuses the answer only while no newer point stands: the days are read
-    newest first. Behind a newer point it is a gap in the past, and named as one.
+    newest first. Behind a newer point it is a gap in the past, and named as one. So it is in an
+    answer about the time ``before`` a day, which does not stand for the present.
     """
     rejected, newest, unreadable = 0, "", []
 
@@ -84,7 +85,7 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
             return refuse(day, e)
         if real is None:
             # The archive holds a discovered day; its image holds no measurement.
-            rejected += discovered
+            rejected += not dates
             return None
         point = validated_ndvi_point(real, field_id, day)
         if point is None and real.get("successor_unreadable"):
@@ -94,7 +95,7 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
         return point
 
     def refuse(day, cause):
-        if day > newest:
+        if day > newest and not before:
             # Skipping this day would present an older one as the current observation.
             raise HTTPException(503, UNREADABLE) from cause
         raster_field_runtime.logger.warning("image of %s on %s cannot be read", field_id, day)
@@ -103,6 +104,8 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
     if validated:
         days, latest = sorted(days), latest or len(days)
     points = await rhp.latest_points(days, point_of, latest)
+    if unreadable and not points:
+        raise HTTPException(503, UNREADABLE)
     return points, rejected, {"unreadable_dates": unreadable[::-1]} if unreadable else {}
 
 

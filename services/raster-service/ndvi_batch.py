@@ -97,6 +97,9 @@ async def select_candidates(ids, tenant):
 
 _summaries: OrderedDict[bytes, tuple] = OrderedDict()
 _summary_lock = Lock()
+# Prepared figures lie apart from the ones requests read: neither pushes the other out.
+_prepared: OrderedDict[str, tuple[bytes, dict[bytes, dict]]] = OrderedDict()
+_PREPARED_TENANTS = 16
 
 
 def _file_state(uri):
@@ -110,17 +113,17 @@ def _file_state(uri):
     return seen.st_ino, seen.st_size, seen.st_mtime_ns, seen.st_ctime_ns
 
 
-def _source_summary(layer, index, day, grid):
+def _source_summary(layer, index, day, grid, *, prepared=True):
     """One file's figures. Read again if that file, and not a neighbour, was replaced meanwhile."""
     for _ in range(2):
         before = _file_state(layer["cog_url"])
-        stats = _read_summary(layer, index, day, grid)
+        stats = _read_summary(layer, index, day, grid, prepared)
         if before == _file_state(layer["cog_url"]):
             return stats
     raise OSError("asset replaced while it was read")
 
 
-def _read_summary(layer, index, day, grid):
+def _read_summary(layer, index, day, grid, prepared):
     """Cache only local, self-contained products after ownership and row selection."""
     import indicator_grid
     import layer_lookup
@@ -138,6 +141,9 @@ def _read_summary(layer, index, day, grid):
             if key in _summaries:
                 _summaries.move_to_end(key)
                 return dict(_summaries[key])
+            ready = _prepared.get(tenant) if prepared else None
+            if ready and key in ready[1]:
+                return dict(ready[1][key])
     with rasterio.open(object_store.to_gdal_path(uri)) as src:
         if src.crs is None:
             raise OSError("asset without georeferencing")
@@ -149,7 +155,6 @@ def _read_summary(layer, index, day, grid):
             key = None
     if stats["mean"] is None:
         return None
-    # The key covers the directory too: another field's new file there forbids only the caching.
     if key is not None and key == layer_lookup._local_cache_key(layer, index, day, grid, tenant):
         with _summary_lock:
             _summaries[key] = tuple(stats.items())
@@ -198,22 +203,37 @@ def read_stats(layer, index, day, grid):
 
 
 def install_snapshot(tenant, secret, payload):
-    """Install verified rows at once. A read still recomputes the whole tenant-bound key."""
+    """Replace the tenant's prepared rows at once; 0 when these are the ones it already has.
+
+    A read still recomputes the whole tenant-bound key, so a changed image is read again.
+    """
+    import hashlib
+
     from geo_prepared import Snapshot
     from raster_security_context import REQ_TENANT
 
     if tenant != REQ_TENANT.get():
         raise ValueError("tenant context mismatch")
+    digest = hashlib.sha256(payload).digest()
+    with _summary_lock:
+        if tenant in _prepared and _prepared[tenant][0] == digest:
+            _prepared.move_to_end(tenant)
+            return 0
     ready = Snapshot(secret).restore(tenant, payload)
     if any(v != round(v, 4) for stats in ready.values() for v in stats.values()):
         raise ValueError("not native precision")
     with _summary_lock:
-        for key, stats in ready.items():
-            _summaries[key] = tuple(stats.items())
-            _summaries.move_to_end(key)
-        while len(_summaries) > 256:
-            _summaries.popitem(last=False)
+        _prepared[tenant] = digest, ready
+        _prepared.move_to_end(tenant)
+        if len(_prepared) > _PREPARED_TENANTS:
+            _prepared.popitem(last=False)
     return len(ready)
+
+
+def forget_snapshots(tenant=None):
+    """What the operator withdrew (one tenant), or everything when the reader closes."""
+    with _summary_lock:
+        _prepared.clear() if tenant is None else _prepared.pop(tenant, None)
 
 
 def export_snapshot(tenant, secret, layers):
@@ -230,7 +250,7 @@ def export_snapshot(tenant, secret, layers):
         key = layer_lookup._local_cache_key(*args, tenant)
         if key is None:
             raise ValueError("ineligible source")
-        stats = _source_summary(*args)
+        stats = _source_summary(*args, prepared=False)
         if not stats or key != layer_lookup._local_cache_key(*args, tenant):
             raise ValueError("unstable source")
         with _summary_lock:

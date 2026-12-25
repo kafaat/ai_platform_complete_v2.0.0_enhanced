@@ -318,3 +318,65 @@ async def test_a_fault_of_the_program_is_not_told_as_a_failed_lookup(monkeypatch
     with pytest.raises(ExceptionGroup) as e:
         await ndvi_batch.observe(["f"], "t", broken, field_series.validated_ndvi_point)
     assert e.value.subgroup(TypeError)
+
+
+@pytest.mark.asyncio
+async def test_a_past_slice_names_its_newest_unreadable_day(monkeypatch):
+    """Only an answer that stands for the present is refused for an unreadable newest image."""
+    import db_persist
+    import layer_lookup
+    import raster_security_context
+
+    broken = {"2026-10-03"}
+
+    async def allow(_, **kw):
+        return None
+
+    async def dates(*a, **kw):
+        return ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-20"]
+
+    async def grid(field_id, index, day, size, **kw):
+        if day in broken:
+            raise layer_lookup.CogReadFailure("RasterioIOError")
+        row = {
+            "field_id": field_id,
+            "index": "ndvi",
+            "date": day,
+            "real_data": True,
+            "stats": {"min": 0.4, "mean": 0.5, "max": 0.6},
+            "valid_pixel_ratio": 1.0,
+        }
+        row["indicator_product"] = from_grid_response(
+            row, provenance=ProvenanceRecord(scene_id="S2")
+        )
+        return row
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    monkeypatch.setattr(fields, "_real_field_grid", grid)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://unused")
+    monkeypatch.setattr(db_persist, "list_asset_dates", dates)
+    monkeypatch.setattr(raster_security_context, "current_tenant", lambda: TENANT, raising=False)
+
+    async def get(**kw):
+        ask = {"dates": "", "index": "ndvi", "grid": 16, "validated_ndvi": True} | kw
+        return await fields.field_timeseries("f", **ask)
+
+    slices = (
+        {"before": "2026-10-10"},
+        {"before": "2026-10-10", "latest": 1},
+    )
+    for asked in slices:
+        answer = await get(**asked)
+        assert answer["points"][-1]["datetime"] == "2026-10-02"
+        assert answer["unreadable_dates"] == ["2026-10-03"]
+    # Nothing readable at all is an unreadable answer, never "no imagery".
+    for asked in ({"dates": "2026-10-03"}, {"before": "2026-10-04", "since": "2026-10-03"}):
+        with pytest.raises(HTTPException) as failed:
+            await get(**asked)
+        assert (failed.value.status_code, failed.value.detail) == (503, "raster_image_unreadable")
+    # What stands for the present is still refused, with a window or without one.
+    broken.add("2026-10-20")
+    for asked in ({}, {"latest": 1}, {"since": "2026-10-02"}):
+        with pytest.raises(HTTPException) as failed:
+            await get(**asked)
+        assert failed.value.status_code == 503
