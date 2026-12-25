@@ -944,3 +944,16 @@ async def test_strict_outcome_uses_owner_canonical_downgrade(monkeypatch):
     )
     assert response["success"] is None
     assert response["metrics"]["outcome_provenance"]["owner_label_verification"] == "unverified"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", [-1, "NaN", "Infinity"])
+@pytest.mark.parametrize(
+    "name", ["recommended_irrigation_mm", "expected_yield_t_ha", "season_budget_mm"]
+)
+def test_no_planned_number_is_negative_or_endless(name, bad):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        dr.OutcomePlannedIn(**{name: bad})
+    assert getattr(dr.OutcomePlannedIn(**{name: 0}), name) == 0
