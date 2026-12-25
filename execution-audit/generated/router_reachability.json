@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 4356,
+      "line": 4374,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -640,7 +640,7 @@
     },
     {
       "kind": "router",
-      "line": 42,
+      "line": 45,
       "module": "services.sahool-platform.api.phase9_autonomous_farm_os",
       "node_id": "services.sahool-platform.api.phase9_autonomous_farm_os:router",
       "route_count": 11,
@@ -3468,7 +3468,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "35d3c3eb9bda7c43983b77c241a9db8ac8575b025980e4b4b9c1dd459a28c6a5",
+  "inventory_sha256": "264b891c47409ae8ce867f349c737854235d777a636ba600a42c8a181f330031",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -3854,7 +3854,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 42,
+      "line": 45,
       "module": "services.sahool-platform.api.phase9_autonomous_farm_os",
       "node_id": "services.sahool-platform.api.phase9_autonomous_farm_os:router",
       "route_count": 11,

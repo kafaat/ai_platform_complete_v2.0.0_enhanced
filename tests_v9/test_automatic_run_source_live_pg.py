@@ -515,6 +515,35 @@ async def test_only_a_verified_block_valve_run_of_this_field_is_a_proof(monkeypa
         assert await farm.flow_evidence(field) == proof
 
 
+async def test_a_run_whose_length_is_unknown_shows_no_flow(monkeypatch):
+    """Its meter is right and its time too long: 120 m3 in 30 minutes, the CLOSE confirmed after
+    58, would read as half the flow, and the opening computed from it would last twice as long."""
+    async with _AutoFarm(monkeypatch) as farm:
+        from api.canonical_as_applied_irrigation import RUN_LENGTH_UNCERTAIN
+
+        field = await farm.ready_field()
+        _valve, device = await farm.valve(field)
+        out = await farm.metered_run(field, device, days_ago=3, minutes=58)
+        truth = out["reconciliation"]["truth"]
+        assert truth["actual_volume_m3"] == 120.0 and truth["status"] == "verified"
+        assert "CLOSE_AFTER_DEVICE_TIMER" in truth["limitations"]
+        assert await farm.flow_evidence(field) is None
+        await farm.metered_run(field, device)  # older, and its length is known
+        proof = await farm.flow_evidence(field)
+        assert (proof["volume_m3"], proof["runtime_minutes"]) == (120.0, 30.0)
+        for reason in (*RUN_LENGTH_UNCERTAIN, None):
+            async with farm.admin.transaction():
+                await farm.admin.execute("SET LOCAL session_replication_role = replica")
+                await farm.admin.execute(
+                    "UPDATE canonical_as_applied_irrigation_truths SET limitations = $2::jsonb"
+                    " WHERE tenant_id = $1::uuid AND run_id = $3::uuid",
+                    farm.tenant,
+                    json.dumps([reason] if reason else ["OVERRUN_ABOVE_PLAN"]),
+                    proof["run_id"],
+                )
+            assert await farm.flow_evidence(field) == (None if reason else proof), reason
+
+
 async def test_another_tenants_valve_and_metered_run_prove_nothing(monkeypatch):
     async with _AutoFarm(monkeypatch) as farm, _AutoFarm(monkeypatch) as other:
         from api.irrigation_state_guard import recorded_run_equipment

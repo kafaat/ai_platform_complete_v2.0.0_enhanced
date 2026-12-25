@@ -217,6 +217,12 @@ therefore the first proof a valve can get.
   water; the runner must close it (below).
 - A specialty that is revoked later does not void what its holder recorded; a withdrawal does.
 - A metered run from before the valve was registered here proves nothing.
+- **A metered run whose length is uncertain proves nothing either.** Its CLOSE was confirmed well after
+  the device's own timer, or another CLOSE may have ended it earlier (`RUN_LENGTH_UNCERTAIN`). The meter
+  is right and the time too long, so volume / time is too small and the opening would be too long:
+  measured, 120 m3 in 30 minutes with the CLOSE confirmed at 58 read as 124 m3/h instead of 240. An
+  older run with a known length still counts. A CLOSE within 5 % of the timer is accepted, so a proven
+  flow can be up to 5 % too small and the dose up to 5 % too large.
 - **A metered run can still be moved by SQL.** The application's role can change `actual_start_at` in
   `canonical_as_applied_irrigation_truths`, and `actuator_device_id` and `field_id` in
   `as_applied_irrigation_runs`. Neither table is append-only, and the reader does not recompute the

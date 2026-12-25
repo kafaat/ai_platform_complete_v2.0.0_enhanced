@@ -3322,7 +3322,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 112,
+    "line": 115,
     "method": "POST",
     "path": "/v1/phase9/autonomy/plan",
     "function": "create_execution_plan"
@@ -3330,7 +3330,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 134,
+    "line": 137,
     "method": "POST",
     "path": "/v1/phase9/autonomy/verify",
     "function": "verify_execution"
@@ -3338,7 +3338,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 148,
+    "line": 151,
     "method": "POST",
     "path": "/v1/phase9/autonomy/cycle",
     "function": "run_cycle"
@@ -3346,7 +3346,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 175,
+    "line": 178,
     "method": "POST",
     "path": "/v1/phase9/autonomy/models/register",
     "function": "register_model"
@@ -3354,7 +3354,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 189,
+    "line": 192,
     "method": "POST",
     "path": "/v1/phase9/autonomy/experiments/assign",
     "function": "assign_variant"
@@ -3362,7 +3362,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 196,
+    "line": 199,
     "method": "POST",
     "path": "/v1/phase9/autonomy/events/from-plan",
     "function": "events_from_plan"
@@ -3370,7 +3370,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 202,
+    "line": 205,
     "method": "POST",
     "path": "/v1/phase9/autonomy/events/replay",
     "function": "replay_events"
@@ -3378,7 +3378,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 207,
+    "line": 210,
     "method": "POST",
     "path": "/v1/phase9/autonomy/verify-loop",
     "function": "command_verification_loop"
@@ -3386,7 +3386,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 217,
+    "line": 220,
     "method": "POST",
     "path": "/v1/phase9/autonomy/iot/dispatch/preview",
     "function": "preview_iot_dispatch"
@@ -3394,7 +3394,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 230,
+    "line": 260,
     "method": "POST",
     "path": "/v1/phase9/autonomy/iot/dispatch/simulate",
     "function": "simulate_iot_dispatch"
@@ -3402,7 +3402,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 251,
+    "line": 282,
     "method": "POST",
     "path": "/v1/phase9/autonomy/iot/telemetry/verify",
     "function": "verify_iot_telemetry"
@@ -4538,7 +4538,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 403,
+    "line": 400,
     "method": "POST",
     "path": "/api/v1/execution-requests/{execution_request_id}/verify-outcome",
     "function": "verify_execution_outcome_boundary"
@@ -4546,7 +4546,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 460,
+    "line": 457,
     "method": "POST",
     "path": "/api/v1/outcomes/{outcome_id}/learning-attribution",
     "function": "create_learning_attribution_boundary"
@@ -4554,7 +4554,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 506,
+    "line": 503,
     "method": "GET",
     "path": "/api/v1/learning/calibration-dataset",
     "function": "read_calibration_dataset_boundary"
@@ -4562,7 +4562,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 556,
+    "line": 553,
     "method": "POST",
     "path": "/api/v1/learning/evaluation-runs",
     "function": "register_model_evaluation_boundary"
@@ -4570,7 +4570,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 603,
+    "line": 600,
     "method": "POST",
     "path": "/api/v1/learning/promotion-decisions",
     "function": "register_model_promotion_decision_boundary"
@@ -4578,7 +4578,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 644,
+    "line": 641,
     "method": "POST",
     "path": "/api/v1/learning/activation-requests",
     "function": "register_model_activation_request_boundary"
@@ -4586,7 +4586,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 688,
+    "line": 685,
     "method": "POST",
     "path": "/api/v1/learning/activation-requests/{activation_request_id}/review",
     "function": "review_model_activation_request_boundary"
@@ -4594,7 +4594,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 738,
+    "line": 735,
     "method": "POST",
     "path": "/api/v1/learning/activation-commands/{activation_command_id}/claim",
     "function": "claim_registry_activation_command_bff"
@@ -4602,7 +4602,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 775,
+    "line": 772,
     "method": "POST",
     "path": "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
     "function": "record_registry_activation_receipt_bff"
@@ -4610,7 +4610,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_review.py",
-    "line": 810,
+    "line": 807,
     "method": "POST",
     "path": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
     "function": "create_registry_rollback_command_bff"
