@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Wallet, TrendingUp, TrendingDown, AlertTriangle, Scale, Gauge } from 'lucide-react';
 import {
+  incomeNotes,
   summarizeProfitability,
   rankCostBreakdown,
   topVariances,
@@ -52,6 +53,7 @@ const catLabel = (c: string) => CATEGORY_LABEL[c] ?? c;
  *  صدق: أرقام حقيقيّة فقط · «—» للمجهول · حالة صريحة عند تعطّل الميزة أو غياب السجلّ. */
 export default function SeasonProfitabilityCard({ hasSeason, profitability, summary, variance, economicState, areaHa, loading, currencies, currency, onCurrencyChange }: Props) {
   const view = summarizeProfitability(profitability);
+  const notes = incomeNotes(profitability);
   const slices = rankCostBreakdown(summary?.summary?.cost_breakdown);
   const vars = topVariances(variance?.variance);
   const topRec = variance?.recommendations?.[0] ?? null;
@@ -115,17 +117,26 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
             <Metric label="الإيراد" value={formatMoney(view.revenue, view.currency)} />
             <Metric label="التكلفة" value={formatMoney(view.totalCost ?? ledgerCost, view.currency)} />
             <Metric
-              label="صافي الهامش"
+              label={view.incomplete ? 'هامش سجلّ العمليّات' : 'صافي الهامش'}
               value={formatMoney(view.grossMargin, view.currency)}
-              tone={view.grossMargin == null ? undefined : view.grossMargin > 0 ? '#86efac' : view.grossMargin < 0 ? '#fca5a5' : undefined}
+              tone={view.grossMargin == null || view.incomplete ? undefined : view.grossMargin > 0 ? '#86efac' : view.grossMargin < 0 ? '#fca5a5' : undefined}
               sub={formatPercent(view.marginPercent)}
             />
           </div>
 
+          {notes.length > 0 && (
+            <div className="flex items-start gap-1.5 text-[11px] leading-5" style={{ color: T.muted }} data-testid="season-income-notes">
+              <AlertTriangle className="mt-0.5 w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+              <div>
+                {view.incomplete && <p>في دفتر المزرعة قيود لهذا الموسم لا تدخل في هذه الأرقام، فلا يُحكَم عليه بربح أو خسارة.</p>}
+                {notes.map((text) => <p key={text}>{text}</p>)}
+              </div>
+            </div>
+          )}
           {!view.available && (
             <div className="text-[11px]" style={{ color: T.muted }}>
               {view.reason}
-              {opCount > 0 ? ` (سُجِّلت ${opCount} عمليّة بتكلفة ${formatMoney(ledgerCost, view.currency)} — أضِف إيراداً لحساب الربحيّة).` : ''}
+              {opCount > 0 && !profitability?.note_ar ? ` (سُجِّلت ${opCount} عمليّة بتكلفة ${formatMoney(ledgerCost, view.currency)} — أضِف إيراداً لحساب الربحيّة).` : ''}
             </div>
           )}
 

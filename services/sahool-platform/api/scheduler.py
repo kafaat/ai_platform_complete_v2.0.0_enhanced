@@ -247,6 +247,10 @@ class ScheduledTask:
         }
 
 
+class _SeasonRefreshDeferred(RuntimeError):
+    """Report a failed projection without backing off unrelated healthy tenants."""
+
+
 class Scheduler:
     """جدولة خفيفة قائمة على asyncio. كلّ مهمّة في حلقتها المستقلّة."""
 
@@ -295,7 +299,11 @@ class Scheduler:
                 task.last_error = f"{type(e).__name__}: {e}"
                 logger.exception(f"فشل المهمّة {task.name}: {e}")
                 # backoff تصاعدي بسقف ساعة
-                backoff = min(backoff * 2, 3600)
+                backoff = (
+                    task.interval_seconds
+                    if isinstance(e, _SeasonRefreshDeferred)
+                    else min(backoff * 2, 3600)
+                )
                 await asyncio.sleep(backoff)
 
     def start(self) -> None:
@@ -387,6 +395,24 @@ def register_default_tasks(
 
     register_settlement_task(scheduler, cluster_singleton)
 
+    from api.harvest_models import register_harvest_dispatch
+
+    register_harvest_dispatch(scheduler, cluster_singleton)
+
+    def jobs_pool():
+        from api import main as platform_main
+
+        return platform_main._JOBS_POOL or platform_main._DB_POOL
+
+    async def refresh() -> None:
+        await run_season_learning_refresh(jobs_pool())
+
+    scheduler.register(
+        "season_learning_refresh",
+        60,
+        cluster_singleton(refresh, task_name="season_learning_refresh", pool_getter=jobs_pool),
+    )
+
 
 # ─── سرد المستأجرين لمسوح المُجدوِل الدوريّة (التنبيهات/النضارة) — عبر مسبح المهامّ ──
 # العطل (R1): المسحان كانا يسردان ``SELECT DISTINCT tenant_id FROM fields`` على مسبح
@@ -447,3 +473,67 @@ def declare_restricted_role_zero(role_row: Any, *, sweep: str) -> bool:
         sweep,
     )
     return True
+
+
+async def run_season_learning_refresh(jobs_pool: Any) -> int:
+    """Discover pending tenant IDs on the jobs pool, then switch to tenant RLS.
+
+    Bound each tick to 128 attempts and 16 per tenant. Independent transactions
+    release the tenant pool lock between projections. A failed projection keeps
+    its identity and is tried again on a later tick, behind healthy requests.
+    """
+    from core.canonical_schemas import UserRole, UserSchema
+
+    from api.learning_feedback import process_pending_season_refresh
+    from api.platform_runtime import tenant_connection
+
+    if jobs_pool is None:
+        return 0
+    async with jobs_pool.acquire() as discovery:
+        tenants = await discovery.fetch(
+            """SELECT tenant_id FROM season_learning_refresh_requests
+               WHERE request_id IS NOT NULL GROUP BY tenant_id
+               ORDER BY min(queued_at), tenant_id LIMIT 32"""
+        )
+        if not tenants:
+            await _probe_restricted_role_zero(discovery, "season_learning_refresh")
+    processed = 0
+    failed = 0
+    quota = min(16, 128 // max(1, len(tenants)))
+    for row in tenants:
+        tenant_id = str(row["tenant_id"])
+        user = UserSchema(
+            user_id="system-scheduler",
+            tenant_id=tenant_id,
+            role=UserRole.OWNER,
+            name_ar="نظام الجدولة",
+        )
+        deferred_ids = set()
+        for _ in range(quota):
+            try:
+                async with tenant_connection(user) as conn:
+                    result = await process_pending_season_refresh(
+                        conn, tenant_id=tenant_id, deferred_ids=deferred_ids
+                    )
+            except Exception as exc:
+                failed += 1
+                logger.warning(
+                    "season learning refresh deferred for %s: %s", tenant_id, type(exc).__name__
+                )
+                break
+            if result is None:
+                break
+            if result["status"] == "deferred":
+                failed += 1
+                deferred_ids.add(result["request_id"])
+                logger.warning(
+                    "season learning refresh %s deferred for %s: %s",
+                    result["request_id"],
+                    tenant_id,
+                    result["error"],
+                )
+            else:
+                processed += 1
+    if failed:
+        raise _SeasonRefreshDeferred(f"season learning refresh deferred for {failed} attempt(s)")
+    return processed

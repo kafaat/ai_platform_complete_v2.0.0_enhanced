@@ -382,7 +382,7 @@ The following remain domain-budget routes and are not covered by the exception: 
 | `api/routers/gis_kernel.py` | `POST` | `/api/v1/gis/validate` | `gis_validate` | `field-management-service` | `system-of-record-target` |
 | `api/routers/harvest_traceability.py` | `POST` | `/api/v1/harvest-lots` | `create_harvest_lot` | `sahool-platform` | `bff-orchestrator` |
 | `api/routers/harvest_traceability.py` | `GET` | `/api/v1/harvest-lots` | `list_harvest_lots` | `sahool-platform` | `bff-orchestrator` |
-| `api/routers/harvest_traceability.py` | `GET` | `/api/v1/harvest-lots/{harvest_lot_id}` | `get_harvest_lot` | `sahool-platform` | `bff-orchestrator` |
+| `api/routers/harvest_traceability.py` | `POST` | `/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation` | `reconcile_field_harvest` | `sahool-platform` | `bff-orchestrator` |
 | `api/routers/harvest_traceability.py` | `POST` | `/api/v1/harvest-lots/{harvest_lot_id}/custody-events` | `add_custody_event` | `sahool-platform` | `bff-orchestrator` |
 | `api/routers/harvest_traceability.py` | `GET` | `/api/v1/harvest-lots/{harvest_lot_id}/traceability` | `get_traceability` | `sahool-platform` | `bff-orchestrator` |
 | `api/routers/high_value_crops.py` | `GET` | `/api/v1/high-value-crops/list` | `high_value_crops_list_endpoint` | `sahool-platform` | `bff-orchestrator` |

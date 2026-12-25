@@ -17,12 +17,15 @@ import 'package:sahool_app/core/network/api_client.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
 import 'package:sahool_app/core/network/response_shape.dart';
 
+import 'harvest_api.dart';
 import 'season_models.dart';
 
 class CropSeasonApi {
   CropSeasonApi([ApiClient? client]) : _client = client ?? ApiClient.instance;
   static final CropSeasonApi instance = CropSeasonApi();
   final ApiClient _client;
+
+  HarvestApi harvest(Season season) => HarvestApi(_client, season);
 
   String _f(String fieldId) => '/api/v1/fields/${Uri.encodeComponent(fieldId)}';
 

@@ -497,6 +497,27 @@
       "owner": "F180-N04-specialty-grants",
       "reason": "F180-N04, owner decision 2026-12-23 option 1 (v317, ADR-0052): append-only specialty grants keyed by the JWT sub, read by the platform's approval checks and written only by an owner through api/routers/rbac.py. Same place and same reason as farm_access_grants (v287): the platform is the policy reader and stays the only writer of its tables. Close with farm_access_grants, by the owner decision on where grant administration lives (the service-center service or auth), moving ownership there; an identity exception, not a count waiver.",
       "target_close_by": "2027-02-28"
+    },
+    {
+      "category": "platform_domain_table_ownership",
+      "identity": "harvest_outcome_links",
+      "owner": "season-harvest-learning",
+      "reason": "Owner decision of 2026-12-24: only these three tables, until 2027-02-28; no new platform module (the count stays 689) and no new route (domain ceiling 623). v332: one row per sealed harvest and delivered recommendation, so that a weighed yield becomes the measured result once and survives an unreachable decision-service. It is written in the transaction that seals harvest_lots and custody_chain_events, both owned by the platform; another owner would split that transaction. Close by an owner decision on whether the harvest and learning tables move together to an owning service, or by lowering the identity into the baseline with that decision; an identity exception, not a count waiver.",
+      "target_close_by": "2027-02-28"
+    },
+    {
+      "category": "platform_domain_table_ownership",
+      "identity": "season_learning_event_aliases",
+      "owner": "season-harvest-learning",
+      "reason": "Owner decision of 2026-12-24: only these three tables, until 2027-02-28; no new platform module (the count stays 689) and no new route (domain ceiling 623). v330: the second closing event of a season points at the learning run already recorded instead of teaching twice. It refers to decision_learning_runs, owned by the platform, and is written in the same transaction. Close by an owner decision on whether the harvest and learning tables move together to an owning service, or by lowering the identity into the baseline with that decision; an identity exception, not a count waiver.",
+      "target_close_by": "2027-02-28"
+    },
+    {
+      "category": "platform_domain_table_ownership",
+      "identity": "season_learning_refresh_requests",
+      "owner": "season-harvest-learning",
+      "reason": "Owner decision of 2026-12-24: only these three tables, until 2027-02-28; no new platform module (the count stays 689) and no new route (domain ceiling 623). v330: one cursor per season that asks for a new evaluation when a late or corrected result arrives after closing. Triggers on recommendation_outcomes and the writer of decision_learning_runs, both owned by the platform, keep it in their own transaction. Close by an owner decision on whether the harvest and learning tables move together to an owning service, or by lowering the identity into the baseline with that decision; an identity exception, not a count waiver.",
+      "target_close_by": "2027-02-28"
     }
   ],
   "exception_contract": {

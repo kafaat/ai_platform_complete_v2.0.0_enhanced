@@ -75,7 +75,11 @@ SUPERSEDE_ACTIVE_SEASON_SQL = (
     "UPDATE seasons SET status = 'closed', season_end = CASE"
     " WHEN season_end IS NULL AND $3::date IS NOT NULL"
     " AND GREATEST(land_leveling_date, plowing_date, sowing_date) <= $3::date - 1"
-    " THEN $3::date - 1 ELSE season_end END"
+    # A recorded harvest is a lower bound. Keep genuine overlap visible to water
+    # and learning checks instead of cutting the old season before its last lot.
+    " THEN GREATEST($3::date - 1, (SELECT max(l.harvest_date) FROM harvest_lots l"
+    " WHERE l.tenant_id=seasons.tenant_id AND l.field_id=seasons.field_id"
+    " AND l.season_id=seasons.season_id)) ELSE season_end END"
     " WHERE field_id = $1 AND status = 'active' AND $2::text = 'active'"
     " RETURNING season_id, season_end"
 )

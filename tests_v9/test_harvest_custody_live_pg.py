@@ -195,7 +195,13 @@ def test_custody_events_cannot_be_updated_deleted_or_truncated():
             await tr.start()
             try:
                 # Even the owner's TRUNCATE is refused by the statement trigger.
-                await _expect_sqlstate(admin.execute("TRUNCATE custody_chain_events"), "55000")
+                # Include v331's direct FK child in this rolled-back probe. Otherwise
+                # PostgreSQL rejects the statement before the v278 trigger is reached.
+                child = await admin.fetchval("SELECT to_regclass('farm_revenue_records')")
+                sql = "TRUNCATE custody_chain_events"
+                if child:
+                    sql += ", farm_revenue_records"
+                await _expect_sqlstate(admin.execute(sql), "55000")
             finally:
                 await tr.rollback()
         finally:

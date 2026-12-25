@@ -60,3 +60,60 @@ def test_service_contract_accepts_idempotency_and_exposes_compatibility_identity
     assert '"outcome_id": persisted.get("outcome_id")' in body
     assert '"replayed": bool(persisted.get("replayed", False))' in body
     assert '"authoritative": True' in body
+
+
+def _receipt(*, verified=True):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        recommendation_id="r1",
+        decision_id=None,
+        field_id="f1",
+        season_id="s1",
+        outcome="actual_recorded",
+        confidence=None,
+        idempotency_key="harvest:" + "a" * 64 if verified else "manual:key",
+        metadata={
+            "source": "verified_harvest" if verified else "manual",
+            "harvest_digest": "b" * 64,
+            "actual_yield_t_ha": 3.2,
+            "predicted_yield_t_ha": 3.0,
+            "matured_within_lag": True,
+            "crop": "wheat",
+            "farm_id": "farm-1",
+        },
+    )
+
+
+def test_permanent_harvest_refusals_do_not_look_like_outages(monkeypatch):
+    import asyncio
+    import importlib.util
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from fastapi import HTTPException
+
+    folder = ROOT / "services/decision-service"
+    monkeypatch.syspath_prepend(str(folder))
+    spec = importlib.util.spec_from_file_location("decision_receipt_endpoint", folder / "main.py")
+    endpoint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(endpoint)
+    monkeypatch.setattr(endpoint, "sor_enabled", lambda: True)
+    for reason, status in (
+        ("existing_outcome_labels_unverified", 409),
+        ("existing_outcome_scope_mismatch", 409),
+        ("outcome_already_recorded", 409),
+        ("ambiguous_outcome", 409),
+        ("invalid_verified_harvest_receipt", 422),
+    ):
+        monkeypatch.setattr(
+            endpoint, "persist_recommendation_outcome", AsyncMock(side_effect=ValueError(reason))
+        )
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(endpoint.record_recommendation_outcome(_receipt(), "t"))
+        assert exc.value.status_code == status and exc.value.detail == reason
+    monkeypatch.setattr(
+        endpoint, "persist_recommendation_outcome", AsyncMock(side_effect=ValueError("unexpected"))
+    )
+    with pytest.raises(ValueError, match="unexpected"):
+        asyncio.run(endpoint.record_recommendation_outcome(_receipt(), "t"))

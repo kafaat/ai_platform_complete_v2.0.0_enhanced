@@ -9,6 +9,8 @@ import {
   EVENT_TYPE_AR,
 } from '../../lib/fieldHarvestTraceability';
 import { T } from '../ds';
+import { canManage } from '../../lib/permissions';
+import HarvestEntry from './HarvestEntry';
 
 interface Props {
   fieldId?: string | null;
@@ -23,10 +25,12 @@ export default function HarvestTraceabilityCard({ fieldId, seasonId, enabled = t
   const identity = useAuthSessionQueryIdentity();
   if (!enabled || !fieldId || !identity) return null;
   // A new field, season or authenticated session must start with no selected lot.
-  return <ScopedHarvestTraceabilityCard key={JSON.stringify([identity, fieldId, seasonId ?? null])} fieldId={fieldId} seasonId={seasonId} />;
+  const auth = canManage(identity[2] ?? undefined) ? JSON.stringify([identity[0], String(identity[1])]) : null;
+  return <ScopedHarvestTraceabilityCard key={JSON.stringify([identity, fieldId, seasonId ?? null])}
+    fieldId={fieldId} seasonId={seasonId} auth={auth} />;
 }
 
-function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string; seasonId?: string | null }) {
+function ScopedHarvestTraceabilityCard({ fieldId, seasonId, auth }: { fieldId: string; seasonId?: string | null; auth: string | null }) {
   const lotsQ = useHarvestLots(fieldId, true, seasonId);
   const ledgerQ = useFieldInputTraceability(fieldId, seasonId ?? null);
   const [selectedLotId, setLotId] = useState<string | null>(null);
@@ -67,6 +71,8 @@ function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string;
           </span>
         )}
       </div>
+
+      {auth && <HarvestEntry fieldId={fieldId} seasonId={seasonId} auth={auth} />}
 
       {lotsQ.isLoading ? (
         <div className="text-[11px]" style={{ color: T.faint }}>جارٍ قراءة دفعات الحصاد…</div>

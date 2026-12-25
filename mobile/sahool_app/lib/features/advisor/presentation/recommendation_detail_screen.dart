@@ -53,6 +53,7 @@ class _DetailView extends StatelessWidget {
       crop: crop,
       fieldId: fieldId,
       farmId: rec.farmId,
+      seasonId: rec.seasonId,
       recommendationId: rec.recId,
       predictedYieldTHa: rec.predictedYieldTHa,
     );
@@ -94,7 +95,7 @@ class _DetailView extends StatelessWidget {
               children: [
                 EngineRecommendationCard(
                   rec: rec,
-                  onAccept: canFeedback
+                  onAccept: canFeedback && rec.canAccept
                       ? () => _feedback(context, true, crop, fieldId, s)
                       : null,
                   onReject: canFeedback

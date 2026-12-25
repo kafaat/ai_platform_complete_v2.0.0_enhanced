@@ -673,7 +673,15 @@ async def apply_inventory_return(
     }
 
 
-async def fetch_budget_and_actual(conn, tenant_id: str, season_id: str, currency=None):
+def _actual_as_of(args, day):
+    if day is None:
+        return ACTUAL_OPERATION_SQL, args
+    return ACTUAL_OPERATION_SQL.replace("CURRENT_DATE", f"${len(args) + 1}::date"), (*args, day)
+
+
+async def fetch_budget_and_actual(
+    conn, tenant_id: str, season_id: str, currency=None, *, as_of: date | None = None
+):
     """بنود ميزانيّة الموسم وتكاليفه **الفعليّة** فقط (منجَزة وبتاريخٍ لا يتجاوز اليوم).
 
     نُقِلت من الراوتر (راتشِت الحجم). المخطَّط/الجاري/الملغى والمؤرَّخ مستقبلاً ليس تكلفةً فعليّة
@@ -687,12 +695,13 @@ async def fetch_budget_and_actual(conn, tenant_id: str, season_id: str, currency
            WHERE tenant_id = $1::uuid AND season_id = $2{scope}""",
         *args,
     )
+    actual, args = _actual_as_of(args, as_of)
     actual_rows = await conn.fetch(
         f"""SELECT operation_id, season_id, COALESCE(cost_category, operation_type) AS category,
                   'whole_season' AS stage, cost_amount, currency
            FROM farm_operation_ledger
            WHERE tenant_id = $1::uuid AND season_id = $2 AND cost_amount IS NOT NULL
-             AND {ACTUAL_OPERATION_SQL}{scope}""",
+             AND {actual}{scope}""",
         *args,
     )
     budgets = [
@@ -907,8 +916,9 @@ SEASON_CURRENCIES_SQL = """
         SELECT currency FROM farm_operation_ledger
          WHERE tenant_id = $1::uuid AND season_id = $2 AND cost_amount IS NOT NULL
         UNION ALL
-        SELECT currency FROM farm_revenue_records
+        SELECT currency FROM farm_revenue_records r
          WHERE tenant_id = $1::uuid AND season_id = $2
+           AND to_jsonb(r)->>'harvest_reversal_ref' IS NULL
     ) amounts ORDER BY 1"""
 
 
@@ -978,7 +988,9 @@ def money_filter_sql(param: int) -> str:
     return f"upper(trim(currency)) IS NOT DISTINCT FROM ${param}::text"
 
 
-async def fetch_unpriced_categories(conn, tenant_id: str, season_id: str, currency=None):
+async def fetch_unpriced_categories(
+    conn, tenant_id: str, season_id: str, currency=None, *, as_of: date | None = None
+):
     """Completed operations with no recorded cost, per category, in the report's currency.
 
     Ledger operations carry no budget stage (actuals are keyed ``whole_season``), so an
@@ -990,19 +1002,22 @@ async def fetch_unpriced_categories(conn, tenant_id: str, season_id: str, curren
     (:func:`fetch_unpriced_other_currencies`), never folded into this report's coverage.
     """
     scope, args = _currency_scope(tenant_id, season_id, currency)
+    actual, args = _actual_as_of(args, as_of)
     rows = await conn.fetch(
         f"""SELECT 'whole_season' AS stage, COALESCE(cost_category, operation_type) AS category,
                    COUNT(*)::int AS unpriced_operations
             FROM farm_operation_ledger
             WHERE tenant_id = $1::uuid AND season_id = $2 AND cost_amount IS NULL
-              AND {ACTUAL_OPERATION_SQL}{scope}
+              AND {actual}{scope}
             GROUP BY COALESCE(cost_category, operation_type) ORDER BY category""",
         *args,
     )
     return [dict(row) for row in rows]
 
 
-async def fetch_unpriced_other_currencies(conn, tenant_id: str, season_id: str, currency):
+async def fetch_unpriced_other_currencies(
+    conn, tenant_id: str, season_id: str, currency, *, as_of: date | None = None
+):
     """Unpriced completed work recorded in a currency other than the report's ``currency``.
 
     Shown beside the report so it is not silent, but it does not change this currency's
@@ -1013,26 +1028,27 @@ async def fetch_unpriced_other_currencies(conn, tenant_id: str, season_id: str, 
     """
     if currency is None:
         return []
+    actual, args = _actual_as_of((tenant_id, season_id, currency), as_of)
     rows = await conn.fetch(
         f"""SELECT upper(trim(currency)) AS currency,
                    COALESCE(cost_category, operation_type) AS category,
                    COUNT(*)::int AS unpriced_operations
             FROM farm_operation_ledger
             WHERE tenant_id = $1::uuid AND season_id = $2 AND cost_amount IS NULL
-              AND {ACTUAL_OPERATION_SQL}
+              AND {actual}
               AND upper(trim(currency)) IS DISTINCT FROM $3::text
             GROUP BY 1, 2 ORDER BY 1, 2""",
-        tenant_id,
-        season_id,
-        currency,
+        *args,
     )
     return [dict(row) for row in rows]
 
 
-async def fetch_unpriced_work(conn, tenant_id: str, season_id: str, currency):
+async def fetch_unpriced_work(
+    conn, tenant_id: str, season_id: str, currency, *, as_of: date | None = None
+):
     """``(incomplete, other_currencies)`` for :func:`priced_variance`, in one call."""
-    incomplete = await fetch_unpriced_categories(conn, tenant_id, season_id, currency)
-    other = await fetch_unpriced_other_currencies(conn, tenant_id, season_id, currency)
+    incomplete = await fetch_unpriced_categories(conn, tenant_id, season_id, currency, as_of=as_of)
+    other = await fetch_unpriced_other_currencies(conn, tenant_id, season_id, currency, as_of=as_of)
     return incomplete, other
 
 
@@ -1071,14 +1087,15 @@ async def fetch_season_revenue(conn, tenant_id: str, season_id: str, currency=No
 
 
 async def fetch_ledger_summary_for_season(
-    conn, tenant_id: str, season_id: str, currency: str | None
+    conn, tenant_id: str, season_id: str, currency: str | None, *, as_of: date | None = None
 ) -> LedgerSummary:
     """Season summary; money sums only in ``currency`` (business-2), the rest over every row."""
     money = money_filter_sql(3)
+    actual, args = _actual_as_of((tenant_id, season_id, currency), as_of)
     row = await conn.fetchrow(
         f"""WITH ops AS (
             SELECT * FROM farm_operation_ledger WHERE tenant_id = $1::uuid AND season_id = $2
-              AND {ACTUAL_OPERATION_SQL}
+              AND {actual}
         )
         SELECT
             COUNT(*)::int AS operation_count,
@@ -1093,19 +1110,15 @@ async def fetch_ledger_summary_for_season(
             COALESCE((SELECT SUM(hours_worked) FROM farm_equipment_records q JOIN ops ON ops.operation_id = q.operation_id), 0)::float AS equipment_hours,
             COALESCE((SELECT SUM(hours) FROM farm_labor_records l JOIN ops ON ops.operation_id = l.operation_id), 0)::float AS labor_hours
         FROM ops""",
-        tenant_id,
-        season_id,
-        currency,
+        *args,
     )
     breakdown_rows = await conn.fetch(
         f"""SELECT COALESCE(cost_category, 'uncategorized') AS category,
                   COALESCE(SUM(cost_amount) FILTER (WHERE {money}), 0)::float AS amount
            FROM farm_operation_ledger
-           WHERE tenant_id = $1::uuid AND season_id = $2 AND {ACTUAL_OPERATION_SQL}
+           WHERE tenant_id = $1::uuid AND season_id = $2 AND {actual}
            GROUP BY COALESCE(cost_category, 'uncategorized')""",
-        tenant_id,
-        season_id,
-        currency,
+        *args,
     )
     total = float(row["total_cost"] or 0.0)
     indirect = float(row["indirect_cost"] or 0.0)

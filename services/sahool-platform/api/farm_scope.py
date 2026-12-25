@@ -177,6 +177,17 @@ def allowed_on_server_farm(user, permission, farm_id: str | None) -> bool:
     return authorize(user, permission, farm_id=farm_id).allowed
 
 
+def allowed_on_stored_farm(user, permission, farm_id: str | None) -> bool:
+    """:func:`allowed_on_server_farm` for a stored field, which may be a legacy one with no farm.
+
+    There is no grant to ask for then: it is the owner's once ``SAHOOL_FARM_SCOPE_ENFORCE`` is on
+    (as ``sc_field_writable`` has it), and nobody loses it before that.
+    """
+    if not farm_id:
+        return user.farm_access_all or not enforcement_requested()
+    return allowed_on_server_farm(user, permission, farm_id)
+
+
 async def on_the_fields_farm(user, req):
     """``req`` with the farm its field is stored on, after checking the caller may ask for it.
 

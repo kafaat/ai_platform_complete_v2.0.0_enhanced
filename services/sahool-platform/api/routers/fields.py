@@ -2029,10 +2029,8 @@ async def create_season(
 
             async def _work():
                 await _assert_field_in_tenant(conn, field_id)
-                # ثابت v44: حقل واحد ⇒ موسم نشط واحد على الأكثر. بدل رفض الإنشاء (409)،
-                # نُغلق آليّاً أيّ موسم نشط سابق لهذا الحقل ثمّ نُدرج الجديد ضمن نفس
-                # المعاملة — فيكون «إنشاء موسم» انتقالاً نظيفاً للموسم النشط. الفهرس
-                # الفريد الجزئي (uq_seasons_one_active) هو الضمانة النهائيّة للثابت.
+                # v44 يضمن موسمًا نشطًا واحدًا. نغلق السابق ونُدرج الجديد في معاملة واحدة.
+                # يراعي تاريخ الإغلاق آخر دفعة حصاد.
                 async with conn.transaction():
                     # موسم مخطَّط (initial_status='planned') لا يُغلق النشط: $2 يقيّد الإغلاق.
                     from api.season_lifecycle import SUPERSEDE_ACTIVE_SEASON_SQL as _close
@@ -2177,6 +2175,8 @@ async def create_season(
             },
         ) from e
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق لا 500
+        if getattr(e, "sqlstate", None) == "55000" and "harvest_seal_immutable" in str(e):
+            raise HTTPException(409, "harvest_seal_immutable") from e
         raise _db_unavailable("حفظ الموسم", e) from e
     return result
 
@@ -2371,6 +2371,8 @@ async def update_season(
             },
         ) from e
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق لا 500
+        if getattr(e, "sqlstate", None) == "55000" and "harvest_seal_immutable" in str(e):
+            raise HTTPException(409, "harvest_seal_immutable") from e
         raise _db_unavailable("تحديث الموسم", e) from e
     return _row_to_season(row)
 
@@ -3720,16 +3722,18 @@ async def field_state_full(
     الموسم/المحصول النشط، الحالة القانونيّة (imagery/NDVI/تربة/طقس/ماء/حدود/جاهزيّة عبر
     recompute_field_state)، تحليل التربة المعتمَد (lab_store)، التنبيهات المُشتقّة، ودفتر الريّ/التشغيلات.
     كل قسم best-effort: تعذّره ⇒ ``{"available": false, "reason": ...}`` صادق لا تلفيق؛
-    المصادر غير الموجودة (عينات ماء مخبريّة، اقتصاد لكل حقل) تُعلَن كذلك مع مؤشّر endpoint.
     البوّابة الصلبة الوحيدة: الحقل ضمن المستأجِر (404)؛ تعذّر القاعدة كلّياً ⇒ 503.
     """
     from api.field_state_projection import _derive_alerts_from_state, recompute_field_state
+    from api.harvest_models import read_harvest_context
 
     out: dict = {"field_id": field_id}
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
-
+            out["harvest"], out["economics"] = await read_harvest_context(
+                conn, user, field_id, with_economics=True
+            )
             # ── الحقل + الهندسة (مصدر حقيقيّ: جدول fields) ──
             try:
                 frow = await conn.fetchrow(
@@ -3826,7 +3830,6 @@ async def field_state_full(
     except Exception as e:  # noqa: BLE001 — تعذّر القاعدة كلّياً ⇒ 503 موثَّق
         raise _db_unavailable("قراءة الحالة الموحّدة للحقل", e) from e
 
-    # ── مصادر لا تملك خزناً حقيقيّاً لكل حقل — تُعلَن بصدق مع مؤشّر endpoint الحيّ ──
     out["recommendations"] = {
         "available": False,
         "reason": "تُحسب حيّاً (طقس + حالة + سياسة المستأجِر) عبر نقطة مخصّصة — غير مُضمَّنة في التجميع لتفادي نداء خارجيّ بطيء.",
@@ -3835,9 +3838,5 @@ async def field_state_full(
     out["water_samples"] = {
         "available": False,
         "reason": "لا خزن مخبريّ لعيّنات الماء لكل حقل بعد؛ تحليل الماء عبر POST /api/v1/irrigation/water-analysis (بلا حالة).",
-    }
-    out["economics"] = {
-        "available": False,
-        "reason": "لا سجلّات تكلفة/عائد لكل حقل بعد؛ حاسبات الاقتصاد عبر /api/v1/economics/* (بلا حالة).",
     }
     return out

@@ -13,6 +13,7 @@ import 'package:sahool_app/core/widgets/widgets.dart';
 import '../data/crop_season_api.dart';
 import '../data/season_models.dart';
 import 'field_picker.dart';
+import 'harvest_screen.dart';
 import 'phenology_cards.dart';
 import 'season_form_screen.dart';
 import 'season_state_screen.dart';
@@ -188,6 +189,19 @@ class _SeasonsView extends StatelessWidget {
     );
   }
 
+  VoidCallback _harvestAction(BuildContext context, Season season) {
+    final client = (api ?? CropSeasonApi.instance).harvest(season);
+    return () async {
+      if (!client.current) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => HarvestScreen(api: client)),
+      );
+      if (context.mounted && client.current) {
+        await context.read<SeasonsCubit>().load();
+      }
+    };
+  }
+
   Widget _loaded(BuildContext context, SeasonsLoaded s) {
     final active = s.activeSeason;
     return ListView(
@@ -234,6 +248,13 @@ class _SeasonsView extends StatelessWidget {
                   ),
                 ),
               ),
+              onHarvest:
+                  canWrite &&
+                      season.fieldId == fieldId &&
+                      (season.status == SeasonStatus.active ||
+                          season.status == SeasonStatus.closed)
+                  ? _harvestAction(context, season)
+                  : null,
               onEdit: () => _openForm(context, s, original: season),
               onTransition: (t) => _transition(context, season, t),
             ),
@@ -270,6 +291,7 @@ class _SeasonCard extends StatelessWidget {
     required this.canWrite,
     required this.onOpen,
     required this.onEdit,
+    required this.onHarvest,
     required this.onTransition,
   });
 
@@ -279,6 +301,7 @@ class _SeasonCard extends StatelessWidget {
   final bool canWrite;
   final VoidCallback onOpen;
   final VoidCallback onEdit;
+  final VoidCallback? onHarvest;
   final ValueChanged<SeasonStatus> onTransition;
 
   @override
@@ -318,6 +341,14 @@ class _SeasonCard extends StatelessWidget {
                   season.irrigationType!,
             ),
           row('الإنتاجيّة المستهدفة', fmtYieldKgHa(season.targetYieldKgHa)),
+          if (onHarvest != null) ...[
+            const SizedBox(height: SahoolSpacing.sm),
+            SecondaryButton(
+              label: 'تسجيل الحصاد والبيع',
+              icon: Icons.scale_outlined,
+              onPressed: busy ? null : onHarvest,
+            ),
+          ],
           if (canWrite && status != SeasonStatus.closed) ...[
             const SizedBox(height: SahoolSpacing.md),
             if (busy)

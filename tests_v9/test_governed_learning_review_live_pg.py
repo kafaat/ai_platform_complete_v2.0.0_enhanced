@@ -350,6 +350,8 @@ async def _scenario(monkeypatch) -> dict:
                         "governed_model_promotion_candidates",
                         "irrigation_learning_proposals",
                         "recommendation_outcomes",
+                        "season_learning_refresh_requests",
+                        "season_learning_event_aliases",
                         "decision_learning_runs",
                     ):
                         await owner.execute(
