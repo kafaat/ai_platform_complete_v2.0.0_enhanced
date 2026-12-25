@@ -320,6 +320,7 @@ CLOUD_MASKS = frozenset(
         f"{LandsatQAPixelStrategy.name}/{LandsatQAPixelStrategy.version}",
         "cdse-native-scl-datamask/2",
         "cdse-native-scl-datamask/3",
+        "landsat-c2-qa-pixel-bits0-5/1",  # landsat_st: surface temperature
     }
 )
 

@@ -95,8 +95,8 @@ class ValidatedIndicatorProduct(BaseModel):
 def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
     """Return the validated envelope only when a real grid passed pixel quality.
 
-    A pixel ratio says nothing of cloud, so an image with cloud in its pixels is refused here,
-    for every reader alike.
+    ``quality_gate_passed`` already answers for unmasked cloud (:func:`from_grid_response`). It is
+    asked again here because an envelope may be older than that rule.
     """
     if not isinstance(payload, dict) or payload.get("real_data") is not True:
         return None
@@ -152,6 +152,9 @@ def from_grid_response(
     labelled ``raster-service`` (non-estimated, quality gate passed); anything
     else is a ``simulation`` (estimated, quality gate not passed).  Provenance is
     taken only from what the payload/caller actually carries.
+
+    A pixel ratio says nothing of cloud, so reported cloud that no known mask took out fails the
+    gate too: prescriptions, the grid and other services all read this one flag.
     """
     real = bool(payload.get("real_data"))
     src = RASTER_SOURCE if real else SIMULATION_SOURCE
@@ -160,7 +163,7 @@ def from_grid_response(
         qscore = _maybe_float(payload.get("quality_score"))
     if qscore is None:
         qscore = _maybe_float(payload.get("confidence"))
-    prov = provenance if provenance is not None else payload.get("provenance")
+    prov = _coerce_provenance(provenance if provenance is not None else payload.get("provenance"))
     valid_ratio = _maybe_float(payload.get("valid_pixel_ratio")) if real else None
     product = ValidatedIndicatorProduct(
         field_id=str(payload.get("field_id") or ""),
@@ -178,8 +181,9 @@ def from_grid_response(
             and valid_ratio is not None
             and 0 < valid_ratio <= 1
             and payload.get("quality_gate_passed") is not False
+            and not cloud_is_unmasked(payload.get("cloud_pct"), prov and prov.qa_mask_version)
         ),
-        provenance=_coerce_provenance(prov) if real else None,
+        provenance=prov if real else None,
     )
     return product.model_dump(mode="json")
 

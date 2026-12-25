@@ -59,6 +59,7 @@ from observation_transaction import PROVENANCE_DIGEST_KEY as PROVENANCE_DIGEST_K
 from observation_transaction import PROVENANCE_PAYLOAD_KEY as PROVENANCE_PAYLOAD_KEY
 from observation_transaction import enqueue_in_transaction
 from observation_transaction import payload_sha256 as payload_sha256
+from raster_cloud_mask_strategies import cloud_is_unmasked
 
 logger = logging.getLogger("raster-service.observation_outbox")
 
@@ -159,8 +160,8 @@ def build_payload(
         "cloud_pct": cloud if cloud is not None and 0 <= cloud <= 100 else None,
         "quality_score": _finite(stats.get("quality_score", stats.get("confidence"))),
         # The raster indicator envelope's own rule (raster_indicator_product): a measured,
-        # positive valid-pixel ratio.
-        "quality_gate_passed": valid_ratio is not None and valid_ratio > 0,
+        # positive valid-pixel ratio, and no reported cloud without the mask that took it out.
+        "quality_gate_passed": bool(valid_ratio) and not cloud_is_unmasked(cloud, qa_mask_version),
         "index_quality_flags": [str(f) for f in (quality.get("index_quality_flags") or [])],
         "algorithm_version": algorithm_version,
         "qa_mask_version": qa_mask_version,

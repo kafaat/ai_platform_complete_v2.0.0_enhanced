@@ -208,8 +208,12 @@ def test_reported_cloud_needs_a_mask_that_says_where_it_is(cloud, mask, stands):
     row["indicator_product"] = from_grid_response(
         row, provenance=ProvenanceRecord(scene_id="S2", qa_mask_version=mask)
     )
+    assert row["indicator_product"]["quality_gate_passed"] is stands
     point = field_series.validated_ndvi_point(row, "f", "2026-01-03")
     assert (point is not None) is stands
+    # An envelope written before the flag knew of cloud still says "passed".
+    old = {**row, "indicator_product": {**row["indicator_product"], "quality_gate_passed": True}}
+    assert (field_series.validated_ndvi_point(old, "f", "2026-01-03") is not None) is stands
     if point:
         assert (point["cloud_pct"], point["qa_mask_version"]) == (cloud, mask)
 
@@ -217,6 +221,7 @@ def test_reported_cloud_needs_a_mask_that_says_where_it_is(cloud, mask, stands):
 def test_every_mask_this_service_applies_is_a_known_one():
     """A new revision that is left out of the list would refuse every masked image."""
     import cdse_native_product
+    import landsat_st
     import raster_cloud_mask_strategies as masks
 
     made = {
@@ -224,6 +229,7 @@ def test_every_mask_this_service_applies_is_a_known_one():
         masks.qa_mask_version("sentinel2_scl", sources=["SCL", "CLP"]),
         masks.qa_mask_version("landsat_qa_pixel"),
         cdse_native_product.MASK_VERSION,
+        landsat_st.QA_VERSION,
     }
     assert made <= masks.CLOUD_MASKS
 

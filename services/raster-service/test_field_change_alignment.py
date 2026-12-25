@@ -175,6 +175,19 @@ async def test_s2b_quality_gate_failure_on_either_side_is_honoured(monkeypatch, 
 
 
 @pytest.mark.asyncio
+async def test_s2b_an_older_envelope_does_not_hide_unmasked_cloud(monkeypatch):
+    """The flag may be older than the cloud rule, so the comparison asks the rule itself."""
+    a = _grid("2026-01-01", 0.8)
+    a["cloud_pct"] = 60.0
+    _install(monkeypatch, a, _grid("2026-02-01", 0.2))
+    out = await fields.field_change("f", _req(), x_agent_token="ok")
+    _assert_not_assessable(out, "change_grid_quality_gate_failed")
+    a["indicator_product"]["provenance"] = {"qa_mask_version": "landsat-c2-qa-pixel-bits0-5/1"}
+    out = await fields.field_change("f", _req(), x_agent_token="ok")
+    assert out["status"] != "not_assessable", out
+
+
+@pytest.mark.asyncio
 async def test_s2b_missing_indicator_product_is_not_quality_eligible(monkeypatch):
     a = _grid("2026-01-01", 0.8)
     a.pop("indicator_product")

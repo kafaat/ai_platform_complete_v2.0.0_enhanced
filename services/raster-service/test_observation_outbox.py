@@ -32,7 +32,7 @@ def _build(**overrides):
         "stats": {"mean": 0.55, "min": 0.1, "max": 0.9, "std": 0.05, "cloud_pct": 3.0},
         "quality": {"valid_pixel_ratio": 0.9, "coverage_ratio": 1.0, "index_quality_flags": []},
         "algorithm_version": "raster-quality-2.0.0",
-        "qa_mask_version": None,
+        "qa_mask_version": "sentinel2_scl/2",
         "product_identity_key": "pik_1",
         "geometry_revision": 2,
         "data_available_at": "2026-09-03T08:30:00Z",
@@ -71,6 +71,15 @@ def test_a_published_asset_becomes_a_published_observation_payload():
 )
 def test_an_asset_without_identity_or_a_finite_mean_is_not_an_observation(overrides):
     assert _build(**overrides) is None, f"{overrides} must not produce an observation"
+
+
+@pytest.mark.parametrize(
+    ("cloud", "mask", "passed"),
+    [(3.0, None, False), (3.0, "sentinel2_scl/2", True), (0.0, None, True), (None, None, True)],
+)
+def test_reported_cloud_without_its_mask_does_not_pass_the_gate(cloud, mask, passed):
+    payload = _build(stats={"mean": 0.4, "cloud_pct": cloud}, qa_mask_version=mask)
+    assert payload["quality_gate_passed"] is passed
 
 
 def test_unmeasured_quality_never_passes_the_gate_and_bad_numbers_are_dropped():
