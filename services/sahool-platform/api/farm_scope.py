@@ -479,6 +479,51 @@ async def visible_fields(user, field_ids) -> set[str] | None:
     return {r["field_id"] for r in rows}
 
 
+def counted_for(user) -> str | None:
+    """Whose waiting operations a queue count may tell the caller: their own; None means everyone's
+    (owner, flag off)."""
+    return str(user.user_id) if _limited(user) else None
+
+
+async def refused_sync(user, operations: list[tuple[str, dict]]) -> list[bool]:
+    """Which offline operations (kind, payload) the caller's farms refuse: one that names a field
+    they may not see or, for ``field.update``, not write (as ``PATCH /api/v1/fields/{id}``). One
+    that names no field is left to the queue."""
+    from api import platform_runtime
+
+    names = [
+        str(payload["field_id"]) if payload.get("field_id") else None for _, payload in operations
+    ]
+    if not (_limited(user) and any(names)):
+        return [False] * len(names)
+    async with platform_runtime.tenant_connection(user) as conn:
+        if not user.farm_scope_loaded:  # v287 is not applied: the scope stays off
+            return [False] * len(names)
+        rows = await conn.fetch(
+            "SELECT field_id, public.sc_field_writable(field_id) AS writable FROM fields"
+            " WHERE field_id = ANY($1::text[])",
+            sorted({name for name in names if name}),
+        )
+    writable = {row["field_id"]: row["writable"] is True for row in rows}
+    return [
+        name is not None
+        and (name not in writable or (kind == "field.update" and not writable[name]))
+        for name, (kind, _) in zip(names, operations, strict=True)
+    ]
+
+
+def syncs_with(user, operation) -> bool:
+    """Whether a waiting offline operation may be carried out in the caller's request. With the farm
+    scope on, an edit of a field waits for the person who made it: under someone else's farms it
+    touches no row and would be closed as a conflict, and under the owner's it would pass a farm
+    its author has lost."""
+    return (
+        not enforcement_requested()
+        or operation.kind != "field.update"
+        or str(operation.user_id) == str(user.user_id)
+    )
+
+
 async def visible_rows(user, rows: list, field=lambda row: row.get("field_id")) -> list:
     """``rows`` read from another service, without those on a field the caller may not see."""
     seen = await visible_fields(user, [field(row) for row in rows])
