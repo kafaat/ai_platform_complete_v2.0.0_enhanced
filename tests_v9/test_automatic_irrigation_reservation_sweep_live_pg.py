@@ -2971,6 +2971,16 @@ async def test_a_run_that_opened_nothing_teaches_nothing(sealed_run, well):
     assert await run.passes() == {"ended": 1}
     await well.sweep()
     assert await _completions(run) == []
+    # The sweep does not list such a run. Asked by name, the answer is no, not an error.
+    import api.irrigation_automatic_reservation as reservation
+    from api.platform_runtime import tenant_connection
+
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+    async with tenant_connection(well._user()) as conn:
+        over, openings, _ = await reservation.openings_of_run(conn, **said)
+        assert over and set(openings.values()) == {reservation.NEVER_OPENED}
+        assert await well.rt._emit_run_completion(conn, **said) is False
 
 
 async def test_the_completion_of_a_run_only_points_to_its_bookings(sealed_run, well):

@@ -829,7 +829,7 @@ _SUBJECT = ["tenant_id", "field_id", "season_id", "decision_id"]
 
 @pytest.mark.parametrize("who", [*_SUBJECT, "execution_plan_id", "authorization_id", "content"])
 def test_openings_of_two_subjects_are_not_one_run(who, monkeypatch):
-    """Each proved by itself, one plan and one authorization: only the subject differs."""
+    """Each proved by itself: only the one named thing differs."""
     from dataclasses import replace
 
     import api.irrigation_closed_loop_learning as learning
@@ -852,6 +852,32 @@ def test_openings_of_two_subjects_are_not_one_run(who, monkeypatch):
         openings[1] = (replace(openings[1][0], **{who: "another"}), openings[1][1])
     with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
         learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
+
+
+def test_openings_of_two_decision_texts_are_not_one_run():
+    """The second opening is proved by itself too, against another text of the same decision."""
+    from dataclasses import replace
+
+    from api.irrigation_closed_loop_learning import (
+        build_automatic_delivery_evidence,
+        build_automatic_run_evidence,
+    )
+
+    first, (plan, booking) = _opening(1, 90), _opening(2, 60)
+    build_automatic_run_evidence(
+        [first, (plan, booking)], signed_openings=2, end_reason="completed"
+    )
+    another = "0" * 64
+    assert plan.decision_content_digest != another
+    plan = replace(plan, decision_content_digest=another)
+    truth = booking["truth"]
+    lineage = truth["source_lineage"] | {"decision_content_digest": another}
+    booking = booking | {"truth": truth | {"source_lineage": lineage}}
+    build_automatic_delivery_evidence(plan=plan, reconciliation=booking)
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        build_automatic_run_evidence(
+            [first, (plan, booking)], signed_openings=2, end_reason="completed"
+        )
 
 
 def test_a_completed_run_holds_every_signed_opening():
