@@ -4736,7 +4736,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/crop_twin.py",
-    "line": 253,
+    "line": 254,
     "method": "POST",
     "path": "/api/v1/crop-twin/compose",
     "handler": "compose_crop_twin",
@@ -4745,7 +4745,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/crop_twin.py",
-    "line": 311,
+    "line": 312,
     "method": "POST",
     "path": "/api/v1/crop-twin/decision-candidate",
     "handler": "crop_decision_candidate_endpoint",
@@ -4754,7 +4754,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/crop_twin.py",
-    "line": 502,
+    "line": 515,
     "method": "POST",
     "path": "/api/v1/crop-twin/decision",
     "handler": "crop_decision_endpoint",
@@ -4763,7 +4763,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/crop_twin.py",
-    "line": 629,
+    "line": 642,
     "method": "POST",
     "path": "/api/v1/crop-twin/decision/profit-aware",
     "handler": "profit_aware_decision_endpoint",
@@ -4835,7 +4835,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 153,
+    "line": 154,
     "method": "POST",
     "path": "/api/v1/decision/unified",
     "handler": "unified_decision_endpoint",
@@ -4844,7 +4844,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 222,
+    "line": 227,
     "method": "POST",
     "path": "/api/v1/decision/dispatch/evaluate",
     "handler": "evaluate_dispatch_endpoint",
@@ -4853,7 +4853,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 270,
+    "line": 275,
     "method": "POST",
     "path": "/api/v1/decision/dispatch/execute",
     "handler": "execute_dispatch_endpoint",
@@ -4862,7 +4862,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 431,
+    "line": 436,
     "method": "POST",
     "path": "/api/v1/decision/dispatch/consume",
     "handler": "consume_dispatch_queue",
@@ -4871,7 +4871,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 484,
+    "line": 489,
     "method": "GET",
     "path": "/api/v1/decision/dispatch/decisions",
     "handler": "list_dispatch_decisions",
@@ -4880,7 +4880,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 519,
+    "line": 524,
     "method": "GET",
     "path": "/api/v1/decision/dispatch/queue",
     "handler": "list_dispatch_queue",
@@ -4889,7 +4889,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 580,
+    "line": 585,
     "method": "POST",
     "path": "/api/v1/decision/ledger",
     "handler": "record_execution_outcome",
@@ -4898,7 +4898,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 677,
+    "line": 682,
     "method": "GET",
     "path": "/api/v1/decision/ledger",
     "handler": "list_execution_ledger",
@@ -5330,7 +5330,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 200,
+    "line": 212,
     "method": "GET",
     "path": "/api/v1/economics/cost-categories",
     "handler": "economics_categories_endpoint",
@@ -5339,7 +5339,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 206,
+    "line": 218,
     "method": "POST",
     "path": "/api/v1/economics/feasibility",
     "handler": "economics_feasibility_endpoint",
@@ -5348,7 +5348,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 324,
+    "line": 342,
     "method": "GET",
     "path": "/api/v1/economics/break-even",
     "handler": "economics_break_even_endpoint",
@@ -5636,7 +5636,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_ai_context.py",
-    "line": 602,
+    "line": 604,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/ai-context-pack",
     "handler": "field_ai_context_pack",
@@ -6770,7 +6770,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 303,
+    "line": 309,
     "method": "POST",
     "path": "/internal/events/ai-advice",
     "handler": "internal_ai_advice_event",
@@ -10001,7 +10001,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/soil_profile.py",
-    "line": 65,
+    "line": 67,
     "method": "POST",
     "path": "/v1/soil/suitability",
     "handler": "soil_suitability",
@@ -10010,7 +10010,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/soil_profile.py",
-    "line": 76,
+    "line": 78,
     "method": "GET",
     "path": "/v1/soil/soilgrids",
     "handler": "soil_from_soilgrids",

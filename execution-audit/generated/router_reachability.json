@@ -910,7 +910,7 @@
     },
     {
       "kind": "router",
-      "line": 51,
+      "line": 52,
       "module": "services.sahool-platform.api.routers.crop_twin",
       "node_id": "services.sahool-platform.api.routers.crop_twin:router",
       "route_count": 4,
@@ -964,7 +964,7 @@
     },
     {
       "kind": "router",
-      "line": 57,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.decision_dispatch",
       "node_id": "services.sahool-platform.api.routers.decision_dispatch:router",
       "route_count": 8,
@@ -1072,7 +1072,7 @@
     },
     {
       "kind": "router",
-      "line": 70,
+      "line": 82,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -1198,7 +1198,7 @@
     },
     {
       "kind": "router",
-      "line": 36,
+      "line": 37,
       "module": "services.sahool-platform.api.routers.field_ai_context",
       "node_id": "services.sahool-platform.api.routers.field_ai_context:router",
       "route_count": 1,
@@ -2377,7 +2377,7 @@
     },
     {
       "kind": "router",
-      "line": 25,
+      "line": 27,
       "module": "services.soil-service.routers.soil_profile",
       "node_id": "services.soil-service.routers.soil_profile:router",
       "route_count": 2,
@@ -2565,7 +2565,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 100,
+  "include_edge_count": 101,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -3036,6 +3036,15 @@
       "target": null
     },
     {
+      "expression": "router",
+      "line": 230,
+      "module": "services/sahool-platform/tests/test_irrigation_design_scenarios.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_irrigation_design_scenarios:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "network.router",
       "line": 16,
       "module": "services/sahool-platform/tests/test_irrigation_network_topology.py",
@@ -3468,7 +3477,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "108e47915bead2fda41c27fa46bf00f61ad75fc2b3275e1d18cb43e414be0145",
+  "inventory_sha256": "319382b41d2fc9a3f4ed3b88f2c3233c2f4d90593c30721bafb402661602e9a0",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -4154,7 +4163,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 51,
+      "line": 52,
       "module": "services.sahool-platform.api.routers.crop_twin",
       "node_id": "services.sahool-platform.api.routers.crop_twin:router",
       "route_count": 4,
@@ -4214,7 +4223,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 57,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.decision_dispatch",
       "node_id": "services.sahool-platform.api.routers.decision_dispatch:router",
       "route_count": 8,
@@ -4334,7 +4343,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 70,
+      "line": 82,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -4474,7 +4483,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 36,
+      "line": 37,
       "module": "services.sahool-platform.api.routers.field_ai_context",
       "node_id": "services.sahool-platform.api.routers.field_ai_context:router",
       "route_count": 1,
@@ -5714,7 +5723,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 25,
+      "line": 27,
       "module": "services.soil-service.routers.soil_profile",
       "node_id": "services.soil-service.routers.soil_profile:router",
       "route_count": 2,
@@ -5879,7 +5888,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 89,
+  "unresolved_include_count": 90,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6232,6 +6241,14 @@
       "module": "services.sahool-platform.tests.test_irrigation_commissioning_runtime",
       "source": null,
       "target_expression": "routes.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_irrigation_design_scenarios.py",
+      "line": 230,
+      "module": "services.sahool-platform.tests.test_irrigation_design_scenarios",
+      "source": null,
+      "target_expression": "router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

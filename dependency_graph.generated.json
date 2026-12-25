@@ -1,5 +1,5 @@
 {
-  "edge_count": 1507,
+  "edge_count": 1508,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -5193,6 +5193,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/scouting_pins.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/soil_hydraulic_client.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15090,7 +15100,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 872,
+    "READS": 873,
     "ROUTES_TO": 86,
     "WRITES": 474
   },
@@ -15107,8 +15117,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1348,
-      "resolved": 1346,
+      "observed": 1349,
+      "resolved": 1347,
       "unresolved_component_paths": 0
     }
   }
