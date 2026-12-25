@@ -4,6 +4,7 @@
 // إنجاز فعليّ عبر useCompleteTask (PATCH)، حالات موحّدة (StateViews)، وأزرار
 // محكومة بالدور (RBAC: المُشاهِد لا يُعدّل). لا تلفيق.
 // ═══════════════════════════════════════════════════════════════
+import { CorrectiveFindings } from './CorrectiveFindings';
 import { InspectionHandoff } from './InspectionHandoff';
 import { TaskCostTrace, TaskExpenseLink } from './TaskCostTrace';
 import { useState } from 'react';
@@ -207,7 +208,8 @@ export default function TasksPage() {
               معرّف المهمة <code dir="ltr" className="select-all">{task.task_id}</code>
             </div>
             {task.field_id && <button type="button" onClick={() => setObservationTask(task)} className="my-2 rounded border px-3 py-1 text-sm">مشاهدات الري والفحص</button>}
-            {task.source_scouting_pin_id && <InspectionHandoff fieldId={task.field_id} taskId={task.task_id} />}
+            {task.source_scouting_pin_id && <><InspectionHandoff fieldId={task.field_id} taskId={task.task_id} />
+              <CorrectiveFindings fieldId={task.field_id} taskId={task.task_id} /></>}
             {task.notes && <p className="text-xs leading-relaxed mb-2" style={{ color: T.brownSoft }}>{task.notes}</p>}
             <div className="flex flex-wrap items-center gap-3 text-[11px]" style={{ color: T.faint }}>
               {task.recommended_date && <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{task.recommended_date}</span>}
