@@ -999,6 +999,21 @@
     },
     {
       "approval_required": false,
+      "capability_id": "decision-service.automatic-runs.live",
+      "consumers": [],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /v1/automatic-runs/live"
+      ],
+      "idempotency_required": false,
+      "kind": "query",
+      "owner": "decision-service",
+      "producer": "decision-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "decision-service.context-snapshots",
       "consumers": [],
       "curated": false,
@@ -1143,6 +1158,21 @@
       ],
       "idempotency_required": false,
       "kind": "query",
+      "owner": "decision-service",
+      "producer": "decision-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
+      "capability_id": "decision-service.dispatch-authorizations.dispatch_authorization_id.automatic-run",
+      "consumers": [],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
       "owner": "decision-service",
       "producer": "decision-service",
       "required_context": []
@@ -15949,6 +15979,7 @@
           "activation_evidence_receipts",
           "activation_evidence_revocations",
           "decision_agronomic_context_snapshots",
+          "decision_automatic_irrigation_runs",
           "decision_consumer_heartbeats",
           "decision_context_compositions",
           "decision_dispatch_authorizations",
@@ -18134,7 +18165,7 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 856,
+    "capabilities": 858,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 101,
     "capabilities_idempotent": 82,
@@ -18145,9 +18176,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1206,
+    "route_rows": 1208,
     "ui_waivers": 55,
-    "unique_method_path": 1082
+    "unique_method_path": 1084
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18410,7 +18441,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "be5815a9a0a3c626df6fbc72c848533ba33028baab44e771f596dafcc0e2d4c1",
+  "fingerprint": "b8dfe64b8bc4cc634888305322fe086789feadb56421d4d18fb9bd1c3e464c51",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18464,7 +18495,7 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1507,
+      "edge_count": 1508,
       "failures": [],
       "passed": true,
       "relation_counts": {
@@ -18473,7 +18504,7 @@
         "EMITS": 3,
         "READS": 872,
         "ROUTES_TO": 86,
-        "WRITES": 474
+        "WRITES": 475
       }
     },
     "u3_wiring_ownership": {

@@ -4,11 +4,11 @@
     "component_file_counts": {
       "frontend": 905,
       "grafana": 5,
-      "migrations": 375,
+      "migrations": 377,
       "mobile": 674,
       "prometheus": 3,
       "scripts": 546,
-      "services": 2570,
+      "services": 2572,
       "shared": 223,
       "tests": 188
     }
@@ -35,7 +35,7 @@
     "shared/runtime_worker_contracts.py",
     "scripts/workers/run_phase_runtime_worker.sh"
   ],
-  "file_count": 9354,
+  "file_count": 9358,
   "missing_required_assets": [],
   "release_name": "SAHOOL_PHASE12_PRODUCTION_CANDIDATE_2026.06.26-rc.16",
   "required_files": [
@@ -133,5 +133,5 @@
     "bash scripts/chaos/run_chaos_tests.sh",
     "bash scripts/recovery/recovery_smoke.sh"
   ],
-  "total_size_bytes": 130172847
+  "total_size_bytes": 130453177
 }

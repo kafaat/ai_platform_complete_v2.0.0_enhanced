@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "2cf2ab1f156948d66b20ec7427da4a2b8d4725597d362279abed0db6cd8d26cf",
+  "inventory_sha256": "b90ed3c665decbee2a2e9f08f5704b410b155f383477af6da5f3eb03ba26123c",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "628beefb270a4049156e066fcf47d08bc7d84aa8a50a315641f996eb48ad184f"
+    "policy_sha256": "b1fef8718bda90620f1dba5ca7712858fddce87016989c6008b3bb1068c8297a"
   },
   "routes": [
     {
@@ -1922,7 +1922,7 @@
     {
       "classification": "domain",
       "function": "queue_status",
-      "line": 22,
+      "line": 23,
       "method": "GET",
       "path": "/api/v1/queue/status",
       "source": "api/routers/queue.py"
@@ -2194,7 +2194,7 @@
     {
       "classification": "domain",
       "function": "sync_manifest",
-      "line": 90,
+      "line": 95,
       "method": "GET",
       "path": "/api/v1/sync/manifest",
       "source": "api/routers/sync.py"
@@ -2202,7 +2202,7 @@
     {
       "classification": "domain",
       "function": "sync_status",
-      "line": 100,
+      "line": 105,
       "method": "GET",
       "path": "/api/v1/sync/status",
       "source": "api/routers/sync.py"
@@ -4122,7 +4122,7 @@
     {
       "classification": "domain",
       "function": "observations",
-      "line": 54,
+      "line": 55,
       "method": "POST",
       "path": "/api/v1/observations",
       "source": "api/routers/observations.py"
@@ -4330,7 +4330,7 @@
     {
       "classification": "domain",
       "function": "sync",
-      "line": 122,
+      "line": 129,
       "method": "POST",
       "path": "/api/v1/sync",
       "source": "api/routers/sync.py"
@@ -4634,7 +4634,7 @@
     {
       "classification": "domain",
       "function": "internal_ai_advice_event",
-      "line": 302,
+      "line": 306,
       "method": "POST",
       "path": "/internal/events/ai-advice",
       "source": "api/routers/internal_service.py"

@@ -543,6 +543,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
         "tests_v9/test_actuator_open_duration_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
@@ -555,6 +556,11 @@
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
       "test_evidence_attribution": [
+        {
+          "evidence_type": "integration",
+          "path": "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
+          "signal": "pytest.mark.integration"
+        },
         {
           "evidence_type": "unit",
           "path": "services/decision-service/tests/test_execution_plan_boundary_normalisation.py",
@@ -755,6 +761,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_snapshot_id_validation.py"
       ],
       "learning_linked": false,
@@ -768,6 +775,11 @@
           "evidence_type": "unit",
           "path": "services/actuator-service/test_actuator_delivery_state_20261103.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -6323,6 +6335,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "tests_v9/test_automatic_run_source_live_pg.py",
         "tests_v9/test_irrigation_measured_evidence_journey_live_pg.py"
       ],
       "learning_linked": false,
@@ -6361,6 +6374,11 @@
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_manual_irrigation_source_boundary.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_automatic_run_source_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",

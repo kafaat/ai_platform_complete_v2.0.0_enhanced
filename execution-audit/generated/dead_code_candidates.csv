@@ -11,7 +11,7 @@ high,sahool-platform,class,_Day,services/sahool-platform/tests/test_season_spati
 low,agriai-engine,function,_request_validation_error,services/agriai-engine/main.py,125,0,review_before_delete,False,True,False
 low,ai-agronomist,function,observe_advisor_request,services/ai_agronomist/main.py,127,0,review_before_delete,False,True,False
 low,auth,function,tenant_header_middleware,services/auth/main.py,432,0,review_before_delete,False,True,False
-low,decision-service,function,_service_token_guard,services/decision-service/main.py,181,0,review_before_delete,False,True,False
+low,decision-service,function,_service_token_guard,services/decision-service/main.py,183,0,review_before_delete,False,True,False
 low,decision-service,function,_require_live_when_certifying,services/decision-service/tests/test_eligibility_assessment_live_pg.py,119,0,review_before_delete,False,False,True
 low,decision-service,function,mirror_runtime,services/decision-service/tests/test_p4_decision_service_runtime.py,12,0,review_before_delete,False,False,True
 low,decision-service,function,_clean_policy_env,services/decision-service/tests/test_sod_single_operator_self_approval.py,32,0,review_before_delete,False,False,True
@@ -233,7 +233,7 @@ medium,sahool-platform,class,JsonModelRegistry,services/sahool-platform/core/mlo
 medium,sahool-platform,function,should_promote,services/sahool-platform/core/mlops_runtime.py,86,0,review_before_delete,False,False,False
 medium,sahool-platform,function,detect_metric_drift,services/sahool-platform/core/mlops_runtime.py,102,0,review_before_delete,False,False,False
 medium,sahool-platform,function,multi_season_summary,services/sahool-platform/core/multi_season_analytics.py,275,0,review_before_delete,False,False,False
-medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,388,0,review_before_delete,False,False,False
+medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,392,0,review_before_delete,False,False,False
 medium,sahool-platform,function,propagate_add,services/sahool-platform/core/provenance.py,124,0,review_before_delete,False,False,False
 medium,sahool-platform,class,ReferenceProvenance,services/sahool-platform/core/rag/production_qdrant.py,266,0,review_before_delete,False,False,False
 medium,sahool-platform,class,HttpEmbeddingProvider,services/sahool-platform/core/rag/production_qdrant.py,809,0,review_before_delete,False,False,False
