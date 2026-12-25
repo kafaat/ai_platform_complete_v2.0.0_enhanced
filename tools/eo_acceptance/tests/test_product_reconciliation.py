@@ -156,3 +156,102 @@ def test_the_comparison_reports_products_and_refuses_an_ambiguous_one():
     report = stac.compare(twice, copy.deepcopy(twice))
     assert report["products"]["counts"] == {"AMBIGUOUS": 2}
     assert not report["correctness_pass"]
+
+
+FOLDER = "/eodata/Sentinel-2/MSI/L2A/2026/10/08/" + NAME + ".SAFE"
+UUID = "ac7fcc79-02d6-4ee5-9375-8ab3c5c403b4"
+
+
+def cdse(swap=("", ""), **properties):
+    """An item as the Copernicus catalogue writes it; ``swap`` alters its file addresses."""
+    granule = "GRANULE/L2A_T38PMA_A058991_20261008T074434/IMG_DATA/R10m/T38PMA_20261008T074431_B04_10m.jp2"
+    nodes = "".join(f"/Nodes({part})" for part in (NAME + ".SAFE", *granule.split("/")))
+    https = f"https://download.dataspace.copernicus.eu/odata/v1/Products({UUID}){nodes}/$value"
+    given = {
+        "platform": "sentinel-2a",
+        "product:type": "S2MSI2A",
+        "processing:version": "05.13",
+        "processing:datetime": "2026-10-08T10:59:06.000000Z",
+        "sat:relative_orbit": 49,
+        "sat:absolute_orbit": 58991,
+        "grid:code": "MGRS-38PMA",
+    }
+    found = item(NAME, **(given | properties))
+    asset = {
+        "href": f"s3:/{FOLDER}/{granule}".replace(*swap),
+        "alternate": {"https": {"href": https.replace(*swap)}},
+    }
+    return {**found, "assets": {"B04_10m": asset}}
+
+
+def odata(**changed):
+    return {
+        "Id": UUID,
+        "Name": NAME + ".SAFE",
+        "S3Path": FOLDER,
+        "ContentDate": {"Start": "2026-10-08T07:44:31.024000Z"},
+        **changed,
+    }
+
+
+def test_an_item_whose_files_and_properties_agree_with_its_name_is_matched():
+    assert only(cdse(), item(NAME))[0] == only(item(NAME), cdse())[0] == "MATCHED"
+    assert only(cdse(), cdse()) == ("MATCHED", "SAME_PRODUCT_NAME")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"processing:version": "05.14"},
+        {"processing:datetime": "2026-11-20T03:15:00Z"},
+        {"product:type": "S2MSI1C"},
+        {"sat:absolute_orbit": 58992},
+        {"swap": (NAME, NEXT_TILE)},
+        {"swap": (NAME, REPROCESSED)},
+        {"swap": ("L2A/2026/10/08", "L2A/2026/10/09")},
+        {"swap": ("/MSI/L2A/", "/MSI/L1C/")},
+        {"swap": ("L2A_T38PMA_A", "L2A_T38PKB_A")},
+        {"swap": ("_A058991_", "_A000001_")},
+        {"swap": ("T38PMA_20261008T074431_B04", "T38PMA_20261009T074431_B04")},
+        {"swap": ("_B04_10m.jp2", "_B08_10m.jp2")},
+        {"swap": ("_B04_10m.jp2", "_B04_20m.jp2")},
+    ],
+)
+def test_files_or_properties_of_another_product_prove_nothing(said):
+    assert only(cdse(**said), item(NAME)) == ("UNRESOLVED", "IDENTITY_CONTRADICTORY")
+    assert only(item(NAME), cdse(**said)) == ("UNRESOLVED", "CANDIDATE_WITHOUT_IDENTITY")
+
+
+def test_the_file_catalogue_and_the_item_catalogue_name_the_same_product():
+    record = stac.odata_item(odata())
+    assert only(record, cdse()) == ("MATCHED", "SAME_PRODUCT_NAME")
+    shifted = {"Start": "2026-10-08T10:44:31.024000+03:00"}
+    assert only(stac.odata_item(odata(ContentDate=shifted)), cdse())[0] == "MATCHED"
+
+
+@pytest.mark.parametrize(
+    ("changed", "reason"),
+    [
+        ({"Id": UUID.replace("ac7f", "ac7e")}, "IDENTITY_DISAGREES"),
+        # Below the second: the same name, another start of the capture.
+        ({"ContentDate": {"Start": "2026-10-08T07:44:31.999000Z"}}, "IDENTITY_DISAGREES"),
+        ({"S3Path": FOLDER.replace(NAME, NEXT_TILE)}, "IDENTITY_CONTRADICTORY"),
+        ({"S3Path": FOLDER.replace("10/08", "10/09")}, "IDENTITY_CONTRADICTORY"),
+        ({"ContentDate": {"Start": "2026-10-09T07:44:31.024Z"}}, "IDENTITY_CONTRADICTORY"),
+    ],
+)
+def test_a_file_record_that_disagrees_is_not_matched(changed, reason):
+    assert only(stac.odata_item(odata(**changed)), cdse()) == ("UNRESOLVED", reason)
+
+
+def test_a_file_record_without_its_parts_is_unresolved_and_not_an_error():
+    for odd in ({}, {"Name": None, "ContentDate": None, "S3Path": 5, "Id": 7}):
+        assert only(stac.odata_item(odd), cdse())[0] == "UNRESOLVED"
+
+
+def test_two_processings_without_a_name_are_not_the_same_product():
+    """Every other part agrees; the stated processing time tells them apart."""
+    first = cog(**{"processing:datetime": "2026-10-08T10:59:06Z"})
+    assert only(first, item(NAME))[0] == "MATCHED"
+    assert only(first, item(SPLIT)) == ("AMBIGUOUS", "ONLY_ANOTHER_PROCESSING")
+    assert only(first, item(SPLIT), item(NAME))[0] == "MATCHED"
