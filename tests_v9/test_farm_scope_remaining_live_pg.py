@@ -646,6 +646,96 @@ def test_no_valve_is_registered_on_another_tenants_field(monkeypatch, flag):
     _run(monkeypatch, flag, case)
 
 
+@FLAGS
+def test_no_valve_is_registered_with_another_tenants_device(monkeypatch, flag):
+    """The owner table proves a device belongs to the tenant, before any valve or event write."""
+
+    async def case(w):
+        async with World(w.mp, flag, w.decision_url, w.strict) as other:
+            own_device = f"act-{w.tag}"
+            foreign_device = f"act-{other.tag}"
+            for tenant, device in ((w, own_device), (other, foreign_device)):
+                await tenant.admin.execute(
+                    "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
+                    " VALUES ($1, $2::uuid, $1, 'actuator', $3)",
+                    device,
+                    tenant.tenant,
+                    tenant.field["a"],
+                )
+            before = [await _irrigation(tenant) for tenant in (w, other)]
+            for who in ("owner", "a"):
+                for device in (foreign_device, f"missing-{w.tag}"):
+                    for key in (None, str(uuid.uuid4())):
+                        body = {"name": "invalid", "field_id": w.field["a"], "device_id": device}
+                        answer = await _keyed(w, who, VALVES, body, key)
+                        assert _code(answer) == (404, "device_not_found")
+            assert [await _irrigation(tenant) for tenant in (w, other)] == before
+
+            for device in (own_device, None):
+                body = {"name": "allowed", "field_id": w.field["a"], "device_id": device}
+                key = str(uuid.uuid4())
+                answer = await _keyed(w, "a", VALVES, body, key)
+                assert answer.status_code == 201, answer.text
+                valve_id = answer.json()["valve_id"]
+                assert (
+                    await w.admin.fetchval(
+                        "SELECT device_id FROM irrigation_valves WHERE valve_id = $1", valve_id
+                    )
+                    == device
+                )
+                after = await _irrigation(w)
+                replay = await _keyed(w, "a", VALVES, body, key)
+                assert replay.status_code == 201
+                assert replay.json() == answer.json()
+                assert await _irrigation(w) == after
+
+    _run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_two_tenants_registering_valves_at_once_keep_to_their_own_devices(monkeypatch, flag):
+    """Requests of both tenants share the pool: each is judged by its own tenant's devices."""
+
+    async def case(w):
+        async with World(w.mp, flag, w.decision_url, w.strict) as other:
+            device = {w: f"act-{w.tag}", other: f"act-{other.tag}"}
+            for tenant, name in device.items():
+                await tenant.admin.execute(
+                    "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
+                    " VALUES ($1, $2::uuid, $1, 'actuator', $3)",
+                    name,
+                    tenant.tenant,
+                    tenant.field["a"],
+                )
+            sent = [(at, of) for _ in range(6) for at in (w, other) for of in (w, other)]
+            answers = await asyncio.gather(
+                *(
+                    _keyed(
+                        at,
+                        "a" if turn % 2 else "owner",
+                        VALVES,
+                        {"name": "v", "field_id": at.field["a"], "device_id": device[of]},
+                        str(uuid.uuid4()),
+                    )
+                    for turn, (at, of) in enumerate(sent)
+                )
+            )
+            for (at, of), answer in zip(sent, answers, strict=True):
+                if at is of:
+                    assert answer.status_code == 201, answer.text
+                else:
+                    assert _code(answer) == (404, "device_not_found")
+            for tenant, name in device.items():
+                stored = await tenant.admin.fetch(
+                    "SELECT device_id FROM irrigation_valves"
+                    " WHERE tenant_id = $1::uuid AND device_id IS NOT NULL",
+                    tenant.tenant,
+                )
+                assert [row["device_id"] for row in stored] == [name] * 6
+
+    _run(monkeypatch, flag, case)
+
+
 async def _keyed(w: World, who: str, path: str, body: dict, key: str | None = None):
     headers = {**w.headers[who], **({"Idempotency-Key": key} if key else {})}
     return await w.platform.request("POST", path, json=body, headers=headers)

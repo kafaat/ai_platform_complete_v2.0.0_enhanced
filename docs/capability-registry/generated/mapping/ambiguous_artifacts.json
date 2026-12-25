@@ -4963,6 +4963,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/decision_service_client.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SOIL-001",
+        "score": 8,
+        "signals": [
+          "content:Soil profile",
+          "dedup:Soil profile=soil profile"
+        ]
+      },
+      {
+        "capability_id": "DEC-005",
+        "score": 8,
+        "signals": [
+          "content:Dispatch authorization",
+          "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/farm_economics.py",
     "kind": "backend",
     "candidates": [
@@ -6925,6 +6947,36 @@
     ]
   },
   {
+    "path": "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "DEC-005",
+        "score": 8,
+        "signals": [
+          "content:Dispatch authorization",
+          "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_automation_register_tenant_isolation.py",
     "kind": "tests",
     "candidates": [
@@ -7865,20 +7917,20 @@
     "kind": "tests",
     "candidates": [
       {
+        "capability_id": "WX-002",
+        "score": 9,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
         "capability_id": "SEC-001",
         "score": 9,
         "signals": [
           "content:rls",
           "content:tenant isolation"
-        ]
-      },
-      {
-        "capability_id": "WX-002",
-        "score": 8,
-        "signals": [
-          "content:forecast",
-          "content:Weather forecast",
-          "dedup:Weather forecast=weather forecast"
         ]
       }
     ]

@@ -2628,7 +2628,7 @@
       "kind": "lineage_stage",
       "stage": "plan",
       "order": 5,
-      "evidence_count": 70,
+      "evidence_count": 71,
       "owners": [
         "actuator-service",
         "database",
@@ -2689,6 +2689,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_engineering_workspace.py",
         "services/sahool-platform/api/irrigation_manual_execution.py",
+        "services/sahool-platform/api/irrigation_models.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/phase9_autonomous_farm_os.py",
@@ -4310,7 +4311,7 @@
         "shared/test_marketplace_plugin_runtime.py"
       ],
       "source_evidence_count": 535,
-      "target_evidence_count": 70,
+      "target_evidence_count": 71,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4370,7 +4371,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "shared/iot_execution_runtime.py"
       ],
-      "source_evidence_count": 70,
+      "source_evidence_count": 71,
       "target_evidence_count": 346,
       "static_supported": true,
       "runtime_verified": false
@@ -4564,5 +4565,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "600bd4668cbc73e8ca38904ba938c309b7679365b65335240ba38d94e2abb8d3"
+  "content_sha256": "e67f7a5f4a7b5eb460ef8fa6eef65f1e3a0dbfe99874e6db7824ba0b6d93b8d1"
 }

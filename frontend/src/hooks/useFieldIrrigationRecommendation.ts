@@ -39,6 +39,18 @@ export interface IrrigationRecommendationInputs {
   ledger_age_hours: number | null;
   crop: string | null;
   stage: string;
+  /** هل كلّ ماء الحقل محسوب في استنزافه ('recorded')؛ غيابه/null = لم يُعلَن، لا «مُسجَّل». */
+  applied_water_status?: string | null;
+  /** لماذا أُوقِف رصيد الحقل وما الذي يُحرِّره؛ null = لا ماء معروف خارج الرصيد. */
+  applied_water_hold?: AppliedWaterHold | null;
+}
+
+/** ``hold_in_words`` في الخادم: نصٌّ للإنسان، والرموز والتواريخ في مفاتيحها. */
+export interface AppliedWaterHold {
+  field_id: string;
+  field_name: string | null;
+  reasons: { code: string; text_ar: string; ledger_date?: string; record?: string }[];
+  message_ar: string;
 }
 
 export type WaterStressClass = 'normal' | 'watch' | 'critical' | null;
