@@ -67,10 +67,10 @@ logger = logging.getLogger("sahool.irrigation_mpc")
 
 class ForecastDayIn(BaseModel):
     # حدود صارمة على العقد (422 مبكّراً بدل تمرير قيم فيزيائيّة غير قانونيّة للنواة).
-    et0_mm: float = Field(ge=0)
-    kc: float = Field(ge=0)
-    rain_mm: float = Field(default=0.0, ge=0)
-    runoff_mm: float = Field(default=0.0, ge=0)
+    et0_mm: FiniteNumber = Field(ge=0)
+    kc: FiniteNumber = Field(ge=0)
+    rain_mm: FiniteNumber = Field(default=0.0, ge=0)
+    runoff_mm: FiniteNumber = Field(default=0.0, ge=0)
 
 
 class MpcPlanRequest(FiniteNumericInput):
@@ -83,16 +83,16 @@ class MpcPlanRequest(FiniteNumericInput):
 
     field_id: str = Field(min_length=1)
     forecast: list[ForecastDayIn] = Field(min_length=1)
-    taw_mm: float = Field(gt=0)
-    raw_fraction: float = Field(default=0.5, gt=0, le=1)
-    initial_depletion_mm: float | None = Field(default=None, ge=0)  # مُمرَّراً ⇒ محاكاة
+    taw_mm: FiniteNumber = Field(gt=0)
+    raw_fraction: FiniteNumber = Field(default=0.5, gt=0, le=1)
+    initial_depletion_mm: FiniteNumber | None = Field(default=None, ge=0)  # مُمرَّراً ⇒ محاكاة
     season_id: str | None = None
     crop: str | None = None
     growth_stage: str | None = None
-    yield_floor_ratio: float | None = Field(default=None, ge=0, le=1)
-    max_application_mm: float | None = Field(default=None, ge=0)
-    season_budget_mm: float | None = Field(default=None, ge=0)
-    water_price_per_m3: float | None = Field(default=None, ge=0)
+    yield_floor_ratio: FiniteNumber | None = Field(default=None, ge=0, le=1)
+    max_application_mm: FiniteNumber | None = Field(default=None, ge=0)
+    season_budget_mm: FiniteNumber | None = Field(default=None, ge=0)
+    water_price_per_m3: FiniteNumber | None = Field(default=None, ge=0)
     depletion_confidence: FiniteNumber | None = Field(default=None, ge=0, le=1)
     submit: bool = False  # Legacy compatibility: simulation submissions are rejected.
 

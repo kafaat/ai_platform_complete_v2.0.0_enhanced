@@ -26,6 +26,7 @@ Run: ``TEST_DATABASE_ADMIN_URL=… TEST_DATABASE_URL=… pytest -m integration <
 
 from __future__ import annotations
 
+import asyncio
 import datetime as _dt
 import json
 import os
@@ -505,6 +506,63 @@ async def test_bridge_does_not_submit_a_stale_row_after_ledger_commit(monkeypatc
         else:
             assert len(entries) == 1
             assert entries[0]["depletion_mm"] == (await live.today_row())["depletion_mm"]
+
+
+async def test_a_correction_still_committing_stops_the_proposal(monkeypatch):
+    """The check waits for the field's lock: without it the row still looks unchanged."""
+    from api import water_decision_bridge as bridge
+    from api.water_ledger_compute import lock_field_ledger
+
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "UPDATE water_ledger SET depletion_mm=80.0 WHERE field_id=$1 AND ledger_date=$2",
+            live.field_id,
+            _today() - _dt.timedelta(days=1),
+        )
+        entries, open_write = [], []
+        conn = await live.app_pool.acquire()
+
+        def enabled():
+            if not open_write:
+                open_write.append(asyncio.ensure_future(correct()))
+            return True
+
+        started = asyncio.Event()
+
+        async def correct():
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", live.tenant)
+                await lock_field_ledger(conn, live.field_id)
+                await conn.execute(
+                    "UPDATE water_ledger SET depletion_mm=0, deficit_mm=0"
+                    " WHERE field_id=$1 AND ledger_date=$2",
+                    live.field_id,
+                    _today(),
+                )
+                started.set()
+                await asyncio.sleep(0.5)
+
+        set_tenant = live.workers._set_tenant
+
+        async def after_the_write_began(c, tenant):
+            if open_write:
+                await started.wait()
+            await set_tenant(c, tenant)
+
+        async def candidate(*, entry, **_kw):
+            entries.append(entry)
+            return {"status": "disabled"}
+
+        monkeypatch.setattr(bridge, "bridge_enabled", enabled)
+        monkeypatch.setattr(bridge, "process_water_deficit", candidate)
+        monkeypatch.setattr(live.workers, "_set_tenant", after_the_write_began)
+        try:
+            await live.worker()
+            await open_write[0]
+        finally:
+            await live.app_pool.release(conn)
+        assert (await live.today_row())["depletion_mm"] == 0.0
+        assert entries == []
 
 
 async def test_negative_control_the_pre_fix_upsert_nulls_the_computed_balance(monkeypatch):

@@ -513,7 +513,7 @@ def test_no_measurement_is_negative_or_without_end(name, value):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("number", ["NaN", "Infinity", "-1e309"])
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-1e309", '"NaN"', '"1e309"', "-5"])
 @pytest.mark.parametrize("part", ["actual", "planned"])
 def test_a_number_json_cannot_hold_is_refused_and_not_a_server_error(part, number):
     """The refusal repeats what was sent, and an answer cannot hold such a number either."""
@@ -527,7 +527,11 @@ def test_a_number_json_cannot_hold_is_refused_and_not_a_server_error(part, numbe
         return {}
 
     name = {"actual": "actual_irrigation_mm", "planned": "recommended_irrigation_mm"}[part]
-    answer = TestClient(app).post("/", content=f'{{"{part}": {{"{name}": {number}}}}}')
+    answer = TestClient(app, raise_server_exceptions=False).post(
+        "/",
+        content=f'{{"{part}": {{"{name}": {number}}}}}',
+        headers={"Content-Type": "application/json"},
+    )
     assert answer.status_code == 422, answer.text
     assert TestClient(app).post("/", json={part: {name: 1.5}}).status_code == 200
 

@@ -225,6 +225,19 @@ describe('ExecutionFeedbackPage', () => {
     expect(lines.map((line) => line.textContent)).toEqual([text]);
   });
 
+  it('كلّ إيصالٍ لقرارٍ واحد له سطره', () => {
+    stub(qData({
+      ...SAMPLE,
+      decisions: [{ ...SAMPLE.decisions[0], execution_evidence: { deliveries: [
+        { planned_volume_m3: 100, applied_volume_m3: 40 }, { planned_volume_m3: 60, applied_volume_m3: 60 },
+      ] } }],
+    }));
+    render(<ExecutionFeedbackPage />);
+    expect(screen.getAllByText(/وصل الحقل/).map((line) => line.textContent)).toEqual([
+      'وصل الحقل 40 م³ من مخطَّط 100 م³', 'وصل الحقل 60 م³ من مخطَّط 60 م³',
+    ]);
+  });
+
   it('(و) بانر القراءة فقط + بانر الصدق provenance.note_ar حاضران', () => {
     stub(qData(SAMPLE));
     render(<ExecutionFeedbackPage />);

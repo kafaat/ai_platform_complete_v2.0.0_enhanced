@@ -429,10 +429,10 @@ async def record_decision(
 
 
 class OutcomePlannedIn(BaseModel):
-    recommended_irrigation_mm: float | None = None
+    recommended_irrigation_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     predicted_stress_days: int | None = Field(default=None, ge=0)
-    expected_yield_t_ha: float | None = None
-    season_budget_mm: float | None = None
+    expected_yield_t_ha: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    season_budget_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class OutcomeActualIn(BaseModel):

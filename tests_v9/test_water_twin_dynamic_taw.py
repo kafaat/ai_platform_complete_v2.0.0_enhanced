@@ -182,3 +182,19 @@ async def test_the_fields_own_twin_follows_the_stated_wetting_order(monkeypatch)
         result = await field_water_twin(req=req, field_id="f", user=None)
         end[early] = result["baseline"]["final_depletion_mm"]
     assert end == {True: pytest.approx(5.45, abs=0.01), False: 0.0}
+
+
+def test_an_explicit_scenario_keeps_its_own_wetting_order():
+    from api.routers.scenario import WaterTwinRequest, scenario_water_twin
+
+    req = WaterTwinRequest(
+        taw_mm=39,
+        raw_mm=23,
+        initial_depletion_mm=23,
+        days=[{"etc_mm": 5, "irrigation_mm": 40}],
+        scenario_kind="explicit",
+        scenario_days=[{"etc_mm": 5, "irrigation_mm": 40, "wetting_before_et": True}],
+    )
+    out = scenario_water_twin(req, user=None)
+    ends = [out[k]["states"][0]["depletion_mm"] for k in ("baseline", "scenario")]
+    assert ends == [0.0, 5.0]
