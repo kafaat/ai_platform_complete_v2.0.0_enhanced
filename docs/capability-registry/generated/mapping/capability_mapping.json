@@ -15,10 +15,10 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 51,
-    "files_scanned": 8393,
+    "files_scanned": 8395,
     "files_by_kind": {
       "backend": 1360,
-      "database": 424,
+      "database": 426,
       "governance": 92,
       "mobile": 431,
       "other": 2374,
@@ -29,10 +29,10 @@
     "ambiguous_artifacts": 318,
     "files_by_reading": {
       "python_functional": 4649,
-      "raw": 3744
+      "raw": 3746
     },
     "test_dependency_files": 2406,
-    "test_dependency_edges": 7988,
+    "test_dependency_edges": 7989,
     "test_dependency_bounded_files": 1376,
     "test_dependency_unresolved_relations": 26
   },
@@ -16047,25 +16047,25 @@
       "routes": [],
       "database": [
         {
-          "value": "as_applied_irrigation_runs @ tests_v9/test_automatic_as_applied_producer_live_pg.py:791",
+          "value": "as_applied_irrigation_runs @ tests_v9/test_automatic_as_applied_producer_live_pg.py:794",
           "score": 12
         }
       ],
       "events": [
         {
-          "value": "irrigation_as_applied.v1 @ services/sahool-platform/api/canonical_as_applied_irrigation.py:999",
+          "value": "irrigation_as_applied.v1 @ services/sahool-platform/api/canonical_as_applied_irrigation.py:1031",
           "score": 14
         },
         {
-          "value": "irrigation.closed_loop.completed @ services/sahool-platform/api/irrigation_closed_loop_runtime.py:1104",
+          "value": "irrigation.closed_loop.completed @ services/sahool-platform/api/irrigation_closed_loop_runtime.py:1139",
           "score": 12
         },
         {
-          "value": "irrigation.execution.completed @ services/sahool-platform/api/irrigation_closed_loop_runtime.py:300",
+          "value": "irrigation.execution.completed @ services/sahool-platform/api/irrigation_closed_loop_runtime.py:1001",
           "score": 12
         },
         {
-          "value": "irrigation.execution.completed @ services/sahool-platform/api/irrigation_closed_loop_runtime.py:966",
+          "value": "irrigation.execution.completed @ services/sahool-platform/api/irrigation_closed_loop_runtime.py:335",
           "score": 12
         },
         {
@@ -20999,7 +20999,7 @@
           "score": 14
         },
         {
-          "value": "as_applied_irrigation_runs @ tests_v9/test_automatic_as_applied_producer_live_pg.py:791",
+          "value": "as_applied_irrigation_runs @ tests_v9/test_automatic_as_applied_producer_live_pg.py:794",
           "score": 14
         },
         {
@@ -21039,6 +21039,22 @@
           ]
         },
         {
+          "path": "migrations/v334_as_applied_evidence_append_only.down.sql",
+          "score": 14,
+          "signals": [
+            "path:as applied",
+            "content:as applied"
+          ]
+        },
+        {
+          "path": "migrations/v334_as_applied_evidence_append_only.sql",
+          "score": 14,
+          "signals": [
+            "path:as applied",
+            "content:as applied"
+          ]
+        },
+        {
           "value": "irrigation_manual_executions @ migrations/v188_irrx1_verified_manual_as_applied_ledger_bridge.sql:2",
           "score": 12
         },
@@ -21065,7 +21081,7 @@
       ],
       "events": [
         {
-          "value": "irrigation_as_applied.v1 @ services/sahool-platform/api/canonical_as_applied_irrigation.py:999",
+          "value": "irrigation_as_applied.v1 @ services/sahool-platform/api/canonical_as_applied_irrigation.py:1031",
           "score": 14
         }
       ],
@@ -21131,7 +21147,7 @@
       "evidence_counts": {
         "backend": 1,
         "routes": 0,
-        "database": 32,
+        "database": 34,
         "events": 1,
         "web": 0,
         "mobile": 0,
@@ -91447,12 +91463,17 @@
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 751
+          "line": 914
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+          "kind": "import",
+          "line": 653
         },
         {
           "source": "services/sahool-platform/api/irrigation_engineering_workspace.py",
           "kind": "import",
-          "line": 622
+          "line": 785
         },
         {
           "source": "services/sahool-platform/api/irrigation_state_guard.py",

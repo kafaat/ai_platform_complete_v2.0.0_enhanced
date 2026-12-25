@@ -9205,7 +9205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6760e077e5d2534d6f2ff78b6c631d8efad9ba5877c425898dbd4ad77c0f2396"
+          "content": "e49bf417ace5989a06d3ce53668b7085368390a684be88a148d4da333af4bae5"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9305,7 +9305,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "97ff929527ccbbc0ab64f165befde87f43820effdc8e226ebe2a25c44f2e2eb4"
+          "content": "c0cf05c7893dd21775ad7b35d284c3da99213b2d3bc8f2f94e9a9e50cc6b3efd"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -12069,6 +12069,26 @@
         }
       ],
       "name": "migrations/v333_harvest_farm_snapshot.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7aa799a138e6b4618ce48c94f740a629692537515e547b58b358a96d2c03ddcc"
+        }
+      ],
+      "name": "migrations/v334_as_applied_evidence_append_only.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4f91422f62f310217922b39ab5cb2ed34a8a433847154082a9e9d6b4a046f1a3"
+        }
+      ],
+      "name": "migrations/v334_as_applied_evidence_append_only.sql",
       "type": "file"
     },
     {
@@ -28035,7 +28055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c5940bd9a0f1222589c4edb4bc4a20f46f2367201186b27c14573395f4df8ca3"
+          "content": "077fee788efeb44855b9b349f4964c85821819276507da6df99a95adb1df3b17"
         }
       ],
       "name": "services/sahool-platform/api/canonical_as_applied_irrigation.py",
@@ -29325,7 +29345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "887bdf0d6a6a3a8fe175268369c6367b4e54fba71165485e5bc8d628868da023"
+          "content": "098712f479bc0ab9b9e3d8e48892760da3e4f35b1c1871535a65175689f1a777"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
@@ -29565,7 +29585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e2a8043fa6408c989cc3c34b5c22561b47c5595d4ff6cc400f2be0787f2ef01d"
+          "content": "0e87cb9257091aa5a07d2986543bc2b6a5b9a551a769e61f75e82967ec82b364"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_state_guard.py",
