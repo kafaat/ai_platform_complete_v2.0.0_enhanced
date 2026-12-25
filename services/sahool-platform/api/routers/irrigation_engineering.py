@@ -99,7 +99,7 @@ async def calculate_interactive_engineering(
         raise HTTPException(status_code=403, detail="tenant mismatch")
     try:
         return calculate_interactive_irrigation_engineering(req)
-    except OverflowError as exc:
+    except (OverflowError, ZeroDivisionError) as exc:
         raise HTTPException(422, detail="the result exceeds the numeric range") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -114,7 +114,7 @@ async def calculate_network_engineering(
         raise HTTPException(status_code=403, detail="tenant mismatch")
     try:
         return calculate_reservoir_booster_network(req)
-    except OverflowError as exc:
+    except (OverflowError, ZeroDivisionError) as exc:
         raise HTTPException(422, detail="the result exceeds the numeric range") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

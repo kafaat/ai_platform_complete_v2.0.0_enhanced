@@ -2299,6 +2299,7 @@ jobs:
       # evidence reads the field's farm and geometry; both had only run on connection doubles.
       - name: Farmland levelling and reclamation evidence on PostGIS (restricted role)
         env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           FARMLAND_WAVES_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth

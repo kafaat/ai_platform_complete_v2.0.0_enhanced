@@ -81,9 +81,13 @@ class _EconomicsValidationRoute(APIRoute):
                 if isinstance(exc.body, dict) and "levelling_design" in exc.body:
                     raise HTTPException(422, detail="invalid_levelling_design") from exc
                 exc = _budget_errors(exc)
-                if isinstance(exc.body, dict) and exc.body.get("earthworks_cost_scenario"):
-                    if any("earthworks_cost_scenario" in error["loc"] for error in exc.errors()):
-                        raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
+                earthworks = isinstance(exc.body, dict) and exc.body.get("earthworks_cost_scenario")
+                if earthworks and any(
+                    "earthworks_cost_scenario" in error["loc"] for error in exc.errors()
+                ):
+                    raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
+                # A survey can also stand under a misspelled key, at the top level or in a list.
+                if earthworks or "survey_csv" in str(exc.body):
                     exc = RequestValidationError(
                         [{key: e[key] for key in ("type", "loc", "msg")} for e in exc.errors()]
                     )

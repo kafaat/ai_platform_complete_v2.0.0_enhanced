@@ -36,10 +36,10 @@ REQUIRED = "FARMLAND_WAVES_CERTIFICATION_REQUIRED"
 class Farm:
     """One tenant's farms, fields and grants, written as the tenant's owner."""
 
-    def __init__(self, pool, app):
+    def __init__(self, pool, app, admin):
         from core.canonical_schemas import UserRole, UserSchema
 
-        self.pool, self.app, self.role = pool, app, UserRole
+        self.pool, self.app, self.admin, self.role = pool, app, admin, UserRole
         self.schema, self.tenant = UserSchema, str(uuid4())
         self.owner = self.person(UserRole.OWNER)
         self.farm = f"farm-{uuid4().hex[:12]}"
@@ -76,7 +76,8 @@ class Farm:
         return field_id
 
     async def grant(self, user, farm_id, active=True):
-        await self.run(
+        # The app reads grants and never writes them; production takes that right back.
+        await self.admin.execute(
             "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, is_active, granted_by)"
             " VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (tenant_id, user_id, farm_id)"
             " DO UPDATE SET is_active = EXCLUDED.is_active, granted_by = EXCLUDED.granted_by",
@@ -114,16 +115,17 @@ class Farm:
 
 @pytest.fixture
 async def farm(monkeypatch):
-    dsn = os.getenv("TEST_DATABASE_URL")
+    dsn, admin_dsn = os.getenv("TEST_DATABASE_URL"), os.getenv("TEST_DATABASE_ADMIN_URL")
     if os.getenv(REQUIRED) != "1":
         pytest.skip(f"requires the restricted-role step ({REQUIRED}=1)")
-    assert dsn, "TEST_DATABASE_URL is required"
+    assert dsn and admin_dsn, "TEST_DATABASE_URL and TEST_DATABASE_ADMIN_URL are required"
     import asyncpg
     from api import farm_scope, main, platform_runtime  # noqa: F401
     from api.routers import economics
     from fastapi import FastAPI
 
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=4, timeout=5)
+    admin = await asyncpg.connect(admin_dsn, timeout=5)
     try:
         async with pool.acquire() as conn:
             assert await conn.fetchval(
@@ -133,14 +135,15 @@ async def farm(monkeypatch):
         monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
         app = FastAPI()
         app.include_router(economics.router)
-        made = Farm(pool, app)
+        made = Farm(pool, app, admin)
         await made.add_farm(made.farm)
         try:
             yield made
         finally:
             for table in ("fields", "farm_access_grants", "farms"):
-                await made.run(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", made.tenant)
+                await admin.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", made.tenant)
     finally:
+        await admin.close()
         await pool.close()
 
 
@@ -484,3 +487,57 @@ async def test_a_mark_on_the_edge_belongs_to_the_field_within_its_accuracy(farm,
         for i, (x, y) in enumerate(marks)
     )
     assert (await farm.post(farm.owner, body)).status_code == status
+
+
+async def test_a_mark_inside_a_hole_is_not_in_the_field(farm):
+    boundary = await farm.boundary()
+    ring = boundary["coordinates"][0]
+    (west, south), (east, north) = ring[0], ring[2]
+
+    def at(x, y):
+        return [west + (east - west) * x, south + (north - south) * y]
+
+    # Around the centre of one cell, 100 m wide in a field of 1000 m by 500 m.
+    boundary["coordinates"].append(
+        [at(0.52, 0.44), at(0.58, 0.44), at(0.58, 0.56), at(0.52, 0.56), at(0.52, 0.44)]
+    )
+    field = await farm.add_field(boundary)
+    response = await farm.post(farm.owner, design(field))
+    assert response.status_code == 422, response.text
+    body = design(field)
+    marks = body["levelling_design"]["survey_csv"].splitlines()
+    body["levelling_design"]["survey_csv"] = "\n".join(m for m in marks if "A-5-2," not in m)
+    assert (await farm.post(farm.owner, body)).status_code == 200
+
+
+async def test_a_mark_left_out_is_not_near_any_cell(farm):
+    """The distance is to a mark that was used, not to one left out as an outlier."""
+    field = await farm.add_field(await farm.boundary())
+    body = design(field, search_radius_m=150, exclude_flagged_outliers=True)
+    flat = _payload(profile="grade")["earthworks_cost_scenario"]["survey_csv"]
+    body["levelling_design"]["survey_csv"] = flat.replace(
+        "A-2-2,500250,1700250,100.0,", "A-2-2,500250,1700250,140.0,"
+    )
+    assert "140.0" in body["levelling_design"]["survey_csv"]
+    response = await farm.post(farm.owner, body)
+    assert response.status_code == 200, response.text
+    told = response.json()["design"]["rtk_grid_provenance"]
+    assert told["excluded_outlier_ids"] == ["A-2-2"]
+    assert told["farthest_cell_from_point_m"] == pytest.approx(100, abs=0.1)
+
+
+@pytest.mark.parametrize("where", ["budget", "misspelled", "top", "list", "nested"])
+async def test_no_refusal_echoes_a_survey(farm, where):
+    survey = _payload()["earthworks_cost_scenario"]["survey_csv"]
+    budget = {key: v for key, v in _payload().items() if key != "earthworks_cost_scenario"}
+    body = {
+        "budget": {**_payload(), "area_ha": "many"},
+        "misspelled": {"levelling_desing": {"survey_csv": survey}},
+        "top": {**budget, "area_ha": "many", "survey_csv": survey},
+        "list": [{"survey_csv": survey}],
+        "nested": {**budget, "lifecycle_scenario": {"survey_csv": survey}},
+    }[where]
+    response = await farm.post(farm.owner, body)
+    assert response.status_code == 422, response.text
+    assert "BASE-A" not in response.text
+    assert all(error["loc"] and error["msg"] for error in response.json()["detail"])

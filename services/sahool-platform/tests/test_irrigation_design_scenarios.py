@@ -308,15 +308,25 @@ INTERACTIVE_URL = "/api/v1/irrigation/engineering/interactive-calculate"
 NETWORK_URL = "/api/v1/irrigation/engineering/network-calculate"
 
 
-@pytest.mark.parametrize("raw", ["1e300", "NaN", "Infinity", "1e400"])
+_FLOWS = [
+    (INTERACTIVE_URL, "specification.design_flow_lps"),
+    (NETWORK_URL, "booster.design_flow_m3_h"),
+]
+_DIAMETERS = [
+    (INTERACTIVE_URL, "specification.mainline_internal_diameter_mm"),
+    (NETWORK_URL, "segments.0.internal_diameter_mm"),
+]
+
+
 @pytest.mark.parametrize(
-    "url, path",
+    "url, path, raw",
     [
-        (INTERACTIVE_URL, "specification.design_flow_lps"),
-        (INTERACTIVE_URL, "specification.mainline_internal_diameter_mm"),
-        (NETWORK_URL, "booster.design_flow_m3_h"),
-        (NETWORK_URL, "segments.0.internal_diameter_mm"),
-    ],
+        (*where, raw)
+        for where in (*_FLOWS, *_DIAMETERS)
+        for raw in ("1e300", "NaN", "Infinity", "1e400")
+    ]
+    # A bore so small that its power is zero: a division by zero.
+    + [(*where, raw) for where in _DIAMETERS for raw in ("1e-70", "1e-300")],
 )
 def test_a_number_no_pipe_can_have_is_refused_not_a_server_error(client, url, path, raw):
     if url == INTERACTIVE_URL:
