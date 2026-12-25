@@ -3923,7 +3923,8 @@ async def _automatic_run_state(
     }
 
 
-# Another irrigation decision for the same field that a person approved after this one ($2). When
+# Another irrigation decision for the same field that was approved after this one ($2), by a person or
+# by the policy that approves in one's place (WATER_DEFICIT_AUTO_EXECUTION_ENABLED, off). When
 # the approval was given is what counts, not when the proposal was written; a proposal nobody has
 # approved, or one that was refused, is not a decision.
 _NEWER_DECISION_SQL = """

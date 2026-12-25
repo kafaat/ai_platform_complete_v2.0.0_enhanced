@@ -171,17 +171,25 @@ platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs
     reports of one shower are not added up; nor are a report and a gauge. A report has the time it was made:
     rain reported since for the day before counts, whenever that day it fell. A corrected figure is new when
     it differs: raised or lowered, it counts if it is still enough, and one corrected to too little, or
-    withdrawn, does not. A run it has already ended stays ended.
+    withdrawn, does not. A run it has already ended stays ended. Rain entered now for an older day counts
+    too, as far back as the ledger carries a balance (400 days): it changes today's.
   - *A gauge's readings* since the decision are added up over the days and compared with the latest day's ET0.
-    A gauge that sends its running total instead is counted more than once, and stops the run sooner.
-  - *A newer decision* (`newer_decision_for_field`) is another irrigation decision for the field that a
-    person approved after this one. A proposal nobody has approved is not one. decision-service itself
+    A gauge that sends its running total instead is counted more than once, and stops the run sooner. A
+    reading that arrives after the decision counts when it was taken up to a day before it; an older one that
+    was kept on the device longer is not seen. Every reading is taken as millimetres, whatever unit it names.
+  - *A newer decision* (`newer_decision_for_field`) is another irrigation decision for the field that was
+    approved after this one: by a person, or by the deficit policy where
+    `WATER_DEFICIT_AUTO_EXECUTION_ENABLED` lets it approve in a person's place (off by default; it then stops
+    a run at most once a day per field). A proposal nobody has approved is not one. decision-service itself
     refuses the start, the next opening and the hand-over of one already asked for, so an older run cannot
     go on even when no pass is looking. Manual irrigation under an older decision is not affected.
   - *An opening that may be running* is asked to close first, and the run waits for the device's
     confirmation and the meter. Only then does it end, with the water that was used booked and settled;
-    `close_unconfirmed` and `opening_not_confirmed` keep their time limits and their critical alert. An
-    opening nobody took yet is cancelled at once. A last opening that was over before the rain is judged as
+    `close_unconfirmed` and `opening_not_confirmed` keep their time limits and their critical alert. The 120 s
+    to confirm a close are counted from this CLOSE as well: a valve that has not confirmed it by then, or
+    whose CLOSE is refused, is told to people at once with the critical alert, and the run is still followed
+    to its measurement. An opening nobody took yet is cancelled at once; one handed out in that very moment
+    is closed and measured like any other. A last opening that was over before the rain is judged as
     it was signed. A manual irrigation, another command and water a person stated do not close an opening
     that runs: a person may be using that valve. It ends at its signed length and the rest is stopped.
   - *An ended run never opens again.* decision-service refuses each later opening and does not hand out a
@@ -210,6 +218,10 @@ Limits, stated so that nobody relies on more:
   with a tight window ends as `window_over` with some of its dose not given.
 - The actuator must send a CLOSE at the end of each opening (`FEATURE_ACTUATOR_END_CLOSE`, off by
   default). Without it every run ends after its first opening, as `close_unconfirmed`.
+- Rain is known to the platform only. An opening that already waits at decision-service when it rains can be
+  handed out until the next pass has asked for the CLOSE: up to 30 s, the rest of a pass that runs long, and
+  the actuator's own 10 s. While no pass can run at all, it can be handed out for up to an hour after it was
+  asked for, and then runs its signed length. A newer decision has no such gap: decision-service knows it.
 - Rain nobody reported and no gauge measured is not seen. The weather archive's rain comes days later and
   is not asked for. Rain that a person reports now keeps its time in the ledger's `rain_provenance`, and the
   worker no longer writes its forecast over it; rain reported before this change has no time and stops nothing.

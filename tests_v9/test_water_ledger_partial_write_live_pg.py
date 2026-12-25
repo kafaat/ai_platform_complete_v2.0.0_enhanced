@@ -153,6 +153,7 @@ class Live:
         self.mp.setenv("WATER_LEDGER_AUTO_ENABLED", "1")
         self.mp.setenv("WATER_LEDGER_TIMEZONE", _TZ)
         self.mp.delenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", raising=False)
+        self.forecast_rain_mm = 0.0
 
         async def forecast(lat, lon, days=2):
             return {
@@ -161,7 +162,7 @@ class Live:
                         "date": _today().isoformat(),
                         "temp_max_c": 33.0,
                         "temp_min_c": 19.0,
-                        "precipitation_mm": 0.0,
+                        "precipitation_mm": self.forecast_rain_mm,
                     }
                 ]
             }
@@ -327,9 +328,9 @@ async def _rain_row(live):
 
 async def test_the_rain_a_person_reported_outlives_the_workers_forecast(monkeypatch):
     """A rain gauge read by a person, on a day the worker computes again with 0 mm forecast."""
-    from api.water_ledger_auto import _effective_rain
-
     async with Live(monkeypatch) as live:
+        from api.water_ledger_auto import _effective_rain
+
         await live.worker()
         _, source, stated, before = await _rain_row(live)
         assert (source, stated) == ("forecast", None)
@@ -365,6 +366,40 @@ async def test_rain_that_opens_the_day_has_its_time_and_withdrawn_rain_has_none(
     async with Live(monkeypatch) as live:
         await live.post(soil_moisture_pct=20.0)
         assert (await _rain_row(live))[:3] == (None, None, None)
+
+
+async def test_a_person_who_saw_no_rain_is_believed_over_the_forecast(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        dry = (await live.today_row())["depletion_mm"]
+        live.forecast_rain_mm = 9.0
+        await live.worker()
+        assert (await live.today_row())["depletion_mm"] < dry
+        await live.post(rain_mm=0.0)
+        await live.worker()
+        mm, source, stated, row = await _rain_row(live)
+        assert (mm, source, stated is not None) == (0.0, None, True)
+        assert row["depletion_mm"] == pytest.approx(dry, abs=0.01)
+
+
+async def test_rain_a_person_reported_is_not_called_assumed_where_the_forecast_is_silent(
+    monkeypatch,
+):
+    async with Live(monkeypatch) as live:
+        live.forecast_rain_mm = None
+        await live.worker()
+        assert "precipitation_assumed_zero" in (await live.today_row())["decision"]
+        await live.post(rain_mm=7.0)
+        await live.worker()
+        mm, _, stated, row = await _rain_row(live)
+        assert mm == 7.0 and "precipitation_assumed_zero" not in row["decision"]
+    async with Live(monkeypatch) as live:
+        live.forecast_rain_mm = None
+        await live.worker()
+        await live.post(rain_mm=7.0)
+        stated = (await _rain_row(live))[2]
+        await live.post(depletion_mm=12.0)  # before the worker looked at the day again
+        assert (await _rain_row(live))[:3] == (7.0, None, stated), "it replaces what was assumed"
 
 
 async def test_rain_reported_while_the_worker_was_computing_is_kept(monkeypatch):

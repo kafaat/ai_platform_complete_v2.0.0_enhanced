@@ -3116,19 +3116,28 @@ async def _alert_run_stopped(user, run: dict[str, Any], step: RunStep) -> None:
             )
 
 
-async def _ask_the_valve_to_close(user, run: dict[str, Any]) -> tuple[str, Exception | None]:
-    """What became of the run's one CLOSE, and the error of one that has to be asked for again."""
+async def _ask_the_valve_to_close(
+    user, run: dict[str, Any]
+) -> tuple[str, Exception | None, datetime | None]:
+    """What became of the run's one CLOSE, the error of one that has to be asked for again, and when
+    decision-service took it: asked for again, it answers with the first one's time."""
     from fastapi import HTTPException
 
     from api.irrigation_automatic_reservation import ask_to_close_a_run, refusal_reason
 
     try:
-        await ask_to_close_a_run(_run_request(run, "close", key="close"), run=run, user=user)
+        taken = await ask_to_close_a_run(
+            _run_request(run, "close", key="close"), run=run, user=user
+        )
     except HTTPException as exc:
         # A 4xx is final: the window is over, or a CLOSE was asked for already.
         again = exc.status_code >= 500 or exc.status_code in (408, 425, 429)
-        return f"refused:{refusal_reason(exc.detail) or exc.status_code}", exc if again else None
-    return "asked", None
+        return (
+            f"refused:{refusal_reason(exc.detail) or exc.status_code}",
+            exc if again else None,
+            None,
+        )
+    return "asked", None, _timestamp(taken["requested_at"])
 
 
 async def _end_run(user, run: dict[str, Any], step: RunStep) -> dict[str, Any]:
@@ -3143,7 +3152,13 @@ async def _end_run(user, run: dict[str, Any], step: RunStep) -> dict[str, Any]:
     out: dict[str, Any] = {"outcome": "ended", "reason": step.what}
     unasked = None
     if step.close:
-        out["close"], unasked = await _ask_the_valve_to_close(user, run)
+        out["close"], unasked, _ = await _ask_the_valve_to_close(user, run)
+        if not step.look and unasked is None:
+            # Nobody had taken the opening when it was read. After the CLOSE nobody can: so if it is
+            # taken now it was handed out in between, and it is closed and measured like any other.
+            state = await _read_plan_state(run["execution_plan_id"], tenant_id=tenant_id)
+            if state["automatic_run"]["openings"][-1]["claimed_at"] is not None:
+                return {"outcome": "waiting", "close": out["close"]}
     if step.what != automatic_run.RUN_COMPLETED:
         await _alert_run_stopped(user, run, step)
     if unasked is not None:
@@ -3188,10 +3203,15 @@ async def advance_automatic_run(
         seen = {**await _see_run(user, run, state), "measured": True}
         step = next_run_step(run, seen, now=now)
     if step.do == "close":
-        # Keyed by the run: asked again at every pass until the valve has confirmed it.
-        close, unasked = await _ask_the_valve_to_close(user, run)
+        # Keyed by the run: the valve is sent one CLOSE, and every later pass gets that one's time.
+        close, unasked, asked_at = await _ask_the_valve_to_close(user, run)
         if unasked is not None:
             raise unasked
+        grace = timedelta(seconds=automatic_run.CLOSE_CONFIRMATION_GRACE_SEC)
+        if asked_at is None or now > asked_at + grace:
+            # Refused for good, or not confirmed in time. The valve still closes by its own timer and
+            # the run is still followed, but somebody has to go and look now.
+            await _alert_run_stopped(user, run, RunStep("end", seen["changed"], True))
         return {"outcome": "waiting", "close": close}
     if step.do == "wait":
         return {"outcome": "waiting"}

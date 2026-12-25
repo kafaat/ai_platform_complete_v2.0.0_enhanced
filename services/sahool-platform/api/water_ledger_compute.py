@@ -163,7 +163,8 @@ LEDGER_UPSERT_SQL = (
     " kc = CASE WHEN 'kc' = ANY($17::text[]) THEN EXCLUDED.kc ELSE water_ledger.kc END,"
     " etc_mm = CASE WHEN 'etc_mm' = ANY($17::text[]) THEN EXCLUDED.etc_mm ELSE water_ledger.etc_mm END,"
     " rain_mm = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN EXCLUDED.rain_mm"
-    f" WHEN {_PERSONS_BALANCE} AND {_assumed('precipitation_assumed_zero')} THEN NULL"
+    f" WHEN {_PERSONS_BALANCE} AND {_assumed('precipitation_assumed_zero')}"
+    " AND NOT COALESCE(water_ledger.rain_provenance ? 'stated_at', false) THEN NULL"
     " ELSE water_ledger.rain_mm END,"
     " irrigation_mm = CASE WHEN 'irrigation_mm' = ANY($17::text[]) THEN EXCLUDED.irrigation_mm"
     f" WHEN {_PERSONS_BALANCE} AND water_ledger.irrigation_reported_by IS NULL"
@@ -257,9 +258,12 @@ def _coerce_number(value):
             return None
         value = s
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError) as e:
         raise ValueError(f"قيمة عدديّة غير صالحة: {value!r}") from e
+    if not math.isfinite(number):  # NaN passes the table's range checks and stops the day's balance
+        raise ValueError(f"قيمة عدديّة غير صالحة: {value!r}")
+    return number
 
 
 def normalize_ledger_input(payload: dict) -> dict:

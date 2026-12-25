@@ -19,7 +19,12 @@ import pytest_asyncio
 from test_migration_033_pg16 import OTHER, TENANT
 from test_migration_033_pg16 import database as database
 
-from shared.automatic_irrigation_run import FLAG, RECHECKED_KEYS, RUNNER_FLAG, SOURCE_KEY
+from shared.automatic_irrigation_run import (
+    FLAG,
+    RECHECKED_KEYS,
+    RUNNER_FLAG,
+    SOURCE_KEY,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
@@ -39,7 +44,12 @@ class World:
         self.admin = admin
 
     async def plan(
-        self, *, field="f-1", device="act-1", operation="automatic_irrigation", value=None
+        self,
+        *,
+        field="f-1",
+        device="act-1",
+        operation="automatic_irrigation",
+        value=None,
     ):
         """An approved, authorized plan as 003 and 004 store one."""
         tag = uuid4().hex
@@ -95,7 +105,15 @@ class World:
         return run
 
     async def ask(
-        self, run, number=None, command="open", *, key=None, tenant=TENANT, outer=None, **inner
+        self,
+        run,
+        number=None,
+        command="open",
+        *,
+        key=None,
+        tenant=TENANT,
+        outer=None,
+        **inner,
     ):
         """The execute route. ``number`` is written as the platform writes it: in the payload."""
         said = {"device_id": run.device, "field_id": run.field}
@@ -178,17 +196,23 @@ def refused(reason):
     return {"status": "conflict", "reason": reason}
 
 
-async def blocked_by(world, pid):
+async def blocked_by(world, pid, *, waiting=1):
+    """Until so many wait for ``pid``, or for one that waits for it."""
     for _ in range(100):
-        if await world.admin.fetchval(
-            "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", pid
+        if waiting <= await world.admin.fetchval(
+            "WITH RECURSIVE w(pid) AS (SELECT $1::int UNION SELECT a.pid FROM pg_stat_activity a, w"
+            " WHERE a.datname = current_database() AND w.pid = ANY(pg_blocking_pids(a.pid)))"
+            " SELECT count(*) - 1 FROM w",
+            pid,
         ):
             return
         await asyncio.sleep(0.05)
     pytest.fail("nothing waited for the open transaction")
 
 
-async def test_the_plan_says_what_its_run_rests_on_and_nothing_else_of_the_source(world):
+async def test_the_plan_says_what_its_run_rests_on_and_nothing_else_of_the_source(
+    world,
+):
     """The platform compares these with its records before each opening; a missing one is None."""
     ordinary = await world.plan()
     assert (await world.state(ordinary))["automatic_run_source"] is None
@@ -287,7 +311,9 @@ async def test_a_run_is_not_ended_at_an_opening_it_has_left_behind(world):
     assert (await world.end(run, last=1))["replay"] is True, "ended is ended"
 
 
-async def test_an_opening_claimed_before_the_run_ended_is_answered_with_no_time_left(world):
+async def test_an_opening_claimed_before_the_run_ended_is_answered_with_no_time_left(
+    world,
+):
     """Refusing the replay would leave it in delivery for ever, and its water held with it."""
     run = await world.plan()
     opening = await world.ask(run, 1)
@@ -418,11 +444,38 @@ async def test_one_live_run_per_field_and_per_valve_controller(world, same):
 async def test_two_callers_of_the_same_opening_get_one(world):
     run = await world.plan()
     answers = await asyncio.gather(
-        *(world.ask(run, 1, key=f"caller-{n}") for n in range(4)), return_exceptions=True
+        *(world.ask(run, 1, key=f"caller-{n}") for n in range(4)),
+        return_exceptions=True,
     )
     assert sorted(a["status"] for a in answers) == ["conflict"] * 3 + ["ok"], answers
-    assert {a.get("reason") for a in answers} == {None, "automatic_run_opening_already_requested"}
+    assert {a.get("reason") for a in answers} == {
+        None,
+        "automatic_run_opening_already_requested",
+    }
     assert (await world.state(run))["automatic_run"]["openings"][0]["run_opening"] == 1
+
+
+async def test_the_same_request_sent_twice_at_once_gets_the_first_ones_answer(world, database):
+    """The second one looked before the first was committed, then waited for the authorization."""
+    run = await world.plan()
+    holder = await database.app_connection()
+    try:
+        async with holder.transaction():
+            await holder.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT)
+            await holder.execute(
+                "SELECT 1 FROM decision_dispatch_authorizations"
+                " WHERE dispatch_authorization_id = $1 FOR UPDATE",
+                run.auth,
+            )
+            pid = await holder.fetchval("SELECT pg_backend_pid()")
+            both = [asyncio.create_task(world.ask(run, 1)) for _ in range(2)]
+            await blocked_by(world, pid, waiting=2)
+        answers = await asyncio.gather(*both)
+    finally:
+        await holder.close()
+    assert [a["status"] for a in answers] == ["ok", "ok"], answers
+    assert sorted(a["replay"] for a in answers) == [False, True]
+    assert len({a["execution_request_id"] for a in answers}) == 1
 
 
 @pytest.mark.parametrize(
@@ -469,7 +522,8 @@ async def test_an_approval_that_no_longer_stands_is_not_handed_out(world):
     async with world.admin.transaction():
         await world.admin.execute("SET LOCAL session_replication_role = replica")
         await world.admin.execute(
-            "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1", run.decision
+            "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1",
+            run.decision,
         )
     assert await world.claim(waiting) == refused("authorization_not_executable")
 
@@ -526,6 +580,30 @@ async def test_a_newer_decision_for_the_field_stops_every_later_step_of_the_run(
     assert (await world.claim(closing))["status"] == "ok"
 
 
+async def test_a_decision_is_as_new_as_its_approval(world):
+    """Proposed before this run's decision, and approved after it."""
+    run = await world.plan()
+    waiting = await world.ask(run, 1)
+    late = await decided_again(world.admin)
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        await world.admin.execute(
+            "UPDATE decision_record SET created_at = now() - interval '9 days' WHERE decision_id=$1",
+            late,
+        )
+    assert (await world.state(run))["newer_decision_id"] == late
+    assert await world.claim(waiting) == refused(NEWER)
+
+
+async def test_how_far_another_run_got_does_not_keep_this_one_live(world):
+    run, other = await world.plan(), await world.plan(field="f-2", device="act-2")
+    for number in (1, 2):
+        await world.delivered(await world.ask(other, number))
+    assert (await world.ask(run, 1))["status"] == "ok"
+    assert (await world.end(run, last=1))["status"] == "ok"
+    assert await world.live() == [other.auth]
+
+
 async def test_an_opening_that_waits_is_not_handed_out_after_a_newer_decision(world):
     run = await world.plan()
     waiting = await world.ask(run, 1)
@@ -550,7 +628,8 @@ async def test_what_is_not_a_newer_decision_of_the_field_changes_nothing(world):
     async with world.admin.transaction():
         await world.admin.execute("SET LOCAL session_replication_role = replica")
         await world.admin.execute(
-            "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1", withdrawn
+            "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1",
+            withdrawn,
         )
     assert old and (await world.state(run))["newer_decision_id"] is None
     assert (await world.claim(waiting))["status"] == "ok"

@@ -166,6 +166,9 @@ def test_normalize_rejects_invalid_numeric():
 
     with pytest.raises(ValueError):
         normalize_ledger_input({"ledger_date": "2026-06-22", "et0_mm": "abc"})
+    for unbounded in (float("nan"), float("inf"), "-inf"):
+        with pytest.raises(ValueError):
+            normalize_ledger_input({"ledger_date": "2026-06-22", "rain_mm": unbounded})
     # bool مرفوض صراحةً (لا معنى عدديّ)
     with pytest.raises(ValueError):
         normalize_ledger_input({"ledger_date": "2026-06-22", "kc": True})

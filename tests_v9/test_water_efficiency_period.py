@@ -65,6 +65,17 @@ def test_known_rain_sources_are_usable_as_uncalibrated_balance(source):
         assert "إعادة التحليل" in result["note_ar"]
 
 
+@pytest.mark.parametrize("note", ["daily_balance", "precipitation_assumed_zero"])
+def test_rain_a_person_stated_on_the_workers_day_is_recorded_rain(note):
+    day = {"rain_source": None, "rain_mm": 2, "decision": f"auto:{note}"}
+    day["created_by"] = "water-balance-auto"
+    unknown = compute_water_efficiency([_day("2026-11-01", **day)])
+    assert (unknown["status"], unknown["effective_rain_mm_total"]) == ("needs_data", None)
+    for kept in ({"stated_at": "2026-11-01T09:00:00Z"}, '{"stated_at": "2026-11-01T09:00:00Z"}'):
+        stated = compute_water_efficiency([_day("2026-11-01", **day, rain_provenance=kept)])
+        assert (stated["status"], stated["effective_rain_mm_total"]) == ("ok", 2)
+
+
 def test_explicit_manual_zero_rain_is_not_a_forecast():
     result = compute_water_efficiency([_day("2026-11-01", rain_source=None, decision=None)])
     assert result["status"] == "ok"
