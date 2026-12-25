@@ -38,6 +38,7 @@ from api.canonical_as_applied_irrigation import (
     build_canonical_as_applied_irrigation_truth,
     build_execution_receipt,
     build_fixed_block_as_applied_truth,
+    fixed_block_truth_digest,
     flow_rate_to_lps,
     meter_volume_to_m3,
 )
@@ -98,6 +99,39 @@ def _plan_from_row(r: dict[str, Any]):
         commissioning_certification_digest=str(r["commissioning_certification_digest"]),
         decision_content_digest=str(r["decision_content_digest"]),
         application_profile=str(r.get("application_profile") or PROFILE_SWEPT_CONTROLLER),
+    )
+
+
+def run_is_as_recorded(run: dict[str, Any], truth: dict[str, Any]) -> bool:
+    """Whether a stored run and its truth still say what was signed when they were written.
+
+    The actuator is held by the controller id, the run's field, controller and window by the plan's
+    digest, the plan by the truth's lineage, and the truth by its own digest. The columns a reader
+    filters on must be the snapshot's. Pure; both rows as read, JSON columns decoded.
+    """
+    snapshot = truth.get("snapshot") or {}
+    try:
+        plan = _plan_from_row(run)
+        digest = fixed_block_truth_digest(snapshot)
+        same_times = all(
+            truth[key] == _timestamp(snapshot.get(key))
+            for key in ("actual_start_at", "actual_end_at")
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (
+        not isinstance(plan, dict)
+        and plan.controller_id
+        == actuator_controller_uuid(plan.tenant_id, str(run.get("actuator_device_id")))
+        and plan.plan_digest
+        == run["plan_digest"]
+        == (snapshot.get("source_lineage") or {}).get("plan_digest")
+        and digest == truth["as_applied_digest"] == snapshot.get("as_applied_digest")
+        and same_times
+        and all(
+            truth[key] == snapshot.get(key)
+            for key in ("actual_runtime_minutes", "status", "verification_status", "limitations")
+        )
     )
 
 
@@ -1305,7 +1339,7 @@ INSERT INTO as_applied_irrigation_runs (
 ) VALUES (
     current_setting('app.current_tenant')::uuid, $1, $2, $3::uuid, $4::uuid, $5, $6, $7, $8,
     $9, $10, $11, $12, $13, $14, $15, $16, $17, $18
-) ON CONFLICT (tenant_id, execution_plan_id) DO NOTHING
+) ON CONFLICT DO NOTHING
 RETURNING id
 """
 _EXISTING_RUN_SQL = (

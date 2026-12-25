@@ -726,10 +726,13 @@ async def test_M13_a_replay_with_another_stored_actuator_is_refused(monkeypatch)
     async with Live(monkeypatch) as live:
         plan, o, c = await _measured_run(live)
         first = await live.produce(plan, o, c)
-        await live.admin.execute(
-            "UPDATE as_applied_irrigation_runs SET actuator_device_id='someone-else' WHERE id=$1::uuid",
-            first["producer"]["run_id"],
-        )
+        async with live.admin.transaction():
+            await live.admin.execute("SET LOCAL session_replication_role = replica")  # past v334
+            await live.admin.execute(
+                "UPDATE as_applied_irrigation_runs SET actuator_device_id='someone-else'"
+                " WHERE id=$1::uuid",
+                first["producer"]["run_id"],
+            )
         again = await live.produce(plan, o, c)
         assert again == {"status": "blocked", "reason": "AS_APPLIED_RUN_PLAN_CONFLICT"}
 
@@ -843,13 +846,15 @@ async def test_L4_provisional_blocks_only_inside_its_window(monkeypatch):
             live.field_id,
             _local_noon(2).astimezone(ZoneInfo(_TZ)).date(),
         )
-        await live.admin.execute(
-            "UPDATE as_applied_irrigation_receipts SET observed_at = now() - make_interval("
-            "hours => $2) WHERE run_id IN (SELECT id FROM as_applied_irrigation_runs"
-            " WHERE execution_plan_id=$1)",
-            plan.execution_plan_id,
-            73,
-        )
+        async with live.admin.transaction():
+            await live.admin.execute("SET LOCAL session_replication_role = replica")  # past v334
+            await live.admin.execute(
+                "UPDATE as_applied_irrigation_receipts SET observed_at = now() - make_interval("
+                "hours => $2) WHERE run_id IN (SELECT id FROM as_applied_irrigation_runs"
+                " WHERE execution_plan_id=$1)",
+                plan.execution_plan_id,
+                73,
+            )
         assert await live.next_decision_status() == "volume_untracked"
         assert (await _carried(live)) == {
             "blocking": [plan.execution_plan_id],

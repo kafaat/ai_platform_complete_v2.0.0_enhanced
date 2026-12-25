@@ -767,7 +767,9 @@
 \i migrations/v332_harvest_outcome_links.sql
 \echo '═══ 311. v333_harvest_farm_snapshot.sql ═══'
 \i migrations/v333_harvest_farm_snapshot.sql
-\echo '═══ 312. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 312. v334_as_applied_evidence_append_only.sql ═══'
+\i migrations/v334_as_applied_evidence_append_only.sql
+\echo '═══ 313. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 313. v206_rls_final_hardening.sql ═══'
+\echo '═══ 314. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

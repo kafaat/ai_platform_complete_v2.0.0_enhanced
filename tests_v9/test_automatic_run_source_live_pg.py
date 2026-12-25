@@ -534,16 +534,156 @@ async def test_a_run_whose_length_is_unknown_shows_no_flow(monkeypatch):
         proof = await farm.flow_evidence(field)
         assert (proof["volume_m3"], proof["runtime_minutes"]) == (120.0, 30.0)
         for reason in (*RUN_LENGTH_UNCERTAIN, None):
-            async with farm.admin.transaction():
-                await farm.admin.execute("SET LOCAL session_replication_role = replica")
-                await farm.admin.execute(
-                    "UPDATE canonical_as_applied_irrigation_truths SET limitations = $2::jsonb"
-                    " WHERE tenant_id = $1::uuid AND run_id = $3::uuid",
-                    farm.tenant,
-                    json.dumps([reason] if reason else ["OVERRUN_ABOVE_PLAN"]),
-                    proof["run_id"],
-                )
-            assert await farm.flow_evidence(field) == (None if reason else proof), reason
+            written = await _rewrite_truth(
+                farm, proof["run_id"], limitations=[reason or "OVERRUN_ABOVE_PLAN"]
+            )
+            expected = None if reason else {**proof, "as_applied_digest": written}
+            assert await farm.flow_evidence(field) == expected, reason
+
+
+async def _rewrite_truth(farm, run_id, **said) -> str:
+    """Another truth of the same run, as the producer would have written it: digest included."""
+    from api.canonical_as_applied_irrigation import fixed_block_truth_digest
+
+    stored = await farm.admin.fetchval(
+        "SELECT snapshot FROM canonical_as_applied_irrigation_truths WHERE run_id = $1::uuid",
+        run_id,
+    )
+    snapshot = {**json.loads(stored), **said}
+    snapshot["as_applied_digest"] = fixed_block_truth_digest(snapshot)
+    await _alter(
+        farm,
+        "canonical_as_applied_irrigation_truths SET limitations = $2::jsonb, snapshot = $3::jsonb,"
+        " as_applied_digest = $4 WHERE run_id = $1::uuid",
+        run_id,
+        json.dumps(snapshot["limitations"]),
+        json.dumps(snapshot),
+        snapshot["as_applied_digest"],
+    )
+    return snapshot["as_applied_digest"]
+
+
+async def _alter(farm, change, *args) -> None:
+    """One row changed by somebody the triggers of v334 do not stop."""
+    async with farm.admin.transaction():
+        await farm.admin.execute("SET LOCAL session_replication_role = replica")
+        assert await farm.admin.execute(f"UPDATE {change}", *args) == "UPDATE 1"
+
+
+_TRUTH_ROW = "canonical_as_applied_irrigation_truths SET {} WHERE run_id = $1::uuid"
+_RUN_ROW = "as_applied_irrigation_runs SET {} WHERE id = $1::uuid"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _TRUTH_ROW.format("actual_start_at = actual_start_at + interval '1 minute'"),
+        _TRUTH_ROW.format("actual_end_at = actual_end_at + interval '20 days'"),
+        _TRUTH_ROW.format("actual_runtime_minutes = 60"),
+        _TRUTH_ROW.format("limitations = '[\"OVERRUN_ABOVE_PLAN\"]'"),
+        _TRUTH_ROW.format("as_applied_digest = repeat('a', 64)"),
+        _TRUTH_ROW.format("snapshot = snapshot || '{\"actual_volume_m3\": 60.0}'"),
+        _RUN_ROW.format("planned_start_at = planned_start_at - interval '1 minute'"),
+        _RUN_ROW.format("plan_digest = repeat('0', 64)"),
+        _RUN_ROW.format("controller_id = gen_random_uuid()"),
+    ],
+)
+async def test_a_metered_run_that_was_changed_proves_no_flow(monkeypatch, change):
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        _valve, device = await farm.valve(field)
+        await farm.metered_run(field, device)
+        proof = await farm.flow_evidence(field)
+        assert proof["volume_m3"] == 120.0
+        await _alter(farm, change, proof["run_id"])
+        assert await farm.flow_evidence(field) is None
+
+
+async def test_another_valves_metered_run_cannot_be_moved_to_this_one(monkeypatch):
+    """Its actuator, or its field, was rewritten in the row; both are in what was signed."""
+    async with _AutoFarm(monkeypatch) as farm:
+        old, field = await farm.ready_field(), await farm.ready_field()
+        _valve, theirs = await farm.valve(old)
+        _valve, device = await farm.valve(field)
+        run = (await farm.metered_run(old, theirs))["producer"]["run_id"]
+        assert await farm.flow_evidence(field) is None
+        for change, value in (("actuator_device_id = $2", device), ("field_id = $2", field)):
+            await _alter(farm, _RUN_ROW.format(change), run, value)
+        assert await farm.flow_evidence(field) is None
+
+
+async def test_a_replaced_valve_does_not_inherit_the_run_of_the_one_before_it(monkeypatch):
+    """The same field and plan; only the run's actuator was rewritten to the new valve's."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        old = f"old-{uuid.uuid4().hex[:8]}"
+        _valve, device = await farm.valve(field)
+        run = (await farm.metered_run(field, old))["producer"]["run_id"]
+        assert await farm.flow_evidence(field) is None
+        await _alter(farm, _RUN_ROW.format("actuator_device_id = $2"), run, device)
+        assert await farm.flow_evidence(field) is None
+
+
+async def test_a_rewritten_plan_with_its_own_digest_is_not_the_one_that_was_measured(monkeypatch):
+    """The run agrees with itself again; the truth was measured against another plan."""
+    async with _AutoFarm(monkeypatch) as farm:
+        from api.irrigation_closed_loop_runtime import _plan_from_row
+
+        field = await farm.ready_field()
+        _valve, device = await farm.valve(field)
+        run = (await farm.metered_run(field, device))["producer"]["run_id"]
+        assert (await farm.flow_evidence(field))["run_id"] == run
+        row = dict(
+            await farm.admin.fetchrow(
+                "SELECT * FROM as_applied_irrigation_runs WHERE id = $1::uuid", run
+            )
+        )
+        start = row["planned_start_at"] - dt.timedelta(minutes=5)
+        digest = _plan_from_row({**row, "planned_start_at": start}).plan_digest
+        change = _RUN_ROW.format("planned_start_at = $2, plan_digest = $3")
+        await _alter(farm, change, run, start, digest)
+        assert await farm.flow_evidence(field) is None
+
+
+@pytest.mark.parametrize("role", ["app", "owner of the tables"])
+async def test_what_was_measured_cannot_be_changed_or_removed(monkeypatch, role):
+    """v334: the application's own role had UPDATE and DELETE on all four tables."""
+    import asyncpg
+
+    tables = (
+        "as_applied_irrigation_runs",
+        "as_applied_irrigation_receipts",
+        "as_applied_irrigation_observations",
+        "canonical_as_applied_irrigation_truths",
+    )
+    async with _AutoFarm(monkeypatch) as farm:
+        from api.platform_runtime import tenant_connection
+
+        field = await farm.ready_field()
+        _valve, device = await farm.valve(field)
+        await farm.metered_run(field, device)
+
+        async def refused(conn):
+            for table in tables:
+                kept = f"SELECT array_agg(t ORDER BY id) FROM {table} t WHERE tenant_id = $1::uuid"
+                before = await conn.fetchval(kept, farm.tenant)
+                assert before, table
+                for change in (
+                    f"UPDATE {table} SET created_at = created_at WHERE tenant_id = '{farm.tenant}'",
+                    f"DELETE FROM {table} WHERE tenant_id = '{farm.tenant}'",
+                    *([f"TRUNCATE {table} CASCADE"] if conn is farm.admin else []),
+                ):
+                    with pytest.raises(asyncpg.PostgresError, match="is append-only") as told:
+                        async with conn.transaction():
+                            await conn.execute(change)
+                    assert told.value.sqlstate == "55000", change
+                assert await conn.fetchval(kept, farm.tenant) == before
+
+        if role == "app":
+            async with tenant_connection(farm.people["planner"]) as conn:
+                await refused(conn)
+        else:
+            await refused(farm.admin)
 
 
 async def test_another_tenants_valve_and_metered_run_prove_nothing(monkeypatch):
