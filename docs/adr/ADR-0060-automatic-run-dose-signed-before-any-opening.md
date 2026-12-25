@@ -89,7 +89,24 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
    decision type is refused a source, and its net-depth plan is refused on a decision that has one.
    The approval is also refused when the evidence has gone since (next section, 7).
 7. **It opens nothing.** An execution request that opens water under such a plan is refused
-   (`automatic_run_has_no_runner`) until the runner exists. A close stays free.
+   (`automatic_run_has_no_runner`) until the runner exists: `AUTOMATIC_IRRIGATION_RUNNER_ENABLED` is
+   off by default and nothing sets it yet. A close stays free.
+
+## One opening at a time (decision-service migration 041, platform migration v335)
+
+- **decision-service keeps the run.** The first opening starts it, and it is live until somebody ends
+  it, once, with a reason. One live run per field and per valve controller.
+- **Each opening is its own numbered request**, exactly as long as was signed. The next one is refused
+  until the one before it was accepted by its adapter and its length and soak have passed since it was
+  claimed, and refused for good once somebody asked for a close of that valve or the run ended.
+  decision-service does not see the confirmed close or the evidence below: the runner must.
+- **An ended run opens nothing.** An opening not handed out yet is refused. One already claimed is
+  answered with no time left in the window, so its adapter refuses it and writes a receipt; without a
+  receipt its water would stay held for ever.
+- **An emergency stop is final for a run's opening.** The actuator refuses it with a receipt instead of
+  keeping it queued, or it would open when the switch is released. A switch nobody can read is not an
+  engaged one: that opening waits. A stop that covers one field or valve already refused by receipt.
+- **What each opening used is recorded by itself** (v335), so the balance knows the water at once.
 
 ## Where the evidence is recorded (migration v321)
 
@@ -235,8 +252,8 @@ therefore the first proof a valve can get.
   without the triggers, a stored one rewritten together with its digests, still agrees with itself.
 - There is no screen for recording, approving or withdrawing yet.
 - For a well with reservation enabled (ADR-0058), the approved gross `target_volume_m3` is
-  held for the run. The signed plan cannot carry a second depth limit. The current owner
-  refuses the execution request with `automatic_run_has_no_runner`. A definitive refusal
+  held for the run. The signed plan cannot carry a second depth limit. With the runner's switch
+  off the execution request is refused with `automatic_run_has_no_runner`. A definitive refusal
   releases the reservation and does not book any water.
 - Two runs for one field and deficit may both be approved and planned. The reservation's
   second-dose check still applies to well fields. A future runner must also cover fields
