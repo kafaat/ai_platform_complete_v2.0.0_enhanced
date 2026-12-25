@@ -1611,6 +1611,11 @@
       "evidence": "/api/v1/fields"
     },
     {
+      "endpoint": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
+      "audience": "farmer",
+      "evidence": "/harvest-reconciliation"
+    },
+    {
       "endpoint": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
       "audience": "farmer",
       "evidence": "/api/v1/fields"
@@ -1916,12 +1921,12 @@
       "evidence": "/api/v1/gis/validate"
     },
     {
-      "endpoint": "/api/v1/harvest-lots",
+      "endpoint": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
       "audience": "manager",
-      "evidence": "/api/v1/harvest-lots"
+      "evidence": "/harvest-reconciliation"
     },
     {
-      "endpoint": "/api/v1/harvest-lots/{harvest_lot_id}",
+      "endpoint": "/api/v1/harvest-lots",
       "audience": "manager",
       "evidence": "/api/v1/harvest-lots"
     },

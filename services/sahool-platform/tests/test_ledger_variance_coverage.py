@@ -47,5 +47,7 @@ async def test_currency_scope_is_bound_as_a_parameter_and_optional():
         conn, "t1", "s1", ledger_core.normalize_currency(" usd ")
     )
     assert all(call.args[1:] == ("t1", "s1", "USD") for call in conn.fetch.await_args_list)
-    assert all("upper(trim(currency)) = $3" in call.args[0] for call in conn.fetch.await_args_list)
+    assert all(
+        f"{ledger_core.currency_sql()} = $3" in call.args[0] for call in conn.fetch.await_args_list
+    )
     assert ledger_core.normalize_currency("  ") is None

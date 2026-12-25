@@ -2360,6 +2360,21 @@ tables:
   # v227: زمن تشغيل تعلّم القرار. يكتبهما ويقرأهما api/learning_feedback.py عبر
   # العامل المُسجَّل sahool-canonical-execution-learning-worker (حدث season.closed).
   # الترقية إلى نموذج لا تحدث تلقائيّاً: الصفّ مرشّح مراجعة بشريّة لا أمر تعديل.
+  season_learning_event_aliases:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: [sahool-platform]
+    source: "migrations/v330_season_learning_refresh.sql, services/sahool-platform/api/learning_feedback.py"
+  season_learning_refresh_requests:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: [sahool-platform]
+    source: "migrations/v330_season_learning_refresh.sql, services/sahool-platform/api/learning_feedback.py"
+  harvest_outcome_links:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: [sahool-platform]
+    source: "migrations/v332_harvest_outcome_links.sql, services/sahool-platform/api/harvest_models.py"
   decision_learning_runs:
     owner: sahool-platform
     writers: [sahool-platform]

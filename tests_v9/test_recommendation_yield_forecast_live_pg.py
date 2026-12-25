@@ -1,0 +1,320 @@
+"""Actual issuance, immutable historical harvest evidence, feedback and learning under RLS.
+
+Uses a migrated test database, a synthetic owner and in-process ASGI. Only the harvest
+clock is advanced to exercise the real wheat maturity window without waiting a season.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from live_connection import LiveConnection
+
+pytestmark = [pytest.mark.integration, pytest.mark.security]
+
+
+def test_forecast_issuance_through_weighed_harvest_and_evaluation(monkeypatch, tmp_path):
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("needs migrated TEST_DATABASE_URL through v333")
+    asyncpg = pytest.importorskip("asyncpg")
+    platform = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
+    if str(platform) not in sys.path:
+        sys.path.insert(0, str(platform))
+    monkeypatch.setenv("SAHOOL_TENANT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", "platform_sor")
+    monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "false")
+    asyncio.run(_scenario(asyncpg, monkeypatch))
+
+
+async def _scenario(asyncpg, monkeypatch):
+    conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
+    transaction = conn.transaction()
+    try:
+        await transaction.start()
+        if await conn.fetchval(
+            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+        ):
+            role = f"forecast_{uuid4().hex}"
+            await conn.execute(
+                f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
+                f'GRANT USAGE ON SCHEMA public TO "{role}";'
+                f'GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO "{role}";'
+                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
+                f'SET LOCAL ROLE "{role}"'
+            )
+        tenant = str(uuid4())
+        await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+        await _exercise(conn, tenant, monkeypatch, asyncpg)
+    finally:
+        await transaction.rollback()
+        await conn.close()
+
+
+async def _exercise(conn, tenant, monkeypatch, asyncpg):
+    from api import harvest_models as harvest
+    from api import platform_runtime
+    from api.learning_feedback import process_season_closed_event
+    from api.routers import harvest_traceability as lots
+    from api.routers import recommendations as rec
+    from core.canonical_schemas import UserRole, UserSchema
+    from core.engines import harvest_traceability as custody
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    actor = UserSchema(str(uuid4()), tenant, UserRole.OWNER, "owner")
+    field, farm, other_farm, target = (uuid4().hex for _ in range(4))
+    now = datetime.now(UTC)
+    today = now.date()
+
+    for module in (rec, lots, harvest):
+        monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", LiveConnection(conn))
+    monkeypatch.setattr(
+        rec, "_mirror_recommendation_outcome_to_service", AsyncMock(return_value={})
+    )
+    await conn.execute(
+        """INSERT INTO farms(farm_id,tenant_id,name)
+            VALUES ($1,$2::uuid,'current'), ($3,$2::uuid,'other')""",
+        farm,
+        tenant,
+        other_farm,
+    )
+    await conn.execute(
+        """INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha,crop)
+           VALUES ($1,$2::uuid,$3,'forecast field',2,'wheat')""",
+        field,
+        tenant,
+        farm,
+    )
+
+    async def season(sid, sowing, status="closed", crop="wheat"):
+        await conn.execute(
+            """INSERT INTO seasons(season_id,tenant_id,field_id,crops,sowing_date,status)
+               VALUES ($1,$2::uuid,$3,jsonb_build_array($4::text),$5,$6)""",
+            sid,
+            tenant,
+            field,
+            crop,
+            sowing,
+            status,
+        )
+
+    async def seal(sid, kg, day, crop="wheat"):
+        lot = uuid4().hex
+        await conn.execute(
+            """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,season_id,crop,
+                                         harvest_date,quantity_kg)
+               VALUES ($1,$2::uuid,$3,$4,$5,$6,$7)""",
+            lot,
+            tenant,
+            field,
+            sid,
+            crop,
+            day,
+            kg,
+        )
+        await lots.add_custody_event(
+            lot,
+            lots.CustodyEventCreateRequest(
+                event_type="harvest", quantity_kg=kg, occurred_at=day.isoformat() + "T00:00:00Z"
+            ),
+            idem=None,
+            user=actor,
+        )
+        return await lots.reconcile_field_harvest(
+            field,
+            sid,
+            harvest.HarvestReconciliationRequest(harvested_area_ha=2, lot_ids=[lot]),
+            user=actor,
+        )
+
+    app = FastAPI()
+    app.include_router(rec.router)
+    for route in rec.router.routes:
+        for dep in route.dependant.dependencies:
+            if dep.name == "user":
+                app.dependency_overrides[dep.call] = lambda: actor
+
+    await season(target, today - timedelta(days=10), "active")
+    path = "/api/v1/recommendations"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def issue(crop="wheat"):
+            response = await client.post(
+                path + "/for-field",
+                json={
+                    "field_id": field,
+                    "crop": crop,
+                    "current_indicators": {"predicted_yield_t_ha": 88},
+                },
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["delivered"] and body["persisted"] and body["season_id"] == target
+            return body
+
+        before = await issue()
+        assert before["recommendation"]["predicted_yield_t_ha"] is None
+        sources = []
+        for n, kg in enumerate((4600, 9000, 7200), start=1):
+            sid = uuid4().hex
+            day = today - timedelta(days=365 * n)
+            await season(sid, day - timedelta(days=140))
+            proof = await seal(sid, kg, day)
+            sources.append(proof["harvest_digest"])
+            if n == 2:
+                assert (await issue())["recommendation"]["predicted_yield_t_ha"] is None
+        assert (
+            await conn.fetchval("SELECT harvest_farm_id FROM seasons WHERE season_id=$1", sid)
+            == farm
+        )
+        with pytest.raises(asyncpg.PostgresError, match="harvest_snapshot_immutable"):
+            async with conn.transaction():
+                await conn.execute(
+                    "UPDATE seasons SET harvest_farm_id='other' WHERE season_id=$1", sid
+                )
+        # No retrospective attribution. The seal timestamp is the actual DB wall time,
+        # even when all setup writes use the same test transaction.
+        from api.field_models import FieldRecommendationRequest
+        from api.harvest_models import _load_history
+
+        as_of = datetime.fromisoformat(before["timestamp"]).astimezone(UTC)
+        scope = FieldRecommendationRequest(field_id=field, farm_id=farm, crop="wheat")
+        assert await _load_history(conn, actor, scope, target, as_of) is None
+        # A newer different crop is never used in place of a matching one.
+        other_sid = uuid4().hex
+        await season(other_sid, today - timedelta(days=190), crop="barley")
+        await seal(other_sid, 50000, today - timedelta(days=40), crop="barley")
+        good = await issue()
+        forecast = good["recommendation"]
+        assert forecast["predicted_yield_t_ha"] == 3.6, forecast
+        assert forecast["status"] == "blocked" and forecast["quality_grade"] == "BLOCKED"
+        view = forecast["yield_forecast"]
+        assert view["informational_only"] is True
+        assert view["method"] == "verified_harvest_median.v1" and not view["calibrated"]
+        assert view["sample_size"] == 3
+        assert [view["observed_min_t_ha"], view["observed_max_t_ha"]] == [2.3, 4.5]
+        # The same proven seasons with the newest one sown before the previous harvest ended.
+        seen = {}
+        verify = harvest._verify_history
+
+        def overlapping(rows, *records, **about):
+            seen["disjoint"] = verify(rows, *records, **about)
+            newest, *older = map(dict, rows)
+            newest["sowing_date"] = today - timedelta(days=365 * 2)
+            seen["overlapping"] = verify([newest, *older], *records, **about)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(harvest, "_verify_history", overlapping)
+            assert (await issue())["recommendation"]["predicted_yield_t_ha"] is None
+        assert len(seen["disjoint"]) == 3 and seen["overlapping"] is None
+        rid = good["rec_id"]
+        full = (await client.get(path + "/" + rid)).json()
+        assert full["recommendation"] == forecast
+        lineage = full["explanation"]["provenance"]["yield_forecast"]
+        assert [item["harvest_digest"] for item in lineage["history"]] == sources
+        assert lineage["as_of"] == full["issued_at"]
+        feedback = {
+            "field_id": field,
+            "crop": "wheat",
+            "season_id": target,
+            "recommendation_id": rid,
+            "accepted": False,
+        }
+        forged = await client.post(
+            path + "/outcomes", json={**feedback, "predicted_yield_t_ha": 88}
+        )
+        assert forged.status_code == 422, forged.text
+        for change, code in (
+            ({"accepted": True}, "محجوبة"),
+            ({"actual_yield_t_ha": 9}, "verified_harvest_required"),
+        ):
+            denied = await client.post(path + "/outcomes", json={**feedback, **change})
+            assert denied.status_code == 422, denied.text
+            assert code in str(denied.json()["detail"])
+        headers = {"Idempotency-Key": str(uuid4())}
+        pending = await client.post(path + "/outcomes", json=feedback, headers=headers)
+        assert pending.status_code == 201 and pending.json()["predicted_yield_t_ha"] == 3.6, (
+            pending.text
+        )
+        assert (await issue("barley"))["recommendation"]["predicted_yield_t_ha"] is None
+        await conn.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", other_farm, field)
+        # The new farm's people never had it; the owner still holds both farms.
+        owner, actor = actor, UserSchema(str(uuid4()), tenant, UserRole.MANAGER, "manager")
+        actor.farm_scope_loaded, actor.farm_ids_access = True, [other_farm]
+        assert (await client.get(path + "/" + rid)).status_code == 403
+        replay = await client.post(path + "/outcomes", json=feedback, headers=headers)
+        assert replay.status_code == 403
+        actor = owner
+        assert (await client.get(path + "/" + rid)).status_code == 200
+        mismatch = await client.post(
+            path + "/outcomes", json={**feedback, "predicted_yield_t_ha": 88}
+        )
+        assert mismatch.status_code == 409 and "3.6" not in mismatch.text
+        assert (await issue())["recommendation"]["predicted_yield_t_ha"] is None
+        await conn.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", farm, field)
+        await conn.execute("UPDATE fields SET area_ha=4 WHERE field_id=$1", field)
+        assert (await issue())["recommendation"]["predicted_yield_t_ha"] is None
+        await conn.execute("UPDATE fields SET area_ha=2 WHERE field_id=$1", field)
+
+        scope_check = conn.transaction()
+        await scope_check.start()
+        try:
+            await conn.execute(
+                """INSERT INTO harvest_lots(harvest_lot_id, tenant_id, field_id, crop,
+                         harvest_date, quantity_kg) VALUES ($1,$2::uuid,$3,'wheat',$4,900)""",
+                uuid4().hex,
+                tenant,
+                field,
+                today - timedelta(days=1),
+            )
+            assert (await issue())["recommendation"]["predicted_yield_t_ha"] is None
+        finally:
+            await scope_check.rollback()
+
+        with monkeypatch.context() as failed:
+            failed.setattr(rec, "_persist_recommendation", AsyncMock(return_value=False))
+            response = await client.post(
+                path + "/for-field", json={"field_id": field, "crop": "wheat"}
+            )
+            assert not response.json()["persisted"]
+            assert response.json()["recommendation"]["predicted_yield_t_ha"] is None
+
+        class AtHarvest(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) + timedelta(days=120)
+
+        with monkeypatch.context() as clock:
+            clock.setattr(harvest, "datetime", AtHarvest)
+            clock.setattr(custody, "datetime", AtHarvest)
+            final = await seal(target, 8400, today + timedelta(days=120))
+        assert final["outcomes"]["recorded"] == 1, final["outcomes"]
+        assert (await issue())["recommendation"]["predicted_yield_t_ha"] is None
+        assert (await client.get(path + "/" + rid)).json()["recommendation"] == forecast
+        row = await conn.fetchrow(
+            "SELECT * FROM recommendation_outcomes WHERE recommendation_id=$1", rid
+        )
+        assert row["outcome_id"] == pending.json()["outcome_id"]
+        assert row["predicted_yield_t_ha"] == Decimal("3.6")
+        assert row["actual_yield_t_ha"] == Decimal("4.2")
+        assert row["matured_within_lag"] and not row["accepted"]
+        from core.outcome_reconciler import recommendation_outcome_eligibility
+
+        assert recommendation_outcome_eligibility(dict(row))["reason"] == "not_accepted"
+        await conn.execute("UPDATE seasons SET status='closed' WHERE season_id=$1", target)
+        event = await process_season_closed_event(
+            conn, event_id=str(uuid4()), tenant_id=tenant, field_id=field, season_id=target
+        )
+        evaluation = event["evaluation"]
+        assert evaluation["mae_t_ha"] == 0.6
+        assert evaluation["independent_units"] == 1 and evaluation["status"] == "blocked"

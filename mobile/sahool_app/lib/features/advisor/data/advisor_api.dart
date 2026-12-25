@@ -127,6 +127,7 @@ class AdvisorApi {
     required bool accepted,
     required IdempotencyKey idempotencyKey,
     String? farmId,
+    String? seasonId,
     String? recommendationId,
     double? predictedYieldTHa,
   }) async => asJsonMap(
@@ -136,6 +137,7 @@ class AdvisorApi {
         'crop': crop,
         'field_id': fieldId,
         if (farmId != null && farmId.isNotEmpty) 'farm_id': farmId,
+        if (seasonId != null && seasonId.isNotEmpty) 'season_id': seasonId,
         if (recommendationId != null) 'recommendation_id': recommendationId,
         if (predictedYieldTHa != null)
           'predicted_yield_t_ha': predictedYieldTHa,

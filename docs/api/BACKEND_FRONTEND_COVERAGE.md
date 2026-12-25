@@ -303,7 +303,6 @@
 | `/api/v1/gis/union` | agronomist | ✅ |
 | `/api/v1/gis/validate` | agronomist | ✅ |
 | `/api/v1/harvest-lots` | manager | ✅ |
-| `/api/v1/harvest-lots/{harvest_lot_id}` | manager | ✅ |
 | `/api/v1/harvest-lots/{harvest_lot_id}/custody-events` | manager | ✅ |
 | `/api/v1/harvest-lots/{harvest_lot_id}/traceability` | manager | ✅ |
 | `/api/v1/high-value-crops/detail` | farmer | ✅ |
