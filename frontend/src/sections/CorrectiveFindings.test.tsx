@@ -137,9 +137,11 @@ it('says so when it cannot tell whether the inspection is approved, instead of c
 
 it.each([
   ['stored', { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة' }, ''],
+  ['refused, for one stored from another tab', { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة' }, 'استبدال الوصلة',
+    refuse('finding_revision_conflict'), 'تغيّرت المخالفة منذ فتحها'],
   ['stored by somebody else', { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة', actor: '9' }, 'استبدال الوصلة'],
   ['not stored', null, 'استبدال الوصلة'],
-])('a plan whose answer was lost does not stay ready to be sent again when it was %s', async (_name, event, left) => {
+])('a plan whose answer was lost does not stay ready to be sent again when it was %s', async (_name, event, left, answered: Error = new Error('lost'), said = 'تعذّر تأكيد الإجراء') => {
   const get = await open();
   await show();
   await screen.findByRole('option', { name: 'سالم' });
@@ -147,15 +149,16 @@ it.each([
   write('المسؤول عن الإجراء', '5');
   write('موعد الإنجاز', '2027-01-05T08:00');
   const answer = get.getMockImplementation()!;
-  vi.spyOn(kongApi, 'post').mockImplementation(async () => {
-    if (event) get.mockImplementation(async url => url === list + '/f-1'
-      ? { data: { ...detail, state: 'action_planned', revision: 2, events: [raised, event] } } : answer(url));
-    throw new Error('lost');
-  });
+  let end = () => {};
+  vi.spyOn(kongApi, 'post').mockImplementation(() => new Promise((_, reject) => { end = () => reject(answered); }));
   const reads = get.mock.calls.filter(([url]) => url === list + '/f-1').length;
   fireEvent.click(screen.getByRole('button', { name: 'تسجيل خطة الإجراء' }));
+  await waitFor(() => expect(screen.getByLabelText('الملاحظة')).toBeDisabled()); // nothing typed now would be wiped
+  if (event) get.mockImplementation(async url => url === list + '/f-1'
+      ? { data: { ...detail, state: 'action_planned', revision: 2, events: [raised, event] } } : answer(url));
+  end();
   await waitFor(() => expect(get.mock.calls.filter(([url]) => url === list + '/f-1')).toHaveLength(reads + 1));
-  if (left) expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تأكيد الإجراء');
+  if (left) expect(await screen.findByRole('alert')).toHaveTextContent(said);
   else await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   await waitFor(() => expect(screen.getByLabelText('الملاحظة')).toHaveValue(left));
 });

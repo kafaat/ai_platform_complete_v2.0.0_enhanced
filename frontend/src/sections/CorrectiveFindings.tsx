@@ -53,9 +53,13 @@ const REFUSAL: Record<string, string> = {
   farm_access_denied: 'لا صلاحية لك على هذه المزرعة.',
   permission_denied: 'دورك لا يسمح بهذا الإجراء.',
 };
-function refusal(error: unknown): string {
+/** What the service answered with, undefined when it is not known whether it stored anything. */
+function refused(error: unknown): string | undefined {
   const code = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  return (typeof code === 'string' && REFUSAL[code]) || 'تعذّر تأكيد الإجراء. راجع حالة المخالفة قبل المحاولة مجددًا.';
+  return typeof code === 'string' ? REFUSAL[code] : undefined;
+}
+function refusal(error: unknown): string {
+  return refused(error) ?? 'تعذّر تأكيد الإجراء. راجع حالة المخالفة قبل المحاولة مجددًا.';
 }
 const FIELD = 'mt-1 block w-full max-w-md rounded border bg-white px-2 py-1';
 const BUTTON = 'self-start rounded border px-3 py-1 disabled:opacity-50';
@@ -194,7 +198,7 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
         cache.invalidateQueries({ queryKey: ['corrective-findings', context.scope, fieldId] }),
       ]);
       // Was it stored although its answer was lost? Then it must not stand ready to be sent again.
-      const stored = error && cache.getQueryData<Detail>(key)?.events.some(e => e.revision === revision + 1 &&
+      const stored = error && !refused(error) && cache.getQueryData<Detail>(key)?.events.some(e => e.revision === revision + 1 &&
         e.action === action && e.actor === String(context.session[1]) && e.note === said);
       if (stored && inspectionSessionMatches(context)) { empty(); act.reset(); }
     },
@@ -212,7 +216,7 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
     <ol aria-label="سجل المخالفة">{data.events.map(event => <li key={event.revision}>
       {event.actor} {EVENT[event.action]} · {event.note} · {when(event.occurred_at)}
     </li>)}</ol>
-    {data.allowed_actions.length > 0 && <div className="flex flex-col gap-2">
+    {data.allowed_actions.length > 0 && <fieldset disabled={act.isPending} className="flex flex-col gap-2">
       <label className="block">الملاحظة <textarea className={FIELD} value={note} maxLength={4000} onChange={e => setNote(e.target.value)} /></label>
       {data.allowed_actions.includes('plan') && <OwnerFields context={context} fieldId={fieldId} value={owner} onChange={setOwner} />}
       {onEquipment && data.allowed_actions.some(a => a === 'plan' || a === 'complete') &&
@@ -224,7 +228,7 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
       <div className="flex flex-wrap gap-2">{data.allowed_actions.map(action =>
         <button key={action} type="button" className={BUTTON} disabled={act.isPending || query.isFetching || !ready(action)}
           onClick={() => act.mutate({ action, revision: data.revision })}>{ACTION[action]}</button>)}</div>
-    </div>}
+    </fieldset>}
     {act.isError && <p role="alert">{refusal(act.error)}</p>}
   </div>;
 }
