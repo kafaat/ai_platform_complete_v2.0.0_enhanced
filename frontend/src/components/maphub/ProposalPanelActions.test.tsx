@@ -80,3 +80,46 @@ describe('VraPrescriptionPanel actions', () => {
     expect(screen.queryByTestId('vra-reject')).toBeNull();
   });
 });
+
+describe('VraPrescriptionPanel rate origin', () => {
+  const statement = 'المعدل الأساسي 120 kg_ha مأخوذ من الطلب. لم تحسبه نتيجة المختبر ولم تتحقق منه المنصة.';
+  const lab = { result_id: 'r1', analyte: 'phosphorus_mg_kg', value: 80, unit: 'mg/kg', method_code: 'olsen', sampled_on: '2026-11-24' };
+  const full = {
+    product_type: 'fertilizer', product_ref: 'TSP 0-46-0', nutrient: 'P2O5', product_grade_pct: 46,
+    base_rate: 120, unit: 'kg_ha',
+    base_rate_basis: { source: 'request_base_rate', calculated_from_laboratory: false, statement_ar: statement },
+  };
+
+  it('shows the base rate, product, lab value and that the lab did not calculate the rate', () => {
+    render(<VraPrescriptionPanel zones={zones} prescription={{ ...full, laboratory_basis: { results: [lab] } }} />);
+    expect(screen.getByTestId('vra-base-rate').textContent).toContain('120 kg_ha');
+    expect(screen.getByTestId('vra-product').textContent).toContain('TSP 0-46-0 · P2O5 46٪');
+    expect(screen.getByTestId('vra-rate-origin').textContent).toContain(statement);
+    const shown = screen.getByTestId('vra-lab-result').textContent;
+    for (const part of ['الفوسفور 80 mg/kg', 'olsen', '2026-11-24']) expect(shown).toContain(part);
+  });
+
+  it('shows a result that speaks against the dose, and leaves out other analytes', () => {
+    render(<VraPrescriptionPanel zones={zones} prescription={{ ...full, laboratory_basis: { results: [], not_eligible: [
+      { ...lab, reason: 'phosphorus_not_deficient' },
+      { result_id: 'r2', analyte: 'clay_pct', reason: 'analyte_not_relevant_to_product' },
+    ] } }} />);
+    expect(screen.getAllByTestId('vra-lab-result')).toHaveLength(1);
+    expect(screen.getByTestId('vra-lab-result').textContent).toContain('الفوسفور غير ناقص');
+  });
+
+  it('says that the soil is not acid, and names the zone of each result', () => {
+    const ph = { result_id: 'r3', analyte: 'ph', value: 8.5, unit: '1', method_code: 'water', zone_id: 'z-7', reason: 'ph_not_acid' };
+    render(<VraPrescriptionPanel zones={zones} prescription={{ ...full, laboratory_basis: { results: [{ ...lab, zone_id: 'z-9' }], not_eligible: [ph] } }} />);
+    const [used, against] = screen.getAllByTestId('vra-lab-result').map((el) => el.textContent);
+    expect(used).toContain('المنطقة: z-9');
+    expect(against).toContain('المنطقة: z-7');
+    expect(against).toContain('التربة غير حامضية؛ لا يُضاف الجير');
+  });
+
+  it('hides none of the warnings', () => {
+    render(<VraPrescriptionPanel zones={zones} prescription={full} warnings={['w1', 'w2', 'w3', 'w4']} />);
+    expect(screen.getByTestId('vra-warning-box').textContent).toContain('w4');
+    expect(screen.getByTestId('vra-rate-origin').textContent).toContain('لا نتيجة مختبر');
+  });
+});

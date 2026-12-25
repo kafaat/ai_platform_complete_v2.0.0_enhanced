@@ -142,6 +142,16 @@ def test_phosphorus_olsen_threshold_boundary():
     )
 
 
+def test_phosphorus_threshold_is_the_shared_constant(monkeypatch):
+    # العتبة نفسها يقرؤها دعم المختبر في وصفة VRA؛ لا نسخة ثانية منها هنا.
+    from api import nutrient_4r
+
+    assert nutrient_4r.OLSEN_P_DEFICIENT_BELOW_MG_KG == 10.0
+    monkeypatch.setattr(nutrient_4r, "OLSEN_P_DEFICIENT_BELOW_MG_KG", 12.0)
+    rec = recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=11.0))
+    assert rec.status == RecommendationStatus.ADVISORY and rec.rate_ar.startswith("مرتفع")
+
+
 def test_phosphorus_non_calcareous_with_value_has_no_fixation_warning():
     rec = recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=5.0, caco3_pct=5.0))
     assert rec.status == RecommendationStatus.ADVISORY  # منخفض

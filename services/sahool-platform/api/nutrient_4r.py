@@ -31,6 +31,7 @@ from core.season_phenology import resolve_crop_id
 from core.thresholds import HIGH_PH_THRESHOLD
 
 from shared.soil_sampling_guidance import (
+    OLSEN_P_DEFICIENT_BELOW_MG_KG,
     OLSEN_P_METHOD_CODES,
     SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS,
     sample_currency_limitation,
@@ -159,7 +160,7 @@ def recommend_phosphorus(soil: SoilContext) -> FourRRecommendation:
         warnings.append("تثبيت الفوسفور مرتفع — الحزم قرب الجذور أكفأ من النثر بكثير")
     elif soil.caco3_pct is None:
         warnings.append(_UNKNOWN_SOIL_RISK_WARNING + " — خطر تثبيت الفوسفور")
-    low_p = soil.p_ppm < 10  # عتبة Olsen-P تقريبيّة
+    low_p = soil.p_ppm < OLSEN_P_DEFICIENT_BELOW_MG_KG  # عتبة Olsen-P تقريبيّة
     return FourRRecommendation(
         nutrient=Nutrient.P,
         status=RecommendationStatus.OK if not low_p else RecommendationStatus.ADVISORY,

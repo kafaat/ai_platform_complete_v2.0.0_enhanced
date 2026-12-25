@@ -24,7 +24,13 @@ pytestmark = pytest.mark.unit
 
 # Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
 # keeps the historical 120 kg/ha base these tests compare against.
-_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+_FERT_BASIS = {
+    "rate_basis": "product",
+    "base_rate": 120,
+    "product_ref": "TSP 0-46-0",
+    "nutrient": "P2O5",
+    "product_grade_pct": 46,
+}
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -12,12 +12,28 @@ export interface VraPrescriptionZone {
   rationale_ar?: string;
 }
 
+export interface VraLabResult {
+  result_id?: string;
+  analyte?: string;
+  value?: number | string;
+  unit?: string;
+  method_code?: string;
+  sampled_on?: string;
+  zone_id?: string;
+  reason?: string;
+}
+
 export interface VraPrescription {
   prescription_id?: string;
   product_type?: string;
   crop?: string;
   base_rate?: number;
-  average_rate?: number;
+  base_rate_basis?: { source?: string; calculated_from_laboratory?: boolean; statement_ar?: string };
+  product_ref?: string | null;
+  product_grade_pct?: number | null;
+  nutrient?: string | null;
+  laboratory_basis?: { statement_ar?: string; results?: VraLabResult[]; not_eligible?: VraLabResult[] };
+  average_rate?: number | null;
   unit?: string;
   total_area_ha?: number;
   confidence?: number;
@@ -41,6 +57,39 @@ const classLabel: Record<string, string> = {
   low: 'منخفضة',
 };
 
+const analyteLabel: Record<string, string> = {
+  phosphorus_mg_kg: 'الفوسفور',
+  ph: 'الحموضة (pH)',
+};
+
+const notEligibleLabel: Record<string, string> = {
+  phosphorus_not_deficient: 'الفوسفور غير ناقص؛ لا يدعم الجرعة',
+  ph_not_acid: 'التربة غير حامضية؛ لا يُضاف الجير',
+  impossible_value: 'قيمة غير ممكنة فيزيائياً؛ راجع المختبر',
+  declared_nutrient_is_not_p2o5: 'العنصر المعلن للجرعة ليس P2O5',
+  overruled_by_conflicting_result: 'تعارضها نتيجة أخرى في المنطقة نفسها',
+  product_is_not_phosphorus_only: 'السماد المسمّى يحمل عناصر غير الفوسفور',
+  phosphorus_product_details_missing: 'بيانات السماد ناقصة (العنصر أو التركيبة أو النسبة)',
+  phosphorus_product_grade_mismatch: 'النسبة المعلنة لا تطابق تركيبة السماد',
+  invalid_lab_zone: 'منطقة العينة غير محددة',
+  lab_results_incomplete: 'لم تصل كل نتائج الحقل؛ لا يُبنى على الباقي',
+  unit_not_comparable: 'وحدة غير مطابقة',
+  method_not_calibrated: 'طريقة غير معايرة لهذا الاستعمال',
+  sample_depth_unknown: 'عمق العينة غير مُعلن',
+  sample_collection_date_unknown: 'تاريخ العينة غير معروف',
+  sample_dated_in_future: 'تاريخ العينة في المستقبل',
+  sample_older_than_current_advice_policy: 'عينة قديمة',
+};
+
+/** Lab values worth showing beside the dose; results about another analyte are left out. */
+function shownLabResults(prescription: VraPrescription): VraLabResult[] {
+  const basis = prescription.laboratory_basis;
+  return [
+    ...(basis?.results ?? []),
+    ...(basis?.not_eligible ?? []).filter((r) => r.reason !== 'analyte_not_relevant_to_product'),
+  ];
+}
+
 export function VraPrescriptionPanel({
   prescription,
   zones,
@@ -52,6 +101,12 @@ export function VraPrescriptionPanel({
 }: VraPrescriptionPanelProps) {
   if (!prescription || !zones.length) return null;
   const status = readinessStatus || prescription.readiness_status || 'proposal_only';
+  const labResults = shownLabResults(prescription);
+  const product = [
+    prescription.product_ref,
+    prescription.nutrient &&
+      `${prescription.nutrient}${typeof prescription.product_grade_pct === 'number' ? ` ${prescription.product_grade_pct}٪` : ''}`,
+  ].filter(Boolean).join(' · ');
   return (
     <div className="rounded-2xl border border-violet-100 bg-white/95 p-3 shadow-xs" data-testid="vra-prescription-panel">
       {(!onApprove || !onRefine || !onReject) && <p role="status" className="mb-2 text-xs text-amber-700">بعض الإجراءات غير متاحة في هذا العرض؛ لم يُحفظ المقترح أو يُعتمد.</p>}
@@ -67,18 +122,32 @@ export function VraPrescriptionPanel({
         </span>
       </div>
 
-      <div className="mb-2 grid grid-cols-2 gap-2 text-xs text-slate-600 sm:grid-cols-4">
+      <div className="mb-2 grid grid-cols-2 gap-2 text-xs text-slate-600 sm:grid-cols-5">
         <div className="rounded-xl bg-slate-50 p-2"><Layers3 className="mb-1 h-3 w-3" /> المناطق: {zones.length}</div>
-        <div className="rounded-xl bg-slate-50 p-2">المنتج: {prescription.product_type ?? 'fertilizer'}</div>
+        <div className="rounded-xl bg-slate-50 p-2" data-testid="vra-product">المنتج: {prescription.product_type ?? 'fertilizer'}{product && ` · ${product}`}</div>
+        <div className="rounded-xl bg-slate-50 p-2" data-testid="vra-base-rate">المعدل الأساسي: {prescription.base_rate ?? '—'} {prescription.unit ?? ''}</div>
         <div className="rounded-xl bg-slate-50 p-2">المتوسط: {prescription.average_rate ?? '—'} {prescription.unit ?? ''}</div>
         <div className="rounded-xl bg-slate-50 p-2">الثقة: {typeof prescription.confidence === 'number' ? `${Math.round(prescription.confidence * 100)}٪` : '—'}</div>
+      </div>
+
+      <div className="mb-2 rounded-xl border border-slate-100 p-2 text-[11px] text-slate-600" data-testid="vra-rate-origin">
+        {prescription.base_rate_basis?.statement_ar && <p>{prescription.base_rate_basis.statement_ar}</p>}
+        {labResults.length === 0 && <p>لا نتيجة مختبر تخصّ هذا المنتج.</p>}
+        {labResults.map((r, i) => (
+          <p key={`${r.result_id ?? ''}-${i}`} data-testid="vra-lab-result">
+            نتيجة المختبر: {analyteLabel[r.analyte ?? ''] ?? r.analyte ?? '—'} {r.value ?? '—'} {r.unit && r.unit !== '1' ? r.unit : ''}
+            {' · '}الطريقة: {r.method_code ?? 'غير معلنة'} · تاريخ العينة: {r.sampled_on ?? 'غير معروف'}
+            {r.zone_id ? ` · المنطقة: ${r.zone_id}` : ''}
+            {r.reason ? ` — ${notEligibleLabel[r.reason] ?? r.reason}` : ''}
+          </p>
+        ))}
       </div>
 
       {warnings.length > 0 && (
         <div className="mb-2 rounded-xl border border-amber-100 bg-amber-50 p-2 text-[11px] text-amber-700" data-testid="vra-warning-box">
           <div className="mb-1 flex items-center gap-1 font-semibold"><ShieldAlert className="h-3 w-3" /> تنبيهات قبل الاعتماد</div>
           <ul className="list-disc space-y-1 pr-4">
-            {warnings.slice(0, 3).map((w, i) => <li key={`${w}-${i}`}>{w}</li>)}
+            {warnings.map((w, i) => <li key={`${w}-${i}`}>{w}</li>)}
           </ul>
         </div>
       )}
