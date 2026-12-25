@@ -397,6 +397,232 @@ async def test_the_guardrail_facts_never_state_a_doubled_revenue(farm):
         assert ctx[f"{scope}_economics"]["revenue_overlap_currencies"] == ["USD"]
 
 
+async def _type_directly(farm, amount, currency, *, season=None):
+    """A row as an older version stored it: the currency exactly as it was typed."""
+    rid = uuid4().hex
+    await farm.db.execute(
+        """INSERT INTO farm_revenue_records(revenue_id,tenant_id,season_id,field_id,revenue_date,
+                                            amount,currency,source,created_by)
+           VALUES($1,$2::uuid,$3,$4,$5,$6,$7,'manual','owner')""",
+        rid,
+        farm.actor.tenant_id,
+        season or farm.season,
+        farm.field if season is None else None,
+        farm.day,
+        amount,
+        currency,
+    )
+    return rid
+
+
+async def _facts(farm):
+    from core.farm_operations_ledger import build_governance_farm_context
+
+    ctx = await build_governance_farm_context(
+        farm.db, farm.actor.tenant_id, field_id=farm.field, season_id=farm.season
+    )
+    return ctx["unavailable"], [ctx.get(f"{scope}_revenue_usd") for scope in ("season", "annual")]
+
+
+#: Every character ``str.strip`` removes, on both sides, and lower case.
+_SPACED = ["USD\n", "USD\t", "usd\u00a0", "\u2003USD\r\n", "\x1c\u0085\u3000usd \u202f"]
+
+
+@pytest.mark.parametrize("currency", _SPACED)
+async def test_a_currency_typed_with_any_space_never_doubles_revenue(farm, currency):
+    await farm.event(False)
+    first, second = await farm.event(), await farm.event(hour="11")
+    typed = await _type_directly(farm, 2400, currency)
+    assert (await _facts(farm))[1] == [2400, 2400]
+    sales = [{**receipt(e, ref), "currency": "USD"} for e, ref in ((first, "A"), (second, "B"))]
+    await farm.reconcile(sales=sales)
+    reasons, stated = await _facts(farm)
+    assert stated == [None, None]
+    assert reasons["season_revenue_usd"] == "typed_income_overlap:USD"
+    assert (await farm.report("USD"))["reason"] == "typed_income_overlap"
+    (listed,) = (await farm.review())["typed_income"]
+    assert (listed["revenue_id"], listed["currency"]) == (typed, "USD")
+    await farm.reconcile(typed_income=[own_receipt(typed, sale="A")])
+    assert (await _facts(farm))[1] == [4800, 4800]
+
+
+async def test_a_spaced_currency_cannot_hide_an_equal_amount(farm):
+    import asyncpg
+
+    await farm.event(False)
+    first, second = await farm.event(), await farm.event(hour="11")
+    typed = await _type_directly(farm, 1200, "YER\n")
+    with pytest.raises(HTTPException, match="possible_manual_revenue_requires_review"):
+        await farm.reconcile(sales=[receipt(first)])
+    await farm.db.execute("DELETE FROM farm_revenue_records WHERE revenue_id=$1", typed)
+    await farm.reconcile(sales=[receipt(first), receipt(second, "invoice-B")])
+    with pytest.raises(asyncpg.PostgresError, match="possible_harvest_revenue_requires_review"):
+        async with farm.db.transaction():
+            await _type_directly(farm, 1200, "yer\u00a0")
+
+
+async def test_a_cost_with_a_spaced_currency_stays_in_the_margin(farm):
+    await farm.db.execute(
+        "UPDATE farm_operation_ledger SET currency='YER' || chr(10) WHERE season_id=$1", farm.season
+    )
+    await farm.manual()
+    assert (await farm.report())["profitability"]["gross_margin"] == 900
+
+
+@pytest.mark.parametrize("typed", _SPACED)
+async def test_revenue_is_stored_with_a_plain_currency_code(farm, typed):
+    rid = await farm.manual(currency=typed)
+    stored = await farm.db.fetchval(
+        "SELECT currency FROM farm_revenue_records WHERE revenue_id=$1", rid
+    )
+    assert stored == "USD"
+
+
+@pytest.mark.parametrize("currency", ["", " ", "US", "USDT", "U SD", "USD\u200b", "123", "ريال"])
+async def test_revenue_without_a_currency_code_is_refused(farm, currency):
+    with pytest.raises(ValueError, match="currency_code_required"):
+        await farm.manual(currency=currency)
+
+
+async def _unequal_sales(farm):
+    """A of 500 and B of 1200, both with receipts, beside 1200 typed before them."""
+    await farm.event(False)
+    first, second = await farm.event(), await farm.event(hour="11")
+    small = {**receipt(first), "unit_price": "5"}
+    return small, receipt(second, "invoice-B")
+
+
+async def test_income_equal_to_a_sale_must_say_it_is_not_that_sale(farm):
+    small, large = await _unequal_sales(farm)
+    await farm.reconcile(sales=[small, large])
+    pair = {"amount": 1200, "distinct_receipt_line": "straw-1"}
+    with pytest.raises(HTTPException) as refused:
+        await farm.manual(**pair, distinct_from_receipt_line="invoice-A")
+    assert refused.value.status_code == 409
+    await farm.manual(**pair, distinct_from_receipt_line="invoice-B")
+    assert (await farm.report())["profitability"]["gross_margin"] == 2600
+
+
+async def _declare_in_sql(farm, revenue_id, *, sale="invoice-A", ref="straw-1"):
+    async with farm.db.transaction():
+        await farm.db.execute(
+            """UPDATE farm_revenue_records SET harvest_receipt_line=$2,
+                      distinct_from_receipt_line=$3,harvest_linked_by='owner' WHERE revenue_id=$1""",
+            revenue_id,
+            ref,
+            sale,
+        )
+
+
+async def test_a_declaration_names_the_sale_of_the_same_amount(farm):
+    import asyncpg
+
+    small, large = await _unequal_sales(farm)
+    await farm.reconcile(sales=[small])
+    # Posting an equal sale beside open typed income is refused, so the state is an older one.
+    typed = await farm.manual(amount=1200)
+    await farm.db.execute("SAVEPOINT equal")
+    with pytest.raises(HTTPException, match="possible_manual_revenue_requires_review"):
+        await farm.reconcile(sales=[large])
+    await farm.db.execute("ROLLBACK TO SAVEPOINT equal")
+    from api.routers.farm_operations_ledger import _write_harvest_receipt
+
+    request = hr.HarvestReconciliationRequest(
+        harvested_area_ha=2, lot_ids=[farm.lot], sales=[large]
+    )
+    row = await farm.db.fetchrow(
+        """SELECT e.harvest_lot_id,e.quantity_kg,e.occurred_at,l.crop FROM custody_chain_events e
+             JOIN harvest_lots l USING(tenant_id,harvest_lot_id) WHERE custody_event_id=$1""",
+        large["custody_event_id"],
+    )
+    scope = (str(farm.actor.tenant_id), farm.field, farm.season)
+    assert await _write_harvest_receipt(
+        farm.db, scope, "owner", request.sales[0], row, row["quantity_kg"] * 12
+    )
+    assert (await farm.review())["typed_income"][0]["beside_receipt_line"] == "invoice-B"
+    with pytest.raises(HTTPException, match="same_amount_sale_receipt_required"):
+        await farm.reconcile(typed_income=[own_receipt(typed, sale="invoice-A")])
+    with pytest.raises(asyncpg.PostgresError, match="harvest_revenue_immutable"):
+        await _declare_in_sql(farm, typed)
+    declared = await farm.reconcile(typed_income=[own_receipt(typed, sale="invoice-B")])
+    assert declared["economics"]["gross_margin"] == 2600
+
+
+async def test_a_reversed_sale_cannot_be_named_in_a_declaration(farm):
+    import asyncpg
+
+    await farm.event(False)
+    typed = await farm.manual(amount=500)
+    await _two_priced_sales(farm)
+    eid = await farm.db.fetchval(
+        "SELECT custody_event_id FROM farm_revenue_records WHERE harvest_receipt_line='invoice-A'"
+    )
+    await farm.reconcile(
+        reversals=[dict(custody_event_id=eid, receipt_line="void-A", reason="returned")]
+    )
+    with pytest.raises(HTTPException, match="posted_sale_receipt_required"):
+        await farm.reconcile(typed_income=[own_receipt(typed)])
+    with pytest.raises(asyncpg.PostgresError, match="harvest_revenue_immutable"):
+        await _declare_in_sql(farm, typed)
+    await farm.reconcile(typed_income=[own_receipt(typed, sale="invoice-B")])
+
+
+async def _other_season(farm):
+    season = uuid4().hex
+    await farm.db.execute(
+        """INSERT INTO seasons(season_id,field_id,tenant_id,crops,sowing_date,season_end,status)
+           SELECT $1,field_id,tenant_id,'["maize"]',sowing_date - 300,sowing_date - 160,'closed'
+             FROM seasons WHERE season_id=$2""",
+        season,
+        farm.season,
+    )
+    return season
+
+
+async def test_the_database_ties_a_declaration_to_one_sale_of_its_season_and_currency(farm):
+    import asyncpg
+
+    await farm.event(False)
+    dollars = await _type_directly(farm, 500, "USD")
+    elsewhere = await _type_directly(farm, 500, "YER", season=await _other_season(farm))
+    typed = await farm.manual(amount=500)
+    straw = await farm.manual(amount=300)
+    await _two_priced_sales(farm)
+    for row in (dollars, elsewhere):
+        with pytest.raises(asyncpg.PostgresError, match="harvest_revenue_immutable"):
+            await _declare_in_sql(farm, row)
+    with pytest.raises(HTTPException, match="typed_income_not_found"):
+        await farm.reconcile(typed_income=[own_receipt(elsewhere)])
+    await _declare_in_sql(farm, typed)
+    # A declared row is not a sale, and it is declared once.
+    with pytest.raises(asyncpg.PostgresError, match="harvest_revenue_immutable"):
+        await _declare_in_sql(farm, straw, sale="straw-1", ref="straw-2")
+    with pytest.raises(asyncpg.PostgresError, match="harvest_revenue_immutable"):
+        await _declare_in_sql(farm, typed, ref="straw-3")
+
+
+async def test_other_seasons_and_empty_rows_do_not_hide_revenue(farm):
+    """The trailing year holds typed income of one season and receipts of another."""
+    await farm.event(False)
+    first, second = await farm.event(), await farm.event(hour="11")
+    await _type_directly(farm, 700, "USD", season=await _other_season(farm))
+    await _type_directly(farm, 0, "USD")
+    sales = [{**receipt(e, ref), "currency": "USD"} for e, ref in ((first, "A"), (second, "B"))]
+    await farm.reconcile(sales=sales)
+    assert (await _facts(farm))[1] == [2400, 3100]
+    assert (await farm.review())["typed_income"] == []
+
+
+async def test_a_declaration_needs_the_farm_ledger(farm, monkeypatch):
+    await farm.event(False)
+    typed = await farm.manual(amount=500)
+    await _two_priced_sales(farm)
+    monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "false")
+    with pytest.raises(HTTPException) as off:
+        await farm.reconcile(typed_income=[own_receipt(typed)])
+    assert (off.value.status_code, off.value.detail) == (404, "farm_operations_ledger_disabled")
+
+
 async def test_currency_and_book_amounts_are_not_silently_excluded(farm):
     await farm.book(1600, "harvest_sale")
     await farm.book(50, "harvest_sale", "USD")

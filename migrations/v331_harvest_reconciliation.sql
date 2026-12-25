@@ -164,6 +164,11 @@ CREATE OR REPLACE FUNCTION harvest_revenue_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER AS $$
 DECLARE
     receipt text;
+    -- The spaces Python's str.strip removes. btrim alone removes the plain one, and a currency
+    -- typed as 'USD' and a line break would pass every comparison below as another currency.
+    cur CONSTANT text := upper(btrim(NEW.currency,
+        E'\t\n\x0b\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005'
+        '\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000'));
 BEGIN
     IF TG_OP = 'DELETE' AND OLD.custody_event_id IS NULL
        AND OLD.harvest_receipt_line IS NULL THEN RETURN OLD; END IF;
@@ -181,7 +186,7 @@ BEGIN
         IF FOUND AND EXISTS (
             SELECT 1 FROM farm_revenue_records r
              WHERE r.tenant_id=NEW.tenant_id AND r.season_id=NEW.season_id
-               AND r.custody_event_id IS NOT NULL AND upper(trim(NEW.currency))=r.currency
+               AND r.custody_event_id IS NOT NULL AND r.currency=cur
                AND COALESCE(r.harvest_reversed_amount,r.amount)::numeric=NEW.amount::numeric
         ) THEN
             RAISE EXCEPTION 'possible_harvest_revenue_requires_review' USING ERRCODE = '55000';
@@ -201,8 +206,14 @@ BEGIN
            OR NOT EXISTS (
               SELECT 1 FROM farm_revenue_records r WHERE r.tenant_id=NEW.tenant_id
               AND r.field_id=NEW.field_id AND r.season_id=NEW.season_id
-              AND r.custody_event_id IS NOT NULL AND r.currency=upper(trim(NEW.currency))
+              AND r.custody_event_id IS NOT NULL AND r.currency=cur
               AND r.harvest_receipt_line=NEW.distinct_from_receipt_line
+              -- Beside a sale of the same amount, that sale is the one to be told apart.
+              AND (COALESCE(r.harvest_reversed_amount,r.amount)::numeric=NEW.amount::numeric
+                   OR NOT EXISTS (SELECT 1 FROM farm_revenue_records e
+                     WHERE e.tenant_id=NEW.tenant_id AND e.season_id=NEW.season_id
+                       AND e.custody_event_id IS NOT NULL AND e.currency=cur
+                       AND COALESCE(e.harvest_reversed_amount,e.amount)::numeric=NEW.amount::numeric))
            ) THEN
             RAISE EXCEPTION 'possible_harvest_revenue_requires_review' USING ERRCODE = '55000';
         END IF;
@@ -232,8 +243,13 @@ BEGIN
          = to_jsonb(NEW) - ARRAY['harvest_receipt_line','distinct_from_receipt_line','harvest_linked_by']
        AND EXISTS (SELECT 1 FROM farm_revenue_records r WHERE r.tenant_id=NEW.tenant_id
               AND r.season_id=NEW.season_id AND r.custody_event_id IS NOT NULL
-              AND r.currency=upper(trim(NEW.currency))
-              AND r.harvest_receipt_line=NEW.distinct_from_receipt_line) THEN
+              AND r.harvest_reversal_ref IS NULL AND r.currency=cur
+              AND r.harvest_receipt_line=NEW.distinct_from_receipt_line
+              AND (r.amount::numeric=NEW.amount::numeric
+                   OR NOT EXISTS (SELECT 1 FROM farm_revenue_records e
+                     WHERE e.tenant_id=NEW.tenant_id AND e.season_id=NEW.season_id
+                       AND e.custody_event_id IS NOT NULL AND e.harvest_reversal_ref IS NULL
+                       AND e.currency=cur AND e.amount::numeric=NEW.amount::numeric))) THEN
         RETURN NEW;
     END IF;
 

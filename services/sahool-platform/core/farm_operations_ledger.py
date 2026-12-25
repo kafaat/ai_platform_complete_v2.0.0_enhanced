@@ -880,6 +880,19 @@ async def missing_tenant_scope(conn, tenant_id: str, kind: str, value: str | Non
     return None if await conn.fetchval(sql, tenant_id, value) == 1 else detail
 
 
+#: The characters ``str.strip`` removes, as a PostgreSQL string. ``trim`` removes the plain space
+#: only, so ``"USD\\n"`` was one currency for SQL and another for :func:`normalize_currency`.
+_SPACES_SQL = (
+    r"E'\t\n\x0b\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+    r"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000'"
+)
+
+
+def currency_sql(column: str = "currency") -> str:
+    """:func:`normalize_currency` of a stored column, in SQL."""
+    return f"upper(btrim({column}, {_SPACES_SQL}))"
+
+
 def normalize_currency(currency: str | None) -> str | None:
     """ISO-like currency code as stored for comparison (``" usd "`` → ``"USD"``); blank → None."""
     text = (currency or "").strip().upper()
@@ -908,8 +921,8 @@ class MixedCurrencyError(ValueError):
 
 #: Distinct currencies of a season's amounts: budget lines, priced operations, revenue.
 #: An unpriced operation carries no amount, so its (default) currency is not counted.
-SEASON_CURRENCIES_SQL = """
-    SELECT DISTINCT upper(trim(currency)) AS currency FROM (
+SEASON_CURRENCIES_SQL = f"""
+    SELECT DISTINCT {currency_sql()} AS currency FROM (
         SELECT currency FROM farm_season_budget_lines
          WHERE tenant_id = $1::uuid AND season_id = $2
         UNION ALL
@@ -949,7 +962,7 @@ async def season_report_currency(conn, tenant_id: str, season_id: str, requested
 def _currency_scope(tenant_id: str, season_id: str, currency: str | None):
     if currency is None:
         return "", (tenant_id, season_id)
-    return " AND upper(trim(currency)) = $3", (tenant_id, season_id, currency)
+    return f" AND {currency_sql()} = $3", (tenant_id, season_id, currency)
 
 
 async def scope_report_currency(conn, where_sql: str, args, requested=None) -> str | None:
@@ -962,7 +975,7 @@ async def scope_report_currency(conn, where_sql: str, args, requested=None) -> s
     if cur is not None:
         return cur
     found = await conn.fetch(
-        f"""SELECT DISTINCT upper(trim(o.currency)) AS currency
+        f"""SELECT DISTINCT {currency_sql("o.currency")} AS currency
             FROM farm_operation_ledger o
             WHERE {where_sql} AND o.cost_amount IS NOT NULL""",
         *args,
@@ -985,7 +998,7 @@ def money_filter_sql(param: int) -> str:
     Used as ``FILTER (WHERE ...)`` on money sums only, so counts, water, energy and hours keep
     every operation of the scope. A ``NULL`` currency (nothing priced in scope) matches no row.
     """
-    return f"upper(trim(currency)) IS NOT DISTINCT FROM ${param}::text"
+    return f"{currency_sql()} IS NOT DISTINCT FROM ${param}::text"
 
 
 async def fetch_unpriced_categories(
@@ -1030,13 +1043,13 @@ async def fetch_unpriced_other_currencies(
         return []
     actual, args = _actual_as_of((tenant_id, season_id, currency), as_of)
     rows = await conn.fetch(
-        f"""SELECT upper(trim(currency)) AS currency,
+        f"""SELECT {currency_sql()} AS currency,
                    COALESCE(cost_category, operation_type) AS category,
                    COUNT(*)::int AS unpriced_operations
             FROM farm_operation_ledger
             WHERE tenant_id = $1::uuid AND season_id = $2 AND cost_amount IS NULL
               AND {actual}
-              AND upper(trim(currency)) IS DISTINCT FROM $3::text
+              AND {currency_sql()} IS DISTINCT FROM $3::text
             GROUP BY 1, 2 ORDER BY 1, 2""",
         *args,
     )
@@ -1196,7 +1209,7 @@ _SEASON_SQL = """
     LIMIT 1"""
 
 _SEASON_COSTS_SQL = f"""
-    SELECT upper(trim(currency)) AS currency,
+    SELECT {currency_sql()} AS currency,
            SUM(cost_amount)::float AS amount,
            COUNT(*) FILTER (WHERE cost_amount IS NOT NULL)::int AS priced,
            COUNT(*) FILTER (WHERE cost_amount IS NULL)::int AS unpriced
@@ -1216,13 +1229,13 @@ TYPED_INCOME_OVERLAP_SQL = """(
                                 AND r.amount <> 0), false))"""
 
 _SEASON_REVENUE_SQL = f"""
-    SELECT upper(trim(currency)) AS currency, SUM(amount)::float AS amount, COUNT(*)::int AS rows,
+    SELECT {currency_sql()} AS currency, SUM(amount)::float AS amount, COUNT(*)::int AS rows,
            {TYPED_INCOME_OVERLAP_SQL} AS overlap
       FROM farm_revenue_records r WHERE tenant_id = $1::uuid AND season_id = $2
      GROUP BY 1 ORDER BY 1"""
 
 _ANNUAL_COSTS_SQL = f"""
-    SELECT upper(trim(currency)) AS currency,
+    SELECT {currency_sql()} AS currency,
            SUM(cost_amount)::float AS amount,
            COUNT(*) FILTER (WHERE cost_amount IS NOT NULL)::int AS priced,
            COUNT(*) FILTER (WHERE cost_amount IS NULL)::int AS unpriced
@@ -1232,7 +1245,7 @@ _ANNUAL_COSTS_SQL = f"""
 
 _ANNUAL_REVENUE_SQL = f"""
     SELECT currency, SUM(amount)::float AS amount, SUM(rows)::int AS rows, bool_or(overlap) AS overlap
-      FROM (SELECT upper(trim(currency)) AS currency, SUM(amount) AS amount, COUNT(*) AS rows,
+      FROM (SELECT {currency_sql()} AS currency, SUM(amount) AS amount, COUNT(*) AS rows,
                    {TYPED_INCOME_OVERLAP_SQL} AS overlap
               FROM farm_revenue_records r
              WHERE tenant_id = $1::uuid AND revenue_date >= $2 AND revenue_date <= $3
@@ -1298,7 +1311,11 @@ def usd_total(
 
 def _revenue_facts(rows: list[Any]) -> tuple[dict[str, float], list[str], float | None, str]:
     """Revenue by currency without the overlapping ones, those currencies, and the USD total."""
-    overlap = sorted({normalize_currency(r["currency"]) or "UNKNOWN" for r in rows if r["overlap"]})
+    found = [normalize_currency(r["currency"]) or "UNKNOWN" for r in rows]
+    # Two groups of one code mean SQL and Python read a currency differently: not a known sum.
+    overlap = sorted(
+        {c for c, r in zip(found, rows, strict=True) if r["overlap"] or found.count(c) > 1}
+    )
     amounts = {c: v for c, v in _by_currency(rows).items() if c not in overlap}
     if overlap:
         return amounts, overlap, None, "typed_income_overlap:" + ",".join(overlap)

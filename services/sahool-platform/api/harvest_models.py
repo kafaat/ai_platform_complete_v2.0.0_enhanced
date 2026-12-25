@@ -509,9 +509,9 @@ async def _book_sales(conn, scope, user_id, sales, req):
         # The existing ledger is float8. Never round a non-representable receipt silently.
         _check(Decimal(str(float(amount))) == amount, "sale_amount_precision_loss")
         duplicate = await conn.fetchval(
-            """SELECT 1 FROM farm_revenue_records manual
+            f"""SELECT 1 FROM farm_revenue_records manual
                  WHERE manual.tenant_id=$1::uuid AND manual.season_id=$2 AND manual.custody_event_id IS NULL
-                   AND upper(trim(manual.currency))=$3 AND manual.amount::numeric=$4::float8::numeric
+                   AND {ledger.currency_sql("manual.currency")}=$3 AND manual.amount::numeric=$4::float8::numeric
                    AND manual.revenue_id IS DISTINCT FROM $5::text
                    AND NOT EXISTS (
                      SELECT 1 FROM farm_revenue_records prior
@@ -551,18 +551,25 @@ async def _declare_typed_income(conn, scope, user_id, req):
             _check(tuple(row) == evidence, "typed_income_already_declared")
             continue
         # The database repeats this check for a writer that does not come through here.
-        named = await conn.fetchval(
-            """SELECT 1 FROM farm_revenue_records r JOIN farm_revenue_records typed
-                   ON typed.tenant_id=r.tenant_id AND typed.season_id=r.season_id
-                WHERE r.tenant_id=$1::uuid AND r.season_id=$2 AND r.harvest_receipt_line=$3
-                  AND r.custody_event_id IS NOT NULL AND typed.revenue_id=$4
-                  AND r.currency=upper(trim(typed.currency))""",
+        sales = await conn.fetch(
+            f"""SELECT r.harvest_receipt_line,r.amount::numeric=typed.amount::numeric AS equal
+                  FROM farm_revenue_records r JOIN farm_revenue_records typed
+                    ON typed.tenant_id=r.tenant_id AND typed.season_id=r.season_id
+                 WHERE r.tenant_id=$1::uuid AND r.season_id=$2 AND r.custody_event_id IS NOT NULL
+                   AND r.harvest_reversal_ref IS NULL AND typed.revenue_id=$3
+                   AND r.currency={ledger.currency_sql("typed.currency")}""",
             tenant_id,
             season_id,
-            item.distinct_from_receipt_line,
             item.revenue_id,
         )
-        _check(named, "posted_sale_receipt_required")
+        named = {r["harvest_receipt_line"] for r in sales}
+        _check(item.distinct_from_receipt_line in named, "posted_sale_receipt_required")
+        # A sale of the same amount is the likely repeat, so it is the one to be told apart.
+        equal = {r["harvest_receipt_line"] for r in sales if r["equal"]}
+        _check(
+            not equal or item.distinct_from_receipt_line in equal,
+            "same_amount_sale_receipt_required",
+        )
         try:
             async with conn.transaction():
                 await conn.execute(
@@ -832,14 +839,16 @@ async def read_harvest_review(conn, *, user, field_id, season_id):
     if enabled:
         # Typed income beside a live receipt of the same currency withholds the margin.
         typed = await conn.fetch(
-            """SELECT r.revenue_id,r.revenue_date,r.product_name,r.amount,r.currency,
+            f"""SELECT r.revenue_id,r.revenue_date,r.product_name,r.amount,
+                      {ledger.currency_sql("r.currency")} AS currency,
                       sale.harvest_receipt_line AS beside_receipt_line
                  FROM farm_revenue_records r JOIN LATERAL (
                    SELECT s.harvest_receipt_line FROM farm_revenue_records s
                     WHERE s.tenant_id=r.tenant_id AND s.season_id=r.season_id
                       AND s.custody_event_id IS NOT NULL AND s.harvest_reversal_ref IS NULL
-                      AND s.currency=upper(trim(r.currency))
-                    ORDER BY s.harvest_receipt_line LIMIT 1) sale ON true
+                      AND s.currency={ledger.currency_sql("r.currency")}
+                    ORDER BY s.amount::numeric=r.amount::numeric DESC,s.harvest_receipt_line
+                    LIMIT 1) sale ON true
                 WHERE r.tenant_id=$1::uuid AND r.season_id=$2 AND r.custody_event_id IS NULL
                   AND r.distinct_from_receipt_line IS NULL AND r.amount<>0
                 ORDER BY r.revenue_date,r.revenue_id LIMIT 1000""",

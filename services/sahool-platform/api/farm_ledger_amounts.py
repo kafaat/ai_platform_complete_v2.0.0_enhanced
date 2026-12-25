@@ -12,7 +12,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from core import farm_operations_ledger as ledger_core
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, WrapValidator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    WrapValidator,
+    field_validator,
+    model_validator,
+)
 
 LedgerNumber = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
@@ -75,6 +83,14 @@ class RevenueRecordIn(BaseModel):
     currency: str = "YER"
     source: str = "manual"
     notes: str | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def _currency_code(cls, value):
+        code = ledger_core.normalize_currency(value) or ""
+        if not (len(code) == 3 and code.isascii() and code.isalpha()):
+            raise ValueError("currency_code_required")
+        return code
 
     @model_validator(mode="after")
     def _resolve_amount(self):
@@ -417,16 +433,16 @@ _BOOK_SALES = """
      GROUP BY 1, e.currency, e.entry_type, e.category
 """
 _OPERATIONAL_REVENUE = f"""
-    SELECT 'farm_revenue_records' AS source, upper(trim(currency)) AS currency,
+    SELECT 'farm_revenue_records' AS source, {ledger_core.currency_sql()} AS currency,
            sum(amount) AS amount, NULL::text AS amount_text,NULL::text AS entry_type,NULL::text AS category,count(*) AS entries,
            bool_or(revenue_date > CASE WHEN custody_event_id IS NULL THEN $5::date
-                                     ELSE greatest($5::date,(now() AT TIME ZONE 'UTC')::date) END OR amount < 0 OR upper(trim(currency)) !~ '^[A-Z]{{3}}$'
+                                     ELSE greatest($5::date,(now() AT TIME ZONE 'UTC')::date) END OR amount < 0 OR {ledger_core.currency_sql()} !~ '^[A-Z]{{3}}$'
                    OR (field_id IS NOT NULL AND $4::text IS NOT NULL AND field_id <> $4)) AS invalid,
            {ledger_core.TYPED_INCOME_OVERLAP_SQL} AS overlap
       FROM farm_revenue_records r
      WHERE tenant_id=$1::uuid AND season_id=$2 AND ($3::text IS NULL OR $3 <> '')
        AND harvest_reversal_ref IS NULL
-     GROUP BY upper(trim(currency))
+     GROUP BY {ledger_core.currency_sql()}
 """
 
 
