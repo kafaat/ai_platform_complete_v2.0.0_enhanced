@@ -12,6 +12,7 @@ const lot = { harvest_lot_id: 'lot-A', crop: 'wheat', harvest_date: '2024-06-05'
   weighed: true, harvest_events: 1, status: 'harvested' };
 const sale = { harvest_lot_id: 'lot-A', custody_event_id: 73, quantity_kg: 100,
   occurred_at: '2024-06-06T09:30:00+00:00', status: 'unpriced', receipt_line: null };
+const adoptionDigest = 'f07a'.repeat(16);
 const state = { ...scope, status: 'active', crops: ['wheat'], sowing_date: '2024-01-01', season_end: null,
   area_ha: 3, sealed: false, harvested_area_ha: null, ledger_enabled: true, lots: [lot], sales: [sale] };
 const result = { ...scope, crop: 'wheat', quantity_kg: 4000, sold_quantity_kg: 100, harvested_area_ha: 2,
@@ -334,7 +335,7 @@ it('rejects a receipt that claims to credit a different sale', async () => {
 });
 
 it('blocks sealing while a lot without a season has no weight', async () => {
-  setup({ unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', weighed: false, harvest_events: 0 }] });
+  setup({ adoption_digest: adoptionDigest, unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', weighed: false, harvest_events: 0 }] });
   await click(openLabel);
   expect(await screen.findByText(/hl-untagged/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'استكمال الوزن' })).toBeInTheDocument();
@@ -342,7 +343,7 @@ it('blocks sealing while a lot without a season has no weight', async () => {
 });
 
 it('adds a lot without a season to the harvest only after a person confirms it', async () => {
-  const { post } = setup({ unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', quantity_kg: 1000 }] });
+  const { post } = setup({ adoption_digest: adoptionDigest, unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', quantity_kg: 1000 }] });
   post.mockResolvedValueOnce({ data: { ...result, quantity_kg: 5000, posted_sales: [] } });
   await click(openLabel);
   expect(screen.queryByRole('button', { name: 'إضافة إيصال' })).toBeNull();
@@ -355,11 +356,11 @@ it('adds a lot without a season to the harvest only after a person confirms it',
   expect(screen.getByText(/2 دفعة على 2 هكتار/)).toBeInTheDocument();
   await confirm();
   await screen.findByText(/تم تثبيت الحصاد/);
-  expect(post.mock.calls[0][1]).toEqual({ harvested_area_ha: '2', lot_ids: ['lot-A', 'hl-untagged'] });
+  expect(post.mock.calls[0][1]).toEqual({ harvested_area_ha: '2', lot_ids: ['lot-A', 'hl-untagged'], adoption_digest: adoptionDigest });
 });
 
 it('seals a confirmed lot that was recorded without a crop', async () => {
-  setup({ unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', crop: null }] });
+  setup({ adoption_digest: adoptionDigest, unassigned_lots: [{ ...lot, harvest_lot_id: 'hl-untagged', crop: null }] });
   await click(openLabel);
   expect(await screen.findByRole('button', { name: 'تثبيت الحصاد' })).toBeInTheDocument();
 });
@@ -378,6 +379,7 @@ it('keeps receipts of a sealed season open when a lot without a season turns up 
   await review();
   await confirm();
   expect(post.mock.calls[0][1]).toMatchObject({ lot_ids: ['lot-A'], sales: [{ receipt_line: 'INV-9:1' }] });
+  expect(post.mock.calls[0][1]).not.toHaveProperty('adoption_digest');
 });
 
 it.each(['reversed','unpriced'])('binds %s corrections to one receipt or manual entry', async status => {
@@ -416,4 +418,93 @@ it('declares income typed by hand as another sale with its own receipt', async (
   expect(await screen.findByRole('status')).toHaveTextContent('تم تسجيل الإيراد اليدوي بيعاً مستقلاً.');
   expect(post.mock.calls[0][1]).toEqual({ harvested_area_ha: '2', lot_ids: ['lot-A'],
     typed_income: [{ revenue_id: 'rev_straw', receipt_line: 'STRAW-1', distinct_from_receipt_line: 'INV-1' }] });
+});
+
+const unassigned = { ...lot, harvest_lot_id: 'lot-U', crop: null, quantity_kg: 4400 };
+const adopting = { unassigned_lots: [unassigned], adoption_digest: adoptionDigest };
+it.each([null, '', '   '])('confirms an unassigned crop %j with the exact review digest', async crop => {
+  const { post } = setup({ ...adopting, lots: [], sales: [], unassigned_lots: [{ ...unassigned, crop }] });
+  post.mockResolvedValueOnce({ data: { ...result, quantity_kg: 4400, actual_yield_t_ha: 2.2,
+    actual_yield_kg_ha: 2200, sold_quantity_kg: 0, posted_sales: [] } });
+  await click(openLabel);
+  await click('تثبيت الحصاد');
+  const box = screen.getByRole('checkbox', { name: /أؤكد أن الدفعات/ });
+  expect(box).not.toBeChecked();
+  expect(screen.getByText('lot-U')).toBeInTheDocument();
+  expect(screen.getByText(/المحصول المقترح/)).toHaveTextContent('wheat');
+  fill(/المساحة المحصودة/, '2');
+  await review();
+  expect(await screen.findByRole('alert')).toHaveTextContent('أكّد');
+  expect(screen.queryByText('تأكيد التسجيل')).toBeNull();
+  fireEvent.click(box);
+  await review();
+  expect(screen.getByText('lot-U')).toBeInTheDocument();
+  expect(screen.getByText(/المحصول المقترح/)).toHaveTextContent('wheat');
+  expect(post).not.toHaveBeenCalled();
+  await confirm();
+  await screen.findByText(/2.2 طن/);
+  expect(post.mock.calls).toEqual([[path, { lot_ids: ['lot-U'], harvested_area_ha: '2',
+    adoption_digest: adoptionDigest }, auth]]);
+});
+
+it.each([
+  { unassigned_lots: [{ ...unassigned, crop: 'rice' }] },
+  { unassigned_lots: [{ ...unassigned, crop: '\t' }] },
+  { unassigned_lots: [{ ...unassigned, crop: undefined }] },
+  { unassigned_lots: [unassigned, unassigned] },
+  { sales: [{ ...sale, harvest_lot_id: 'lot-U' }] },
+  { unassigned_lot_ids: ['other'] },
+])('blocks inconsistent candidate data %j', async changes => {
+  const { post } = setup({ ...adopting, ...changes });
+  await click(openLabel);
+  await screen.findByRole('alert');
+  expect(screen.queryByText('تثبيت الحصاد')).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([undefined, null, '', 'a'.repeat(63), 'F'.repeat(64), 'x'.repeat(64), '0'.repeat(65), [adoptionDigest]])(
+  'refuses a candidate set without a valid adoption digest %j', async digest => {
+    const { post } = setup({ ...adopting, adoption_digest: digest });
+    await click(openLabel);
+    await screen.findByRole('alert');
+    expect(screen.queryByText('تثبيت الحصاد')).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  },
+);
+
+it('discards stale adoption after a 409 and requires fresh consent for the new review', async () => {
+  const { get, post } = setup(adopting);
+  post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 409 } });
+  await click(openLabel);
+  await click('تثبيت الحصاد');
+  const consent = () => screen.getByRole('checkbox', { name: /أؤكد أن الدفعات/ });
+  fill(/المساحة المحصودة/, '2');
+  fireEvent.click(consent());
+  await review();
+  await confirm();
+  expect(await screen.findByRole('alert')).toHaveTextContent('الإسناد');
+  expect(screen.queryByText('إعادة المحاولة بنفس البيانات')).toBeNull();
+  expect(post).toHaveBeenCalledTimes(1);
+  const updated = '5'.repeat(64);
+  get.mockResolvedValueOnce({ data: { ...state, ...adopting, adoption_digest: updated } });
+  await click('تحديث السجل');
+  await click('تثبيت الحصاد');
+  expect(consent()).not.toBeChecked();
+  fill(/المساحة المحصودة/, '2');
+  fireEvent.click(consent());
+  await review();
+  await confirm();
+  expect(post.mock.calls.map(args => args[1])).toEqual([adoptionDigest, updated].map(adoption_digest =>
+    ({ harvested_area_ha: '2', lot_ids: ['lot-A', 'lot-U'], adoption_digest })));
+});
+
+it('does not send an adoption digest when all lots already belong to this season', async () => {
+  const { post } = setup({ unassigned_lot_ids: [], unassigned_lots: [], adoption_digest: null });
+  await click(openLabel);
+  await click('تثبيت الحصاد');
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fill(/المساحة المحصودة/, '2');
+  await review();
+  await confirm();
+  expect(post.mock.calls[0][1]).toEqual({ harvested_area_ha: '2', lot_ids: ['lot-A'] });
 });

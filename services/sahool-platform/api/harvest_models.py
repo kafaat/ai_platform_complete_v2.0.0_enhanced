@@ -282,6 +282,7 @@ class HarvestReconciliationRequest(BaseModel):
     lot_ids: list[Annotated[str, Field(min_length=1, max_length=50)]] = Field(
         min_length=1, max_length=1000
     )
+    adoption_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     sales: list[Receipt] = Field(default_factory=list, max_length=1000)
     reversals: list[Reversal] = Field(default_factory=list, max_length=1000)
     typed_income: list[OwnReceipt] = Field(default_factory=list, max_length=1000)
@@ -697,7 +698,7 @@ async def _harvest_records(conn, user, scope, *, lock):
     await require_server_farm_scope(conn, user)
     season = await conn.fetchrow(
         """SELECT s.season_id,s.field_id,s.crops,s.sowing_date,s.season_end,s.status,s.actual_yield_kg_ha,
-                  s.harvest_digest,s.harvested_area_ha,s.harvest_reconciled_by,f.farm_id,
+                  s.harvest_digest,s.harvested_area_ha,s.harvest_reconciled_by,s.row_version,f.farm_id,
                   CASE WHEN s.harvest_digest IS NULL THEN f.area_ha
                        ELSE s.harvest_field_area_ha END AS area_ha
              FROM seasons s JOIN fields f ON s.tenant_id=f.tenant_id AND s.field_id=f.field_id
@@ -742,32 +743,80 @@ async def _harvest_records(conn, user, scope, *, lock):
     return season, lots, events
 
 
-async def _adopt_named_lots(conn, scope, season, lots, named):
-    """Naming a seasonless lot of this harvest window in the seal assigns it to the season.
+def _adoption_digest(scope, season, lots, events):
+    """Fingerprint what was reviewed. This does not replace authorization or custody checks."""
+    pending = season["unassigned_lots"]
+    if not pending or season["harvest_digest"] is not None:
+        return None
 
-    Older rows and direct API callers may carry no season, and no other route assigns one.
-    Lots left unnamed still stop the seal: nobody has said whose harvest they are.
-    """
-    adopted = [lot for lot in season["unassigned_lots"] if lot["harvest_lot_id"] in named]
-    if not adopted or season["harvest_digest"]:
-        return []
-    ids = [lot["harvest_lot_id"] for lot in adopted]
+    def snapshot(rows):
+        return [
+            [lot[k] for k in ("harvest_lot_id", "crop", "harvest_date", "quantity_kg", "status")]
+            for lot in sorted(rows, key=lambda row: row["harvest_lot_id"])
+        ]
+
+    crops = season["crops"]
+    proof = [
+        "harvest-adoption-v1",
+        scope,
+        season["farm_id"],
+        season["row_version"],
+        season["area_ha"],
+        season["status"],
+        season["sowing_date"],
+        season["season_end"],
+        json.loads(crops) if isinstance(crops, str) else crops,
+        snapshot(lots),
+        snapshot(pending),
+        [[e["harvest_lot_id"], e["custody_event_id"], e["content_hash"]] for e in events],
+    ]
+    return hashlib.sha256(
+        json.dumps(proof, default=str, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+async def _adopt_named_lots(conn, scope, season, lots, events, req):
+    """Only the complete set named at first seal can claim eligible, locked lots."""
+    pending = season["unassigned_lots"]
+    financial = req.sales or req.reversals or req.typed_income
+    if req.adoption_digest:
+        _check(not financial, "adoption_requires_separate_seal")
+    if season["harvest_digest"] is not None:
+        # A retry after a lost response has no pending lots. The immutable seal
+        # and full set/area checks in measure_harvest still have to match.
+        return lots, []
+    if not pending:
+        _check(not req.adoption_digest, "harvest_adoption_review_changed")
+        return lots, []
+    ids = {row["harvest_lot_id"] for row in pending}
+    named = set(req.lot_ids)
+    _check(ids <= named, "unassigned_harvest_lots_require_review")
+    _check(named == ids | {row["harvest_lot_id"] for row in lots}, "harvest_lot_set_changed")
+    _check(not financial, "adoption_requires_separate_seal")
+    _check(
+        req.adoption_digest == _adoption_digest(scope, season, lots, events),
+        "harvest_adoption_review_changed",
+    )
     crop = _single_crop(season)
-    # A lot recorded without a crop takes the season's: the window already matched it.
-    await conn.execute(
-        """UPDATE harvest_lots SET season_id=$3,
-             crop=CASE WHEN btrim(coalesce(crop,''))='' THEN $5 ELSE crop END
-           WHERE tenant_id=$1::uuid AND field_id=$2
-             AND harvest_lot_id=ANY($4::text[]) AND season_id IS NULL""",
+    _check(len(crop) <= 50, "lot_crop_or_mass_mismatch")
+    # Use the same blank test as harvest_in_season_window. Return the actual
+    # row values, so measurement never relies on a second normalization in Python.
+    rows = await conn.fetch(
+        """UPDATE harvest_lots SET season_id=$3, crop=$5
+           WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id IS NULL
+             AND harvest_lot_id=ANY($4::text[])
+             AND (crop=$5 OR NULLIF(btrim(crop),'') IS NULL)
+           RETURNING harvest_lot_id, season_id, crop, harvest_date, quantity_kg, status""",
         *scope,
-        ids,
+        sorted(ids),
         crop,
     )
-    for lot in adopted:
-        lot["crop"] = lot["crop"] if (lot["crop"] or "").strip() else crop
-    season["unassigned_lots"] = [x for x in season["unassigned_lots"] if x not in adopted]
-    lots.extend(adopted)
-    return ids
+    _check(
+        {row["harvest_lot_id"] for row in rows} == ids
+        and all(row["season_id"] == scope[2] and row["crop"] == crop for row in rows),
+        "harvest_lot_set_changed",
+    )
+    return [*lots, *(dict(row) for row in rows)], sorted(ids)
 
 
 async def read_harvest_review(conn, *, user, field_id, season_id):
@@ -860,6 +909,7 @@ async def read_harvest_review(conn, *, user, field_id, season_id):
         ledger_enabled=enabled,
         lots=view,
         unassigned_lots=[seen(lot) for lot in season["unassigned_lots"]],
+        adoption_digest=_adoption_digest(scope, season, lots, events),
         sales=sales,
         typed_income=[dict(r) for r in typed],
     )
@@ -875,11 +925,7 @@ async def reconcile_harvest(conn, *, user, field_id, season_id, req):
     scope = (tenant_id, field_id, season_id)
     async with conn.transaction():
         season, lots, events = await _harvest_records(conn, user, scope, lock=True)
-        adopted = await _adopt_named_lots(conn, scope, season, lots, req.lot_ids)
-        _check(
-            not season["unassigned_lots"] or season["harvest_digest"],
-            "unassigned_harvest_lots_require_review",
-        )
+        lots, adopted = await _adopt_named_lots(conn, scope, season, lots, events, req)
         result = measure_harvest(season, lots, events, req)
         digest = result["harvest_digest"]
         if not season["harvest_digest"]:

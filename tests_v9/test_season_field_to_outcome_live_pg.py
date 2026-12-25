@@ -8,6 +8,7 @@ external owner reads are fixtures. There is no inference of causal benefit.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -22,6 +23,16 @@ from live_connection import LiveConnection
 @pytest.mark.integration
 @pytest.mark.security
 def test_two_lots_after_close_revise_one_accepted_forecast(monkeypatch, tmp_path):
+    _exercise(monkeypatch, tmp_path, adopt=False)
+
+
+@pytest.mark.integration
+@pytest.mark.security
+def test_late_harvest_with_an_unassigned_lot_revises_the_same_forecast(monkeypatch, tmp_path):
+    _exercise(monkeypatch, tmp_path, adopt=True)
+
+
+def _exercise(monkeypatch, tmp_path, *, adopt):
     if not os.getenv("TEST_DATABASE_URL"):
         pytest.skip("needs migrated disposable PostgreSQL")
     asyncpg = pytest.importorskip("asyncpg")
@@ -31,10 +42,10 @@ def test_two_lots_after_close_revise_one_accepted_forecast(monkeypatch, tmp_path
     monkeypatch.setenv("SAHOOL_TENANT_DATA_ROOT", str(tmp_path))
     monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", "platform_sor")
     monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "true")
-    asyncio.run(_scenario(asyncpg, monkeypatch))
+    asyncio.run(_scenario(asyncpg, monkeypatch, adopt))
 
 
-async def _scenario(asyncpg, monkeypatch):
+async def _scenario(asyncpg, monkeypatch, adopt):
     db = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
     tx = db.transaction()
     await tx.start()
@@ -53,13 +64,13 @@ async def _scenario(asyncpg, monkeypatch):
         assert not await db.fetchval(
             "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
         )
-        await _cycle(db, monkeypatch)
+        await _cycle(db, monkeypatch, adopt)
     finally:
         await tx.rollback()
         await db.close()
 
 
-async def _cycle(db, monkeypatch):
+async def _cycle(db, monkeypatch, adopt):
     import validate_observations as vo
     from api import farm_ledger_amounts, platform_runtime
     from api import harvest_models as harvest
@@ -142,7 +153,7 @@ async def _cycle(db, monkeypatch):
                 dict(
                     field_id=field,
                     season_id=sid,
-                    crop="wheat",
+                    crop="wheat" if sid else None,
                     harvest_date=day.isoformat(),
                     quantity_kg=kg,
                 ),
@@ -245,7 +256,7 @@ async def _cycle(db, monkeypatch):
         for module in (harvest, custody, farm_ledger_amounts):
             monkeypatch.setattr(module, "datetime", AtHarvest)
         day = today + timedelta(days=120)
-        lids = [await weigh(season, kg, day) for kg in (3400, 5000)]
+        lids = [await weigh(season, 3400, day), await weigh(None if adopt else season, 5000, day)]
         sale = await twice(
             f"{batches}/{lids[0]}/custody-events",
             dict(event_type="sales", quantity_kg=100, occurred_at=f"{day}T11:00:00Z"),
@@ -269,10 +280,30 @@ async def _cycle(db, monkeypatch):
                 dict(custody_event_id=eid, receipt_line="sale-1", unit_price="12", currency="YER")
             ],
         )
+        if adopt:
+            preview = (
+                await client.get(
+                    batches, params=dict(field_id=field, season_id=season, review="true")
+                )
+            ).json()
+            (candidate_lot,) = preview["unassigned_lots"]
+            assert candidate_lot["harvest_lot_id"] == lids[1]
+            assert candidate_lot["crop"] is None and candidate_lot["weighed"]
+            request = dict(
+                lot_ids=lids, harvested_area_ha="2", adoption_digest=preview["adoption_digest"]
+            )
+            sealed = await submit(path(season), request)
+            assert sealed["adopted_lot_ids"] == [lids[1]]
+            assert sealed["outcomes"]["recorded"] == 1 and not sealed["posted_sales"]
         first = await submit(path(season), body)
         repeat = await submit(path(season), body)
         assert first["posted_sales"] == [eid] and repeat["replayed"] and not repeat["posted_sales"]
-        assert first["outcomes"]["recorded"] == repeat["outcomes"]["replayed"] == 1
+        if adopt:
+            assert first["harvest_digest"] == sealed["harvest_digest"]
+            assert first["outcomes"]["replayed"] == 1
+        else:
+            assert first["outcomes"]["recorded"] == 1
+        assert repeat["outcomes"]["replayed"] == 1
         assert first["harvest_digest"] == repeat["harvest_digest"]
         assert first["sold_quantity_kg"] == 100 and first["quantity_kg"] == 8400
         assert first["actual_yield_kg_ha"] == 4200 and first["actual_yield_t_ha"] == 4.2
@@ -347,3 +378,25 @@ async def _cycle(db, monkeypatch):
         packet = await client.get(f"/api/v1/fields/{field}/ai-context-pack")
         assert packet.status_code == 200, packet.text
         assert packet.json()["last_verified_harvest"] == measure
+        print(
+            "CYCLE",
+            json.dumps(
+                dict(
+                    adopted_lot=adopt,
+                    history=3,
+                    forecast_t_ha=4,
+                    actual_t_ha=4.2,
+                    field=field,
+                    season=season,
+                    recommendation=rid,
+                    harvest_digest=measure["harvest_digest"],
+                    evaluation=ready["status"],
+                    mae=ready["evaluation"]["mae_t_ha"],
+                    recorded_margin_yer=900,
+                    advisor_harvest_match=True,
+                    reviewer_result=reviewed["status"],
+                    auto_promote=reviewed["auto_promote"],
+                    applied=reviewed["applied"],
+                )
+            ),
+        )

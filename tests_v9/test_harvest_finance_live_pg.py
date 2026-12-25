@@ -448,7 +448,11 @@ async def test_naming_a_seasonless_lot_in_the_seal_assigns_it(farm):
         )
 
     async def seal(*lots):
-        req = hr.HarvestReconciliationRequest(harvested_area_ha=2, lot_ids=[farm.lot, *lots])
+        req = hr.HarvestReconciliationRequest(
+            harvested_area_ha=2,
+            lot_ids=[farm.lot, *lots],
+            adoption_digest=(await farm.review())["adoption_digest"],
+        )
         return await router.reconcile_field_harvest(farm.field, farm.season, req, user=farm.actor)
 
     with pytest.raises(HTTPException, match="matching_weighed_harvest_required"):
@@ -837,3 +841,170 @@ async def test_planned_sowing_cannot_hide_existing_unassigned_mass(farm):
     assert unassigned(await farm.review()) == ["extra"]
     with pytest.raises(HTTPException, match="unassigned_harvest_lots_require_review"):
         await farm.reconcile()
+
+
+async def _candidate(farm, crop, *, lid="hl-untagged", weighed=True):
+    await farm.db.execute(
+        """INSERT INTO harvest_lots
+        (harvest_lot_id,tenant_id,field_id,crop,harvest_date,quantity_kg)
+        VALUES($1,$2::uuid,$3,$4,$5,1000)""",
+        lid,
+        str(farm.actor.tenant_id),
+        farm.field,
+        crop,
+        farm.day,
+    )
+    if weighed:
+        body = CustodyEventCreateRequest(
+            event_type="harvest", quantity_kg=1000, occurred_at=f"{farm.day}T08:30:00Z"
+        )
+        await router.add_custody_event(lid, body, idem=None, user=farm.actor)
+
+
+@pytest.mark.parametrize("crop", [None, "", "   ", "wheat"])
+async def test_named_lot_seal_http(farm, crop):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    await farm.event(False)
+    await _candidate(farm, crop)
+    app = FastAPI()
+    app.include_router(router.router)
+    for route in router.router.routes:
+        for dep in route.dependant.dependencies:
+            if dep.name in ("user", "_field_actor", "_outcome_actor", "_analytics_actor"):
+                app.dependency_overrides[dep.call] = lambda: farm.actor
+    path = f"/api/v1/fields/{farm.field}/seasons/{farm.season}/harvest-reconciliation"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        before = (
+            await client.get(
+                "/api/v1/harvest-lots",
+                params={"field_id": farm.field, "season_id": farm.season, "review": "true"},
+            )
+        ).json()
+        assert unassigned(before) == ["hl-untagged"]
+        (pending,) = before["unassigned_lots"]
+        assert pending["crop"] == crop and pending["weighed"]
+        assert pending["harvest_events"] == 1 and pending["quantity_kg"] == 1000
+        body = {
+            "harvested_area_ha": "2",
+            "lot_ids": [farm.lot, "hl-untagged"],
+            "adoption_digest": before["adoption_digest"],
+        }
+        first = await client.post(path, json=body)
+        assert first.status_code == 200, first.text
+        sealed = first.json()
+        assert sealed["quantity_kg"] == 5000 and sealed["actual_yield_t_ha"] == 2.5
+        after = (
+            await client.get(
+                "/api/v1/harvest-lots",
+                params={"field_id": farm.field, "season_id": farm.season, "review": "true"},
+            )
+        ).json()
+        assert after["sealed"] and after["unassigned_lots"] == []
+        assert len(after["lots"]) == 2 and all(lot["crop"] == "wheat" for lot in after["lots"])
+        again = (await client.post(path, json=body)).json()
+        assert again["replayed"] and again["harvest_digest"] == sealed["harvest_digest"]
+        assert (await client.post(path, json={**body, "lot_ids": [farm.lot]})).status_code == 409
+        assert (await client.post(path, json={**body, "harvested_area_ha": "1"})).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "case,reason",
+    [
+        ("missing_weight", "matching_weighed_harvest_required"),
+        ("not_all_named", "unassigned_harvest_lots_require_review"),
+        ("foreign_id", "harvest_lot_set_changed"),
+        ("different_crop", "harvest_lot_set_changed"),
+        ("area", "harvest_area_exceeds_field"),
+        ("several_crops", "single_crop_required"),
+        ("with_receipt", "adoption_requires_separate_seal"),
+        ("with_typed_income", "adoption_requires_separate_seal"),
+        ("assigned_unknown", "lot_crop_or_mass_mismatch"),
+        ("other_farm", "harvest_farm_not_authorized"),
+    ],
+)
+async def test_named_lot_failure_is_atomic(farm, case, reason):
+    await farm.event(False)
+    crop = "barley" if case == "different_crop" else None
+    await _candidate(farm, crop, weighed=case != "missing_weight")
+    lots = [farm.lot, "hl-untagged"]
+    actor = farm.actor
+    if case == "not_all_named":
+        await _candidate(farm, "wheat", lid="also-pending")
+    if case == "foreign_id":
+        lots.append("not-in-review")
+    if case == "assigned_unknown":
+        await farm.db.execute("UPDATE harvest_lots SET crop=NULL WHERE harvest_lot_id=$1", farm.lot)
+    if case == "several_crops":
+        await farm.db.execute(
+            """UPDATE seasons SET crops='["wheat","barley"]' WHERE season_id=$1""", farm.season
+        )
+    if case == "other_farm":
+        actor = UserSchema("other", str(farm.actor.tenant_id), UserRole.MANAGER, "manager")
+        actor.farm_scope_loaded, actor.farm_ids_access = True, ["different"]
+    req = hr.HarvestReconciliationRequest(
+        harvested_area_ha=3 if case == "area" else 2,
+        lot_ids=lots,
+        adoption_digest=(await farm.review())["adoption_digest"],
+        sales=[receipt(await farm.event())] if case == "with_receipt" else [],
+        typed_income=[{"revenue_id": "r", "receipt_line": "a", "distinct_from_receipt_line": "b"}]
+        if case == "with_typed_income"
+        else [],
+    )
+    with pytest.raises(HTTPException) as denied:
+        await router.reconcile_field_harvest(farm.field, farm.season, req, user=actor)
+    assert denied.value.detail == reason
+    assert denied.value.status_code == (403 if case == "other_farm" else 409)
+    row = await farm.db.fetchrow(
+        "SELECT season_id, crop FROM harvest_lots WHERE harvest_lot_id='hl-untagged'"
+    )
+    assert tuple(row) == (None, crop)
+    assert not (await farm.review())["sealed"]
+    assert not await farm.db.fetchval(
+        "SELECT count(*) FROM farm_revenue_records WHERE season_id=$1", farm.season
+    )
+
+
+@pytest.mark.parametrize("change", ["crop", "farm", "area", "missing", "stale", "assigned"])
+async def test_named_lot_rejects_stale_review_before_sealing(farm, change):
+    # With no assigned crop there is no other row to catch a changed season.
+    await farm.db.execute("DELETE FROM harvest_lots WHERE harvest_lot_id=$1", farm.lot)
+    await _candidate(farm, None)
+    preview = await farm.review()
+    assert not preview["lots"] and unassigned(preview) == ["hl-untagged"]
+    body = dict(harvested_area_ha="2", lot_ids=["hl-untagged"])
+    if change != "missing" and preview.get("adoption_digest"):
+        body["adoption_digest"] = "0" * 64 if change == "stale" else preview["adoption_digest"]
+    if change == "crop":
+        await farm.db.execute(
+            """UPDATE seasons SET crops='["barley"]' WHERE season_id=$1""", farm.season
+        )
+    if change == "area":
+        await farm.db.execute("UPDATE fields SET area_ha=3 WHERE field_id=$1", farm.field)
+    if change == "farm":
+        new_farm = uuid4().hex
+        await farm.db.execute(
+            "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2::uuid,'new')",
+            new_farm,
+            str(farm.actor.tenant_id),
+        )
+        await farm.db.execute(
+            "UPDATE fields SET farm_id=$1 WHERE field_id=$2", new_farm, farm.field
+        )
+    if change == "assigned":
+        await farm.db.execute(
+            "UPDATE harvest_lots SET season_id=$1, crop='wheat' WHERE harvest_lot_id='hl-untagged'",
+            farm.season,
+        )
+    req = hr.HarvestReconciliationRequest(**body)
+    with pytest.raises(HTTPException) as error:
+        await router.reconcile_field_harvest(farm.field, farm.season, req, user=farm.actor)
+    assert (
+        error.value.status_code == 409 and error.value.detail == "harvest_adoption_review_changed"
+    )
+    assert not (await farm.review())["sealed"]
+    row = await farm.db.fetchrow(
+        "SELECT season_id, crop FROM harvest_lots WHERE harvest_lot_id='hl-untagged'"
+    )
+    assert tuple(row) == ((farm.season, "wheat") if change == "assigned" else (None, None))

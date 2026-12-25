@@ -168,7 +168,15 @@ function Workspace({ fieldId, seasonId, auth, lock, reload }: Scope) {
         void client.invalidateQueries({ queryKey: [prefix] });
       }
     } catch (err) {
-      if (current()) fail(writeError(err));
+      if (!current()) return;
+      if (command.kind === 'reconcile' && command.body.adoption_digest &&
+          isAxiosError(err) && err.response?.status === 409) {
+        lock(false);
+        setReview(undefined);
+        fail('تعذّر تأكيد الإسناد. حدّث السجل وراجع الدفعات والموسم والمحصول قبل الموافقة من جديد.');
+      } else {
+        fail(writeError(err));
+      }
     } finally {
       setSending(false);
     }
@@ -272,9 +280,13 @@ function Inputs({ review: s, action: a }: Editing) {
         <input className={input} name="time" type="datetime-local" /></label>}
       {!physical && !s.sealed && <label>المساحة المحصودة مرة واحدة (هكتار)
         <input className={input} name="area" inputMode="decimal" /></label>}
-      {a.kind === 'seal' && !!s.unassigned_lots?.length && <label>
-        <input name="adopt" type="checkbox" /> أؤكد أن الدفعات المسجّلة بلا موسم من حصاد هذا الموسم
-        (<bdi>{s.unassigned_lots.map(l => l.harvest_lot_id).join('، ')}</bdi>)</label>}
+      {a.kind === 'seal' && !!s.unassigned_lots?.length && <>
+        <p>المحصول المقترح للدفعات بلا محصول <bdi>{s.crops[0]}</bdi> · الموسم <bdi>{s.season_id}</bdi></p>
+        <label>
+          <input name="adopt" type="checkbox" /> أؤكد أن الدفعات المسجّلة بلا موسم تخص هذا الموسم ومحصوله
+          (<bdi>{s.unassigned_lots.map(l => l.harvest_lot_id).join('، ')}</bdi>)
+        </label>
+      </>}
       {('sale' in a || a.kind === 'declare') && <label>مرجع سطر الإيصال الجديد<input className={input} name="ref" maxLength={128} /></label>}
       {a.kind === 'post' && <>
         {a.sale.status === 'unpriced' && <label>معرّف إيراد يدوي مطابق (اختياري)
@@ -296,6 +308,7 @@ function Summary({ review: s, action, command }: Editing & { command: Command })
       {action.kind === 'sale' && <p>سيُخصم الوزن من الدفعة. يُسجّل الإيراد بإيصال مستقل.</p>}
     </> : <>
       {!s.sealed && <p className="text-amber-200">سيُثبّت حصاد الموسم بالكامل. يتعذر إضافة دفعات أو تعديل المساحة بعد التأكيد.</p>}
+      {command.body.adoption_digest && <p>المحصول المقترح للدفعات بلا محصول <bdi>{s.crops[0]}</bdi></p>}
       <p>{command.body.lot_ids.length} دفعة على {command.body.harvested_area_ha} هكتار</p>
       <ul className="max-h-36 overflow-y-auto">
         {allLots(s).filter(l => command.body.lot_ids.includes(l.harvest_lot_id)).map(l => <li key={l.harvest_lot_id}><bdi>{l.harvest_lot_id}</bdi> · {l.harvest_date} · {l.quantity_kg} كغ</li>)}

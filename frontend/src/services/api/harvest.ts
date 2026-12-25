@@ -40,6 +40,8 @@ export type HarvestReview = Scope & {
   sealed: boolean;
   /** Lots of this harvest window recorded without a season. Naming them in the seal assigns them. */
   unassigned_lots?: Lot[];
+  unassigned_lot_ids?: string[];
+  adoption_digest?: string | null;
   harvested_area_ha: number | null;
   ledger_enabled: boolean;
   lots: Lot[];
@@ -52,6 +54,7 @@ type Receipt = { custody_event_id: number; receipt_line: string };
 export type Reconciliation = {
   harvested_area_ha: string;
   lot_ids: string[];
+  adoption_digest?: string;
   sales?: (Receipt & { currency: string; unit_price: string; replaces_receipt_line?: string; manual_revenue_id?: string })[];
   reversals?: (Receipt & { reason: string; posted_receipt_line: string })[];
   typed_income?: { revenue_id: string; receipt_line: string; distinct_from_receipt_line: string }[];
@@ -76,6 +79,7 @@ const day = (v: string | null) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/
   Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
 const positive = (v: number | null) => v != null && Number.isFinite(v) && v > 0;
 const validKg = (n: number) => positive(n) && n <= 9999999999.99 && Number(n.toFixed(2)) === n;
+const validDigest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const eventId = (v: number) => Number.isSafeInteger(v) && v > 0;
 const path = ({ field_id, season_id }: Scope) =>
   `/api/v1/fields/${encodeURIComponent(field_id)}/seasons/${encodeURIComponent(season_id)}/harvest-reconciliation`;
@@ -87,6 +91,21 @@ function assertMatch(ok: unknown): asserts ok {
 }
 
 export const allLots = (s: HarvestReview) => [...s.lots, ...(s.unassigned_lots ?? [])];
+
+// Only a candidate named by the review may inherit the crop. SQL btrim removes ordinary spaces.
+export function validAdoption(s: HarvestReview) {
+  // A late lot cannot enter a sealed harvest or block its financial operations.
+  if (s.sealed) return true;
+  const candidates = s.unassigned_lots ?? [];
+  if (s.unassigned_lot_ids !== undefined) {
+    if (!Array.isArray(s.unassigned_lot_ids) || s.unassigned_lot_ids.length !== candidates.length) return false;
+    const ids = new Set(s.unassigned_lot_ids);
+    if (ids.size !== candidates.length || !candidates.every(l => ids.has(l.harvest_lot_id))) return false;
+  }
+  if (!candidates.length) return true;
+  return validDigest(s.adoption_digest) && candidates.every(l =>
+    l.crop === s.crops[0] || l.crop === null || (typeof l.crop === 'string' && !/[^ ]/.test(l.crop)));
+}
 
 // Never authorize a write from an unscoped, incomplete or ambiguous response.
 export async function readHarvest(scope: Scope, expectedAuthScope: string, signal: AbortSignal) {
@@ -100,6 +119,7 @@ export async function readHarvest(scope: Scope, expectedAuthScope: string, signa
     typeof s.sealed === 'boolean' && (s.sealed ? positive(s.harvested_area_ha) : s.harvested_area_ha === null) &&
     (s.unassigned_lots === undefined || Array.isArray(s.unassigned_lots)) &&
     Array.isArray(s.lots) && Array.isArray(s.sales) && s.lots.length <= 1000);
+  assertMatch(validAdoption(s));
   const lotIds = new Set(s.lots.map(l => l.harvest_lot_id));
   const all = allLots(s);
   assertMatch(new Set(all.map(l => l.harvest_lot_id)).size === all.length && all.every(l => id(l.harvest_lot_id) &&
@@ -143,6 +163,13 @@ export async function recordCustody(lotId: string, body: Custody, auth: string, 
 }
 
 export async function reconcileHarvest(s: HarvestReview, body: Reconciliation, expectedAuthScope: string) {
+  // Keep the exact reviewed token for retries. A new review requires fresh consent.
+  assertMatch(validAdoption(s));
+  if (!s.sealed && s.unassigned_lots?.length) {
+    assertMatch(!body.sales && !body.reversals && !body.typed_income && body.adoption_digest === s.adoption_digest);
+  } else {
+    assertMatch(body.adoption_digest === undefined);
+  }
   const { data: r } = await kongApi.post<HarvestReceipt>(path(s), body, { expectedAuthScope });
   const expected = body.sales?.[0] ?? body.reversals?.[0];
   const changed = body.reversals ? r?.reversed_sales : r?.posted_sales;
@@ -151,7 +178,7 @@ export async function reconcileHarvest(s: HarvestReview, body: Reconciliation, e
     r.harvested_area_ha === Number(body.harvested_area_ha) && positive(r.actual_yield_t_ha) &&
     Math.round(r.quantity_kg * 100) === allLots(s).filter(l => body.lot_ids.includes(l.harvest_lot_id))
       .reduce((sum, l) => sum + Math.round(l.quantity_kg * 100), 0) &&
-    typeof r.replayed === 'boolean' && /^[a-f0-9]{64}$/.test(r.harvest_digest) &&
+    typeof r.replayed === 'boolean' && validDigest(r.harvest_digest) &&
     Array.isArray(unchanged) && unchanged.length === 0 && Array.isArray(changed) &&
     (expected && !r.replayed ? changed.length === 1 && changed[0] === expected.custody_event_id : changed.length === 0) &&
     (!body.typed_income || r.replayed || r.declared_income?.[0] === body.typed_income[0].revenue_id));
