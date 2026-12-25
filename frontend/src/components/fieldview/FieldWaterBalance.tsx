@@ -66,7 +66,9 @@ export default function FieldWaterBalance({ fieldId, hold, tawMm }: Props) {
       setMessage(`حُفِظ استنزاف يوم ${day}. ${typeof note === 'string' ? note : 'يُعاد الآن فحص الحقل.'}`);
       setEnded(false);
       // الحقل الذي حُفِظ له، ولو انتقل المستخدم إلى غيره؛ والخادم وحده يقول هل تحرَّر.
-      void queryClient.invalidateQueries({ queryKey: ['field-irrigation-recommendation', fieldId] });
+      // طلبٌ بدأ قبل الحفظ قد يحمل جواباً أقدم منه: يُلغى قبل السؤال من جديد.
+      const queryKey = ['field-irrigation-recommendation', fieldId];
+      void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }));
     } catch (error) {
       setMessage(refusal(error));
     } finally {

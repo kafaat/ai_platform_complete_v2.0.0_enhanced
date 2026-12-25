@@ -13,7 +13,8 @@ import IrrigationDrainageEvidence from './IrrigationDrainageEvidence';
 import { kongApi } from '../../services/api';
 
 // خارج حزمة MapHub: ميزانيّتها ممتلئة.
-const FieldWaterBalance = lazy(() => import('./FieldWaterBalance'));
+const FieldWaterBalance = lazy(() => import('./FieldWaterBalance')
+  .catch(() => ({ default: () => <p>تعذّر تحميل رصيد الماء. أعِد تحميل الصفحة.</p> })));
 
 interface Props {
   /** مُعرّف الحقل — النقطة على مستوى الحقل (لا استدعاء بلا مُعرّف). */

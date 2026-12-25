@@ -40,6 +40,12 @@ it('keeps the balance form when the recommendation fails', async () => {
   answer.failed = false;
 });
 
+it('warns against the capacity the server declared for the field', async () => {
+  render(<IrrigationDecisionCard fieldId="pivot" />);
+  fireEvent.change(await screen.findByLabelText('الاستنزاف (مم)'), { target: { value: '84' } });
+  expect(screen.getByText(/أكبر من سعة ماء تربة الحقل المعلَنة \(83 مم\)/)).toBeTruthy();
+});
+
 it('does not carry a figure typed for one field to another', async () => {
   const { rerender } = render(<IrrigationDecisionCard fieldId="pivot" />);
   fireEvent.change(await screen.findByLabelText('الاستنزاف (مم)'), { target: { value: '12' } });

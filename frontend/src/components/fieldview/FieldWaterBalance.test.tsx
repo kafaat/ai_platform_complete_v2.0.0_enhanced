@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { fireEvent, render as mount, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -133,6 +133,36 @@ it('takes the day of the farm when it is sent, and no day after tomorrow', async
   expect(button().disabled).toBe(false);
   fireEvent.change(day, { target: { value: '2062-12-25' } });
   expect(button().disabled).toBe(true);
+});
+
+it('asks again after a save even while an answer from before it is on its way', async () => {
+  post.mockResolvedValue({ data: {} });
+  const client = new QueryClient();
+  const answers: Array<(held: string) => void> = [];
+  const Reader = () => {
+    const { data } = useQuery({
+      queryKey: ['field-irrigation-recommendation', 'f'],
+      queryFn: () => new Promise<string>((resolve) => { answers.push(resolve); }),
+    });
+    return <output>{data}</output>;
+  };
+  mount(<QueryClientProvider client={client}><Reader /><FieldWaterBalance fieldId="f" hold={HOLD} /></QueryClientProvider>);
+  fill('12.5');
+  fireEvent.submit(button().closest('form') as HTMLFormElement);
+  await waitFor(() => expect(answers).toHaveLength(2));
+  answers[0]?.('held');
+  answers[1]?.('free');
+  expect(await screen.findByText('free')).toBeTruthy();
+});
+
+it('takes tomorrow, as the server asks for after a day it already closed', async () => {
+  post.mockResolvedValue({ data: {} });
+  render(<FieldWaterBalance fieldId="f" hold={HOLD} />);
+  fill('5');
+  fireEvent.change(screen.getByLabelText('اليوم'), { target: { value: ledgerDay(1) } });
+  fireEvent.submit(button().closest('form') as HTMLFormElement);
+  await waitFor(() => expect(asked).toHaveBeenCalled());
+  expect(post.mock.calls[0]?.[1]).toEqual({ ledger_date: ledgerDay(1), depletion_mm: 5 });
 });
 
 it('is open while the field is held and closed otherwise', () => {
