@@ -723,6 +723,15 @@ def _row(depletion, decision):
             ],
             "inherited_unknown",
         ),
+        # Nor is a start the worker assumed on a day whose balance was cleared since.
+        (
+            [
+                _row(40.0, "auto:daily_balance"),
+                _row(None, "auto:bootstrap_assumed_field_capacity"),
+                _row(50.0, "auto:irrigation_unobserved"),
+            ],
+            "inherited_unknown",
+        ),
         (
             [
                 _row(0.0, "auto:daily_balance"),
@@ -1093,10 +1102,17 @@ def test_forecast_rain_stops_at_an_anchor_and_ignores_dry_forecasts():
     report = _chain_row(29, decision=None, depletion_mm=None)
     legacy = _chain_row(28, decision="measured_as_applied", created_by="as_applied:" + "a" * 64)
     assert ledger_chain_forecast_rain([_chain_row(30), report, legacy, wet]) is not None
-    # nor is a person's day that states no balance, noted or not
-    for said in (None, "looks dry"):
-        noted = _chain_row(29, decision=said, depletion_mm=None, created_by="u-farmer")
-        assert ledger_chain_forecast_rain([_chain_row(30), noted, wet]) is not None
+    # nor is a day without a balance, whoever wrote on it; its own forecast is in no balance
+    for by, said in (
+        ("u-farmer", None),
+        ("u-farmer", "looks dry"),
+        ("water-balance-auto", "auto:bootstrap_assumed_field_capacity"),
+    ):
+        noted = _chain_row(
+            29, decision=said, depletion_mm=None, created_by=by, rain_source="forecast", rain_mm=7.0
+        )
+        found = ledger_chain_forecast_rain([_chain_row(30), noted, wet])
+        assert found == {"forecast_rain_days": ["2026-11-25"], "forecast_rain_mm": 25.0}
 
 
 # ── the worker settles the past days today's balance rests on ──

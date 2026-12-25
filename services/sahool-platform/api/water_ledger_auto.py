@@ -205,14 +205,9 @@ def ledger_chain_applied_water_status(rows) -> str | None:
 
     ``None`` حين لا قيد أو حين أحدثُ قيدٍ يدويّ/قديم — لا يُدَّعى عنه ما لم يُعلِنه.
     """
-    # A row without a balance (a skipped day's report, whatever a person noted on it) holds water
-    # and anchors nothing.
-    rows = [
-        r
-        for r in rows
-        if r.get("depletion_mm") is not None
-        or ledger_notes_from_decision(r.get("decision")) is not None
-    ]
+    # A row without a balance (a skipped day's report, whatever is noted on it) holds water and
+    # anchors nothing: today's balance goes past it to the one before.
+    rows = [r for r in rows if r.get("depletion_mm") is not None]
     if not rows:
         return None
     head = ledger_notes_from_decision(rows[0].get("decision"))
@@ -901,18 +896,20 @@ def ledger_chain_forecast_rain(rows, *, auto_created_by: str = AUTO_CREATED_BY) 
     ``rows``: ledger rows newest first with ``ledger_date``, ``decision``, ``created_by``,
     ``rain_source``, ``rain_mm``, ``depletion_mm`` and ``taw_mm``. The walk stops at a person's
     balance (the human owns the ledger), a bootstrap row, or a balance clipped at TAW (a lower
-    bound at TAW is exact). A person's day without a balance starts nothing. Returns the forecast-rain days and their total, or ``None``.
+    bound at TAW is exact). A day without a balance is in no balance: it neither
+    starts the chain nor adds its rain. Returns the forecast-rain days and their total, or ``None``.
     """
     from api.water_ledger_inputs import RAIN_SOURCE_FORECAST
 
     days: list[str] = []
     total = 0.0
     for row in rows:
+        if row.get("depletion_mm") is None:
+            continue
         decision = row.get("decision")
         notes = ledger_notes_from_decision(decision)
         if (
             notes is None
-            and row.get("depletion_mm") is not None
             and row.get("created_by") != auto_created_by
             and decision not in _LEGACY_AS_APPLIED_DECISIONS
         ):
