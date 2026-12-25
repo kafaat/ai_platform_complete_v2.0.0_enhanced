@@ -528,12 +528,16 @@ def test_a_file_of_another_field_does_not_void_what_is_prepared(tmp_path, monkey
                 mp.setattr(rasterio, "open", lambda *a: pytest.fail("prepared, yet reopened"))
                 read = await ndvi_batch._first_local(rows, tenant, runtime.read_resolved_grid)
                 assert read["f"][1]["stats"]["mean"] == 0.5
-            # A mask beside the image itself changes what it says.
-            (images / "f.tif.msk").write_bytes(b"not a mask")
+            # A mask, statistics or overviews beside the image itself change what it says.
             opened, real = [], rasterio.open
             monkeypatch.setattr(rasterio, "open", lambda p: opened.append(p) or real(p))
-            await ndvi_batch._first_local(rows, tenant, runtime.read_resolved_grid)
-            assert opened
+            for companion in (".msk", ".aux.xml", ".ovr", ".MSK", ".AUX.XML", ".OVR"):
+                beside = images / f"f.tif{companion}"
+                beside.write_bytes(b"")
+                await ndvi_batch._first_local(rows, tenant, runtime.read_resolved_grid)
+                assert opened, companion
+                beside.unlink()
+                opened.clear()
 
     _as_tenant(tenant, work)
 

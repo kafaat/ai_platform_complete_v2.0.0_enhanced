@@ -102,6 +102,22 @@ def test_requests_that_overlap_share_one_read_and_one_installation(monkeypatch):
     _shared(monkeypatch, work)
 
 
+def test_a_withdrawn_file_takes_only_its_tenants_figures(monkeypatch):
+    files = {}
+
+    async def work(secret, warm):
+        async def fetch(tenant):
+            return files.get(tenant)
+
+        files.update({t: _signed(secret, t) for t in ("a", "b")})
+        with serve_snapshots(secret, fetch):
+            assert [await warm("a"), await warm("b")] == [1, 1]
+            del files["a"]
+            assert await warm("a") == 0 and list(ndvi_batch._prepared) == ["b"]
+
+    _shared(monkeypatch, work)
+
+
 def test_a_cancelled_request_takes_nobody_along_and_a_failure_is_read_again(monkeypatch):
     calls = []
 
