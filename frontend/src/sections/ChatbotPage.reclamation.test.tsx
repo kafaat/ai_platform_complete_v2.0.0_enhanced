@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatbotPage } from './ChatbotPage';
 
@@ -55,18 +55,25 @@ describe('field reclamation alongside a validated answer', () => {
     return post;
   }
   it('keeps the approved text separate and never sends the planning annotation with a follow-up', async () => {
-    const post = answer();
-    const note = await screen.findByTestId('ai-reclamation-note');
-    expect(await screen.findByText(receipt.answer_ar)).toBeInTheDocument();
-    expect(note).toHaveTextContent('2.45 طن/هكتار');
-    expect(note).toHaveTextContent('III');
-    expect(note).toHaveTextContent('افتراضية');
-    expect(note).toHaveTextContent('لا تجيز التنفيذ');
-    expect(note).not.toHaveTextContent('PRIVATE SOURCE');
-    expect(note.querySelector('button, a')).toBeNull();
-    sendQuestion('متابعة');
-    expect(post.mock.calls[1][1]).toEqual({ question: 'متابعة', field_id: 'field-A', language: 'ar', final_k: 5 });
-    await waitFor(() => expect(screen.getAllByTestId('ai-reclamation-note')).toHaveLength(2));
+    // Drive the real typewriter through its final tick independently of CI load.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      answer();
+      const note = await screen.findByTestId('ai-reclamation-note');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByText(receipt.answer_ar)).toBeInTheDocument();
+      expect(note).toHaveTextContent('2.45 طن/هكتار');
+      expect(note).toHaveTextContent('III');
+      expect(note).toHaveTextContent('افتراضية');
+      expect(note).toHaveTextContent('لا تجيز التنفيذ');
+      expect(note).not.toHaveTextContent('PRIVATE SOURCE');
+      expect(note.querySelector('button, a')).toBeNull();
+      sendQuestion('متابعة');
+      expect(api.post.mock.calls[1][1]).toEqual({ question: 'متابعة', field_id: 'field-A', language: 'ar', final_k: 5 });
+      await waitFor(() => expect(screen.getAllByTestId('ai-reclamation-note')).toHaveLength(2));
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('reports absent measurements without inventing a rate or a class', async () => {
     answer({ reclamation_evidence: {
