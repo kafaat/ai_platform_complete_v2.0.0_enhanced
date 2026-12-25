@@ -89,6 +89,13 @@ export const farmPath = (farmId: string) => '/api/v1/field-tasks/farms/' + encod
 export const shown = (value: unknown) => value === null || value === undefined ? '—'
   : typeof value === 'number' ? String(Number(value.toPrecision(7))) : String(value);
 
+/** The number as typed, null for an empty box, undefined while it is not a number. */
+export function amount(text: string): number | null | undefined {
+  const value = western(text);
+  if (!value) return null;
+  return /^-?\d{1,12}(\.\d{1,6})?$/.test(value) ? Number(value) : undefined;
+}
+
 /** The point as typed: a geometry, null for "not known", undefined while it is not a place on Earth. */
 export function point(lon: string, lat: string): Geometry | null | undefined {
   const [x, y] = [western(lon), western(lat)];

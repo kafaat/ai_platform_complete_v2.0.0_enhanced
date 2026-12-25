@@ -11,6 +11,7 @@ import {
 import { refusalCode, sessionGet, sessionPost } from '../lib/sessionRequests';
 import type { Equipment } from '../services/api';
 import { AsBuiltVersion, Quantity } from './AsBuiltVersion';
+import { AssetDesignEntry } from './AssetDesignEntry';
 
 type Change = State & { reason: string };
 
@@ -112,6 +113,7 @@ function AssetDetail({ context, farmId, assetId, assets, writer }: Place & { ass
       {i === asset.designs.length - 1 && ' · الأحدث تسجيلًا'}: {Object.entries(d.quantities).map(([name, value], n) =>
         <span key={name}>{n > 0 && '؛'} <Quantity name={name} /> <span dir="ltr">{shown(value)}</span></span>)}</li>)}</ul>
     {asset.designs_truncated && <p role="status">تظهر أحدث مئة تصميم فقط.</p>}
+    <AssetDesignEntry context={context} farmId={farmId} asset={asset} assetKey={key} />
     <h4 className="font-semibold">ما رُكّب فعلًا</h4>
     {latest ? <AsBuiltVersion version={latest} /> : <p>لم يُسجَّل ما رُكّب بعد.</p>}
     {asset.as_built.length > 1 && <details><summary>النسخ السابقة</summary>

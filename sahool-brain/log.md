@@ -13083,3 +13083,7 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-25 — شاشة ويب للمخالفات والإجراءات التصحيحيّة
 
 - `frontend/src/sections/CorrectiveFindings.tsx` في صفحة المهام. الحالة وما بقي في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`). لا نشر.
+
+## 2026-12-25 — شاشة أصول المزرعة
+
+- كُتبت على الويب شاشة الأصول وإدخال التصميم وتسجيل ما رُكّب في الفرع `claude/farm-assets-screen-20261225`. الباقي في `FARMLAND-WAVE5-REMAINING-01`.

@@ -3,12 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFarms } from '../hooks/useApi';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import {
-  BUTTON, FIELD, KIND, QUANTITY, UNIT, farmPath, point, refusal, refused, shown, when,
+  BUTTON, FIELD, KIND, QUANTITY, UNIT, amount, farmPath, point, refusal, refused, shown, when,
   type AsBuilt, type Asset, type Design, type Detail, type Geometry,
 } from '../lib/farmAssets';
 import { inspectionScope, inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
 import { normalizeRole } from '../lib/permissions';
-import { refusalCode, sessionGet, sessionPost, western } from '../lib/sessionRequests';
+import { refusalCode, sessionGet, sessionPost } from '../lib/sessionRequests';
 import { AsBuiltVersion, Quantity } from './AsBuiltVersion';
 
 type Evidence = { field_id: string; task_id: string; version: number };
@@ -21,13 +21,6 @@ type AsBuiltRecord = {
 // The version each record as written was sent after, for as long as the card is on the page: one whose
 // answer was lost is sent again as the same request, and the service recognises it.
 type Sent = Map<string, number>;
-
-/** The number as typed, null for "not measured", undefined while it is not a number. */
-function measured(text: string): number | null | undefined {
-  const value = western(text);
-  if (!value) return null;
-  return /^-?\d{1,12}(\.\d{1,6})?$/.test(value) ? Number(value) : undefined;
-}
 
 /** A refusal that names quantities, in the words of the form. */
 function named(error: unknown): string | undefined {
@@ -87,7 +80,7 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
   const designed = Object.keys(design?.quantities ?? {})
     .filter(name => typeof (design?.quantities[name] ?? 0) === 'number');
   const others = Object.keys(QUANTITY).filter(name => !(name in (design?.quantities ?? {})));
-  const typed = [...designed, ...others].map(name => [name, measured(values[name] ?? '')] as const);
+  const typed = [...designed, ...others].map(name => [name, amount(values[name] ?? '')] as const);
   const line = asset.kind === 'main_line' || asset.kind === 'road';
   const geometry = point(place.lon, place.lat);
   const measurements = Object.fromEntries(typed.filter(([, value]) => typeof value === 'number')
@@ -106,7 +99,7 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
     {designed.includes(name) && <> · التصميم <span dir="ltr">{shown(design?.quantities[name])}</span></>}
     <input className={FIELD} inputMode="decimal" dir="ltr" value={values[name] ?? ''}
       onChange={e => setValues({ ...values, [name]: e.target.value })} />
-    {measured(values[name] ?? '') === undefined && <span role="alert">اكتب رقمًا، أو اترك الخانة فارغة إن لم يُقَس.</span>}</label>;
+    {amount(values[name] ?? '') === undefined && <span role="alert">اكتب رقمًا، أو اترك الخانة فارغة إن لم يُقَس.</span>}</label>;
 
   return <form aria-label="تسجيل ما رُكّب" onSubmit={e => { e.preventDefault(); submit(); }}>
     <fieldset disabled={record.isPending} className="flex flex-col gap-2">
