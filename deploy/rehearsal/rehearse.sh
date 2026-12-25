@@ -13,7 +13,8 @@ KIT="${KIT_DIR:-/kit}"; WORK="${WORK_DIR:-/work}"; REPO="${REPO_DIR:-/repo}"
 BLOCKERS=7; FILES=15; NEW_TABLES=11; MIN_READ=100
 
 if [ "$(id -u)" = 0 ]; then  # everything below runs as postgres
-  mkdir -p "$WORK"; chown postgres "$WORK"; chmod 700 "$WORK"
+  mountpoint -q "$WORK" || { echo "REHEARSAL_STOP $WORK is not a mounted volume, the dump would be lost"; echo "REHEARSAL_FAILED exit 1"; exit 1; }
+  chown postgres "$WORK"; chmod 700 "$WORK"
   exec setpriv --reuid=postgres --regid=postgres --clear-groups bash "$0"
 fi
 for v in $(compgen -e PG || true); do unset "$v"; done
@@ -28,6 +29,7 @@ trap 'echo "REHEARSAL_STOP unexpected failure at line $LINENO"' ERR
 
 : "${SRC_HOST:?}" "${SRC_USER:?}" "${SRC_PASSWORD:?}" "${SRC_DB:?}"
 SRC_PORT="${SRC_PORT:-5432}"; LPORT=5999; ROLE="${APP_ROLE:-sahool_app}"
+[[ "$SRC_HOST" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)*$ && "$SRC_DB" =~ ^[A-Za-z0-9_]+$ && "$SRC_PORT" =~ ^[0-9]+$ ]] || stop "bad source host, port or database name"
 [[ "$ROLE" =~ ^[a-z_]+$ && "$SRC_USER" =~ ^[A-Za-z0-9_]+$ ]] || stop "bad role name"
 if [ "${REHEARSAL_TEST:-0}" = 1 ]; then [ "$SRC_HOST" = localhost ] || stop "test mode reads localhost only"
 else
@@ -46,6 +48,8 @@ lpsql() { psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -h "$T" -p "$LPORT" -
 loc() { lpsql -d rehearsal -At "$@"; }
 # Where and which SQLSTATE; never the server's sentence, which can quote a value.
 errline() { local l; l=$(grep -m1 -oE '(psql:[^ ]+:[0-9]+: )?(ERROR|FATAL): +[0-9A-Z]{5}' "$1" || grep -m1 -oE 'from TOC entry [0-9]+; [0-9]+ [0-9]+ [A-Z ]+' "$1" || true); echo "${l:-no SQLSTATE (connection, time limit or tool)}"; }
+# The copy's own log starts each line with the SQLSTATE; a constraint's name is not a value.
+copyerr() { echo "$(errline "$T/err") $(grep -E '^[0-9A-Z]{5} (ERROR|FATAL):' "$T/server.log" | tail -1 | cut -c1-5 || true) $(grep -m1 -oE 'constraint "[A-Za-z0-9_]+"' "$T/err" || true)"; }
 
 echo "== 1. the source"
 [ "$(srcq -c 'SHOW transaction_read_only' 2> "$T/err")" = on ] || stop "the source session is not read only: $(errline "$T/err")"
@@ -54,6 +58,15 @@ NEED=$(( SIZE * 3 + ${SPACE_RESERVE_GB:-3} * 1024 * 1024 * 1024 ))
 [ "$FREE" -ge "$NEED" ] || stop "not enough space: $((FREE/1048576)) MB free, $((NEED/1048576)) MB needed"
 EXT="SELECT string_agg(extname||' '||extversion, ', ' ORDER BY extname) FROM pg_extension"
 SRC_EXT=$(srcq -c "$EXT"); echo "server $(srcq -c 'SHOW server_version_num'), $((SIZE/1048576)) MB, extensions: $SRC_EXT"
+
+# Whatever can act or connect out by itself would do so from the copy too, with this container's network.
+OUT=$(srcq -c "SELECT (SELECT count(*) FROM pg_event_trigger) + (SELECT count(*) FROM pg_subscription)
+ + (SELECT count(*) FROM pg_foreign_server) + (SELECT count(*) FROM pg_extension WHERE extname IN ('dblink','postgres_fdw'))
+ + (SELECT count(*) FROM pg_language WHERE NOT lanpltrusted AND lanname NOT IN ('internal','c'))
+ + (SELECT count(*) FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE l.lanname='c' AND p.oid >= 16384
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e'))" 2> "$T/err") \
+  || stop "outgoing objects: $(errline "$T/err")"
+echo "objects that could connect out or act by themselves: $OUT"; [ "$OUT" = 0 ] || stop "the source holds such objects"
 
 echo "== 2. preflight on the source (counts only)"
 srcq -f "$KIT/preflight.sql" > "$T/preflight" 2> "$T/err" || stop "preflight: $(errline "$T/err")"
@@ -79,7 +92,7 @@ srcq -f "$T/count_src.sql" 2> "$T/err" | sort > "$RUN/counts.source" || stop "co
 echo "COMMIT; \\q" >&"${HOLD[1]}" || true
 src pg_dumpall -h "$SRC_HOST" -p "$SRC_PORT" -U "$SRC_USER" -l "$SRC_DB" --globals-only --no-role-passwords > "$RUN/roles.sql" 2> "$T/err" \
   || stop "roles: $(errline "$T/err")"
-unset SRC_PASSWORD SRC_HOST SRC_PORT  # nothing after this line can reach the source
+unset SRC_PASSWORD SRC_HOST SRC_PORT SRC_DB  # nothing after this line can reach the source
 TABLES=$(wc -l < "$RUN/counts.source"); [ "$TABLES" -gt 0 ] || stop "no table was counted"
 echo "dump $(stat -c %s "$RUN/staging.dump") bytes in $(( $(date +%s)-t0 )) s, sha256 $(sha256sum "$RUN/staging.dump" | cut -d' ' -f1)"
 echo "tables $TABLES, rows $(awk -F'|' '{s+=$2} END{print s+0}' "$RUN/counts.source")"
@@ -87,12 +100,12 @@ echo "tables $TABLES, rows $(awk -F'|' '{s+=$2} END{print s+0}' "$RUN/counts.sou
 echo "== 4. restore into the private copy"
 initdb -D "$PGD" -U "$SRC_USER" -A trust --encoding=UTF8 --locale=C.UTF-8 > /dev/null 2>&1 || stop "initdb"
 pg_ctl -D "$PGD" -w -t 60 -l "$T/server.log" \
-  -o "-p $LPORT -c listen_addresses='' -c unix_socket_directories=$T -c unix_socket_permissions=0700 -c max_locks_per_transaction=1024 -c max_wal_size=1GB" start > /dev/null 2>&1 || stop "the copy did not start"
+  -o "-p $LPORT -c listen_addresses='' -c unix_socket_directories=$T -c unix_socket_permissions=0700 -c max_locks_per_transaction=1024 -c max_wal_size=1GB -c log_line_prefix='%e ' -c log_min_error_statement=panic" start > /dev/null 2>&1 || stop "the copy did not start"
 grep -vE "^CREATE ROLE \"?$SRC_USER\"?;" "$RUN/roles.sql" > "$T/roles.sql"
 lpsql -d postgres -f "$T/roles.sql" > /dev/null 2> "$T/err" || stop "roles: $(errline "$T/err")"
 createdb -h "$T" -p "$LPORT" -U "$SRC_USER" -T template0 rehearsal
 t0=$(date +%s)
-pg_restore -h "$T" -p "$LPORT" -U "$SRC_USER" -d rehearsal --exit-on-error -j 2 "$RUN/staging.dump" > /dev/null 2> "$T/err" || stop "restore: $(errline "$T/err")"
+pg_restore -h "$T" -p "$LPORT" -U "$SRC_USER" -d rehearsal --exit-on-error -j 2 "$RUN/staging.dump" > /dev/null 2> "$T/err" || stop "restore: $(copyerr)"
 loc -c ANALYZE 2> /dev/null
 COPY_EXT=$(loc -c "$EXT"); [ "$COPY_EXT" = "$SRC_EXT" ] || echo "note: extensions on the copy differ: $COPY_EXT"
 count_copy() { { echo "SET row_security=off;"; loc -c "$COUNTS" | sed 's/$/;/'; } > "$T/c.sql"; loc -f "$T/c.sql" | sort; }
@@ -149,8 +162,7 @@ seeded() { # two tenants with one row each in the new, empty tables; rolled back
   sed "s/%ROLE%/$ROLE/g" "$KIT/seed.sql" > "$T/seed.sql"
   loc -f "$T/seed.sql" 2> "$T/err" | sort > "$T/seed" || stop "seed $1: $(errline "$T/err")"; sed "s/^/$1 /" "$T/seed"
   ! grep -qE '^seeded (LEAK|HIDDEN)' "$T/seed" || stop "$1: a new table does not keep tenants apart"
-  [ "$(grep -cE '^seeded (apart|refused)' "$T/seed")" = "$NEW_TABLES" ] || stop "$1: not all $NEW_TABLES new tables were checked"
-  grep -q '^seeded apart' "$T/seed" || stop "$1: $ROLE may read none of the new tables, so nothing was shown"; }
+  [ "$(grep -c '^seeded apart' "$T/seed")" = "$NEW_TABLES" ] || stop "$1: not all $NEW_TABLES new tables were shown to keep tenants apart"; }
 echo "== 9. two tenants in the new tables"; seeded after
 
 echo "== 10. every file of the manifest again, as a full migrator run would"

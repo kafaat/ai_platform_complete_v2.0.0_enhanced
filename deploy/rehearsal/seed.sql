@@ -31,6 +31,7 @@ BEGIN
          AND (a.attname = 'tenant_id' OR (a.attnotnull AND NOT a.atthasdef));
       EXECUTE format('INSERT INTO public.%I (%s) VALUES (%s)', tab, cols, vals);
     END LOOP;
+    EXECUTE 'GRANT SELECT ON public.' || quote_ident(tab) || ' TO %ROLE%';  -- the migrator grants it afterwards; rolled back here
     verdict := 'apart';
     FOREACH t IN ARRAY tenants LOOP
       PERFORM set_config(g, t::text, true) FROM unnest(gucs) g;
