@@ -36,6 +36,7 @@ from typing import Literal
 
 import db_persist
 import field_series
+import geo_summary_store
 import ndvi_batch
 import observation_outbox
 import raster_security_context
@@ -189,6 +190,7 @@ async def current_ndvi_batch(
         raise HTTPException(404, "batch_read_disabled")
     raster_security_context.require_service_token(x_agent_token)
     tenant = field_series.asserted_tenant()
+    await geo_summary_store.warm_tenant(tenant)
     return await ndvi_batch.observe(
         request.field_ids, tenant, read_resolved_grid, field_series.validated_ndvi_point
     )

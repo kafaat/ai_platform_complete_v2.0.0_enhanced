@@ -1446,7 +1446,8 @@ async def list_available_asset_dates(
         ORDER BY a.acquisition_date DESC, a.index_name,
                  (a.cog_uri IS NOT NULL AND a.cog_uri <> '') DESC,
                  a.quality_score DESC NULLS LAST,
-                 CASE WHEN a.cloud_pct BETWEEN 0 AND 100 THEN a.cloud_pct END ASC NULLS LAST
+                 CASE WHEN a.cloud_pct BETWEEN 0 AND 100 THEN a.cloud_pct END ASC NULLS LAST,
+                 a.created_at DESC, a.id DESC  -- the same scene as the map of that day
     """.replace("/* applicable_ndvi_revision */", serveable_sql())
     try:
         await conn.execute(

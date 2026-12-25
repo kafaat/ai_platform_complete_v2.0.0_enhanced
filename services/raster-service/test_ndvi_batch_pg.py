@@ -143,9 +143,18 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             # would leave this day refused and an older one shown for it.
             await insert("clean", 0.5, age=1, quality=95, cloud=5)
             await insert("impossible", 0.9, age=1, quality=95, cloud=-50)
+            await insert("overfull", 0.9, age=1, quality=95, cloud=180)
             await compare("clean", 0.5, age=1)
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert ("clean", 5) in {(row["scene_id"], row["cloud_pct"]) for row in listed}
+            # Two images equal in every respect: the list names the scene the map shows.
+            for scene in ("earlier", "later"):
+                await insert(scene, 0.3, age=3, quality=90, cloud=2)
+            day = (today - timedelta(days=3)).isoformat()
+            shown = await db_persist.fetch_latest_asset(fid, "ndvi", day, tenant_id=tenant)
+            listed = await db_persist.list_available_asset_dates(fid, tenant)
+            assert shown["scene_id"] == "later"
+            assert [row["scene_id"] for row in listed if row["date"] == day] == ["later"]
             # The store answers the connection and refuses the query: neither "no imagery" nor
             # an older day. Every table is out of reach of this search path.
             lost = DSN + ("&" if "?" in DSN else "?") + "search_path=pg_catalog"

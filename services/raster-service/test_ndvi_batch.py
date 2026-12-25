@@ -317,3 +317,41 @@ def test_an_image_that_lost_its_georeferencing_is_unreadable(tmp_path, layer):
     _write(tmp_path / "field.tif", [0.5] * 4, crs=None)
     with pytest.raises(layer_lookup.CogReadFailure):
         _read({**layer, "_report_cog_io_failure": True})
+
+
+def test_a_second_band_is_unreadable_not_a_day_without_a_measurement(tmp_path, layer):
+    _write(tmp_path / "field.tif", [0.5] * 4, count=2)
+    with pytest.raises(layer_lookup.CogReadFailure):
+        _read({**layer, "_report_cog_io_failure": True})
+
+
+@pytest.mark.parametrize("error", [ValueError, IndexError, OverflowError])
+def test_a_decoding_error_is_an_unreadable_image(tmp_path, layer, monkeypatch, error):
+    import indicator_grid
+
+    def fails(src, **kw):
+        raise error("damaged block")
+
+    monkeypatch.setattr(ndvi_batch, "_summaries", type(ndvi_batch._summaries)())
+    _write(tmp_path / "field.tif", [0.5] * 4)
+    monkeypatch.setattr(indicator_grid, "source_pixel_stats", fails)
+    assert _read(layer) is None
+    with pytest.raises(layer_lookup.CogReadFailure):
+        _read({**layer, "_report_cog_io_failure": True})
+
+
+def test_the_route_takes_the_tenants_prepared_summaries_first(api, monkeypatch):
+    import geo_summary_store
+
+    client, seen = api
+    warmed = []
+
+    async def warm(tenant):
+        warmed.append((tenant, list(seen)))
+        return 0
+
+    monkeypatch.setattr(geo_summary_store, "warm_tenant", warm)
+    assert client.post(PATH, headers=HEADERS, json=BODY).status_code == 200
+    assert warmed == [(TENANT, [])]
+    assert client.post(PATH, headers={"X-Tenant-Id": TENANT}, json=BODY).status_code == 401
+    assert len(warmed) == 1

@@ -142,7 +142,8 @@ def _read_summary(layer, index, day, grid):
         if src.crs is None:
             raise OSError("asset without georeferencing")
         if any(b != ColorInterp.alpha for b in src.colorinterp[1:]):
-            return None
+            # "No measurement" would let an older day answer for this one.
+            raise OSError("asset with an unexpected band")
         stats = indicator_grid.source_pixel_stats(src, coalesce_small=True)
         if src.driver != "GTiff" or len(src.files) != 1:
             key = None
@@ -196,20 +197,111 @@ def read_stats(layer, index, day, grid):
     return result
 
 
+def install_snapshot(tenant, secret, payload):
+    """Install verified rows at once. A read still recomputes the whole tenant-bound key."""
+    from geo_prepared import Snapshot
+    from raster_security_context import REQ_TENANT
+
+    if tenant != REQ_TENANT.get():
+        raise ValueError("tenant context mismatch")
+    ready = Snapshot(secret).restore(tenant, payload)
+    if any(v != round(v, 4) for stats in ready.values() for v in stats.values()):
+        raise ValueError("not native precision")
+    with _summary_lock:
+        for key, stats in ready.items():
+            _summaries[key] = tuple(stats.items())
+            _summaries.move_to_end(key)
+        while len(_summaries) > 256:
+            _summaries.popitem(last=False)
+    return len(ready)
+
+
+def export_snapshot(tenant, secret, layers):
+    """For trusted preparation jobs, after the owner checks. Never accepts figures from a caller."""
+    import layer_lookup
+    from geo_prepared import Snapshot
+    from raster_security_context import REQ_TENANT
+
+    if not tenant or tenant != REQ_TENANT.get() or not 1 <= len(layers) <= 256:
+        raise ValueError("invalid scope")
+    entries = {}
+    for layer in layers:
+        args = (layer, "ndvi", layer["acquisition_date"], 16)
+        key = layer_lookup._local_cache_key(*args, tenant)
+        if key is None:
+            raise ValueError("ineligible source")
+        stats = _source_summary(*args)
+        if not stats or key != layer_lookup._local_cache_key(*args, tenant):
+            raise ValueError("unstable source")
+        with _summary_lock:
+            if key not in _summaries or dict(_summaries[key]) != stats:
+                raise ValueError("uncacheable source")
+        entries[key] = stats
+    return Snapshot(secret).build(tenant, entries)
+
+
+def _read_group(layers):
+    """Up to 16 local images in one GDAL environment on one I/O worker.
+
+    An image that cannot be read is left out: the ordinary path reads it again and names it.
+    """
+    import layer_lookup
+    import rasterio
+
+    read = {}
+    with rasterio.Env():
+        for fid, layer in layers:
+            try:
+                read[fid] = layer, read_stats(layer, "ndvi", layer["acquisition_date"], 16)
+            except layer_lookup.CogReadFailure:
+                continue
+    return read
+
+
+async def _first_local(grouped, tenant, read_resolved):
+    """The newest image of every field that lies on a local disk, read in groups.
+
+    A signed image may need its predecessor and a remote one its own worker: both keep to the
+    ordinary path.
+    """
+    import raster_field_runtime as runtime
+
+    if read_resolved is not runtime.read_resolved_grid:
+        return {}
+    layers = [
+        (fid, {**rows[0], "_report_cog_io_failure": True})
+        for fid, rows in grouped.items()
+        if rows
+        and rows[0].get("field_id") == fid
+        and rows[0].get("tenant_id") == tenant
+        and not rows[0].get("signed_ndvi_verified")
+        and isinstance(rows[0].get("cog_url"), str)
+        and rows[0]["cog_url"].startswith("file:///")
+    ]
+    read = {}
+    for start in range(0, len(layers), 16):
+        read.update(await runtime.run_raster_io(_read_group, layers[start : start + 16]))
+    return read
+
+
 async def observe(ids, tenant, read_resolved, validate):
     import layer_lookup
 
     grouped = await select_candidates(ids, tenant)
+    first = await _first_local(grouped, tenant, read_resolved)
     limit = asyncio.Semaphore(8)
 
     async def one(fid):
         async with limit:
-            for layer in grouped[fid]:
+            for position, layer in enumerate(grouped[fid]):
                 day = layer["acquisition_date"]
                 try:
-                    source, measured = await read_resolved(
-                        layer, fid, "ndvi", day, 16, read_stats, required=True
-                    )
+                    if position == 0 and fid in first:
+                        source, measured = first[fid]
+                    else:
+                        source, measured = await read_resolved(
+                            layer, fid, "ndvi", day, 16, read_stats, required=True
+                        )
                 except layer_lookup.CogReadFailure:
                     # An older day must not pass for the current one, and one bad file must
                     # not take the answer from the other fields.

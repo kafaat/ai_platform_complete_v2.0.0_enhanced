@@ -233,7 +233,7 @@ async def test_whatever_stops_a_required_lookup_is_not_an_absent_image(monkeypat
 @pytest.mark.parametrize("latest", [None, 2])
 @pytest.mark.parametrize("dates", ["", "2026-01-03,2026-01-01,2026-01-02"])
 async def test_an_old_unreadable_image_is_a_named_gap_in_the_series(
-    local, monkeypatch, latest, dates
+    local, monkeypatch, caplog, latest, dates
 ):
     broken, refused = {"2026-01-02"}, set()
 
@@ -251,6 +251,12 @@ async def test_an_old_unreadable_image_is_a_named_gap_in_the_series(
     series = await fields.field_timeseries("f", **ask)
     assert [p["datetime"] for p in series["points"]] == ["2026-01-01", "2026-01-03"]
     assert series["unreadable_dates"] == ["2026-01-02"]
+    assert "image of f on 2026-01-02 cannot be read" in caplog.text
+    if latest is None:
+        broken.add("2026-01-01")
+        series = await fields.field_timeseries("f", **ask)
+        assert series["unreadable_dates"] == ["2026-01-01", "2026-01-02"]  # oldest first
+        assert [p["datetime"] for p in series["points"]] == ["2026-01-03"]
     broken.clear()
     assert "unreadable_dates" not in await fields.field_timeseries("f", **ask)
     # A newer day that was read and refused is no point: it does not stand for the unreadable one.

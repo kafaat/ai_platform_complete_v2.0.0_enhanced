@@ -82,6 +82,8 @@ async def timeseries(
         "monthly_composite": real.get("monthly_composite", []),
         "trend": real.get("trend"),
         "anomalies": real.get("anomalies", []),
+        # Days whose image could not be read: a gap in the curve, not a day without imagery.
+        "unreadable_dates": [d for d in real.get("unreadable_dates") or [] if isinstance(d, str)],
         "data_source": "raster-service",
         "real_data": True,
         "available": True,

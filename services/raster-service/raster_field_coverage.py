@@ -4,6 +4,33 @@ import logging
 
 logger = logging.getLogger("raster-service")
 
+MAX_NATIVE_PIXELS = 16777216
+
+
+def _native_cells(src, geom):
+    """Which cells of the image belong to the field, decided once on the image's own grid.
+
+    A boundary corner that falls exactly on a pixel centre goes to either side depending on the
+    window it is rasterised in, so the same image counted differently from one window to another.
+    None for an image too large to hold a whole mask: its windows decide, as before.
+    """
+    from rasterio.features import geometry_mask
+
+    if src.width * src.height > MAX_NATIVE_PIXELS:
+        return None
+    return geometry_mask([geom], src.shape, src.transform, invert=True, all_touched=False)
+
+
+def _take_native(inside, native, window, extent):
+    """Replace the part of a window's mask that lies on the image by the image's own cells."""
+    from rasterio.windows import intersect
+
+    if native is None or not intersect(window, extent):
+        return
+    clip = window.intersection(extent)
+    row, col = int(clip.row_off - window.row_off), int(clip.col_off - window.col_off)
+    inside[row : row + int(clip.height), col : col + int(clip.width)] = native[clip.toslices()]
+
 
 def measure_field_coverage(path, geometry, revision):
     """Include field cells beyond the source extent in the denominator.
@@ -33,6 +60,7 @@ def measure_field_coverage(path, geometry, revision):
         if field.width * field.height > RASTER_MAX_READ_BAND_PIXELS:
             return None
         extent = Window(0, 0, src.width, src.height)
+        native = _native_cells(src, geom)
         field_pixels = valid_pixels = 0
         for tile in write_windows(int(field.height), int(field.width)):
             window = Window(
@@ -45,6 +73,7 @@ def measure_field_coverage(path, geometry, revision):
                 invert=True,
                 all_touched=False,
             )
+            _take_native(inside, native, window, extent)
             field_pixels += int(inside.sum())
             if not inside.any() or not intersect(window, extent):
                 continue
@@ -173,6 +202,9 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
                         if geom is not None
                         else None
                     )
+                    if geom is not None:
+                        extent = Window(0, 0, src.width, src.height)
+                        _take_native(field_mask, _native_cells(src, geom), window, extent)
                     grid = {
                         "crs": src.crs.to_string(),
                         "transform": list(transform)[:6],

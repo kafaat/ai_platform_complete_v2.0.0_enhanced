@@ -325,3 +325,31 @@ def test_unavailable_routes_preserve_reason_and_action(
     assert exc.value.detail["code"] == reason
     assert exc.value.detail["action"] == action
     assert exc.value.detail["retryable"] is (status == 503)
+
+
+@pytest.mark.parametrize("named", [["2026-01-02"], None])
+def test_the_series_says_which_days_could_not_be_read(monkeypatch, named):
+    async def field(*args, **kwargs):
+        return {"field_id": "f1"}
+
+    async def series(*args, **kwargs):
+        gap = {} if named is None else {"unreadable_dates": [*named, 7]}
+        return {"points": [_point()], **gap}, "OK"
+
+    monkeypatch.setattr(main, "_verify_claims", lambda token: {"tenant_id": "t1"})
+    monkeypatch.setattr(main, "load_field", field)
+    monkeypatch.setattr(main, "_real_timeseries_from_raster", series)
+    answer = asyncio.run(analysis.timeseries("f1", days=30, token=SimpleNamespace(credentials="x")))
+    assert answer["unreadable_dates"] == (named or [])
+
+
+def test_an_unreadable_newest_image_is_named_in_the_log(monkeypatch, caplog):
+    client = httpx.AsyncClient
+    answer = httpx.Response(503, json={"detail": "raster_image_unreadable"})
+    transport = httpx.MockTransport(lambda req: answer)
+    monkeypatch.setattr(
+        runtime.httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw)
+    )
+    result = asyncio.run(runtime._real_timeseries_from_raster("f1", "ndvi", 45, "t1"))
+    assert result == (None, "RASTER_DEPENDENCY_UNAVAILABLE")
+    assert "NDVI of f1: its newest image cannot be read" in caplog.text
