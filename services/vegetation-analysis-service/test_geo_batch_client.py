@@ -8,6 +8,7 @@ import httpx
 import main
 import pytest
 import vegetation_runtime as runtime
+from fastapi import HTTPException
 from routers import analysis
 
 pytestmark = pytest.mark.unit
@@ -156,3 +157,30 @@ def test_failed_sibling_drains_active_reads_before_closing_client(monkeypatch):
         assert clients[0].is_closed
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "reason"),
+    [
+        (httpx.ReadTimeout("slow"), 503, "ReadTimeout"),
+        (httpx.Response(504), 503, "504"),
+        (httpx.Response(200, json={"tenant_id": "b"}), 502, "invalid_raster_batch"),
+        (httpx.Response(200, content=b"<html>"), 502, "JSONDecodeError"),
+    ],
+)
+def test_a_failed_batch_says_why_in_the_log(monkeypatch, caplog, answer, status, reason):
+    """A time limit, an error of the raster service and a bad answer look the same to the caller."""
+
+    async def get(index, request):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    _wire(monkeypatch, get)
+    monkeypatch.setattr(runtime, "RASTER_SERVICE_TOKEN", "token")
+    monkeypatch.setattr(runtime.logger, "propagate", True)
+    with caplog.at_level("WARNING", runtime.logger.name), pytest.raises(HTTPException) as failed:
+        asyncio.run(runtime.current_ndvi_batch(["1"], "a"))
+    assert failed.value.status_code == status
+    (line,) = caplog.messages
+    assert reason in line and "tenant=a" in line and "<html>" not in line

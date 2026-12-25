@@ -1459,11 +1459,13 @@ async def current_ndvi_batch(field_ids: list[str], tenant: str) -> list[dict | N
                     json={"field_ids": requested},
                 )
                 if response.status_code != 200:
-                    raise HTTPException(503, "raster_batch_unavailable")
+                    raise httpx.HTTPError(f"status {response.status_code}")
                 observations.update(_batch_observations(response.json(), tenant, requested))
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        logger.warning("raster batch tenant=%s: %r", tenant, exc)
         raise HTTPException(503, "raster_batch_unavailable") from None
-    except (ValueError, RecursionError):
+    except (HTTPException, ValueError, RecursionError) as exc:
+        logger.warning("raster batch tenant=%s: %r", tenant, exc)
         raise HTTPException(502, "invalid_raster_batch") from None
     return [observations[fid] for fid in field_ids]
 
