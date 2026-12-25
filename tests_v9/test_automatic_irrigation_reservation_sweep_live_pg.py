@@ -1075,6 +1075,8 @@ async def test_never_opened_is_refused_whatever_record_says_otherwise(well, reco
         ((("end", -3, 0), ("end", 3, 0), ("end", 8, 80)), False),
         (((-11, 0), (5, 80), (9, 80)), False),
         ((("end", -5, 0), ("end", 12, 80)), False),
+        # Two readings of one moment, stored the higher first: a total only grows.
+        (((-2, 80), (-2, 0), (5, 80)), False),
     ],
 )
 async def test_the_meter_is_read_on_both_sides_of_the_window(well, readings, ran):

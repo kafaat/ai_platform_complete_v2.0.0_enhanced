@@ -2867,6 +2867,9 @@ _NEXT_RUN: dict[str, str] = {}  # per tenant, the first run its last pass had no
 _OPENING_NOT_YET = frozenset(
     {"automatic_run_soak_not_over", "automatic_run_opening_before_not_confirmed"}
 )
+# The actuator's names for an opening that came too late to be sent. When rain or a newer decision
+# is why it was asked to close, people are told that instead.
+_OVERTAKEN = frozenset({"superseded_by_close", "duration_exceeds_plan_window"})
 _OPENING_COMMAND_SQL = """
 SELECT l.command_id, l.device_id, l.device_acked_at,
        l.payload ->> 'execution_plan_id' AS execution_plan_id, l.payload ->> 'field_id' AS field_id,
@@ -2927,6 +2930,8 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
     if last["state"] == "failed":
         reason = str(receipt.get("reason") or "")
         named = reason if re.fullmatch(r"[a-z][a-z0-9_]{2,63}", reason) else "opening_refused"
+        if changed and reason in _OVERTAKEN:
+            named = changed
         return RunStep("end", named, receipt.get("nothing_sent") is not True)
     opened = seen["opened_at"]
     if opened is None:
@@ -3154,8 +3159,9 @@ async def _end_run(user, run: dict[str, Any], step: RunStep) -> dict[str, Any]:
     if step.close:
         out["close"], unasked, _ = await _ask_the_valve_to_close(user, run)
         if not step.look and unasked is None:
-            # Nobody had taken the opening when it was read. After the CLOSE nobody can: so if it is
-            # taken now it was handed out in between, and it is closed and measured like any other.
+            # Nobody had taken the opening when it was read. If it is taken now it was handed out in
+            # between, and it is closed and measured like any other. A claim that commits after this
+            # look is refused by the actuator, which finds the CLOSE before it asks the valve.
             state = await _read_plan_state(run["execution_plan_id"], tenant_id=tenant_id)
             if state["automatic_run"]["openings"][-1]["claimed_at"] is not None:
                 return {"outcome": "waiting", "close": out["close"]}

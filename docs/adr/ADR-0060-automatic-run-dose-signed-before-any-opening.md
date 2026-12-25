@@ -189,7 +189,10 @@ platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs
     to confirm a close are counted from this CLOSE as well: a valve that has not confirmed it by then, or
     whose CLOSE is refused, is told to people at once with the critical alert, and the run is still followed
     to its measurement. An opening nobody took yet is cancelled at once; one handed out in that very moment
-    is closed and measured like any other. A last opening that was over before the rain is judged as
+    is closed and measured like any other, and when the CLOSE overtakes it before the valve is asked, people
+    are told of the rain or the decision, not of the overtaking. While the CLOSE itself cannot be asked
+    (decision-service answers 5xx, 408, 425 or 429) it is asked again at every pass and nobody is told
+    before the opening's own time limits. A last opening that was over before the rain is judged as
     it was signed. A manual irrigation, another command and water a person stated do not close an opening
     that runs: a person may be using that valve. It ends at its signed length and the rest is stopped.
   - *An ended run never opens again.* decision-service refuses each later opening and does not hand out a
