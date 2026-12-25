@@ -228,8 +228,11 @@ therefore the first proof a valve can get.
   on the four as-applied tables, for the owner of the tables too. The reader also compares the run and
   its truth with the digests they were written with, so where v334 is not applied, or somebody lifts
   its triggers, a changed run is no proof (`metered_run_changed_after_it_was_recorded` in the log).
-  Left: a whole false run and truth INSERTED by the application's role, with digests of its own,
-  still agrees with itself; the digests carry no key.
+  A changed newest run also hides the older proofs of that valve, and one whose end was moved into
+  the future hides later commissioning tests too: the valve stays shut to automatic irrigation until
+  the row is repaired by a person who lifts the triggers.
+  Left: the digests carry no key. A whole false run and truth INSERTED by the application's role, or,
+  without the triggers, a stored one rewritten together with its digests, still agrees with itself.
 - There is no screen for recording, approving or withdrawing yet.
 - For a well with reservation enabled (ADR-0058), the approved gross `target_volume_m3` is
   held for the run. The signed plan cannot carry a second depth limit. The current owner
