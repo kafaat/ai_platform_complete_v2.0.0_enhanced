@@ -1127,6 +1127,7 @@ async def test_one_sale_with_no_price_withholds_the_result_of_the_seal(world):
     economics = (await world.seal(lot, sales=[_sale(first, "A")]))["economics"]
     assert economics["available"] is False and economics["gross_margin"] is None
     assert (economics["sales"], economics["pending"]) == (2, 1)
+    assert economics["reason"] == "unpriced_custody"
 
 
 async def test_a_price_the_ledger_cannot_hold_exactly_is_refused(world):
