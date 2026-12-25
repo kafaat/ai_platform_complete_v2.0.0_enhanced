@@ -1008,3 +1008,42 @@ async def test_named_lot_rejects_stale_review_before_sealing(farm, change):
         "SELECT season_id, crop FROM harvest_lots WHERE harvest_lot_id='hl-untagged'"
     )
     assert tuple(row) == ((farm.season, "wheat") if change == "assigned" else (None, None))
+
+
+@pytest.mark.parametrize("change", ["pending_lot", "assigned_lot", "pending_sale"])
+async def test_named_lot_rejects_a_review_older_than_the_lots(farm, change):
+    await farm.event(False)
+    await _candidate(farm, None)
+    digest = (await farm.review())["adoption_digest"]
+    if change == "pending_lot":
+        await farm.db.execute(
+            "UPDATE harvest_lots SET crop='wheat' WHERE harvest_lot_id='hl-untagged'"
+        )
+    if change == "assigned_lot":
+        await farm.db.execute(
+            "UPDATE harvest_lots SET status='stored' WHERE harvest_lot_id=$1", farm.lot
+        )
+    if change == "pending_sale":
+        body = CustodyEventCreateRequest(
+            event_type="sales", quantity_kg=100, occurred_at=f"{farm.day}T09:30:00Z"
+        )
+        await router.add_custody_event("hl-untagged", body, idem=None, user=farm.actor)
+    req = hr.HarvestReconciliationRequest(
+        harvested_area_ha=2, lot_ids=[farm.lot, "hl-untagged"], adoption_digest=digest
+    )
+    with pytest.raises(HTTPException) as denied:
+        await router.reconcile_field_harvest(farm.field, farm.season, req, user=farm.actor)
+    assert (denied.value.status_code, denied.value.detail) == (
+        409,
+        "harvest_adoption_review_changed",
+    )
+    assert not (await farm.review())["sealed"]
+
+
+async def test_yield_is_per_harvested_hectare_not_per_field_hectare(farm):
+    await farm.event(False)
+    await farm.db.execute("UPDATE fields SET area_ha=5 WHERE field_id=$1", farm.field)
+    req = hr.HarvestReconciliationRequest(harvested_area_ha=2, lot_ids=[farm.lot])
+    sealed = await router.reconcile_field_harvest(farm.field, farm.season, req, user=farm.actor)
+    assert (sealed["quantity_kg"], sealed["harvested_area_ha"]) == (4000, 2)
+    assert (sealed["actual_yield_t_ha"], sealed["actual_yield_kg_ha"]) == (2, 2000)
