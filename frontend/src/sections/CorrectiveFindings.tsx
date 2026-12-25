@@ -15,12 +15,26 @@ type Finding = {
 };
 type Event = {
   revision: number; action: Action | 'raise'; owner_user_id: string; due_at: string; actor: string; note: string;
-  maintenance_id: string | null; evidence_version: number | null; occurred_at: string;
+  maintenance_id: string | null; evidence_task_id: string | null; evidence_version: number | null; occurred_at: string;
 };
 type Detail = Finding & {
   allowed_actions: Action[]; events: Event[];
   maintenance?: { maintenance_id: string; status: string } | null;
 };
+type Request = {
+  action: Action; expected_revision: number; note: string; owner_user_id?: number; due_at?: string;
+  maintenance_id?: string; evidence_task_id?: string; evidence_version?: number;
+};
+/** Is this stored event the request itself? Compared as the service does: another tab of the same
+ *  account may have stored a different one at the same revision. */
+const isRequest = (event: Event, request: Request, actor: string) =>
+  event.revision === request.expected_revision + 1 && event.actor === actor &&
+  event.action === request.action && event.note === request.note &&
+  (request.action !== 'plan' || (event.owner_user_id === String(request.owner_user_id) &&
+    Date.parse(event.due_at) === Date.parse(request.due_at ?? ''))) &&
+  event.maintenance_id === (request.maintenance_id ?? null) &&
+  event.evidence_task_id === (request.evidence_task_id ?? null) &&
+  event.evidence_version === (request.evidence_version ?? null);
 type Handoff = { evidence_approved?: boolean; approved_evidence?: { version: number | null } | null };
 
 const STATE: Record<State, string> = {
@@ -180,26 +194,20 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
   const named = ownerBody(owner);
   const empty = () => { setNote(''); setMaintenance(''); setOwner({ person: '', due: '' }); };
   const act = useMutation({
-    mutationFn: ({ action, revision }: { action: Action; revision: number }) => send(context, path + '/actions', {
-      action, expected_revision: revision, note: note.trim(),
-      ...(action === 'plan' ? named : {}),
-      ...(action === 'close' ? { evidence_task_id: taskId, evidence_version: version } : {}),
-      ...((action === 'plan' || action === 'complete') && maintenance ? { maintenance_id: maintenance } : {}),
-    }),
+    mutationFn: (request: Request) => send(context, path + '/actions', request),
     onSuccess: () => {
       if (inspectionSessionMatches(context)) empty();
     },
     // The owner's record is read again whatever the answer was: a lost answer may have been stored.
-    onSettled: async (_data, error, { action, revision }) => {
+    onSettled: async (_data, error, request) => {
       if (!inspectionSessionMatches(context)) return;
-      const said = note.trim();
       await Promise.all([
         cache.invalidateQueries({ queryKey: key }),
         cache.invalidateQueries({ queryKey: ['corrective-findings', context.scope, fieldId] }),
       ]);
       // Was it stored although its answer was lost? Then it must not stand ready to be sent again.
-      const stored = error && !refused(error) && cache.getQueryData<Detail>(key)?.events.some(e => e.revision === revision + 1 &&
-        e.action === action && e.actor === String(context.session[1]) && e.note === said);
+      const stored = error && !refused(error) && cache.getQueryData<Detail>(key)?.events.some(
+        event => isRequest(event, request, String(context.session[1])));
       if (stored && inspectionSessionMatches(context)) { empty(); act.reset(); }
     },
   });
@@ -207,6 +215,12 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
   const data = query.data;
   if (!data) return <p>جارٍ جلب المخالفة…</p>;
   const onEquipment = data.equipment_id !== null;
+  const request = (action: Action): Request => ({
+    action, expected_revision: data.revision, note: note.trim(),
+    ...(action === 'plan' && named ? named : {}),
+    ...(action === 'close' && typeof version === 'number' ? { evidence_task_id: taskId, evidence_version: version } : {}),
+    ...((action === 'plan' || action === 'complete') && maintenance ? { maintenance_id: maintenance } : {}),
+  });
   const ready = (action: Action) => !!note.trim() && (action !== 'plan' || !!named) &&
     (action !== 'close' || typeof version === 'number') && (action !== 'complete' || !onEquipment || !!maintenance);
   return <div className="my-2 space-y-2 border-r-2 pr-3">
@@ -227,7 +241,7 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
         : `يُغلَق بالنسخة المعتمدة ${version} من نتيجة هذا التفتيش. يجب أن يكون أحدث من تنفيذ الإجراء.`}</p>}
       <div className="flex flex-wrap gap-2">{data.allowed_actions.map(action =>
         <button key={action} type="button" className={BUTTON} disabled={act.isPending || query.isFetching || !ready(action)}
-          onClick={() => act.mutate({ action, revision: data.revision })}>{ACTION[action]}</button>)}</div>
+          onClick={() => act.mutate(request(action))}>{ACTION[action]}</button>)}</div>
     </fieldset>}
     {act.isError && <p role="alert">{refusal(act.error)}</p>}
   </div>;

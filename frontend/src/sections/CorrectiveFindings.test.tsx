@@ -22,7 +22,7 @@ const row = {
   standard_ref: null as string | null, clause_id: null as string | null,
 };
 const raised = { revision: 1, action: 'raise', owner_user_id: '5', due_at: row.due_at, actor: '6', note: 'الوصلة رطبة',
-  maintenance_id: null, evidence_version: null, occurred_at: '2026-12-10T00:00:00Z' };
+  maintenance_id: null, evidence_task_id: null, evidence_version: null, occurred_at: '2026-12-10T00:00:00Z' };
 const detail = { ...row, allowed_actions: ['plan'], events: [raised] };
 
 function signIn(role = 'owner', token = 'fixture-token') {
@@ -135,11 +135,17 @@ it('says so when it cannot tell whether the inspection is approved, instead of c
   expect(screen.queryByRole('button', { name: 'مخالفة جديدة من هذا التفتيش' })).not.toBeInTheDocument();
 });
 
+// As the service answers: the same instant, written in its own way.
+const planned = { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة',
+  due_at: new Date('2027-01-05T08:00').toISOString().replace('.000Z', '+00:00') };
 it.each([
-  ['stored', { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة' }, ''],
-  ['refused, for one stored from another tab', { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة' }, 'استبدال الوصلة',
+  ['stored', planned, ''],
+  ['stored from another tab for another owner', { ...planned, owner_user_id: '7' }, 'استبدال الوصلة'],
+  ['stored from another tab for another date', { ...planned, due_at: '2027-02-01T08:00:00+00:00' }, 'استبدال الوصلة'],
+  ['stored from another tab with a maintenance record', { ...planned, maintenance_id: 'mnt_9' }, 'استبدال الوصلة'],
+  ['refused, for one stored from another tab', planned, 'استبدال الوصلة',
     refuse('finding_revision_conflict'), 'تغيّرت المخالفة منذ فتحها'],
-  ['stored by somebody else', { ...raised, revision: 2, action: 'plan', note: 'استبدال الوصلة', actor: '9' }, 'استبدال الوصلة'],
+  ['stored by somebody else', { ...planned, actor: '9' }, 'استبدال الوصلة'],
   ['not stored', null, 'استبدال الوصلة'],
 ])('a plan whose answer was lost does not stay ready to be sent again when it was %s', async (_name, event, left, answered: Error = new Error('lost'), said = 'تعذّر تأكيد الإجراء') => {
   const get = await open();
@@ -231,6 +237,30 @@ it('closes with this inspection only when its result is approved', async () => {
   await waitFor(() => expect(post).toHaveBeenCalledWith(list + '/f-1/actions',
     { action: 'close', expected_revision: 3, note: 'لا تسرّب', evidence_task_id: 't1', evidence_version: 3 }, scope));
   await waitFor(() => expect(screen.getByLabelText('الملاحظة')).toHaveValue(''));
+});
+
+it.each([
+  ['this inspection', { evidence_task_id: 't1', evidence_version: 3 }, ''],
+  ['another inspection', { evidence_task_id: 't2', evidence_version: 3 }, 'لا تسرّب'],
+  ['another version of it', { evidence_task_id: 't1', evidence_version: 2 }, 'لا تسرّب'],
+])('a closing whose answer was lost is recognised only when it was stored with %s', async (_name, evidence, left) => {
+  const done = { ...detail, state: 'action_done', revision: 3, allowed_actions: ['close', 'reopen'] };
+  const get = await open({ one: done });
+  await show();
+  await screen.findByText(/يُغلَق بالنسخة المعتمدة 3/);
+  write('الملاحظة', 'لا تسرّب');
+  const answer = get.getMockImplementation()!;
+  const closed = { ...done, state: 'closed', revision: 4, allowed_actions: ['reopen'],
+    events: [raised, { ...raised, revision: 4, action: 'close', note: 'لا تسرّب', ...evidence }] };
+  vi.spyOn(kongApi, 'post').mockImplementation(async () => {
+    get.mockImplementation(async url => url === list + '/f-1' ? { data: closed } : answer(url));
+    throw new Error('lost');
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'إغلاق بعد التحقق' }));
+  await screen.findByText(/أغلق المخالفة/);
+  if (left) expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تأكيد الإجراء');
+  else await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByLabelText('الملاحظة')).toHaveValue(left));
 });
 
 it('does not close without an approved inspection, though it can reopen', async () => {
