@@ -165,7 +165,7 @@ medium,sahool-platform,function,read_ndvi_projection_state,services/sahool-platf
 medium,sahool-platform,class,IPMStage,services/sahool-platform/api/ipm_advisor.py,24,0,review_before_delete,False,False,False
 medium,sahool-platform,function,supported_pests,services/sahool-platform/api/ipm_advisor.py,332,0,review_before_delete,False,False,False
 medium,sahool-platform,function,reserve_and_request_dispatch,services/sahool-platform/api/irrigation_capacity_reservation.py,316,0,review_before_delete,False,False,False
-medium,sahool-platform,function,certify_irrigation_production_runtime,services/sahool-platform/api/irrigation_closed_loop_learning.py,577,0,review_before_delete,False,False,False
+medium,sahool-platform,function,certify_irrigation_production_runtime,services/sahool-platform/api/irrigation_closed_loop_learning.py,588,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_commissioning_evidence,services/sahool-platform/api/irrigation_commissioning_certification.py,123,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_irrigation_commissioning_certification,services/sahool-platform/api/irrigation_commissioning_certification.py,163,0,review_before_delete,False,False,False
 medium,sahool-platform,function,apply_commissioning_executability_gate,services/sahool-platform/api/irrigation_commissioning_certification.py,368,0,review_before_delete,False,False,False

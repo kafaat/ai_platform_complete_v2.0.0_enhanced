@@ -1048,7 +1048,7 @@ soil-service,GET,/v1/fields/{field_id}/soil/mobile-images/latest,get_mobile,serv
 soil-service,GET,/v1/fields/{field_id}/soil/analog-estimate,get_analog,services/soil-service/routers/p3_products.py,358
 soil-service,GET,/v1/fields/{field_id}/soil/drainage-assessment,get_drainage,services/soil-service/routers/p3_products.py,365
 soil-service,GET,/v1/fields/{field_id}/soil/reclamation-assessment,get_reclamation,services/soil-service/routers/p3_products.py,372
-soil-service,GET,/v1/fields/{field_id}/soil/reclamation-economics,get_economics,services/soil-service/routers/p3_products.py,428
+soil-service,GET,/v1/fields/{field_id}/soil/reclamation-economics,get_economics,services/soil-service/routers/p3_products.py,435
 soil-service,GET,/v1/soil/action-policies,policies,services/soil-service/routers/p4_workflow.py,38
 soil-service,POST,/v1/fields/{field_id}/soil/actions/{action_type}/evaluate,evaluate,services/soil-service/routers/p4_workflow.py,44
 soil-service,POST,/v1/fields/{field_id}/soil/executions,create_execution,services/soil-service/routers/p4_workflow.py,75
