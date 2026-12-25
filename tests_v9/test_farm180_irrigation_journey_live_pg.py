@@ -1325,6 +1325,7 @@ async def test_a_report_may_not_take_measured_water_out_of_the_balance(farm):
     await report("A", 1, irrigation_mm=0, depletion_mm=61)
     assert (await farm.ledger("A", 1))["depletion_mm"] == 61
     await report("A", 0, irrigation_mm=0)  # another day of the same field
+    await report("B", 1, irrigation_mm=0)
     await report("C", 1, irrigation_mm=0)  # the same day of another field
 
 
