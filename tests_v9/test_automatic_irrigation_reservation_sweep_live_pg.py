@@ -2460,6 +2460,8 @@ class RunnerRun:
             "actuator_device_id": well.actuator,
             "planned_volume_m3": cls.VOLUME,
             "target_volume_m3": cls.VOLUME,
+            # decision-service signs no run without it: what the valve passes while it is open.
+            "proven_flow_m3_h": cls.VOLUME * 3600 / (cls.COUNT * cls.SECONDS),
             "irrigated_area_ha": area,
         }
         digest = uuid.uuid4().hex * 2
