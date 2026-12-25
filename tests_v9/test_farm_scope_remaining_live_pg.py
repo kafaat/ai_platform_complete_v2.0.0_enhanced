@@ -1753,10 +1753,21 @@ def test_a_ledger_operation_on_a_farm_alone_follows_that_farm(monkeypatch, flag)
                 operation_date=date.today(),
                 farm_id=w.farm[key],
             )
-        for who, seen in (("owner", {"a", "b"}), ("a", {"a"}), ("nobody", set())):
+        # The field decides when there is one, whatever farm the row names beside it.
+        await _put(
+            w,
+            "farm_operation_ledger",
+            operation_id=f"farm-both-{w.tag}",
+            operation_type="other",
+            operation_date=date.today(),
+            farm_id=w.farm["a"],
+            field_id=w.field["b"],
+        )
+        every = {"a", "b", "both"}
+        for who, seen in (("owner", every), ("a", {"a"}), ("nobody", set())):
             shown = await w.ok(who, "GET", "/api/v1/farm-ledger/operations")
             told = {e["operation_id"] for e in shown["entries"] if e["farm_id"]}
-            seen = seen if flag else {"a", "b"}
+            seen = seen if flag else every
             assert told == {f"farm-{key}-{w.tag}" for key in seen}, who
 
     _records_run(monkeypatch, flag, case)

@@ -15,6 +15,7 @@ every skip into a failure.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -176,6 +177,9 @@ async def auto(manual_live, monkeypatch):  # noqa: F811
     monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
     monkeypatch.setattr(platform_runtime, "_DB_POOL", ctx["pool"])
     owner = Owner(ctx, ctx["pool"])
+    # A router that takes these by name on its first import must take the real ones: patched ones
+    # would stay in it for every test file that runs after this one.
+    importlib.import_module("api.routers.irrigation_engineering")
     for name in (
         "get_execution_plan_state",
         "get_decision_agronomic_evidence",
@@ -2474,10 +2478,10 @@ async def test_a_signed_run_opens_on_its_own_hold_until_its_water_is_bad(auto):
     held = await _held_m3(ctx, authorization)
     assert len(held) == 2 and all(500 <= m3 < Decimal("500.01") for m3 in held)
 
-    async def verdict(duration_ms=900_000):
+    async def verdict(duration_ms=900_000, field="f1"):
         answer = await orchestrator.automatic_irrigation_preopen(
             actor=_user(ctx),
-            field_id=ctx["f1"],
+            field_id=ctx[field],
             device_id=device,
             duration_ms=duration_ms,
             execution_request_id=ctx["owner"].requests[authorization]["id"],
@@ -2488,6 +2492,12 @@ async def test_a_signed_run_opens_on_its_own_hold_until_its_water_is_bad(auto):
     assert await verdict() == (True, None)
     longer_than_its_window = await verdict(23 * 3_600_000)
     assert longer_than_its_window == (False, "automatic_well_reservation_outside_window")
+    with pytest.raises(HTTPException) as unknown:  # the valve moves the water of f1 only
+        await verdict(field="f2")
+    assert (unknown.value.status_code, unknown.value.detail) == (
+        404,
+        "actuator_field_binding_unavailable",
+    )
     await _record(ctx, "9.9", certified=True)
     assert await verdict() == (False, "water_salinity_gate_blocked")
     assert await _held_m3(ctx, authorization) == held  # asking changes nothing

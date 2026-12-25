@@ -100,6 +100,19 @@ class World:
             rec,
         )
 
+    async def finished(self, season):
+        """A result with everything the evaluation asks for, on a field of its own."""
+        await self.db.execute(
+            """INSERT INTO recommendation_outcomes(tenant_id,field_id,farm_id,season_id,crop,
+                   recommendation_id,predicted_yield_t_ha,actual_yield_t_ha,matured_within_lag,
+                   accepted) VALUES($1::uuid,$2,$3,$4,'wheat',$5,4,4.2,true,true)""",
+            self.tenant,
+            season,
+            self.farm,
+            season,
+            uuid4().hex,
+        )
+
     async def answer(self, rec, user=None, **values):
         from api.api_models import OutcomeRecordRequest
         from api.routers import recommendations
@@ -512,18 +525,6 @@ async def test_a_next_season_sown_before_the_last_lot_does_not_break_the_seal(wo
 async def test_only_a_finished_result_sends_other_seasons_back_for_evaluation(world):
     from api.learning_feedback import process_season_closed_event
 
-    async def finished(season):
-        await world.db.execute(
-            """INSERT INTO recommendation_outcomes(tenant_id,field_id,farm_id,season_id,crop,
-                   recommendation_id,predicted_yield_t_ha,actual_yield_t_ha,matured_within_lag,
-                   accepted) VALUES($1::uuid,$2,$3,$4,'wheat',$5,4,4.2,true,true)""",
-            world.tenant,
-            season,
-            world.farm,
-            season,
-            uuid4().hex,
-        )
-
     async def queue():
         return [
             r["season_id"]
@@ -535,7 +536,7 @@ async def test_only_a_finished_result_sends_other_seasons_back_for_evaluation(wo
 
     for season in ("s1", "s2"):
         for _ in range(3):
-            await finished(season)
+            await world.finished(season)
         await process_season_closed_event(
             world.db,
             event_id=uuid4().hex,
@@ -548,7 +549,7 @@ async def test_only_a_finished_result_sends_other_seasons_back_for_evaluation(wo
     )
     await world.answer(await world.advice(), accepted=True)
     assert await queue() == []
-    await finished("s3")
+    await world.finished("s3")
     assert sorted(await queue()) == ["s1", "s2"]
 
 
@@ -1029,6 +1030,90 @@ async def test_two_people_posting_one_sale_leave_one_receipt(saved):
         )
     assert refused.value.status_code == 409
     assert await _income_of(saved) == [1200]
+
+
+async def test_one_receipt_number_is_not_used_in_two_seasons_at_the_same_moment(saved):
+    """A sale of one season and the reversal of another write it in different columns."""
+    from fastapi import HTTPException
+
+    other = World(None, saved.owner)
+    async with _party(other) as party:
+        party.act()
+        await other.build()
+        lot = await other.lot()
+        event = await other.custody(lot, "sales", 100, 9)
+        await other.seal(lot, sales=[_sale(event, "A")])
+        await party.commit()
+    undo = {"custody_event_id": event, "receipt_line": "R", "reason": "returned goods"}
+    with pytest.raises(HTTPException) as refused:
+        await _one_after_the_other(
+            saved,
+            lambda: saved.seal(saved.weighed, sales=[_sale(saved.sale, "R")]),
+            lambda: other.seal(lot, reversals=[{**undo, "posted_receipt_line": "A"}]),
+        )
+    assert refused.value.status_code == 409
+    assert await _income_of(saved) == [1200, 1200]
+
+
+async def test_a_lot_for_a_season_sealed_meanwhile_is_refused_by_name(world, monkeypatch):
+    """The season is open when the lot is checked, and sealed when it is written."""
+    from api import field_context
+    from fastapi import HTTPException
+
+    weighed = await world.lot()
+
+    async def sealed_meanwhile(*_args):
+        await world.seal(weighed)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(field_context, "harvest_lot_phi_check", sealed_meanwhile)
+    with pytest.raises(HTTPException) as refused:
+        await world.lot(kg=100)
+    assert (refused.value.status_code, refused.value.detail) == (
+        409,
+        "harvest_season_unavailable_or_sealed",
+    )
+
+
+async def test_a_reversal_that_changed_no_row_is_not_reported_as_done(world, monkeypatch):
+    from api.routers import farm_operations_ledger
+    from fastapi import HTTPException
+
+    lot = await world.lot()
+    event = await world.custody(lot, "sales", 100, 9)
+    await world.seal(lot, sales=[_sale(event, "A")])
+    monkeypatch.setattr(
+        farm_operations_ledger, "_write_harvest_receipt", AsyncMock(return_value=None)
+    )
+    undo = {"custody_event_id": event, "receipt_line": "R", "reason": "returned goods"}
+    with pytest.raises(HTTPException) as refused:
+        await world.seal(lot, reversals=[{**undo, "posted_receipt_line": "A"}])
+    assert (refused.value.status_code, refused.value.detail) == (409, "sale_reversal_conflict")
+
+
+async def test_the_learning_worker_leaves_a_tenant_that_is_being_written(saved):
+    from api.learning_feedback import process_pending_season_refresh, process_season_closed_event
+
+    async with _party(saved) as party:
+        party.act()
+        for _ in range(3):
+            await saved.finished("s1")
+        await process_season_closed_event(
+            saved.db,
+            event_id=uuid4().hex,
+            tenant_id=saved.tenant,
+            field_id="s1",
+            season_id="s1",
+        )
+        await saved.finished("s2")  # asks for s1 again
+        await party.commit()
+    lock = "SELECT pg_advisory_xact_lock(hashtextextended('season-learning-pool:'||$1,0))"
+    async with _party(saved) as writer, _party(saved) as worker:
+        await writer.conn.execute(lock, saved.tenant)
+        async with asyncio.timeout(5):
+            assert await process_pending_season_refresh(worker.conn, tenant_id=saved.tenant) is None
+    async with _party(saved) as worker:
+        assert await process_pending_season_refresh(worker.conn, tenant_id=saved.tenant)
 
 
 async def _arriving_lot(world, assigned):

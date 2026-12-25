@@ -1549,6 +1549,30 @@ def test_broker_replays_the_claim_to_prioritize_a_same_device_close_known_only_t
     assert pool.table.find(TENANT, _DISPATCH_IDEMPOTENCY_KEY) is None
 
 
+def test_a_recovered_request_whose_claim_is_said_to_be_new_opens_nothing(wired, monkeypatch):
+    """It was claimed before, so nobody can say when, nor how much of its time is left."""
+    act, _, _ = wired
+    receipts, wire_ids = _run_dispatch(
+        act,
+        monkeypatch,
+        recovery=True,
+        expected=0,
+        claim_outcomes=((200, _claim_snapshot(replay=False)),),
+    )
+    assert (receipts, wire_ids) == ([], [])
+
+
+def test_a_close_asked_for_in_the_same_microsecond_stops_the_opening(wired, monkeypatch):
+    act, _, _ = wired
+    item = _dispatch_item()
+    again = _claim_snapshot(replay=True, later_close_requested_at=item["requested_at"])
+    receipts, wire_ids = _run_dispatch(
+        act, monkeypatch, item=item, claim_outcomes=((200, _claim_snapshot()), (200, again))
+    )
+    assert wire_ids == []
+    assert receipts[0]["receipt_payload"]["device_validation"] == "superseded_by_close"
+
+
 def test_failed_broker_claim_recheck_preserves_the_original_request_for_recovery(
     wired, monkeypatch
 ):
@@ -1588,6 +1612,10 @@ def test_broker_claim_recheck_withholds_open_when_its_plan_window_has_shortened(
         _claim_snapshot("different", replay=True),
         _claim_snapshot(replay=True, claim_age_s=None),
         _claim_snapshot(replay=False),
+        *(
+            {k: v for k, v in _claim_snapshot(replay=True).items() if k != missing}
+            for missing in ("replay", "later_close_requested_at", "plan_window_remaining_s")
+        ),
     ],
 )
 def test_malformed_successful_claim_replay_does_not_authorize_open(
@@ -2060,3 +2088,30 @@ def test_a_malformed_broker_url_stops_the_listener_with_one_error(
     assert "MQTT_BROKER_URL" in errors[0].getMessage()
     assert "s3cret-pw" not in errors[0].getMessage()
     assert constructed == []
+
+
+@pytest.mark.parametrize(
+    ("asked", "answered"), [(None, "auth-1"), ("auth-1", None), (None, None), ("auth-1", "auth-1")]
+)
+@pytest.mark.asyncio
+async def test_an_answer_about_another_authorization_opens_nothing(
+    act, monkeypatch, asked, answered
+):
+    """Also when only one side names one: the well's hold belongs to that authorization."""
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", secrets.token_urlsafe(32))
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY_ID", "test-key")
+    monkeypatch.setenv("ACTUATOR_WATER_PLATFORM_URL", "http://water-owner.test")
+    ask = {
+        "tenant_id": TENANT,
+        "field_id": "field-9",
+        "device_id": "valve-a",
+        "duration_ms": 60_000,
+        "execution_request_id": "exec-req-1",
+    }
+    reply = {**ask, "allowed": True, "reason": None}
+    if answered:
+        reply["dispatch_authorization_id"] = answered
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=reply))
+    async with httpx.AsyncClient(transport=transport) as client:
+        said = await act._water_preopen_blocker(client, **ask, dispatch_authorization_id=asked)
+    assert said == (None if asked == answered else "water_preopen_unavailable")

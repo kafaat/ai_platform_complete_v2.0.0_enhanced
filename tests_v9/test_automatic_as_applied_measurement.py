@@ -735,3 +735,11 @@ def test_automatic_delivery_refuses_unbooked_or_mismatched_evidence(change):
     plan, booking = _delivery()
     with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION"):
         build_automatic_delivery_evidence(plan=plan, reconciliation=booking | change)
+
+
+def test_no_duration_is_made_up_for_a_run_stored_without_its_end():
+    """An older row has a start and no end; ``reconcile_irrigation_run`` stops at ``blocked``."""
+    from api.irrigation_closed_loop_runtime import _plan_from_row
+
+    row = {"id": "run-1", "planned_start_at": T0, "planned_end_at": None}
+    assert _plan_from_row(row) == {"blocked": "AUTHORIZED_PLAN_TIME_WINDOW_REQUIRED"}

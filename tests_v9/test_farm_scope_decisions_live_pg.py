@@ -579,6 +579,26 @@ def test_a_field_that_moves_while_its_approval_waits_takes_the_approval_with_it(
     _run(monkeypatch, "on", case, decisions)
 
 
+def test_two_people_changing_one_run_follow_each_other(monkeypatch, decisions):
+    async def case(w):
+        run = await w.run("a", "a")
+        async with w.admin.transaction():
+            await w.admin.execute(
+                "UPDATE irrigation_manual_executions SET state = 'cancelled'"
+                " WHERE execution_id = $1::uuid",
+                run,
+            )
+            approval = asyncio.create_task(
+                w.ask("a2", "POST", f"{MANUAL}/{run}/transition", {"target_state": "approved"})
+            )
+            await asyncio.sleep(0.8)
+            assert not approval.done(), "the approval did not wait for the run"
+        assert (await approval).status_code == 409
+        assert await w.state(run) == "cancelled"
+
+    _run(monkeypatch, "on", case, decisions)
+
+
 def test_an_edit_of_the_field_that_stays_open_is_a_503_and_nothing_is_approved(
     monkeypatch, decisions
 ):
@@ -2015,3 +2035,184 @@ async def test_irrigation_advice_is_sent_for_approval_from_a_granted_farm_only(
         answer = await farm.call("POST", path, asked)
         assert answer["approval_state"] == "pending_approval"
         assert (await stored(), await queued()) == (1, 1)
+
+
+def test_a_command_that_names_one_thing_and_another_farms_field_is_hidden(monkeypatch):
+    async def case(w):
+        name = f"thing-{w.tag}"
+        await _command(w, {"entity_id": name, "field_id": w.field["b"]})
+        for who, count in (("a", 0), ("owner", 1)):
+            told = await w.ok(who, "GET", f"/api/v1/lineage/anything/{name}")
+            assert told["commands_count"] == count, who
+
+    _run(monkeypatch, "on", case)
+
+
+def test_a_ledger_row_of_another_farm_cannot_be_linked(monkeypatch):
+    async def case(w):
+        monkeypatch.setenv("FEATURE_UNIFIED_LINEAGE", "1")
+        for key in ("b", "a"):
+            row = f"led-{key}-{w.tag}"
+            await w.admin.execute(
+                "INSERT INTO execution_ledger (ledger_id, tenant_id, decision_id, field_id,"
+                " action_type, outcome, content_hash)"
+                " VALUES ($1, $2::uuid, 'd', $3, 'irrigate', 'executed', $1)",
+                row,
+                w.tenant,
+                w.field[key],
+            )
+            link = ("POST", "/api/v1/lineage/link")
+            body = {"ref_type": "execution", "ref_id": row, "lineage_id": f"lin-{w.tag}"}
+            if key == "b":
+                await w.refused("a", (404, "LINEAGE_REF_NOT_FOUND"), *link, body)
+            else:
+                await w.ok("a", *link, body)
+
+    _run(monkeypatch, "on", case)
+
+
+def test_an_opening_that_names_two_fields_needs_both(monkeypatch, decisions):
+    async def case(w):
+        from api import irrigation_runtime_orchestrator as orchestrator
+
+        asked = []
+
+        async def blocked(conn, *, tenant_id, field_id):
+            asked.append(field_id)
+            return "water_hazard"
+
+        monkeypatch.setattr(orchestrator, "water_quality_action_blocker", blocked)
+        candidate = await w.candidate("a")
+        body = {
+            "dispatch_authorization_id": "x",
+            "execution_plan_id": "p",
+            "decision_id": candidate["decision_id"],
+            "target_type": "equipment",
+            "target_id": "v1",
+            "operation_type": "irrigation",
+            "command_payload": {
+                "command": "OPEN",
+                "field_id": w.field["a"],
+                "device_id": "v1",
+                "payload": {"field_id": w.field["b"]},
+            },
+            "idempotency_key": "k",
+        }
+        await w.refused("a", NO_FIELD, "POST", "/api/v1/dispatch-authorizations/x/execute", body)
+        assert asked == []
+
+    _run(monkeypatch, "on", case, decisions)
+
+
+def test_the_groups_of_the_whole_tenant_are_not_told_to_one_farm(monkeypatch):
+    async def case(w):
+        from api import decision_service_client as client
+
+        async def dataset(**_):
+            return {
+                "authoritative": True,
+                "persisted": True,
+                "read_only": True,
+                "model_id": "m",
+                "feature_set_id": None,
+                "count": 2,
+                "weighted_success_rate": 0.5,
+                "dataset_fingerprint": "whole",
+                "agronomic_cohorts": {"of-b": 1},
+                "agronomic_cohort_fingerprint": "whole",
+                "by_decision_type": {},
+                "items": [
+                    {
+                        "field_id": w.field[key],
+                        "decision_type": "irrigation",
+                        "weight": 1.0,
+                        "success": True,
+                    }
+                    for key in ("a", "b")
+                ],
+            }
+
+        monkeypatch.setattr(client, "get_calibration_dataset", dataset)
+        path = "/api/v1/learning/calibration-dataset"
+        assert (await w.ok("a", "GET", path, model_id="m"))["agronomic_cohorts"] is None
+
+    _run(monkeypatch, "on", case)
+
+
+@pytest.mark.parametrize("what", ["decision_id", "execution_plan_id", "dispatch_authorization_id"])
+def test_a_mismatch_is_told_to_a_manager_as_not_found(monkeypatch, what):
+    """Else the answer says that the other farm's record exists."""
+    _platform()
+    from types import SimpleNamespace
+
+    from api import farm_scope
+    from fastapi import HTTPException
+
+    monkeypatch.setenv(farm_scope.FLAG, "on")
+    manager, owner = SimpleNamespace(role="manager"), SimpleNamespace(role="owner")
+    for detail in (f"{what}_mismatch", {"detail": f"{what}_mismatch"}):
+        with pytest.raises(HTTPException) as told:
+            farm_scope.refuse_mismatch(manager, HTTPException(409, detail), "decision_not_found")
+        assert told.value.status_code == 404 and "mismatch" not in str(told.value.detail)
+        assert farm_scope.refuse_mismatch(owner, HTTPException(409, detail), "x") is None
+
+
+def test_a_field_that_moves_while_the_queue_is_read_keeps_its_dispatch(monkeypatch):
+    async def case(w):
+        row = (await _dispatches(w, ("a",)))["a"]
+        async with w.admin.transaction():
+            await w.admin.execute(
+                "UPDATE fields SET farm_id = $2 WHERE field_id = $1", w.field["a"], w.farm["b"]
+            )
+            taken = asyncio.create_task(w.ask("a", "POST", "/api/v1/decision/dispatch/consume"))
+            waits = (
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+            )
+            async with asyncio.timeout(10):
+                while not await w.admin.fetchval(waits):
+                    assert not taken.done(), "the reader did not wait for the field"
+                    await asyncio.sleep(0.02)
+        assert _code(await taken) == NO_FIELD
+        state = "SELECT exec_status FROM dispatch_decisions WHERE decision_id = $1"
+        assert await w.admin.fetchval(state, row) == "queued"
+
+    _run(monkeypatch, "on", case)
+
+
+def test_dispatches_asked_for_by_field_follow_the_grants(monkeypatch):
+    async def case(w):
+        ids = await _dispatches(w)
+        path = "/api/v1/decision/dispatch/decisions"
+        for who, key, found in (("a", "b", False), ("a", "a", True), ("owner", "b", True)):
+            page = await w.ok(who, "GET", path, field_id=w.field[key])
+            assert (ids[key] in str(page)) is found, (who, key)
+
+    _run(monkeypatch, "on", case)
+
+
+def test_an_outcome_recorded_on_another_farms_field_is_not_explained(monkeypatch):
+    async def case(w):
+        monkeypatch.setenv("FEATURE_DECISION_STUDIO", "1")
+        name = f"dec-{w.tag}"
+        await w.admin.execute(
+            "INSERT INTO decision_record (decision_id, tenant_id, field_id, decision_type,"
+            " decision_value) VALUES ($1, $2::uuid, $3, 'irrigation', '{}')",
+            name,
+            w.tenant,
+            w.field["a"],
+        )
+        for key in ("a", "b"):
+            await w.admin.execute(
+                "INSERT INTO outcome_record (outcome_id, tenant_id, decision_id, field_id, planned,"
+                " actual, metrics) VALUES ($1, $2::uuid, $3, $4, '{}', '{}', '{}')",
+                f"out-{key}-{w.tag}",
+                w.tenant,
+                name,
+                w.field[key],
+            )
+        for who, seen in (("a", {"a"}), ("owner", {"a", "b"})):
+            text = str(await w.ok(who, "GET", f"/api/v1/decision/{name}/explain"))
+            assert {key for key in ("a", "b") if f"out-{key}-{w.tag}" in text} == seen, who
+
+    _run(monkeypatch, "on", case)
