@@ -2202,6 +2202,34 @@ def test_closing_a_finding_settles_its_alert_and_only_its_own(monkeypatch):
     overdue_case(monkeypatch, case)
 
 
+def test_the_alerts_of_this_job_say_nothing_about_thresholds(monkeypatch):
+    async def case(s, job):
+        from api.routers import policy_learning
+        from core.canonical_schemas import UserRole, UserSchema
+
+        owner = UserSchema(
+            user_id="1", tenant_id=str(s.tenant), role=UserRole.OWNER, name_ar="مالك"
+        )
+        closed = await s.finding()
+        await s.finding()
+        await job.pass_(days=4)
+        await s.planned(closed, due_at=due(10))
+        await job.pass_(days=1)
+        assert sorted(a["status"] for a in await job.alerts()) == ["active", "resolved"]
+        await s.admin.execute(
+            "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity, status)"
+            " VALUES ('alr_' || left(md5(random()::text), 20), $1::uuid, $2, 'other', 'info',"
+            " 'acknowledged')",
+            s.tenant,
+            s.field,
+        )
+        said = await policy_learning.threshold_suggestions(user=owner)
+        assert said["outcomes_considered"] == 1
+        assert said["per_type"]["other"]["useful"] == 1
+
+    overdue_case(monkeypatch, case)
+
+
 @pytest.mark.parametrize("failing", ["tenant", "other"])
 def test_a_tenant_that_fails_does_not_hold_back_the_others(monkeypatch, failing):
     async def case(s, job):
