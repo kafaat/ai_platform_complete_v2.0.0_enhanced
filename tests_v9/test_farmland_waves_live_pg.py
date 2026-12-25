@@ -102,6 +102,9 @@ class Farm:
             )
 
     async def post(self, user, body):
+        return await self.send(user, json=body)
+
+    async def send(self, user, method="POST", url=URL, **sent):
         import httpx
         from api.platform_runtime import get_current_user
 
@@ -110,7 +113,7 @@ class Farm:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app), base_url="http://platform.test"
         ) as http:
-            return await http.post(URL, json=body)
+            return await http.request(method, url, **sent)
 
 
 @pytest.fixture
@@ -526,11 +529,14 @@ async def test_a_mark_left_out_is_not_near_any_cell(farm):
     assert told["farthest_cell_from_point_m"] == pytest.approx(100, abs=0.1)
 
 
+@pytest.mark.parametrize("line_end", ["\n", "\r", "\v", "\x85", "\u2028"])
 @pytest.mark.parametrize(
-    "where", ["budget", "misspelled", "top", "other_name", "value", "list", "nested", "text", "key"]
+    "where",
+    "budget misspelled top other_name value list nested text key rows cells".split(),
 )
-async def test_no_refusal_echoes_a_survey(farm, where):
-    survey = _payload()["earthworks_cost_scenario"]["survey_csv"]
+async def test_no_refusal_echoes_a_survey(farm, where, line_end):
+    lines = _payload()["earthworks_cost_scenario"]["survey_csv"].splitlines()
+    survey = line_end.join(lines)
     budget = {key: v for key, v in _payload().items() if key != "earthworks_cost_scenario"}
     body = {
         "budget": {**_payload(), "area_ha": "many"},
@@ -542,8 +548,32 @@ async def test_no_refusal_echoes_a_survey(farm, where):
         "key": {**budget, "costs": {survey: "many"}},
         "list": [{"survey_csv": survey}],
         "nested": {**budget, "lifecycle_scenario": {"survey_csv": survey}},
+        "rows": {"survey_csv": lines},
+        "cells": [line.split(",") for line in lines],
     }[where]
     response = await farm.post(farm.owner, body)
     assert response.status_code == 422, response.text
     assert "BASE-A" not in response.text
     assert all(error["loc"] and error["msg"] for error in response.json()["detail"])
+
+
+async def test_no_refusal_echoes_a_survey_sent_as_a_form_or_a_query(farm):
+    survey = _payload()["earthworks_cost_scenario"]["survey_csv"]
+    for sent in (
+        {"data": {"survey": survey}},
+        {"content": survey, "headers": {"Content-Type": "text/csv"}},
+        {
+            "method": "GET",
+            "url": f"{URL.rsplit('/', 1)[0]}/break-even",
+            "params": {"area_ha": survey},
+        },
+    ):
+        response = await farm.send(farm.owner, **sent)
+        assert response.status_code == 422, response.text
+        assert "BASE-A" not in response.text
+
+
+async def test_a_short_budget_is_told_what_it_sent(farm):
+    response = await farm.post(farm.owner, {"area_ha": "many"})
+    assert response.status_code == 422
+    assert "many" in [error.get("input") for error in response.json()["detail"]]

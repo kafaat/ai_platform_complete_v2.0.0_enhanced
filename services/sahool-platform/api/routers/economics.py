@@ -49,6 +49,11 @@ from api.persisted_canonical_repositories import (
 from api.platform_runtime import get_current_user
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
+# What a refusal may repeat of what was sent: a request this short, in characters. A survey is longer
+# after its first marks, whatever separates its lines, whatever it is called and however it is sent.
+_ECHOED_REQUEST = 300
+_ECHOED_NAME = 40
+
 
 def _budget_errors(exc: RequestValidationError, *, echo: bool) -> RequestValidationError:
     """The budget's own errors, at the paths its callers know (``body.total_cost``).
@@ -66,7 +71,7 @@ def _budget_errors(exc: RequestValidationError, *, echo: bool) -> RequestValidat
             continue
         if FeasibilityRequest.__name__ in model:
             path = path[1:]
-        path = [step if len(str(step)) <= 80 else "…" for step in path]
+        path = [step if len(str(step)) <= _ECHOED_NAME else "…" for step in path]
         kept = error if echo else {key: error[key] for key in ("type", "msg")}
         details.append({**kept, "loc": (where, *path)})
     return RequestValidationError(details, body=exc.body)
@@ -89,9 +94,8 @@ class _EconomicsValidationRoute(APIRoute):
                     and any("earthworks_cost_scenario" in error["loc"] for error in told.errors())
                 ):
                     raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
-                # A survey can stand anywhere in a wrong body, and only a survey has lines.
-                sent = repr(exc.body)
-                if "\\n" not in sent and "\\r" not in sent:
+                # A survey can stand anywhere in a wrong request, under any name.
+                if len(repr(exc.body)) + len(request.url.query) <= _ECHOED_REQUEST:
                     try:
                         return await request_validation_exception_handler(
                             request, _budget_errors(exc, echo=True)
