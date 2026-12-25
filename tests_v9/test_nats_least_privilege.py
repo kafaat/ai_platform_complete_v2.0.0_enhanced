@@ -1026,6 +1026,7 @@ async def broker(tmp_path, monkeypatch):
         await asyncio.to_thread(b.proc.wait, 5)
 
 
+@pytest.mark.integration
 async def test_live_broker_starts_again_when_another_process_took_its_port(tmp_path, monkeypatch):
     """The port is free when it is chosen and taken when the server binds it (CI, 2026-12-25)."""
     _require_live()
