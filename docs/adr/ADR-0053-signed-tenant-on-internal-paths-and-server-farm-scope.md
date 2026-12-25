@@ -481,7 +481,9 @@ does not exist was a 500.
 - the offline journal `POST /api/v1/sync`: an operation is stored whatever field it names. And a batch drains
   what other users of the tenant left in the queue, under the scope of whoever sent it: a manager's own edit of
   his field, waiting there while the database was away, is closed as a `conflict` and lost when a manager of
-  another farm syncs first (measured). Switching on needs this fixed, not only accepted;
+  another farm syncs first (measured). Switching on needs this fixed, not only accepted. `POST /api/v1/observations`
+  (the older form) writes to the same journal and stores any field it is given; `GET /api/v1/sync/status` counts the
+  whole tenant's waiting operations;
 - irrigation learning proposals (`GET /api/v1/learning/governed-proposals` and their review) name a field and are
   tenant-wide;
 - an outcome of a recommendation that is stored on another farm is 404, beside one that is not stored
@@ -511,10 +513,13 @@ does not exist was a 500.
 - `DELETE /api/v1/gis/cloud-native/locks/{field_id}` removes only the caller's own lock, and does not ask the farm;
   `POST /api/v1/gis/cloud-native/cog-registry` registers a scene through raster-service, which checks the
   tenant only;
-- the calibration routes above are, by name: `GET /api/v1/calibration/{region}/evidence/persisted`,
+- the calibration routes above are, by name: `GET /api/v1/calibration/overrides/all`,
+  `GET /api/v1/calibration/{region}/evidence/persisted`,
   `POST .../evidence/review`, `/adapt-from-evidence` and `/adapt-from-evidence/apply`;
 - **equipment** (`/api/v1/equipment` and its count in `/operations/summary`): the table has no field, so it is the
-  tenant's;
+  tenant's. The same holds for equipment maintenance, `/inventory/items` and `/inventory/expiring`,
+  `/analytics/costs`, `/farm-book/parties` (names and telephone numbers), `/erp/reconciliations` and
+  `/admin/security/denials` (user ids);
 - **records on a field with no farm.** The field's own row is the owner's to write, but these ask only whether
   the field is visible, so any manager writes on it: seasons, activities, scouting pins, rotations, alert
   evaluation (one field, and `POST /api/v1/automation/alerts/run`), yield estimates and yield maps, prescriptions,
@@ -526,8 +531,8 @@ does not exist was a 500.
   owner's to decide (noted by the lab on #2053; it came with #2042).
 
 **How this list was made, and what it cannot show.** The tables are those with a `field_id` or `farm_id` column
-in the migrated schema (201). The routes and the statements they reach were read from the code: 631 routes, 222
-of which touch such a table. 110 of them call none of the farm helpers; all but 24 of those go through `fields`,
+in the migrated schema (about 200). The routes and the statements they reach were read from the code: about 630
+routes, 222 of which touch such a table. 110 of them call none of the farm helpers; all but 24 of those go through `fields`,
 which has a farm policy. Those 24, and every statement without a filter in the other 112, were read one by one.
 A table that is tied to a field only through another id (a season, a device, a task), a value kept in memory, and
 what a route passes on from another service are outside that method: the ones known are named here, others may exist.
