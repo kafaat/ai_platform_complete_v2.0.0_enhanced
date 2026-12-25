@@ -125,8 +125,23 @@ class KeepsUndeclaredKeys(BaseModel):
         return {k: v for k, v in self._sent.items() if k not in type(self).model_fields}
 
     def beside(self, carrier: str | None = None) -> dict[str, Any]:
-        """Everything in the body but ``carrier``, declared or not: what is searched beside it."""
-        return {k: v for k, v in {**self.__dict__, **self._sent}.items() if k != carrier}
+        """Everything in the body but ``carrier``, declared or not: what is searched beside it.
+
+        ``model_copy`` can change a value after it was sent. The one that would be stored is
+        searched as well as the one that was sent, the carrier's own dropped values included.
+        """
+        now = {**self.__dict__, **(self.__pydantic_extra__ or {})}
+        body = {k: v for k, v in {**now, **self._sent}.items() if k != carrier}
+        changed = {
+            k: v for k, v in now.items() if k in self._sent and k != carrier and v != self._sent[k]
+        }
+        was, kept = (self._sent.get(carrier), now.get(carrier)) if carrier else (None, None)
+        if was == kept:
+            was = None
+        elif isinstance(was, Mapping):
+            kept = kept if isinstance(kept, Mapping) else {}
+            was = {k: v for k, v in was.items() if k not in kept or kept[k] != v}
+        return {"sent": body, "stored": changed, "dropped": was} if changed or was else body
 
 
 def _too_large() -> AdviceReceiptRefused:

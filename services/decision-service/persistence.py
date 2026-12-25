@@ -513,11 +513,11 @@ def _require_persisted_advice_receipt(carrier_key: str, *, tenant_id: str, paylo
     from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys, check_stamped_receipt
 
     # HTTP models retain undeclared keys; direct callers may use a plain attribute record.
-    beside = (
-        payload.beside(carrier_key)
-        if isinstance(payload, KeepsUndeclaredKeys)
-        else {key: value for key, value in vars(payload).items() if key != carrier_key}
-    )
+    if isinstance(payload, KeepsUndeclaredKeys):
+        beside = payload.beside(carrier_key)
+    else:
+        known = {**vars(payload), **(getattr(payload, "__pydantic_extra__", None) or {})}
+        beside = {key: value for key, value in known.items() if key != carrier_key}
     check_stamped_receipt(
         getattr(payload, carrier_key),
         tenant_id=tenant_id,

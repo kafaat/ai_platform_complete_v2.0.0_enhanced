@@ -359,3 +359,127 @@ def test_signature_policy_enforced_at_http_boundary(client, monkeypatch, kind):
     monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
     assert http.post(path, headers=_headers(), json=body).status_code == 503
     write.assert_awaited_once()
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+@pytest.mark.parametrize(
+    ("original", "updated"),
+    [("manual", "ai_agronomist"), ("ai_agronomist", "manual")],
+)
+def test_direct_persistence_copied_model_checks_both_creators(monkeypatch, kind, original, updated):
+    import asyncio
+
+    import main
+    import persistence
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    body = {"field_id": FIELD, carrier_key: {}, "created_by": original}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    payload = model(**body).model_copy(update={"created_by": updated})
+    connect = AsyncMock(side_effect=AssertionError("copied unverified advice reached database"))
+    monkeypatch.setattr(persistence, "_connect", connect)
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(AdviceReceiptRefused):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+    connect.assert_not_awaited()
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+def test_direct_persistence_checks_pydantic_extra_advice(monkeypatch, kind):
+    import asyncio
+
+    import main
+    import persistence
+    from pydantic import BaseModel, ConfigDict
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    body = {"field_id": FIELD, carrier_key: {}}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    values = model(**body).model_dump()
+
+    class ExtraRecord(BaseModel):
+        model_config = ConfigDict(extra="allow")
+
+    payload = ExtraRecord(**values, extra_input={"advice_receipt_id": RECEIPT})
+    connect = AsyncMock(side_effect=AssertionError("extra unverified advice reached database"))
+    monkeypatch.setattr(persistence, "_connect", connect)
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(AdviceReceiptRefused):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+    connect.assert_not_awaited()
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+@pytest.mark.parametrize("include_stamp", [False, True])
+def test_direct_persistence_copied_carrier_cannot_erase_advice(monkeypatch, kind, include_stamp):
+    import asyncio
+
+    import main
+    import persistence
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    carrier = {"advice_receipt_id": RECEIPT}
+    if include_stamp:
+        carrier["advice_audit_receipt"] = _stamp()
+    body = {"field_id": FIELD, carrier_key: carrier}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    payload = model(**body).model_copy(update={carrier_key: {}})
+    connect = AsyncMock(side_effect=AssertionError("erased advice reached database"))
+    monkeypatch.setattr(persistence, "_connect", connect)
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(AdviceReceiptRefused):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+    connect.assert_not_awaited()
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+def test_direct_persistence_copied_carrier_preserves_same_valid_stamp(monkeypatch, kind):
+    import asyncio
+
+    import main
+    import persistence
+
+    class ConnectionReached(Exception):
+        pass
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    carrier = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp()}
+    body = {"field_id": FIELD, carrier_key: carrier}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    payload = model(**body).model_copy(update={carrier_key: {**carrier, "note": "normalized"}})
+    connect = AsyncMock(side_effect=ConnectionReached)
+    monkeypatch.setattr(persistence, "_connect", connect)
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(ConnectionReached):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+    connect.assert_awaited_once()
