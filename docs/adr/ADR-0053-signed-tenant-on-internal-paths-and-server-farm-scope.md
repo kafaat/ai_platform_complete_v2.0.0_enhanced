@@ -373,9 +373,9 @@ routers use what they ask. When a table moves, its question changes in one place
 | `POST /api/v1/outcome/measure` | only runs that are visible are evidence |
 | `POST /api/v1/fields/{id}/irrigation-recommendation`, `/irrigation/mpc/recommendation`, `POST /api/v1/crop-twin/decision-candidate` | write, when they submit a decision |
 | `POST /api/v1/weather/recommendations/from-operation-plan` | write |
-| `GET /api/v1/recommendations/{rec_id}` | one row, by the recommendation's field |
+| `GET /api/v1/recommendations/{rec_id}` | one row, by the recommendation's field; then the server's grant on the field's farm and on the farm it was issued for, **with the flag off too** (403 `recommendation_farm_unavailable`). One whose field was deleted is the owner's |
 | `GET /api/v1/commands/{id}` | found for its sender, and by the `field_id` in its payload; one that names none is the sender's and the owner's |
-| `POST /api/v1/recommendations/outcomes` (both stores, first call and replay) | write, on the field the outcome names; the stored recommendation it names, and the outcome already kept for that recommendation, are visible, else 404 `recommendation not found` |
+| `POST /api/v1/recommendations/outcomes` (both stores, first call and replay) | write, on the field the outcome names; the stored recommendation it names, and the outcome already kept for that recommendation, are visible, else 404 `recommendation not found`. The server's grant on the field is asked **with the flag off too** (403) |
 | `GET /api/v1/learning/activation-status`, `/learning/prediction-calibration` | list; totals from the rows left (with a region, cultivar, model and cutoff: already through `fields`) |
 | `GET /api/v1/irrigation/valves`, `/irrigation/schedules`, and their counts in `/operations/summary` | list; a valve's `flow_test`, `flow_test_waiting` and `field_soak` each by its own field |
 | `POST /api/v1/irrigation/valves`, `/valves/{id}/state`, `POST /api/v1/irrigation/schedules`, `DELETE .../schedules/{id}` (first call and replay) | write, on the valve's or schedule's field; a schedule that names a valve is on the valve's |
@@ -385,7 +385,7 @@ routers use what they ask. When a table moves, its question changes in one place
 | `PATCH /api/v1/alerts/{id}/acknowledge`, `POST /api/v1/alerts`, `POST /api/v1/weather/alerts/notify` | write |
 | `GET /api/v1/devices`, `/devices/fleet-health`, `/devices/twin`, `/devices/{id}/telemetry`; `POST /api/v1/devices`, `/devices/{id}/telemetry` | list; write, on the device's field |
 | `GET /api/v1/documents`, `/documents/{id}`, `POST /api/v1/documents`; `GET /api/v1/onboarding/responses`, `POST` the same | list, one row, write; an answer that names no field is also its author's |
-| `GET /api/v1/harvest-lots`, `/harvest-lots/{id}`, `/{id}/traceability`, `POST /{id}/custody-events` | list, one row, write |
+| `GET /api/v1/harvest-lots`, `/{id}/traceability`; `POST /api/v1/harvest-lots`, `/{id}/custody-events`, `POST /api/v1/fields/{id}/seasons/{id}/harvest-reconciliation` | list, one row, write, by the server's grants **with the flag off too** (404 for a lot, 403 `harvest_farm_not_authorized` for a field or a season). On, a lot of a field that is on no farm is the owner's |
 | `GET /api/v1/farm-ledger/operations`, `/farm-ledger/summary` | list; an operation that names no field follows its `farm_id`, and with neither it is the owner's |
 | `GET /api/v1/agro/kc-timeseries/{field_id}`, `/compare`, `POST /api/v1/agro/kc-timeseries`, `GET /api/v1/fields/{id}/rotations` | list, write |
 | `PATCH /api/v1/fields/{id}/boundary/review`, `POST .../boundary/score`, `.../boundary/clean`; `GET /api/v1/fields/{id}/boundary-graph` | write; a neighbour on another farm is left out |
@@ -500,8 +500,9 @@ does not exist was a 500.
   tenant-wide. A key may name the fields it is for, and those are neither checked nor filtered: any user lists
   the keys of another farm's fields, and who may invite users issues and revokes them;
 - **a season's money**, by a `season_id` that is not looked up: `POST /api/v1/farm-ledger/budgets`,
-  `GET /api/v1/farm-ledger/budgets/{season_id}`, `/variance/{season_id}`, `/profitability/{season_id}`,
-  `/erp-projection/{season_id}`, `/inventory-projection/{season_id}`, `/economic-state/{season_id}`. And
+  `GET /api/v1/farm-ledger/budgets/{season_id}`, `/variance/{season_id}`, `/erp-projection/{season_id}`,
+  `/inventory-projection/{season_id}` (`/profitability/{season_id}` and `/economic-state/{season_id}` ask the
+  season's farm, with the flag off too). And
   `POST /api/v1/farm-ledger/operations` and `/revenues`, when they name only a production unit or a season
   project: a named field or farm is checked, those are not. Closing them needs a season's farm and what a budget of a
   season on two farms means;
@@ -523,7 +524,7 @@ does not exist was a 500.
 - **records on a field with no farm.** The field's own row is the owner's to write, but these ask only whether
   the field is visible, so any manager writes on it: seasons, activities, scouting pins, rotations, alert
   evaluation (one field, and `POST /api/v1/automation/alerts/run`), yield estimates and yield maps, prescriptions,
-  diagnoses, harvest lots, lab samples and results, weather history, the water ledger, the farm ledger, season
+  diagnoses, lab samples and results, weather history, the water ledger, the farm ledger, season
   simulation and the edge sync. No farm is told to anyone by it. Condition 3 closes it: give the field a farm;
 - **closing a valve needs the grants to answer.** `create_authorized_execution_request`
   (`POST /api/v1/dispatch-authorizations/{id}/execute`) asks for the farm of a close as of an opening. When the platform's
