@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import asyncpg
@@ -32,6 +33,10 @@ from api.canonical_well_capability import (
 from api.connection_lease import TenantConnectionLease, released
 from api.field_context import _field_weather_context
 from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+from api.irrigation_automatic_reservation import (
+    automatic_reservation_blocker,
+    automatic_reservation_enabled,
+)
 from api.irrigation_source_binding import (
     AquiferPlanBudget,
     approved_aquifer_plan_budget,
@@ -658,7 +663,12 @@ async def automatic_irrigation_preopen(
             if bound is not True:
                 raise HTTPException(404, "actuator_field_binding_unavailable")
             reason = await water_quality_action_blocker(
-                conn, tenant_id=tenant, field_id=field_id, opening_duration_ms=duration_ms
+                conn,
+                tenant_id=tenant,
+                field_id=field_id,
+                opening_duration_ms=duration_ms,
+                opening_device_id=device_id,
+                dispatch_authorization_id=dispatch_authorization_id,
             )
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
         raise HTTPException(503, "water_preopen_unavailable") from exc
@@ -698,6 +708,8 @@ async def water_quality_action_blocker(
     field_id: str,
     wait_for_writers: bool = True,
     opening_duration_ms: int | None = None,
+    opening_device_id: str | None = None,
+    dispatch_authorization_id: str | None = None,
 ) -> str | None:
     """The planning salinity gate, read again at the moment water is about to be drawn.
 
@@ -711,7 +723,8 @@ async def water_quality_action_blocker(
     the water (``wait_for_writers=False``, no lock); the start reads again.
     ``water_quality_sample_required`` names a block for missing or unusable evidence alone.
     Automatic starts require a source, sample and EC limit. Check the opening window after
-    waiting for writers. Read errors propagate so a transient owner failure can be retried.
+    waiting for writers. For a well, verify the existing hold under the signed dispatch
+    authorization. Read errors propagate so a transient owner failure can be retried.
     """
     automatic = opening_duration_ms is not None
     try:
@@ -750,7 +763,8 @@ async def water_quality_action_blocker(
         well_reason = await aquifer_allocation_blocker(
             conn, field_id, tenant_id=tenant_id, start=now, end=end, raise_on_read_error=True
         )
-        if reason := await source_assignment_transition_blocker(
+        check_source_transition = partial(
+            source_assignment_transition_blocker,
             conn,
             field_id,
             tenant_id=tenant_id,
@@ -758,12 +772,20 @@ async def water_quality_action_blocker(
             end=end,
             expected_source_ids=source_ids if proof is not None else None,
             raise_on_read_error=True,
-        ):
+        )
+        if reason := await check_source_transition():
             return reason
-        if well_reason == AQUIFER_ALLOCATION_UNVERIFIED:
+        is_well = well_reason == AQUIFER_ALLOCATION_UNVERIFIED
+        if well_reason and not is_well:
+            return well_reason
+        if is_well and (
+            not dispatch_authorization_id
+            or not opening_device_id
+            or not automatic_reservation_enabled()
+        ):
             return "automatic_well_reservation_required"
-        if well_reason or blocker:
-            return well_reason or blocker
+        if blocker:
+            return blocker
         if not verdicts:
             return "water_source_binding_unresolved"
         if any(
@@ -771,6 +793,19 @@ async def water_quality_action_blocker(
             for source in verdicts
         ):
             return "water_quality_evidence_required"
+        if is_well:
+            reason = await automatic_reservation_blocker(
+                conn,
+                tenant_id=tenant_id,
+                dispatch_authorization_id=dispatch_authorization_id,
+                field_id=field_id,
+                device_id=opening_device_id,
+                duration_ms=opening_duration_ms,
+                now=now,
+            )
+            # The reservation query can see a newer snapshot under READ COMMITTED.
+            # A newly assigned source cannot borrow this opening's earlier salinity proof.
+            return reason or await check_source_transition()
     return blocker
 
 
@@ -995,8 +1030,8 @@ async def orchestrate_irrigation_recommendation(
     if aquifer_budget is not None:
         # Recommendation only: the share is read and capped here, never reserved. The governed
         # reservation entry point (reserve_authoritative_intent) charges and re-verifies it for a
-        # well field from the period's budget_digest, but no production caller reserves through
-        # it yet (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
+        # well field from the period's budget_digest: manual irrigation always, automatic
+        # irrigation when it executes behind AUTOMATIC_IRRIGATION_RESERVATION_ENABLED (ADR-0058).
         schedule["aquifer_allocation"] = aquifer_budget.to_dict()
     schedule["hourly_weather_product_digest"] = hourly_product["content_digest"]
     schedule["hourly_weather_quality"] = hourly_product["quality_status"]

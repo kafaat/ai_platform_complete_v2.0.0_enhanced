@@ -697,6 +697,46 @@ async def test_every_path_drops_an_open_past_its_publish_window(
     ]
 
 
+@pytest.mark.parametrize("stalls_at", ["_validate_dispatch_device", "_overtaking_close"])
+async def test_an_open_claimed_too_long_ago_is_not_sent(
+    runtime, world, dispatch, monkeypatch, stalls_at
+):
+    """The process froze between the claim and the broker (ADR-0058 §10): another actuator may have
+    refused the request since and its water may be back in the share."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    real = getattr(runtime, stalls_at)
+
+    async def stalled(*args, **kw):
+        answer = await real(*args, **kw)
+        await asyncio.sleep(0.6)
+        return answer
+
+    monkeypatch.setattr(runtime, stalls_at, stalled)
+    monkeypatch.setattr(runtime, "OPEN_CLAIM_MAX_AGE_SEC", 0.5)
+    monkeypatch.setattr(runtime, "FEATURE_ACTUATOR_END_CLOSE", "true")
+    [receipt] = (await dispatch(tenant, _item(device, "open", {"duration_sec": 60}))).receipts
+    assert _Broker.published == [] and receipt["receipt_status"] == "failed"
+    said, rows = receipt["receipt_payload"], await _rows(tenant)
+    if stalls_at == "_validate_dispatch_device":
+        assert (said["reason"], said["nothing_sent"], rows) == ("claim_too_old", True, [])
+    else:  # its row was there before: the row, not the receipt, says that nothing was sent
+        assert [r["delivery_state"] for r in rows] == ["publish_failed"]
+        assert "nothing_sent" not in said
+    assert not runtime._checks_owed and not runtime._openings  # nothing to close, now or at its end
+
+    closed = await dispatch(tenant, _item(device, "close", {}))  # a CLOSE has no such limit
+    assert _wire() == ["CLOSE"] and closed.receipts[0]["receipt_status"] == "accepted"
+
+
+async def test_an_open_claimed_in_time_is_sent(runtime, world, dispatch, monkeypatch):
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "OPEN_CLAIM_MAX_AGE_SEC", 10.0)
+    await dispatch(tenant, _item(device, "open", {"duration_sec": 60}))
+    assert _wire() == ["OPEN"]
+
+
 async def test_dispatch_says_so_when_the_outcome_of_an_open_is_unknown(
     runtime, world, dispatch, monkeypatch
 ):
@@ -1349,9 +1389,11 @@ async def test_the_publisher_takes_a_close_field_from_the_last_read_only(
     assert opened is False and len(_Broker.published) == 1, "an OPEN took its field from the cache"
 
 
-def _decision_claim(path: str) -> dict:
+def _decision_claim(path: str, *, replay: bool) -> dict:
     return {
         "accepted": True,
+        "replay": replay,
+        "claim_age_s": 0.0,
         "authoritative": True,
         "persisted": True,
         "execution_request_id": path.split("/")[-2],
@@ -1371,14 +1413,16 @@ def dispatch(runtime, monkeypatch):
         tenant: str, *items: dict, recovery: tuple = (), claim: dict | None = None
     ) -> SimpleNamespace:
         seen = SimpleNamespace(claims=[], receipts=[], processed=0, reasons=[])
+        recovered_ids = {item["execution_request_id"] for item in recovery}
 
         async def decision(_client, method, path, _tenant, json_body=None):
             answer = {}
             if method == "GET":
                 answer = {"items": list(recovery if "/recovery" in path else items)}
             elif path.endswith("/claim"):
+                replay = path in seen.claims or path.split("/")[-2] in recovered_ids
                 seen.claims.append(path)
-                answer = {**_decision_claim(path), **(claim or {})}
+                answer = {**_decision_claim(path, replay=replay), **(claim or {})}
             elif path.endswith("/receipt"):
                 seen.receipts.append(json_body)
                 seen.reasons.append(json_body["receipt_payload"].get("reason"))
@@ -2007,12 +2051,14 @@ async def test_an_open_beyond_the_page_is_not_sent_after_the_close_that_followed
     victim = _item(device, "open_valve", {"duration_sec": 60})
     others = [_item(f"valve-{n}", "open_valve", {"duration_sec": 60}) for n in range(12)]
     queue, reasons = [close, *others, victim], {}
+    claims = set()
 
     async def decision(_client, method, path, _tenant, json_body=None):
         if method == "GET":
             answer = {"items": [] if "/recovery" in path else queue[:10], "closes_first": True}
         elif path.endswith("/claim"):
-            answer = _decision_claim(path)
+            answer = _decision_claim(path, replay=path in claims)
+            claims.add(path)
         else:
             answer = {}
             if path.endswith("/receipt"):
@@ -2646,10 +2692,15 @@ async def overtaken(runtime, world, line, manual, elsewhere, monkeypatch):
         else:
             monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
             item = _item(device, "open_valve", {"duration_sec": 1800})
+            claimed = False
 
             async def decision(_client, method, path, _tenant, json_body=None):
+                nonlocal claimed
                 items = [item] if method == "GET" and "/recovery" not in path else []
-                answer = _decision_claim(path) if path.endswith("/claim") else {"items": items}
+                answer = {"items": items}
+                if path.endswith("/claim"):
+                    answer = _decision_claim(path, replay=claimed)
+                    claimed = True
                 return SimpleNamespace(status_code=200, json=lambda: answer)
 
             monkeypatch.setattr(runtime, "_decision_request", decision)

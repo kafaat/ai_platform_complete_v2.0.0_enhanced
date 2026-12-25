@@ -2334,6 +2334,9 @@ async def test_verified_manual_water_on_a_persons_day_is_refused_for_good(world,
     detail = world.rt.unbooked_manual_refusal(booking, gross_depth_mm=5.0)
     assert booking["ledger_booked"] is False and detail["retryable"] is False, detail
     assert says in str(detail), detail
+    # The one that needs an entry names all three that are one.
+    exits = ("another figure for today", "a new note", "tomorrow's depletion")
+    assert [e in str(detail) for e in exits] == [ended > 0] * 3, detail
     assert (await _balances(world))[1] == 14.0
 
 

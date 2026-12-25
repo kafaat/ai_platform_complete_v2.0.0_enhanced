@@ -12791,6 +12791,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_inputs.py"
@@ -12826,6 +12827,7 @@
     {
       "code_readers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/water_ledger_auto.py",
@@ -13323,6 +13325,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/water_ledger_inputs.py"
       ],
@@ -13443,6 +13446,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
@@ -14282,6 +14286,7 @@
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/routers/commands.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/water_ledger_auto.py"
       ],
@@ -16167,6 +16172,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
@@ -16497,6 +16503,7 @@
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/imagery_automation.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
@@ -16997,7 +17004,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_manual_execution.py",
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
@@ -17873,6 +17881,7 @@
         "services/field-management-service/fm_farm_assets.py",
         "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_authoritative_resolver.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_path_query.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
       ],
@@ -18359,9 +18368,11 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py"
       ],
       "created_in": "v195_irrigation_capacity_reservation_core.sql",
@@ -18390,7 +18401,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_manual_execution.py",
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
@@ -18587,8 +18599,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_authoritative_resolver.py",
-        "services/sahool-platform/api/irrigation_manual_execution.py"
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
+        "services/sahool-platform/api/irrigation_authoritative_resolver.py"
       ],
       "code_writers": [],
       "created_in": "v196_irrigation_target_binding.sql",
@@ -18656,6 +18668,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
       ],
       "code_writers": [
@@ -18687,6 +18700,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_inputs.py"
@@ -18819,6 +18833,7 @@
       "code_readers": [
         "services/sahool-platform/api/canonical_well_capability.py",
         "services/sahool-platform/api/irrigation_authoritative_reservation.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
@@ -18904,6 +18919,7 @@
     {
       "code_readers": [
         "services/field-management-service/fm_farm_assets.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
@@ -19172,7 +19188,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_authoritative_reservation.py"
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py"
       ],
       "code_writers": [],
       "created_in": "v14_imagery_storage.sql",
@@ -23710,6 +23727,7 @@
       "code_readers": [
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/field_state_projection.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_state_guard.py",

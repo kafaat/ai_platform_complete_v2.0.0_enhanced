@@ -50,6 +50,8 @@ METER_FLOW_CONFLICT_TOLERANCE = 0.15
 HARDWARE_FLOW_LIMIT_TOLERANCE = 0.15
 VOLUME_ABOVE_HARDWARE_LIMIT = "VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT"
 HARDWARE_LIMIT_NOT_ON_RECORD = "HARDWARE_FLOW_LIMIT_NOT_ON_RECORD"
+# ADR-0058: nothing on record says where the field's water comes from, so no share was asked for it.
+WATER_SOURCE_NOT_ON_RECORD = "WATER_SOURCE_NOT_ON_RECORD"
 METER_ZERO_WHILE_FLOW_MEASURED = "METER_ZERO_WHILE_FLOW_MEASURED"
 METER_FLOW_CONFLICT_METER_WINS = "METER_FLOW_TIME_CONFLICT_METER_WINS"
 SHARED_METER_OVERLAP = "METER_SHARED_WITH_OVERLAPPING_VALVE"
@@ -700,6 +702,15 @@ def meter_interval_volume(
     return out
 
 
+# Why the confirmed interval of a run may be longer than its water ran (``closing_command``). A meter
+# still measures the volume, but the run shows no flow: volume / time would be too small.
+RUN_LENGTH_UNCERTAIN = (
+    "CLOSE_AFTER_DEVICE_TIMER",
+    "ANOTHER_CLOSE_CONFIRMED_DURING_THE_RUN",
+    "EARLIER_CLOSE_UNCONFIRMED",
+)
+
+
 def build_fixed_block_as_applied_truth(
     *,
     plan: AuthorizedIrrigationPlan,
@@ -713,6 +724,7 @@ def build_fixed_block_as_applied_truth(
     flow_time_excluded: str | None = None,
     shared_meter_intervals: list[tuple[datetime, datetime]] = (),
     manual_intervals: list[tuple[datetime, datetime]] = (),
+    water_source_unrecorded: bool = False,
 ) -> CanonicalAsAppliedIrrigationTruth:
     """As-applied truth of an automatic fixed-block (valve) run — pure.
 
@@ -893,6 +905,8 @@ def build_fixed_block_as_applied_truth(
         measurement["overrun_m3"] = volume_variance
         limitations.append("OVERRUN_ABOVE_PLAN")
     blockers = sorted(set(blockers))
+    if water_source_unrecorded:
+        limitations.append(WATER_SOURCE_NOT_ON_RECORD)
     limitations = sorted(set(limitations))
     verified = not blockers and volume_quality in LEDGER_ELIGIBLE_VOLUME_QUALITIES
     provisional_volume = None if actual_volume is not None else plan.planned_volume_m3

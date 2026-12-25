@@ -393,9 +393,11 @@ async def test_an_unacked_published_command_expires(runtime, tenants):
     )
 
 
-def _decision_claim(path: str) -> dict:
+def _decision_claim(path: str, *, replay: bool) -> dict:
     return {
         "accepted": True,
+        "replay": replay,
+        "claim_age_s": 0.0,
         "authoritative": True,
         "persisted": True,
         "execution_request_id": path.split("/")[-2],
@@ -431,6 +433,7 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
     }
     receipts: list[str] = []
     seen_at_publish: list[str | None] = []
+    claimed = False
 
     class _Resp:
         def __init__(self, status_code, body=None):
@@ -441,10 +444,13 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
             return self._body
 
     async def decision(_client, method, path, _tenant, json_body=None):
+        nonlocal claimed
         if method == "GET":
             return _Resp(200, {"items": [] if "recovery" in path else [item]})
         if path.endswith("/claim"):
-            return _Resp(200, _decision_claim(path))
+            response = _Resp(200, _decision_claim(path, replay=claimed))
+            claimed = True
+            return response
         if path.endswith("/receipt"):
             receipts.append(json_body["receipt_status"])
         return _Resp(200)
@@ -540,7 +546,7 @@ def dispatch_case(runtime, monkeypatch):
                 status_code=200, json=lambda: {"items": [item] if "recovery" in path else []}
             )
         if path.endswith("/claim"):
-            return SimpleNamespace(status_code=200, json=lambda: _decision_claim(path))
+            return SimpleNamespace(status_code=200, json=lambda: _decision_claim(path, replay=True))
         if path.endswith("/receipt"):
             receipts.append(json_body)
         return SimpleNamespace(status_code=200, json=dict)

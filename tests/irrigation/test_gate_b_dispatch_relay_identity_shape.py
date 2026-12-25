@@ -10,8 +10,11 @@ import pytest
 API = Path(__file__).resolve().parents[2] / "services" / "sahool-platform"
 if str(API) not in sys.path:
     sys.path.insert(0, str(API))
+# The worker's sibling imports need the API directory on the path, as in its image.
+if str(API / "api") not in sys.path:
+    sys.path.append(str(API / "api"))
 
-from api.irrigation_dispatch_relay import build_reservation_dispatch_ingest  # noqa: E402
+from api.irrigation_dispatch_relay_worker import build_reservation_dispatch_ingest  # noqa: E402
 
 REQUESTED = "irrigation.reservation.dispatch_requested"
 FAILED = "irrigation.reservation.dispatch_failed"

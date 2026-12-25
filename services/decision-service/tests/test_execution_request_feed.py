@@ -319,6 +319,52 @@ def test_recovery_rechecks_age_and_plan_before_republish(expire, monkeypatch):
     assert req_id not in [item["execution_request_id"] for item in feed["items"]]
 
 
+def test_replayed_claim_reports_age_from_original_stored_timestamp():
+    from persistence import claim_execution_request
+
+    aid, pid, did = _run(_seed_authorized_chain())
+    request_id = _queue_equipment_request(aid, pid, did)
+    auth = dict(
+        tenant_id=TENANT,
+        execution_request_id=request_id,
+        adapter_id="actuator-service",
+        adapter_kind="equipment",
+        delivery_token=uuid4().hex,
+    )
+    first = _run(claim_execution_request(**auth))
+    assert first["replay"] is False and first["claim_age_s"] >= 0
+
+    async def simulate_elapsed_time():
+        conn = await _connect()
+        try:
+            async with conn.transaction():
+                # Simulate elapsed owner time without sleeping. The normal writer cannot move
+                # the immutable original timestamp after the claim.
+                await conn.execute("SET LOCAL session_replication_role = replica")
+                return await conn.fetchval(
+                    """UPDATE decision_execution_delivery_attempts
+                       SET claimed_at = claimed_at - interval '46 seconds'
+                       WHERE tenant_id=$1::uuid AND execution_request_id=$2 RETURNING claimed_at""",
+                    TENANT,
+                    request_id,
+                )
+        finally:
+            await conn.close()
+
+    original = _run(simulate_elapsed_time())
+    replay = _run(claim_execution_request(**auth))
+    again = _run(claim_execution_request(**auth))
+    assert replay["replay"] is True and again["replay"] is True
+    assert (
+        first["delivery_attempt_id"]
+        == replay["delivery_attempt_id"]
+        == again["delivery_attempt_id"]
+    )
+    assert original == datetime.fromisoformat(replay["claimed_at"])
+    assert replay["claimed_at"] == again["claimed_at"]
+    assert 46 <= replay["claim_age_s"] <= again["claim_age_s"]
+
+
 # ── a CLOSE is never behind the openings an engaged kill switch keeps in the queue ──
 def _other_tenant(monkeypatch) -> str:
     """A tenant of this test alone: the feeds below are read page by page."""

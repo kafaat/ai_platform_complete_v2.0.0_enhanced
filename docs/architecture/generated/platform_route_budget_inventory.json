@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "b4ed290f80626b8996bc1d92bf5a01e583f18abec96a3f4449204aacd5263d67",
+  "inventory_sha256": "4fce7eb5ad049a15083159b9a7ebd9aa28782472a581e2236b4410ac0769a2fe",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "827ddd596bf9ee17d1508ec25e16656935d71b2b48d1f6f4468aadcc695b0866"
+    "policy_sha256": "30a93a2301ad002ecbc87b0773c1ea1debc8f1fab306d41c300ac0ecac238faf"
   },
   "routes": [
     {
@@ -1682,7 +1682,7 @@
     {
       "classification": "domain",
       "function": "read_calibration_dataset_boundary",
-      "line": 505,
+      "line": 502,
       "method": "GET",
       "path": "/api/v1/learning/calibration-dataset",
       "source": "api/routers/decision_review.py"
@@ -3362,7 +3362,7 @@
     {
       "classification": "domain",
       "function": "verify_execution_outcome_boundary",
-      "line": 402,
+      "line": 399,
       "method": "POST",
       "path": "/api/v1/execution-requests/{execution_request_id}/verify-outcome",
       "source": "api/routers/decision_review.py"
@@ -3994,7 +3994,7 @@
     {
       "classification": "domain",
       "function": "claim_registry_activation_command_bff",
-      "line": 737,
+      "line": 734,
       "method": "POST",
       "path": "/api/v1/learning/activation-commands/{activation_command_id}/claim",
       "source": "api/routers/decision_review.py"
@@ -4002,7 +4002,7 @@
     {
       "classification": "domain",
       "function": "record_registry_activation_receipt_bff",
-      "line": 774,
+      "line": 771,
       "method": "POST",
       "path": "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
       "source": "api/routers/decision_review.py"
@@ -4010,7 +4010,7 @@
     {
       "classification": "domain",
       "function": "create_registry_rollback_command_bff",
-      "line": 809,
+      "line": 806,
       "method": "POST",
       "path": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
       "source": "api/routers/decision_review.py"
@@ -4018,7 +4018,7 @@
     {
       "classification": "domain",
       "function": "register_model_activation_request_boundary",
-      "line": 643,
+      "line": 640,
       "method": "POST",
       "path": "/api/v1/learning/activation-requests",
       "source": "api/routers/decision_review.py"
@@ -4026,7 +4026,7 @@
     {
       "classification": "domain",
       "function": "review_model_activation_request_boundary",
-      "line": 687,
+      "line": 684,
       "method": "POST",
       "path": "/api/v1/learning/activation-requests/{activation_request_id}/review",
       "source": "api/routers/decision_review.py"
@@ -4034,7 +4034,7 @@
     {
       "classification": "domain",
       "function": "register_model_evaluation_boundary",
-      "line": 555,
+      "line": 552,
       "method": "POST",
       "path": "/api/v1/learning/evaluation-runs",
       "source": "api/routers/decision_review.py"
@@ -4058,7 +4058,7 @@
     {
       "classification": "domain",
       "function": "register_model_promotion_decision_boundary",
-      "line": 602,
+      "line": 599,
       "method": "POST",
       "path": "/api/v1/learning/promotion-decisions",
       "source": "api/routers/decision_review.py"
@@ -4154,7 +4154,7 @@
     {
       "classification": "domain",
       "function": "create_learning_attribution_boundary",
-      "line": 459,
+      "line": 456,
       "method": "POST",
       "path": "/api/v1/outcomes/{outcome_id}/learning-attribution",
       "source": "api/routers/decision_review.py"
@@ -4530,7 +4530,7 @@
     {
       "classification": "domain",
       "function": "run_cycle",
-      "line": 147,
+      "line": 150,
       "method": "POST",
       "path": "/cycle",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4562,7 +4562,7 @@
     {
       "classification": "domain",
       "function": "events_from_plan",
-      "line": 195,
+      "line": 198,
       "method": "POST",
       "path": "/events/from-plan",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4570,7 +4570,7 @@
     {
       "classification": "domain",
       "function": "replay_events",
-      "line": 201,
+      "line": 204,
       "method": "POST",
       "path": "/events/replay",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4578,7 +4578,7 @@
     {
       "classification": "domain",
       "function": "assign_variant",
-      "line": 188,
+      "line": 191,
       "method": "POST",
       "path": "/experiments/assign",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4658,7 +4658,7 @@
     {
       "classification": "domain",
       "function": "preview_iot_dispatch",
-      "line": 216,
+      "line": 219,
       "method": "POST",
       "path": "/iot/dispatch/preview",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4666,7 +4666,7 @@
     {
       "classification": "domain",
       "function": "simulate_iot_dispatch",
-      "line": 229,
+      "line": 259,
       "method": "POST",
       "path": "/iot/dispatch/simulate",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4674,7 +4674,7 @@
     {
       "classification": "domain",
       "function": "verify_iot_telemetry",
-      "line": 250,
+      "line": 281,
       "method": "POST",
       "path": "/iot/telemetry/verify",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4770,7 +4770,7 @@
     {
       "classification": "domain",
       "function": "register_model",
-      "line": 174,
+      "line": 177,
       "method": "POST",
       "path": "/models/register",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4858,7 +4858,7 @@
     {
       "classification": "domain",
       "function": "create_execution_plan",
-      "line": 111,
+      "line": 114,
       "method": "POST",
       "path": "/plan",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4994,7 +4994,7 @@
     {
       "classification": "domain",
       "function": "verify_execution",
-      "line": 133,
+      "line": 136,
       "method": "POST",
       "path": "/verify",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -5002,7 +5002,7 @@
     {
       "classification": "domain",
       "function": "command_verification_loop",
-      "line": 206,
+      "line": 209,
       "method": "POST",
       "path": "/verify-loop",
       "source": "api/phase9_autonomous_farm_os.py"

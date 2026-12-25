@@ -587,6 +587,11 @@ _WATER_UNAVAILABLE = "water_preopen_unavailable"
 _WATER_OWNER_TIMEOUT_SEC = 2.0
 _WATER_REFUSAL_REASONS = (
     "automatic_well_reservation_required",
+    "automatic_well_reservation_settled",
+    "automatic_well_reservation_not_live",
+    "automatic_well_reservation_not_for_this_opening",
+    "automatic_well_reservation_source_changed",
+    "automatic_well_reservation_outside_window",
     "water_source_binding_unresolved",
     "water_source_assignment_changes_in_horizon",
     "water_salinity_gate_blocked",
@@ -893,11 +898,17 @@ async def _dispatch_items(
         # by the kill-switch (nor by its fail-closed answer). Other requests stay queued; the
         # loop continues so a CLOSE queued behind an OPEN is not starved by the halt.
         pre = _parse_dispatch_command(item.get("command_payload"))
+        recovering_open = (
+            ACTUATOR_MODE == "real"
+            and pre is not None
+            and not is_safe_direction(pre[1])
+            and "claimed_at" in item
+        )
         # `_consult_killswitch`: CLOSE لا يستعير اتّصالاً أصلاً، فتعذّرُ المجمّع لا يحجبه.
         halted, halt_reason = await _consult_killswitch(
             tenant_id, None, None, command=pre[1] if pre else None
         )
-        if halted and req_id not in drop_held:
+        if halted and req_id not in drop_held and not recovering_open:
             logger.warning(
                 f"dispatch consumer: kill-switch مُشتبَك ({halt_reason}) — الطلب {req_id} يبقى مصفوفاً"
             )
@@ -921,12 +932,19 @@ async def _dispatch_items(
         claim = await claim_request()
         if claim.status_code != 200:
             continue  # سبقنا adapter آخر (409) أو اختفى الطلب (404) — الادّعاء الذرّيّ حكم.
-        window_end = None
+        window_end = claim_end = None
         claimed = {}
         if pre and not is_safe_direction(pre[1]):
-            claimed = claim.json() or {}
+            try:
+                claimed = claim.json()
+            except ValueError:
+                return processed, True
             if not isinstance(claimed, dict):
                 return processed, True
+            claim_end = _original_claim_end(asked_at, claimed, recovering="claimed_at" in item)
+            recovering_open = recovering_open or (
+                ACTUATOR_MODE == "real" and claimed.get("replay") is True
+            )
             # What was left of the plan's window when decision-service answered, on its own clock.
             # Counted from before the question, so it never ends later here than it does there.
             window_left = claimed.get("plan_window_remaining_s")
@@ -942,9 +960,12 @@ async def _dispatch_items(
                 if halt_reason == FAIL_CLOSED_REASON
                 else "killswitch_held_and_queue_full",
             )
-            if halted
+            if halted and not recovering_open
             else _plan_dispatch_execution(item, allowlist=allowlist)
         )
+        if halted and recovering_open and plan[0] != "send":
+            continue
+        nothing_sent = False
         if plan[0] == "send":
             _, device_id, cmd, payload = plan
             closing = is_safe_direction(cmd)
@@ -952,165 +973,200 @@ async def _dispatch_items(
             unsent_close = False
             queue = closed_again = None
             previously_published = False
-            nothing_sent = False
             field_id = str(payload.get("field_id") or "").strip() or None
-            device_ok, device_reason, device_field = await _validate_dispatch_device(
-                tenant_id, device_id, field_id, cmd
-            )
-            if device_ok and not (field_id or device_field) and not closing:
-                # No field anywhere (command or registry): no field kill switch could hold an
-                # opening command, so it is refused. decision-service refuses new ones too
-                # (command_field_unbound); this catches requests queued before that check.
-                device_ok, device_reason = False, "dispatch_field_unbound"
-            if device_ok:
-                # Re-check the scoped kill-switch after the command has been parsed: tenant + field + device.
-                # A command that names no field is held by the field its device is registered in.
-                scoped_halted, scoped_reason = await _consult_killswitch(
-                    tenant_id, field_id or device_field, device_id, command=cmd
-                )
-                if scoped_halted:
-                    sent = False
-                    receipt_status = "failed"
-                    device_reason = f"killswitch:{scoped_reason}"
-                else:
-                    command_id, issued_at = _dispatch_wire_identity(item, payload, req_id)
-                    # Bind recovery to the field checked by the registry and scoped switch.
-                    bound_field = field_id or device_field
-                    recorded_payload = (
-                        {**payload, "field_id": bound_field} if bound_field else payload
-                    )
-                    # N4: the consumption measurement binds a command to its plan by this id.
-                    # It comes from the claimed request (decision-service's own column), never
-                    # from what the requester put in the command.
-                    recorded_payload = _bind_execution_plan(recorded_payload, item)
-                    recorded_payload.pop(_OPEN_TIME_FIELD, None)
-                    if closing:
-                        recorded_payload[_CLOSE_TIME_FIELD] = requested_us or None
-                    elif requested_us and _end_close_enabled(FEATURE_ACTUATOR_END_CLOSE):
-                        recorded_payload[_OPEN_TIME_FIELD] = requested_us
-                    prepare = partial(
-                        _prepare_publication,
+            governed_open = ACTUATOR_MODE == "real" and not closing
+            if recovering_open and field_id:
+                # The prior attempt has a stable owner field/plan binding. Read its outcome
+                # before present-day checks can replace it with a new refusal.
+                command_id, _ = _dispatch_wire_identity(item, payload, req_id)
+                recovery_payload = _bind_execution_plan({**payload, "field_id": field_id}, item)
+                try:
+                    queue = await _prepare_publication(
                         tenant_id=tenant_id,
                         device_id=device_id,
                         command=cmd,
-                        payload=recorded_payload,
+                        payload=recovery_payload,
                         command_id=command_id,
                         triggered_by=_DISPATCH_TRIGGERED_BY,
-                        requested_us=requested_us,
-                        window_end=window_end,
+                        existing_only=True,
                     )
-                    governed_open = ACTUATOR_MODE == "real" and not closing
-                    if governed_open:
-                        # The feed and claim are owner responses about the same immutable request.
-                        # A name in the command payload never supplies this binding.
-                        feed_authorization = item.get("dispatch_authorization_id")
-                        authorization = claimed.get("dispatch_authorization_id", feed_authorization)
-                        if (
-                            feed_authorization is not None and authorization != feed_authorization
-                        ) or (
-                            authorization is not None
-                            and (
-                                not isinstance(authorization, str)
-                                or not 1 <= len(authorization.strip()) <= 128
-                            )
-                        ):
-                            return processed, True
-                        water_check = partial(
-                            _water_preopen_blocker,
-                            client,
-                            tenant_id=tenant_id,
-                            field_id=bound_field,
-                            device_id=device_id,
-                            duration_ms=_wire_duration_ms(payload),
-                            execution_request_id=req_id,
-                            **(
-                                {"dispatch_authorization_id": authorization}
-                                if authorization
-                                else {}
-                            ),
+                except ConnectionError:
+                    return processed, True
+                if queue is not None and queue.reason == "existing_queued":
+                    # No newer receipt can settle while the previous handoff is uncertain.
+                    continue
+            if queue is not None:
+                previously_published = queue.reason in (
+                    "existing_published",
+                    "existing_device_acked",
+                )
+                sent = previously_published
+                receipt_status = "accepted" if sent else "failed"
+                device_reason = "previous_dispatch"
+            elif halted:
+                continue
+            else:
+                device_ok, device_reason, device_field = await _validate_dispatch_device(
+                    tenant_id, device_id, field_id, cmd
+                )
+                if device_ok and not (field_id or device_field) and not closing:
+                    # Legacy requests may lack the field required by the scoped kill switch.
+                    device_ok, device_reason = False, "dispatch_field_unbound"
+                if device_ok:
+                    # Re-check the scoped kill-switch after the command has been parsed: tenant + field + device.
+                    # A command that names no field is held by the field its device is registered in.
+                    scoped_halted, scoped_reason = await _consult_killswitch(
+                        tenant_id, field_id or device_field, device_id, command=cmd
+                    )
+                    if scoped_halted:
+                        sent = False
+                        receipt_status = "failed"
+                        device_reason = f"killswitch:{scoped_reason}"
+                    else:
+                        command_id, issued_at = _dispatch_wire_identity(item, payload, req_id)
+                        # Bind recovery to the field checked by the registry and scoped switch.
+                        bound_field = field_id or device_field
+                        recorded_payload = (
+                            {**payload, "field_id": bound_field} if bound_field else payload
                         )
-                        queue, sent, refusal = await _dispatch_governed_open(
+                        # N4: the consumption measurement binds a command to its plan by this id.
+                        # It comes from the claimed request (decision-service's own column), never
+                        # from what the requester put in the command.
+                        recorded_payload = _bind_execution_plan(recorded_payload, item)
+                        recorded_payload.pop(_OPEN_TIME_FIELD, None)
+                        if closing:
+                            recorded_payload[_CLOSE_TIME_FIELD] = requested_us or None
+                        elif requested_us and _end_close_enabled(FEATURE_ACTUATOR_END_CLOSE):
+                            recorded_payload[_OPEN_TIME_FIELD] = requested_us
+                        prepare = partial(
+                            _prepare_publication,
                             tenant_id=tenant_id,
                             device_id=device_id,
-                            field_id=bound_field,
                             command=cmd,
-                            payload=payload,
+                            payload=recorded_payload,
                             command_id=command_id,
-                            issued_at=issued_at,
+                            triggered_by=_DISPATCH_TRIGGERED_BY,
                             requested_us=requested_us,
                             window_end=window_end,
-                            prepare=prepare,
-                            water_check=water_check,
-                            claim_recheck=partial(
-                                _recheck_dispatch_claim,
-                                claim_request,
-                                tenant_id,
-                                device_id,
-                                req_id,
-                                authorization,
-                                requested_us,
-                            ),
+                            claim_end=claim_end,
                         )
-                        if refusal == _WATER_UNAVAILABLE:
-                            return processed, True
-                        if refusal is not None:
-                            device_reason = refusal
-                            nothing_sent = (
-                                refusal in _WATER_REFUSAL_REASONS
-                                and queue is not None
-                                and queue.may_publish
+                        if governed_open:
+                            # The feed and claim are owner responses about the same immutable request.
+                            # A name in the command payload never supplies this binding.
+                            feed_authorization = item.get("dispatch_authorization_id")
+                            authorization = claimed.get(
+                                "dispatch_authorization_id", feed_authorization
                             )
-                    else:
-                        queue = await prepare()
-                        sent = False
-                    if queue is not None and not queue.may_publish:
-                        if queue.reason == "existing_queued":
-                            # Leave a request pending for its publisher's outcome or expiry.
-                            continue
-                        previously_published = queue.reason in (
-                            "existing_published",
-                            "existing_device_acked",
-                        )
-                        sent = previously_published or (
-                            ACTUATOR_MODE == "simulation" and queue.reason == "existing_simulated"
-                        )
-                    elif queue is not None:
-                        if not governed_open:
-                            sent = await send_mqtt_command(
-                                device_id,
-                                cmd,
-                                payload,
-                                command_id=queue.command_id,
-                                issued_at=issued_at,
+                            if (
+                                feed_authorization is not None
+                                and authorization != feed_authorization
+                            ) or (
+                                authorization is not None
+                                and (
+                                    not isinstance(authorization, str)
+                                    or not 1 <= len(authorization.strip()) <= 128
+                                )
+                            ):
+                                return processed, True
+                            water_check = partial(
+                                _water_preopen_blocker,
+                                client,
                                 tenant_id=tenant_id,
                                 field_id=bound_field,
-                                publish_by=queue.publish_by,
-                            )
-                        unsent_close = closing and not sent and ACTUATOR_MODE != "disabled"
-                        # The row of a CLOSE that was not sent stays queued for its next cycle.
-                        if queue.recorded and not unsent_close:
-                            await log_command(
-                                rule_id=None,
                                 device_id=device_id,
-                                command=cmd,
-                                payload=recorded_payload,
-                                status="sent" if sent else "failed",
-                                tenant_id=tenant_id,
-                                command_id=command_id,
-                                delivery_state=cd.state_after_publish(sent, ACTUATOR_MODE),
-                                triggered_by=_DISPATCH_TRIGGERED_BY,
+                                duration_ms=_wire_duration_ms(payload),
+                                execution_request_id=req_id,
+                                **(
+                                    {"dispatch_authorization_id": authorization}
+                                    if authorization
+                                    else {}
+                                ),
                             )
-                        closed_again = await _close_if_overtaken(
-                            tenant_id, device_id, cmd, sent, queue, field_id=bound_field
-                        )
-                    receipt_status = "accepted" if sent else "failed"
-            else:
-                sent = False
-                receipt_status = "failed"
-                unsent_close = closing and device_reason in _REGISTRY_UNREADABLE
-                if closing and device_reason in _NOT_THIS_TENANTS:
-                    # Noted before anyone knew whose device it is. This tenant opens it neither.
-                    _closes.pop((str(tenant_id).lower(), device_id), None)
+                            queue, sent, refusal = await _dispatch_governed_open(
+                                tenant_id=tenant_id,
+                                device_id=device_id,
+                                field_id=bound_field,
+                                command=cmd,
+                                payload=payload,
+                                command_id=command_id,
+                                issued_at=issued_at,
+                                requested_us=requested_us,
+                                window_end=window_end,
+                                claim_end=claim_end,
+                                prepare=prepare,
+                                water_check=water_check,
+                                claim_recheck=partial(
+                                    _recheck_dispatch_claim,
+                                    claim_request,
+                                    tenant_id,
+                                    device_id,
+                                    req_id,
+                                    authorization,
+                                    requested_us,
+                                ),
+                            )
+                            if refusal == _WATER_UNAVAILABLE:
+                                return processed, True
+                            if refusal is not None:
+                                device_reason = refusal
+                                nothing_sent = (
+                                    refusal in _WATER_REFUSAL_REASONS
+                                    and sent is False
+                                    and queue is not None
+                                    and queue.may_publish
+                                )
+                        else:
+                            queue = await prepare()
+                            sent = False
+                        if queue is not None and not queue.may_publish:
+                            if queue.reason == "existing_queued":
+                                # Leave a request pending for its publisher's outcome or expiry.
+                                continue
+                            previously_published = queue.reason in (
+                                "existing_published",
+                                "existing_device_acked",
+                            )
+                            sent = previously_published or (
+                                ACTUATOR_MODE == "simulation"
+                                and queue.reason == "existing_simulated"
+                            )
+                        elif queue is not None:
+                            if not governed_open:
+                                sent = await send_mqtt_command(
+                                    device_id,
+                                    cmd,
+                                    payload,
+                                    command_id=queue.command_id,
+                                    issued_at=issued_at,
+                                    tenant_id=tenant_id,
+                                    field_id=bound_field,
+                                    publish_by=queue.publish_by,
+                                )
+                            unsent_close = closing and not sent and ACTUATOR_MODE != "disabled"
+                            # The row of a CLOSE that was not sent stays queued for its next cycle.
+                            if queue.recorded and not unsent_close:
+                                await log_command(
+                                    rule_id=None,
+                                    device_id=device_id,
+                                    command=cmd,
+                                    payload=recorded_payload,
+                                    status="sent" if sent else "failed",
+                                    tenant_id=tenant_id,
+                                    command_id=command_id,
+                                    delivery_state=cd.state_after_publish(sent, ACTUATOR_MODE),
+                                    triggered_by=_DISPATCH_TRIGGERED_BY,
+                                )
+                            closed_again = await _close_if_overtaken(
+                                tenant_id, device_id, cmd, sent, queue, field_id=bound_field
+                            )
+                        receipt_status = "accepted" if sent else "failed"
+                else:
+                    sent = False
+                    receipt_status = "failed"
+                    unsent_close = closing and device_reason in _REGISTRY_UNREADABLE
+                    if closing and device_reason in _NOT_THIS_TENANTS:
+                        # Noted before anyone knew whose device it is. This tenant opens it neither.
+                        _closes.pop((str(tenant_id).lower(), device_id), None)
             if unsent_close:
                 logger.error(
                     "dispatched CLOSE %s to %s (tenant %s) was NOT confirmed as sent: %s; no "
@@ -1130,8 +1186,6 @@ async def _dispatch_items(
                 "published": previously_published or (bool(sent) and ACTUATOR_MODE == "real"),
                 "note": "published != physically executed — outcome verification is a separate step",
             }
-            if nothing_sent:
-                receipt_payload["nothing_sent"] = True
             if queue is not None and queue.reason:
                 receipt_payload.update(reason=queue.reason, command_id=queue.command_id)
             elif queue is not None and sent is None:
@@ -1152,6 +1206,8 @@ async def _dispatch_items(
                     else plan[0]
                 ),
             }
+        if receipt_status == "failed" and (nothing_sent or cd.proves_nothing_sent(receipt_payload)):
+            receipt_payload["nothing_sent"] = True
         receipt = await _post(
             f"/v1/execution-requests/{req_id}/receipt",
             {
@@ -1181,6 +1237,20 @@ async def _dispatch_items(
     return processed, False
 
 
+def _original_claim_end(asked_at: float, claim: dict, *, recovering: bool) -> float | None:
+    """Use owner time elapsed since the first claim to bound this monotonic deadline."""
+    replay = claim.get("replay")
+    if type(replay) is not bool or (recovering and not replay):
+        return None
+    age = claim.get("claim_age_s")
+    if "claim_age_s" not in claim and not replay:
+        return asked_at + OPEN_CLAIM_MAX_AGE_SEC
+    if type(age) not in (int, float) or not 0 <= age <= timedelta.max.total_seconds():
+        return None
+    # Count from before the query, so request latency never extends the original window.
+    return asked_at + (OPEN_CLAIM_MAX_AGE_SEC - age)
+
+
 async def _recheck_dispatch_claim(
     claim: Callable[[], Awaitable[httpx.Response]],
     tenant_id: str,
@@ -1188,45 +1258,49 @@ async def _recheck_dispatch_claim(
     request_id: str,
     authorization: str | None,
     requested_us: int,
-) -> tuple[str | None, float | None]:
+) -> tuple[str | None, float | None, float | None]:
     """Replay this claim to discover an authoritative CLOSE before it reaches the actuator feed."""
     asked_at = asyncio.get_running_loop().time()
     try:
         async with asyncio.timeout(_DISPATCH_CLAIM_RECHECK_SEC):
             response = await claim()
             if response.status_code != 200:
-                return _WATER_UNAVAILABLE, None
+                return _WATER_UNAVAILABLE, None, None
             current = response.json()
     except (httpx.HTTPError, TimeoutError, ValueError):
-        return _WATER_UNAVAILABLE, None
+        return _WATER_UNAVAILABLE, None, None
     if (
         not isinstance(current, dict)
         or current.get("accepted") is not True
         or current.get("authoritative") is not True
         or current.get("persisted") is not True
+        or current.get("replay") is not True
         or current.get("execution_request_id") != request_id
         or current.get("dispatch_authorization_id", authorization) != authorization
         or "later_close_requested_at" not in current
         or "plan_window_remaining_s" not in current
     ):
-        return _WATER_UNAVAILABLE, None
+        return _WATER_UNAVAILABLE, None, None
+    claim_end = _original_claim_end(asked_at, current, recovering=True)
+    if claim_end is None:
+        return _WATER_UNAVAILABLE, None, None
     later_close = current["later_close_requested_at"]
     if later_close is not None:
         if not isinstance(later_close, str):
-            return _WATER_UNAVAILABLE, None
+            return _WATER_UNAVAILABLE, None, None
         moment = _requested_at({"requested_at": later_close})
         if moment is None:
-            return _WATER_UNAVAILABLE, None
+            return _WATER_UNAVAILABLE, None, None
         closed_us = (moment - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
         if closed_us >= requested_us:
             _note_close(tenant_id, device_id, closed_us)
-            return "superseded_by_close", None
+            return "superseded_by_close", None, claim_end
     remaining = current["plan_window_remaining_s"]
     if remaining is None:
-        return None, None
+        return None, None, claim_end
     if type(remaining) not in (int, float) or not abs(remaining) <= timedelta.max.total_seconds():
-        return _WATER_UNAVAILABLE, None
-    return None, asked_at + remaining
+        return _WATER_UNAVAILABLE, None, None
+    return None, asked_at + remaining, claim_end
 
 
 async def _dispatch_governed_open(
@@ -1240,9 +1314,10 @@ async def _dispatch_governed_open(
     issued_at: str | None,
     requested_us: int,
     window_end: float | None,
+    claim_end: float | None,
     prepare: Callable[..., Awaitable[_Publication | None]],
     water_check: Callable[[], Awaitable[str | None]],
-    claim_recheck: Callable[[], Awaitable[tuple[str | None, float | None]]],
+    claim_recheck: Callable[[], Awaitable[tuple[str | None, float | None, float | None]]],
 ) -> tuple[_Publication | None, bool | None, str | None]:
     """Publish a new governed OPEN only after two verdicts and its durable queue row."""
     try:
@@ -1253,7 +1328,14 @@ async def _dispatch_governed_open(
     if queue is not None:
         # Reconstruct a previous outcome even when the owner cannot be reached.
         return queue, False, None
+    if claim_end is None:
+        return None, False, _WATER_UNAVAILABLE
+    clock = asyncio.get_running_loop().time
+    if clock() >= claim_end:
+        return await prepare(), False, None
     blocker = await water_check()
+    if clock() >= claim_end:
+        return await prepare(), False, None
     if blocker == _WATER_UNAVAILABLE:
         return None, False, blocker
     if blocker is not None:
@@ -1261,25 +1343,30 @@ async def _dispatch_governed_open(
         # between proving a non-send and writing its receipt.
         return await prepare(), False, blocker
 
-    clock = asyncio.get_running_loop().time
     duration = _wire_duration_ms(payload) / 1000
+    original_claim_end = claim_end
 
-    async def at_broker() -> bool:
-        nonlocal queue, blocker
+    async def at_broker() -> bool | float:
+        nonlocal queue, blocker, claim_end
         # If the broker's deadline interrupts the verdict, this is still a retryable pause.
         blocker = _WATER_UNAVAILABLE
         blocker = await water_check()
         if blocker is not None:
             return False
         blocker = _WATER_UNAVAILABLE
-        blocker, refreshed_end = await claim_recheck()
+        blocker, refreshed_end, refreshed_claim_end = await claim_recheck()
+        if refreshed_claim_end is not None:
+            claim_end = min(original_claim_end, refreshed_claim_end)
         if blocker is not None:
+            return False
+        if claim_end is None or clock() >= claim_end:
+            blocker = "claim_too_old"
             return False
         if refreshed_end is not None and clock() >= refreshed_end - duration:
             blocker = "duration_exceeds_plan_window"
             return False
         # Reserve only now: neither water nor Decision reads can strand a committed queue row.
-        queue = await prepare()
+        queue = await prepare(claim_end=claim_end)
         if queue is None or not queue.may_publish:
             return False
         try:
@@ -1306,9 +1393,11 @@ async def _dispatch_governed_open(
         if queue.publish_by is not None and clock() >= queue.publish_by:
             blocker = "publish_window_elapsed"
             return False
-        return True
+        # Re-read the tighter proof at the actual transport handoff after this callback.
+        deadline = min(claim_end, queue.publish_by if queue.publish_by is not None else claim_end)
+        return min(deadline, refreshed_end - duration) if refreshed_end is not None else deadline
 
-    deadline = clock() + OPEN_PUBLISH_WINDOW_SEC
+    deadline = min(clock() + OPEN_PUBLISH_WINDOW_SEC, original_claim_end)
     if window_end is not None:
         deadline = min(deadline, window_end - duration)
     sent = await send_mqtt_command(
@@ -1322,10 +1411,16 @@ async def _dispatch_governed_open(
         publish_by=deadline,
         before_publish=at_broker,
     )
+    if sent is False and claim_end is not None and clock() >= claim_end:
+        # If a queue row was committed, that row carries the non-send proof. Keep the
+        # receipt conservative. A lost broker confirmation is never changed into a refusal.
+        blocker = (
+            "publish_window_elapsed" if queue is not None and queue.recorded else "claim_too_old"
+        )
     if queue is None and blocker != _WATER_UNAVAILABLE and sent is False:
-        # Keep the durable audit for a confirmed non-send, whether the transport failed before the
-        # callback or the owner gave a final refusal at the broker.
-        queue = await prepare()
+        # Recheck the durable queue before reporting a terminal refusal. Another worker may
+        # already own the row or have published this request.
+        queue = await prepare(claim_end=claim_end)
     return queue, sent, blocker
 
 
@@ -1831,7 +1926,7 @@ async def send_mqtt_command(
     field_id: str | None = None,
     publish_by: float | None = None,
     close_ctr: int | None = None,
-    before_publish: Callable[[], Awaitable[bool]] | None = None,
+    before_publish: Callable[[], Awaitable[bool | float]] | None = None,
 ) -> bool | None:
     """Publish one command. ``True``: the broker confirmed it (or simulation). ``False``: it was
     **not** handed to the broker. ``None``: it was handed over and no confirmation came, so the
@@ -1839,7 +1934,8 @@ async def send_mqtt_command(
 
     ``publish_by`` (event-loop clock, from ``_prepare_publication``) is the last moment an OPEN
     may be handed over. A later OPEN is dropped: the hold on the next OPEN counts from that
-    moment. A CLOSE has no such limit.
+    moment. A CLOSE has no such limit. If the callback returns a clock deadline, it can only
+    shorten the handoff window.
     """
     # وضع المُشغِّل (الإغلاق المرن): يتفرّع السلوك حسب ACTUATOR_MODE مع حفظ التوقيع/المستدعين.
     if ACTUATOR_MODE == "disabled":
@@ -1927,8 +2023,12 @@ async def send_mqtt_command(
         ):
             if deadline is not None and clock() >= deadline:
                 raise TimeoutError("the publish window of this OPEN has ended")
-            if wire_cmd == "OPEN" and before_publish is not None and not await before_publish():
-                return False
+            if wire_cmd == "OPEN" and before_publish is not None:
+                gate = await before_publish()
+                if not gate:
+                    return False
+                if type(gate) is float:
+                    deadline = min(deadline, gate) if deadline is not None else gate
             if deadline is not None and clock() >= deadline:
                 raise TimeoutError("the publish window of this OPEN has ended")
             handed_over = True
@@ -2913,6 +3013,12 @@ async def _set_tenant(conn, tenant_id: str) -> None:
 #: moment, and the hold on the next OPEN is bounded. Longer than the client's own connect and
 #: publish timeouts (10 s each).
 OPEN_PUBLISH_WINDOW_SEC = 30.0
+#: A dispatched OPEN is handed to the broker within this many seconds of asking for its claim, or not
+#: at all. Another replica with the same claim may refuse the request meanwhile, and the platform
+#: returns the OPEN's water 60 s after that refusal (``_RECEIPT_SETTLED_SECONDS``, ADR-0058 §10). A
+#: process that froze in between must not open then. No receipt comes before the claim, so 45 leaves
+#: 15 s; a slow but healthy pass (a claim of 15 s, four database steps of 5 s) fits. A CLOSE has none.
+OPEN_CLAIM_MAX_AGE_SEC = 45.0
 #: Canonical commands of each wire verb.
 _WIRE_ALIASES = (
     [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "OPEN"],
@@ -4015,13 +4121,15 @@ async def _prepare_publication(
     requested_us: int | None = None,
     asked_us: int | None = None,
     window_end: float | None = None,
+    claim_end: float | None = None,
     existing_only: bool = False,
 ) -> _Publication | None:
     """Record a command as queued and say whether it may be published.
 
     ``window_end`` (event-loop clock): the end of the approved plan's window. An OPEN whose duration
     does not fit before it is refused, and one that no longer fits when the broker takes it is not
-    handed over.
+    handed over. ``claim_end`` (same clock): the same for the claim of a dispatched OPEN
+    (``OPEN_CLAIM_MAX_AGE_SEC``).
 
     ``requested_us`` is the request time of a dispatched command (``_requested_us``). An OPEN
     with one is refused when a CLOSE to its device came at or after it. Any other OPEN is asked
@@ -4062,6 +4170,8 @@ async def _prepare_publication(
     if window_end is not None and not closing:
         start_by = window_end - float((payload or {}).get("duration_sec") or MAX_OPEN_DURATION_SEC)
         publish_by = min(publish_by, start_by)
+    if claim_end is not None and not closing:
+        publish_by = min(publish_by, claim_end)
     dispatched = requested_us is not None
     asked_us = requested_us if dispatched else asked_us or time.time_ns() // 1000
     try:
@@ -4077,6 +4187,7 @@ async def _prepare_publication(
             triggered_by=triggered_by,
             requested_us=requested_us,
             start_by=start_by,
+            claim_end=claim_end,
         )
     except _ExistingCommand as existing:
         if closing and str(existing) == "existing_queued":
@@ -4178,6 +4289,7 @@ async def record_command_queued(
     triggered_by: str = "rule",
     requested_us: int | None = None,
     start_by: float | None = None,
+    claim_end: float | None = None,
 ) -> bool:
     """Only a newly committed insert grants publication. Classify occupied IDs under RLS."""
     if not _pool:
@@ -4209,8 +4321,10 @@ async def record_command_queued(
                         tenant_id,
                         device_id,
                     )
-                    refusal = None
-                    if start_by is not None and asyncio.get_running_loop().time() > start_by:
+                    refusal, at = None, asyncio.get_running_loop().time()
+                    if claim_end is not None and at >= claim_end:
+                        refusal = "claim_too_old"
+                    elif start_by is not None and at > start_by:
                         refusal = "duration_exceeds_plan_window"
                     elif (
                         requested_us is not None

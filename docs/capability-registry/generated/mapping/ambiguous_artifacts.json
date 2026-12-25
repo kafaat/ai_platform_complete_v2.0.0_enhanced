@@ -4958,6 +4958,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/irrigation_automatic_reservation.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "DEC-005",
+        "score": 8,
+        "signals": [
+          "content:Dispatch authorization",
+          "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/lab_store.py",
     "kind": "backend",
     "candidates": [
@@ -6721,6 +6743,28 @@
         "signals": [
           "content:as applied irrigation",
           "content:irrigation receipt"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
         ]
       }
     ]

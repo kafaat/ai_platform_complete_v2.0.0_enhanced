@@ -2272,8 +2272,11 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
     import json
 
     from api.irrigation_authoritative_reservation import reserve_authoritative_intent
-    from api.irrigation_dispatch_relay import build_reservation_dispatch_ingest
     from api.irrigation_execution_request_port import EmitEventExecutionRequestPort
+
+    # The worker's sibling imports need the API directory on the path, as in its image.
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "services/sahool-platform/api"))
+    from api.irrigation_dispatch_relay_worker import build_reservation_dispatch_ingest
 
     budget, adapter, _, lifecycle = _modules()
     app, tenant = live["app"], live["tenant"]
