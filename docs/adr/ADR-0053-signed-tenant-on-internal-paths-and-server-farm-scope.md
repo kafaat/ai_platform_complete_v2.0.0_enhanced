@@ -576,7 +576,7 @@ never carried out. Content is compared as jsonb keeps it: numbers by value, `1` 
   out. The rest of the batch goes on;
 - the ids are compared with what is stored before anything is queued, and once more after the insert, which finds an
   id taken in between or by another tenant. If they cannot be read the answer is 503. The first time nothing is taken
-  in; the second time the operations wait in the queue, and sending them again is safe;
+  in; the second time the operations wait in the queue, and those with an id are safe to send again;
 - the author's own repetition is still answered `synced`, also after a restart and after the queue row was cleaned
   up. It used to be carried out a second time then;
 - a batch that uses one id for two operations is refused (400) before any of it is queued.

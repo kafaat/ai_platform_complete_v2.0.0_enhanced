@@ -220,11 +220,11 @@ class OfflineQueue:
                 return True
         return False
 
-    def discard(self, tenant_id: str, op_id: str) -> None:
-        """يُخرج عمليّة رُفض معرّفها: ما بقي بهذا المعرّف ليس عمليّة هذا الطابور."""
+    def discard(self, tenant_id: str, refused: PendingOperation) -> None:
+        """يُخرج عمليّة رُفض معرّفها، هي نفسها: صاحبُ المعرّف قد يكون أدخل عمليّته به بعدها."""
         q = self._queues.get(tenant_id) or ()
         self._queues[tenant_id] = deque(
-            (op for op in q if op.op_id != op_id), maxlen=self.max_per_tenant
+            (op for op in q if op is not refused), maxlen=self.max_per_tenant
         )
 
     def clear_synced(self, tenant_id: str, older_than_hours: int = 24) -> int:

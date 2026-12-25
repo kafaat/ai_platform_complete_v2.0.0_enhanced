@@ -2045,7 +2045,9 @@ def test_an_id_taken_while_the_request_waits_is_not_answered_as_carried_out(monk
     """Two platforms, one id: the insert waits for the other transaction and then changes nothing."""
 
     async def case(w):
-        sent = _seen_there(w.field["a"])
+        from api.platform_runtime import _OFFLINE_QUEUE
+
+        sent, waiting = _seen_there(w.field["a"]), _seen_there(w.field["a"])
         take = w.admin.transaction()
         await take.start()
         await w.admin.execute(
@@ -2064,10 +2066,17 @@ def test_an_id_taken_while_the_request_waits_is_not_answered_as_carried_out(monk
         ):
             assert not asked.done(), asked.result()
             await asyncio.sleep(0.01)
+        # Meanwhile another operation came to wait in the queue; only the refused one leaves it.
+        _waiting(w, "a", waiting)
         await take.commit()
         answer = await asked
         assert answer["op_status"] == {sent["op_id"]: "op_id_taken"} and answer["synced"] == 0
+        assert [op.op_id for op in _OFFLINE_QUEUE.operations(w.tenant)] == [waiting["op_id"]]
+        assert _OFFLINE_QUEUE._queues[w.tenant].maxlen == _OFFLINE_QUEUE.max_per_tenant
         assert await _kept(w, sent["op_id"]) == {(w.sub["owner"], 1)}
+        assert answer["reason_ar"].startswith("⚠️")
+        drained = await w.ok("a", "POST", SYNC, {"operations": []})
+        assert drained["op_status"] == {waiting["op_id"]: "synced"}
         # The platform that lost the race still answers the one who won it.
         theirs = await w.ok("owner", "POST", SYNC, {"operations": [sent]})
         assert theirs["op_status"] == {sent["op_id"]: "synced"}
@@ -2212,6 +2221,69 @@ def test_an_edit_sent_again_after_the_queue_was_cleaned_is_not_applied_again(mon
         answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
         assert answer["op_status"] == {edit["op_id"]: "synced"} and answer["applied"] == 0
         assert (await _names(w))["a"] == "later name"
+
+    _run(monkeypatch, None, case)
+
+
+@pytest.mark.parametrize("row", ["processing", "pending"])
+def test_what_was_carried_out_counts_over_its_unfinished_queue_row(monkeypatch, row):
+    """The queue row is closed after the operation, and a failure to close it is only logged."""
+
+    async def case(w):
+        edit = _edit(w.field["a"], "first name")
+        edit["payload"].pop("base_version")
+        assert (await w.ok("a", "POST", SYNC, {"operations": [edit]}))["applied"] == 1
+        await w.admin.execute(
+            "UPDATE offline_pending_ops SET status = $2, processed_at = NULL"
+            " WHERE op_id = $1::uuid",
+            edit["op_id"],
+            row,
+        )
+        await w.admin.execute(
+            "UPDATE fields SET name = 'later name' WHERE field_id = $1", w.field["a"]
+        )
+        _restarted(w)
+        answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
+        assert answer["op_status"] == {edit["op_id"]: "synced"}
+        assert (await _names(w))["a"] == "later name"
+
+    _run(monkeypatch, None, case)
+
+
+def test_the_same_large_payload_is_not_read_number_by_number(monkeypatch):
+    async def case(w):
+        from api import offline_pending_db
+
+        sent = _seen_there(w.field["a"])
+        sent["payload"]["value"] = [n / 7 for n in range(2000)]
+
+        def slow(content):
+            raise AssertionError("the same text needs no reading by value")
+
+        w.mp.setattr(offline_pending_db, "_by_value", slow)
+        for _ in range(2):
+            answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+            assert answer["op_status"] == {sent["op_id"]: "synced"}
+            _restarted(w)
+
+    _run(monkeypatch, None, case)
+
+
+def test_an_operation_that_could_not_be_stored_waits_under_its_id(monkeypatch):
+    async def case(w):
+        from api import offline_pending_db
+
+        sent = _seen_there(w.field["a"])
+
+        async def fails(*args, **kwargs):
+            raise ConnectionError("the insert was refused")
+
+        with w.mp.context() as mp:
+            mp.setattr(offline_pending_db, "enqueue_pending", fails)
+            answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+            assert answer["op_status"] == {sent["op_id"]: "queued"} and answer["op_id_taken"] == 0
+        answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+        assert answer["op_status"] == {sent["op_id"]: "synced"}
 
     _run(monkeypatch, None, case)
 

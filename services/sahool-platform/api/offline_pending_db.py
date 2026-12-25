@@ -79,28 +79,28 @@ ORDER BY synced
 """
 
 
-def operation_identity(user_id: object, kind: object, payload: dict | None) -> tuple:
-    """What an operation id stands for: who made it, its kind and its content.
-
-    None of the three is ever updated once stored, so a comparison stays true. Numbers are compared
-    by value, as jsonb keeps them: it gives 1e23 back as an integer, which no float equals. And 1 is
-    not ``true``.
-    """
-
+def _by_value(content: str) -> object:
     def number(text: str) -> tuple:
         return "number", Decimal(text)
 
-    content = json.loads(
-        json.dumps(payload or {}, default=str),
-        parse_int=number,
-        parse_float=number,
-        parse_constant=str,
-    )
-    return str(user_id), _kind_value(kind), content
+    return json.loads(content, parse_int=number, parse_float=number, parse_constant=str)
+
+
+def same_operation(one: tuple, other: tuple) -> bool:
+    """Whether two ``(author, kind, payload)`` are the one operation that an id stands for.
+
+    None of the three is ever updated once stored, so the answer stays true. Numbers are compared
+    by value, as jsonb keeps them: it gives 1e23 back as an integer, which no float equals. And 1 is
+    not ``true``. That reading is slow for a large payload, and the same text needs none.
+    """
+    if (str(one[0]), _kind_value(one[1])) != (str(other[0]), _kind_value(other[1])):
+        return False
+    texts = [json.dumps(made[2] or {}, default=str, sort_keys=True) for made in (one, other)]
+    return texts[0] == texts[1] or _by_value(texts[0]) == _by_value(texts[1])
 
 
 async def stored_operations(conn: asyncpg.Connection, op_ids: list[str]) -> dict[str, dict]:
-    """``{op_id: {"identity": …, "synced": bool}}`` for the ids this tenant has already used.
+    """``{op_id: {"operation": …, "synced": bool}}`` for the ids this tenant has already used.
 
     Another tenant's id is absent (RLS), although the primary key covers every tenant.
     """
@@ -109,7 +109,7 @@ async def stored_operations(conn: asyncpg.Connection, op_ids: list[str]) -> dict
         payload = row["payload"]
         payload = json.loads(payload) if isinstance(payload, str) else payload
         stored[row["op_id"]] = {
-            "identity": operation_identity(row["user_id"], row["kind"], payload),
+            "operation": (row["user_id"], row["kind"], payload),
             "synced": row["synced"],
         }
     return stored

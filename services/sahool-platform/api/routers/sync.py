@@ -31,7 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api import farm_scope, platform_runtime
 from api.api_models import SyncBatchRequest
-from api.offline_pending_db import operation_identity, stored_operations
+from api.offline_pending_db import same_operation, stored_operations
 from api.offline_sync_contracts import (
     build_sync_manifest,
     normalize_offline_operation,
@@ -190,8 +190,9 @@ async def sync(
     # The answer has one status for each id, so one id cannot name two operations of a batch.
     named: dict[str, tuple] = {}
     for sent in incoming:
-        what = operation_identity(user.user_id, sent["kind"], sent["payload"])
-        if sent["op_id"] and named.setdefault(sent["op_id"], what) != what:
+        what = (user.user_id, sent["kind"], sent["payload"])
+        first = named.setdefault(sent["op_id"], what) if sent["op_id"] else what
+        if first is not what and not same_operation(first, what):
             raise HTTPException(400, detail="one offline operation id names two operations")
     # نطاق المزارع يُسأل قبل إدخال أيّ عمليّة؛ إن تعذّر ⇒ 503 والعمليّات تبقى عند العميل.
     try:
@@ -202,8 +203,8 @@ async def sync(
         raise
     except Exception as exc:  # noqa: BLE001
         raise _db_unavailable("المزامنة", exc) from exc
-    # The queue in memory does not outlive a restart: the ids already used are read as stored,
-    # before anything is queued.
+    # LEGACY_OK: the queue in memory does not outlive a restart, so the ids already used are read
+    # as stored, before anything is queued.
     stored: dict[str, dict] = {}
     if named and platform_runtime._DB_POOL is not None:
         try:
@@ -236,12 +237,11 @@ async def sync(
 
         if normalized.get("op_id"):
             existing = _OFFLINE_QUEUE.find_operation(tenant_id, normalized["op_id"])
-            identity = operation_identity(user.user_id, kind, normalized["payload"])
+            what = (user.user_id, kind, normalized["payload"])
             known = stored.get(normalized["op_id"])
-            if (known and known["identity"] != identity) or (
+            if (known and not same_operation(known["operation"], what)) or (
                 existing is not None
-                and operation_identity(existing.user_id, existing.kind, existing.payload)
-                != identity
+                and not same_operation((existing.user_id, existing.kind, existing.payload), what)
             ):
                 op_ids.append(normalized["op_id"])
                 taken_status[normalized["op_id"]] = OP_ID_TAKEN
@@ -345,11 +345,12 @@ async def sync(
             for op in batch:
                 if op.op_id in kept and (
                     op.op_id not in owners
-                    or owners[op.op_id]["identity"]
-                    != operation_identity(op.user_id, op.kind, op.payload)
+                    or not same_operation(
+                        owners[op.op_id]["operation"], (op.user_id, op.kind, op.payload)
+                    )
                 ):
-                    # Not kept in memory either: the id is the other operation's, here too.
-                    _OFFLINE_QUEUE.discard(tenant_id, op.op_id)
+                    # LEGACY_OK: not kept in memory either, the id is the other operation's.
+                    _OFFLINE_QUEUE.discard(tenant_id, op)
                     op_status[op.op_id] = OP_ID_TAKEN
                     continue
                 # مطالبة ذرّيّة pending→processing: عامل واحد فقط يفوز بالصفّ (حارس
@@ -463,7 +464,7 @@ async def sync(
         reason = f"⚠️ طابور المزامنة ممتلئ: تعذّر قبول {queue_full} عمليّة"
     elif not batch:
         reason = f"⛔ {forbidden} عمليّة مرفوضة لنقص الصلاحية"
-    elif pending_retry == 0 and conflicted == 0 and queue_full == 0:
+    elif pending_retry == 0 and conflicted == 0 and queue_full == 0 and taken == 0:
         reason = f"✅ {synced} عمليّة sync بنجاح"
     else:
         reason = f"⚠️ {synced} sync، {pending_retry} معلّقة لإعادة المحاولة"
