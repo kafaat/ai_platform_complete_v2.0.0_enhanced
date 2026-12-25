@@ -978,6 +978,11 @@ v316_automatic_as_applied_producer.sql
 #   commissioning tests (ADR-0060); irrigation_valves.binding_changed_at. Additive; no new table or
 #   writer; RLS unchanged. Before v240.
 v321_valve_flow_and_field_soak_records.sql
+# Field-season evidence. Apply after v227 and v281, before final RLS convergence.
+v330_season_learning_refresh.sql
+v331_harvest_reconciliation.sql
+v332_harvest_outcome_links.sql
+v333_harvest_farm_snapshot.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

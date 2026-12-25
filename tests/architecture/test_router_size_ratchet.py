@@ -59,7 +59,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 3872 → 3866: merge/split geometry validation moved to api.field_models.
     # 3864 → 3843 (farm scope): the event read of the field history, with its farm condition, moved
     # to api.field_context.read_field_history.
-    "services/sahool-platform/api/routers/fields.py": 3843,
+    # 3843 → 3842: verified harvest and scoped economics are projected by api.harvest_models.
+    "services/sahool-platform/api/routers/fields.py": 3842,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
@@ -98,8 +99,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # models moved to api.api_models, more than offsetting it.
     # Budget and revenue totals are now resolved once at the request boundary.
     # 950 → 942 (DATA-03): ownership and scope-consistency checks moved to api.farm_ledger_amounts.
-    # 942 → 941 (farm scope, ADR-0053): the two list filters share one rule in api.farm_scope.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 941,
+    # 942 → 930: validated revenue and posting arguments now live on their request models.
+    # 930 → 929 (farm scope, ADR-0053): the two list filters share one rule in api.farm_scope.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 929,
     # 920 → 917: shared authoritative-response validation lives with the decision client.
     # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
     # tenant, uses that shared validation instead of an inline copy.
@@ -107,9 +109,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
     # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
     # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
-    # 850 → 832 (farm scope): storing the source of a manual irrigation plan, with its farm check,
-    # moved to api.farm_scope.store_manual_source.
-    "services/sahool-platform/api/routers/decision_review.py": 832,
+    # 850 → 829 (farm scope): storing the source of a manual irrigation plan, with its farm check,
+    # moved to api.farm_scope.store_manual_source; (ADR-0058) the execute call beside the water it holds.
+    "services/sahool-platform/api/routers/decision_review.py": 829,
 }
 
 

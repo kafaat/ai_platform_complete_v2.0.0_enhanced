@@ -341,23 +341,19 @@ async def create_authorized_execution_request(
     req: ExecutionRequest,
     user: UserSchema = Depends(require_permission(Permission.DECISION_EXECUTE)),
 ):
-    """WX-10.11a thin BFF; persists one queued task/equipment execution request."""
-    from api.decision_service_client import create_execution_request as ds_create_execution_request
+    """One queued execution request; ADR-0058: a well field's opening first holds its water."""
+    from api.irrigation_automatic_reservation import execute_dispatch_authorization, request_state
 
     await farm_scope.require_visible_opening(user, req)
     await refuse_opening_on_blocked_water(req, user)
-    try:
-        result = await farm_scope.granted(
-            user, ds_create_execution_request, decision_id=req.decision_id
-        )(
-            dispatch_authorization_id,
-            req.model_dump(),
-            tenant_id=str(user.tenant_id) if user.tenant_id else None,
-            requested_by=user.user_id,
-        )
+    call = farm_scope.granted(user, execute_dispatch_authorization, decision_id=req.decision_id)
+    try:  # the farm is asked before any water is held
+        result = await call(dispatch_authorization_id, req.model_dump(), user=user)
     except HTTPException as exc:
-        unavailable = "decision-service execution unavailable"
-        _reraise(exc, unavailable, user, "dispatch authorization not found")
+        farm_scope.refuse_mismatch(user, exc, "dispatch authorization not found")
+        if exc.status_code == 502:  # the farm question; a 503 names its own reason
+            raise HTTPException(503, "decision-service execution unavailable") from exc
+        raise
     require_authoritative_response(
         result,
         tenant_id=str(user.tenant_id),
@@ -367,7 +363,7 @@ async def create_authorized_execution_request(
         target_type=req.target_type,
         target_id=req.target_id,
         operation_type=req.operation_type,
-        execution_state="queued",
+        execution_state=request_state(result),
         requested_by=user.user_id,
         required=("execution_request_id", "requested_at"),
         proof_name="execution request",
@@ -381,9 +377,10 @@ async def create_authorized_execution_request(
         "target_type": result["target_type"],
         "target_id": result["target_id"],
         "operation_type": result["operation_type"],
-        "state": "queued",
+        "state": result["execution_state"],
         "replay": bool(result.get("replay", False)),
         "requested_at": result["requested_at"],
+        **({"water_reservation": held} if (held := result.get("water_reservation")) else {}),
     }
 
 

@@ -393,6 +393,19 @@ async def test_an_unacked_published_command_expires(runtime, tenants):
     )
 
 
+def _decision_claim(path: str, *, replay: bool) -> dict:
+    return {
+        "accepted": True,
+        "replay": replay,
+        "claim_age_s": 0.0,
+        "authoritative": True,
+        "persisted": True,
+        "execution_request_id": path.split("/")[-2],
+        "plan_window_remaining_s": None,
+        "later_close_requested_at": None,
+    }
+
+
 async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ack(
     runtime, tenants, monkeypatch
 ):
@@ -400,6 +413,8 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
     published) under the id the wire carries, so the device's signed v2 ack moves it to
     device_acked under RLS and the v238 trigger. Before, no row existed and the ack was dropped
     as unknown_command."""
+    from unittest.mock import AsyncMock
+
     a, _b = tenants
     master = "v238-live-master-NOT-FOR-PRODUCTION-" + "m" * 16
     monkeypatch.setenv("CMD_HMAC_MASTER_KEY", master)
@@ -418,6 +433,7 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
     }
     receipts: list[str] = []
     seen_at_publish: list[str | None] = []
+    claimed = False
 
     class _Resp:
         def __init__(self, status_code, body=None):
@@ -428,8 +444,13 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
             return self._body
 
     async def decision(_client, method, path, _tenant, json_body=None):
+        nonlocal claimed
         if method == "GET":
             return _Resp(200, {"items": [] if "recovery" in path else [item]})
+        if path.endswith("/claim"):
+            response = _Resp(200, _decision_claim(path, replay=claimed))
+            claimed = True
+            return response
         if path.endswith("/receipt"):
             receipts.append(json_body["receipt_status"])
         return _Resp(200)
@@ -440,15 +461,18 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
     async def clear(*_a, **_k):
         return False, None
 
-    async def publish(device_id, command, payload, *, command_id=None, **_kw):
+    async def publish(device_id, command, payload, *, command_id=None, before_publish, **_kw):
+        assert await before_publish()
         row = await _row(a, command_id)
         seen_at_publish.append(row["delivery_state"] if row else None)
         return True
 
+    water_owner = AsyncMock(return_value=None)
     monkeypatch.setattr(runtime, "_decision_request", decision)
     monkeypatch.setattr(runtime, "_validate_dispatch_device", device_ok)
     monkeypatch.setattr(runtime, "is_actuation_halted", clear)
     monkeypatch.setattr(runtime, "send_mqtt_command", publish)
+    monkeypatch.setattr(runtime, "_water_preopen_blocker", water_owner)
     monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "live-delivery-key")
 
     processed = await runtime.run_dispatch_consumer_once(None, a, allowlist={"low"})
@@ -491,14 +515,15 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
     finally:
         await conn.close()
     assert seen_at_publish == ["queued"]
+    assert water_owner.await_count == 2
     assert n == 1, f"recovery duplicated the command row ({n})"
     assert (await _row(a, idem))["delivery_state"] == "device_acked", "acked state regressed"
 
 
 @pytest.fixture
 def dispatch_case(runtime, monkeypatch):
-    """Real queue/outcome transactions and signed wire messages. Only the broker and
-    upstream decision/device inputs are synthetic."""
+    """Real queue/outcome transactions and signed wire messages. The broker and
+    upstream decision, device and water-authorization inputs are synthetic."""
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -520,6 +545,8 @@ def dispatch_case(runtime, monkeypatch):
             return SimpleNamespace(
                 status_code=200, json=lambda: {"items": [item] if "recovery" in path else []}
             )
+        if path.endswith("/claim"):
+            return SimpleNamespace(status_code=200, json=lambda: _decision_claim(path, replay=True))
         if path.endswith("/receipt"):
             receipts.append(json_body)
         return SimpleNamespace(status_code=200, json=dict)
@@ -551,14 +578,33 @@ def dispatch_case(runtime, monkeypatch):
     monkeypatch.setattr(runtime, "is_actuation_halted", AsyncMock(return_value=(False, None)))
     monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "test-fixture-key")
     monkeypatch.setattr(runtime, "MQTTClient", Broker)
+    water_preopen = AsyncMock(return_value=None)
+    monkeypatch.setattr(runtime, "_water_preopen_blocker", water_preopen)
     return SimpleNamespace(
         run=run,
+        water_preopen=water_preopen,
         item=item,
         messages=messages,
         receipts=receipts,
         states=queued_at_publish,
         cid=item["execution_request_id"],
     )
+
+
+async def test_queue_gate_records_water_refusal_without_publishing(dispatch_case, tenants):
+    case = dispatch_case
+    tenant, _ = tenants
+    case.water_preopen.return_value = "water_salinity_gate_blocked"
+
+    await case.run(tenant)
+
+    case.water_preopen.assert_awaited_once()
+    assert case.messages == []
+    assert case.receipts[-1]["receipt_status"] == "failed"
+    receipt = case.receipts[-1]["receipt_payload"]
+    assert receipt["device_validation"] == "water_salinity_gate_blocked"
+    assert receipt["published"] is False
+    assert (await _row(tenant, case.cid))["delivery_state"] == "publish_failed"
 
 
 async def test_queue_gate_concurrent_recovery_and_tenant_isolation(dispatch_case, tenants):

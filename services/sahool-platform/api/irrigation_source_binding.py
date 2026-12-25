@@ -40,9 +40,9 @@ No second allocation store and no second reservation lifecycle exist here:
   adds every outstanding reservation charged to the same aquifer under that lock. The governed entry
   point ``irrigation_authoritative_reservation.reserve_authoritative_intent`` passes it for
   every field that draws on a well (approved budgets only, planned ``budget_digest``
-  required); that entry point itself has no production caller yet, and
-  ``settle_aquifer_reservation`` / ``revoke_aquifer_budget`` have none either: no production
-  path moves a reservation to ``active`` or ``released``
+  required). Its callers are manual irrigation (ADR-0046) and, behind
+  ``AUTOMATIC_IRRIGATION_RESERVATION_ENABLED``, automatic irrigation (ADR-0058); both settle
+  through ``settle_aquifer_reservation``. ``revoke_aquifer_budget`` has no production caller
   (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
 * ``settle_aquifer_reservation`` moves one reservation's proven volume into
   ``daily_used_m3`` and the reservation ``active → released`` (v205 transition function) in
@@ -151,6 +151,7 @@ async def aquifer_allocation_blocker(
     start: datetime,
     end: datetime,
     season_id: str | None = None,
+    raise_on_read_error: bool = False,
 ) -> str | None:
     """Block unresolved well allocation, including a current-season persisted well graph."""
     import asyncpg
@@ -191,6 +192,8 @@ async def aquifer_allocation_blocker(
                 season_id,
             )
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        if raise_on_read_error:
+            raise
         return "water_source_binding_unresolved"
     if has_well is None:
         return "water_source_binding_unresolved"
@@ -204,10 +207,13 @@ async def source_assignment_transition_blocker(
     tenant_id: str,
     start: datetime,
     end: datetime,
+    expected_source_ids: set[str] | None = None,
+    raise_on_read_error: bool = False,
 ) -> str | None:
     """A single source proof cannot authorize a window spanning an assignment change.
 
-    The interval is half-open. A boundary at its end does not affect the plan.
+    The interval is half-open. A boundary at its end does not affect the plan. If the
+    caller supplied the sources from a prior quality read, also reject a changed binding.
     This is a conservative planning guard, not a reservation or a forecast of quality.
     """
     import asyncpg
@@ -226,14 +232,26 @@ async def source_assignment_transition_blocker(
                       (a.valid_from > $2 AND a.valid_from < $3)
                       OR (a.valid_to > $2 AND a.valid_to < $3)
                   )
+            ) OR (
+                $5::text[] IS NOT NULL AND ARRAY(
+                    SELECT DISTINCT a.water_source_id::text
+                    FROM field_irrigation_source_assignments a
+                    WHERE a.tenant_id = ($4::text)::uuid AND a.field_id = $1
+                      AND a.status = 'active' AND a.valid_from <= $2
+                      AND (a.valid_to IS NULL OR a.valid_to > $2)
+                    ORDER BY a.water_source_id::text
+                ) <> $5::text[]
             ) END
             """,
             field_id,
             start,
             end,
             str(tenant_id),
+            None if expected_source_ids is None else sorted(expected_source_ids),
         )
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        if raise_on_read_error:
+            raise
         return "water_source_binding_unresolved"
     if changed is True:
         return "water_source_assignment_changes_in_horizon"
@@ -702,6 +720,18 @@ async def _unbooked_use_m3(conn: Any, tenant_id: str, budget: Any) -> Decimal:
                 budget["period_end"],
             )
         total += max(Fraction(0), used - held)
+    from api.irrigation_automatic_reservation import unbooked_automatic_use_m3
+
+    # ADR-0058: the automatic path records its own; one term here, never a second subtraction.
+    total += Fraction(
+        await unbooked_automatic_use_m3(
+            conn,
+            tenant_id=str(tenant_id),
+            shared_resource_id=budget["shared_resource_ref"],
+            period_start=budget["period_start"],
+            period_end=budget["period_end"],
+        )
+    )
     return _round_up(total)
 
 

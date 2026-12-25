@@ -7,6 +7,8 @@
 BEGIN;
 SET LOCAL lock_timeout = '15s';
 SET LOCAL row_security = off;
+-- Freeze both evidence sources before checking whether the schema can be reversed.
+LOCK TABLE irrigation_commissioning_tests_v2, irrigation_valves IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 BEGIN

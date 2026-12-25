@@ -45,6 +45,7 @@ class FieldAiContextPack(BaseModel):
     generated_at: str
     field_profile: dict[str, Any] = Field(default_factory=dict)
     active_season: dict[str, Any] | None = None
+    last_verified_harvest: dict[str, Any] | None = None
     crop_knowledge: dict[str, Any] = Field(default_factory=dict)
     imagery_timeline: dict[str, Any] = Field(default_factory=dict)
     weather_history: dict[str, Any] = Field(default_factory=dict)
@@ -643,6 +644,9 @@ async def field_ai_context_pack(
         ai_policy_row = await load_tenant_ai_policy_row(conn, str(user.tenant_id))
 
         approved_soil_lab = await lab_store.read_approved_soil_lab(conn, user, field_id, warnings)
+        from api.harvest_models import read_harvest_context
+
+        harvest, _ = await read_harvest_context(conn, user, field_id)
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
     imagery, weather, operation_windows, outcomes = await _owner_reads(
@@ -668,6 +672,7 @@ async def field_ai_context_pack(
         "generated_at": datetime.now(UTC).isoformat(),
         "field_profile": field_profile,
         "active_season": active_season,
+        "last_verified_harvest": harvest,
         "crop_knowledge": crop_knowledge,
         "imagery_timeline": imagery,
         "weather_history": weather,

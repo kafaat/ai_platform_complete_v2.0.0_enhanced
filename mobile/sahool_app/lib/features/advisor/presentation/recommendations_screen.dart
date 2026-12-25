@@ -386,6 +386,7 @@ class _EngineSectionState extends State<_EngineSection> {
       crop: crop,
       fieldId: widget.field.id,
       farmId: widget.field.farmId,
+      seasonId: rec.seasonId,
       recommendationId: rec.recId,
       predictedYieldTHa: rec.predictedYieldTHa,
     );
@@ -476,7 +477,7 @@ class _EngineSectionState extends State<_EngineSection> {
             padding: const EdgeInsets.only(top: SahoolSpacing.sm),
             child: EngineRecommendationCard(
               rec: rec,
-              onAccept: rec.delivered ? () => _feedback(true, rec) : null,
+              onAccept: rec.canAccept ? () => _feedback(true, rec) : null,
               onReject: rec.delivered ? () => _feedback(false, rec) : null,
               onDetails: rec.recId == null || !rec.delivered
                   ? null

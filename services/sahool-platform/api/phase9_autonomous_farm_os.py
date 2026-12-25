@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api.phase_runtime_store import (
+    _pool,
+    _set_rls_tenant,
     _uuid,
     persist_iot_dispatch_batch,
     persist_model_version,
@@ -21,6 +23,7 @@ from api.phase_runtime_store import (
     persist_phase9_plan,
     persist_phase9_verification,
     persist_runtime_event,
+    tenant_id_from_request,
 )
 from api.service_token_auth import _require_service_token
 from shared.autonomous_farm_os_phase9 import (
@@ -226,6 +229,33 @@ def preview_iot_dispatch(req: IotDispatchRequest) -> dict[str, Any]:
     )
 
 
+async def _refuse_ungoverned_irrigation(request: Request, plan: dict[str, Any]) -> None:
+    """ADR-0058: with automatic reservations on, a well field is irrigated only through its
+    dispatch authorization. This queue carries neither an authorization nor a volume."""
+    from api.irrigation_automatic_reservation import (
+        AutomaticReservationRefused,
+        automatic_reservation_enabled,
+        refuse_ungoverned_irrigation,
+    )
+
+    commands = [c.get("command") for c in plan.get("commands") or [] if isinstance(c, dict)]
+    if not automatic_reservation_enabled() or not any(
+        isinstance(c, dict) and c.get("operation") == "apply_irrigation" for c in commands
+    ):
+        return
+    pool = _pool(request)
+    tenant = _uuid(plan.get("tenant_id") or tenant_id_from_request(request))
+    field = _uuid(plan.get("field_id"))
+    if pool is None or tenant is None or field is None:
+        return  # Nothing is queued without them (persist_iot_dispatch_batch).
+    async with pool.acquire() as conn, conn.transaction():
+        await _set_rls_tenant(conn, tenant)
+        try:
+            await refuse_ungoverned_irrigation(conn, tenant_id=str(tenant), field_id=str(field))
+        except AutomaticReservationRefused as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
 @router.post("/iot/dispatch/simulate")
 async def simulate_iot_dispatch(req: IotDispatchRequest, request: Request) -> dict[str, Any]:
     """Dispatch through the fail-safe IoT adapter contract and persist/audit it.
@@ -234,6 +264,7 @@ async def simulate_iot_dispatch(req: IotDispatchRequest, request: Request) -> di
     creates the dispatch batch contract and never produces physical movement
     unless an adapter is explicitly real and physical_actuation_enabled=true.
     """
+    await _refuse_ungoverned_irrigation(request, req.execution_plan)
     prepared = build_dispatch_envelopes(
         req.execution_plan,
         adapter_config=req.adapter_config,

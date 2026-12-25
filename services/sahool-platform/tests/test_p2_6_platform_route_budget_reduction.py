@@ -52,6 +52,8 @@ def test_platform_domain_route_budget_remains_unchanged_after_infra_exclusion():
     # WAT-11: the authorized writer of observed water quality samples.
     # DW-01/DW-02 (#1999): the platform becomes the only writer of notification_delivery and
     # market_sales_listings; the agent and the MCP server call one internal route each.
+    # One for one (owner's decision 2026-12-24): GET /api/v1/harvest-lots/{id} had no caller and its
+    # data is in /traceability; its place goes to POST .../seasons/{id}/harvest-reconciliation.
     assert len(raw) == 627, f"raw platform routes: {len(raw)}"
     assert len(infrastructure) == 4, f"infrastructure routes: {len(infrastructure)}"
     assert len(domain) == 623, f"domain routes: {len(domain)}"

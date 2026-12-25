@@ -1,15 +1,4 @@
-"""api/routers/recommendations.py — التوصيات (Recommendations)
-===============================================================
-شريحة من تفكيك ``api/main.py`` إلى وحدات ``APIRouter`` (نمط P0).
-
-سلوك محفوظ بالكامل: مسارات/أذونات/مخرجات/مخطّط OpenAPI مطابقة تماماً لما كان
-في ``main.py`` — نُقلت الدوالّ السبع حرفيّاً مع تغيير ``@app`` إلى ``@router``.
-
-الاعتماديّات المشتركة (التبعيات/النماذج/المساعِدات) تبقى مُعرَّفة في ``api.main``
-وتُستورَد من هنا تفادياً لكسر ``_rebuild_pydantic_models`` واستيرادات الاختبارات.
-لتفادي الاستيراد الدائريّ: ``api.main`` يستورد هذا الموجِّه في نهايته فقط (بعد
-تعريف كلّ التبعيات/النماذج)، فيُحلّ الاستيراد.
-"""
+"""توصيات الحقول، وإثبات سياقها الزراعي، وتسجيل نتائجها للتعلّم."""
 
 from __future__ import annotations
 
@@ -20,10 +9,8 @@ from core.api_adapter import ApiRequest, handle_recommendation_request
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.outcome_reconciler import (
-    OutcomeLabelConflict,
     authoritative_outcome_label_refusal,
     recommendation_outcome_write_action,
-    reconcile_recommendation_outcome_labels,
 )
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
@@ -34,23 +21,25 @@ from api.connection_lease import TenantConnectionLease
 from api.decision_service_client import (
     record_recommendation_outcome as _mirror_recommendation_outcome_to_service,
 )
-
-# ApiRequest/handle_recommendation_request تُستورَدان مباشرةً من core.api_adapter —
-# نفس الرمزين اللذين كان main يستوردهما (نُقل استيرادهما هنا لإزالة F401 من main
-# بعد نقل دالّتي التوصية).
 from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
 from api.farm_scope import (
     ON_VISIBLE_RECOMMENDATION,
-    enforcement_requested,
     on_the_fields_farm,
     refuse_ungranted_recommendation_outcome,
 )
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
+from api.harvest_models import attach_yield_forecast
 from api.idempotency import _idem_key, _idempotent, model_digest
+from api.learning_feedback import (
+    check_prior_outcome,
+    lock_existing_outcome,
+    require_outcome_farm,
+)
+from api.learning_feedback import server_outcome_labels as _server_outcome_labels
 from api.platform_runtime import (
     _db_unavailable,
     _emit_domain_event,
@@ -97,10 +86,7 @@ def _numeric_indicator_map(raw: dict | None) -> dict:
 async def _persist_recommendation_on_connection(
     conn, user: UserSchema, req: RecommendationRequest, enriched: dict
 ) -> bool:
-    """Persist one recommendation and its outbox event on an existing connection.
-
-    Returns whether a row was written (``False`` only when there is no ``rec_id``).
-    """
+    """Persist the recommendation and its outbox event when a rec_id exists."""
     rec_id = enriched.get("rec_id")
     if not rec_id:
         return False
@@ -352,6 +338,7 @@ async def recommendations_for_field(
     resp = handle_recommendation_request(api_req)
     enriched = getattr(resp, "enriched", None)
     persisted = False
+    issued_season = None
     if enriched:
         # A failed load degrades HONESTLY: the response still carries the context key,
         # carrying an explicit limitation. Omitting the key on failure would make
@@ -383,17 +370,27 @@ async def recommendations_for_field(
                     ),
                 }
                 _record_canonical_context(enriched, canonical_context)
+                await attach_yield_forecast(
+                    conn, user, req, enriched, canonical_context["season_id"]
+                )
                 # Same connection ⇒ the recommendation row and its outbox event commit
                 # with the snapshot the lineage above was read from.
                 persisted = await _persist_recommendation(user, req, enriched, conn=conn)
+                if persisted:
+                    issued_season = canonical_context.get("season_id")
         except Exception:  # noqa: BLE001 — best-effort persistence remains non-fatal
             logger.warning("canonical context transaction failed", exc_info=True)
             _record_canonical_context(enriched, canonical_context)
             # The row was written inside the transaction that just failed: it did not commit.
             persisted = False
-        return JSONResponse(
-            status_code=resp.status_code, content=with_persisted_flag(resp.body, persisted)
-        )
+        content = with_persisted_flag(resp.body, persisted)
+        if persisted and issued_season and isinstance(content, dict):
+            content["season_id"] = issued_season
+            if enriched.get("delivered") and "yield_forecast" in (
+                enriched.get("base_recommendation") or {}
+            ):
+                content["recommendation"] = enriched["base_recommendation"]
+        return JSONResponse(status_code=resp.status_code, content=content)
     return JSONResponse(status_code=resp.status_code, content=resp.body)
 
 
@@ -535,28 +532,6 @@ def generate_crop_candidates(
     return generate_candidates(objs, g, top_n=top_n)
 
 
-async def _server_outcome_labels(conn, req: OutcomeRecordRequest) -> dict:
-    """تسميتا التعلّم من التوصية المُخزَّنة (F4): التوقّع يُقرأ منها والنضج يُشتقّ من طوابعها."""
-    stored = None
-    if req.recommendation_id:
-        stored = await conn.fetchrow(
-            "SELECT field_id, crop, recommendation, issued_at, created_at FROM recommendations "
-            "WHERE rec_id = $1 ORDER BY created_at DESC LIMIT 1",
-            req.recommendation_id,
-        )
-    try:
-        return reconcile_recommendation_outcome_labels(
-            stored=dict(stored) if stored is not None else None,
-            client_predicted=req.predicted_yield_t_ha,
-            client_matured=req.matured_within_lag,
-            actual=req.actual_yield_t_ha,
-            crop=req.crop,
-            field_id=req.field_id,
-        )
-    except OutcomeLabelConflict as e:
-        raise HTTPException(status_code=422, detail=e.detail) from e
-
-
 async def _cutover_outcome_labels(user, req: OutcomeRecordRequest) -> dict:
     """S4 cutover: reconcile labels against the sealed recommendation before the only write.
 
@@ -566,12 +541,9 @@ async def _cutover_outcome_labels(user, req: OutcomeRecordRequest) -> dict:
     unavailable ⇒ 503 and no write, never a fall back to client labels.
     """
     try:
-        if not req.recommendation_id and not enforcement_requested():
-            labels = await _server_outcome_labels(None, req)  # nothing sealed: stays unverified
-        else:
-            async with tenant_connection(user) as conn:
-                await refuse_ungranted_recommendation_outcome(conn, user, req)
-                labels = await _server_outcome_labels(conn, req)
+        async with tenant_connection(user) as conn:
+            await refuse_ungranted_recommendation_outcome(conn, user, req)
+            labels = await _server_outcome_labels(conn, req)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -587,13 +559,7 @@ async def record_recommendation_outcome(
     idem: str | None = Depends(_idem_key),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ):
-    """Record one recommendation outcome without a dual-authoritative cutover window.
-
-    Before S4 cutover the platform remains authoritative and mirrors best-effort. Once the
-    fully-gated ``decision_service_sor`` mode is effective, this endpoint performs **no**
-    platform DB write: decision-service must persist authoritatively and return the stable
-    compatibility ``outcome_id``. A non-authoritative/mirror acknowledgement is rejected.
-    """
+    """Record with one authoritative writer. Cutover requires its durable outcome_id."""
     if req.matured_within_lag and req.actual_yield_t_ha is None:
         raise HTTPException(
             status_code=422,
@@ -621,6 +587,7 @@ async def record_recommendation_outcome(
         # S4: decision-service is the sole WRITER. Labels are reconciled (read only) first.
         labels = await _cutover_outcome_labels(user, req)
         service_payload["metadata"].update(labels)
+        service_payload["season_id"] = labels["season_id"]
         service_result = await _mirror_recommendation_outcome_to_service(
             service_payload,
             tenant_id=str(user.tenant_id),
@@ -649,73 +616,11 @@ async def record_recommendation_outcome(
             await refuse_ungranted_recommendation_outcome(conn, user, req)
 
             async def _work():
-                assert_platform_may_write_decision_sor("recommendation_outcomes")
-                labels = await _server_outcome_labels(conn, req)
-                service_payload["metadata"].update(labels)
-                pred, matured = labels["predicted_yield_t_ha"], labels["matured_within_lag"]
-                if req.recommendation_id:
-                    # (المستأجِر، recommendation_id) ⇒ صفٌّ واحد: الإعادة لا تُضاعف العيّنة (F4).
-                    await conn.execute(
-                        "SELECT pg_advisory_xact_lock(hashtext($1))",
-                        f"reco-outcome:{user.tenant_id}:{req.recommendation_id}",
-                    )
-                    from api.learning_feedback import existing_recommendation_outcome
+                return await _record_platform_outcome(conn, req, user, service_payload)
 
-                    existing = await existing_recommendation_outcome(
-                        conn, str(user.tenant_id), req.recommendation_id
-                    )
-                    action = recommendation_outcome_write_action(
-                        dict(existing) if existing else None,
-                        actual_yield_t_ha=req.actual_yield_t_ha,
-                    )
-                    if action == "conflict":
-                        raise HTTPException(status_code=409, detail="outcome_already_recorded")
-                    if action == "replay":
-                        return {
-                            "outcome_id": existing["outcome_id"],
-                            "recorded": True,
-                            "replayed": True,
-                            **labels,
-                        }
-                    if action == "complete":
-                        await conn.execute(
-                            """UPDATE recommendation_outcomes
-                               SET actual_yield_t_ha = $2, predicted_yield_t_ha = $3,
-                                   accepted = $4, matured_within_lag = $5,
-                                   outcome_recorded_at = now()
-                               WHERE outcome_id = $1""",
-                            existing["outcome_id"],
-                            req.actual_yield_t_ha,
-                            pred,
-                            req.accepted,
-                            matured,
-                        )
-                        return {
-                            "outcome_id": existing["outcome_id"],
-                            "recorded": True,
-                            "completed_pending": True,
-                            **labels,
-                        }
-                row = await conn.fetchrow(
-                    """INSERT INTO recommendation_outcomes
-                           (tenant_id, field_id, farm_id, season_id, crop, recommendation_id,
-                            predicted_yield_t_ha, actual_yield_t_ha, accepted, matured_within_lag,
-                            outcome_recorded_at)
-                       VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-                               CASE WHEN $8::numeric IS NOT NULL THEN now() ELSE NULL END)
-                       RETURNING outcome_id""",
-                    str(getattr(user, "tenant_id", "")),
-                    req.field_id,
-                    req.farm_id,
-                    req.season_id,
-                    req.crop,
-                    req.recommendation_id,
-                    pred,
-                    req.actual_yield_t_ha,
-                    req.accepted,
-                    matured,
-                )
-                return {"outcome_id": row["outcome_id"], "recorded": True, **labels}
+            async def _present(cached):
+                await require_outcome_farm(conn, user, req.field_id, cached.get("farm_id"))
+                return cached
 
             if idem:
                 result = await _idempotent(
@@ -723,6 +628,7 @@ async def record_recommendation_outcome(
                     idem,
                     _work,
                     command_type="recommendation.outcome.record",
+                    present_replay=_present,
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"field_id": req.field_id, "crop": req.crop},
@@ -735,9 +641,11 @@ async def record_recommendation_outcome(
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("تسجيل نتيجة التوصية", e) from e
 
-    # Mirror only after the authoritative platform transaction has committed. It can never
-    # turn into a second authority because decision-service reports authoritative=false while
-    # its SoR gate is disabled.
+    # A cached command skipped the verified write. Never mirror the raw request on replay.
+    result["authoritative_store"] = "sahool-platform"
+    result.setdefault("replayed", False)
+    if req.recommendation_id is None or "prediction_source" not in service_payload["metadata"]:
+        return result
     try:
         await _mirror_recommendation_outcome_to_service(
             service_payload,
@@ -746,9 +654,101 @@ async def record_recommendation_outcome(
     except Exception:  # noqa: BLE001 — pre-cutover mirror is fail-soft by contract
         logger.warning("recommendation outcome mirror failed", exc_info=True)
 
-    result["authoritative_store"] = "sahool-platform"
-    result.setdefault("replayed", False)
     return result
+
+
+async def _record_platform_outcome(
+    conn, req, user, service_payload=None, *, measured_at: str | None = None
+) -> dict:
+    """Write under the caller's tenant transaction, including measured-harvest reconciliation."""
+    assert_platform_may_write_decision_sor("recommendation_outcomes")
+    tenant = str(user.tenant_id)
+    existing = await lock_existing_outcome(conn, tenant, req)
+    prior = existing["season_id"] if existing and req.season_id is None else None
+    labels = (
+        await _server_outcome_labels(conn, req)
+        if measured_at is None and prior is None
+        else await _server_outcome_labels(conn, req, measured_at=measured_at, legacy_season=prior)
+    )
+    action = recommendation_outcome_write_action(existing, actual_yield_t_ha=req.actual_yield_t_ha)
+    if existing:
+        if measured_at is None and existing["match_count"] == 1:
+            await require_outcome_farm(conn, user, req.field_id, existing["farm_id"])
+        labels = check_prior_outcome(existing, req, labels, action, harvest=measured_at is not None)
+    if service_payload is not None and (not existing or existing["match_count"] == 1):
+        service_payload["metadata"].update(labels)
+        service_payload["season_id"] = labels["season_id"]
+        if existing and "accepted" not in req.model_fields_set:
+            service_payload["metadata"]["accepted"] = existing["accepted"]
+    pred, matured = labels["predicted_yield_t_ha"], labels["matured_within_lag"]
+    farm, season = labels["farm_id"], labels["season_id"]
+    result = {"recorded": True, **labels}
+    if action == "conflict":
+        raise HTTPException(status_code=409, detail="outcome_already_recorded")
+    if action == "replay":
+        outcome_id = existing["outcome_id"]
+        # A matching actual can safely repair an unbound legacy row. A pending
+        # replay may enrich a pending row, never a completed one without its actual.
+        if (
+            existing["season_id"] is None
+            and existing["match_count"] == 1
+            and season is not None
+            and (existing["actual_yield_t_ha"] is None or req.actual_yield_t_ha is not None)
+        ):
+            await conn.execute(
+                """UPDATE recommendation_outcomes
+                   SET season_id=$2, farm_id=COALESCE(farm_id,$3)
+                   WHERE outcome_id=$1 AND tenant_id=$4::uuid AND season_id IS NULL""",
+                outcome_id,
+                season,
+                farm,
+                tenant,
+            )
+            return {**result, "outcome_id": outcome_id, "season_repaired": True}
+        return {
+            **result,
+            "outcome_id": outcome_id,
+            "season_id": existing["season_id"],
+            "replayed": True,
+        }
+    if action == "complete":
+        await conn.execute(
+            """UPDATE recommendation_outcomes
+               SET actual_yield_t_ha=$2, predicted_yield_t_ha=$3,
+                   accepted=COALESCE($4::boolean, accepted), matured_within_lag=$5,
+                   outcome_recorded_at=now(), season_id=$6,
+                   farm_id=COALESCE(farm_id,$7)
+               WHERE outcome_id=$1 AND tenant_id=$8::uuid""",
+            existing["outcome_id"],
+            req.actual_yield_t_ha,
+            pred,
+            req.accepted if "accepted" in req.model_fields_set else None,
+            matured,
+            season,
+            farm,
+            tenant,
+        )
+        return {**result, "outcome_id": existing["outcome_id"], "completed_pending": True}
+    row = await conn.fetchrow(
+        """INSERT INTO recommendation_outcomes
+               (tenant_id, field_id, farm_id, season_id, crop, recommendation_id,
+                predicted_yield_t_ha, actual_yield_t_ha, accepted, matured_within_lag,
+                outcome_recorded_at)
+           VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                   CASE WHEN $8::numeric IS NOT NULL THEN now() ELSE NULL END)
+           RETURNING outcome_id""",
+        tenant,
+        req.field_id,
+        farm,
+        season,
+        req.crop,
+        req.recommendation_id,
+        pred,
+        req.actual_yield_t_ha,
+        req.accepted,
+        matured,
+    )
+    return {**result, "outcome_id": row["outcome_id"]}
 
 
 # مُسجَّل أخيراً عمداً: مسار البارامتر {rec_id} يجب ألّا يسبق المسارات الساكنة
@@ -768,18 +768,23 @@ async def get_recommendation(
     async with tenant_connection(user) as conn:
         row = await conn.fetchrow(
             f"""SELECT rec_id, farm_id, field_id, crop, delivered, reason_ar,
-                      recommendation, cross_reference, provenance, issued_at, created_at
+                      recommendation, cross_reference, provenance, issued_at, created_at,
+                      provenance #>> '{{input_snapshot,canonical_agronomic_context,season_id}}'
+                          AS issued_season_id
                FROM recommendations
                WHERE rec_id = $1 AND {ON_VISIBLE_RECOMMENDATION}
                ORDER BY created_at DESC
                LIMIT 1""",
             rec_id,
         )
+        if row:
+            await require_outcome_farm(conn, user, row["field_id"], row["farm_id"], reading=True)
     if row is None:
         raise HTTPException(status_code=404, detail="recommendation not found")
     return {
         "rec_id": row["rec_id"],
         "farm_id": row["farm_id"],
+        "season_id": row["issued_season_id"],
         "field_id": row["field_id"],
         "crop": row["crop"],
         "delivered": row["delivered"],

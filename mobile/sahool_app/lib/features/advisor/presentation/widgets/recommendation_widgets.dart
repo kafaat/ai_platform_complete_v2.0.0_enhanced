@@ -141,6 +141,7 @@ Future<bool> showOutcomeFeedbackSheet(
   required String crop,
   required String fieldId,
   String? farmId,
+  String? seasonId,
   String? recommendationId,
   double? predictedYieldTHa,
 }) async {
@@ -154,6 +155,7 @@ Future<bool> showOutcomeFeedbackSheet(
         crop: crop,
         fieldId: fieldId,
         farmId: farmId,
+        seasonId: seasonId,
         recommendationId: recommendationId,
         predictedYieldTHa: predictedYieldTHa,
       ),

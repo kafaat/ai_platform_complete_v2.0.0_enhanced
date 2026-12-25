@@ -520,6 +520,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/HarvestEntry.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/HarvestEntry.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/HarvestTraceabilityCard.test.tsx",
     "kind": "web"
   },
@@ -788,10 +796,6 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/components/maphub/ProposalPanelActions.test.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/components/maphub/SceneProvenanceCard.test.tsx",
     "kind": "web"
   },
@@ -806,10 +810,6 @@
   {
     "path": "frontend/src/components/maphub/VraPrescriptionPanel.static.test.ts",
     "kind": "tests"
-  },
-  {
-    "path": "frontend/src/components/maphub/VraPrescriptionPanel.tsx",
-    "kind": "web"
   },
   {
     "path": "frontend/src/components/maphub/captureTime.test.ts",
@@ -1661,6 +1661,10 @@
   },
   {
     "path": "frontend/src/lib/gisTemporalOps.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/lib/harvestEntry.ts",
     "kind": "web"
   },
   {
@@ -2720,6 +2724,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/services/api/harvest.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/services/api/irrigationEngineeringCalculator.ts",
     "kind": "web"
   },
@@ -3185,6 +3193,14 @@
   },
   {
     "path": "migrations/v321_valve_flow_and_field_soak_records.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v331_harvest_reconciliation.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v332_harvest_outcome_links.down.sql",
     "kind": "database"
   },
   {
@@ -5308,6 +5324,10 @@
     "kind": "database"
   },
   {
+    "path": "services/decision-service/migrations/040_unlinked_outcome_observations.sql",
+    "kind": "database"
+  },
+  {
     "path": "services/decision-service/outcome_reconcile.py",
     "kind": "backend"
   },
@@ -5497,10 +5517,6 @@
   },
   {
     "path": "services/decision-service/tests/test_wx10_8_review_queue.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/decision-service/tests/test_wx10_9_execution_plan.py",
     "kind": "tests"
   },
   {
@@ -6988,10 +7004,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/harvest_models.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/high_value_crops.py",
     "kind": "backend"
   },
@@ -7029,10 +7041,6 @@
   },
   {
     "path": "services/sahool-platform/api/irrigation_commissioning_runtime.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/irrigation_dispatch_relay.py",
     "kind": "backend"
   },
   {
@@ -7085,10 +7093,6 @@
   },
   {
     "path": "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
     "kind": "backend"
   },
   {
@@ -11944,6 +11948,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_outcome_history.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_rag_readiness_observation.py",
     "kind": "tests"
   },
@@ -12301,6 +12309,18 @@
   },
   {
     "path": "tests_v9/test_authority_cutover_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_automatic_irrigation_learning_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_automatic_irrigation_reservation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_automatic_irrigation_reservation_edges_live_pg.py",
     "kind": "tests"
   },
   {
@@ -12821,6 +12841,10 @@
   },
   {
     "path": "tests_v9/test_decision_governance.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_decision_harvest_receipt_live_pg.py",
     "kind": "tests"
   },
   {
@@ -13436,6 +13460,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_harvest_calendar.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_harvest_custody_integrity.py",
     "kind": "tests"
   },
@@ -13445,6 +13473,14 @@
   },
   {
     "path": "tests_v9/test_harvest_feedback_product_wiring.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_harvest_outcome_link.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_harvest_reconciliation.py",
     "kind": "tests"
   },
   {

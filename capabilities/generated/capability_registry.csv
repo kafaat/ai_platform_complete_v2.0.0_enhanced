@@ -71,7 +71,7 @@ SOIL-003,Laboratory results,soil,soil-service,active,3,3,runtime_or_workflow_unv
 SOIL-004,pH EC SOM nutrients,soil,soil-service,active,3,3,behavioral_test_linked_runtime_unverified,high,False,SOIL-003
 SOIL-005,Soil water properties,soil,soil-service,active,3,3,behavioral_test_linked_runtime_unverified,medium,False,"SOIL-001,SOIL-004"
 WX-001,Current weather,weather,weather-service,active,3,3,operational_evidence,medium,False,
-WX-002,Weather forecast,weather,weather-service,active,3,3,runtime_or_workflow_unverified,medium,False,WX-010
+WX-002,Weather forecast,weather,weather-service,active,3,3,runtime_or_workflow_unverified,high,False,WX-010
 WX-003,Weather history,weather,weather-service,active,1,1,operational_evidence,medium,False,WX-010
 WX-004,ET0,weather,weather-service,active,2,2,behavioral_test_linked_runtime_unverified,high,False,"WX-001,WX-010"
 WX-005,VPD,weather,weather-service,active,3,3,behavioral_test_linked_runtime_unverified,high,False,"WX-001,WX-010"

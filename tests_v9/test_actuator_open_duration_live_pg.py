@@ -3,8 +3,8 @@
 The rules engine is the one path that reads the opening command from the database
 (``automation_rules.action_payload``, jsonb) and writes its outcome back
 (``device_commands_log``). Measured here with the real pool (``TEST_DATABASE_URL``, NOSUPERUSER
-NOBYPASSRLS), the real registry, the real kill-switch read and the real queue writers; only the
-broker is replaced by a recorder:
+NOBYPASSRLS), the real registry, the real kill-switch read and the real queue writers. The
+broker is replaced by a recorder. Dispatch fixtures supply the upstream Decision and water verdicts:
 
 * a rule that opens without a duration is recorded ``rejected`` (with its reason) and leaves no
   ``queued`` row and nothing on the broker;
@@ -33,6 +33,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import pytest
@@ -166,6 +167,8 @@ async def runtime(monkeypatch):
         _Broker.published = []
         monkeypatch.setattr(mod, "_pool", pool)
         monkeypatch.setattr(mod, "MQTTClient", _Broker)
+        # Synthetic dispatch requests exercise the real queue and broker timing after owner approval.
+        monkeypatch.setattr(mod, "_water_preopen_blocker", AsyncMock(return_value=None))
         monkeypatch.setattr(mod, "ACTUATOR_MODE", "real")
         monkeypatch.setattr(mod, "FEATURE_AUTOMATION_RULES_ACTUATION", "true")
         monkeypatch.setattr(mod, "ACTUATOR_IDEMPOTENCY_MODE", "local")
@@ -672,6 +675,8 @@ async def test_every_path_drops_an_open_past_its_publish_window(
 
     async def stalled(**kw):
         queue = await real(**kw)
+        if queue is None:  # Existing-only lookup found no queue row.
+            return None
         return queue._replace(publish_by=queue.publish_by - runtime.OPEN_PUBLISH_WINDOW_SEC - 1)
 
     monkeypatch.setattr(runtime, "_prepare_publication", stalled)
@@ -690,6 +695,46 @@ async def test_every_path_drops_an_open_past_its_publish_window(
     assert [(r["command"], r["delivery_state"]) for r in await _rows(tenant)] == [
         ("open_valve", "publish_failed")
     ]
+
+
+@pytest.mark.parametrize("stalls_at", ["_validate_dispatch_device", "_overtaking_close"])
+async def test_an_open_claimed_too_long_ago_is_not_sent(
+    runtime, world, dispatch, monkeypatch, stalls_at
+):
+    """The process froze between the claim and the broker (ADR-0058 §10): another actuator may have
+    refused the request since and its water may be back in the share."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    real = getattr(runtime, stalls_at)
+
+    async def stalled(*args, **kw):
+        answer = await real(*args, **kw)
+        await asyncio.sleep(0.6)
+        return answer
+
+    monkeypatch.setattr(runtime, stalls_at, stalled)
+    monkeypatch.setattr(runtime, "OPEN_CLAIM_MAX_AGE_SEC", 0.5)
+    monkeypatch.setattr(runtime, "FEATURE_ACTUATOR_END_CLOSE", "true")
+    [receipt] = (await dispatch(tenant, _item(device, "open", {"duration_sec": 60}))).receipts
+    assert _Broker.published == [] and receipt["receipt_status"] == "failed"
+    said, rows = receipt["receipt_payload"], await _rows(tenant)
+    if stalls_at == "_validate_dispatch_device":
+        assert (said["reason"], said["nothing_sent"], rows) == ("claim_too_old", True, [])
+    else:  # its row was there before: the row, not the receipt, says that nothing was sent
+        assert [r["delivery_state"] for r in rows] == ["publish_failed"]
+        assert "nothing_sent" not in said
+    assert not runtime._checks_owed and not runtime._openings  # nothing to close, now or at its end
+
+    closed = await dispatch(tenant, _item(device, "close", {}))  # a CLOSE has no such limit
+    assert _wire() == ["CLOSE"] and closed.receipts[0]["receipt_status"] == "accepted"
+
+
+async def test_an_open_claimed_in_time_is_sent(runtime, world, dispatch, monkeypatch):
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "OPEN_CLAIM_MAX_AGE_SEC", 10.0)
+    await dispatch(tenant, _item(device, "open", {"duration_sec": 60}))
+    assert _wire() == ["OPEN"]
 
 
 async def test_dispatch_says_so_when_the_outcome_of_an_open_is_unknown(
@@ -1344,6 +1389,19 @@ async def test_the_publisher_takes_a_close_field_from_the_last_read_only(
     assert opened is False and len(_Broker.published) == 1, "an OPEN took its field from the cache"
 
 
+def _decision_claim(path: str, *, replay: bool) -> dict:
+    return {
+        "accepted": True,
+        "replay": replay,
+        "claim_age_s": 0.0,
+        "authoritative": True,
+        "persisted": True,
+        "execution_request_id": path.split("/")[-2],
+        "plan_window_remaining_s": None,
+        "later_close_requested_at": None,
+    }
+
+
 # ── the decision dispatch consumer on the real registry, switch and queue ──
 @pytest.fixture
 def dispatch(runtime, monkeypatch):
@@ -1355,14 +1413,16 @@ def dispatch(runtime, monkeypatch):
         tenant: str, *items: dict, recovery: tuple = (), claim: dict | None = None
     ) -> SimpleNamespace:
         seen = SimpleNamespace(claims=[], receipts=[], processed=0, reasons=[])
+        recovered_ids = {item["execution_request_id"] for item in recovery}
 
         async def decision(_client, method, path, _tenant, json_body=None):
             answer = {}
             if method == "GET":
                 answer = {"items": list(recovery if "/recovery" in path else items)}
             elif path.endswith("/claim"):
+                replay = path in seen.claims or path.split("/")[-2] in recovered_ids
                 seen.claims.append(path)
-                answer = claim or {}
+                answer = {**_decision_claim(path, replay=replay), **(claim or {})}
             elif path.endswith("/receipt"):
                 seen.receipts.append(json_body)
                 seen.reasons.append(json_body["receipt_payload"].get("reason"))
@@ -1991,10 +2051,14 @@ async def test_an_open_beyond_the_page_is_not_sent_after_the_close_that_followed
     victim = _item(device, "open_valve", {"duration_sec": 60})
     others = [_item(f"valve-{n}", "open_valve", {"duration_sec": 60}) for n in range(12)]
     queue, reasons = [close, *others, victim], {}
+    claims = set()
 
     async def decision(_client, method, path, _tenant, json_body=None):
         if method == "GET":
             answer = {"items": [] if "/recovery" in path else queue[:10], "closes_first": True}
+        elif path.endswith("/claim"):
+            answer = _decision_claim(path, replay=path in claims)
+            claims.add(path)
         else:
             answer = {}
             if path.endswith("/receipt"):
@@ -2628,10 +2692,16 @@ async def overtaken(runtime, world, line, manual, elsewhere, monkeypatch):
         else:
             monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
             item = _item(device, "open_valve", {"duration_sec": 1800})
+            claimed = False
 
             async def decision(_client, method, path, _tenant, json_body=None):
+                nonlocal claimed
                 items = [item] if method == "GET" and "/recovery" not in path else []
-                return SimpleNamespace(status_code=200, json=lambda: {"items": items})
+                answer = {"items": items}
+                if path.endswith("/claim"):
+                    answer = _decision_claim(path, replay=claimed)
+                    claimed = True
+                return SimpleNamespace(status_code=200, json=lambda: answer)
 
             monkeypatch.setattr(runtime, "_decision_request", decision)
             await runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})
@@ -3582,3 +3652,32 @@ async def test_a_payload_json_cannot_carry(runtime, world, manual, bad):
     assert json.loads(raw, parse_constant=no_constant)["payload"] == {}
     [row] = await _rows(tenant)
     assert (row["delivery_state"], json.loads(row["payload"])) == ("published", {"by": "a\\u0000"})
+
+
+@pytest.mark.parametrize("answer_takes, sent", [(0.0, 1), (2.2, 0)])
+async def test_a_slow_claim_answer_uses_up_the_claim(
+    runtime,
+    world,
+    dispatch,
+    monkeypatch,
+    answer_takes,
+    sent,  # noqa: F811
+):
+    """decision-service may grant the claim at once and answer late: the claim is that old."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "OPEN_CLAIM_MAX_AGE_SEC", 2.0)
+
+    class _Answer(dict):
+        waited = False
+
+        def __bool__(self):  # read by the fixture while it builds the answer to the claim
+            if not self.waited:
+                self.waited = True
+                time.sleep(answer_takes)
+            return True
+
+    out = await dispatch(tenant, _item(device, "open", {"duration_sec": 60}), claim=_Answer())
+    assert len(_Broker.published) == sent, out.receipts
+    # An opening that gets as far as the broker replays its own claim once; a late one never asks.
+    assert len(out.claims) == 1 + sent and len(set(out.claims)) == 1

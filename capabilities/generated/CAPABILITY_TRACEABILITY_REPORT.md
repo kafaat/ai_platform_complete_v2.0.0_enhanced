@@ -7,7 +7,7 @@ Generated from the field-authority-resolved capability view. Canonical definitio
 - Capabilities: **81**
 - Service linked: **73**
 - API linked: **64**
-- Test linked: **72**
+- Test linked: **73**
 - UI linked: **18**
 - Mobile linked: **23**
 - Owner assigned: **74**

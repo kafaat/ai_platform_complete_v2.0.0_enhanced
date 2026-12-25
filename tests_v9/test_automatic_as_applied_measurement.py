@@ -499,6 +499,27 @@ def test_a_zero_meter_against_measured_flow_is_a_named_conflict():
     assert aa.as_applied_truth_to_water_ledger_event(truth)["status"] == "blocked"
 
 
+@pytest.mark.parametrize(
+    "rates", [(0.0, 50.0, 50.0, 50.0), (50.0, 50.0, 50.0, 0.0), (0.0, 0.0, 50.0, 0.0)]
+)
+def test_a_still_meter_is_held_when_only_some_flow_samples_show_water(rates):
+    flows = [
+        _obs("flow", minute, rate, 80 + minute)
+        for minute, rate in zip((5, 10, 20, 25), rates, strict=True)
+    ]
+    truth = _truth(observations=[*_meter(1000.0, 1000.0), *flows])
+    assert truth.actual_volume_m3 == pytest.approx(0.0)
+    assert (truth.status, truth.blocking_reasons) == ("blocked", ["METER_ZERO_WHILE_FLOW_MEASURED"])
+    assert aa.as_applied_truth_to_water_ledger_event(truth)["status"] == "blocked"
+
+
+def test_a_still_meter_without_flow_is_a_true_zero():
+    flows = [_obs("flow", minute, 0.0, 80 + minute) for minute in (5, 10, 20, 25)]
+    truth = _truth(observations=[*_meter(1000.0, 1000.0), *flows])
+    assert truth.actual_volume_m3 == pytest.approx(0.0)
+    assert truth.blocking_reasons == []
+
+
 def test_command_open_intervals_pair_acks_and_skip_the_own_plan():
     import api.irrigation_closed_loop_runtime as rt
 
@@ -595,3 +616,56 @@ def test_a_plan_missing_a_recorded_fact_is_refused_by_name(over, command, reason
     with pytest.raises(rt._Unsettleable) as refused:
         rt.dispatched_plan_inputs(_state(**over), _COMMAND | command)
     assert str(refused.value) == reason
+
+
+def _delivery():
+    plan = _plan()
+    truth = _truth(observations=_meter(1000, 1090), plan=plan)
+    event = aa.as_applied_truth_to_water_ledger_event(truth)
+    return plan, {
+        **event,
+        "status": "reconciled",
+        "ledger_booked": True,
+        "reconciled": True,
+        "water_ledger_event_digest": event["ledger_event_digest"],
+        "execution_plan_digest": plan.plan_digest,
+        "authorization_digest": plan.plan_digest,
+        "truth": truth.to_dict(),
+    }
+
+
+def test_automatic_delivery_retains_measured_depth_and_unknown_response():
+    from api.irrigation_closed_loop_learning import build_automatic_delivery_evidence
+
+    plan, booking = _delivery()
+    evidence = build_automatic_delivery_evidence(plan=plan, reconciliation=booking)
+    assert evidence.applied_volume_m3 == pytest.approx(90)
+    assert evidence.actual_depth_mm == pytest.approx(4.5)
+    assert evidence.planned_depth_mm == pytest.approx(5)
+    assert evidence.outcome_status == "degraded"
+    assert evidence.expected_depletion_after_mm is None
+    assert evidence.depletion_after_mm is None
+    assert evidence.yield_t_ha is None
+    assert "NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT" in evidence.reason_codes
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"ledger_booked": False},
+        {"status": "persisted"},
+        {"volume_quality": "estimated_provisional"},
+        {"applied_depth_mm": 5},
+        {"applied_volume_m3": float("inf")},
+        {"depletion_before_mm": -1},
+        {"water_ledger_event_digest": "0" * 64},
+        {"authorization_digest": "0" * 64},
+        {"observed_at": NOW.isoformat()},
+    ],
+)
+def test_automatic_delivery_refuses_unbooked_or_mismatched_evidence(change):
+    from api.irrigation_closed_loop_learning import build_automatic_delivery_evidence
+
+    plan, booking = _delivery()
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION"):
+        build_automatic_delivery_evidence(plan=plan, reconciliation=booking | change)

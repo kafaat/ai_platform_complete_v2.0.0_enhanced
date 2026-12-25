@@ -8,16 +8,16 @@
     "docs/capability-registry/benchmark/source/legacy/competitive_benchmark_matrix_v3_precanonical.csv": "4e1db06f13401335ca7ea0a3e37c0312762ab36476096cb1801eb6ff8f11c912",
     "docs/capability-registry/benchmark/source/legacy/competitor_official_evidence_precanonical.csv": "02092f5f58013751d521e0acef5d4433c6f539bb4580ffbdfa23d858f6733c06",
     "docs/capability-registry/benchmark/source/sahool_capability_assessments.csv": "5052821cb29665e0b707a0ed42b4528caebb92caed7d2d413d390908cb37885e",
-    "docs/capability-registry/generated/capability_registry.json": "ae2dd50b6da57784561e7a4220fc4f246b41eb37ff1ff6d1f5e203ab2282f470",
-    "docs/capability-registry/generated/evidence/capability_maturity_baseline.json": "201df851b76a8f220e8763dce67463a2d2a3dc97527e2afffc8255a7725fe94e"
+    "docs/capability-registry/generated/capability_registry.json": "27503872a48fa0f09c703ce0fb7d5e5d99532a49da25c9539fe0d16728f1b9e0",
+    "docs/capability-registry/generated/evidence/capability_maturity_baseline.json": "ea63e89ac1d93a7bb5c0f5bb5a3c510bd672c7830de5b95bd90b72eff3708ea8"
   },
   "outputs": {
-    "CAPABILITY_PARITY_INVESTMENT_REPORT.md": "d04c0134005a4b955d1b8525abb0f5eaf9e56319bb25e37f1f7beb1bdd046ef9",
+    "CAPABILITY_PARITY_INVESTMENT_REPORT.md": "06bc1fd2fedb0bce0d2b81b045454f131a4d050088ff9657489af714a29efa6c",
     "capability_investment_matrix.csv": "ff14dbf53a5f2206b3f1617034c28fa6a656909982c0c20e6c07b172c6ad6444",
     "capability_investment_matrix.json": "bb15a8ccad4ad6ca6ccf794179c2a539599d7649e8d5b5c5b2efab3505e3e034",
-    "capability_parity_matrix.csv": "c6f8ffb962fb7771398e654bfbafd375b4a120f788d5a427bf137a79f12dec6b",
-    "capability_parity_matrix.json": "b1c933dfe9967e336b8d5aaba2e247f5c4124cb4bf5bdc1e2b94e4c7258c838e",
-    "domain_heat_map.json": "3d89f175d5fa8f03417290b8ea86ee8046ba829b3a8300e0b08be2f6a5bdcede"
+    "capability_parity_matrix.csv": "b69e892ad4ab6252571b80d31de1a4dd3399d23a8f54e5b2e477077231159be1",
+    "capability_parity_matrix.json": "20f1d64b3a6232b28d5015b7212b46a63d6c9f6ad317c0d9076f9195297294db",
+    "domain_heat_map.json": "7da3483f9a3ddfaaa2b982e6416cc9f6d6664613d778fc2f583b246dc0955536"
   },
   "schema_version": "2.0.0"
 }

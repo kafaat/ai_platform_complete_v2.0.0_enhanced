@@ -782,6 +782,103 @@ def _recommendation_outcome_request_hash(payload: Any) -> str:
     ).hexdigest()
 
 
+async def _reconcile_harvest_receipt(
+    conn, tenant_id: str, payload: Any, metadata: dict, idem: str | None, request_hash: str
+) -> int | None:
+    """Match only verified deliveries. General observations retain independent identity.
+
+    The caller holds the same transaction lock as the platform writer. Preserve the hash
+    of the incoming receipt even when acceptance comes from a pending observation.
+    """
+    from decimal import ROUND_HALF_UP, Decimal
+
+    actual = metadata.get("actual_yield_t_ha")
+    predicted = metadata.get("predicted_yield_t_ha")
+    if (
+        not re.fullmatch(r"harvest:[0-9a-f]{64}", str(idem))
+        or not re.fullmatch(r"[0-9a-f]{64}", str(metadata.get("harvest_digest")))
+        or payload.outcome != "actual_recorded"
+        or not all(
+            (
+                payload.recommendation_id,
+                payload.field_id,
+                payload.season_id,
+                metadata.get("crop"),
+                metadata.get("farm_id"),
+            )
+        )
+        or metadata.get("matured_within_lag") is not True
+        or any(
+            isinstance(value, bool)
+            or not isinstance(value, (float, int))
+            or not 0 <= value <= 99999.999
+            for value in (actual, predicted)
+        )
+    ):
+        raise ValueError("invalid_verified_harvest_receipt")
+
+    prior = await conn.fetchrow(
+        "SELECT outcome_id, request_hash FROM recommendation_outcomes "
+        "WHERE tenant_id=$1::uuid AND idempotency_key=$2",
+        tenant_id,
+        idem,
+    )
+    if prior:
+        if prior["request_hash"] != request_hash:
+            raise ValueError("idempotency_key reused with different recommendation-outcome payload")
+        return prior["outcome_id"]
+
+    history = await conn.fetch(
+        """SELECT outcome_id, field_id, farm_id, season_id, crop, actual_yield_t_ha, accepted,
+                  predicted_yield_t_ha, matured_within_lag
+           FROM recommendation_outcomes
+           WHERE tenant_id=$1::uuid AND recommendation_id=$2
+           ORDER BY issued_at DESC, outcome_id DESC FOR UPDATE""",
+        tenant_id,
+        payload.recommendation_id,
+    )
+    completed = None
+    # Match the numeric(8,3) storage precision, including a half unit at the last place.
+    expected = Decimal(str(actual)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    forecast = Decimal(str(predicted)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    for row in history:
+        if (
+            row["field_id"] != payload.field_id
+            or row["crop"] != metadata["crop"]
+            or row["farm_id"] not in (None, metadata["farm_id"])
+            or row["season_id"] not in (None, payload.season_id)
+        ):
+            raise ValueError("existing_outcome_scope_mismatch")
+        if row["actual_yield_t_ha"] is not None:
+            if Decimal(str(row["actual_yield_t_ha"])) != expected:
+                raise ValueError("outcome_already_recorded")
+            if (
+                not row["matured_within_lag"]
+                or row["predicted_yield_t_ha"] is None
+                or Decimal(str(row["predicted_yield_t_ha"])) != forecast
+            ):
+                raise ValueError("existing_outcome_labels_unverified")
+            if completed is not None:
+                # A verified delivery cannot choose between earlier measurements
+                # or silently bind just the newest one to this harvest.
+                raise ValueError("ambiguous_outcome")
+            completed = row
+    if completed is not None:
+        if completed["season_id"] is None:
+            await conn.execute(
+                """UPDATE recommendation_outcomes SET season_id=$3, farm_id=COALESCE(farm_id,$4)
+                   WHERE tenant_id=$1::uuid AND outcome_id=$2 AND season_id IS NULL""",
+                tenant_id,
+                completed["outcome_id"],
+                payload.season_id,
+                metadata["farm_id"],
+            )
+        return completed["outcome_id"]
+
+    metadata["accepted"] = bool(history and history[0]["accepted"])
+    return None
+
+
 async def persist_recommendation_outcome(*, tenant_id: str, payload: Any) -> dict[str, Any]:
     """Persist without collapsing distinct observations for one recommendation.
 
@@ -799,6 +896,21 @@ async def persist_recommendation_outcome(*, tenant_id: str, payload: Any) -> dic
             metadata = dict(payload.metadata or {})
             idem = payload.idempotency_key or metadata.get("idempotency_key")
             request_hash = _recommendation_outcome_request_hash(payload)
+            if payload.recommendation_id is not None:
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext($1))",
+                    f"reco-outcome:{tenant_id}:{payload.recommendation_id}",
+                )
+            if metadata.get("source") == "verified_harvest":
+                observed = await _reconcile_harvest_receipt(
+                    conn, tenant_id, payload, metadata, idem, request_hash
+                )
+                if observed is not None:
+                    return {
+                        "recommendation_id": payload.recommendation_id,
+                        "outcome_id": observed,
+                        "replayed": True,
+                    }
             row = await conn.fetchrow(
                 """
                 INSERT INTO recommendation_outcomes
@@ -2928,10 +3040,12 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                        p.decision_value_digest AS plan_decision_value_digest,
                        p.target_zone_ids, p.required_resources, p.constraints,
                        d.review_state, d.decision_value_digest AS current_decision_value_digest,
-                       d.field_id,
+                       d.field_id, d.created_at AS decided_at,
                        COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
                        a.dispatch_authorization_id, a.authorized_at,
-                       x.execution_request_id, x.target_type, x.target_id, x.command_payload
+                       x.execution_request_id, x.target_type, x.target_id, x.command_payload,
+                       x.status AS request_state, x.receipt_status, x.receipt_payload,
+                       extract(epoch FROM now() - x.received_at)::float8 AS receipt_age_s
                   FROM decision_execution_plans p
                   JOIN decision_record d
                     ON d.tenant_id = p.tenant_id AND d.decision_id = p.decision_id
@@ -2953,6 +3067,20 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
     def _iso(v: Any) -> Any:
         return v.isoformat() if hasattr(v, "isoformat") else v
 
+    # What the adapter said about the request, and how long ago on this database's clock: a refused
+    # command leaves no other trace, and the platform returns the water it held only on this proof.
+    said = _jsonish(row["receipt_payload"])
+    said = said if isinstance(said, dict) else {}
+    receipt = (
+        {
+            "status": row["receipt_status"],
+            "reason": said.get("reason") or said.get("device_validation"),
+            "nothing_sent": said.get("nothing_sent") is True,
+            "age_s": row["receipt_age_s"],
+        }
+        if row["receipt_status"]
+        else None
+    )
     plan_digest = row["plan_decision_value_digest"]
     bound = (
         row["review_state"] == "approved"
@@ -2974,6 +3102,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
         "current_decision_value_digest": row["current_decision_value_digest"],
         "bound": bound,
         "field_id": row["field_id"],
+        "decided_at": _iso(row["decided_at"]),
         "season_id": row["season_id"],
         "target_zone_ids": _jsonish(row["target_zone_ids"]) or [],
         "required_resources": _jsonish(row["required_resources"]) or [],
@@ -2986,6 +3115,8 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                 "target_type": row["target_type"],
                 "target_id": row["target_id"],
                 "command_payload": _jsonish(row["command_payload"]) or {},
+                "state": row["request_state"],
+                "receipt": receipt,
             }
             if row["execution_request_id"]
             else None
@@ -3789,6 +3920,7 @@ def _authoritative_delivery(row: Any, *, replay: bool) -> dict[str, Any]:
         "adapter_kind": row["adapter_kind"],
         "delivery_state": "delivering",
         "claimed_at": claimed_at.isoformat() if hasattr(claimed_at, "isoformat") else claimed_at,
+        "claim_age_s": row.get("claim_age_s"),
     }
 
 
@@ -3976,8 +4108,13 @@ async def claim_execution_request(
             )
             if not request:
                 return {"status": "not_found"}
+            # The original claim time is immutable. Use the database clock on every replay
+            # so the adapter can apply a conservative monotonic deadline without clock sharing.
             prior = await conn.fetchrow(
-                "SELECT * FROM decision_execution_delivery_attempts WHERE tenant_id=$1::uuid AND execution_request_id=$2",
+                """SELECT *,
+                          EXTRACT(EPOCH FROM clock_timestamp() - claimed_at)::double precision AS claim_age_s
+                     FROM decision_execution_delivery_attempts
+                    WHERE tenant_id=$1::uuid AND execution_request_id=$2""",
                 tenant_id,
                 execution_request_id,
             )
@@ -4021,6 +4158,7 @@ async def claim_execution_request(
             # fit any more; seconds left, not a time, so that its clock does not matter.
             planned_end = _as_utc(plan["planned_end"])
             at_dispatch = {
+                "dispatch_authorization_id": request["dispatch_authorization_id"],
                 "later_close_requested_at": await _later_close_requested_at(conn, request),
                 "plan_window_remaining_s": (planned_end - now).total_seconds()
                 if planned_end
@@ -4035,7 +4173,8 @@ async def claim_execution_request(
             row = await conn.fetchrow(
                 """INSERT INTO decision_execution_delivery_attempts
                    (delivery_attempt_id,tenant_id,execution_request_id,adapter_id,adapter_kind,delivery_token_hash)
-                   VALUES ($1,$2::uuid,$3,$4,$5,$6) RETURNING *""",
+                   VALUES ($1,$2::uuid,$3,$4,$5,$6)
+                   RETURNING *, EXTRACT(EPOCH FROM clock_timestamp() - claimed_at)::double precision AS claim_age_s""",
                 attempt_id,
                 tenant_id,
                 execution_request_id,

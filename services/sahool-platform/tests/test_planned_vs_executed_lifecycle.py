@@ -69,15 +69,27 @@ def test_actuals_queries_count_only_completed_operations_up_to_today():
         "status = 'completed' AND operation_date <= CURRENT_DATE"
     )
     core_src = (API.parent / "core/farm_operations_ledger.py").read_text(encoding="utf-8")
-    fetch = core_src.split("async def fetch_budget_and_actual", 1)[1]
-    assert "AND {ACTUAL_OPERATION_SQL}" in fetch
+    # A caller's accounting day replaces today; the "completed" half of the filter never moves.
+    assert ledger_core._actual_as_of(("t", "s"), None) == (
+        ledger_core.ACTUAL_OPERATION_SQL,
+        ("t", "s"),
+    )
+    day = date(2026, 5, 1)
+    assert ledger_core._actual_as_of(("t", "s"), day) == (
+        "status = 'completed' AND operation_date <= $3::date",
+        ("t", "s", day),
+    )
+    fetch = core_src.split("async def fetch_budget_and_actual", 1)[1].split("\n\n\n", 1)[0]
+    assert "actual, args = _actual_as_of(args, as_of)" in fetch
+    assert "AND {actual}" in fetch
     router = (API / "routers/farm_operations_ledger.py").read_text(encoding="utf-8")
     # HTTP summary (ops CTE + breakdown) in the router; the season summary (CTE + breakdown)
     # moved to core.fetch_ledger_summary_for_season (#1500). All four filter actual work.
     assert router.count("{ledger_core.ACTUAL_OPERATION_SQL}") == 2
     season = core_src.split("async def fetch_ledger_summary_for_season", 1)[1]
     season = season.split("\n\n\n", 1)[0]  # the function body only
-    assert season.count("AND {ACTUAL_OPERATION_SQL}") == 2
+    assert "actual, args = _actual_as_of(" in season
+    assert season.count("AND {actual}") == 2
     assert '"planned_cost": float(row["planned_cost"] or 0.0)' in router
     assert "async def _fetch_budget_and_actual" not in router, (
         "budget/actual fetch moved to core.farm_operations_ledger; a router copy would split the query"

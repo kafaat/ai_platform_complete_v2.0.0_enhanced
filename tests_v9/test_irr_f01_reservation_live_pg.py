@@ -666,7 +666,9 @@ async def test_reservation_mqtt_replay_has_one_simulated_device_effect(live, tmp
         == 1
     )
 
-    from api.irrigation_dispatch_relay import build_reservation_dispatch_ingest
+    # The worker's sibling imports need the API directory on the path, as in its image.
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "services/sahool-platform/api"))
+    from api.irrigation_dispatch_relay_worker import build_reservation_dispatch_ingest
 
     event = await app.fetchrow(
         "SELECT event_type, payload FROM events WHERE event_id=$1", UUID(result.dispatch_intent_id)

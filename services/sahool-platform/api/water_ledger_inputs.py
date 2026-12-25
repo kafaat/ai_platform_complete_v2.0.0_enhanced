@@ -584,19 +584,6 @@ def _rebuilt_on(row, day_before, auto_created_by: str) -> dict | None:
     )
 
 
-def rests_on(row, day_before, auto_created_by: str = AUTO_CREATED_BY) -> bool | None:
-    """Is the stored balance of ``row`` the one ``day_before`` gives? ``None``: cannot be told.
-
-    Asked of the figures, not of ``updated_at``: any write to a row moves that (a report of
-    irrigation, say) while its balance still stands on what it was computed from.
-    """
-    again = _rebuilt_on(row, day_before, auto_created_by)
-    stored = _finite(row["depletion_mm"])
-    if again is None or stored is None:
-        return None
-    return abs(again["depletion_mm"] - stored) <= SAME_BALANCE_MM
-
-
 #: What ended the carry of a person's balance: a day with a start of its own.
 CARRY_ENDED_BY_PERSON = "person_entry"
 CARRY_ENDED_BY_MEASUREMENT = "calibrated_measurement"
@@ -695,8 +682,11 @@ def rebuild_rain_chain(
       هي البداية لما بعده كما هي مخزَّنة.
 
     يعيد ``(updates, carry)``: التحديثات بالترتيب، كلٌّ يحمل ما كان عليه القيد
-    (``expected_*``) ليُشترَط في UPDATE، و``carry`` استنزافُ آخر قيدٍ إن أُعيد بناؤه (بدايةُ
-    اليوم) أو ``None``.
+    (``expected_*``) ليُشترَط في UPDATE، و``carry`` استنزافُ آخر قيدٍ إن أُعيد بناؤه أو ``None``.
+
+    The walk ends at a skipped day: a balance after it was estimated with that day's water, which
+    these rows alone do not say. The worker settles those days once the updates are stored
+    (``catch_up_past_days``) and starts today from the stored balance, never from ``carry``.
     """
     first = today - timedelta(days=window_days)
     updates: list[dict] = []

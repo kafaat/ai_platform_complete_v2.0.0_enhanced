@@ -26,7 +26,6 @@ from core.farm_closed_loop import (
     operation_event_to_ledger_payload,
 )
 from core.farm_costing import (
-    compute_profitability,
     generate_cost_recommendations,
     project_to_erp_lines,
 )
@@ -44,16 +43,19 @@ from api.api_models import (
 )
 from api.command_store import CommandStore
 from api.farm_ledger_amounts import (
-    LedgerNumber,
+    BudgetLineIn,  # noqa: F401 — re-exported for existing callers
+    BudgetLinesIn,
+    RevenueRecordIn,
     _assert_farm_in_tenant,
     _assert_production_unit_in_tenant,
     _assert_season_in_tenant,
     assert_scope_consistent,
-    checked_ledger_amount,
     finance_request_errors,
+    report_income,
 )
 from api.farm_scope import on_visible_operation
 from api.feature_registry import is_enabled
+from api.harvest_models import Reversal
 from api.idempotency import _idem_key, _idempotent
 from api.platform_runtime import (
     _assert_field_in_tenant,
@@ -414,51 +416,52 @@ async def farm_ledger_summary(
     }
 
 
-class BudgetLineIn(BaseModel):
-    budget_line_id: str | None = None
-    season_id: str
-    stage: str = "whole_season"
-    category: str
-    planned_quantity: LedgerNumber | None = None
-    unit: str | None = None
-    planned_unit_cost: LedgerNumber | None = None
-    planned_cost: LedgerNumber = 0.0
-    currency: str = "YER"
-    source: str = "manual"
-    editable: bool = True
-    notes: str | None = None
-
-    @model_validator(mode="after")
-    def _resolve_cost(self):
-        self.planned_cost = checked_ledger_amount(
-            self.planned_cost, self.planned_quantity, self.planned_unit_cost, "planned_cost"
+async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
+    """Use the same locked field-season transaction as the verified custody proof."""
+    _require_enabled()
+    (tenant_id, field_id, season_id), eid = scope, action.custody_event_id
+    if isinstance(action, Reversal):
+        return await conn.fetchval(
+            """UPDATE farm_revenue_records SET harvest_reversed_amount=amount, amount=0,
+                  harvest_reversal_ref=$3, harvest_reversal_reason=$5,
+                  harvest_reversed_at=now(), harvest_reversed_by=$4
+               WHERE tenant_id=$1::uuid AND custody_event_id=$2 AND harvest_reversal_ref IS NULL
+                 AND field_id=$6 AND season_id=$7 RETURNING revenue_id""",
+            tenant_id,
+            eid,
+            action.receipt_line,
+            user_id,
+            action.reason,
+            field_id,
+            season_id,
         )
-        return self
-
-
-class BudgetLinesIn(BaseModel):
-    lines: list[BudgetLineIn]
-
-
-class RevenueRecordIn(BaseModel):
-    revenue_id: str | None = None
-    season_id: str
-    production_unit_id: str | None = None
-    field_id: str | None = None
-    revenue_date: date
-    product_name: str | None = None
-    quantity: LedgerNumber | None = None
-    unit: str | None = None
-    unit_price: LedgerNumber | None = None
-    amount: LedgerNumber = 0.0
-    currency: str = "YER"
-    source: str = "manual"
-    notes: str | None = None
-
-    @model_validator(mode="after")
-    def _resolve_amount(self):
-        self.amount = checked_ledger_amount(self.amount, self.quantity, self.unit_price, "amount")
-        return self
+    args = action.posting_args(scope, user_id, sale, amount)
+    if action.manual_revenue_id:
+        # Attach evidence to the exact manual row. The DB checks original values too.
+        return await conn.fetchval(
+            """UPDATE farm_revenue_records r SET custody_event_id=$10, harvest_receipt_line=$11,
+                      harvest_linked_by=$9,field_id=$2,product_name=l.crop,quantity=$5,unit='kg',unit_price=$6
+               FROM harvest_lots l WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$12
+                 AND l.field_id=$2 AND l.season_id=$3 AND r.tenant_id=$1::uuid AND r.season_id=$3
+                 AND r.revenue_id=$13 AND r.custody_event_id IS NULL
+                 AND (r.revenue_date=$4 OR r.revenue_date=harvest_local_sale_day($1,$2,$14))
+                 AND r.amount=$7 AND r.currency=$8 RETURNING r.revenue_id""",
+            *args,
+            action.manual_revenue_id,
+            sale["occurred_at"],
+        )
+    return await conn.fetchval(
+        """INSERT INTO farm_revenue_records
+              (tenant_id,field_id,season_id,revenue_date,product_name,quantity,unit,unit_price,amount,
+               currency,source,created_by,custody_event_id,harvest_receipt_line,revenue_id,harvest_supersedes_line)
+           SELECT $1::uuid,$2,$3,$4,l.crop,$5,'kg',$6,$7,$8,'harvest_custody',$9,$10,$11,$13,$14
+             FROM harvest_lots l WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$12
+              AND l.field_id=$2 AND l.season_id=$3
+           ON CONFLICT DO NOTHING RETURNING revenue_id""",
+        *args,
+        f"rev_custody_{eid}_{uuid.uuid4().hex}",
+        action.replaces_receipt_line,
+    )
 
 
 @router.post("/api/v1/farm-ledger/budgets", status_code=201)
@@ -576,27 +579,16 @@ async def create_revenue_record(
             await conn.execute(
                 """INSERT INTO farm_revenue_records
                    (revenue_id, tenant_id, season_id, production_unit_id, field_id, revenue_date,
-                    product_name, quantity, unit, unit_price, amount, currency, source, notes, created_by, created_at)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())""",
-                revenue_id,
-                str(user.tenant_id),
-                req.season_id,
-                req.production_unit_id,
-                req.field_id,
-                req.revenue_date,
-                req.product_name,
-                req.quantity,
-                req.unit,
-                req.unit_price,
-                req.amount,
-                req.currency,
-                req.source,
-                req.notes,
-                user.user_id,
+                    product_name, quantity, unit, unit_price, amount, currency, source, notes, created_by,
+                    harvest_receipt_line,distinct_from_receipt_line)
+                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)""",
+                *await req.insert_args(conn, user, revenue_id),
             )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
+        if getattr(e, "sqlstate", None) in ("55000", "23505"):
+            raise HTTPException(409, "possible_harvest_revenue_requires_review") from e
         raise _db_unavailable("حفظ إيراد الموسم", e) from e
     return {"revenue_id": revenue_id, "amount": req.amount, "message_ar": "حُفظ سجل الإيراد"}
 
@@ -653,25 +645,27 @@ async def get_season_profitability(
     tenant = str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
-            cur = await ledger_core.season_report_currency(conn, tenant, season_id, currency)
-            _, actuals = await ledger_core.fetch_budget_and_actual(conn, tenant, season_id, cur)
-            revenue = await ledger_core.fetch_season_revenue(conn, tenant, season_id, cur)
+            income = await report_income(conn, user, season_id, currency)
+            cur = income.currency
+            _, actuals, unpriced = await income.costs(conn, tenant, season_id)
+    except HTTPException:
+        raise
     except ledger_core.MixedCurrencyError as e:
         raise HTTPException(status_code=409, detail=e.detail()) from e  # business-2
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("تحليل ربحية الموسم", e) from e
-    profit = compute_profitability(
-        season_id,
-        revenue=revenue,
-        cost_lines=actuals,
-        yield_quantity=yield_quantity,
-        unit=unit,
-        **({"currency": cur} if cur else {}),
-    )
+    income = income.with_costs(actuals, unpriced)
+    profit = income.profitability(season_id, actuals, yield_quantity, unit)
     return {
         "season_id": season_id,
-        "profitability": profit.__dict__,
-        "provenance": {"source": "farm_operations_ledger", "prediction": False},
+        **income.metadata,
+        "profitability": profit.__dict__ if profit else None,
+        "currency": cur,
+        "provenance": {
+            "source": "farm_operations_ledger",
+            "revenue_source": income.source,
+            "prediction": False,
+        },
     }
 
 
@@ -901,41 +895,35 @@ async def get_economic_state(
     tenant = str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
-            cur = await ledger_core.season_report_currency(conn, tenant, season_id, currency)
+            income = await report_income(conn, user, season_id, currency)
+            cur = income.currency
             summary = await ledger_core.fetch_ledger_summary_for_season(
-                conn, tenant, season_id, cur
+                conn, tenant, season_id, cur, as_of=income.as_of
             )
-            budgets, actuals = await ledger_core.fetch_budget_and_actual(
-                conn, tenant, season_id, cur
-            )
-            unpriced = await ledger_core.fetch_unpriced_work(conn, tenant, season_id, cur)
-            revenue = await ledger_core.fetch_season_revenue(conn, tenant, season_id, cur)
+            budgets, actuals, unpriced = await income.costs(conn, tenant, season_id)
+    except HTTPException:
+        raise
     except ledger_core.MixedCurrencyError as e:
         raise HTTPException(status_code=409, detail=e.detail()) from e  # business-2
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("حساب الحالة الاقتصادية", e) from e
     # an unpriced category is not an underspend: its variance line is dropped, as in /variance
     variances, coverage = ledger_core.priced_variance(budgets, actuals, *unpriced)
-    profit = compute_profitability(
-        season_id,
-        revenue=revenue,
-        cost_lines=actuals,
-        yield_quantity=yield_quantity,
-        unit=unit,
-        **({"currency": cur} if cur else {}),
-    )
+    income = income.with_costs(actuals, unpriced)
+    profit = income.profitability(season_id, actuals, yield_quantity, unit)
     state = build_economic_state(
         season_id, summary, area_ha=area_ha, profitability=profit, variances=variances
     )
     return {
         "season_id": season_id,
+        **income.metadata,
         "canonical_economics_enabled": _flag_enabled(_CANONICAL_ECONOMICS_FLAG),
         "would_write_canonical_state": False,
         "disabled_reason": None if _flag_enabled(_CANONICAL_ECONOMICS_FLAG) else "feature_flag_off",
         "currency": cur,
         **coverage,
         "economic_state": {
-            **state.__dict__,
+            **income.verdict(state.__dict__),
             "recommendations": [r.__dict__ for r in state.recommendations],
         },
     }

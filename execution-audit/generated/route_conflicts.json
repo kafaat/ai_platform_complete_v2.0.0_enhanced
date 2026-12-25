@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 639,
+          "line": 670,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -86,7 +86,7 @@
       "registrations": [
         {
           "function": "health",
-          "line": 21,
+          "line": 20,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/health",
@@ -245,7 +245,7 @@
       "registrations": [
         {
           "function": "health",
-          "line": 21,
+          "line": 20,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/healthz",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 574,
+          "line": 605,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 579,
+          "line": 610,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 568,
+          "line": 599,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -1071,7 +1071,7 @@
         },
         {
           "function": "run_cycle",
-          "line": 148,
+          "line": 151,
           "method": "POST",
           "module": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
           "path": "/cycle",
@@ -1094,7 +1094,7 @@
         },
         {
           "function": "register_model",
-          "line": 175,
+          "line": 178,
           "method": "POST",
           "module": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
           "path": "/models/register",
@@ -1223,7 +1223,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1189,
-  "route_inventory_sha256": "2581e83818ca258b9fac0b8876a1d78fba904d4959c23bc38361e3aa0923980e",
+  "route_inventory_sha256": "18f4d0d8c339c3e042884b487404a7c0b2f5e3fb1672e439613233b728d76c55",
   "runtime_verified": false,
   "schema_version": 1
 }

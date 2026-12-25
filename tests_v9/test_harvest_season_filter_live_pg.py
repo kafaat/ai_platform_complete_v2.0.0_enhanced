@@ -42,8 +42,6 @@ ADMIN_DSN = os.getenv("TEST_DATABASE_ADMIN_URL", DSN)
 
 _RUN = uuid.uuid4().hex[:8]
 TENANTS = {"a": str(uuid.uuid4()), "b": str(uuid.uuid4())}
-FIELDS = {"pivot-a": f"fld_hsf_a_{_RUN}", "pivot-b": f"fld_hsf_b_{_RUN}"}
-SEASONS = {"wheat-2025": f"ssn_hsf_25_{_RUN}", "wheat-2026": f"ssn_hsf_26_{_RUN}"}
 # (name, tenant, field, season, status, harvest_date) — the same rows the SQLite double used.
 LOTS = [
     (f"new-{i:03}", "a", "pivot-a", "wheat-2026", "stored", date(2026, 10, 1)) for i in range(110)
@@ -54,6 +52,11 @@ LOTS = [
     ("other-field", "a", "pivot-b", "wheat-2025", "stored", date(2025, 12, 1)),
     ("foreign", "b", "pivot-a", "wheat-2025", "stored", date(2025, 12, 1)),
 ]
+
+
+# A logical label may exist on multiple farms. Each physical parent is scoped.
+FIELDS = {(t, f): f"fld_hsf_{t}_{f}_{_RUN}" for _, t, f, *_rest in LOTS}
+SEASONS = {(t, f, y): f"ssn_{t}_{f}_{y}_{_RUN}" for _, t, f, y, *_rest in LOTS if y}
 
 
 def _lot_id(name: str) -> str:
@@ -91,21 +94,17 @@ async def _seed() -> None:
     admin = await asyncpg.connect(ADMIN_DSN)
     try:
         async with admin.transaction():
-            await admin.execute(
-                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid), "
-                "($3, $3, $2::uuid)",
-                FIELDS["pivot-a"],
-                TENANTS["a"],
-                FIELDS["pivot-b"],
+            await admin.executemany(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+                [(fid, TENANTS[t]) for (t, _), fid in FIELDS.items()],
             )
-            # One active season per field (uq_seasons_one_active): the 2025 one is closed.
-            for name, season in SEASONS.items():
+            for (tenant, field, name), season in SEASONS.items():
                 await admin.execute(
                     "INSERT INTO seasons (season_id, tenant_id, field_id, crops, status) "
                     "VALUES ($1, $2::uuid, $3, '[\"wheat\"]'::jsonb, $4)",
                     season,
-                    TENANTS["a"],
-                    FIELDS["pivot-a"],
+                    TENANTS[tenant],
+                    FIELDS[tenant, field],
                     "active" if name == "wheat-2026" else "closed",
                 )
             await admin.executemany(
@@ -115,8 +114,8 @@ async def _seed() -> None:
                     (
                         _lot_id(name),
                         TENANTS[tenant],
-                        FIELDS[field],
-                        SEASONS.get(season) if season else None,
+                        FIELDS[tenant, field],
+                        SEASONS[tenant, field, season] if season else None,
                         status,
                         harvested,
                     )
@@ -155,8 +154,12 @@ def owner(monkeypatch):
     monkeypatch.syspath_prepend(str(PLATFORM))
     from api import platform_runtime
     from api.routers import harvest_traceability
+    from core.canonical_schemas import UserRole, UserSchema
 
-    return SimpleNamespace(runtime=platform_runtime, route=harvest_traceability)
+    def user(tenant):
+        return UserSchema(str(uuid.uuid4()), TENANTS[tenant], UserRole.OWNER, "owner")
+
+    return SimpleNamespace(runtime=platform_runtime, route=harvest_traceability, user=user)
 
 
 @pytest.mark.parametrize(
@@ -184,12 +187,16 @@ def test_owner_filters_before_pagination(
             )
             assert not role["rolsuper"] and not role["rolbypassrls"], "needs the app role"
             return await owner.route.list_harvest_lots(
-                field_id=FIELDS[field],
-                season_id=SEASONS.get(season, season) if season else None,
+                field_id=FIELDS.get((tenant, field), FIELDS["a", field]),
+                season_id=SEASONS.get(
+                    (tenant, field, season), SEASONS.get(("a", field, season), season)
+                )
+                if season
+                else None,
                 status=status,
                 limit=1,
                 offset=offset,
-                user=SimpleNamespace(tenant_id=TENANTS[tenant], user_id=uuid.uuid4(), role="owner"),
+                user=owner.user(tenant),
             )
         finally:
             await pool.close()

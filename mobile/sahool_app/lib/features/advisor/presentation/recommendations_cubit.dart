@@ -235,6 +235,7 @@ class OutcomeFeedbackCubit extends Cubit<OutcomeFeedbackState> {
     required this.crop,
     required this.fieldId,
     this.farmId,
+    this.seasonId,
     this.recommendationId,
     this.predictedYieldTHa,
     IdempotencyKey? idempotencyKey,
@@ -246,6 +247,7 @@ class OutcomeFeedbackCubit extends Cubit<OutcomeFeedbackState> {
   final String crop;
   final String fieldId;
   final String? farmId;
+  final String? seasonId;
   final String? recommendationId;
   final double? predictedYieldTHa;
   final IdempotencyKey idempotencyKey;
@@ -261,6 +263,7 @@ class OutcomeFeedbackCubit extends Cubit<OutcomeFeedbackState> {
         crop: crop,
         fieldId: fieldId,
         farmId: farmId,
+        seasonId: seasonId,
         recommendationId: recommendationId,
         predictedYieldTHa: predictedYieldTHa,
         accepted: accepted,

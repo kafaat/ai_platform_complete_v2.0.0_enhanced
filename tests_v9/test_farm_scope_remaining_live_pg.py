@@ -288,6 +288,8 @@ def test_the_workspace_is_closed_while_the_platform_cannot_tell(monkeypatch, dec
 RECS = "/api/v1/recommendations"
 NO_REC = (404, "recommendation not found")
 NO_FIELD = (404, "field_not_found")
+# The harvest and the outcome of a recommendation ask the server's grant whatever the switch says.
+NOT_HIS_REC = (403, "recommendation_farm_unavailable")
 
 
 async def _recommended(w: World) -> dict[str, str]:
@@ -331,8 +333,10 @@ def test_a_stored_recommendation_is_read_on_a_granted_farm_only(monkeypatch, fla
             assert (await w.ok("owner", "GET", f"{RECS}/{rec}"))["rec_id"] == rec
             for who, seen in (("a", {"a", "none"}), ("nobody", {"none"})):
                 answer = await w.ask(who, "GET", f"{RECS}/{rec}")
-                if key in seen or not flag:
+                if key == who or (key == "none" and not flag):
                     assert answer.status_code == 200, (who, key)
+                elif key in seen or not flag:
+                    assert _code(answer) == NOT_HIS_REC, (who, key)
                 else:
                     assert _code(answer) == NO_REC, (who, key)
         assert _code(await w.ask("a", "GET", f"{RECS}/no-such")) == NO_REC
@@ -405,12 +409,16 @@ def test_a_reused_key_does_not_answer_after_the_grant_is_gone(monkeypatch, decis
 
 
 @pytest.mark.parametrize("strict", [False, True], ids=["platform-stores", "service-stores"])
-def test_with_the_flag_off_any_manager_records_an_outcome(monkeypatch, decisions, strict):
+def test_with_the_flag_off_an_outcome_still_needs_the_grant(monkeypatch, decisions, strict):
     async def case(w):
-        stored = await _recommended(w)
-        for key in w.field:
+        stored, before = await _recommended(w), await _outcomes(w)
+        for who, key in (("nobody", "a"), ("nobody", "b"), ("a", "b")):
             body = _outcome(w.field[key], stored[key])
-            assert (await w.ask("nobody", "POST", f"{RECS}/outcomes", body)).status_code == 201
+            assert _code(await w.ask(who, "POST", f"{RECS}/outcomes", body)) == NOT_HIS_REC
+        assert await _outcomes(w) == before
+        for who, key in (("a", "a"), ("nobody", "none")):
+            body = _outcome(w.field[key], stored[key])
+            assert (await w.ask(who, "POST", f"{RECS}/outcomes", body)).status_code == 201
 
     _run(monkeypatch, None, case, decisions, strict)
 
@@ -1147,6 +1155,12 @@ GIS = "/api/v1/gis/cloud-native"
 SEEN = {"owner": {"a", "b", "none", "nowhere"}, "a": {"a", "none"}, "nobody": {"none"}}
 
 
+def _seen_lots(who: str, flag) -> set[str]:
+    """Harvest lots follow the server's grants with the switch off too. On, a lot of a field that
+    is on no farm is the owner's."""
+    return SEEN[who] - ({"none"} if flag and who != "owner" else set())
+
+
 async def _put(w: World, table: str, **row) -> None:
     """One row of the tenant; a ``dict`` is written as JSON, ``geom`` as a geometry."""
     names = ["tenant_id", *row]
@@ -1305,7 +1319,8 @@ def test_a_list_of_records_leaves_out_the_other_farm(monkeypatch, path, kind, fl
             answer = await w.ask(who, "GET", path)
             assert answer.status_code == 200, (who, answer.text[:300])
             every = set(ids[kind])
-            assert _of(ids[kind], answer.text) == (seen & every if flag else every), who
+            seen = _seen_lots(who, flag) if kind == "lot" else seen if flag else every
+            assert _of(ids[kind], answer.text) == seen & every, who
 
     _records_run(monkeypatch, flag, case)
 
@@ -1315,7 +1330,6 @@ def test_one_record_is_read_on_a_granted_farm_only(monkeypatch, flag):
     async def case(w, ids):
         nothing = {
             "/api/v1/documents/{doc}": (404, "المستند غير موجود"),
-            "/api/v1/harvest-lots/{lot}": (404, "دفعة الحصاد غير موجودة ضمن هذا المستأجِر"),
             "/api/v1/harvest-lots/{lot}/traceability": (
                 404,
                 "دفعة الحصاد غير موجودة ضمن هذا المستأجِر",
@@ -1328,7 +1342,9 @@ def test_one_record_is_read_on_a_granted_farm_only(monkeypatch, flag):
             for key, one in ids[kind].items():
                 for who, seen in SEEN.items():
                     answer = await w.ask(who, "GET", path.format(**{kind: one}))
-                    if key in seen or not flag:
+                    if key in (_seen_lots(who, flag) if kind == "lot" else seen) or (
+                        kind != "lot" and not flag
+                    ):
                         assert answer.status_code != 404, (path, who, key)
                     else:
                         assert _code(answer) == missing, (path, who, key)
@@ -1450,11 +1466,13 @@ async def _records(w: World) -> dict:
     }
 
 
+NO_LOT = (404, "harvest_lot_not_found")
+
+
 def _record_writes(w: World, ids, key: str) -> list[tuple]:
     """``(method, path, body, the answer for a row that does not exist)`` on one field's records."""
     from datetime import UTC, datetime
 
-    lot = (404, "دفعة الحصاد غير موجودة ضمن هذا المستأجِر")
     edge = (404, "لا حدّ لهذا الحقل ضمن هذا المستأجِر")
     draw = (404, "drawing_feature_not_found")
     now = datetime.now(UTC).isoformat()
@@ -1482,7 +1500,7 @@ def _record_writes(w: World, ids, key: str) -> list[tuple]:
             "POST",
             f"/api/v1/harvest-lots/{ids['lot'][key]}/custody-events",
             {"event_type": "storage", "occurred_at": now},
-            lot,
+            NO_LOT,
         ),
         ("PATCH", f"{at}/review", {"review_status": "approved"}, edge),
         ("POST", f"{at}/score", {}, edge),
@@ -1496,9 +1514,10 @@ def test_a_record_is_changed_on_a_granted_farm_only(monkeypatch, key):
         before = await _records(w)
         for who in ("a", "nobody"):
             for method, path, body, missing in _record_writes(w, ids, key):
-                # A field with no farm is seen by all and written by the owner. A drawing on it
-                # answers as one that is not there, which is what its route says.
-                told = NO_FARM if key == "none" and "drawing" not in path else missing
+                # A field with no farm is seen by all and written by the owner. A drawing or a
+                # harvest lot on it answers as one that is not there, which is what its route says.
+                hidden = "drawing" in path or missing == NO_LOT
+                told = NO_FARM if key == "none" and not hidden else missing
                 assert _code(await w.ask(who, method, path, body)) == told, (who, path)
         assert await _records(w) == before
         for method, path, body, _missing in _record_writes(w, ids, key):
@@ -1511,9 +1530,12 @@ def test_a_record_is_changed_on_a_granted_farm_only(monkeypatch, key):
 @pytest.mark.parametrize("flag, key", [("on", "a"), (None, "b"), (None, "nowhere")])
 def test_a_record_is_changed_by_who_may_change_it(monkeypatch, flag, key):
     async def case(w, ids):
-        for method, path, body, _missing in _record_writes(w, ids, key):
+        for method, path, body, missing in _record_writes(w, ids, key):
             answer = await w.ask("a", method, path, body)
-            assert answer.status_code in (200, 201), (path, answer.text[:300])
+            if missing == NO_LOT and key != "a":  # the switch does not open a harvest lot
+                assert _code(answer) == NO_LOT
+            else:
+                assert answer.status_code in (200, 201), (path, answer.text[:300])
 
     _records_run(monkeypatch, flag, case)
 

@@ -120,6 +120,7 @@ class Live:
         self.season_id = f"gov-season-{tag}"  # a `seasons` row, not a season project
         self.other_season = f"gov-oseason-{tag}"  # another tenant's `seasons` row
         self.role: str | None = None
+        self.farm_id: str | None = None
 
     async def __aenter__(self):
         self.owner = await asyncpg.connect(DSN)
@@ -201,6 +202,50 @@ class Live:
             date.today() - timedelta(days=2),
             amount,
             currency,
+        )
+
+    async def book(self, kind, amount, currency="USD", *, tenant=None, season=None, **over):
+        """A farm-book entry; ``reverses`` cancels an earlier one. Append-only: it stays behind."""
+        entry, tenant = f"bk-{uuid.uuid4().hex[:12]}", tenant or self.tenant
+        own = tenant == self.tenant
+        await self.as_tenant(
+            tenant,
+            """INSERT INTO farm_ledger_entries
+                   (entry_id, tenant_id, client_operation_id, request_digest, entry_type,
+                    direction, payment_method, category, amount, currency, occurred_on, season_id,
+                    farm_id, field_id, sync_status, reverses_entry_id, created_by)
+               VALUES ($1, $2::uuid, $1, repeat('a', 64), $3, $4, 'cash', $5, $6, $7, $8,
+                       $9, $10, $11, $12, $13, 'u1')""",
+            entry,
+            tenant,
+            kind,
+            "inflow" if kind == "income" else "outflow",
+            over.get("category", "harvest_sale" if kind == "income" else "fertilizer"),
+            amount,
+            currency,
+            date.today() - timedelta(days=2),
+            season or self.season_id,
+            self.farm_id if own else None,
+            self.field_id if own else self.other_field,
+            over.get("sync_status", "synced"),
+            over.get("reverses"),
+        )
+        return entry
+
+    async def on_a_farm(self):
+        """Put the field on a farm of the tenant (it starts as a legacy field with none)."""
+        self.farm_id = f"gov-farm-{uuid.uuid4().hex[:10]}"
+        await self.as_tenant(
+            self.tenant,
+            "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $1)",
+            self.farm_id,
+            self.tenant,
+        )
+        await self.as_tenant(
+            self.tenant,
+            "UPDATE fields SET farm_id = $1 WHERE field_id = $2",
+            self.farm_id,
+            self.field_id,
         )
 
     async def budget(self, planned_cost, currency="USD"):
@@ -383,6 +428,98 @@ def test_single_currency_season_reports_in_that_currency_not_a_default_yer(monke
         assert out["profitability"]["currency"] == "USD", (
             f"a USD-only season is labelled USD, not the YER default: {out['profitability']}"
         )
+
+    _run(monkeypatch, case)
+
+
+def test_a_margin_is_withheld_while_the_farm_book_holds_expenses_it_does_not_count(monkeypatch):
+    """A sale of 1600 in the farm book, 300 of recorded work and 1000 of book expenses read as a
+    1300 profit: the sale was counted and the book's own expenses were not."""
+
+    async def case(live, router):
+        await live.on_a_farm()
+        user = _user(live.tenant)
+        await live.operation(300, "USD")
+        await live.book("income", 1600)
+        cancelled = await live.book("income", 77)
+        await live.book("income", 77, reverses=cancelled)
+        await live.book("income", 13, tenant=live.other_tenant, season=live.other_season)
+        out = await router.get_season_profitability(live.season_id, user=user)
+        assert out["profitability"]["gross_margin"] == 1300, out
+        assert out["farm_book"]["excluded"] == [], out
+        state = await router.get_economic_state(live.season_id, user=user)
+        assert state["economic_state"]["profitability_status"] == "profitable", state
+
+        # money that is not the harvest: shown, and no verdict on the season
+        await live.book("income", 50, category="subsidy")
+        out = await router.get_season_profitability(live.season_id, user=user)
+        assert out["profitability"]["gross_margin"] == 1300, out
+
+        def stated(report):
+            rows = report["farm_book"]["excluded"]
+            return sorted((r["entry_type"], r["category"], r["amount"]) for r in rows)
+
+        assert stated(out) == [("income", "subsidy", "50.00")], out
+        state = await router.get_economic_state(live.season_id, user=user)
+        assert state["economic_state"]["profitability_status"] is None, state
+
+        await live.book("expense", 1000)
+        out = await router.get_season_profitability(live.season_id, user=user)
+        assert (out["profitability"], out["reason"]) == (None, "book_expenses"), out
+        assert out["note_ar"], out
+        assert [(kind, amount) for kind, _, amount in stated(out)] == [
+            ("expense", "1000.00"),
+            ("income", "50.00"),
+        ], out
+        state = await router.get_economic_state(live.season_id, user=user)
+        assert state["economic_state"]["gross_margin"] is None, state
+        from api.harvest_models import report_income
+
+        async with router.tenant_connection(user) as conn:  # the reader of the field's context
+            income = await report_income(conn, user, live.season_id, field_id=live.field_id)
+        assert (income.amount, income.reason) == (None, "book_expenses")
+
+    _run(monkeypatch, case)
+
+
+def test_a_legacy_field_with_no_farm_keeps_its_reports_and_outcomes(monkeypatch):
+    async def case(live, router):
+        from api.api_models import OutcomeRecordRequest
+        from api.routers import recommendations
+        from core.canonical_schemas import UserRole
+        from fastapi import HTTPException
+
+        await live.operation(40, "USD")
+        await live.revenue(100, "USD")
+        for n, role in enumerate((UserRole.OWNER, UserRole.AGRONOMIST)):
+            user = _user(live.tenant)
+            user.role = role
+            rec = f"rec-{n}-{live.field_id}"
+            await live.as_tenant(
+                live.tenant,
+                "INSERT INTO recommendations (rec_id, tenant_id, field_id, crop, delivered,"
+                " recommendation, issued_at) VALUES ($1, $2::uuid, $3, 'wheat', true,"
+                " '{}'::jsonb, now() - interval '1 day')",
+                rec,
+                live.tenant,
+                live.field_id,
+            )
+            body = OutcomeRecordRequest(field_id=live.field_id, crop="wheat", recommendation_id=rec)
+
+            async def record(body=body, user=user):
+                return await recommendations.record_recommendation_outcome(
+                    body, idem=None, user=user
+                )
+
+            assert (await record())["recorded"] is True
+            out = await router.get_season_profitability(live.season_id, user=user)
+            assert out["profitability"]["gross_margin"] == 60, out
+        monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+        user = _user(live.tenant)
+        user.role = UserRole.AGRONOMIST
+        with pytest.raises(HTTPException) as refused:  # no farm: the owner's, once enforced
+            await record(user=user)
+        assert refused.value.status_code == 403, refused.value.detail
 
     _run(monkeypatch, case)
 

@@ -1106,7 +1106,7 @@ jobs:
               echo "::error::skipped tests in a service-local group: $1"; exit 1
             fi
           }
-            run_group services/actuator-service/test_actuator_router_decomposition_guard.py services/actuator-service/test_actuator_safety.py services/actuator-service/test_dedup_compensation.py services/actuator-service/test_cmd_signing_v2.py services/actuator-service/test_killswitch_close_exemption.py
+            run_group services/actuator-service/test_actuator_router_decomposition_guard.py services/actuator-service/test_actuator_safety.py services/actuator-service/test_dedup_compensation.py services/actuator-service/test_cmd_signing_v2.py services/actuator-service/test_killswitch_close_exemption.py services/actuator-service/test_actuator_delivery_state_20261103.py
             run_group services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py
             run_group services/ai_agronomist/test_ai_field_memory_v49.py services/ai_agronomist/test_ai_outcome_loop.py
             run_group services/auth/tests/test_router_decomposition_guard.py
@@ -1918,6 +1918,7 @@ jobs:
           MEASURED_EVIDENCE_JOURNEY_CERTIFICATION_REQUIRED: "1"
           WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
           AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
+          AQUIFER_BUDGET_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_automatic_run_source_live_pg.py tests_v9/test_valve_flow_soak_records_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # F-D04 (v288): a model promotion writes its serving alias pending_external_ack, never
@@ -2141,7 +2142,7 @@ jobs:
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_automatic_as_applied_producer_live_pg.py tests_v9/test_automatic_settlement_sweep_live_pg.py tests_v9/test_water_ledger_random_history_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_automatic_as_applied_producer_live_pg.py tests_v9/test_automatic_irrigation_learning_live_pg.py tests_v9/test_automatic_settlement_sweep_live_pg.py tests_v9/test_water_ledger_random_history_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-14/W1-12: the ledger accepts a same-tenant season from seasons or farm_season_projects
       # (v281 trigger), reports refuse to sum currencies, and the pesticide gate reads its farm
       # context from the ledger. The flag turns any skip into a failure.
@@ -2486,13 +2487,17 @@ jobs:
       # tenants and the database refuses forbidden shapes. Needs the restricted role (RLS).
       # DECISION-01: manual irrigation reserves and settles through the same authority
       # (test_manual_irrigation_reservation_live_pg.py drives the real routes on the same role).
+      # ADR-0058: so does automatic irrigation, from the execute route to the as-applied record
+      # (test_automatic_irrigation_reservation_live_pg.py; the _sweep_ file runs the whole loop of
+      # ADR-0049 on a well field, with a decision-service process).
       - name: Aquifer budget allocation (restricted role)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           AQUIFER_BUDGET_CERTIFICATION_REQUIRED: "1"
+          AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py tests_v9/test_hourly_mpc_owner_scope_live_pg.py tests_v9/test_manual_irrigation_reservation_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py tests_v9/test_hourly_mpc_owner_scope_live_pg.py tests_v9/test_manual_irrigation_reservation_live_pg.py tests_v9/test_automatic_irrigation_reservation_live_pg.py tests_v9/test_automatic_irrigation_reservation_edges_live_pg.py tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # What the hourly route stores (net depths, pumped volumes) is read back by the economics
       # reader, F8's reader and the feasibility route; a row that contradicts itself is hidden

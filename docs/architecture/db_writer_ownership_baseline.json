@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "de330d85c207e86581bffa3b1e3949e0cfe65f72",
+  "measured_on": "77f4652d7522340121cb4282455627b447e70f0f",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -894,7 +894,9 @@
         "measured_writers": [
           "sahool-platform"
         ],
-        "table_name_value_sites": []
+        "table_name_value_sites": [
+          "services/sahool-platform/workers/canonical_execution_learning_worker.py"
+        ]
       },
       "lifecycle_temporal_rejections": {
         "measured_writers": [
@@ -1091,6 +1093,7 @@
       "services/sahool-platform/api/routers/farm_operations_ledger.py"
     ],
     "farm_revenue_records::sahool-platform": [
+      "services/sahool-platform/api/harvest_models.py",
       "services/sahool-platform/api/routers/farm_operations_ledger.py"
     ],
     "farm_season_budget_lines::sahool-platform": [

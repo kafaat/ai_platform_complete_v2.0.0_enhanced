@@ -178,6 +178,17 @@ def allowed_on_server_farm(user, permission, farm_id: str | None) -> bool:
     return authorize(user, permission, farm_id=farm_id).allowed
 
 
+def allowed_on_stored_farm(user, permission, farm_id: str | None) -> bool:
+    """:func:`allowed_on_server_farm` for a stored field, which may be a legacy one with no farm.
+
+    There is no grant to ask for then: it is the owner's once ``SAHOOL_FARM_SCOPE_ENFORCE`` is on
+    (as ``sc_field_writable`` has it), and nobody loses it before that.
+    """
+    if not farm_id:
+        return user.farm_access_all or not enforcement_requested()
+    return allowed_on_server_farm(user, permission, farm_id)
+
+
 async def on_the_fields_farm(user, req):
     """``req`` with the farm its field is stored on, after checking the caller may ask for it.
 
@@ -311,6 +322,7 @@ ON_VISIBLE_ROTATION = on_visible_field("crop_rotations.field_id")
 ON_VISIBLE_LEDGER = on_visible_field("execution_ledger.field_id")
 ON_VISIBLE_MANUAL = on_visible_field("irrigation_manual_executions.field_id")
 ON_VISIBLE_RECOMMENDATION = on_visible_field("recommendations.field_id")
+_ON_VISIBLE_RUN = on_visible_field("as_applied_irrigation_runs.field_id")
 
 
 async def refuse_ungranted_field(conn, user, field_id: str | None, missing=None) -> None:
@@ -361,21 +373,22 @@ async def decision_of_outcome(conn, user, decision_id: str | None, field_id: str
 
 
 async def refuse_ungranted_recommendation_outcome(conn, user, req) -> None:
-    """Before the outcome of a recommendation is compared, repeated or stored: the field it names
-    is written (:func:`refuse_ungranted_field`), and the recommendation it names, with the outcome
-    already kept for that recommendation, is one the caller may see. 404 otherwise."""
-    if not _limited(user) or not user.farm_scope_loaded:
-        return
-    from api.learning_feedback import HIDDEN_RECOMMENDATION_OUTCOME
+    """Before the outcome of a recommendation is compared, repeated or stored. With the switch on,
+    the field it names is written (:func:`refuse_ungranted_field`), and the recommendation it
+    names, with the outcome already kept for that recommendation, is one the caller may see: 404
+    otherwise. The server's grant on the field's farm is asked whatever the switch says."""
+    from api.learning_feedback import HIDDEN_RECOMMENDATION_OUTCOME, require_outcome_farm
 
-    await refuse_ungranted_field(conn, user, req.field_id)
-    if req.recommendation_id and await conn.fetchval(
-        "SELECT EXISTS (SELECT 1 FROM recommendations "
-        f"WHERE rec_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION}) "
-        f"OR {HIDDEN_RECOMMENDATION_OUTCOME}",
-        req.recommendation_id,
-    ):
-        raise HTTPException(404, "recommendation not found")
+    if _limited(user) and user.farm_scope_loaded:
+        await refuse_ungranted_field(conn, user, req.field_id)
+        if req.recommendation_id and await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM recommendations "
+            f"WHERE rec_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION}) "
+            f"OR {HIDDEN_RECOMMENDATION_OUTCOME}",
+            req.recommendation_id,
+        ):
+            raise HTTPException(404, "recommendation not found")
+    await require_outcome_farm(conn, user, req.field_id)
 
 
 async def store_manual_source(conn, user, source_args: tuple) -> None:
@@ -488,6 +501,9 @@ def _seen() -> dict[str, str]:
         "dispatch_decision": DISPATCH_SEEN,
         "irrigation_manual_execution": f"(SELECT {ON_VISIBLE_MANUAL} "
         "FROM irrigation_manual_executions WHERE execution_id::text = $1)",
+        # Its completion event is a pointer without a field: the stored run says where it is.
+        "irrigation_execution_plan": f"(SELECT bool_and({_ON_VISIBLE_RUN}) "
+        "FROM as_applied_irrigation_runs WHERE execution_plan_id = $1)",
     }
 
 

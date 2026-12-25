@@ -925,6 +925,31 @@ def _unique_scene_count(imagery: dict[str, Any]) -> int | None:
     return None
 
 
+def _harvest_measure(pack):
+    """Only finite observed output with its date and evidence fingerprint, never prices or free text."""
+    item = pack.get("last_verified_harvest")
+    if (
+        not isinstance(item, dict)
+        or item.get("available") is not True
+        or item.get("source") != "verified_harvest"
+    ):
+        return None
+    measure = item.get("actual_yield_kg_ha")
+    digest = item.get("harvest_digest")
+    day = item.get("harvest_date")
+    if (
+        type(measure) not in (int, float)
+        or not 0 < measure < 100000000
+        or not isinstance(digest, str)
+        or not re.fullmatch("[a-f0-9]{64}", digest)
+        or not isinstance(day, str)
+        or len(day) != 10
+        or not _acquisition_day(day)
+    ):
+        return None
+    return day, measure, digest[:16]
+
+
 def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     """Compact, evidence-only summary of the 2-year field memory for prompt grounding."""
     if not pack:
@@ -938,6 +963,9 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
         lines.append(
             f"  - مرجع المحصول: {crop_label}؛ بصمة المعرفة: {digest} (مرجع عام، ليس قرارًا)."
         )
+    if harvest := _harvest_measure(pack):
+        day, measure, _ = harvest
+        lines.append(f"  - في {day} بلغت غلة آخر حصاد موثّق {measure:g} كغ/هكتار. هذا قياس تاريخي.")
     summary = pack.get("ai_context_summary_ar")
     if summary:
         lines.append(f"  - الملخص: {str(summary)[:700]}")
@@ -1005,6 +1033,94 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     return lines
 
 
+def _outcome_history(
+    pack: dict[str, Any] | None, tenant_id: str, field_id: str | None, evidence_ids: list[str]
+) -> dict[str, Any] | None:
+    """Report only the owner's field-wide totals whose receipt survives the evidence cap."""
+    if not field_id or not isinstance(pack, dict):
+        return None
+    block = pack.get("outcomes_context")
+    if not isinstance(block, dict) or block.get("available") is not True:
+        return None
+    for name, value in (("field_id", field_id), ("tenant_id", tenant_id)):
+        if pack.get(name) != value or block.get(name, value) != value:
+            return None
+    if block.get("source_authority") != "decision-service":
+        return None
+    digest = block.get("evidence_fingerprint")
+    total = block.get("total")
+    if type(total) is not int or total <= 0 or not isinstance(digest, str):
+        return None
+    evidence_id = f"field-memory:{field_id}:outcomes:{total}:{digest}"
+    if not re.fullmatch(r"[a-f0-9]{16}", digest) or evidence_id not in evidence_ids:
+        return None
+    summary = block.get("summary")
+    kinds = summary.get("by_kind") if isinstance(summary, dict) else None
+    if not isinstance(kinds, dict):
+        return None
+    counts = {name: kinds.get(name) for name in ("success", "failure", "unknown")}
+    if any(type(n) is not int or n < 0 for n in counts.values()):
+        return None
+    # Raw sample_count may exceed the owner's deduplicated totals.
+    evaluated = counts["success"] + counts["failure"]
+    resolved = evaluated + counts["unknown"]
+    unique = summary.get("unique_decisions")
+    if type(unique) is not int or not 0 <= unique <= resolved or not 0 < resolved <= total:
+        return None
+    # Match the owner's rounding contract for consistency. Never create a rate.
+    rate = summary.get("success_rate")
+    if "success_rate" not in summary:
+        return None
+    if evaluated:
+        if type(rate) not in (int, float) or rate != round(counts["success"] / evaluated, 3):
+            return None
+    elif rate is not None:
+        return None
+    for name, expected in (
+        ("sample_count", total),
+        ("evaluated_count", evaluated),
+        ("success_count", counts["success"]),
+    ):
+        if type(summary.get(name)) is not int or summary[name] != expected:
+            return None
+    return {
+        "field_id": field_id,
+        "scope": "field_history",
+        "evidence_id": evidence_id,
+        **counts,
+        "evaluated": evaluated,
+        "causal_claim_permitted": False,
+        "learning_auto_adjust_permitted": False,
+    }
+
+
+def _no_outcomes_recorded(
+    pack: dict[str, Any] | None, tenant_id: str, field_id: str | None
+) -> bool:
+    """The owner was read and holds nothing for this field: an answer, not a failure."""
+    block = pack.get("outcomes_context") if isinstance(pack, dict) and field_id else None
+    if (
+        not isinstance(block, dict)
+        or block.get("available") is not True
+        or block.get("source_authority") != "decision-service"
+        or pack.get("field_id") != field_id
+        or pack.get("tenant_id") != tenant_id
+        or block.get("field_id", field_id) != field_id
+        or block.get("tenant_id", tenant_id) != tenant_id
+    ):
+        return False
+    summary = block.get("summary")
+    kinds = summary.get("by_kind") if isinstance(summary, dict) else None
+    counts = [block.get("total")]
+    if not isinstance(kinds, dict) or summary.get("success_rate") is not None:
+        return False
+    counts += [
+        summary.get(k)
+        for k in ("sample_count", "unique_decisions", "evaluated_count", "success_count")
+    ] + [kinds.get(k) for k in ("success", "failure", "unknown")]
+    return all(type(n) is int and n == 0 for n in counts)
+
+
 def _outcome_memory_line(outcomes: Any) -> str:
     """CLOSED-LOOP (CL-02): what happened after this field's past recommendations.
 
@@ -1049,6 +1165,8 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
         return []
     field_id = str(pack.get("field_id") or "field")
     ids: list[str] = []
+    if harvest := _harvest_measure(pack):
+        ids.append(f"field-memory:{field_id}:harvest:{harvest[2]}")
     imagery = pack.get("imagery_timeline") or {}
     if isinstance(imagery, dict) and _source_count(imagery.get("total_dates")) > 0:
         ids.append(f"field-memory:{field_id}:imagery:{_source_count(imagery.get('total_dates'))}")
@@ -1751,6 +1869,28 @@ async def build_evidence_response(
         evidence_ids.append(f"field-memory:{req.field_id}:imagery-date:{day}")
     # The event owner accepts this same public evidence budget and persists the whole list.
     evidence_ids = list(dict.fromkeys(evidence_ids))[:MAX_ADVICE_EVIDENCE_IDS]
+    history = _outcome_history(ai_pack, tenant_id, req.field_id, evidence_ids)
+    none_recorded = _no_outcomes_recorded(ai_pack, tenant_id, req.field_id)
+    # Keep one evidence boundary for output, inference, audit and public annotations.
+    # Do not mutate the source pack, which the owner may reuse.
+    outcomes = ai_pack.get("outcomes_context") if ai_pack else None
+    # Preserve the owner's explicit unavailable reason when there is no data.
+    unavailable = (
+        isinstance(outcomes, dict)
+        and outcomes.get("available") is False
+        and outcomes.get("total") == 0
+        and "summary" not in outcomes
+    )
+    if history is None and outcomes is not None and not (unavailable or none_recorded):
+        prefix = f"field-memory:{ai_pack.get('field_id') or 'field'}:outcomes:"
+        evidence_ids = [item for item in evidence_ids if not item.startswith(prefix)]
+        embedded = ai_pack is not field_state
+        ai_pack = {
+            **ai_pack,
+            "outcomes_context": {"available": False, "unavailable_reason": "outcome_unverified"},
+        }
+        field_state = {**field_state, "ai_context_pack": ai_pack} if embedded else ai_pack
+        annotations["canonical_field_state"] = field_state
     evidence_sources = _evidence_sources(
         rag_payload,
         kg_payload,
@@ -1773,6 +1913,23 @@ async def build_evidence_response(
             if scene_indices
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
+    if endpoint_mode != "chat" or day or voice_read_only:
+        history = None
+    else:
+        if history:
+            decided = (
+                f"عدد النتائج المحسومة {history['evaluated']}. نجحت {history['success']} وفشلت {history['failure']}."
+                if history["evaluated"]
+                else "لا توجد نتائج محسومة بعد."
+            )
+            answer_ar += (
+                f" بحسب سجلّ توصيات الحقل، {decided} عدد النتائج غير المحسومة {history['unknown']}."
+                " هذا السجل لا يثبت أن التوصية سببت النتيجة."
+            )
+        elif none_recorded:
+            answer_ar += " لا توجد نتائج مسجّلة لتوصيات سابقة لهذا الحقل."
+        elif ai_pack and "outcomes_context" in ai_pack:
+            answer_ar += " تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل."
     answer_ar += " أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز."
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
@@ -2048,6 +2205,7 @@ async def build_evidence_response(
         "selected_imagery_scene_verified": bool(scene_indices) if day else None,
         "selected_imagery_measurements_available": selection is not None if day else None,
         "selected_model": req.model,
+        **({"field_outcome_history": history} if history and not generation_surfaced else {}),
         # النسبةُ للجواب الظاهر فقط؛ المحاولةُ تبقى مقيسةً في ``generation_attempted_*``.
         "generation_surfaced": generation_surfaced,
         "generation_model": generation_attempted_model if generation_surfaced else None,
