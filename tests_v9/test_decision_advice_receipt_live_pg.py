@@ -759,6 +759,43 @@ def test_a_stored_irrigation_plan_keeps_or_refuses_its_citation(monkeypatch):
     asyncio.run(run())
 
 
+def test_the_owner_signs_the_stamp_it_stores_and_the_reader_needs_only_the_public_key(monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from shared.ai import advice_audit_receipt as contract
+
+    owner = Ed25519PrivateKey.generate()
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            receipt = (await w.advise())["receipt_id"]
+            cited = {"advice_receipt_id": receipt}
+            _, _, unsigned = await w.record(cited)
+            assert "owner_signature" not in unsigned["advice_audit_receipt"], "off by default"
+
+            # Asked to sign and unable to: a 503, and nothing is stored unsigned instead.
+            monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "1")
+            status, body, stored = await w.record(cited)
+            assert (status, stored) == (503, None), body
+            assert (await w.record({"mm": 12}))[0] == 200, "a decision without advice is not held"
+
+            monkeypatch.setenv(
+                "ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", owner.private_bytes_raw().hex()
+            )
+            status, body, stored = await w.record(cited)
+            assert status == 200, body
+            monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+            monkeypatch.setenv(
+                "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", owner.public_key().public_bytes_raw().hex()
+            )
+            read = {"tenant_id": w.a, "field_id": w.field}
+            assert contract.check_stamped_receipt(stored, **read).receipt_id == receipt
+            with pytest.raises(contract.AdviceReceiptRefused):
+                contract.check_stamped_receipt(unsigned, **read)
+
+    asyncio.run(run())
+
+
 def test_an_owner_outage_is_a_retryable_503_that_stores_nothing(monkeypatch):
     async def run():
         async with _world(monkeypatch) as w:
@@ -1093,6 +1130,15 @@ def test_approve_and_resume_fail_closed_without_a_verified_receipt(monkeypatch):
             status, body = await decide("approve", "apr_legacy", advice_receipt=receipt)
             assert (status, _refusal(body)) == (409, "approval_stored_without_receipt")
             assert (await decide("deny", "apr_legacy"))[0] == 200
+
+            # A signed stamp and no public key to check it: this service's settings, so retryable.
+            seed = "5a" * 32
+            monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", seed)
+            status, body = await decide("approve", pending["id"])
+            assert status == 503, body
+            assert _refusal(body) == "receipt_signature_configuration_unavailable"
+            assert app._APPROVAL_STORE.get(pending["id"])["status"] == "pending"
+            monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
 
             # The owner cannot answer: retryable, and the approval stays pending.
             await w.close_pool()

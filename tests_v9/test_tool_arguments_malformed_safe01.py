@@ -346,7 +346,7 @@ class _Resp:
         self._payload = payload
         self.status_code = status_code
 
-    def json(self):
+    def json(self, **kwargs):
         return self._payload
 
 
@@ -434,7 +434,7 @@ async def test_an_answer_nested_beyond_the_parser_leaves_an_audit(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
 
     class TooDeep(_Resp):
-        def json(self):
+        def json(self, **kwargs):
             return json.loads('{"content":' + "[" * 200_000)
 
     class Client(_MalformedThenAnswer):
@@ -489,3 +489,43 @@ async def test_decoded_nonfinite_messages_input_returns_serializable_refusal(mon
     assert gen.tool_calls[0]["reason"] == "tool_arguments_malformed"
     assert [a["result"]["reason"] for a in audits] == ["tool_arguments_malformed"]
     assert len(sent) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"a1","name":"generate_productivity_zones","input":{"zone_count":2,"zone_count":9}}]}',
+        b'{"stop_reason":"end_turn","stop_reason":"tool_use","content":[{"type":"tool_use","id":"a1","name":"generate_productivity_zones","input":{}}]}',
+        b'{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"a1","name":"generate_productivity_zones","input":{},"input":{}}]}',
+    ],
+    ids=["nested-argument", "ambiguous-stop", "duplicate-input"],
+)
+async def test_raw_messages_duplicate_keys_fail_closed_and_leave_audit(monkeypatch, raw):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("AI_PROVIDER", "anthropic")
+    monkeypatch.setenv("AI_MODEL", "claude-sonnet-4-5")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    answers = [
+        G.httpx.Response(200, content=raw),
+        G.httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": "answer"}],
+            },
+        ),
+    ]
+
+    class Client(_MalformedThenAnswer):
+        async def post(self, endpoint, headers=None, json=None):
+            return answers.pop(0)
+
+    monkeypatch.setattr(G.httpx, "AsyncClient", Client)
+    fetched, audits = [], []
+    assert await _generate(fetched, audits) is None
+    assert fetched == [] and len(answers) == 1
+    (audit,) = audits
+    assert audit["outcome"] == "malformed_tool_call"
+    assert audit["tenant_id"] == "tenant-1"
+    assert audit["tool"] == "unreadable_provider_answer"

@@ -263,5 +263,5 @@ async def verify_approval_receipt(
             field_id=field_id,
         )
     except contract.AdviceReceiptRefused as exc:
-        raise HTTPException(409, exc.detail()) from exc
+        raise HTTPException(503 if exc.status_code == 503 else 409, exc.detail()) from exc
     return stamp

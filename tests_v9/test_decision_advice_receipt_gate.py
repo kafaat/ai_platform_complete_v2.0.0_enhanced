@@ -790,3 +790,169 @@ def test_advice_fingerprint_separates_what_makes_another_advice(platform):
         ),
     ]
     assert len({same, *others}) == len(others) + 1
+
+
+@pytest.fixture
+def receipt_signature_keys(monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    owner = Ed25519PrivateKey.generate()
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "1")
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", owner.private_bytes_raw().hex())
+    monkeypatch.setenv(
+        "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", owner.public_key().public_bytes_raw().hex()
+    )
+    return owner
+
+
+def _check_signed(block):
+    return contract.check_stamped_receipt(
+        {contract.RECEIPT_ID_KEY: RECEIPT, contract.RECEIPT_KEY: block},
+        tenant_id=TENANT,
+        field_id=FIELD,
+    )
+
+
+def test_signed_receipt_deterministic_and_consumer_needs_no_private_key(
+    monkeypatch, receipt_signature_keys
+):
+    signed = contract.sign_configured_stamp(_stamp())
+    assert signed == contract.sign_configured_stamp(_stamp())
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+    assert _check_signed(signed).receipt_id == RECEIPT
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"payload_hash": "a" * 64},
+        {"occurred_at": "2026-12-24T10:00:00+00:00"},
+        {"advisory_validation_status": "verified"},
+        {"field_id": "another-field"},
+        {"tenant_id": "00000000-0000-0000-0000-00000000b055"},
+        {"owner_signature": "0" * 128},
+        {"owner_signature": None},
+        {"unsigned_extension": {"unexpected": True}},
+    ],
+    ids=["hash", "time", "validation", "field", "tenant", "signature", "null", "extension"],
+)
+def test_signed_receipt_tampering_is_refused(receipt_signature_keys, change):
+    signed = contract.sign_configured_stamp(_stamp())
+    with pytest.raises(contract.AdviceReceiptRefused):
+        _check_signed({**signed, **change})
+
+
+def test_configured_public_key_cannot_be_bypassed_by_switch_or_unsigned_stamp(
+    monkeypatch, receipt_signature_keys
+):
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "0")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _check_signed(_stamp())
+    assert refused.value.reason == "receipt_signature_missing_or_invalid"
+
+
+def test_wrong_or_missing_verifier_key_is_refused(monkeypatch, receipt_signature_keys):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    signed = contract.sign_configured_stamp(_stamp())
+    other = Ed25519PrivateKey.generate()
+    monkeypatch.setenv(
+        "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", other.public_key().public_bytes_raw().hex()
+    )
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _check_signed(signed)
+    assert refused.value.reason == "receipt_signature_invalid"
+    monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _check_signed(signed)
+    assert refused.value.status_code == 503
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "0")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _check_signed(signed)
+    assert refused.value.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "name", ["ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"]
+)
+def test_malformed_key_fails_closed(monkeypatch, receipt_signature_keys, name):
+    monkeypatch.setenv(name, "misconfigured")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        if name.endswith("PRIVATE_KEY"):
+            contract.sign_configured_stamp(_stamp())
+        else:
+            _check_signed(_stamp())
+    assert refused.value.status_code == 503
+    assert "misconfigured" not in str(refused.value)
+
+
+def test_non_advice_unaffected_even_when_signature_is_required(monkeypatch):
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "1")
+    monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", raising=False)
+    assert not contract.check_stamped_receipt({"mm": 4}, tenant_id=TENANT, field_id=FIELD).cited
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"source": "ai-agronomist"},
+        {"plan": {"source": "service:ai_agronomist"}},
+        {"advice_receipt_ids": [RECEIPT]},
+        {"note": f"ai–advice : {RECEIPT}"},
+        {"note": f"ai_advice : {RECEIPT}"},
+    ],
+    ids=["supervisor-source", "nested-source", "plural", "unicode-dash", "space"],
+)
+def test_advice_aliases_cannot_drop_the_receipt_requirement(value):
+    assert contract.advice_citation(value).cited
+    with pytest.raises(contract.AdviceReceiptRefused):
+        contract.check_stamped_receipt(value, tenant_id=TENANT, field_id=FIELD)
+
+
+def test_multiple_declared_advice_receipts_are_ambiguous():
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.advice_citation(
+            {"advice_receipt_ids": [RECEIPT, "7f1f8f0e-5d0a-4c55-9d55-0000000a0055"]}
+        )
+    assert refused.value.reason == "ambiguous_receipt"
+
+
+def test_unrelated_source_labels_still_are_not_advice():
+    assert not contract.advice_citation({"source": "soil-service"}).cited
+
+
+def test_signer_and_verifier_misconfiguration_cannot_downgrade(monkeypatch, receipt_signature_keys):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    other = Ed25519PrivateKey.generate()
+    monkeypatch.setenv(
+        "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", other.public_key().public_bytes_raw().hex()
+    )
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
+    monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "0")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _check_signed(_stamp())
+    assert refused.value.status_code == 503
+
+
+def test_one_key_alone_never_falls_back_to_an_unsigned_or_unchecked_stamp(
+    monkeypatch, receipt_signature_keys
+):
+    """With the switch off: a reader without the public key, and an owner without the seed."""
+    signed = contract.sign_configured_stamp(_stamp())
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "0")
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
+    monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _check_signed(signed)
+    assert refused.value.status_code == 503
+    assert contract.sign_configured_stamp(_stamp()) == _stamp(), "neither key: as before"

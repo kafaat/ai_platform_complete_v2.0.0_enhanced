@@ -11587,4 +11587,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - `persist_decision_record` و`persist_dispatch_decision` في `services/decision-service/persistence.py` ترفضان نصيحةً بلا إيصال مطابق قبل أيّ اتّصال بالقاعدة. كان الفحصُ في مسارَي HTTP وحدَهما. هذا بندُ فحص SoR من `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`؛ وبقيّةُ مساراته مفتوحة.
 - `_provider_call` في `services/ai_agronomist/ai_generation.py` لا يُعيد معاملاتٍ فيها NaN أو Infinity أو تداخلٌ مفرط: كان ردُّ الرفض نفسُه يفشل عند إرساله إلى المزوّد.
 - **الشاهد:** `services/decision-service/tests/test_advice_receipt_gate.py` و`tests_v9/test_tool_arguments_malformed_safe01.py`؛ على main تفشل 20 حالة و3 حالات.
-- **باقٍ:** الختمُ غيرُ موقَّع (`ADVICE-RECEIPT-STAMP-UNSIGNED-01`)، والمفاتيحُ المكرّرة في JSON تُدمَج قبل الفحص.
+- **الجزء الثاني من الحزمة (R2):**
+  - جوابُ المزوّد الذي يتكرّر فيه مفتاحٌ يُرفَض كلّه قبل أيّ أداة ويُسجَّل، وكان المفتاحُ الأخير يغلب بصمت.
+  - تُعَدّ استشهاداً بنصيحة: `source` باسم المستشار، و`advice_receipt_ids`، و`ai–advice :` بشرطةٍ أخرى أو مسافة.
+  - توقيعُ الختم بـEd25519 موجودٌ **ومطفأ** (ADR-0055)، ومفاتيحُه الثلاثة في `docker-compose.v9.yml` و`.env.example`.
+  - الويب والجوّال يعرضان الإجراءات المحجوبة (`approvals_withheld`)، وكانت لا تُعرَض.
+- **لم يُؤخذ:** اختبارُ المالك باتّصالٍ وهميّ؛ بدلُه اختبارٌ عبر HTTP على PostgreSQL في `tests_v9/test_decision_advice_receipt_live_pg.py`.
+- **باقٍ:** `ADVICE-RECEIPT-STAMP-UNSIGNED-01` مفتوحةٌ حتى تُضبَط المفاتيح؛ والتوقيعُ لا يربط الإيصال بقرارٍ بعينه ولا بعمر؛ وتدويرُ المفتاح بمفتاحٍ واحد يوقف قبول النصيحة لحظةَ التبديل. واختباراتُ الجوّال لم تعمل محلّيّاً، بل في CI.
