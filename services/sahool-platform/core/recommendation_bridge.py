@@ -527,8 +527,15 @@ def _runtime_state_block(state, *, tenant_id: str, field_id: str) -> tuple[int, 
     return None
 
 
-def _runtime_failure_outcome() -> tuple[int, dict]:
-    """Failure during owner I/O or runtime: do not infer delivery or durability."""
+def _runtime_failure_outcome(reading: Exception | None = None) -> tuple[int, dict]:
+    """Failure during owner I/O or runtime: do not infer delivery or durability.
+
+    ``reading``: what stopped the read of the field's state, before any engine. A refusal that
+    names what is wrong with the request or the field is told as it is.
+    """
+    code, detail = getattr(reading, "status_code", 500), getattr(reading, "detail", None)
+    if 400 <= code < 500 and isinstance(detail, str):
+        return _runtime_blocked_outcome(code, "blocked_field_state_refused", detail)
     return 503, {
         "runtime_pipeline": {
             "status": "guarded_runtime_failed",

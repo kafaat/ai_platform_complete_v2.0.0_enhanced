@@ -1419,6 +1419,39 @@ def test_decisions_and_outcomes_are_recorded_and_read_on_granted_farms(
     _run(monkeypatch, "on", case, decisions, strict)
 
 
+def test_the_platforms_own_store_settles_only_what_its_decision_foretold(monkeypatch, decisions):
+    async def case(w):
+        record, outcome = "/api/v1/decision/record", "/api/v1/outcome/record"
+        foretold = {"decision_value": {"recommended_irrigation_mm": 10.0}}
+        of_field, fieldless = [
+            (await w.ok("owner", "POST", record, _decision(field) | foretold))["decision_id"]
+            for field in (w.field["a"], None)
+        ]
+        key = f"own-{w.tag}"
+        body = {"decision_id": of_field, "actual": {"actual_irrigation_mm": 10.0}}
+        first = await w.ok("owner", "POST", outcome, body | {"idempotency_key": key})
+        assert first["success"] is True and first["metrics"]["n_evaluated"] == 1
+        # A decision that names no field foretold nothing about the field a caller names.
+        for named in ({}, {"field_id": w.field["b"]}):
+            loose = await w.ok("owner", "POST", outcome, body | {"decision_id": fieldless} | named)
+            assert loose["success"] is None and loose["metrics"]["n_evaluated"] == 0, loose
+            assert loose["planned_sources"]["recommended_irrigation_mm"] == "decision_without_field"
+        # The key belongs to that measurement, not to one of another region.
+        again = await w.ok("owner", "POST", outcome, body | {"idempotency_key": key})
+        assert again["replayed"] and again["outcome_id"] == first["outcome_id"]
+        elsewhere = body | {"idempotency_key": key, "region": "ibb"}
+        reused = await w.ask("owner", "POST", outcome, elsewhere)
+        assert _code(reused) == (409, "idempotency_key_in_use"), reused.text
+        # A row kept before provenance was: its verdict is history, never a settled one.
+        await w.admin.execute(
+            "UPDATE outcome_record SET metrics = '{}' WHERE outcome_id = $1", first["outcome_id"]
+        )
+        old = await w.ok("owner", "POST", outcome, body | {"idempotency_key": key})
+        assert old["success"] is None and old["historical_success"] is True, old
+
+    _run(monkeypatch, None, case, decisions, False)
+
+
 PLANNED = {"recommended_irrigation_mm": 10.0, "expected_yield_t_ha": 5.0}
 ACTUAL = {"actual_irrigation_mm": 9.0, "actual_yield_t_ha": 5.0, "actual_water_used_mm": 9.0}
 

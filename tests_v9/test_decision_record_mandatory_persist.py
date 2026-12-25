@@ -452,6 +452,67 @@ async def test_strict_outcome_uses_stored_decision_plan(monkeypatch, client_dept
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("about_another", ["head", "receipt", "receipt_id"])
+async def test_strict_outcome_answered_for_something_else_is_not_reported_as_stored(
+    monkeypatch, about_another
+):
+    from types import SimpleNamespace
+
+    strict = SimpleNamespace(strict_decision_service_required=True)
+    monkeypatch.setattr(dr, "get_platform_decision_sor_mode", lambda: strict)
+    monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
+    submitted = []
+
+    async def read_owner(*_args, **_identity):
+        named = "dec_other" if about_another == "head" else "dec_label"
+        return {
+            "decision": {
+                "decision_id": named,
+                "field_id": "field-label",
+                "decision_value": {"recommended_irrigation_mm": 12.0},
+            }
+        }
+
+    async def write_owner(payload, *, tenant_id):
+        submitted.append(payload)
+        wrong = {"receipt": {"decision_id": "dec_other"}, "receipt_id": {"outcome_id": "out_other"}}
+        return {
+            "authoritative": True,
+            "persisted": True,
+            "tenant_id": tenant_id,
+            "decision_id": payload["decision_id"],
+            "outcome_id": payload["outcome_id"],
+            "outcome": payload | wrong.get(about_another, {}),
+            "replayed": False,
+        }
+
+    monkeypatch.setattr(dr, "read_decision_owner", read_owner)
+    monkeypatch.setattr(dr, "_mirror_outcome_to_service", write_owner)
+    request = dr.OutcomeRecordRequest(
+        decision_id="dec_label",
+        field_id="field-label",
+        actual=dr.OutcomeActualIn(actual_irrigation_mm=12.0),
+    )
+    with pytest.raises(HTTPException) as exc:
+        await dr.record_outcome(request, _USER)
+    assert exc.value.status_code == 503
+    assert bool(submitted) is (about_another != "head")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "name", ["actual_irrigation_mm", "actual_yield_t_ha", "actual_water_used_mm"]
+)
+@pytest.mark.parametrize("value", [-0.1, float("nan"), float("inf")])
+def test_no_measurement_is_negative_or_without_end(name, value):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        dr.OutcomeActualIn(**{name: value})
+    assert getattr(dr.OutcomeActualIn(**{name: 0}), name) == 0
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("replay_decision", ["dec_label", "dec_other"])
 async def test_strict_outcome_replay_does_not_claim_new_measurement(monkeypatch, replay_decision):
     from types import SimpleNamespace

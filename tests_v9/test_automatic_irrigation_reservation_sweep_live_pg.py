@@ -4178,8 +4178,8 @@ async def test_execution_feedback_reads_complete_sealed_run_without_writing(
 
     assert (await report())["execution_evidence"]["status"] == "no_bound_automatic_delivery"
     told = (await whole())["provenance"]
-    assert told["execution_scope"] == "verified_completed_automatic_irrigation_only"
-    assert "incomplete_or_stopped_runs" in told["excluded_execution_scopes"]
+    assert told["execution_scope"] == "verified_automatic_water_delivery_only"
+    assert "unfinished_numbered_runs" in told["excluded_execution_scopes"]
     await run.start()
     await run.opens(_ago(60), m3=41)
     assert await run.passes() == {"opening_asked": 1}
@@ -4193,6 +4193,7 @@ async def test_execution_feedback_reads_complete_sealed_run_without_writing(
     assert item["loop_status"] == "executed_unmeasured", item
     (delivery,) = item["execution_evidence"]["deliveries"]
     assert delivery["applied_volume_m3"] == pytest.approx(79)
+    assert delivery["planned_volume_m3"] >= 79
     assert delivery["actual_depth_mm"] == pytest.approx(3.95)
     assert delivery["volume_quality"] == "measured_meter"
     assert delivery["water_ledger_event_digest"] == event["payload"]["ledger_event_digest"]
@@ -4233,6 +4234,29 @@ async def test_execution_feedback_reads_complete_sealed_run_without_writing(
             " WHERE run_id=$1::uuid",
             booking_id,
         )
+    # One opening's times, or the receipt of its OPEN, were changed after they were written.
+    of_run = " WHERE run_id=$1::uuid"
+    for table, change, back in (
+        ("canonical_as_applied_irrigation_truths", "actual_end_at=actual_end_at + interval '1 s'",
+         "actual_end_at=actual_end_at - interval '1 s'"),
+        ("as_applied_irrigation_receipts", "payload_digest=reverse(payload_digest)",
+         "payload_digest=reverse(payload_digest)"),
+    ):  # fmt: skip
+        await well._planted(f"UPDATE {table} SET {change}{of_run}", booking_id)
+        try:
+            assert (await report())["loop_status"] == "execution_unknown", table
+        finally:
+            await well._planted(f"UPDATE {table} SET {back}{of_run}", booking_id)
+    # The owner's answer is about another tenant, or about another field.
+    owner_state = feedback.get_execution_plan_state
+    for key in ("tenant_id", "field_id"):
+
+        async def of_another(*args, _key=key, **kwargs):
+            return {**(await owner_state(*args, **kwargs)), _key: "other"}
+
+        with monkeypatch.context() as answered:
+            answered.setattr(feedback, "get_execution_plan_state", of_another)
+            assert (await report())["loop_status"] == "execution_unknown", key
     assert (await report())["loop_status"] == "executed_unmeasured"
     assert not await well.admin.fetch(
         "SELECT 1 FROM irrigation_outcome_evidence WHERE execution_plan_id=$1", run.plan_id

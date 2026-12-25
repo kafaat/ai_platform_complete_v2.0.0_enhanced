@@ -122,10 +122,15 @@ async def _guarded(conn, tenant, monkeypatch, asyncpg):
                 assert answer.status_code == code, answer.text
                 assert told["runtime_pipeline"]["status"] == status
                 assert "recommendation" not in told and "delivered" not in told
-            return told["runtime_pipeline"]
+            return told["runtime_pipeline"] | {"detail": told["detail"]}
 
         # A field nobody has measured yet, read by the real composer.
         assert (await ask(422, "blocked_ineligible_field_state"))["reasons"]
+
+        # What the person can put right themselves is said as it is, not as an outage.
+        await conn.execute("UPDATE fields SET lat=NULL, lon=NULL WHERE field_id=$1", field)
+        unplaced = await ask(422, "blocked_field_state_refused")
+        assert "إحداثيّات" in unplaced["detail"] and unplaced["events_published"] == 0
 
         async def qualified(live, *, tenant_id, field_id):
             assert (tenant_id, field_id) == (tenant, field)

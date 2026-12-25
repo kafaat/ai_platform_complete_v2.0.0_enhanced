@@ -211,8 +211,9 @@ async def test_sealed_harvest_unit_economics_from_shared_record(farm):
     assert eco["economic_state"]["cost_per_ha"] == 150
 
 
-async def test_a_field_without_an_area_is_not_given_the_callers(farm):
-    await farm.db.execute("UPDATE fields SET area_ha=NULL WHERE field_id=$1", farm.field)
+@pytest.mark.parametrize("stored", [None, 0])
+async def test_a_field_without_an_area_is_not_given_the_callers(farm, stored):
+    await farm.db.execute("UPDATE fields SET area_ha=$2 WHERE field_id=$1", farm.field, stored)
     state = await ledger.get_economic_state(farm.season, area_ha=100, user=farm.actor)
     assert state["area_query_ignored"] is True
     assert state["area_evidence"] == {"source": None, "area_ha": None}

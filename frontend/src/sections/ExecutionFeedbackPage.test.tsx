@@ -182,7 +182,7 @@ describe('ExecutionFeedbackPage', () => {
       ...SAMPLE, decisions: [SAMPLE.decisions[1]], decision_count: 1,
       by_status: { closed_ok: 0, executed_off_plan: 0, executed_unmeasured: 1, execution_failed: 0, execution_unknown: 0 },
       totals: { executed: 1, failed: 0, measured: 0, closed_ok: 0 }, closure_rate: null,
-      provenance: { ...SAMPLE.provenance, execution_scope: 'verified_completed_automatic_irrigation_only', decision_window_limit: 200, independent_outcome_source: 'available', execution_failure_source: 'available' },
+      provenance: { ...SAMPLE.provenance, execution_scope: 'verified_automatic_water_delivery_only', decision_window_limit: 200, independent_outcome_source: 'available', execution_failure_source: 'available' },
     }));
     render(<ExecutionFeedbackPage />);
     expect(within(screen.getByText('نتائج مقيسة').parentElement!).getByText('0')).toBeInTheDocument();

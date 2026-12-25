@@ -98,6 +98,8 @@ def shape_execution_feedback(rows: list[dict], *, generated_at: str | None = Non
             note = "لم يتوفر دليل تنفيذ مرتبط بهذا القرار — لا يُفترَض تنفيذه."
             if r.get("execution_evidence", {}).get("status") == "unavailable":
                 note = "مصدر إثبات التنفيذ المرتبط بهذا القرار غير متاح — لا يُفترَض تنفيذه."
+            if r.get("execution_evidence", {}).get("status") == "no_measured_water":
+                note = "اكتمل تشغيل مرتبط بهذا القرار ولم يُقَس فيه ماء — لا يُعدّ منفَّذاً."
         elif status == "executed_unmeasured":
             note = "نُفِّذ لكن لم تُقَس نتيجته بعد — لا يُفترَض نجاحه (needs_data للنتيجة)."
             if r.get("execution_evidence", {}).get("outcome_status") == "unavailable":
@@ -346,6 +348,7 @@ def sealed_delivery(row, decision, tenant: str, state: dict, *, max_openings: in
         "measurement_status": "measured"
         if evidence.volume_quality == "measured_meter"
         else "derived",
+        "planned_volume_m3": round(sum(plan.planned_volume_m3 for plan, _ in proved), 6),
         "applied_volume_m3": evidence.applied_volume_m3,
         "actual_depth_mm": evidence.actual_depth_mm,
         "as_applied_digest": evidence.source_digests["as_applied_digest"],

@@ -438,10 +438,10 @@ class OutcomePlannedIn(BaseModel):
 
 
 class OutcomeActualIn(BaseModel):
-    actual_irrigation_mm: float | None = None
+    actual_irrigation_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     observed_stress_days: int | None = Field(default=None, ge=0)
-    actual_yield_t_ha: float | None = None
-    actual_water_used_mm: float | None = None
+    actual_yield_t_ha: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    actual_water_used_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class OutcomeRecordRequest(BaseModel):

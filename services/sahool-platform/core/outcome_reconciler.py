@@ -386,7 +386,8 @@ def reconcile_planned_with_decision(
         # النوع يُحفَظ (أيّام الإجهاد عددٌ صحيح في النموذج).
         integral = key.endswith("_days") and stored_value.is_integer()
         planned[key] = int(stored_value) if integral else stored_value
-        sources[key] = "decision_record"
+        # قرارٌ بلا حقل لا يثبت توقّعاً لحقل يسمّيه العميل؛ وكذلك تحكم خدمة القرار.
+        sources[key] = "decision_record" if stored_field else "decision_without_field"
     return planned, sources
 
 

@@ -6,6 +6,7 @@ import sys
 import types
 from pathlib import Path
 
+import httpx
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,12 +84,26 @@ def test_weather_binding_fails_closed_on_transport_error(monkeypatch):
     assert asyncio.run(wc.get_canonical_field_weather(15.0, 44.0)) is None
 
 
-def test_soil_quality_gate_is_not_promoted_when_non_executable():
-    # Structural assertion on the strict adapter: a diagnostic profile may be present
+def test_soil_quality_gate_is_not_promoted_when_non_executable(monkeypatch):
+    # What the strict adapter answers: a diagnostic profile may be present
     # but cannot become proposal-healthy merely because quality_gate.passed is true.
-    source = (API / "canonical_soil_state.py").read_text(encoding="utf-8")
-    assert "passed is True and executable is True" in source
-    assert 'normalized["operational_eligible"] = False' in source
+    import canonical_soil_state as soil
+    from test_canonical_soil_state import profile
+
+    owned = profile(
+        quality_status="verified",
+        operational_eligible=True,
+        quality_gate={"passed": True, "executable": False, "reasons": ["limited"]},
+    )
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "t")
+    client = httpx.AsyncClient
+    answer = httpx.MockTransport(lambda _request: httpx.Response(200, json=owned))
+    monkeypatch.setattr(
+        soil.httpx, "AsyncClient", lambda **kwargs: client(transport=answer, **kwargs)
+    )
+    state = asyncio.run(soil.resolve_canonical_soil_state(tenant_id="t1", field_id="f1"))
+    assert state["quality_status"] == "degraded"
+    assert state["operational_eligible"] is False
 
 
 def test_internal_field_state_resolves_weather_from_owner_not_local_math():

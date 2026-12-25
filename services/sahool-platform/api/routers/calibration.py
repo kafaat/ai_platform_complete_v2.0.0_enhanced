@@ -62,7 +62,7 @@ async def read_stress_cohort(conn, tenant, region, refs):
     # a stored region must normalize to the same key.
     records = await conn.fetch(
         """SELECT o.outcome_id, o.decision_id, o.field_id, o.region, o.planned, o.actual,
-                  o.created_at, f.gov
+                  o.created_at, o.metrics, f.gov
            FROM outcome_record o
            JOIN fields f ON f.field_id=o.field_id AND f.tenant_id=o.tenant_id
            WHERE o.tenant_id=$1::uuid AND o.outcome_id=ANY($2::varchar[])
@@ -85,6 +85,11 @@ async def read_stress_cohort(conn, tenant, region, refs):
         observed = _json_value(row["actual"]).get("observed_stress_days")
         if type(predicted) is not int or type(observed) is not int or min(predicted, observed) < 0:
             raise HTTPException(422, detail="review_requires_paired_stress_days")
+        # The reviewer vouches for what was observed, not for what the decision had predicted.
+        recorded = (_json_value(row["metrics"]) or {}).get("outcome_provenance") or {}
+        labels = recorded.get("planned_sources") or {}
+        if labels.get("predicted_stress_days") != "decision_record":
+            raise HTTPException(422, detail="review_requires_prediction_from_the_decision")
         if not row["decision_id"] or row["decision_id"] in decisions:
             raise HTTPException(422, detail="review_requires_distinct_decisions")
         decisions.add(row["decision_id"])

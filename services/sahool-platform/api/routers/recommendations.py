@@ -173,6 +173,7 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
     if not ENABLE_RUNTIME_PIPELINE_CONSUMER:
         return None
 
+    canonical = None
     try:
         if not req.field_id.strip():
             status_code, payload = _runtime_state_block(
@@ -208,9 +209,9 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
     except CanonicalStateNotPassedToEngine:
         status_code, payload = _runtime_refusal_outcome()
         return JSONResponse(status_code=status_code, content=payload)
-    except Exception:  # noqa: BLE001 — fail closed when guarded runtime was requested
+    except Exception as exc:  # noqa: BLE001 — fail closed when guarded runtime was requested
         logger.warning("guarded runtime pipeline failed; refusing legacy fallback", exc_info=True)
-        status_code, payload = _runtime_failure_outcome()
+        status_code, payload = _runtime_failure_outcome(None if canonical else exc)
         return JSONResponse(status_code=status_code, content=payload)
 
 

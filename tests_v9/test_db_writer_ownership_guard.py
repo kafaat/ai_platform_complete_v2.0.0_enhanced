@@ -1027,5 +1027,5 @@ def test_generate_shares_one_source_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(MOD, "_python_sources", counted)
     MOD.generate()
     assert len(scans) == 1
-    assert json.loads(MOD.BASELINE.read_text())["violation_count"] == 1
-    assert json.loads(MOD.TRIAGE.read_text())["counts"]["total"] == 1
+    assert json.loads(MOD.BASELINE.read_text(encoding="utf-8"))["violation_count"] == 1
+    assert json.loads(MOD.TRIAGE.read_text(encoding="utf-8"))["counts"]["total"] == 1

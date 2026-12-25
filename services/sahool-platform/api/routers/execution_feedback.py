@@ -182,6 +182,7 @@ async def _bound_delivery(row, decision, tenant: str) -> dict | None:
             "measurement_status": "measured"
             if evidence.volume_quality == "measured_meter"
             else "derived",
+            "planned_volume_m3": plan.planned_volume_m3,
             "applied_volume_m3": evidence.applied_volume_m3,
             "actual_depth_mm": evidence.actual_depth_mm,
             "as_applied_digest": truth["as_applied_digest"],
@@ -336,9 +337,13 @@ async def execution_feedback_endpoint(
         mismatches.intersection_update(decisions_by)
     rows = []
     for did, d in decisions_by.items():
-        proofs = evidence_by.get(did, [])
+        deliveries = evidence_by.get(did, [])
+        # A run that ended with no water measured is proven, and proves no irrigation.
+        proofs = [p for p in deliveries if p["applied_volume_m3"] > 0]
         status = "verified_delivery" if proofs else "unavailable"
-        if strict and not proofs and did not in mismatches and not truncated:
+        if deliveries and not proofs:
+            status = "no_measured_water"
+        elif strict and not proofs and did not in mismatches and not truncated:
             status = "no_bound_automatic_delivery"
         created = d.get("created_at")
         rows.append(
@@ -354,7 +359,7 @@ async def execution_feedback_endpoint(
                 "outcome_success": None,
                 "execution_evidence": {
                     "status": status,
-                    "deliveries": proofs,
+                    "deliveries": deliveries,
                     "outcome_status": "unavailable",
                     "partial": truncated or did in mismatches,
                 },
@@ -367,10 +372,10 @@ async def execution_feedback_endpoint(
     out["provenance"].update(
         {
             "decision_source": "decision-service" if strict else "platform_sor",
-            "execution_scope": "verified_completed_automatic_irrigation_only"
+            "execution_scope": "verified_automatic_water_delivery_only"
             if strict
             else "unavailable",
-            "excluded_execution_scopes": ["incomplete_or_stopped_runs", "manual", "non_irrigation"]
+            "excluded_execution_scopes": ["unfinished_numbered_runs", "manual", "non_irrigation"]
             if strict
             else ["all_execution"],
             "decision_window_limit": _MAX_DECISIONS,
@@ -381,8 +386,8 @@ async def execution_feedback_endpoint(
             "independent_outcome_source": "unavailable",
             "execution_failure_source": "unavailable",
             "note_ar": (
-                "تغطية جزئية: التطبيق المائي الآلي المكتمل المثبت، بما فيه الجولات المرقّمة المكتملة؛ "
-                "لا تشمل الجولات غير المكتملة أو المتوقفة أو الري اليدوي أو المسارات الأخرى. "
+                "تغطية جزئية: ماء آلي مثبت وصل الحقل، وقد يقلّ عن المخطَّط المعروض بجواره؛ "
+                "لا تشمل الجولات المرقّمة غير المكتملة أو المتوقفة أو الري اليدوي أو المسارات الأخرى. "
                 "مصدر قياس الاستجابة الزراعية وحصر إخفاقات التنفيذ غير متاح؛ لا تُحسب نسبة الإغلاق."
                 if strict
                 else "قرارات المنصّة القديمة فقط؛ لا رابط تنفيذ موثوق، ومصدر النتائج المستقلة غير متاح."
