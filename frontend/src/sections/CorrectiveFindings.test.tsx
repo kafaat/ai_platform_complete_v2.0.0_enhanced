@@ -235,6 +235,22 @@ it('asks for the maintenance record before work on equipment is confirmed, and r
   expect(screen.getByLabelText('الملاحظة')).toHaveValue('استُبدلت الوصلة');
 });
 
+it('a maintenance number the service refuses holds back only what sends it', async () => {
+  await open({ one: { ...detail, equipment_id: 'eqp_1', allowed_actions: ['plan', 'complete', 'close', 'reopen'] } });
+  await show();
+  await screen.findByRole('option', { name: 'سالم' });
+  await screen.findByText(/يُغلَق بالنسخة المعتمدة 3/);
+  write('الملاحظة', 'لا تسرّب');
+  write('المسؤول عن الإجراء', '5');
+  write('موعد الإنجاز', '2027-01-05T08:00');
+  const enabled = () => ['تسجيل خطة الإجراء', 'تأكيد تنفيذ الإجراء', 'إغلاق بعد التحقق', 'إعادة فتح'].map(name =>
+    !(screen.getByRole('button', { name }) as HTMLButtonElement).disabled);
+  write('رقم سجل الصيانة', 'mnt_9');
+  expect(enabled()).toEqual([true, true, true, true]);
+  write('رقم سجل الصيانة', 'mnt 9');
+  expect(enabled()).toEqual([false, false, true, true]);
+});
+
 it('closes with this inspection only when its result is approved', async () => {
   const done = { ...detail, state: 'action_done', revision: 3, allowed_actions: ['close', 'reopen'] };
   await open({ one: done });
