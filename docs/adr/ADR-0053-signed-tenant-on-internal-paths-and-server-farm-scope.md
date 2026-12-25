@@ -278,8 +278,8 @@ candidate whose builder was only declared: the two could be one person.
   5. the six preconditions of #1579 hold (legacy farm-less rows, no automatic grants, backfill as the
      migration owner, colliding grant keys, the non-composite foreign key, the owner-only bypass);
   6. every item under "Not covered, open before the switch goes on" below is closed or accepted by the
-     owner. The most serious one left: a sync drops another user's edit that was waiting. Three that were
-     named here are closed in the code: the valve and schedule routes ("Valves, schedules and commissioning"
+     owner. Four that were named here are closed in the code: a sync that dropped another user's waiting
+     edit ("The offline journal" below), the valve and schedule routes ("Valves, schedules and commissioning"
      below), the remote-sensing workspace and the dead-letter routes ("The readers without a farm of their
      own" below). `remote-sensing-workspace-bff` and sahool-platform are deployed together before the switch
      goes on: when either is older, the workspace shows every field of the tenant, as before, and says
@@ -478,12 +478,8 @@ does not exist was a 500.
 - regional calibration evidence (`routers/calibration.py`): tenant-wide. One override per tenant and region is
   computed from it, so a part of the evidence would give each manager another value for everyone. Who may read
   and apply it is the owner's to decide;
-- the offline journal `POST /api/v1/sync`: an operation is stored whatever field it names. And a batch drains
-  what other users of the tenant left in the queue, under the scope of whoever sent it: a manager's own edit of
-  his field, waiting there while the database was away, is closed as a `conflict` and lost when a manager of
-  another farm syncs first (measured). Switching on needs this fixed, not only accepted. `POST /api/v1/observations`
-  (the older form) writes to the same journal and stores any field it is given; `GET /api/v1/sync/status` counts the
-  whole tenant's waiting operations;
+- the offline journal reads only `field_id`. An operation that names a farm, a task or a decision instead is
+  stored as it is; nothing reads the stored rows today;
 - irrigation learning proposals (`GET /api/v1/learning/governed-proposals` and their review) name a field and are
   tenant-wide;
 - an outcome of a recommendation that is stored on another farm is 404, beside one that is not stored
@@ -554,3 +550,20 @@ books the water of every farm of the tenant.
 with the switch on, a non-owner's learning attribution, and a repeated outcome record in strict mode,
 answer 503. The learning summary in strict mode needs the decisions' `field_id` in the service's answer:
 without it a non-owner gets 503, not a summary of zero decisions. The other routes do not need it.
+
+### The offline journal
+
+With the switch on (`POST /api/v1/sync`, `POST /api/v1/observations`, 25 December 2026):
+
+- the farms are asked before anything is queued. An operation that names a field the caller may not see, or a
+  `field.update` of one they may not write, is answered `forbidden` in `op_status` and is not stored; a field that
+  does not exist gets the same answer. An observation in the older form is 404. When the farms cannot be asked, the
+  answer is 503 and nothing is taken in, so the client keeps its operations;
+- a waiting edit of a field is carried out only in a request of the person who made it. Under another manager's
+  farms it touched no row and was closed as a `conflict`; under the owner's it would have passed a farm its author
+  had lost meanwhile. Until its author syncs again it waits. The other operations are records, stored in the name of
+  whoever made them, and any request of the tenant still carries them;
+- `GET /api/v1/sync/status` and `GET /api/v1/queue/status` count the caller's own operations; the owner sees all.
+
+With the switch off nothing changes, except that a batch with an unreadable operation is refused (400) before any
+of it is queued, and `GET /api/v1/queue/status` no longer fails while an edit of a field is waiting.
