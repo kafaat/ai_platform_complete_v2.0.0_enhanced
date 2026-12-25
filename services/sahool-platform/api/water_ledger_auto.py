@@ -896,20 +896,19 @@ def ledger_chain_forecast_rain(rows, *, auto_created_by: str = AUTO_CREATED_BY) 
     ``rows``: ledger rows newest first with ``ledger_date``, ``decision``, ``created_by``,
     ``rain_source``, ``rain_mm``, ``depletion_mm`` and ``taw_mm``. The walk stops at a person's
     balance (the human owns the ledger), a bootstrap row, or a balance clipped at TAW (a lower
-    bound at TAW is exact). A day without a balance is in no balance: it neither
-    starts the chain nor adds its rain. Returns the forecast-rain days and their total, or ``None``.
+    bound at TAW is exact). A day without a balance starts nothing, but its rain
+    is named: a later balance may have been computed before this one was cleared. Returns the forecast-rain days and their total, or ``None``.
     """
     from api.water_ledger_inputs import RAIN_SOURCE_FORECAST
 
     days: list[str] = []
     total = 0.0
     for row in rows:
-        if row.get("depletion_mm") is None:
-            continue
-        decision = row.get("decision")
+        decision, balanced = row.get("decision"), row.get("depletion_mm") is not None
         notes = ledger_notes_from_decision(decision)
         if (
-            notes is None
+            balanced
+            and notes is None
             and row.get("created_by") != auto_created_by
             and decision not in _LEGACY_AS_APPLIED_DECISIONS
         ):
@@ -921,7 +920,7 @@ def ledger_chain_forecast_rain(rows, *, auto_created_by: str = AUTO_CREATED_BY) 
         if row.get("rain_source") == RAIN_SOURCE_FORECAST and rain is not None and float(rain) > 0:
             days.append(str(row.get("ledger_date")))
             total += float(rain)
-        if notes is not None and _BOOTSTRAP_NOTE in notes:
+        if balanced and notes is not None and _BOOTSTRAP_NOTE in notes:
             break
     if not days:
         return None

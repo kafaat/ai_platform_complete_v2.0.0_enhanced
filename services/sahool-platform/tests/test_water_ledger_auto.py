@@ -1102,7 +1102,7 @@ def test_forecast_rain_stops_at_an_anchor_and_ignores_dry_forecasts():
     report = _chain_row(29, decision=None, depletion_mm=None)
     legacy = _chain_row(28, decision="measured_as_applied", created_by="as_applied:" + "a" * 64)
     assert ledger_chain_forecast_rain([_chain_row(30), report, legacy, wet]) is not None
-    # nor is a day without a balance, whoever wrote on it; its own forecast is in no balance
+    # nor is a day without a balance, whoever wrote on it; its own forecast may be in a later balance
     for by, said in (
         ("u-farmer", None),
         ("u-farmer", "looks dry"),
@@ -1112,7 +1112,10 @@ def test_forecast_rain_stops_at_an_anchor_and_ignores_dry_forecasts():
             29, decision=said, depletion_mm=None, created_by=by, rain_source="forecast", rain_mm=7.0
         )
         found = ledger_chain_forecast_rain([_chain_row(30), noted, wet])
-        assert found == {"forecast_rain_days": ["2026-11-25"], "forecast_rain_mm": 25.0}
+        assert found == {
+            "forecast_rain_days": ["2026-11-29", "2026-11-25"],
+            "forecast_rain_mm": 32.0,
+        }
 
 
 # ── the worker settles the past days today's balance rests on ──

@@ -965,6 +965,35 @@ async def test_a_day_with_a_remark_is_still_one_the_worker_never_computed(monkey
             await _remove_water(live)
 
 
+async def test_a_balance_cleared_later_still_names_its_forecast_rain(monkeypatch):
+    """Today's balance was computed on yesterday's, forecast rain included. Clearing yesterday's
+    balance afterwards takes that rain out of nothing."""
+    _platform()
+    from api.water_ledger_auto import AUTO_CREATED_BY, resolve_forecast_rain_in_chain
+
+    async with Live(monkeypatch) as live:
+        await _note_yesterday(live, depletion_mm=40.0, irrigation_mm=0.0)
+        await live.admin.execute(
+            "UPDATE water_ledger SET created_by = $2, decision = 'auto:daily_balance', taw_mm = 90,"
+            " rain_mm = 20, rain_source = 'forecast'"
+            " WHERE field_id = $1 AND ledger_date = $3",
+            live.field_id,
+            AUTO_CREATED_BY,
+            _today() - _dt.timedelta(days=1),
+        )
+        await live.post(irrigation_mm=0.0)
+        await live.worker()
+        before = (await live.today_row())["depletion_mm"]
+        named = {
+            "forecast_rain_mm": 20.0,
+            "forecast_rain_days": [str(_today() - _dt.timedelta(days=1))],
+        }
+        assert await resolve_forecast_rain_in_chain(live.admin, live.field_id) == named
+        await _remark_on_yesterday(live, depletion_mm=None)
+        assert before is not None and (await live.today_row())["depletion_mm"] == before
+        assert await resolve_forecast_rain_in_chain(live.admin, live.field_id) == named
+
+
 async def test_clearing_a_figure_does_not_take_the_day_from_the_worker(monkeypatch):
     """An irrigation of null states no water: the day still waits to be computed."""
     _platform()
