@@ -398,7 +398,7 @@ async def _emit_run_completion(
 ) -> bool:
     """One completion for a whole sealed run, once it is over and all the water it used is booked."""
     from api.irrigation_automatic_reservation import NEVER_OPENED, OPENING_BOOKED, openings_of_run
-    from api.irrigation_closed_loop_learning import openings_digest
+    from api.irrigation_closed_loop_learning import holds_signed_openings, openings_digest
 
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{plan_id}")
     if await conn.fetchval(
@@ -422,7 +422,9 @@ async def _emit_run_completion(
     ):
         return False
     run = state["automatic_run"]
-    if run.get("end_reason") == automatic_run.RUN_COMPLETED and len(ran) != run["opening_count"]:
+    if not holds_signed_openings(
+        ran, signed=run["opening_count"], end_reason=run.get("end_reason")
+    ):
         # Its own worker would refuse the event, and the run's one event would be spent.
         raise _Unsettleable("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
     event_id = await conn.fetchval(

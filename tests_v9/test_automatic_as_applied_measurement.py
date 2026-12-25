@@ -742,7 +742,7 @@ def test_a_sealed_run_is_the_sum_of_its_openings():
     openings = [
         _opening(1, 90, depletion_before_mm=20.0, applied_balance_depletion_mm=16.4),
         # As the ledger books it: on the same day each opening finds the same balance.
-        _opening(3, 60, depletion_before_mm=20.0, applied_balance_depletion_mm=17.6),
+        _opening(2, 60, depletion_before_mm=20.0, applied_balance_depletion_mm=17.6),
     ]
     whole, booking = build_automatic_run_evidence(
         openings, signed_openings=4, end_reason="field_rained_since"
@@ -844,6 +844,56 @@ def test_a_completed_run_holds_every_signed_opening():
         build_automatic_run_evidence(openings, signed_openings=3, end_reason="completed")
     stopped, _ = build_automatic_run_evidence(openings, signed_openings=3, end_reason="closed_late")
     assert stopped.applied_volume_m3 == 150, "a stopped run keeps the water it used"
+
+
+@pytest.mark.parametrize(
+    "numbers,signed,end_reason",
+    [
+        ([1, 3], 2, "completed"),
+        ([3], 2, "field_rained_since"),
+        ([0], 2, "field_rained_since"),
+        ([True], 2, "field_rained_since"),
+    ],
+)
+def test_an_opening_that_was_not_signed_is_not_the_runs(numbers, signed, end_reason, monkeypatch):
+    """As many openings as signed is not enough: they must be the signed ones."""
+    from dataclasses import replace
+
+    import api.irrigation_closed_loop_learning as learning
+
+    openings = [_opening(n, 90 - n) for n in range(1, len(numbers) + 1)]
+    learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="closed_late")
+    proof = learning.build_automatic_delivery_evidence(
+        plan=openings[0][0], reconciliation=openings[0][1]
+    )
+    monkeypatch.setattr(learning, "build_automatic_delivery_evidence", lambda **_: proof)
+    openings = [(replace(p, run_opening=n), b) for n, (p, b) in zip(numbers, openings, strict=True)]
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        learning.build_automatic_run_evidence(
+            openings, signed_openings=signed, end_reason=end_reason
+        )
+
+
+@pytest.mark.parametrize(
+    "numbers,signed,end_reason,held",
+    [
+        (["1", "2"], 2, "completed", True),
+        (["2"], 2, "field_rained_since", True),
+        (["1"], 2, None, True),
+        (["1", "3"], 2, "completed", False),
+        (["3"], 2, "field_rained_since", False),
+        (["?"], 2, "field_rained_since", False),
+        (["01"], 2, "field_rained_since", False),
+        (["1", "1"], 2, "field_rained_since", False),
+        (["1"], 2, "completed", False),
+        (["1"], True, "field_rained_since", False),
+        ([], 2, "field_rained_since", False),
+    ],
+)
+def test_the_openings_of_a_signed_run(numbers, signed, end_reason, held):
+    from api.irrigation_closed_loop_learning import holds_signed_openings
+
+    assert holds_signed_openings(numbers, signed=signed, end_reason=end_reason) is held
 
 
 def test_a_run_without_openings_has_no_evidence():

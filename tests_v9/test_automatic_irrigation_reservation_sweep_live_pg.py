@@ -2783,6 +2783,53 @@ async def test_a_run_is_reported_only_with_the_bookings_of_its_own_openings(seal
     assert len(await _completions(run)) == 1
 
 
+async def test_a_run_with_an_opening_nobody_signed_is_not_reported(sealed_run, well):
+    """No path of the product stores such a number, so the record is changed past its own guards:
+    both readings then agree on it, and the run's one event must still not be spent."""
+    import api.irrigation_automatic_reservation as reservation
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    assert await run.passes() == {"opening_asked": 1}
+    await run.opens(_ago(30), m3=39)
+    assert await run.passes() == {"ended": 1}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(well.rt, "_report_finished_runs", _nothing)
+        await well.sweep()  # books both openings
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+    assert said["state"]["automatic_run"]["opening_count"] == 2
+
+    async def number(old, new):
+        async with well.admin.transaction():
+            await well.admin.execute("SET LOCAL session_replication_role = replica")
+            assert await well.admin.fetchval(
+                "UPDATE as_applied_irrigation_runs SET run_opening = $3"
+                " WHERE execution_plan_id = $1 AND run_opening = $2 RETURNING run_opening",
+                run.plan_id,
+                old,
+                new,
+            )
+
+    await number(2, 3)
+    booked = dict.fromkeys(("1", "3"), reservation.OPENING_BOOKED)
+    async with tenant_connection(well._user()) as conn:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(reservation, "openings_of_run", _answers((True, booked, [])))
+            for end in ("completed", "field_rained_since"):
+                signed = said["state"]["automatic_run"] | {"end_reason": end}
+                state = said["state"] | {"automatic_run": signed}
+                with pytest.raises(well.rt._Unsettleable, match="EVIDENCE_MISMATCH"):
+                    await well.rt._emit_run_completion(conn, **said | {"state": state})
+    assert await _completions(run) == []
+    await number(3, 2)
+    await well.sweep()
+    (event,) = await _completions(run)
+    assert event["payload"]["openings"] == 2
+
+
 async def test_two_passes_at_once_report_a_run_once(sealed_run, well):
     from api.platform_runtime import tenant_connection
 
