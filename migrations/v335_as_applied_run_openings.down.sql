@@ -7,7 +7,8 @@ SET LOCAL row_security = off;
 LOCK TABLE as_applied_irrigation_runs IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM as_applied_irrigation_runs WHERE run_opening IS NOT NULL) THEN
+    IF EXISTS (SELECT 1 FROM as_applied_irrigation_runs r
+                WHERE to_jsonb(r) ->> 'run_opening' IS NOT NULL) THEN
         RAISE EXCEPTION 'v335 rollback refused: numbered openings are recorded';
     END IF;
 END $$;

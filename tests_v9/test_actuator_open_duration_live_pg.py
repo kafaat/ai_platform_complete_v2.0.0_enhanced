@@ -3428,6 +3428,71 @@ async def test_the_emergency_stop_refuses_an_opening_of_a_sealed_run_for_good(
     assert _wire() == [] and await _rows(tenant) == []
 
 
+_STOP = (
+    "INSERT INTO actuation_killswitch (tenant_id, scope, field_id, reason, active, engaged_at,"
+    " expires_at) VALUES ($1::uuid, $2, $3, 'drill', $4, $5::timestamptz, $6::timestamptz)"
+)
+
+
+@pytest.mark.parametrize(
+    ("scope", "of_field", "active", "after", "expired", "refused"),
+    [
+        ("tenant", None, False, 5, False, True),  # released before anybody looked
+        ("tenant", None, True, 5, True, True),  # over by itself
+        ("field", True, False, 5, False, True),
+        ("field", False, False, 5, False, False),  # of another field
+        ("tenant", None, False, -5, False, False),  # over before this opening was asked for
+    ],
+)
+async def test_a_stop_nobody_saw_still_ends_the_opening_it_followed(
+    runtime, world, dispatch, scope, of_field, active, after, expired, refused
+):
+    """decision-service or this service was down while it was on. An ordinary opening has no run
+    to end: it goes once the switch is released."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    asked = datetime.now(UTC) - timedelta(seconds=30)
+    engaged = asked + timedelta(seconds=after)
+    where = None if of_field is None else field if of_field else "another-field"
+    over = engaged + timedelta(seconds=1) if expired else None
+    await _admin(_STOP, tenant, scope, where, active, engaged, over)
+    seen = await dispatch(tenant, _run_opening(device, field, requested_at=asked.isoformat()))
+    [receipt] = seen.receipts
+    if refused:
+        assert (receipt["receipt_status"], _wire()) == ("failed", [])
+        assert "killswitch:drill" in receipt["receipt_payload"].values()
+    else:
+        assert (receipt["receipt_status"], _wire()) == ("accepted", ["OPEN"])
+
+
+async def test_an_ordinary_opening_follows_a_released_stop(runtime, world, dispatch):
+    tenant, field, device = world
+    await _seen(tenant, device)
+    asked = datetime.now(UTC) - timedelta(seconds=30)
+    await _admin(_STOP, tenant, "tenant", None, False, asked + timedelta(seconds=5), None)
+    payload = {"duration_sec": 60, "field_id": field}
+    await dispatch(tenant, _item(device, "open_valve", payload, requested_at=asked.isoformat()))
+    assert _wire() == ["OPEN"]
+
+
+async def test_a_stop_engaged_and_released_at_the_last_moment_is_seen_at_the_broker(
+    runtime, world, dispatch, monkeypatch
+):
+    tenant, field, device = world
+    await _seen(tenant, device)
+    item = _run_opening(device, field, requested_at=datetime.now(UTC).isoformat())
+
+    async def water(*_a, **_k):  # the second verdict is asked at the broker
+        if runtime._water_preopen_blocker.await_count == 2:
+            await _admin(_STOP, tenant, "tenant", None, False, datetime.now(UTC), None)
+
+    monkeypatch.setattr(runtime, "_water_preopen_blocker", AsyncMock(side_effect=water))
+    seen = await dispatch(tenant, item)
+    [receipt] = seen.receipts
+    assert (receipt["receipt_status"], _wire()) == ("failed", [])
+    assert "killswitch:drill" in receipt["receipt_payload"].values()
+
+
 async def test_a_switch_nobody_can_read_leaves_the_runs_opening_waiting(
     runtime, world, dispatch, unreachable, monkeypatch
 ):

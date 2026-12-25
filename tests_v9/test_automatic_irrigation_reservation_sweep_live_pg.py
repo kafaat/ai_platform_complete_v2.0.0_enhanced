@@ -1283,6 +1283,52 @@ async def test_an_opening_the_actuator_never_recorded(well, monkeypatch, second,
         assert (item["outcome"], item["reasons"]) == ("held", [why])
 
 
+async def test_a_refused_opening_does_not_free_the_water_of_a_live_run(well, monkeypatch):
+    """The next opening relies on the same hold and never makes another one."""
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    first = await run.opens(_ago(60), minutes=0, acked=False)
+    await well.admin.execute(
+        "UPDATE device_commands_log SET delivery_state = 'device_rejected',"
+        " device_rejected_at = now() WHERE command_id = $1",
+        first,
+    )
+    await run.sweep()
+    assert await well.states(run.req) == ["reserved", "reserved"]
+    await run.opens(_ago(40))
+    await run.meter((_ago(42), 0), (_ago(28), 35))
+    run.end()
+    assert (await run.sweep())["outcome"] == "settled"
+    assert await _balance(well.ctx) == (35, 0, 965)
+
+
+async def test_an_opening_that_seems_empty_is_not_hidden_in_the_sum(well, monkeypatch):
+    """The valve opened and only flow samples say zero: as for a run of one, that proves nothing."""
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.opens(_ago(40))
+    await run.meter((_ago(62), 0), (_ago(45), 40))
+    for step in range(11):
+        await well.reading("water_flow_rate", 0.0, "m3/h", _ago(40 - step))
+    run.end()
+    item = await run.sweep()
+    assert (item["outcome"], item["reasons"]) == ("held", ["OPENING_ZERO_NOT_PROVEN#2"])
+    assert await well.states(run.req) == ["reserved", "reserved"]
+    assert (await _balance(well.ctx))[0] == 0
+
+
+async def test_an_empty_opening_proven_by_the_meter_settles(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.opens(_ago(40))
+    await run.meter((_ago(62), 0), (_ago(45), 40), (_ago(28), 40))
+    run.end()
+    assert (await run.sweep())["outcome"] == "settled"
+    assert await _balance(well.ctx) == (40, 0, 960)
+
+
 async def test_a_run_that_ended_before_anything_opened_gives_all_its_water_back(well, monkeypatch):
     await _budget(well.ctx, "1000")
     run = await SealedRun.start(well, monkeypatch)
@@ -1325,6 +1371,9 @@ async def test_a_better_reading_of_one_opening_after_the_run_was_settled(well, m
         period_end=_ago(-24 * 60),
     )
     assert unbooked == 100 - first
+    await run.meter((_ago(29), 90))  # one nearer to the close, received later: the last one speaks
+    water = (await well.sweep())[-1]["water_reservation"]
+    assert water["correction"]["later_m3"] == "90.0"
 
 
 async def test_an_opening_is_booked_with_its_share_of_the_signed_volume(well, monkeypatch):

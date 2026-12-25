@@ -7,7 +7,7 @@
 --
 -- Additive for the data: no row is rewritten and no policy changes. The unique key becomes
 -- (tenant, plan, opening). An older platform names the old key in ON CONFLICT and its as-applied
--- insert then fails, so deploy a platform that knows v334 first; it runs with or without v335.
+-- insert then fails, so deploy a platform that knows v335 first; it runs with or without v335.
 BEGIN;
 SET LOCAL lock_timeout = '15s';
 
