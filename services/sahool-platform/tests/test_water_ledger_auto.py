@@ -1766,3 +1766,48 @@ def test_a_dry_field_is_never_stored_drier_than_its_soil_can_be(path):
         depletion_mm=stored(100.006), taw_mm=100.006, taw_source="canonical"
     )
     assert "depletion_exceeds_taw" not in state["limitations"] and state["available"]
+
+
+@pytest.mark.unit
+def test_a_stored_day_drier_than_its_soil_is_put_right_however_little_it_is():
+    """100.01 in a soil that holds 100.006: advice is refused on it, and it is within rounding."""
+    from api.water_ledger_compute import plan_catch_up
+
+    start = _past_day(1, 95.0, by="person")
+    row = _past_day(2, 100.01, "depletion_capped_at_taw", etc=10.0, reporter="person")
+    row.update(taw_mm=100.006, raw_mm=0.0, confidence=0.2)
+    updates, unreached = plan_catch_up([start, row], {})
+    assert unreached == [] and len(updates) == 1
+    assert (updates[0]["depletion_mm"], updates[0]["confidence"]) == (100.006, 0.2)
+    assert "irrigation_mm" not in updates[0]
+    assert plan_catch_up([start, {**row, **updates[0]}], {}) == ([], [])  # once is enough
+
+
+@pytest.mark.unit
+def test_an_impossible_balance_that_cannot_be_rebuilt_starts_nothing():
+    from api.water_ledger_auto import DIRECTION_UNKNOWN_NOTE
+    from api.water_ledger_compute import plan_catch_up
+
+    impossible = _past_day(1, 130.0)
+    rows = [impossible, _past_day(2, 100.0), _past_day(3, 10.0, by="person"), _past_day(4, 15.0)]
+    assert plan_catch_up(rows, {}) == ([], [(impossible["ledger_date"], DIRECTION_UNKNOWN_NOTE)])
+    impossible["decision"] = f"auto:{DIRECTION_UNKNOWN_NOTE}"
+    assert plan_catch_up(rows, {}) == ([], [])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("depletion", [100.01, -0.01])
+def test_a_hair_outside_the_soil_does_not_hold_a_field(depletion):
+    """It cannot be rebuilt, and it is as near to the truth as any rounded figure."""
+    from api.water_ledger_compute import plan_catch_up
+
+    first = _past_day(1, depletion)
+    first.update(taw_mm=100.006)
+    assert plan_catch_up([first], {}) == ([], [])
+
+
+@pytest.mark.unit
+def test_a_persons_impossible_balance_is_theirs():
+    from api.water_ledger_compute import plan_catch_up
+
+    assert plan_catch_up([_past_day(1, 130.0, by="person")], {}) == ([], [])
