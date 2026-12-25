@@ -21,33 +21,18 @@ def serve_snapshots(secret, fetch):
     try:
         yield
     finally:
-        for task in _readers.pop(loop)[2].values():
+        for task in list(_readers.pop(loop)[2].values()):
             task.cancel()
         ndvi_batch.forget_snapshots()
 
 
-async def warm_tenant(tenant):
-    """Cache misses and unavailable snapshots fall back to normal resolved file reads."""
-    reader = _readers.get(asyncio.get_running_loop())
-    if not reader or not tenant or tenant != REQ_TENANT.get():
-        return 0
-    secret, fetch, reading, late = reader
-    # While a read that somebody has already waited for in vain is still out, the volume hangs:
-    # nobody waits again. Once it is back, its bytes are used and the volume with it.
-    if any(not task.done() for task in late):
-        return 0
-    late.clear()
-    task = reading.get(tenant)
-    if task is None:
-        task = reading[tenant] = asyncio.ensure_future(fetch(tenant))
+async def _load(tenant, reader):
+    """One read of the file and one installation, whoever still waits for it."""
+    secret, fetch, _, _ = reader
     try:
-        await asyncio.wait({task}, timeout=0.75)
-        if not task.done():
-            late.add(task)
-            raise TimeoutError
-        if reading.get(tenant) is task:
-            del reading[tenant]
-        payload = task.result()
+        payload = await fetch(tenant)
+        if _readers.get(asyncio.get_running_loop()) is not reader:
+            return 0  # closed, or opened again, while the disk was answering
         if payload is None:
             ndvi_batch.forget_snapshots(tenant)
             return 0
@@ -55,3 +40,32 @@ async def warm_tenant(tenant):
     except Exception as exc:
         _log.warning("NDVI snapshot unavailable (%s)", type(exc).__name__)
         return 0
+
+
+async def warm_tenant(tenant):
+    """Cache misses and unavailable snapshots fall back to normal resolved file reads."""
+    reader = _readers.get(asyncio.get_running_loop())
+    if not reader or not tenant or tenant != REQ_TENANT.get():
+        return 0
+    _, _, reading, late = reader
+    # While a read that somebody has already waited for in vain is still out, the volume hangs:
+    # nobody waits again. Once it is back, its bytes are used and the volume with it.
+    if late:
+        return 0
+    task = reading.get(tenant)
+    if task is None:
+        task = reading[tenant] = asyncio.ensure_future(_load(tenant, reader))
+
+        def answered(_):
+            reading.pop(tenant, None)
+            late.discard(task)
+
+        task.add_done_callback(answered)
+    # Waiting this way, a request that is cancelled does not take the shared read along.
+    await asyncio.wait({task}, timeout=0.75)
+    if task.done():
+        return 0 if task.cancelled() else task.result()
+    if task not in late:
+        late.add(task)
+        _log.warning("NDVI snapshot unavailable (TimeoutError)")
+    return 0
