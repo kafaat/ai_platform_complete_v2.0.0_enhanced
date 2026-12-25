@@ -213,7 +213,12 @@ it('asks for the maintenance record before work on equipment is confirmed, and r
   const button = await screen.findByRole('button', { name: 'تأكيد تنفيذ الإجراء' });
   write('الملاحظة', 'استُبدلت الوصلة');
   expect(button).toBeDisabled();
+  // A number the service would refuse without naming the field is told here, before it is sent.
+  write('رقم سجل الصيانة', 'صيانة ٩');
+  expect(screen.getByRole('alert')).toHaveTextContent('أحرف لاتينية وأرقام');
+  expect(button).toBeDisabled();
   write('رقم سجل الصيانة', 'mnt_9');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   const reads = get.mock.calls.filter(([url]) => url === list + '/f-1').length;
   const post = vi.spyOn(kongApi, 'post').mockRejectedValue(refuse('maintenance_not_for_finding_equipment'));
   fireEvent.click(button);

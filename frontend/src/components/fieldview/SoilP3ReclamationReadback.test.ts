@@ -23,6 +23,15 @@ describe('reclamation drainage owner readback', () => {
   it('keeps caller assumptions unverified', () => {
     expect(reclamationDrainageSourceStatus(product('matched_at_read', { drainage_need_source: 'caller_asserted' }))).toBe('caller_asserted');
   });
+  it('says that a stored drainage assessment has replaced the assumption', () => {
+    const asserted = { drainage_need_source: 'caller_asserted' };
+    const label = reclamationDrainageSourceLabel(product('changed', asserted));
+    expect(label).toMatch(/افتراض غير متحقق منه/);
+    expect(label).toMatch(/تقييم صرف محفوظ/);
+    for (const status of ['missing', 'unproven', undefined]) {
+      expect(reclamationDrainageSourceLabel(product(status, asserted))).not.toMatch(/محفوظ/);
+    }
+  });
   it('warns when the owner source changed', () => {
     expect(reclamationDrainageSourceLabel(product('changed'))).toMatch(/إعادة التقييم/);
   });
