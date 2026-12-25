@@ -191,6 +191,31 @@ it('sends a record whose answer was lost again as the same request, and a change
   expect(post.mock.calls.map(call => (call[1] as { expected_version: number }).expected_version)).toEqual([0, 0, 1, 0]);
 });
 
+it.each([['limited', 429, /طلبات كثيرة/], ['refused', 422, /قيمة لا يقبلها السجل/]])(
+  'a resend that is %s says nothing of the save whose answer was lost, also in a form opened again', async (_name, status, said) => {
+    const stored = await open();
+    const post = vi.spyOn(kongApi, 'post').mockImplementationOnce(async () => {
+      stored.one = { ...detail, as_built: [version(1)] };  // stored, and the answer never came
+      throw new Error('network');
+    }).mockRejectedValueOnce(refuse(status as number, [{ msg: 'x' }])).mockImplementation(async () => ({ data: stored.one }));
+    await choose();
+    write(/^التدفق/, '20');
+    fireEvent.click(save());
+    expect(await screen.findByText(/تعذّر تأكيد الحفظ/)).toBeInTheDocument();
+    await waitFor(() => expect(save()).toBeEnabled());
+    fireEvent.click(save());
+    expect(await screen.findByText(said as RegExp)).toBeInTheDocument();
+    await waitFor(() => expect(save()).toBeEnabled());
+    write('الأصل المفتَّش', '');
+    write('الأصل المفتَّش', 'a-1');
+    expect(await screen.findByText(/آخر نسخة مسجلة: 1/)).toBeInTheDocument();
+    write(/^التدفق/, '20');
+    fireEvent.click(save());
+    expect(await screen.findByText('سُجّل ما رُكّب.')).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(post.mock.calls[2][1]).toEqual(post.mock.calls[0][1]);
+  });
+
 it('after a refusal by name the same record is sent on the version seen now', async () => {
   const stored = await open();
   const post = vi.spyOn(kongApi, 'post').mockImplementation(async () => {
@@ -312,9 +337,11 @@ it('a design that left the asset is told as that, not as a newer one', async () 
   await stored.reread();
   expect(await screen.findByText(/لم يعد من تصاميم هذا الأصل/)).toBeInTheDocument();
   expect(screen.queryByText(/سُجّل تصميم أحدث/)).not.toBeInTheDocument();
-  write('التصميم الذي يُقارَن به', 'd-1');
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(screen.queryByText(/سُجّل تصميم أحدث/)).not.toBeInTheDocument();
+  for (const other of ['', 'd-1']) {
+    write('التصميم الذي يُقارَن به', other);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/سُجّل تصميم أحدث/)).not.toBeInTheDocument();
+  }
 });
 
 it('sends once while the answer is awaited', async () => {

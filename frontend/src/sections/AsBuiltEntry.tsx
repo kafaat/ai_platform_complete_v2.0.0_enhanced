@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFarms } from '../hooks/useApi';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import {
-  BUTTON, FIELD, KIND, QUANTITY, UNIT, amount, answered, farmPath, issued, point, refusal, shown, unread, when,
+  BUTTON, FIELD, KIND, QUANTITY, UNIT, amount, farmPath, issued, point, refusal, shown, unread, when,
   type AsBuilt, type Asset, type Design, type Detail, type Geometry,
 } from '../lib/farmAssets';
 import { inspectionScope, inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
@@ -52,7 +52,9 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
         sent.delete(content);
         return asset.as_built.find(v => v.version === expected_version + 1);
       } catch (error) {
-        if (answered(error)) sent.delete(content);
+        // Only this refusal says the record is not stored: any other is of this attempt alone, and an
+        // earlier one may have been stored without its answer.
+        if (refusalCode(error) === 'as_built_version_conflict') sent.delete(content);
         throw error;
       }
     },
@@ -80,7 +82,8 @@ const newest = (asset: Detail): Design | undefined => asset.designs[asset.design
 function EntryFields({ asset, evidence, record }: { asset: Detail; evidence: Evidence; record: Recording }) {
   const latest: AsBuilt | undefined = asset.as_built[asset.as_built.length - 1];
   // As the form was opened: what is read later must not change what the typed values are said about.
-  const [opened, setOpened] = useState({ evidence, version: latest?.version ?? 0, design: newest(asset) });
+  const [opened, setOpened] = useState({ evidence, version: latest?.version ?? 0, design: newest(asset),
+    seen: asset.designs.map(d => d.design.specification_id) });
   const [design, setDesign] = useState(opened.design);
   const [values, setValues] = useState<Record<string, string>>({});
   const [place, setPlace] = useState({ lon: '', lat: '' });
@@ -90,7 +93,7 @@ function EntryFields({ asset, evidence, record }: { asset: Detail; evidence: Evi
   // A design that left a whole list no longer belongs to the asset; that says nothing of a newer one.
   const gone = !!design && !listed(design) && !asset.designs_truncated;
   const last = newest(asset)?.design.specification_id;
-  const newer = !gone && !!last && last !== opened.design?.design.specification_id && last !== design?.design.specification_id;
+  const newer = !gone && !!last && !opened.seen.includes(last) && last !== design?.design.specification_id;
   const designed = Object.keys(design?.quantities ?? {})
     .filter(name => typeof (design?.quantities[name] ?? 0) === 'number');
   const others = Object.keys(QUANTITY).filter(name => !(name in (design?.quantities ?? {})));

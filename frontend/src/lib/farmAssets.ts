@@ -86,7 +86,7 @@ const responseOf = (error: unknown) =>
   (error as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response;
 
 /** Whether the service said no. After any other failure, a 503 too, the change may have been stored. */
-export function answered(error: unknown): boolean {
+function answered(error: unknown): boolean {
   const status = responseOf(error)?.status ?? 0;
   return status >= 400 && status < 500 && status !== 408;
 }
