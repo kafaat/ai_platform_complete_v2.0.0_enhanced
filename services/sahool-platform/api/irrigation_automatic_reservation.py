@@ -839,18 +839,19 @@ async def _hold_water(
         return []
     area = await conn.fetchval(_FIELD_AREA_SQL, fields[0])
     signed_volume = None
-    if not reused or current[1]["ends_at"] + _PLAN_CLOCK_SKEW > now:
-        # A retry is checked again before it reuses the hold, until the owner's clock must have
-        # passed the end too. After that nothing can open: the owner is asked, whatever has
-        # changed since, so that the water comes back.
+    # A retry is checked again before it reuses the hold, until the owner's clock must have
+    # passed the end too. After that nothing can open: the owner is asked, whatever has
+    # changed since, so that the water comes back.
+    may_open = not reused or current[1]["ends_at"] + _PLAN_CLOCK_SKEW >= now
+    if may_open:
         signed_volume = signed_reservation_volume(
             plan, tenant_id=tenant_id, target_id=request.get("target_id"), area_ha=area
         )
     if reused:
         rows, charged = current
-        if charged["ends_at"] > now and any(row["state"] != "reserved" for row in rows):
+        if may_open and any(row["state"] != "reserved" for row in rows):
             raise AutomaticReservationRefused("AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
-        if charged["ends_at"] > now:
+        if may_open:
             wells = await _field_wells(
                 conn, tenant_id, charged, fields[0], start=now, end=charged["ends_at"]
             )

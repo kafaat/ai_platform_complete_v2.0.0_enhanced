@@ -771,6 +771,57 @@ async def test_after_its_window_a_signed_run_returns_its_water_whatever_changed(
     assert ctx["owner"].requests == {}
 
 
+@pytest.mark.parametrize("change", ["area", "well"])
+async def test_a_retry_is_checked_while_a_slow_owner_clock_is_inside_the_window(
+    auto, monkeypatch, change
+):
+    """The platform reads 0 to 60 s past the end; the owner, 60 s behind, would still accept."""
+    from api import irrigation_automatic_reservation as mod
+
+    ctx = auto
+    await _areas(ctx, 50, "f1")
+    await _budget(ctx, "1100")
+    if change == "area":
+        authorization = _sign(ctx, "f1", target=0.05, planned=0.05)
+        plan = ctx["owner"].plans[authorization]
+        ends = datetime.fromisoformat(plan["planned_end"])
+        refusal = "AQUIFER_SIGNED_AREA_MISMATCH"
+    else:
+        ends = datetime.now(UTC) + timedelta(minutes=10)
+        authorization = ctx["owner"].authorize(ctx["f1"], mm=0.05, planned_end=ends.isoformat())
+        refusal = "AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION"
+    await _owner_says(ctx, 503, "decision-service timeout")
+    assert (await _refused(ctx, authorization))[0] == 503
+    if change == "area":
+        await _areas(ctx, 40, "f1")
+    else:
+        await _reassign(ctx, datetime.now(UTC))
+    asked = len(ctx["owner"].asked)
+    reads = [ends]
+
+    class IsDatetime(type(datetime)):
+        def __instancecheck__(cls, value):
+            return isinstance(value, datetime)
+
+    class Clock(datetime, metaclass=IsDatetime):
+        @classmethod
+        def now(cls, tz=None):
+            return reads[-1]
+
+    monkeypatch.setattr(mod, "datetime", Clock)
+    for late in (-1, 0, 0.000001, 1, 59, 60):
+        reads.append(ends + timedelta(seconds=late))
+        assert await _refused(ctx, authorization) == (409, refusal), late
+    assert len(ctx["owner"].asked) == asked
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    # One moment later no clock is inside the window: the owner is asked and the water returns.
+    reads.append(ends + timedelta(seconds=60, microseconds=1))
+    await _owner_says(ctx, 409, {"detail": "plan_expired"})
+    assert await _refused(ctx, authorization) == (409, "plan_expired")
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
+    assert ctx["owner"].requests == {}
+
+
 async def test_an_exhausted_budget_refuses_and_the_owner_is_never_asked(auto):
     ctx = auto
     await _budget(ctx, "599")
