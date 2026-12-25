@@ -377,5 +377,7 @@ def compare(old, new):
         "correctness_pass": bool(common)
         and old.keys() == new.keys()
         and not changed
-        and products["all_matched"],
+        and products["all_matched"]
+        # Each at its own key: two that changed places are both found, and both answers are wrong.
+        and all(p["candidates"] == [p["item"]] for p in products["products"]),
     }

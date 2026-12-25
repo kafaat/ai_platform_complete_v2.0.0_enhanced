@@ -288,3 +288,22 @@ def test_two_processings_without_a_name_are_not_the_same_product():
     assert only(first, item(NAME))[0] == "MATCHED"
     assert only(first, item(SPLIT)) == ("AMBIGUOUS", "ONLY_ANOTHER_PROCESSING")
     assert only(first, item(SPLIT), item(NAME))[0] == "MATCHED"
+
+
+def test_two_products_that_change_places_between_two_keys_do_not_pass():
+    """Each is found, and every key is there; but a key now answers with another product."""
+    first, second = ("c", "x"), ("c", "y")
+    one, other = item(NAME), item(SPLIT)
+    kept = stac.compare({first: one, second: other}, {first: one, second: other})
+    moved = stac.compare({first: one, second: other}, {first: other, second: one})
+    assert kept["correctness_pass"] and moved["products"]["all_matched"]
+    assert not moved["metadata_changed"] and not moved["correctness_pass"]
+
+
+@pytest.mark.parametrize("part", ["raster:bands", "eo:bands", "file:checksum", "type"])
+def test_every_part_of_an_asset_is_compared(part):
+    def scene(value):
+        return {("c", "x"): {**item(NAME), "assets": {"B04": {part: value}}}}
+
+    assert stac.compare(scene("1"), scene("1"))["correctness_pass"]
+    assert not stac.compare(scene("1"), scene("2"))["correctness_pass"]
