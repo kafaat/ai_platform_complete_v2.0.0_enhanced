@@ -438,11 +438,11 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
     audit = AsyncMock(return_value={"status": "recorded", "persisted": True})
     monkeypatch.setattr(runtime, "_record_ai_advice_event", audit)
 
-    def chat():
+    def chat(headers=None, **more):
         response = TestClient(main.app).post(
             "/v1/chat",
-            json={"field_id": FIELD, "question": "ما تقدير الجبس وتصنيف الأرض؟"},
-            headers={"X-Tenant-Id": TENANT},
+            json={"field_id": FIELD, "question": "ما تقدير الجبس وتصنيف الأرض؟"} | more,
+            headers={"X-Tenant-Id": TENANT} | (headers or {}),
         )
         assert response.status_code == 200
         return response.json()
@@ -457,6 +457,13 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
         "reclamation_evidence"
         not in body["annotations"]["canonical_field_state"]["ai_context_pack"]
     )
+    # The same intact block, sent by a service caller instead of read from the owner.
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "service-token")
+    handed = chat(
+        {"X-Agent-Token": "service-token"}, current_field_state=json.loads(json.dumps(stable))
+    )
+    assert "reclamation_evidence" not in handed and ref not in handed["evidence_ids"]
+    assert "تقدير الجبس" not in handed["answer_ar"]
     stable["ai_context_pack"]["reclamation_evidence"]["tenant_id"] = "other-tenant"
     rejected = chat()
     assert "reclamation_evidence" not in rejected and ref not in rejected["evidence_ids"]
