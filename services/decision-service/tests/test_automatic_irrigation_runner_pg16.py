@@ -155,9 +155,13 @@ class World:
                 float(ago),
             )
 
-    async def end(self, run, reason="emergency_stop", *, tenant=TENANT):
+    async def end(self, run, reason="emergency_stop", *, tenant=TENANT, last=None):
         return await persistence.end_automatic_run(
-            tenant_id=tenant, dispatch_authorization_id=run.auth, reason=reason, ended_by="u-1"
+            tenant_id=tenant,
+            dispatch_authorization_id=run.auth,
+            reason=reason,
+            ended_by="u-1",
+            last_opening=last,
         )
 
     async def state(self, run, *, tenant=TENANT):
@@ -269,6 +273,18 @@ async def test_an_ended_run_never_opens_again(world):
     # Its valve may still be closed under the same authorization, after an opening too.
     closing = await world.ask(run, command="close")
     assert closing["status"] == "ok" and (await world.claim(closing))["status"] == "ok"
+
+
+async def test_a_run_is_not_ended_at_an_opening_it_has_left_behind(world):
+    """Two passes of the runner overlap: the slow one knows nothing of the opening asked since."""
+    run = await world.plan()
+    await world.delivered(await world.ask(run, 1))
+    assert (await world.ask(run, 2))["status"] == "ok"
+    assert await world.end(run, last=1) == refused("automatic_run_has_moved_on")
+    assert (await world.state(run))["automatic_run"]["ended_at"] is None
+    ended = await world.end(run, last=2)
+    assert (ended["status"], ended["replay"]) == ("ok", False)
+    assert (await world.end(run, last=1))["replay"] is True, "ended is ended"
 
 
 async def test_an_opening_claimed_before_the_run_ended_is_answered_with_no_time_left(world):

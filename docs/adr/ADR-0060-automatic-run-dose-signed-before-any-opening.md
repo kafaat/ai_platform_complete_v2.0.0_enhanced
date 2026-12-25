@@ -134,16 +134,25 @@ platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs
 | anything else | ends the run by name; the rest of the dose needs a new decision and approval |
 
 - **What ends it early:** an emergency stop engaged at any time since the run started, also one released
-  since (`emergency_stop`); an opening the device did not confirm within 120 s, or refused; a close not
-  confirmed within 120 s of the signed length (`close_unconfirmed`); an opening that was cut short, not
+  since (`emergency_stop`); an opening the device had not confirmed when a pass looked more than 120 s
+  after it was handed out, or refused; a close not confirmed within 120 s of the signed length
+  (`close_unconfirmed`), or confirmed later than that (`closed_late`); an opening that was cut short, not
   measured, or not what was signed; an approval that no longer stands; a window with no room for one more
-  opening; and water the decision did not know of: a manual irrigation, another command that opened the
-  valve, or a balance or a day's irrigation a person stated, all since the decision was made. The same
-  water also refuses the start. It is asked for every field, with or without a well. A reservation that
+  opening; and water the decision did not know of: a manual irrigation, a run of the valve route, another
+  command that opened the valve, a farm-ledger water record, or a balance or a day's irrigation a person
+  stated, all since the decision was made (less 60 s, since two clocks are compared). A farm-ledger record
+  counts when it was last changed, whatever changed. The same water also refuses the start. It is asked for every field, with or without a well. A reservation that
   was released or settled between two openings ends the run too (`run_water_no_longer_held`).
+- **Measured is not booked.** On a day whose balance a person stated, the field's ledger cannot take a
+  verified volume. The run goes on with it all the same, and the well is settled with it. The field then
+  waits for a person's balance before its next automatic dose, as after any other run.
 - **Ending it early**, in this order: ask the valve to close, when it may be open; tell people, with one
-  alert per run, critical when the close is in doubt and naming the valve to go and look at; then end the
-  run. A pass that fails in between is repeated and writes nothing twice.
+  alert per run, critical when the close is in doubt and naming the valve to go and look at (a critical one
+  is also written after a milder one); then end the run. A pass that fails in between is repeated and
+  writes nothing twice.
+- **Two passes may overlap** (two replicas, or a pass longer than 30 s). Each reads the run again before it
+  acts, and decision-service ends a run only at the last opening the pass knew of
+  (`automatic_run_has_moved_on`), so a slow pass cannot end a run whose next opening it never saw.
 - **What it cannot read, it waits for**: decision-service, the database, or the emergency stop. The valve
   closes by its own timer meanwhile. A run that no pass could advance for 25 hours is ended.
 - **Values:** 15 % (`OPENING_VOLUME_TOLERANCE`), 120 s twice, 30 s. All in the same file as the others.
@@ -156,8 +165,15 @@ Limits, stated so that nobody relies on more:
   default). Without it every run ends after its first opening, as `close_unconfirmed`.
 - Rain since the decision does not end a run. That waits for the owner.
 - Every pass asks decision-service once for each tenant that has a field: about 60 ms each on the test
-  machine. Beyond some 400 tenants a pass stops at 25 s and the next one starts with the tenants left out.
-- After the window has closed decision-service refuses the runner's CLOSE too. The alert is what is left.
+  machine. After 25 s a pass starts no further run; the next one begins with the tenants, and in the
+  tenant it stopped at with the run, that were left out. One run may take 15 s more. A tenant's 200 oldest
+  live runs are followed.
+- After the window has closed, or once the approval no longer stands, decision-service refuses the runner's
+  CLOSE too. The alert is what is left.
+- Somebody else's command that opens the valve while the soil soaks ends the run with a warning and no
+  CLOSE: it may be a person's own irrigation.
+- Switching the runner off in the middle of a run leaves the run live and tells nobody. The valve closes by
+  its own timer, and the hold on the well is settled once the window is over.
 - An alert is one row and one event. Whether it reaches a phone at night is the notification agent's work.
 - No device was run.
 

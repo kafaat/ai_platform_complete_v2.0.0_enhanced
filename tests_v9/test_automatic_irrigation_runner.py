@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 
 PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
 if str(PLATFORM) not in sys.path:
@@ -137,6 +138,12 @@ def test_an_opening_is_measured_before_it_is_judged(rt):
             "opening_cut_short",
             False,
         ),
+        (
+            run(),
+            seen(opened=NOW - (SOAK + DURATION + GRACE + 1) * SEC, closed=NOW - SOAK * SEC),
+            "closed_late",
+            False,
+        ),
         (run(), seen(booked_m3=SHARE * 1.16), "opening_volume_not_as_signed", False),
         (run(), seen(booked_m3=SHARE * 0.84), "opening_volume_not_as_signed", False),
         (run(), seen(booked_m3=0.0), "opening_volume_not_as_signed", False),
@@ -226,3 +233,165 @@ async def test_the_runners_close_cannot_carry_a_command_that_opens(monkeypatch):
         with contextlib.suppress(ValueError):
             await irrigation_automatic_reservation.ask_to_close_a_run(request, run=run, user=user)
         assert len(asked) == sent
+
+
+# ── what one pass does with an answer that is late, lost or no ─────────────────────────────
+USER = SimpleNamespace(tenant_id="t", user_id="system-scheduler")
+LIVE = {
+    **run(1),
+    "dispatch_authorization_id": "auth-1",
+    "execution_plan_id": "plan-1",
+    "decision_id": "d-1",
+    "field_id": "f-1",
+    "actuator_device_id": "act-1",
+}
+LIVE["openings"][0]["command_payload"] = {"command": "open", "payload": {}}
+
+
+@pytest.fixture
+def pass_(rt, monkeypatch):
+    """``advance_automatic_run`` with its neighbours replaced; ``did`` is what it asked of them."""
+    from api import decision_service_client, irrigation_automatic_reservation
+
+    world = SimpleNamespace(did=[], sees=seen(), open=None, close=None)
+
+    def neighbour(name, answer=lambda: None):
+        async def asked(*args, **_kw):
+            world.did.append((name, args[1] if name == "end" else None))
+            if (refusal := answer()) is not None:
+                raise refusal
+
+        return asked
+
+    async def state(*_a, **_k):
+        return {"automatic_run": LIVE}
+
+    async def sees(*_a, **_k):
+        return world.sees
+
+    monkeypatch.setattr(rt, "_read_plan_state", state)
+    monkeypatch.setattr(rt, "_see_run", sees)
+    monkeypatch.setattr(rt, "_alert_run_stopped", neighbour("alert"))
+    monkeypatch.setattr(decision_service_client, "end_automatic_run", neighbour("end"))
+    for name, attr in (("open", "ask_for_next_opening"), ("close", "ask_to_close_a_run")):
+        monkeypatch.setattr(
+            irrigation_automatic_reservation,
+            attr,
+            neighbour(name, lambda n=name: getattr(world, n)),
+        )
+    world.run = lambda: rt.advance_automatic_run(USER, LIVE, now=NOW)
+    return world
+
+
+def _refusal(status, reason="no"):
+    from api.irrigation_automatic_reservation import AutomaticReservationRefused
+
+    return AutomaticReservationRefused(reason, status)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        HTTPException(502, "the answer was lost"),
+        HTTPException(503, "down"),
+        HTTPException(409, "automatic_run_soak_not_over"),
+        HTTPException(409, "automatic_run_opening_before_not_confirmed"),
+        _refusal(503, "AQUIFER_RESERVATION_UNAVAILABLE"),
+    ],
+    ids=lambda exc: str(getattr(exc, "detail", exc)),
+)
+async def test_an_opening_that_may_still_be_given_does_not_end_the_run(pass_, answer):
+    pass_.open = answer
+    with pytest.raises(type(answer)):
+        await pass_.run()
+    assert pass_.did == [("open", None)]
+
+
+@pytest.mark.parametrize(
+    "answer,reason",
+    [
+        (HTTPException(409, "automatic_run_was_closed"), "automatic_run_was_closed"),
+        (_refusal(409, "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED"), "aquifer_last_run_volume_not_booked"),
+    ],
+)
+async def test_an_opening_that_is_refused_for_good_ends_the_run(pass_, answer, reason):
+    pass_.open = answer
+    assert await pass_.run() == {"outcome": "ended", "reason": reason}
+    assert pass_.did == [("open", None), ("alert", None), ("end", reason)]
+
+
+@pytest.mark.parametrize("status,ends", [(409, True), (422, True), (429, False), (503, False)])
+async def test_a_close_that_nobody_will_take_does_not_keep_the_run(pass_, status, ends):
+    pass_.sees, pass_.close = seen(stopped=True), HTTPException(status, "no")
+    with contextlib.nullcontext() if ends else pytest.raises(HTTPException):
+        assert (await pass_.run())["close"] == "refused:no"
+    said = [("close", None), ("alert", None)]
+    assert pass_.did == said + [("end", "emergency_stop")] * ends
+
+
+async def test_a_run_that_was_ended_meanwhile_is_left_alone(pass_, rt, monkeypatch):
+    async def ended(*_a, **_k):
+        return {"automatic_run": {**LIVE, "ended_at": "2026-12-25T11:59:00Z"}}
+
+    monkeypatch.setattr(rt, "_read_plan_state", ended)
+    assert (await pass_.run(), pass_.did) == ({"outcome": "waiting"}, [])
+
+
+@pytest.fixture
+def tenants(rt, monkeypatch):
+    """Two tenants with three runs each, every run a second of work on a clock of our own."""
+    from api import decision_service_client, scheduler
+
+    world = SimpleNamespace(clock=0.0, looked=[], broken=set(), names=["a", "b"])
+
+    async def named(_pool, *, sweep):
+        return world.names
+
+    async def live(*, tenant_id):
+        if tenant_id in world.broken:
+            raise HTTPException(503, "down")
+        return [
+            {"dispatch_authorization_id": f"{tenant_id}{n}", "field_id": "f", "age_s": 1.0}
+            for n in range(3)
+        ]
+
+    async def advance(_user, run, *, now=None):
+        world.clock += 1
+        world.looked.append(run["dispatch_authorization_id"])
+        return {"outcome": "waiting"}
+
+    monkeypatch.setattr(scheduler, "list_sweep_tenant_ids", named)
+    monkeypatch.setattr(decision_service_client, "list_live_automatic_runs", live)
+    monkeypatch.setattr(rt, "advance_automatic_run", advance)
+    monkeypatch.setattr(rt, "time", SimpleNamespace(monotonic=lambda: world.clock))
+    monkeypatch.setattr(rt, "_FIRST_RUN_TENANT", 0)
+    monkeypatch.setattr(rt, "_NEXT_RUN", {})
+    return world
+
+
+async def test_one_tenants_failure_does_not_stop_the_others(rt, tenants):
+    tenants.broken = {"a"}
+    counts = await rt.run_live_automatic_runs(None)
+    assert tenants.looked == ["b0", "b1", "b2"]
+    assert (counts["failed"], counts["waiting"]) == (1, 3)
+
+
+async def test_a_pass_that_runs_out_of_time_stops_and_every_run_gets_its_turn(
+    rt, tenants, monkeypatch
+):
+    monkeypatch.setattr(rt, "RUNNER_PASS_SECONDS", 2)
+    counts = await rt.run_live_automatic_runs(None)
+    assert tenants.looked == ["a0", "a1"] and counts["deferred"] == 2, "one run and one tenant"
+    for _ in range(3):
+        await rt.run_live_automatic_runs(None)
+    assert tenants.looked == ["a0", "a1", "b0", "b1", "a2", "a0", "b2", "b0"]
+
+
+async def test_the_next_pass_begins_with_the_tenants_the_last_one_left_out(
+    rt, tenants, monkeypatch
+):
+    monkeypatch.setattr(rt, "RUNNER_PASS_SECONDS", 4)
+    tenants.names = ["a", "b", "c", "d"]
+    for _ in range(2):
+        await rt.run_live_automatic_runs(None)
+    assert tenants.looked == ["a0", "a1", "a2", "b0", "c0", "c1", "c2", "d0"]

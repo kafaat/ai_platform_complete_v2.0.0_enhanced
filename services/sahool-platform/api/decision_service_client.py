@@ -747,19 +747,28 @@ async def list_live_automatic_runs(*, tenant_id: str) -> list[dict[str, Any]]:
     """The tenant's sealed runs that nobody has ended yet, oldest first, from their owner."""
     from fastapi import HTTPException
 
-    result = await decision_get_json("/v1/automatic-runs/live", tenant_id=tenant_id)
+    result = await decision_get_json(
+        "/v1/automatic-runs/live", tenant_id=tenant_id, params={"limit": 200}
+    )
     if result.get("authoritative") is not True or result.get("tenant_id") != tenant_id:
         raise HTTPException(status_code=503, detail="authoritative run list unavailable")
     return result["items"]
 
 
 async def end_automatic_run(
-    dispatch_authorization_id: str, reason: str, *, tenant_id: str, ended_by: str
+    dispatch_authorization_id: str,
+    reason: str,
+    *,
+    tenant_id: str,
+    ended_by: str,
+    last_opening: int | None = None,
 ) -> dict[str, Any]:
-    """End a sealed run, once. It closes no valve."""
+    """End a sealed run, once. It closes no valve.
+
+    ``last_opening``: end it only if no later opening was asked for (409 otherwise)."""
     return await decision_post_json(
         f"/v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end",
-        {"reason": reason},
+        {"reason": reason, **({} if last_opening is None else {"last_opening": last_opening})},
         tenant_id=tenant_id,
         requested_by=ended_by,
     )
