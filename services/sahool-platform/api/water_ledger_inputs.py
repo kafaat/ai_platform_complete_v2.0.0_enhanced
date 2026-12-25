@@ -334,8 +334,8 @@ def measured_start(row) -> MeasuredStart | None:
             except ValueError:
                 return None
             if (
-                math.isfinite(start.depletion_mm)
-                and math.isfinite(start.uncertainty_mm)
+                0 <= start.depletion_mm < math.inf
+                and 0 <= start.uncertainty_mm < math.inf
                 and start.observed_at.tzinfo is not None
                 and start.observation_id
                 and start.note() == note
@@ -1005,6 +1005,8 @@ def calibration_problem(record: dict) -> str | None:
     rmse = _num(payload.get("rmse_vwc_pct"))
     if rmse is None or rmse < 0:
         return "calibration_rmse_missing"
+    if rmse > 100:  # both sides of the error lie in 0..100 %, so no real error is larger
+        return "calibration_rmse_out_of_range"
     count = payload.get("sample_count")
     if isinstance(count, bool) or not isinstance(count, int) or count < MIN_REFERENCE_SAMPLES:
         return "calibration_reference_samples_insufficient"
@@ -1127,8 +1129,14 @@ def depletion_from_vwc(corrected_vwc_pct, *, field_capacity, wilting_point, taw_
     theta, rmse = _num(corrected_vwc_pct), _num(rmse_vwc_pct)
     if None in (fc, wp, taw, theta, rmse) or not 0 <= wp < fc <= 1 or taw <= 0:
         return {"available": False, "reason": "root_zone_hydraulics_unknown"}
+    if not 0 <= theta <= 100 or rmse < 0:
+        return {"available": False, "reason": "calibrated_reading_invalid"}
     span = fc - wp
     raw_dr = taw * (fc - theta / 100.0) / span
+    sigma = taw * (rmse / 100.0) / span
+    if not (math.isfinite(raw_dr) and math.isfinite(sigma)):
+        # An endless uncertainty would agree with every balance and never be read back.
+        return {"available": False, "reason": "calibrated_depletion_nonfinite"}
     notes = ["sensor_point_taken_as_root_zone_mean"]
     if raw_dr < 0:
         notes.append("reading_above_field_capacity")
@@ -1137,7 +1145,7 @@ def depletion_from_vwc(corrected_vwc_pct, *, field_capacity, wilting_point, taw_
     return {
         "available": True,
         "depletion_mm": depth_within(raw_dr, taw),
-        "uncertainty_mm": round(taw * (rmse / 100.0) / span, 2),
+        "uncertainty_mm": round(sigma, 2),
         "notes": notes,
     }
 
@@ -1154,10 +1162,12 @@ def balance_disagreement(chain_mm, sensor_mm, sensor_uncertainty_mm) -> dict:
     reference samples and a specialist's approval.
     """
     chain, sensor, sigma = _num(chain_mm), _num(sensor_mm), _num(sensor_uncertainty_mm)
-    if chain is None or sensor is None or sigma is None:
+    if None in (chain, sensor, sigma) or min(chain, sensor, sigma) < 0:
         return {"compared": False}
-    gap = round(chain - sensor, 2)
-    limit = round(max(2.0 * sigma, DRIFT_FLOOR_MM), 2)
+    limit = max(2.0 * sigma, DRIFT_FLOOR_MM)
+    if not math.isfinite(limit):
+        return {"compared": False}
+    gap, limit = round(chain - sensor, 2), round(limit, 2)
     return {"compared": True, "gap_mm": gap, "limit_mm": limit, "disagrees": abs(gap) > limit}
 
 

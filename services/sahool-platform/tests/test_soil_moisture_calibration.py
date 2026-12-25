@@ -91,6 +91,39 @@ def test_depletion_from_the_corrected_reading_with_its_uncertainty():
     assert "sensor_point_taken_as_root_zone_mean" in out["notes"]
 
 
+@pytest.mark.parametrize(
+    ("theta", "rmse", "taw", "why"),
+    [
+        (-1.0, 1.0, 90.0, "calibrated_reading_invalid"),
+        (101.0, 1.0, 90.0, "calibrated_reading_invalid"),
+        (20.5, -1.0, 90.0, "calibrated_reading_invalid"),
+        (20.5, 1.7e308, 90.0, "calibrated_depletion_nonfinite"),
+        (0.0, 1.7, 1.7e308, "calibrated_depletion_nonfinite"),
+    ],
+)
+def test_an_impossible_reading_or_an_endless_uncertainty_gives_no_depletion(theta, rmse, taw, why):
+    assert depletion_from_vwc(
+        theta, field_capacity=0.30, wilting_point=0.15, taw_mm=taw, rmse_vwc_pct=rmse
+    ) == {"available": False, "reason": why}
+
+
+@pytest.mark.parametrize(("rmse", "used"), [(100.0, True), (100.1, False), (1.7e308, False)])
+def test_a_calibration_error_above_the_whole_range_anchors_no_balance(rmse, used):
+    prior, trace = calibrated_prior_depletion(READING, [_cal(payload={"rmse_vwc_pct": rmse})], ZONE)
+    assert (prior is not None) is used
+    assert trace["used"] is used
+    if not used:
+        assert trace["reason"] == "calibration_rmse_out_of_range"
+
+
+@pytest.mark.parametrize(
+    ("chain", "sensor", "sigma"),
+    [(-1.0, 12.0, 1.0), (20.0, -1.0, 1.0), (20.0, 10.0, -1.0), (20.0, 10.0, 1.7e308)],
+)
+def test_impossible_values_are_not_reported_as_agreeing(chain, sensor, sigma):
+    assert balance_disagreement(chain, sensor, sigma) == {"compared": False}
+
+
 def test_readings_beyond_the_hydraulic_limits_are_clipped_and_said():
     wet = depletion_from_vwc(
         35.0, field_capacity=0.30, wilting_point=0.15, taw_mm=90.0, rmse_vwc_pct=1
@@ -669,6 +702,8 @@ def test_a_clamped_row_is_rebuilt_from_the_stored_start_not_from_its_balance(
         ";calibrated_start:inf:1.0:obs-1:2026-12-19T17:00:00+00:00",
         ";calibrated_start:57.0:nan:obs-1:2026-12-19T17:00:00+00:00",
         ";calibrated_start:57.0:inf:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:-1.0:1.0:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:57.0:-1.0:obs-1:2026-12-19T17:00:00+00:00",
         ";calibrated_start:57.0:1.0:obs-1:2026-12-19T17:00:00",  # no time zone
         ";calibrated_start:57.0:1.0:obs-1:2026-12-19T17:00:00+00",  # cut short
         ";calibrated_start:57.0:1.0:obs-1",
