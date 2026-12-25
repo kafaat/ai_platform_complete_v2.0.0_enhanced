@@ -196,4 +196,93 @@ def test_legacy_measured_plane_remains_valid(tmp_path):
     dem = _write_dem(tmp_path / "plane.tif", np.tile([100, 130, 160], (3, 1)), bbox)
     r = ta.compute_slope_aspect(dem)
     assert r["computed"] is True
-    assert r["slope_deg"]["mean"] == pytest.approx(45)
+    # 30 m per 0.001 degree of longitude at 15 N, not 30 m per an assumed 30 m pixel (45 degrees)
+    assert r["slope_deg"]["mean"] == pytest.approx(15.6, abs=0.1)
+
+
+# The slope of a whole DEM uses the pixel size of the file, never an assumed one.
+
+_RISE = np.tile(np.arange(8) * 3.0, (8, 1))  # 3 m per column
+
+
+def _dem_on(path, crs, step, data=_RISE):
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=data.shape[0],
+        width=data.shape[1],
+        count=1,
+        dtype="float32",
+        crs=crs,
+        transform=from_origin(*((400000, 1.7e6) if step > 0.1 else (44, 15)), step, step),
+    ) as dst:
+        dst.write(data.astype("float32"), 1)
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    "crs,step,slope",
+    [
+        ("EPSG:32638", 10, 16.70),
+        ("EPSG:32638", 30, 5.71),
+        ("EPSG:2225", 10, 44.55),  # a grid in US survey feet
+        ("EPSG:4326", 1 / 3600, 5.74),
+    ],
+)
+def test_the_slope_uses_the_pixel_size_of_the_file(tmp_path, crs, step, slope):
+    r = ta.compute_slope_aspect(_dem_on(tmp_path / "d.tif", crs, step))
+    assert r["computed"] is True, r
+    assert r["slope_deg"]["mean"] == pytest.approx(slope, abs=0.02)
+
+
+def test_each_axis_has_its_own_pixel_size(tmp_path):
+    dem = _dem_on(tmp_path / "d.tif", "EPSG:4326", 1 / 3600, _RISE.T)
+    r = ta.compute_slope_aspect(dem)
+    size = r["pixel_size_m"]
+    assert size["x"] == pytest.approx(29.83, abs=0.05) and size["y"] == pytest.approx(
+        30.73, abs=0.05
+    )
+    assert r["slope_deg"]["mean"] == pytest.approx(5.575, abs=0.01)
+
+
+def test_a_dem_without_a_coordinate_system_has_no_slope(tmp_path):
+    dem = _dem_on(tmp_path / "d.tif", None, 10)
+    for declared in (None, 10.0):
+        r = ta.compute_slope_aspect(dem, declared)
+        assert r["computed"] is False and r["source"] == "dem-resolution-unavailable"
+        assert "slope_deg" not in r
+
+
+@pytest.mark.parametrize("declared", [30.0, 11.1, 8.9, 0.0, -10.0, float("nan"), float("inf")])
+def test_a_declared_pixel_size_the_file_contradicts_is_refused(tmp_path, declared):
+    r = ta.compute_slope_aspect(_dem_on(tmp_path / "d.tif", "EPSG:32638", 10), declared)
+    assert r["computed"] is False and r["source"] == "dem-pixel-size-mismatch"
+    assert r["pixel_size_m"] == {"x": 10.0, "y": 10.0}
+    assert "slope_deg" not in r
+
+
+def test_a_declared_pixel_size_never_replaces_the_one_of_the_file(tmp_path):
+    """A nominal 30 m is accepted for one arc second; the slope is still the file's."""
+    dem = _dem_on(tmp_path / "d.tif", "EPSG:4326", 1 / 3600)
+    told, measured = ta.compute_slope_aspect(dem, 30.0), ta.compute_slope_aspect(dem)
+    assert told["computed"] is True and told == measured
+
+
+def test_the_slope_route_recommends_from_the_measured_slope(tmp_path, monkeypatch):
+    import asyncio
+
+    from raster_api_models import TerrainRequest
+    from routers import analysis
+
+    monkeypatch.setattr(analysis, "require_service_token", lambda *_: None)
+    monkeypatch.setattr(analysis, "safe_raster_source", lambda path, *_: path)
+    dem = _dem_on(tmp_path / "d.tif", "EPSG:32638", 10)
+
+    def ask(**body):
+        return asyncio.run(analysis.terrain_slope(TerrainRequest(dem_url=dem, **body), "t"))
+
+    got = ask()
+    assert got["water_harvesting"]["slope_deg_mean"] == 16.7
+    assert "حجريّة" in got["water_harvesting"]["recommended_technique"]
+    assert "water_harvesting" not in ask(pixel_size_m=30)
