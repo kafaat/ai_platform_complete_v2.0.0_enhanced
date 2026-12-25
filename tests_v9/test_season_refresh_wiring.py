@@ -38,6 +38,26 @@ async def test_default_scheduler_registers_and_runs_the_season_refresh(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_overdue_findings_are_looked_for_every_hour(monkeypatch):
+    monkeypatch.syspath_prepend(PLATFORM)
+    import api
+    from api import scheduler as module
+
+    jobs_pool, service, look = object(), module.Scheduler(), AsyncMock()
+    monkeypatch.setattr(module, "scheduler", service)
+    monkeypatch.setattr(module, "alert_overdue_findings", look)
+    monkeypatch.setattr(module, "cluster_singleton", lambda task, **_: task)
+    main = SimpleNamespace(_JOBS_POOL=jobs_pool)
+    monkeypatch.setattr(api, "main", main, raising=False)
+    monkeypatch.setitem(sys.modules, "api.main", main)
+    module.register_default_tasks()
+    task = service._tasks["overdue_corrective_findings"]
+    assert task.enabled and task.interval_seconds == 3600
+    await task.fn()
+    look.assert_awaited_once_with(jobs_pool)
+
+
+@pytest.mark.asyncio
 async def test_refresh_connection_failure_is_visible_to_the_scheduler(monkeypatch):
     monkeypatch.syspath_prepend(PLATFORM)
     from api import platform_runtime, scheduler

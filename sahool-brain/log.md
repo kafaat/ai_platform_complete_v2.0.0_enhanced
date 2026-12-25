@@ -13077,3 +13077,6 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-25 — تصميم الأصل يُسجَّل بكمّيّاته ويُقارَن بما نُفِّذ
 
 - `asset_design` في مسار شهادات التشغيل القائم يخزّن كمّيّات تصميم الأصل، وتقرؤها `services/field-management-service/fm_farm_assets.py`. الحالة والدليل في `sahool-brain/gaps/registry.md` (`AS-BUILT-DESIGN-HOLDS-TWO-QUANTITIES-01`). لا ترحيل ولا مسار جديد ولا نشر.
+## 2026-12-25 — تنبيهٌ واحد لكلّ مخالفة تجاوزت موعدها
+
+- مهمّة ساعيّة في `services/sahool-platform/api/scheduler.py` تقرأ مخالفات `field-management-service` ولا تكتبها، وتُسوّي التنبيه عند الإغلاق أو عند موعد جديد. القرار 8 في `docs/adr/ADR-0057-corrective-findings-assets-as-built.md`، والحالة في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`، البند 5). لا ترحيل ولا مسار جديد ولا نشر.
