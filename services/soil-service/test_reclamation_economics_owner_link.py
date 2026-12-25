@@ -1,7 +1,7 @@
 """P3 planning-only linkage: the soil owner supplies the gypsum quantity."""
 
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import p3_products as owner
 import pytest
@@ -503,6 +503,7 @@ def test_gypsum_route_follows_owner_drainage_dependency(monkeypatch, kind):
     "kind,expected",
     [
         ("match", "matched_at_read"),
+        ("drainage_stored_since", "changed"),
         ("changed", "changed"),
         ("other_id", "changed"),
         ("missing", "missing"),
@@ -539,7 +540,8 @@ def test_economics_readback_reports_owner_snapshot_status(monkeypatch, kind, exp
     monkeypatch.setattr(routes, "_tenant", lambda: "tenant-a")
     pool = object()
     monkeypatch.setattr(routes.main, "_pool", pool)
-    latest = AsyncMock(return_value=current)
+    drainage = _drainage_assessment() if kind == "drainage_stored_since" else None
+    latest = _stored(soil_reclamation_assessments=current, soil_drainage_assessments=drainage)
     monkeypatch.setattr(routes.p3_store, "latest", latest)
     save = AsyncMock()
     monkeypatch.setattr(routes.p3_store, "save", save)
@@ -551,12 +553,12 @@ def test_economics_readback_reports_owner_snapshot_status(monkeypatch, kind, exp
     )
     assert out == original
     save.assert_not_awaited()
-    if kind == "no_digest":
-        latest.assert_not_awaited()
-    else:
-        latest.assert_awaited_once_with(
-            pool, table="soil_reclamation_assessments", tenant_id="tenant-a", field_id="pivot-a"
-        )
+    asked = ["soil_reclamation_assessments"] if kind != "no_digest" else []
+    if kind in ("match", "drainage_stored_since"):  # only a source that still matches is asked on
+        asked.append("soil_drainage_assessments")
+    assert latest.await_args_list == [
+        call(pool, table=table, tenant_id="tenant-a", field_id="pivot-a") for table in asked
+    ]
 
 
 def test_economics_readback_combined_sources_and_manual_compatibility(monkeypatch):
@@ -673,7 +675,7 @@ def test_readback_legacy_digest_is_strict_and_unknown_scheme_is_unproven(monkeyp
     monkeypatch.setattr(routes, "_current", AsyncMock(return_value=out))
     monkeypatch.setattr(routes, "_tenant", lambda: "tenant-a")
     monkeypatch.setattr(routes.main, "_pool", object())
-    latest = AsyncMock(return_value=current)
+    latest = _stored(soil_reclamation_assessments=current)
     monkeypatch.setattr(routes.p3_store, "latest", latest)
     assert asyncio.run(routes.get_economics("pivot-a", "token"))["provenance"][
         "owner_source_readback"
@@ -727,7 +729,7 @@ def test_owner_gypsum_requires_explicit_unverified_drainage_assumption(monkeypat
     assert "drainage_quantity_source" not in product["provenance"]
 
 
-@pytest.mark.parametrize("required", [False, True])
+@pytest.mark.parametrize("required", [None, False, True])
 def test_the_callers_word_does_not_price_past_a_stored_drainage_assessment(monkeypatch, required):
     """The reclamation assessment was made on the caller's word, before the field had a drainage
     assessment. One is stored now, so the assessment is made again before it is priced."""
@@ -746,8 +748,9 @@ def test_the_callers_word_does_not_price_past_a_stored_drainage_assessment(monke
             soil_drainage_assessments=_drainage_assessment(),
         ),
     )
+    said = {} if required is None else {"drainage_required": required}
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(routes.economics("pivot-a", _request(drainage_required=required), "token"))
-    assert exc.value.status_code == 409
+        asyncio.run(routes.economics("pivot-a", _request(**said), "token"))
+    assert exc.value.status_code == 409  # and not a request for an assumption it would refuse
     assert "re-run reclamation assessment" in exc.value.detail
     save.assert_not_awaited()

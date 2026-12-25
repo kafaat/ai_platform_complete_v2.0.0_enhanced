@@ -196,6 +196,8 @@ class Live:
             "scouting_pins",
             "irrigation_system_specifications",
             "irrigation_hydraulic_nodes",
+            "irrigation_wells",
+            "irrigation_water_sources",
             "irrigation_projects",
             "equipment_maintenance",
             "equipment",
