@@ -2768,10 +2768,16 @@ async def test_a_run_is_reported_only_with_the_bookings_of_its_own_openings(seal
             item for item in known.items() if item[1] == reservation.OPENING_BOOKED
         ]
         never = reservation.NEVER_OPENED
-        for wrong in ({number: never, type(number)(9): booked}, {number: never}):
+        for wrong in ({number: never, type(number)(9): booked}, {number: never}, {"?": booked}):
             with pytest.MonkeyPatch.context() as patch:
                 patch.setattr(reservation, "openings_of_run", _answers((True, wrong, [])))
                 assert await well.rt._emit_run_completion(conn, **said) is False
+        # "completed" with an opening missing contradicts itself: its event would only be refused.
+        signed = said["state"]["automatic_run"]
+        claimed = {**signed, "end_reason": "completed", "opening_count": 2}
+        said["state"] = {**said["state"], "automatic_run": claimed}
+        with pytest.raises(well.rt._Unsettleable, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+            await well.rt._emit_run_completion(conn, **said)
     assert await _completions(run) == []
     await well.sweep()
     assert len(await _completions(run)) == 1

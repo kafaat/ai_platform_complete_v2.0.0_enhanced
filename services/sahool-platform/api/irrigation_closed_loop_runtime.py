@@ -417,11 +417,14 @@ async def _emit_run_completion(
     if (
         not over
         or not ran
-        or sorted(int(row["run_opening"]) for row in booked) != sorted(map(int, ran))
+        or sorted(str(row["run_opening"]) for row in booked) != sorted(map(str, ran))
         or any(openings[n] != OPENING_BOOKED for n in ran)
     ):
         return False
     run = state["automatic_run"]
+    if run.get("end_reason") == automatic_run.RUN_COMPLETED and len(ran) != run["opening_count"]:
+        # Its own worker would refuse the event, and the run's one event would be spent.
+        raise _Unsettleable("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
     event_id = await conn.fetchval(
         """SELECT emit_event($1::text,$2::text,$3::text,$4::uuid,$5::jsonb,$6::text,
                              NULL::text,NULL::uuid,$7::timestamptz)""",

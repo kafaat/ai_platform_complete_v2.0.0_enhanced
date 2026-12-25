@@ -141,6 +141,7 @@ const planned = { ...raised, revision: 2, action: 'plan', note: 'استبدال 
 it.each([
   ['stored', planned, ''],
   ['stored from another tab for another owner', { ...planned, owner_user_id: '7' }, 'استبدال الوصلة'],
+  ['stored from another tab with another note', { ...planned, note: 'شدّ الوصلة' }, 'استبدال الوصلة'],
   ['stored from another tab for another date', { ...planned, due_at: '2027-02-01T08:00:00+00:00' }, 'استبدال الوصلة'],
   ['stored from another tab with a maintenance record', { ...planned, maintenance_id: 'mnt_9' }, 'استبدال الوصلة'],
   ['refused, for one stored from another tab', planned, 'استبدال الوصلة',

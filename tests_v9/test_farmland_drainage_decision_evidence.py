@@ -302,6 +302,7 @@ def test_reclamation_annotation_is_scoped_and_never_changes_a_decision(
         "withdrawn",
         "drainage",
         "drainage_stored_since",
+        "drainage_unproven",
         "drainage_not_read_back",
         "rate_true",
         "negative",
@@ -344,6 +345,8 @@ def test_unfit_reclamation_never_reaches_a_caller(owner_builders, failure):
         )
     elif failure == "drainage_stored_since":
         prov["owner_source_readback"]["drainage_assessment_source"] = "changed"
+    elif failure == "drainage_unproven":
+        prov["owner_source_readback"]["drainage_assessment_source"] = "unproven"
     elif failure == "drainage_not_read_back":
         del prov["owner_source_readback"]
     elif failure in ("rate_true", "negative"):
