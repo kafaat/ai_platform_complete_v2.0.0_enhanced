@@ -25,14 +25,14 @@
       "tests": 3060,
       "web": 627
     },
-    "unmapped_artifacts": 3961,
-    "ambiguous_artifacts": 310,
+    "unmapped_artifacts": 3960,
+    "ambiguous_artifacts": 312,
     "files_by_reading": {
       "python_functional": 4629,
       "raw": 3727
     },
     "test_dependency_files": 2388,
-    "test_dependency_edges": 7821,
+    "test_dependency_edges": 7829,
     "test_dependency_bounded_files": 1373,
     "test_dependency_unresolved_relations": 26
   },
@@ -400,7 +400,7 @@
       ],
       "routes": [
         {
-          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3397",
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3427",
           "score": 8
         },
         {
@@ -710,7 +710,23 @@
       "title": "Dispatch authorization",
       "backend": [
         {
+          "path": "services/actuator-service/actuator_runtime.py",
+          "score": 8,
+          "signals": [
+            "content:Dispatch authorization",
+            "dedup:Dispatch authorization=dispatch authorization"
+          ]
+        },
+        {
           "path": "services/sahool-platform/api/irrigation_automatic_reservation.py",
+          "score": 8,
+          "signals": [
+            "content:Dispatch authorization",
+            "dedup:Dispatch authorization=dispatch authorization"
+          ]
+        },
+        {
+          "path": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
           "score": 8,
           "signals": [
             "content:Dispatch authorization",
@@ -776,6 +792,46 @@
           "score": 14
         },
         {
+          "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:159",
+          "score": 8
+        },
+        {
+          "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:167",
+          "score": 8
+        },
+        {
+          "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:177",
+          "score": 8
+        },
+        {
+          "value": "canonical_irrigation_capability_graphs.payload.evidence @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:180",
+          "score": 8
+        },
+        {
+          "value": "decision-owner.test @ services/actuator-service/test_actuator_delivery_state_20261103.py:1026",
+          "score": 8
+        },
+        {
+          "value": "irrigation.maximum_safe_depth_mm_event @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:1046",
+          "score": 8
+        },
+        {
+          "value": "irrigation.maximum_safe_depth_mm_event @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:1047",
+          "score": 8
+        },
+        {
+          "value": "irrigation.maximum_safe_depth_mm_event @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:919",
+          "score": 8
+        },
+        {
+          "value": "irrigation_executability_gates.blocking_reasons @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:219",
+          "score": 8
+        },
+        {
+          "value": "irrigation_executability_gates.snapshot @ services/sahool-platform/api/irrigation_runtime_orchestrator.py:209",
+          "score": 8
+        },
+        {
           "value": "sahool.irrigation.automatic_reservation @ services/sahool-platform/api/irrigation_automatic_reservation.py:62",
           "score": 8
         }
@@ -797,6 +853,14 @@
           "score": 14,
           "signals": [
             "path:Dispatch authorization",
+            "content:Dispatch authorization",
+            "dedup:Dispatch authorization=dispatch authorization"
+          ]
+        },
+        {
+          "path": "services/actuator-service/test_actuator_delivery_state_20261103.py",
+          "score": 8,
+          "signals": [
             "content:Dispatch authorization",
             "dedup:Dispatch authorization=dispatch authorization"
           ]
@@ -836,13 +900,13 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 1,
+        "backend": 3,
         "routes": 0,
         "database": 10,
-        "events": 2,
+        "events": 12,
         "web": 0,
         "mobile": 0,
-        "tests": 3,
+        "tests": 4,
         "governance": 0,
         "other_evidence": 2
       },
@@ -14441,11 +14505,11 @@
           "score": 20
         },
         {
-          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:264",
+          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:302",
           "score": 20
         },
         {
-          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:81",
+          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:97",
           "score": 20
         }
       ],
@@ -14512,7 +14576,7 @@
           "score": 20
         },
         {
-          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:628",
+          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:666",
           "score": 20
         },
         {
@@ -14959,6 +15023,14 @@
           "score": 12
         },
         {
+          "value": "irrigation.reservation.dispatch_requested @ tests_v9/test_aquifer_budget_live_pg.py:2311",
+          "score": 11
+        },
+        {
+          "value": "irrigation.reservation.dispatch_requested @ tests_v9/test_aquifer_budget_live_pg.py:2319",
+          "score": 11
+        },
+        {
           "value": "irrigation_schedule.create @ services/sahool-platform/api/routers/irrigation.py:427",
           "score": 10
         },
@@ -15006,6 +15078,14 @@
           "signals": [
             "content:water quality",
             "content:water sample"
+          ]
+        },
+        {
+          "path": "tests_v9/test_aquifer_budget_live_pg.py",
+          "score": 11,
+          "signals": [
+            "content:water quality",
+            "content:Water quality samples"
           ]
         },
         {
@@ -15061,10 +15141,10 @@
         "backend": 3,
         "routes": 16,
         "database": 14,
-        "events": 4,
+        "events": 6,
         "web": 0,
         "mobile": 0,
-        "tests": 6,
+        "tests": 7,
         "governance": 0,
         "other_evidence": 3
       },
@@ -28133,7 +28213,7 @@
           "score": 9
         },
         {
-          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3397",
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3427",
           "score": 9
         },
         {
@@ -28844,6 +28924,10 @@
         },
         {
           "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:892",
+          "score": 9
+        },
+        {
+          "value": "decision-owner.test @ services/actuator-service/test_actuator_delivery_state_20261103.py:1026",
           "score": 9
         },
         {
@@ -30588,7 +30672,7 @@
         "backend": 17,
         "routes": 20,
         "database": 100,
-        "events": 47,
+        "events": 48,
         "web": 0,
         "mobile": 0,
         "tests": 100,
@@ -44024,10 +44108,6 @@
       "kind": "backend"
     },
     {
-      "path": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
-      "kind": "backend"
-    },
-    {
       "path": "services/sahool-platform/api/irrigation_state_guard.py",
       "kind": "backend"
     },
@@ -56396,11 +56476,41 @@
           ]
         },
         {
+          "capability_id": "DEC-005",
+          "score": 8,
+          "signals": [
+            "content:Dispatch authorization",
+            "dedup:Dispatch authorization=dispatch authorization"
+          ]
+        },
+        {
           "capability_id": "DEC-004",
           "score": 8,
           "signals": [
             "content:Execution request",
             "dedup:Execution request=execution request"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "services/actuator-service/test_actuator_delivery_state_20261103.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "SEC-001",
+          "score": 9,
+          "signals": [
+            "content:rls",
+            "content:Tenant RLS"
+          ]
+        },
+        {
+          "capability_id": "DEC-005",
+          "score": 8,
+          "signals": [
+            "content:Dispatch authorization",
+            "dedup:Dispatch authorization=dispatch authorization"
           ]
         }
       ]
@@ -59486,6 +59596,28 @@
       ]
     },
     {
+      "path": "tests_v9/test_aquifer_budget_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "IRR-002",
+          "score": 11,
+          "signals": [
+            "content:water quality",
+            "content:Water quality samples"
+          ]
+        },
+        {
+          "capability_id": "PA-001",
+          "score": 9,
+          "signals": [
+            "content:management zone",
+            "content:Management zones"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
       "kind": "tests",
       "candidates": [
@@ -60693,27 +60825,32 @@
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "loader",
-          "line": 410
+          "line": 412
         },
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "source_read",
-          "line": 411
+          "line": 413
         },
         {
           "source": "services/actuator-service/command_delivery.py",
           "kind": "loader",
-          "line": 38
+          "line": 40
         },
         {
           "source": "services/actuator-service/command_delivery.py",
           "kind": "source_read",
-          "line": 39
+          "line": 41
         },
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 626
+          "line": 630
+        },
+        {
+          "source": "shared/security/service_tenant_assertion.py",
+          "kind": "import",
+          "line": 955
         }
       ],
       "unresolved": []
@@ -61565,7 +61702,7 @@
         {
           "source": "shared/actuation_killswitch.py",
           "kind": "import",
-          "line": 461
+          "line": 509
         }
       ],
       "unresolved": []
@@ -86570,22 +86707,22 @@
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "loader",
-          "line": 160
+          "line": 161
         },
         {
           "source": "services/actuator-service/cmd_signing_v2.py",
           "kind": "import",
-          "line": 3279
+          "line": 3309
         },
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 793
+          "line": 798
         },
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 3396
+          "line": 3426
         }
       ],
       "unresolved": []
@@ -89385,6 +89522,16 @@
           "line": 51
         },
         {
+          "source": "services/sahool-platform/api/canonical_well_capability.py",
+          "kind": "import",
+          "line": 2659
+        },
+        {
+          "source": "services/sahool-platform/api/farm_scope.py",
+          "kind": "import",
+          "line": 2463
+        },
+        {
           "source": "services/sahool-platform/api/irrigation_activation_gate.py",
           "kind": "import",
           "line": 1470
@@ -89425,6 +89572,11 @@
           "line": 2013
         },
         {
+          "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+          "kind": "import",
+          "line": 2643
+        },
+        {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
           "line": 87
@@ -89435,14 +89587,29 @@
           "line": 1219
         },
         {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 2463
+        },
+        {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
           "line": 1220
         },
         {
+          "source": "services/sahool-platform/api/routers/internal_service.py",
+          "kind": "import",
+          "line": 2464
+        },
+        {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
           "line": 1220
+        },
+        {
+          "source": "shared/security/tenant_assertion_headers.py",
+          "kind": "import",
+          "line": 2467
         }
       ],
       "unresolved": []
@@ -90326,7 +90493,7 @@
         {
           "source": "services/actuator-service/command_delivery.py",
           "kind": "loader",
-          "line": 209
+          "line": 241
         },
         {
           "source": "services/decision-service/persistence.py",
@@ -90361,77 +90528,82 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 171
+          "line": 172
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 171
+          "line": 172
         },
         {
           "source": "services/sahool-platform/api/canonical_as_applied_irrigation.py",
           "kind": "import",
-          "line": 246
+          "line": 247
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 171
+          "line": 172
         },
         {
           "source": "services/sahool-platform/api/irrigation_automatic_reservation.py",
           "kind": "import",
-          "line": 489
+          "line": 490
         },
         {
           "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
           "kind": "import",
-          "line": 247
+          "line": 248
         },
         {
           "source": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
           "kind": "import",
-          "line": 961
+          "line": 962
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+          "kind": "import",
+          "line": 2188
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 1011
+          "line": 1012
         },
         {
           "source": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
           "kind": "import",
-          "line": 2349
+          "line": 2461
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 171
+          "line": 172
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 172
+          "line": 173
         },
         {
           "source": "services/sahool-platform/api/routers/decision_review.py",
           "kind": "import",
-          "line": 172
+          "line": 173
         },
         {
           "source": "services/sahool-platform/api/routers/water_ledger.py",
           "kind": "import",
-          "line": 1724
+          "line": 1725
         },
         {
           "source": "services/sahool-platform/api/water_ledger_auto.py",
           "kind": "import",
-          "line": 1883
+          "line": 1884
         },
         {
           "source": "services/sahool-platform/api/water_ledger_compute.py",
           "kind": "import",
-          "line": 1605
+          "line": 1606
         },
         {
           "source": "tests_v9/test_aquifer_budget_live_pg.py",
@@ -90461,12 +90633,12 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 911
+          "line": 912
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 911
+          "line": 912
         },
         {
           "source": "services/sahool-platform/api/irrigation_automatic_reservation.py",
@@ -90617,97 +90789,97 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 186
+          "line": 187
         },
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "loader",
-          "line": 246
+          "line": 247
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 186
+          "line": 187
         },
         {
           "source": "services/sahool-platform/api/irrigation_models.py",
           "kind": "import",
-          "line": 1833
+          "line": 1841
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 186
+          "line": 187
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 1301
+          "line": 1309
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 1439
+          "line": 1447
         },
         {
           "source": "services/sahool-platform/api/routers/fields.py",
           "kind": "import",
-          "line": 1834
+          "line": 1842
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation.py",
           "kind": "import",
-          "line": 2975
+          "line": 2983
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_engineering.py",
           "kind": "import",
-          "line": 1669
+          "line": 1677
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
-          "line": 1834
+          "line": 1842
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_recommendation.py",
           "kind": "import",
-          "line": 1834
+          "line": 1842
         },
         {
           "source": "services/sahool-platform/api/routers/water_ledger.py",
           "kind": "import",
-          "line": 1439
+          "line": 1447
         },
         {
           "source": "services/sahool-platform/api/scheduler.py",
           "kind": "import",
-          "line": 559
+          "line": 567
         },
         {
           "source": "services/sahool-platform/api/water_ledger_auto.py",
           "kind": "import",
-          "line": 3053
+          "line": 3061
         },
         {
           "source": "services/sahool-platform/api/water_ledger_compute.py",
           "kind": "import",
-          "line": 2210
+          "line": 2218
         },
         {
           "source": "services/sahool-platform/api/water_ledger_inputs.py",
           "kind": "import",
-          "line": 2143
+          "line": 2151
         },
         {
           "source": "services/sahool-platform/core/automation_ledger.py",
           "kind": "import",
-          "line": 570
+          "line": 578
         },
         {
           "source": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
           "kind": "import",
-          "line": 53
+          "line": 54
         }
       ],
       "unresolved": []
@@ -97552,7 +97724,7 @@
         {
           "source": "scripts/ops/farm_access_backfill.py",
           "kind": "source_read",
-          "line": 348
+          "line": 358
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
@@ -97567,7 +97739,7 @@
         {
           "source": "services/sahool-platform/api/routers/regional_bulletin.py",
           "kind": "import",
-          "line": 357
+          "line": 367
         },
         {
           "source": "services/sahool-platform/core/authorization.py",
@@ -102281,17 +102453,17 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 254
+          "line": 306
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
-          "line": 254
+          "line": 306
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 145
+          "line": 197
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -102301,32 +102473,32 @@
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 145
+          "line": 197
         },
         {
           "source": "services/sahool-platform/api/routers/edge.py",
           "kind": "import",
-          "line": 337
+          "line": 389
         },
         {
           "source": "services/sahool-platform/api/service_token_auth.py",
           "kind": "import",
-          "line": 224
+          "line": 276
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 146
+          "line": 198
         },
         {
           "source": "services/sahool-platform/core/jwt_denylist.py",
           "kind": "import",
-          "line": 186
+          "line": 238
         },
         {
           "source": "shared/security/service_tenant_assertion.py",
           "kind": "import",
-          "line": 255
+          "line": 307
         },
         {
           "source": "shared/security/tenant_assertion_headers.py",

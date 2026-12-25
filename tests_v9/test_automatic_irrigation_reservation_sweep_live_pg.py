@@ -762,7 +762,8 @@ async def test_a_publish_without_an_answer_keeps_its_water_and_is_listed(well, m
     await _budget(well.ctx, "1000")
     run = await well.request("open")
 
-    async def no_answer(*_a, **_k):
+    async def no_answer(*_a, before_publish, **_k):
+        assert await before_publish()  # It reached the broker boundary without an ensuing PUBACK.
         return None
 
     monkeypatch.setattr(well.actuator_mod, "send_mqtt_command", no_answer)

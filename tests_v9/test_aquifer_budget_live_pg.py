@@ -2452,3 +2452,286 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
     assert await event_count() == before
     assert await _written(live) == (0, 0)
     assert (await _view(live)).used_m3 == Decimal("0")
+
+
+@pytest.fixture
+async def preopen(live, monkeypatch):
+    from secrets import token_urlsafe
+    from urllib.parse import urlencode
+
+    import httpx
+    from api import farm_scope, platform_runtime
+    from api.routers import internal_service
+    from fastapi import FastAPI
+
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    monkeypatch.setenv(farm_scope.FLAG, "on")
+    monkeypatch.setattr(farm_scope, "_present", False)
+    key = token_urlsafe(32)
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", key)
+    monkeypatch.setenv("SAHOOL_ENV", "test")
+    monkeypatch.delenv("ACTUATOR_WATER_ASSERTION_ALLOWED_CALLERS", raising=False)
+    monkeypatch.delenv("PLATFORM_TENANT_ASSERTION_REDIS_URL", raising=False)
+    tenant, admin, source = live["tenant"], live["admin"], uuid4()
+    field = f"aq-preopen-{uuid4().hex}"
+    device = f"valve-{uuid4().hex}"
+    await admin.execute(
+        "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1,$1,$2)", field, tenant
+    )
+    await admin.execute(
+        "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id) "
+        "VALUES ($1,$2,$1,'actuator',$3)",
+        device,
+        tenant,
+        field,
+    )
+    await admin.execute(
+        "INSERT INTO irrigation_water_sources "
+        "(id, tenant_id, project_id, source_type, name, maximum_allowed_ec_ds_m) "
+        "VALUES ($1,$2,$3,'canal','aquifer-cert-canal',2)",
+        source,
+        tenant,
+        live["project"],
+    )
+    await admin.execute(
+        "INSERT INTO field_irrigation_source_assignments "
+        "(tenant_id,field_id,water_source_id,valid_from) VALUES ($1,$2,$3,$4)",
+        tenant,
+        field,
+        source,
+        VALID_FROM,
+    )
+
+    async def add_sample(ec, sampled_at=VALID_FROM):
+        await admin.execute(
+            "INSERT INTO irrigation_water_quality_samples "
+            "(tenant_id,water_source_id,sampled_at,ec_ds_m,quality) "
+            "VALUES ($1,$2,$3,$4,'field_validated')",
+            tenant,
+            source,
+            sampled_at,
+            ec,
+        )
+
+    await add_sample(1)
+    app = FastAPI()
+    app.include_router(internal_service.router)
+    path = f"/internal/fields/{field}/state"
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        asyncpg.create_pool(
+            APP_DSN,
+            min_size=1,
+            max_size=1,
+            statement_cache_size=0,
+            server_settings={
+                "application_name": field,
+                "default_transaction_isolation": "repeatable read",
+            },
+        ) as pool,
+        httpx.AsyncClient(transport=transport, base_url="http://platform.test") as client,
+    ):
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+
+        async def verdict(subject=tenant, *, tamper=None):
+            query = urlencode(
+                {
+                    "tenant_id": str(subject),
+                    "water_preopen": "1",
+                    "device_id": device,
+                    "duration_ms": "60000",
+                    "execution_request_id": "exec-test",
+                    "dispatch_authorization_id": "dispatch-test",
+                }
+            )
+            target = f"{path}?{query}"
+            headers = tenant_assertion_headers(
+                key=key,
+                key_id="current",
+                service="actuator-service",
+                tenant_id=str(subject),
+                method="GET",
+                path=target,
+            )
+            return await client.get(target.replace(*tamper) if tamper else target, headers=headers)
+
+        yield verdict, field, device, source, add_sample
+
+
+async def test_automatic_preopen_rechecks_live_water_and_holds_an_unreserved_well(live, preopen):
+    verdict, field, device, source, add_sample = preopen
+    tenant, admin = live["tenant"], live["admin"]
+    for tamper in (
+        ("duration_ms=60000", "duration_ms=61000"),
+        ("dispatch_authorization_id=dispatch-test", "dispatch_authorization_id=dispatch-other"),
+    ):
+        assert (await verdict(tamper=tamper)).status_code == 403
+    allowed = await verdict()
+    assert allowed.status_code == 200 and allowed.headers["cache-control"] == "no-store"
+    assert allowed.json()["allowed"] is True
+    assert allowed.json()["dispatch_authorization_id"] == "dispatch-test"
+    await add_sample(3, datetime.now(UTC) - timedelta(seconds=1))
+    changed = await verdict()
+    assert changed.json() == {
+        "allowed": False,
+        "tenant_id": str(tenant),
+        "field_id": field,
+        "device_id": device,
+        "duration_ms": 60_000,
+        "execution_request_id": "exec-test",
+        "dispatch_authorization_id": "dispatch-test",
+        "reason": "water_salinity_gate_blocked",
+    }
+    await admin.execute(
+        "UPDATE field_irrigation_source_assignments SET water_source_id=$1 "
+        "WHERE tenant_id=$2 AND field_id=$3",
+        live["source"],
+        tenant,
+        field,
+    )
+    well = await verdict()
+    assert well.json()["reason"] == "automatic_well_reservation_required"
+    assert (await verdict(uuid4())).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("missing", "reason"),
+    [
+        ("source", "water_source_binding_unresolved"),
+        ("sample", "water_quality_sample_required"),
+        ("limit", "water_quality_evidence_required"),
+        ("source_change", "water_source_assignment_changes_in_horizon"),
+    ],
+)
+async def test_automatic_preopen_refuses_incomplete_evidence(live, preopen, missing, reason):
+    verdict, field, _, source, _ = preopen
+    tenant, admin = live["tenant"], live["admin"]
+    if missing == "source":
+        await admin.execute(
+            "DELETE FROM field_irrigation_source_assignments WHERE tenant_id=$1 AND field_id=$2",
+            tenant,
+            field,
+        )
+    elif missing == "sample":
+        await admin.execute(
+            "DELETE FROM irrigation_water_quality_samples WHERE tenant_id=$1 AND water_source_id=$2",
+            tenant,
+            source,
+        )
+    elif missing == "limit":
+        await admin.execute(
+            "UPDATE irrigation_water_sources SET maximum_allowed_ec_ds_m=NULL "
+            "WHERE tenant_id=$1 AND id=$2",
+            tenant,
+            source,
+        )
+    else:
+        await admin.execute(
+            "UPDATE field_irrigation_source_assignments SET valid_to=clock_timestamp() + interval '30 seconds' "
+            "WHERE tenant_id=$1 AND field_id=$2",
+            tenant,
+            field,
+        )
+    response = await verdict()
+    assert response.status_code == 200, response.text
+    assert response.json()["allowed"] is False
+    assert response.json()["reason"] == reason
+
+
+async def test_automatic_preopen_database_error_is_retryable(preopen, monkeypatch):
+    from api import irrigation_runtime_orchestrator as owner
+
+    verdict, _, _, _, _ = preopen
+
+    async def failed_sample_read(conn, *args, **kwargs):
+        await conn.fetchval("SELECT 1 / 0")
+
+    monkeypatch.setattr(owner, "resolve_active_bindings", failed_sample_read)
+    response = await verdict()
+    assert response.status_code == 503, response.text
+    assert response.json() == {"detail": "water_preopen_unavailable"}
+
+
+async def test_automatic_preopen_timeout_releases_owner_connection(live, preopen, monkeypatch):
+    from api import irrigation_runtime_orchestrator as owner
+    from api import platform_runtime
+    from api.canonical_well_capability import water_quality_lock_key
+
+    verdict, _, _, source, _ = preopen
+    admin, tenant = live["admin"], live["tenant"]
+    async with admin.transaction():
+        await admin.execute(
+            "SELECT pg_advisory_xact_lock($1)", water_quality_lock_key(str(tenant), str(source))
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, "_AUTOMATIC_PREOPEN_TIMEOUT_SECONDS", 0.2)
+            response = await asyncio.wait_for(verdict(), timeout=5)
+        assert response.status_code == 503, response.text
+        assert response.json() == {"detail": "water_preopen_unavailable"}
+        assert platform_runtime.get_pool().get_idle_size() == 1
+    assert (await verdict()).json()["allowed"] is True
+
+
+@pytest.mark.parametrize("replace_source", [False, True])
+async def test_automatic_preopen_rechecks_evidence_after_source_lock(live, preopen, replace_source):
+    from api.canonical_well_capability import water_quality_lock_key
+
+    verdict, field, _, source, add_sample = preopen
+    admin, tenant = live["admin"], live["tenant"]
+    replacement = uuid4()
+    if replace_source:
+        await admin.execute(
+            "INSERT INTO irrigation_water_sources "
+            "(id, tenant_id, project_id, source_type, name, maximum_allowed_ec_ds_m) "
+            "VALUES ($1,$2,$3,'canal','aquifer-cert-replacement',2)",
+            replacement,
+            tenant,
+            live["project"],
+        )
+        await admin.execute(
+            "INSERT INTO irrigation_water_quality_samples "
+            "(tenant_id,water_source_id,sampled_at,ec_ds_m,quality) "
+            "VALUES ($1,$2,$3,1,'field_validated')",
+            tenant,
+            replacement,
+            VALID_FROM,
+        )
+    pending = None
+    try:
+        async with admin.transaction():
+            await admin.execute(
+                "SELECT pg_advisory_xact_lock($1)", water_quality_lock_key(str(tenant), str(source))
+            )
+            if not replace_source:
+                await add_sample(3, datetime.now(UTC) - timedelta(seconds=1))
+            pending = asyncio.create_task(verdict())
+            async with asyncio.timeout(5):
+                while not await admin.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted "
+                    "AND pid IN (SELECT pid FROM pg_stat_activity WHERE application_name=$1))",
+                    field,
+                ):
+                    assert not pending.done(), "the verdict must wait for the source writer"
+                    await asyncio.sleep(0.01)
+            if replace_source:
+                await admin.execute(
+                    "UPDATE field_irrigation_source_assignments SET water_source_id=$1 "
+                    "WHERE tenant_id=$2 AND field_id=$3",
+                    replacement,
+                    tenant,
+                    field,
+                )
+        response = await asyncio.wait_for(pending, timeout=5)
+        assert response.status_code == 200, response.text
+        assert response.json()["allowed"] is False
+        expected = (
+            "water_source_assignment_changes_in_horizon"
+            if replace_source
+            else "water_salinity_gate_blocked"
+        )
+        assert response.json()["reason"] == expected
+    finally:
+        if pending is not None and not pending.done():
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)

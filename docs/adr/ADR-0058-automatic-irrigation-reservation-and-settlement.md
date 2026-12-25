@@ -161,11 +161,13 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
       crash and a recovery it can stand in the receipt of an OPEN that the first attempt did send.
       The record is what protects the water;
     - the receipt is 60 seconds old, on decision-service's clock. A second actuator that claimed the
-      same request may still be sending it. It hands an OPEN to the broker within 45 seconds of asking
-      for its claim, on its own monotonic clock, or not at all (`OPEN_CLAIM_MAX_AGE_SEC`,
-      `claim_too_old`): checked before its record is written and again right before the hand-over, so
-      a process that froze in between opens nothing. decision-service gives no claim after a receipt,
-      so 15 seconds are left. A CLOSE has no such limit.
+      same request may still be sending it. The actuator hands an OPEN to the broker within 45 seconds
+      of the original claim (`OPEN_CLAIM_MAX_AGE_SEC`, `claim_too_old`). Decision reports the age of
+      that persisted claim on every replay. The actuator anchors the remaining budget to its local
+      monotonic time before asking Decision and keeps the earlier deadline on recheck. Retries and
+      restarts leave the original deadline in force. It checks the budget before recording the OPEN
+      and at the broker hand-off. Decision gives no claim after a receipt, so the settlement guard
+      leaves 15 seconds of slack. A CLOSE has no such limit.
 
     The same is done for a request nobody claimed, and for one that was never created, once the
     plan's window has closed: decision-service then creates none and hands none over. The proof is

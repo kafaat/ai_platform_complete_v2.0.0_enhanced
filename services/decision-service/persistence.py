@@ -3920,6 +3920,7 @@ def _authoritative_delivery(row: Any, *, replay: bool) -> dict[str, Any]:
         "adapter_kind": row["adapter_kind"],
         "delivery_state": "delivering",
         "claimed_at": claimed_at.isoformat() if hasattr(claimed_at, "isoformat") else claimed_at,
+        "claim_age_s": row.get("claim_age_s"),
     }
 
 
@@ -4107,8 +4108,13 @@ async def claim_execution_request(
             )
             if not request:
                 return {"status": "not_found"}
+            # The original claim time is immutable. Use the database clock on every replay
+            # so the adapter can apply a conservative monotonic deadline without clock sharing.
             prior = await conn.fetchrow(
-                "SELECT * FROM decision_execution_delivery_attempts WHERE tenant_id=$1::uuid AND execution_request_id=$2",
+                """SELECT *,
+                          EXTRACT(EPOCH FROM clock_timestamp() - claimed_at)::double precision AS claim_age_s
+                     FROM decision_execution_delivery_attempts
+                    WHERE tenant_id=$1::uuid AND execution_request_id=$2""",
                 tenant_id,
                 execution_request_id,
             )
@@ -4152,6 +4158,7 @@ async def claim_execution_request(
             # fit any more; seconds left, not a time, so that its clock does not matter.
             planned_end = _as_utc(plan["planned_end"])
             at_dispatch = {
+                "dispatch_authorization_id": request["dispatch_authorization_id"],
                 "later_close_requested_at": await _later_close_requested_at(conn, request),
                 "plan_window_remaining_s": (planned_end - now).total_seconds()
                 if planned_end
@@ -4166,7 +4173,8 @@ async def claim_execution_request(
             row = await conn.fetchrow(
                 """INSERT INTO decision_execution_delivery_attempts
                    (delivery_attempt_id,tenant_id,execution_request_id,adapter_id,adapter_kind,delivery_token_hash)
-                   VALUES ($1,$2::uuid,$3,$4,$5,$6) RETURNING *""",
+                   VALUES ($1,$2::uuid,$3,$4,$5,$6)
+                   RETURNING *, EXTRACT(EPOCH FROM clock_timestamp() - claimed_at)::double precision AS claim_age_s""",
                 attempt_id,
                 tenant_id,
                 execution_request_id,

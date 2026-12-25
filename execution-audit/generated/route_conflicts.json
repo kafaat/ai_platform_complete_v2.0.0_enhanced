@@ -86,7 +86,7 @@
       "registrations": [
         {
           "function": "health",
-          "line": 21,
+          "line": 20,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/health",
@@ -245,7 +245,7 @@
       "registrations": [
         {
           "function": "health",
-          "line": 21,
+          "line": 20,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/healthz",
@@ -1223,7 +1223,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1189,
-  "route_inventory_sha256": "4484c8cd450974a30d88da6e4c8e85be8f4689a97ec67b84a5928eb644c358f7",
+  "route_inventory_sha256": "94e4034bccfb3c578fa553dfed7cd7d1ca23c2db2fa3c7f31c7e197df8e8a5bf",
   "runtime_verified": false,
   "schema_version": 1
 }

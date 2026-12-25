@@ -165,7 +165,6 @@ medium,sahool-platform,function,tile_cdn_policy,services/sahool-platform/api/gis
 medium,sahool-platform,function,read_ndvi_projection_state,services/sahool-platform/api/imagery_automation.py,181,0,review_before_delete,False,False,False
 medium,sahool-platform,class,IPMStage,services/sahool-platform/api/ipm_advisor.py,24,0,review_before_delete,False,False,False
 medium,sahool-platform,function,supported_pests,services/sahool-platform/api/ipm_advisor.py,332,0,review_before_delete,False,False,False
-medium,sahool-platform,function,automatic_reservation_blocker,services/sahool-platform/api/irrigation_automatic_reservation.py,1861,0,review_before_delete,False,False,False
 medium,sahool-platform,function,reserve_and_request_dispatch,services/sahool-platform/api/irrigation_capacity_reservation.py,316,0,review_before_delete,False,False,False
 medium,sahool-platform,function,certify_irrigation_production_runtime,services/sahool-platform/api/irrigation_closed_loop_learning.py,397,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_commissioning_evidence,services/sahool-platform/api/irrigation_commissioning_certification.py,123,0,review_before_delete,False,False,False
@@ -176,7 +175,7 @@ medium,sahool-platform,class,EmitEventExecutionRequestPort,services/sahool-platf
 medium,sahool-platform,function,approved_plan_violation,services/sahool-platform/api/irrigation_manual_execution.py,318,0,review_before_delete,False,False,False
 medium,sahool-platform,function,resolve_source_paths,services/sahool-platform/api/irrigation_path_query.py,63,0,review_before_delete,False,False,False
 medium,sahool-platform,function,compensate_dispatch_failure,services/sahool-platform/api/irrigation_reservation_adapter.py,530,0,review_before_delete,False,False,False
-medium,sahool-platform,function,revoke_aquifer_budget,services/sahool-platform/api/irrigation_source_binding.py,1090,0,review_before_delete,False,False,False
+medium,sahool-platform,function,revoke_aquifer_budget,services/sahool-platform/api/irrigation_source_binding.py,1108,0,review_before_delete,False,False,False
 medium,sahool-platform,function,live_water_sets,services/sahool-platform/api/lab_store.py,523,0,review_before_delete,False,False,False
 medium,sahool-platform,function,append_water_analysis_revision,services/sahool-platform/api/lab_store.py,534,0,review_before_delete,False,False,False
 medium,sahool-platform,function,plan_and_maybe_emit,services/sahool-platform/api/lexicographic_mpc_bridge.py,123,0,review_before_delete,False,False,False

@@ -3,7 +3,7 @@ DEC-001,decision,Decision evidence,True,3,2,0,0,3,0,0,4,0
 DEC-002,decision,Decision candidate,True,1,0,0,0,0,0,0,1,0
 DEC-003,decision,Human approval,True,3,4,13,0,0,0,0,3,0
 DEC-004,decision,Execution request,True,5,7,6,16,6,0,0,14,0
-DEC-005,decision,Dispatch authorization,True,4,1,0,10,2,0,0,3,0
+DEC-005,decision,Dispatch authorization,True,4,3,0,10,12,0,0,4,0
 DEC-006,decision,Execution receipt,True,1,0,0,0,0,0,0,1,0
 DEC-007,decision,Outcome recording,True,6,4,8,4,5,1,0,5,0
 DEC-008,decision,Learning attribution,True,4,0,1,2,1,0,0,1,0
@@ -26,7 +26,7 @@ INT-002,farm_management,Event bus integration,True,5,8,19,9,100,0,0,27,2
 INT-003,irrigation,IoT and sensors,True,2,1,0,0,0,0,0,2,0
 INT-004,precision,External machinery integrations,True,5,5,9,8,12,0,0,3,0
 IRR-001,irrigation,Water source registry,True,2,0,0,14,0,0,0,1,0
-IRR-002,irrigation,Water quality samples,True,5,3,16,14,4,0,0,6,0
+IRR-002,irrigation,Water quality samples,True,5,3,16,14,6,0,0,7,0
 IRR-003,irrigation,Field water-source binding,True,4,1,0,4,2,0,0,4,1
 IRR-004,irrigation,Water balance,True,3,3,1,0,0,0,0,2,0
 IRR-005,irrigation,Irrigation recommendation,True,4,2,2,0,12,0,0,8,0
@@ -57,7 +57,7 @@ SAT-006,satellite,Historical imagery timeline,True,3,1,0,0,1,0,0,3,0
 SAT-007,satellite,Change detection,True,3,1,1,0,0,0,0,3,0
 SAT-008,satellite,Stress zones,True,5,3,1,7,4,0,0,6,0
 SAT-009,satellite,COG persistence and tiling,True,6,12,52,0,11,2,1,29,0
-SEC-001,security,Tenant RLS,True,5,17,20,100,47,0,0,100,0
+SEC-001,security,Tenant RLS,True,5,17,20,100,48,0,0,100,0
 SEC-002,security,Signed tenant assertion,True,4,4,5,0,15,0,0,9,0
 SEC-003,security,Worker identity binding,True,1,0,0,0,0,0,0,1,0
 SEC-004,security,MFA,True,7,6,9,21,17,5,5,15,0
