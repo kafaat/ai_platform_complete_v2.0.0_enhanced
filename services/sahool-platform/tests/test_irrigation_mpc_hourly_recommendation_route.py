@@ -94,6 +94,8 @@ async def test_hourly_recommendation_delegates_and_is_server_owned(
         "expected_season_id": expected_season_id,
     }
     assert out["status"] == "verified"
+    # The ledger could not be read (the connection is a stand-in): said, not left out.
+    assert out["applied_water_status"] == "unreadable" and out["applied_water_hold"] is None
     assert out["execution_allowed"] is False
     assert out["recommendation_only"] is True
 

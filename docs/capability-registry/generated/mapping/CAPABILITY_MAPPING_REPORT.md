@@ -13,7 +13,7 @@
 - Unmapped: **0**
 - Multi-dimensional mappings: **51**
 - Files scanned: **8356**
-- Ambiguous artifacts queued: **311**
+- Ambiguous artifacts queued: **312**
 - Unmapped artifacts queued: **3960**
 
 ## Capability coverage
@@ -24,7 +24,7 @@
 | DEC-002 | decision | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | DEC-003 | decision | 4 | 13 | 0 | 0 | 0 | 0 | 3 | 3 |
 | DEC-004 | decision | 7 | 6 | 16 | 6 | 0 | 0 | 14 | 5 |
-| DEC-005 | decision | 3 | 0 | 10 | 11 | 0 | 0 | 3 | 4 |
+| DEC-005 | decision | 3 | 0 | 10 | 12 | 0 | 0 | 4 | 4 |
 | DEC-006 | decision | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | DEC-007 | decision | 4 | 8 | 4 | 5 | 1 | 0 | 5 | 6 |
 | DEC-008 | decision | 0 | 1 | 2 | 1 | 0 | 0 | 1 | 4 |
@@ -78,7 +78,7 @@
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 29 | 6 |
-| SEC-001 | security | 17 | 20 | 100 | 47 | 0 | 0 | 100 | 5 |
+| SEC-001 | security | 17 | 20 | 100 | 48 | 0 | 0 | 100 | 5 |
 | SEC-002 | security | 4 | 5 | 0 | 15 | 0 | 0 | 9 | 4 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 21 | 17 | 5 | 5 | 15 | 7 |
@@ -92,7 +92,7 @@
 | SOIL-004 | soil | 3 | 6 | 7 | 0 | 0 | 0 | 0 | 3 |
 | SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 4 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| WX-002 | weather | 15 | 21 | 6 | 39 | 8 | 1 | 26 | 7 |
+| WX-002 | weather | 15 | 21 | 6 | 40 | 8 | 1 | 26 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |
 | WX-004 | weather | 3 | 0 | 23 | 1 | 0 | 0 | 10 | 4 |
 | WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |

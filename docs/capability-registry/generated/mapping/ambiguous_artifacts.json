@@ -3624,6 +3624,28 @@
     ]
   },
   {
+    "path": "services/actuator-service/test_actuator_delivery_state_20261103.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:Tenant RLS"
+        ]
+      },
+      {
+        "capability_id": "DEC-005",
+        "score": 8,
+        "signals": [
+          "content:Dispatch authorization",
+          "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/ai_agronomist/ai_evidence_runtime.py",
     "kind": "backend",
     "candidates": [

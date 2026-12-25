@@ -835,6 +835,14 @@ async def test_L4_provisional_blocks_only_inside_its_window(monkeypatch):
             " WHERE field_id=$1 AND decision LIKE '%bootstrap%'",
             live.field_id,
         )
+        # The day after 28 skipped ones, as the worker estimates it: dry down to its capacity.
+        await live.admin.execute(
+            "UPDATE water_ledger SET depletion_mm = 120, decision = CASE ledger_date WHEN $2"
+            " THEN 'auto:missing_days_consumption_estimated' ELSE decision END"
+            " WHERE field_id=$1 AND decision NOT LIKE '%bootstrap%'",
+            live.field_id,
+            _local_noon(2).astimezone(ZoneInfo(_TZ)).date(),
+        )
         await live.admin.execute(
             "UPDATE as_applied_irrigation_receipts SET observed_at = now() - make_interval("
             "hours => $2) WHERE run_id IN (SELECT id FROM as_applied_irrigation_runs"

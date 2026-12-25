@@ -765,6 +765,11 @@
       "runtime_verified": false,
       "test_evidence_attribution": [
         {
+          "evidence_type": "unit",
+          "path": "services/actuator-service/test_actuator_delivery_state_20261103.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
           "evidence_type": "integration",
           "path": "services/decision-service/tests/test_snapshot_id_validation.py",
           "signal": "pytest.mark.integration"
@@ -782,6 +787,7 @@
       ],
       "title": "Dispatch authorization",
       "unit_test_paths": [
+        "services/actuator-service/test_actuator_delivery_state_20261103.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "tests_v9/test_wx10_10_dispatch_authorization_contract.py"
       ]

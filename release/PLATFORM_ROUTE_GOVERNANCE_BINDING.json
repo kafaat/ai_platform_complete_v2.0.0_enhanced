@@ -2,15 +2,15 @@
   "inputs": [
     {
       "path": "docs/architecture/generated/platform_route_governance_attestation.json",
-      "sha256": "6d3e97337944a29b7c795ae542d38e7e0dd3e64380a639356b3fd1edbeece789"
+      "sha256": "c5665ab806d978b559995bbdda4416e725d4cfb210206362a4f7f690196e78be"
     },
     {
       "path": "docs/architecture/generated/platform_route_budget_inventory.json",
-      "sha256": "238d6296b8b9272ed263b3f8a7a0d7bdd8c84a5feaf66b4befc6c967f5972236"
+      "sha256": "33475144c1af9ba93ea087237b7d18f76f786454433df4242c7e1020b90e3e88"
     },
     {
       "path": "docs/architecture/generated/platform_route_ownership_inventory.json",
-      "sha256": "858c123f46dc178ac3ab3a4ed5dcf546f3015da35aad26717b4b3552e2805180"
+      "sha256": "1b8d3f8fbe53363d04648f6198b1b8cdce5e50561781c37d974f06772866a1ef"
     }
   ],
   "route_counts": {
@@ -20,6 +20,6 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "route_governance_statement_sha256": "304ddcc44929da5c19bfa675c392e98fe7ea0932216bb1c3b91f45b88be77ee2",
+  "route_governance_statement_sha256": "fb1a536245631e3013606786bc18dfcf620fec694a2d7d889569cd1eb3c1986e",
   "schema_version": "sahool.platform-route-release-binding.v1"
 }
