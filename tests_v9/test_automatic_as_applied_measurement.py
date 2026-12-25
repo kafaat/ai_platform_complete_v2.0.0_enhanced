@@ -618,6 +618,72 @@ def test_a_plan_missing_a_recorded_fact_is_refused_by_name(over, command, reason
     assert str(refused.value) == reason
 
 
+def _sealed(**over):
+    openings = [
+        {
+            "run_opening": number,
+            "execution_request_id": f"exec-{number}",
+            "target_id": "valve-1",
+            "command_payload": {"payload": {"idempotency_key": f"run:auth:{number}"}},
+        }
+        for number in (1, 2, 3)
+    ]
+    state = _state(
+        operation_type="automatic_irrigation",
+        execution_request=openings[0],
+        automatic_run={"openings": openings},
+        constraints={"planned_volume_m3": 90.0, "opening_count": 3, "irrigated_area_ha": 2.0},
+    )
+    return state | over
+
+
+_SECOND = _COMMAND | {"command_id": "run:auth:2", "run_opening": "2"}
+
+
+def test_an_opening_of_a_sealed_run_takes_its_equal_share_of_the_signed_volume():
+    import api.irrigation_closed_loop_runtime as rt
+
+    out = rt.dispatched_plan_inputs(_sealed(), _SECOND)
+    assert (out["run_opening"], out["planned_volume_m3"], out["planned_area_ha"]) == (2, 30.0, 2.0)
+    assert out["planned_depth_mm"] == 1.5
+
+
+@pytest.mark.parametrize(
+    ("over", "command", "reason"),
+    [
+        ({}, {"run_opening": None}, "COMMAND_NAMES_NO_OPENING_OF_THE_RUN"),
+        ({}, {"run_opening": "3"}, "COMMAND_IS_NOT_THE_PLANS_DISPATCH"),
+        ({}, {"run_opening": "4"}, "PLAN_HAS_NO_AUTHORIZED_DISPATCH"),
+        ({}, {"device_id": "valve-2"}, "COMMAND_IS_NOT_THE_PLANS_DISPATCH"),
+        ({"automatic_run": None}, {}, "PLAN_HAS_NO_AUTHORIZED_DISPATCH"),
+        ({"operation_type": "irrigation"}, {}, "PLAN_IS_NOT_AN_AUTOMATIC_RUN"),
+        ({"constraints": {"max_irrigation_mm": 5}}, {}, "PLAN_APPROVES_NO_VOLUME"),
+        (
+            {"constraints": {"planned_volume_m3": 90, "opening_count": 3, "irrigated_area_ha": 0}},
+            {},
+            "PLAN_APPROVES_NO_VOLUME",
+        ),
+        (
+            {
+                "constraints": {
+                    "planned_volume_m3": True,
+                    "opening_count": 3,
+                    "irrigated_area_ha": 2.0,
+                }
+            },
+            {},
+            "PLAN_APPROVES_NO_VOLUME",
+        ),
+    ],
+)
+def test_an_opening_that_is_not_the_sealed_runs_is_refused_by_name(over, command, reason):
+    import api.irrigation_closed_loop_runtime as rt
+
+    with pytest.raises(rt._Unsettleable) as refused:
+        rt.dispatched_plan_inputs(_sealed(**over), _SECOND | command)
+    assert str(refused.value) == reason
+
+
 def _delivery():
     plan = _plan()
     truth = _truth(observations=_meter(1000, 1090), plan=plan)

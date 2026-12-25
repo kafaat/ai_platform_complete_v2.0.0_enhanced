@@ -241,10 +241,14 @@ therefore the first proof a valve can get.
 - Two runs for one field and deficit may both be approved and planned. The reservation's
   second-dose check still applies to well fields. A future runner must also cover fields
   without an aquifer reservation and must verify today's balance before it opens a valve.
-- **Settlement of several openings (S4).** Today the settlement sweep refuses a sealed
-  run (`PLAN_IS_NOT_IRRIGATION`, then `PLAN_APPROVES_NO_DEPTH`): nothing is booked and the hold stays.
-  The producer, called directly, settles the whole hold with the first booked opening and frees the
-  rest. The settlement of a sealed run must accept its signed volume and wait for the last opening.
+- **Settlement of several openings (S4).** Each opening is recorded and booked in the water balance by
+  itself (v335), with an equal share of the signed volume. The well's hold is one and stays whole while
+  the run is live, because the next opening relies on it. It is settled once, with the sum, when
+  decision-service says the run ended or its window has closed. Every opening that may have run must be
+  measured: one that is not, or that the device never confirmed, keeps the whole hold and is named
+  (`OPENING_NOT_MEASURED#2`). A run that ended before anything opened gives all its water back. The sum
+  is only as good as its weakest measurement. A better reading of one opening after the settlement is
+  kept beside it and counts on the aquifer, as for any other run (v298).
 - **What must be read again before EVERY opening, not once per run (S5).** The run stops, with a name,
   when one of these is not what was signed or cannot be read:
   1. the flow proof: the same test or metered run is still the newest one, it is not withdrawn, and it

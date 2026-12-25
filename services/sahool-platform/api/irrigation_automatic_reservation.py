@@ -39,6 +39,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
+from types import SimpleNamespace
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
@@ -242,13 +243,48 @@ WITH h AS MATERIALIZED (
 l AS (
   SELECT DISTINCT ON (x.payload ->> 'execution_plan_id')
          x.payload ->> 'execution_plan_id' AS plan_id,
-         x.command_id, x.delivery_state, x.delivery_reason, x.ack_deadline
+         x.command_id, x.delivery_state, x.delivery_reason, x.ack_deadline,
+         x.payload ->> 'run_opening' AS run_opening
     FROM device_commands_log x
    WHERE x.tenant_id = $1 AND lower(btrim(x.command)) = ANY($2::text[])
      AND x.payload ->> 'execution_plan_id' IN (SELECT execution_plan_id FROM h)
    ORDER BY x.payload ->> 'execution_plan_id', x.log_id DESC)
-SELECT h.*, l.command_id, l.delivery_state, l.delivery_reason, l.ack_deadline
+SELECT h.*, l.command_id, l.delivery_state, l.delivery_reason, l.ack_deadline, l.run_opening
   FROM h LEFT JOIN l ON l.plan_id = h.execution_plan_id
+"""
+# Every OPEN the actuator has on record for a sealed run (ADR-0060), with its number.
+_RUN_COMMANDS_SQL = """
+SELECT COALESCE(l.payload ->> 'run_opening', '?') AS opening, l.delivery_state, l.ack_deadline,
+       l.delivery_reason,
+       COALESCE(l.delivery_state = ANY($4::text[]) OR (l.delivery_state = 'publish_failed'
+                AND l.delivery_reason = 'not_handed_to_broker'), false) AS never_ran
+  FROM device_commands_log l
+ WHERE l.tenant_id = $1 AND l.payload ->> 'execution_plan_id' = $2
+   AND lower(btrim(l.command)) = ANY($3::text[])
+ ORDER BY l.log_id
+"""
+# The record of each opening of a run: what the ledger booked, and what a later reading said.
+_RUN_BOOKINGS_SQL = """
+SELECT COALESCE(to_jsonb(r) ->> 'run_opening', '?') AS opening,
+       r.field_id, r.season_id, r.planned_start_at, r.planned_end_at,
+       COALESCE(w.status = 'reconciled', false) AS booked, w.applied_volume_m3::numeric AS m3,
+       w.payload ->> 'volume_quality' AS quality,
+       (w.payload #>> '{truth,actual_start_at}')::timestamptz AS started,
+       (w.payload #>> '{truth,actual_end_at}')::timestamptz AS ended,
+       l.m3 AS later_m3, l.quality AS later_quality, l.refused AS later_refused
+  FROM as_applied_irrigation_runs r
+  LEFT JOIN irrigation_water_ledger_reconciliations w
+    ON w.tenant_id = r.tenant_id AND w.run_id = r.id
+  LEFT JOIN LATERAL (
+       SELECT (t.snapshot ->> 'actual_volume_m3')::numeric AS m3,
+              t.snapshot ->> 'volume_quality' AS quality,
+              t.blocking_reasons - 'LATE_EVIDENCE_AFTER_BOOKING' AS refused
+         FROM canonical_as_applied_irrigation_truths t
+        WHERE t.tenant_id = r.tenant_id AND t.run_id = r.id
+          AND t.blocking_reasons ? 'LATE_EVIDENCE_AFTER_BOOKING'
+        ORDER BY t.created_at DESC LIMIT 1) l ON true
+ WHERE r.tenant_id = $1 AND r.authorization_id = $2 AND r.application_profile = 'fixed_block_valve'
+ ORDER BY r.created_at
 """
 # Has the actuator any record of an OPEN of this plan, or of this request?
 _OPENING_ON_RECORD_SQL = """
@@ -267,11 +303,12 @@ SELECT DISTINCT r.reservation_id, r.state
    AND r.state IN ('reserved', 'active') AND e.payload ->> 'execution_plan_id' = $2
 """
 # Booked runs whose reservation is not settled yet (a fault, or a share since raised), however old:
-# the sweep's own search does not look for them. Same columns as that search.
+# the sweep's own search does not look for them. Same columns as that search. The openings of a
+# sealed run hold their water together until the run is over: ``settle_ended_run``.
 _BOOKED_BUT_HELD_SQL = """
 SELECT DISTINCT l.command_id, l.device_id, l.device_acked_at,
        l.payload ->> 'execution_plan_id' AS execution_plan_id, l.payload ->> 'field_id' AS field_id,
-       r.id::text AS run_id
+       NULL::text AS run_opening, r.id::text AS run_id
   FROM irrigation_resource_reservations q
   JOIN as_applied_irrigation_runs r
     ON r.tenant_id = q.tenant_id AND r.authorization_id = q.execution_ref_id
@@ -280,7 +317,7 @@ SELECT DISTINCT l.command_id, l.device_id, l.device_acked_at,
   JOIN device_commands_log l
     ON l.tenant_id = r.tenant_id AND l.device_id = r.actuator_device_id
    AND l.payload ->> 'execution_plan_id' = r.execution_plan_id
-   AND l.payload ->> 'run_opening' IS NOT DISTINCT FROM to_jsonb(r) ->> 'run_opening'
+   AND l.payload ->> 'run_opening' IS NULL
  WHERE q.tenant_id = $1 AND q.execution_ref_type = 'execution_request'
    AND q.state IN ('reserved', 'active')
    AND l.triggered_by = 'decision_dispatch' AND l.delivery_state = 'device_acked'
@@ -1805,6 +1842,217 @@ async def settle_automatic_irrigation(
             "flags": ["AQUIFER_SETTLEMENT_REQUIRED"],
         }
     return outcome
+
+
+# ── a sealed run of several openings: one hold, settled once (ADR-0060) ─────────────────────
+def _run_measured(rows: list[Any]) -> tuple[dict[str, Any], str | None, dict[str, Any] | None]:
+    """Pure: the openings on record as one reconciliation, its quality, and any later figure.
+
+    The sum is only as good as its weakest part, and there is none while one opening is not booked.
+    """
+    if not rows or not all(row["booked"] for row in rows):
+        return {"status": "unmeasured", "reason": "RUN_OPENING_NOT_MEASURED"}, None, None
+    metered = "measured_meter"
+    quality = next((row["quality"] for row in rows if row["quality"] != metered), metered)
+    total = sum((row["m3"] for row in rows), Decimal(0))
+    measured = {
+        "status": "reconciled",
+        "applied_volume_m3": str(total),
+        "truth": {
+            "actual_volume_m3": str(total),
+            "actual_start_at": min(
+                (row["started"] for row in rows if row["started"]), default=None
+            ),
+            "actual_end_at": max((row["ended"] for row in rows if row["ended"]), default=None),
+        },
+    }
+    again = [row for row in rows if row["later_m3"] is not None]
+    if not again:
+        return measured, quality, None
+    refused = [json.loads(r) if isinstance(r := row["later_refused"], str) else r for row in again]
+    late = {
+        "later_volume_m3": str(
+            sum(
+                (row["m3"] if row["later_m3"] is None else row["later_m3"] for row in rows),
+                Decimal(0),
+            )
+        ),
+        "later_quality": next(
+            (row["later_quality"] for row in again if row["later_quality"] != metered), metered
+        ),
+        "later_refused": sorted({reason for reasons in refused for reason in reasons or []}),
+    }
+    return measured, quality, late
+
+
+async def _settle_run(
+    conn: Any, *, tenant_id: str, authorization_id: str, rows: list[Any]
+) -> dict[str, Any] | None:
+    """Settle the hold with what the openings of the run used together."""
+    measured, quality, late = _run_measured(rows)
+    return await settle_automatic_irrigation(
+        conn,
+        plan=SimpleNamespace(
+            tenant_id=tenant_id,
+            authorization_id=authorization_id,
+            field_id=rows[0]["field_id"],
+            season_id=rows[0]["season_id"],
+            planned_start_at=rows[0]["planned_start_at"],
+            planned_end_at=rows[0]["planned_end_at"],
+        ),
+        opened=True,
+        reconciliation=measured,
+        volume_quality=quality,
+        late_evidence=late,
+    )
+
+
+async def settle_run_opening(conn: Any, *, plan: Any) -> dict[str, Any] | None:
+    """What the record of one opening does to the water its run holds.
+
+    Nothing while the hold is live: the next opening relies on it, and it is settled once, for the
+    whole run (``settle_ended_run``). A hold already settled, given back, or never made is answered
+    here, with what the run used so far.
+    """
+    import asyncpg
+
+    tenant_id, authorization = str(plan.tenant_id), str(plan.authorization_id)
+    try:
+        async with conn.transaction():
+            if not await _reservations_possible(conn):
+                return None
+            await _lock_authorization(conn, tenant_id, authorization)
+            current = _current_group(await _groups(conn, tenant_id, authorization))
+            if current is not None and current[1]["aquifer_settled_proven_m3"] is None:
+                return {
+                    "status": "held_run_in_progress",
+                    "aquifer_reservation_id": str(current[1]["reservation_id"]),
+                    "reservation_held": True,
+                    "flags": [],
+                }
+            rows = await conn.fetch(_RUN_BOOKINGS_SQL, UUID(tenant_id), authorization)
+            return await _settle_run(
+                conn, tenant_id=tenant_id, authorization_id=authorization, rows=rows
+            )
+    except asyncpg.PostgresError as exc:
+        return {
+            "status": "settlement_refused",
+            "reason": exc.sqlstate,
+            "reservation_held": True,
+            "flags": ["AQUIFER_SETTLEMENT_REQUIRED"],
+        }
+
+
+NEVER_OPENED, OPENING_BOOKED = "never_opened", "booked"
+WAITS_FOR_DEVICE = "OPENING_WAITS_FOR_THE_DEVICE"
+
+
+def run_openings(
+    requested: list[dict[str, Any]],
+    commands: list[Any],
+    booked: list[Any],
+    *,
+    over: bool,
+    now: datetime,
+) -> dict[str, str]:
+    """Pure: per opening of a run, ``booked``, ``never_opened``, or why its water is unknown.
+
+    ``requested``: decision-service's own list. ``commands``: the actuator's record. An opening
+    never opened only by proof: the device's answer, a command that was not sent, or a request
+    that decision-service will hand to nobody any more because the run is over.
+    """
+    out: dict[str, str] = {}
+    done = {row["opening"] for row in booked if row["booked"]}
+    asked = {str(request.get("run_opening") or "?"): request for request in requested}
+    recorded = {row["opening"] for row in (*commands, *booked)}
+    for number in sorted({*asked, *recorded}, key=lambda n: (len(n), n)):
+        sent = [row for row in commands if row["opening"] == number and not row["never_ran"]]
+        if number in done:
+            out[number] = OPENING_BOOKED
+        elif any(row["delivery_state"] == "device_acked" for row in sent):
+            out[number] = "OPENING_NOT_MEASURED"
+        elif sent:
+            row = sent[-1]
+            waits = row["delivery_state"] in ("queued", "published") and row["ack_deadline"]
+            said = (row["delivery_state"], row["delivery_reason"])
+            out[number] = (
+                WAITS_FOR_DEVICE
+                if waits and now <= row["ack_deadline"]
+                else ":".join(["OPENING_NOT_ANSWERED", *(part for part in said if part)])
+            )
+        elif number in recorded:
+            begun = any(row["opening"] == number for row in booked)
+            out[number] = "OPENING_NOT_MEASURED" if begun else NEVER_OPENED
+        else:
+            request = asked[number]
+            receipt = request.get("receipt") or {}
+            age = receipt.get("age_s")
+            unsent = (
+                request.get("state") == receipt.get("status") == "failed"
+                and receipt.get("nothing_sent") is True
+                and isinstance(age, int | float)
+                and age >= _RECEIPT_SETTLED_SECONDS
+            )
+            out[number] = (
+                NEVER_OPENED
+                if unsent or (over and request.get("state") == "queued")
+                else f"REQUEST_{request.get('state') or 'STATE_UNKNOWN'}".upper()
+            )
+    return out
+
+
+async def settle_ended_run(
+    conn: Any, *, tenant_id: str, row: Any, state: dict[str, Any], now: datetime
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Settle a run's hold once nothing more can open: its answer, and why water is still unknown.
+
+    The run is over when decision-service says it ended, or its window has closed: neither a new
+    opening nor one still waiting is handed out after that. Every opening that may have run must be
+    booked; one that is not keeps the whole hold, by name. ``state`` was read before this
+    transaction, so no opening asked for since then can be missed.
+    """
+    run = state.get("automatic_run")
+    if state.get("dispatch_authorization_id") != row["authorization_id"] or not run:
+        return None, ["RUN_STATE_IS_NOT_THIS_RESERVATIONS"]
+    from api.irrigation_closed_loop_runtime import OPEN_COMMANDS
+
+    ends = _instant(state.get("planned_end"))
+    over = bool(run.get("ended_at")) or (ends is not None and now > ends + _PLAN_CLOCK_SKEW)
+    authorization, plan_id = row["authorization_id"], row["execution_plan_id"]
+    await _lock_authorization(conn, tenant_id, authorization)
+    commands = await conn.fetch(
+        _RUN_COMMANDS_SQL,
+        UUID(tenant_id),
+        plan_id,
+        sorted(OPEN_COMMANDS),
+        list(_NEVER_RAN_DELIVERY_STATES),
+    )
+    rows = await conn.fetch(_RUN_BOOKINGS_SQL, UUID(tenant_id), authorization)
+    openings = run_openings(run.get("openings") or [], commands, rows, over=over, now=now)
+    unknown = [
+        f"{why}#{number}"
+        for number, why in openings.items()
+        if why not in (NEVER_OPENED, OPENING_BOOKED)
+        and (over or why.startswith("OPENING_NOT_ANSWERED"))
+    ]
+    if not over or unknown:
+        return None, unknown
+    if OPENING_BOOKED not in openings.values():
+        released = await _cancel_group(
+            conn,
+            tenant_id=tenant_id,
+            dispatch_authorization_id=authorization,
+            reason="run_over_nothing_opened",
+        )
+        return {
+            "status": "released_never_ran" if released else "held_start_not_confirmed",
+            "aquifer_reservation_id": str(row["reservation_id"]),
+            "reservation_held": not released,
+            "flags": [] if released else ["AQUIFER_SETTLEMENT_REQUIRED"],
+        }, []
+    return await _settle_run(
+        conn, tenant_id=tenant_id, authorization_id=authorization, rows=rows
+    ), []
 
 
 async def note_approval_not_standing(

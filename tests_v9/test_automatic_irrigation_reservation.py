@@ -11,6 +11,7 @@ import asyncio
 import itertools
 import sys
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -577,3 +578,106 @@ def test_mixed_or_malformed_signed_amounts_never_fall_back_to_depth(over):
     plan["constraints"].update(over)
     with pytest.raises(mod.AutomaticReservationRefused):
         _amount(plan, area_ha=4)
+
+
+# ── a sealed run of several openings (ADR-0060) ─────────────────────────────────────────────
+RUN_AT = datetime(2026, 12, 25, 6, tzinfo=UTC)
+
+
+def _booked(opening, m3, minutes, **over):
+    row = {
+        "opening": opening,
+        "booked": m3 is not None,
+        "m3": None if m3 is None else Decimal(m3),
+        "quality": "measured_meter",
+        "started": RUN_AT + timedelta(minutes=minutes),
+        "ended": RUN_AT + timedelta(minutes=minutes + 10),
+        "later_m3": None,
+        "later_quality": None,
+        "later_refused": None,
+    }
+    return row | over
+
+
+def _sent(opening, state, **over):
+    row = {"opening": opening, "delivery_state": state, "delivery_reason": None, "never_ran": False}
+    return row | {"ack_deadline": RUN_AT} | over
+
+
+def test_a_run_used_the_sum_of_its_openings_and_is_only_as_good_as_the_weakest():
+    rows = [_booked("1", "40.1", 0), _booked("2", "35.2", 30, quality="derived_flow_time")]
+    for order in (rows, rows[::-1]):
+        measured, quality, late = mod._run_measured(order)
+        assert (measured["status"], measured["applied_volume_m3"]) == ("reconciled", "75.3")
+        assert measured["truth"]["actual_start_at"] == RUN_AT
+        assert measured["truth"]["actual_end_at"] == RUN_AT + timedelta(minutes=40)
+        assert (quality, late) == ("derived_flow_time", None)
+
+
+@pytest.mark.parametrize("rows", [[], [_booked("1", "40", 0), _booked("2", None, 30)]])
+def test_a_run_with_an_opening_nobody_measured_has_no_sum(rows):
+    measured, quality, late = mod._run_measured(rows)
+    assert (measured["status"], quality, late) == ("unmeasured", None, None)
+
+
+def test_a_later_figure_of_one_opening_is_added_to_the_others():
+    corrected = {
+        "later_m3": Decimal("60"),
+        "later_quality": "derived_flow_time",
+        "later_refused": '["LATE_B"]',
+    }
+    rows = [_booked("1", "40", 0), _booked("2", "35", 30, **corrected)]
+    measured, _quality, late = mod._run_measured(rows)
+    assert measured["applied_volume_m3"] == "75", "what was settled is not rewritten"
+    assert late == {
+        "later_volume_m3": "100",
+        "later_quality": "derived_flow_time",
+        "later_refused": ["LATE_B"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("commands", "booked", "said"),
+    [
+        ([_sent("1", "device_acked")], [_booked("1", "40", 0)], "booked"),
+        ([_sent("1", "device_acked")], [_booked("1", None, 0)], "OPENING_NOT_MEASURED"),
+        ([], [_booked("1", None, 0)], "OPENING_NOT_MEASURED"),
+        ([_sent("1", "device_rejected", never_ran=True)], [], "never_opened"),
+        # an answer may still come until the deadline, and not after it
+        ([_sent("1", "published")], [], "OPENING_WAITS_FOR_THE_DEVICE"),
+        (
+            [_sent("1", "published", ack_deadline=RUN_AT - timedelta(seconds=1))],
+            [],
+            "OPENING_NOT_ANSWERED:published",
+        ),
+        ([_sent("1", "expired", delivery_reason="late")], [], "OPENING_NOT_ANSWERED:expired:late"),
+        # one refused attempt says nothing about another one that was sent
+        (
+            [_sent("1", "publish_failed", never_ran=True), _sent("1", "device_acked")],
+            [],
+            "OPENING_NOT_MEASURED",
+        ),
+    ],
+)
+def test_what_the_records_say_of_one_opening(commands, booked, said):
+    for over in (True, False):
+        found = mod.run_openings([{"run_opening": 1}], commands, booked, over=over, now=RUN_AT)
+        assert found == {"1": said}
+
+
+def test_a_waiting_request_can_still_open_until_the_run_is_over():
+    waiting = [{"run_opening": 2, "state": "queued"}]
+    assert mod.run_openings(waiting, [], [], over=False, now=RUN_AT) == {"2": "REQUEST_QUEUED"}
+    assert mod.run_openings(waiting, [], [], over=True, now=RUN_AT) == {"2": "never_opened"}
+
+
+def test_a_command_without_its_number_is_an_opening_of_its_own():
+    """Never counted as one of the others: its water is unknown."""
+    found = mod.run_openings(
+        [{"run_opening": 1}],
+        [_sent("1", "device_acked"), _sent("?", "device_acked")],
+        [_booked("1", "40", 0)],
+        over=True,
+        now=RUN_AT,
+    )
+    assert found == {"1": "booked", "?": "OPENING_NOT_MEASURED"}

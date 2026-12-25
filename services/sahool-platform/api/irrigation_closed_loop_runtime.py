@@ -46,6 +46,7 @@ from api.event_bus import EventSource
 from api.persisted_canonical_repositories import decode_jsonb
 from api.water_ledger_auto import AUTO_CREATED_BY
 from api.water_ledger_compute import hold_until_next_pass, ledger_timezone, lock_field_ledger
+from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 
 _logger = logging.getLogger(__name__)
@@ -2068,8 +2069,11 @@ async def record_automatic_irrigation_as_applied(
         "reconciliation": reconciliation,
     }
     if numbered:
-        # The hold is for the whole run, and is settled once, when the run has ended.
-        return result
+        # The hold is for the whole run, and is settled once, when the run is over.
+        from api.irrigation_automatic_reservation import settle_run_opening
+
+        water = await settle_run_opening(conn, plan=plan)
+        return result if water is None else {**result, "water_reservation": water}
     # ADR-0058: the record just written settles the water this dispatch reserved, in this
     # transaction. ``None`` (no reservation, none needed) leaves the answer as it was.
     from api.irrigation_automatic_reservation import settle_automatic_irrigation
@@ -2192,7 +2196,7 @@ WITH l AS (
 )
 SELECT l.command_id, l.device_id, l.device_acked_at,
        l.payload ->> 'execution_plan_id' AS execution_plan_id, l.payload ->> 'field_id' AS field_id,
-       r.id::text AS run_id
+       l.payload ->> 'run_opening' AS run_opening, r.id::text AS run_id
   FROM l
   LEFT JOIN as_applied_irrigation_runs r
     ON r.tenant_id = l.tenant_id AND r.execution_plan_id = l.payload ->> 'execution_plan_id'
@@ -2276,15 +2280,48 @@ def _approved_depth_mm(constraints: Any) -> float:
     return min(limits)
 
 
+def _signed_opening(constraints: Any, *, opening: dict[str, Any]) -> dict[str, Any]:
+    """One opening's equal share of what the sealed run approved (ADR-0060), never the command's."""
+    terms = constraints if isinstance(constraints, dict) else {}
+
+    def signed(key: str) -> float:
+        value = terms.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise _Unsettleable("PLAN_APPROVES_NO_VOLUME")
+        if not math.isfinite(value) or value <= 0:
+            raise _Unsettleable("PLAN_APPROVES_NO_VOLUME")
+        return float(value)
+
+    volume = signed("planned_volume_m3") / signed("opening_count")
+    area = signed("irrigated_area_ha")
+    return {
+        "planned_volume_m3": volume,
+        "planned_area_ha": area,
+        "planned_depth_mm": volume / (area * 10.0),
+        "run_opening": opening.get("run_opening"),
+    }
+
+
 def dispatched_plan_inputs(state: dict[str, Any], command: dict[str, Any]) -> dict[str, Any]:
     """What decision-service approved for this command, or why it is not this plan's — pure.
 
     Whether the plan has expired or its approval was withdrawn since is deliberately not asked: the
     device confirmed that the valve opened, so the water is booked either way.
     """
-    if str(state.get("operation_type") or "").strip().lower() != "irrigation":
+    operation = str(state.get("operation_type") or "").strip().lower()
+    number = command.get("run_opening")
+    if operation == automatic_run.OPERATION:
+        if number is None:
+            raise _Unsettleable("COMMAND_NAMES_NO_OPENING_OF_THE_RUN")
+        openings = (state.get("automatic_run") or {}).get("openings") or []
+        request = next((o for o in openings if str(o.get("run_opening")) == str(number)), {})
+        approved = _signed_opening(state.get("constraints"), opening=request)
+    elif operation != "irrigation":
         raise _Unsettleable("PLAN_IS_NOT_IRRIGATION")
-    request = state.get("execution_request") or {}
+    elif number is not None:
+        raise _Unsettleable("PLAN_IS_NOT_AN_AUTOMATIC_RUN")
+    else:
+        request, approved = state.get("execution_request") or {}, None
     if not state.get("dispatch_authorization_id") or not request:
         raise _Unsettleable("PLAN_HAS_NO_AUTHORIZED_DISPATCH")
     # The actuator names a command by the request's idempotency key, or by the request itself.
@@ -2320,7 +2357,7 @@ def dispatched_plan_inputs(state: dict[str, Any], command: dict[str, Any]) -> di
         "execution_plan_id": str(state["execution_plan_id"]),
         "planned_start_at": state["planned_start"],
         "planned_end_at": state["planned_end"],
-        "planned_depth_mm": _approved_depth_mm(state.get("constraints")),
+        **(approved or {"planned_depth_mm": _approved_depth_mm(state.get("constraints"))}),
         "decision_content_digest": digest,
         "authorized_at": _timestamp(state["authorized_at"]),
     }
@@ -2328,11 +2365,16 @@ def dispatched_plan_inputs(state: dict[str, Any], command: dict[str, Any]) -> di
 
 async def _authorized_valve_plan(conn, *, tenant_id: str, device_id: str, inputs: dict[str, Any]):
     """The authorized plan of a dispatched valve run, completed from this tenant's own records."""
-    area = await conn.fetchval("SELECT area_ha FROM fields WHERE field_id = $1", inputs["field_id"])
-    if area is None or float(area) <= 0:
-        raise _Unsettleable("FIELD_AREA_UNKNOWN")
-    controller_id = actuator_controller_uuid(tenant_id, device_id)
     plan = dict(inputs)
+    if "planned_area_ha" not in plan:
+        area = await conn.fetchval(
+            "SELECT area_ha FROM fields WHERE field_id = $1", inputs["field_id"]
+        )
+        if area is None or float(area) <= 0:
+            raise _Unsettleable("FIELD_AREA_UNKNOWN")
+        plan["planned_area_ha"] = float(area)
+        plan["planned_volume_m3"] = inputs["planned_depth_mm"] * float(area) * 10.0
+    controller_id = actuator_controller_uuid(tenant_id, device_id)
     authorized_at = plan.pop("authorized_at")
     graph = await conn.fetchrow(
         _CAPABILITY_AT_SQL, inputs["field_id"], inputs["season_id"], authorized_at
@@ -2348,8 +2390,6 @@ async def _authorized_valve_plan(conn, *, tenant_id: str, device_id: str, inputs
         # A fixed block's valve is its own machine unless a capability graph names one.
         machine_id=graph["machine_id"] if graph else controller_id,
         controller_id=controller_id,
-        planned_area_ha=float(area),
-        planned_volume_m3=inputs["planned_depth_mm"] * float(area) * 10.0,
         irrigation_capability_digest=(
             str(graph["capability_digest"]).strip() if graph else CAPABILITY_NOT_ON_RECORD
         ),
@@ -2541,7 +2581,8 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
     found = {row["command_id"] for row in rows}
     rows = [*rows, *(row for row in still_held if row["command_id"] not in found)]
     asked = {row["execution_plan_id"] for row in rows}  # accounted for as runs, below
-    openings = [row for row in openings if row["execution_plan_id"] not in asked]
+    # A sealed run's hold is settled apart from its openings, and may be ready in this same pass.
+    openings = [r for r in openings if r["run_opening"] or r["execution_plan_id"] not in asked]
     tenant_id = str(user.tenant_id)
     current.unsettled[tenant_id] = {row["command_id"] for row in rows} | {
         row["authorization_id"] for row in openings
@@ -2599,16 +2640,24 @@ async def _account_for_held_water(
 ) -> list[dict[str, Any]]:
     """Return the water of commands that were never sent, and name every other one still held.
 
-    decision-service is asked only about openings actuator-service has no record of, the longest
-    untried first, as long as the pass lasts and it answers.
+    A sealed run's water is settled here, once nothing more can open. decision-service is asked only
+    about those runs and about openings actuator-service has no record of, the longest untried
+    first, as long as the pass lasts and it answers.
     """
-    from api.irrigation_automatic_reservation import held_reason, return_unsent_water
+    from api.irrigation_automatic_reservation import (
+        held_reason,
+        return_unsent_water,
+        settle_ended_run,
+    )
+    from api.platform_runtime import tenant_connection
 
     tenant_id = str(user.tenant_id)
     out: list[dict[str, Any]] = []
     for row in sorted(openings, key=lambda r: tried.get(r["authorization_id"], 0)):
         state: dict[str, Any] | str | None = None
-        if row["delivery_state"] is None:
+        reasons: list[str] | None = None
+        water: dict[str, Any] | None = None
+        if row["delivery_state"] is None or row["run_opening"]:
             if current.over():
                 current.deferred += 1
                 continue
@@ -2619,7 +2668,15 @@ async def _account_for_held_water(
                 state = await _plan_state_in_pass(
                     current, row["execution_plan_id"], tenant_id=tenant_id
                 )
-                if await return_unsent_water(
+                if state.get("automatic_run"):
+                    async with (
+                        asyncio.timeout(SETTLEMENT_RUN_SECONDS),
+                        tenant_connection(user) as conn,
+                    ):
+                        water, reasons = await settle_ended_run(
+                            conn, tenant_id=tenant_id, row=row, state=state, now=now
+                        )
+                elif await return_unsent_water(
                     user,
                     authorization_id=row["authorization_id"],
                     plan_id=row["execution_plan_id"],
@@ -2632,8 +2689,12 @@ async def _account_for_held_water(
             except Exception as exc:  # noqa: BLE001 — it stays held; the rest go on
                 _logger.exception("held water of %s could not be decided", row["authorization_id"])
                 state = f"SETTLEMENT_ERROR:{type(exc).__name__}"
-        reason = held_reason(row, state, now=now)
-        if reason is None:
+        if reasons is None:
+            reason = held_reason(row, state, now=now)
+            reasons = [] if reason is None else [reason]
+        if water and water.get("reservation_held"):
+            reasons = [water["status"].upper()]
+        if not reasons and not water:
             continue
         out.append(
             {
@@ -2642,9 +2703,10 @@ async def _account_for_held_water(
                 "dispatch_authorization_id": row["authorization_id"],
                 "field_id": row["field_id"],
                 "held_since": row["held_since"].isoformat(),
-                "outcome": "held",
-                "reasons": [reason],
-                "water_reservation": {
+                "outcome": "held" if reasons else "settled",
+                "reasons": reasons,
+                "water_reservation": water
+                or {
                     "status": "held_opening_not_settled",
                     "aquifer_reservation_id": str(row["reservation_id"]),
                     "state": row["state"],
