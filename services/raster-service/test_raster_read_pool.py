@@ -160,13 +160,12 @@ def test_date_discovery_reuses_lease_without_leaking_tenant(monkeypatch):
     first, other = str(uuid.uuid4()), str(uuid.uuid4())
     fid = "geo-" + uuid.uuid4().hex
 
-    async def direct():
-        raise AssertionError("date discovery left the configured pool")
+    async def unused():
+        pytest.fail("the lease must come from the pool")
 
     async def exercise():
         monkeypatch.setenv("RASTER_READ_POOL_SIZE", "1")
         monkeypatch.setattr(db_persist, "DATABASE_URL", dsn)
-        monkeypatch.setattr(db_persist, "_connect", direct)
         connection = await asyncpg.connect(dsn)
         try:
             await connection.execute("select set_config('app.current_tenant',$1,false)", first)
@@ -178,9 +177,17 @@ def test_date_discovery_reuses_lease_without_leaking_tenant(monkeypatch):
                 first,
             )
             async with reader.serve(dsn):
-                assert await db_persist.list_asset_dates(fid, "ndvi", first) == ["2026-10-08"]
+                # The only place in the pool is taken: a lookup that waits for it is using the pool.
+                held = await reader.connect(dsn, unused)
+                lookup = asyncio.create_task(db_persist.list_asset_dates(fid, "ndvi", first))
+                try:
+                    done, _ = await asyncio.wait({lookup}, timeout=1)
+                    assert not done, "date discovery opened its own connection"
+                finally:
+                    await held.close()
+                assert await lookup == ["2026-10-08"]
                 assert await db_persist.list_asset_dates(fid, "ndvi", other) == []
-                lease = await reader.connect(dsn, direct)
+                lease = await reader.connect(dsn, unused)
                 try:
                     assert not await lease.fetchval(
                         "select current_setting('app.current_tenant',true)"

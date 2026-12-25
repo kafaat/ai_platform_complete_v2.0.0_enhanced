@@ -1694,6 +1694,7 @@ jobs:
           pytest -v -rs -p scripts.raster_pg.required_cases --raster-pg-major=15 \
             services/raster-service/test_raster_batch_postgres_integration.py \
             services/raster-service/test_single_scene_concurrent_pg.py \
+            services/raster-service/test_raster_read_pool.py \
             --junitxml="$report_dir/certification.xml" \
             --cov=services --cov-config=config/coverage-live-integration.rc \
             --cov-append --cov-report=

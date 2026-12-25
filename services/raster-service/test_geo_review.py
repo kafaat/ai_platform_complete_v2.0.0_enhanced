@@ -26,21 +26,15 @@ class Review(unittest.TestCase):
             self.assertIsNone(days["2026-12-01"]["clear_pct"])
 
     def test_aoi(self):
-        def choose(pct):
-            return select_backfill_scenes_by_policy(
-                [
-                    {
-                        "item_id": "a",
-                        "cloud_cover_pct": 0,
-                        "aoi_cloud_pct": pct,
-                        "datetime": "2026-12-01T10:00:00Z",
-                    }
-                ]
-            )
-
-        self.assertFalse(choose(-1))
-        self.assertTrue(choose(0))
-        self.assertFalse(choose(90))
+        for aoi_cloud, chosen in ((-1, []), (0, ["a"]), (90, [])):
+            scene = {
+                "item_id": "a",
+                "cloud_cover_pct": 0,
+                "aoi_cloud_pct": aoi_cloud,
+                "datetime": "2026-12-01T10:00:00Z",
+            }
+            picked = select_backfill_scenes_by_policy([scene])
+            self.assertEqual([x["item_id"] for x in picked], chosen)
 
     def test_bad_field_measurement_never_becomes_clear(self):
         days, add = create_date_accumulator(
