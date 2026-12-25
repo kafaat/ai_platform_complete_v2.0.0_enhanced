@@ -315,6 +315,17 @@ def _geometry_to_bbox(geometry: dict | None) -> list[float] | None:
     return [min(xs), min(ys), max(xs), max(ys)]
 
 
+def _kind(exc: BaseException) -> str:
+    """The error's type and HTTP status for the log, never its text.
+
+    Library errors quote what they refused: a header with the service token in it, or a whole body.
+    """
+    status = getattr(exc, "status_code", None) or getattr(
+        getattr(exc, "response", None), "status_code", None
+    )
+    return f"{type(exc).__name__} {status}" if status else type(exc).__name__
+
+
 async def _load_field_from_db(field_id: str, tenant_id: str | None = None) -> dict | None:
     """يقرأ الحقل من field-management-service (المالك المُعلَن لجدول fields + RLS
     + PostGIS حسب docs/architecture/db_ownership.yml). يُحوّل هندسة GeoJSON ⇒ bbox
@@ -357,7 +368,7 @@ async def _load_field_from_db(field_id: str, tenant_id: str | None = None) -> di
         async with httpx.AsyncClient(timeout=8) as c:
             r = await c.get(f"{FIELD_SERVICE_URL}/internal/fields/{field_id}", headers=headers)
     except Exception as e:  # noqa: BLE001 — الشبكة/المهلة ⇒ المالك غير متاح (لا يُخفى كـ404)
-        logger.warning("field owner unavailable field_id=%s err=%s", field_id, e)
+        logger.warning("field owner unavailable field_id=%s err=%s", field_id, _kind(e))
         raise HTTPException(503, "field_owner_unavailable") from None
     if r.status_code == 404:
         return None  # الحقل غير موجود لهذا المستأجِر (المتّصِل يرفع 404 صريحاً)
@@ -419,7 +430,7 @@ async def list_fields_from_platform(tenant_id: str) -> list[dict]:
         async with httpx.AsyncClient(timeout=10) as client:
             response = await client.get(f"{FIELD_SERVICE_URL}/internal/fields", headers=headers)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("field catalog unavailable tenant=%s: %s", tenant_id, exc)
+        logger.warning("field catalog unavailable tenant=%s: %s", tenant_id, _kind(exc))
         raise HTTPException(503, "field_owner_unavailable") from None
     if response.status_code in (401, 403):
         logger.error("field owner auth-contract failure status=%s", response.status_code)
@@ -495,7 +506,7 @@ async def load_field(
             # distinct status — they must NOT be swallowed to a misleading 404.
             raise
         except Exception as e:  # noqa: BLE001 — fail-soft شامل لغير HTTP
-            logger.warning("db_field_load_error field_id=%s err=%s", field_id, e)
+            logger.warning("db_field_load_error field_id=%s err=%s", field_id, _kind(e))
             db_field = None
 
     source = select_field_source(
@@ -734,7 +745,7 @@ async def _publish_analysis(
         js = _nc.jetstream()
         ack = await js.publish(subject, payload, headers={"Nats-Msg-Id": event_id})
     except Exception as e:  # noqa: BLE001 - التحليل لا يُكسَر، لكنّ الفشل يُعلَن لا يُبتلَع
-        logger.warning(f"NATS publish failed: {e}")
+        logger.warning("NATS publish failed: %s", _kind(e))
         SATELLITE_EVENT_PUBLISH.labels(status="failed").inc()
         return {
             "published": False,
@@ -856,7 +867,7 @@ async def _canonical_observation_bundle_from_indicators(
             "source": "indicators-service",
         }
     except Exception as exc:  # noqa: BLE001
-        logger.debug("canonical observation unavailable field=%s: %s", field_id, exc)
+        logger.debug("canonical observation unavailable field=%s: %s", field_id, _kind(exc))
         return None
 
 
@@ -887,7 +898,7 @@ async def _real_observation_bundle_from_raster(
             return None
         return data
     except Exception as exc:  # noqa: BLE001 - fail closed to unavailable observation
-        logger.debug("raster observation bundle unavailable field=%s: %s", field_id, exc)
+        logger.debug("raster observation bundle unavailable field=%s: %s", field_id, _kind(exc))
         return None
 
 
@@ -943,7 +954,9 @@ async def _push_vegetation_evidence(snapshot: dict, tenant_id: str) -> dict:
             }
         return {"pushed": False, "reason": f"http_{r.status_code}"}
     except Exception as exc:  # noqa: BLE001 - fail-soft: الدليل يُدفَع لاحقاً، التحليل لا يُكسَر
-        logger.warning("vegetation evidence push failed for %s: %s", snapshot["field_id"], exc)
+        logger.warning(
+            "vegetation evidence push failed for %s: %s", snapshot["field_id"], _kind(exc)
+        )
         return {"pushed": False, "reason": f"unreachable:{type(exc).__name__}"}
 
 
@@ -1459,13 +1472,13 @@ async def current_ndvi_batch(field_ids: list[str], tenant: str) -> list[dict | N
                     json={"field_ids": requested},
                 )
                 if response.status_code != 200:
-                    raise httpx.HTTPError(f"status {response.status_code}")
+                    raise httpx.HTTPStatusError("", request=response.request, response=response)
                 observations.update(_batch_observations(response.json(), tenant, requested))
     except httpx.HTTPError as exc:
-        logger.warning("raster batch tenant=%s: %r", tenant, exc)
+        logger.warning("raster batch tenant=%s: %s", tenant, _kind(exc))
         raise HTTPException(503, "raster_batch_unavailable") from None
     except (HTTPException, ValueError, RecursionError) as exc:
-        logger.warning("raster batch tenant=%s: %r", tenant, exc)
+        logger.warning("raster batch tenant=%s: %s", tenant, _kind(exc))
         raise HTTPException(502, "invalid_raster_batch") from None
     return [observations[fid] for fid in field_ids]
 
@@ -1523,7 +1536,7 @@ async def _real_timeseries_from_raster(
                 headers=headers or None,
             )
     except Exception as exc:  # noqa: BLE001 — transient transport failure
-        logger.warning("real vegetation timeseries unavailable for %s: %s", field_id, exc)
+        logger.warning("real vegetation timeseries unavailable for %s: %s", field_id, _kind(exc))
         return None, "RASTER_DEPENDENCY_UNAVAILABLE"
     if r.status_code in (401, 403):
         return None, "RASTER_AUTH_FAILURE"

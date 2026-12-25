@@ -11,6 +11,8 @@ import vegetation_runtime as runtime
 from fastapi import HTTPException
 from routers import analysis
 
+from shared.security import decision_service_auth
+
 pytestmark = pytest.mark.unit
 
 
@@ -164,8 +166,9 @@ def test_failed_sibling_drains_active_reads_before_closing_client(monkeypatch):
     [
         (httpx.ReadTimeout("slow"), 503, "ReadTimeout"),
         (httpx.Response(504), 503, "504"),
-        (httpx.Response(200, json={"tenant_id": "b"}), 502, "invalid_raster_batch"),
-        (httpx.Response(200, content=b"<html>"), 502, "JSONDecodeError"),
+        (httpx.Response(200, json={"tenant_id": "b"}), 502, "HTTPException 502"),
+        (httpx.Response(200, content=b"<html>canary"), 502, "JSONDecodeError"),
+        (httpx.Response(200, content=b"\xffcanary"), 502, "UnicodeDecodeError"),
     ],
 )
 def test_a_failed_batch_says_why_in_the_log(monkeypatch, caplog, answer, status, reason):
@@ -183,4 +186,54 @@ def test_a_failed_batch_says_why_in_the_log(monkeypatch, caplog, answer, status,
         asyncio.run(runtime.current_ndvi_batch(["1"], "a"))
     assert failed.value.status_code == status
     (line,) = caplog.messages
-    assert reason in line and "tenant=a" in line and "<html>" not in line
+    assert reason in line and "tenant=a" in line and "canary" not in caplog.text
+
+
+@pytest.mark.parametrize("token", ["canary\n", "canary ", "canary-é"])
+def test_a_malformed_service_token_never_reaches_the_log(monkeypatch, caplog, token):
+    """The HTTP library quotes a refused header, and with it the token, in its error."""
+    monkeypatch.setattr(runtime, "RASTER_SERVICE_TOKEN", token)
+    monkeypatch.setattr(runtime, "FIELD_SERVICE_TENANT_ASSERTION_KEY", "k" * 32)
+    monkeypatch.setattr(runtime, "VEGETATION_PREFER_RASTER", True)
+    monkeypatch.setattr(runtime, "VEGETATION_PREFER_CANONICAL_OBSERVATIONS", True)
+    headers = {"X-Agent-Token": token}
+    monkeypatch.setattr(decision_service_auth, "decision_service_auth_headers", lambda: headers)
+    tenant = "00000000-0000-0000-0000-00000000000a"
+    snapshot = dict.fromkeys(
+        ("field_id", "snapshot_hash", "data_available_at", "quality_gate", "indices", "source"), "x"
+    )
+    monkeypatch.setattr(runtime.logger, "propagate", True)
+    calls = {
+        "batch": lambda: runtime.current_ndvi_batch(["1"], "a"),
+        "catalogue": lambda: runtime.list_fields_from_platform("a"),
+        "field": lambda: runtime._load_field_from_db("1", "a"),
+        "series": lambda: runtime._real_timeseries_from_raster("1", "ndvi", 30, "a"),
+        "bundle": lambda: runtime._real_observation_bundle_from_raster("1", "a", ["ndvi"]),
+        "canonical": lambda: runtime._canonical_observation_bundle_from_indicators(
+            "1", "a", "s", ["ndvi"]
+        ),
+        "evidence": lambda: runtime._push_vegetation_evidence(snapshot, tenant),
+    }
+
+    async def run():
+        # A real connection: a stand-in for the transport does not check headers.
+        server = await asyncio.start_server(lambda reader, writer: writer.close(), "127.0.0.1", 0)
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        for name in (
+            "RASTER_SERVICE_URL",
+            "FIELD_SERVICE_URL",
+            "DECISION_SERVICE_URL",
+            "INDICATORS_SERVICE_URL",
+        ):
+            monkeypatch.setattr(runtime, name, url)
+        async with server:
+            for call in calls.values():
+                try:
+                    await call()
+                except HTTPException:
+                    pass
+
+    with caplog.at_level("DEBUG", runtime.logger.name):
+        asyncio.run(run())
+    said = [r.getMessage() for r in caplog.records if r.name == runtime.logger.name]
+    assert len(said) == len(calls) and not [line for line in said if "canary" in line]
