@@ -1,6 +1,7 @@
 # ADR-0060 — An automatic irrigation run carries numbers a person signed, computed twice
 
 - **Status:** Accepted by the owner on 2026-12-24 at 16:19 UTC, and its last three values at 19:08 UTC.
+  The stop rule and the runner's five values: accepted on 2026-12-25 at 09:17 and 10:09 UTC.
   Acceptance allows no deployment, no application of v321 and no switching on:
   everything is behind `AUTOMATIC_IRRIGATION_RUN_ENABLED`, off by default.
 - **Date:** 2026-12-24
@@ -121,7 +122,19 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
   the run when a stop is engaged.
 - **What each opening used is recorded by itself** (v335), so the balance knows the water at once.
 
-## The runner (PROPOSED: the owner has not accepted these rules)
+## The runner
+
+The owner accepted the stop rule on 2026-12-25 at 09:17 UTC: rain that counts, a manual irrigation or a
+newer decision stops the openings that are left, the valve is closed safely, the water really used is
+counted, and the need is computed again before anything else opens.
+
+On 2026-12-25 at 10:09 UTC the owner answered «نعم» to: «هل تعتمد هذه القيم الخمس لقواعد الري الآلي: مطر
+فوق 20% من ET0، وفرق كمية حتى 15%، و120 ثانية لتأكيد الفتح، و120 ثانية لتأكيد الإغلاق، ومتابعة كل 30
+ثانية؟». With that answer:
+
+- accepting them does not switch automatic irrigation on;
+- the FAO-56 source of the rain value was read only as other publications quote it, not on FAO's own page;
+- the five values are to be reviewed after the first run on a real valve.
 
 A person starts a run with one execution request, which is always its first opening. From there the
 platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs`) and does one thing:
@@ -148,6 +161,42 @@ platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs
   less than 60 s before the decision refuses it although the decision knew of it, and the decision has to be
   made again. It is asked for every field, with or without a well. A reservation that
   was released or settled between two openings ends the run too (`run_water_no_longer_held`).
+- **Rain and a newer decision** end the run too, and refuse its start:
+  - *Rain that counts* (`field_rained_since`) is rain that fell since the decision (less 60 s): what a
+    person reported for a day, or what a rain gauge on the field measured, its readings added up. More than
+    0.2 of the day's reference evapotranspiration (ET0) counts: less than that evaporates the same day
+    (FAO-56). **While no ET0 is known, any rain counts**, never none. A forecast is never rain here: the
+    decision had it.
+  - *One figure per day.* A day's report replaces the one before it, and is compared with that day's ET0, so two
+    reports of one shower are not added up; nor are a report and a gauge. A report has the time it was made:
+    rain reported since for the day before counts, whenever that day it fell. A corrected figure is new when
+    it differs: raised or lowered, it counts if it is still enough, and one corrected to too little, or
+    withdrawn, does not. A run it has already ended stays ended. Rain entered now for an older day counts
+    too, as far back as the ledger carries a balance (400 days): it changes today's.
+  - *A gauge's readings* since the decision are added up over the days and compared with the latest day's ET0.
+    A gauge that sends its running total instead is counted more than once, and stops the run sooner. A
+    reading that arrives after the decision counts when it was taken up to a day before it; an older one that
+    was kept on the device longer is not seen. Every reading is taken as millimetres, whatever unit it names.
+  - *A newer decision* (`newer_decision_for_field`) is another irrigation decision for the field that was
+    approved after this one: by a person, or by the deficit policy where
+    `WATER_DEFICIT_AUTO_EXECUTION_ENABLED` lets it approve in a person's place (off by default; it then stops
+    a run at most once a day per field). A proposal nobody has approved is not one. decision-service itself
+    refuses the start, the next opening and the hand-over of one already asked for, so an older run cannot
+    go on even when no pass is looking. Manual irrigation under an older decision is not affected.
+  - *An opening that may be running* is asked to close first, and the run waits for the device's
+    confirmation and the meter. Only then does it end, with the water that was used booked and settled;
+    `close_unconfirmed` and `opening_not_confirmed` keep their time limits and their critical alert. The 120 s
+    to confirm a close are counted from this CLOSE as well: a valve that has not confirmed it by then, or
+    whose CLOSE is refused, is told to people at once with the critical alert, and the run is still followed
+    to its measurement. An opening nobody took yet is cancelled at once; one handed out in that very moment
+    is closed and measured like any other. A last opening that was over before the rain is judged as
+    it was signed. A manual irrigation, another command and water a person stated do not close an opening
+    that runs: a person may be using that valve. It ends at its signed length and the rest is stopped.
+  - *An ended run never opens again.* decision-service refuses each later opening and does not hand out a
+    waiting one (`automatic_run_ended`). Its water stays held until its volume is measured or stated.
+- **Computing the need again is asked for by a person.** The alert says so. The next recommendation reads the
+  balance with the booked water and the rain in it, and becomes a new decision through the same gates.
+  Nothing asks for it by itself yet.
 - **Measured is not booked.** On a day whose balance a person stated, the field's ledger cannot take a
   verified volume. The run goes on with it all the same, and the well is settled with it. The field then
   waits for a person's balance before its next automatic dose, as after any other run.
@@ -160,7 +209,8 @@ platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs
   (`automatic_run_has_moved_on`), so a slow pass cannot end a run whose next opening it never saw.
 - **What it cannot read, it waits for**: decision-service, the database, or the emergency stop. The valve
   closes by its own timer meanwhile. A run that no pass could advance for 25 hours is ended.
-- **Values:** 15 % (`OPENING_VOLUME_TOLERANCE`), 120 s twice, 30 s. All in the same file as the others.
+- **Values:** 15 % (`OPENING_VOLUME_TOLERANCE`), 120 s twice, 30 s and 0.2 of ET0
+  (`EFFECTIVE_RAIN_ET0_SHARE`). All in the same file as the others.
 
 Limits, stated so that nobody relies on more:
 
@@ -168,7 +218,13 @@ Limits, stated so that nobody relies on more:
   with a tight window ends as `window_over` with some of its dose not given.
 - The actuator must send a CLOSE at the end of each opening (`FEATURE_ACTUATOR_END_CLOSE`, off by
   default). Without it every run ends after its first opening, as `close_unconfirmed`.
-- Rain since the decision does not end a run. That waits for the owner.
+- Rain is known to the platform only. An opening that already waits at decision-service when it rains can be
+  handed out until the next pass has asked for the CLOSE: up to 30 s, the rest of a pass that runs long, and
+  the actuator's own 10 s. While no pass can run at all, it can be handed out for up to an hour after it was
+  asked for, and then runs its signed length. A newer decision has no such gap: decision-service knows it.
+- Rain nobody reported and no gauge measured is not seen. The weather archive's rain comes days later and
+  is not asked for. Rain that a person reports now keeps its time in the ledger's `rain_provenance`, and the
+  worker no longer writes its forecast over it; rain reported before this change has no time and stops nothing.
 - Every pass asks decision-service once for each tenant that has a field: about 60 ms each on the test
   machine. After 25 s a pass starts no further run; the next one begins with the tenants, and in the
   tenant it stopped at with the run, that were left out. The run in hand may then take up to about a minute
@@ -181,8 +237,12 @@ Limits, stated so that nobody relies on more:
 - Switching the runner off in the middle of a run leaves the run live and tells nobody. The valve closes by
   its own timer, and the hold on the well is settled once the window is over.
 - An alert is one row and one event. Whether it reaches a phone at night is the notification agent's work.
-- decision-service has to be deployed before the platform's runner is switched on: an older one ignores
-  `last_opening`, so a slow pass could end a run whose next opening it never saw.
+- **Order of deployment, with every switch off throughout:** the platform's migrations up to v333 and
+  decision-service's up to 040; the platform; v334, then v335 (v335 first would break the older platform's
+  reservations); 041, then decision-service; the actuator with `FEATURE_ACTUATOR_END_CLOSE`. The switches come
+  last: settlement and reservation, then the platform's runner, then decision-service's. An older
+  decision-service ignores `last_opening`, so a slow pass could end a run whose next opening it never saw, and
+  it knows no newer decision. Each step needs the owner's approval.
 - No device was run.
 
 ## Where the evidence is recorded (migration v321)

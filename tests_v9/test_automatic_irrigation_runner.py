@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import asyncpg
 import pytest
 from fastapi import HTTPException
 
@@ -57,6 +58,7 @@ def seen(**over) -> dict:
         "stopped": False,
         "window_end": NOW + 60 * MIN,
         "bound": True,
+        "changed": None,
         "share_m3": SHARE,
         "opened_at": opened,
         "closing": {"command_id": "c", "at": closed} if closed else {"reason": "NO_CLOSE"},
@@ -71,9 +73,9 @@ def not_open(**over) -> dict:
 
 
 def test_the_next_opening_is_asked_once_the_last_was_measured_and_has_soaked(rt):
-    assert rt.next_run_step(run(1), seen(), now=NOW) == ("open", 2, False)
-    assert rt.next_run_step(run(2), seen(), now=NOW) == ("open", 3, False)
-    assert rt.next_run_step(run(3), seen(), now=NOW) == ("end", "completed", False)
+    assert rt.next_run_step(run(1), seen(), now=NOW)[:3] == ("open", 2, False)
+    assert rt.next_run_step(run(2), seen(), now=NOW)[:3] == ("open", 3, False)
+    assert rt.next_run_step(run(3), seen(), now=NOW)[:3] == ("end", "completed", False)
 
 
 GRACE = rules.CLOSE_CONFIRMATION_GRACE_SEC
@@ -93,14 +95,14 @@ STILL_OPEN = {"closed": None, "booked_m3": None}
     ],
 )
 def test_it_waits_for_what_is_still_on_its_way(rt, why, the_run, what):
-    assert rt.next_run_step(the_run, what, now=NOW) == ("wait", None, False), why
+    assert rt.next_run_step(the_run, what, now=NOW)[:3] == ("wait", None, False), why
 
 
 def test_an_opening_is_measured_before_it_is_judged(rt):
     unmeasured = seen(closed=NOW - 10 * MIN, booked_m3=None)
     assert rt.next_run_step(run(), unmeasured, now=NOW).do == "measure"
     tried = {**unmeasured, "measured": True}
-    assert rt.next_run_step(run(), tried, now=NOW) == ("end", "opening_not_measured", False)
+    assert rt.next_run_step(run(), tried, now=NOW)[:3] == ("end", "opening_not_measured", False)
 
 
 @pytest.mark.parametrize(
@@ -161,7 +163,7 @@ def test_an_opening_is_measured_before_it_is_judged(rt):
     ],
 )
 def test_anything_else_ends_the_run_by_name(rt, the_run, what, reason, close):
-    assert rt.next_run_step(the_run, what, now=NOW) == ("end", reason, close)
+    assert rt.next_run_step(the_run, what, now=NOW)[:3] == ("end", reason, close)
 
 
 LATE = {"opened": NOW - (SOAK + DURATION + GRACE + 1) * SEC, "closed": NOW - SOAK * SEC}
@@ -169,7 +171,7 @@ LATE = {"opened": NOW - (SOAK + DURATION + GRACE + 1) * SEC, "closed": NOW - SOA
 
 def test_a_late_close_ends_the_run_before_its_volume_is_known(rt):
     step = rt.next_run_step(run(1), seen(**LATE, booked_m3=None), now=NOW)
-    assert step == ("end", "closed_late", False)
+    assert step[:3] == ("end", "closed_late", False)
 
 
 @pytest.mark.parametrize(
@@ -181,7 +183,52 @@ def test_a_late_close_ends_the_run_before_its_volume_is_known(rt):
     ],
 )
 def test_the_last_opening_is_judged_by_its_volume_however_late_it_closed(rt, m3, step):
-    assert rt.next_run_step(run(3), seen(**LATE, booked_m3=m3), now=NOW) == step
+    assert rt.next_run_step(run(3), seen(**LATE, booked_m3=m3), now=NOW)[:3] == step
+
+
+RAIN = {"changed": "field_rained_since"}
+OPEN_NOW = {**STILL_OPEN, "opened": NOW - 5 * MIN, **RAIN}
+EARLY = {"closed": NOW - 20 * MIN, "opened": NOW - 24 * MIN, **RAIN}
+
+
+@pytest.mark.parametrize(
+    "why,the_run,what,step",
+    [
+        ("queued", run(state="queued", claim_age=None), not_open(**RAIN), "cancelled"),
+        ("handed out", run(state="delivering", claim_age=119), not_open(**RAIN), "close"),
+        ("open", run(), seen(**OPEN_NOW), "close"),
+        ("the last one, open", run(3), seen(**OPEN_NOW), "close"),
+        ("closed by it, not yet metered", run(), seen(**EARLY, booked_m3=None), "measure"),
+        ("closed by it", run(), seen(**EARLY, booked_m3=16.0), "end"),
+        ("the last one, closed by it", run(3), seen(**EARLY, booked_m3=16.0), "end"),
+        ("closed by it, no meter", run(), seen(**EARLY, booked_m3=None, measured=True), "end"),
+        ("soaking", run(), seen(closed=NOW - 11 * MIN, **RAIN), "end"),
+        ("over before it", run(3), seen(**RAIN), "completed"),
+    ],
+)
+def test_rain_or_a_newer_decision_stops_what_is_left(rt, why, the_run, what, step):
+    """What may be open is closed and measured first; a dose that was all given stays complete."""
+    expected = {
+        "cancelled": ("end", "field_rained_since", True, False),
+        "close": ("close", None, False, True),
+        "measure": ("measure", None, False, True),
+        "end": ("end", "field_rained_since", False, True),
+        "completed": ("end", "completed", False, True),
+    }[step]
+    assert rt.next_run_step(the_run, what, now=NOW) == expected, why
+
+
+WAS_AND_IS = (("queued", None), ("delivering", 1.0))
+
+
+def test_rain_does_not_hide_a_worse_reason(rt):
+    late = seen(**STILL_OPEN, **RAIN, opened=NOW - (DURATION + GRACE + 1) * SEC)
+    assert rt.next_run_step(run(), late, now=NOW)[:3] == ("end", "close_unconfirmed", True)
+    unanswered = run(state="delivering", claim_age=121)
+    step = rt.next_run_step(unanswered, not_open(**RAIN), now=NOW)
+    assert step == ("end", "opening_not_confirmed", True, True)
+    stopped = rt.next_run_step(run(), seen(stopped=True, **RAIN), now=NOW)
+    assert stopped == ("end", "emergency_stop", True, True)
 
 
 async def test_the_owner_is_asked_for_two_hundred_live_runs(monkeypatch):
@@ -196,6 +243,30 @@ async def test_the_owner_is_asked_for_two_hundred_live_runs(monkeypatch):
     monkeypatch.setattr(client, "decision_get_json", get)
     assert await client.list_live_automatic_runs(tenant_id="a") == []
     assert asked == [("/v1/automatic-runs/live", {"limit": 200})]
+
+
+@pytest.mark.parametrize(
+    "said", [{"authoritative": False}, {"tenant_id": "b"}, {"tenant_id": None}]
+)
+async def test_a_list_that_is_not_the_tenants_own_is_not_followed(monkeypatch, said):
+    from api import decision_service_client as client
+
+    async def get(*_a, **_k):
+        return {"authoritative": True, "tenant_id": "a", "items": [LIVE], **said}
+
+    monkeypatch.setattr(client, "decision_get_json", get)
+    with pytest.raises(HTTPException) as refused:
+        await client.list_live_automatic_runs(tenant_id="a")
+    assert refused.value.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "early,step", [(0, ("open", 2)), (30, ("open", 2)), (31, ("end", "opening_cut_short"))]
+)
+def test_a_valve_whose_own_timer_runs_a_little_fast_was_not_cut_short(rt, early, step):
+    closed = NOW - SOAK * SEC
+    timed = seen(closed=closed, opened=closed - (DURATION - early) * SEC)
+    assert rt.next_run_step(run(), timed, now=NOW)[:2] == step
 
 
 def test_the_room_left_is_enough_when_the_opening_just_fits(rt):
@@ -244,10 +315,25 @@ def test_it_is_registered_only_when_its_runs_can_be_settled(
 
 def test_the_warning_says_whether_to_go_and_look_at_the_valve(rt):
     said = {**run(2), "field_id": "f-7", "actuator_device_id": "act-9"}
-    level, _, text = rt._run_alert(said, "opening_not_measured", close=False)
+    level, _, text = rt._run_alert(said, "opening_not_measured", look=False)
     assert level == "warning" and "act-9" not in text and "f-7" in text
-    level, _, text = rt._run_alert(said, "close_unconfirmed", close=True)
+    level, _, text = rt._run_alert(said, "close_unconfirmed", look=True)
     assert level == "critical" and "act-9" in text and "close_unconfirmed" in text
+
+
+@pytest.mark.parametrize("where", ["command", "payload", None])
+def test_what_the_runner_asks_for_is_the_same_at_every_pass_and_names_the_zone(rt, where):
+    """The key is the run's and the opening's: a repeated pass is a replay, not a second opening."""
+    first = {"command": "open", "payload": {}}
+    if where:
+        (first if where == "command" else first["payload"])["zone_id"] = "z-1"
+    live = {**LIVE, "openings": [{**LIVE["openings"][0], "command_payload": first}]}
+    asked = [rt._run_request(live, "open", key="2", number=2) for _ in range(2)]
+    closing = [rt._run_request(live, "close", key="close") for _ in range(2)]
+    assert asked[0] == asked[1] and closing[0] == closing[1]
+    assert asked[0]["idempotency_key"] != closing[0]["idempotency_key"]
+    for request in (asked[0], closing[0]):
+        assert request["command_payload"].get("zone_id") == ("z-1" if where else None)
 
 
 async def test_the_runners_close_cannot_carry_a_command_that_opens(monkeypatch):
@@ -283,22 +369,86 @@ LIVE["openings"][0]["command_payload"] = {"command": "open", "payload": {}}
 
 
 @pytest.fixture
+def starts(monkeypatch):
+    """What a person sends to start a sealed run; ``asked``: what reached decision-service."""
+    from api import decision_service_client, irrigation_automatic_reservation
+
+    for flag in (rules.FLAG, rules.RUNNER_FLAG):
+        monkeypatch.setenv(flag, "1")
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", "false")
+    world = SimpleNamespace(asked=[])
+
+    async def owner(*args, **_kw):
+        world.asked.append(args)
+        return {"status": "ok"}
+
+    async def start(**inner):
+        payload = {"execution_plan_id": "plan-1", "duration_sec": DURATION, **inner}
+        return await irrigation_automatic_reservation.execute_dispatch_authorization(
+            "auth-1",
+            {
+                "execution_plan_id": "plan-1",
+                "operation_type": rules.OPERATION,
+                "target_type": "equipment",
+                "target_id": "act-1",
+                "command_payload": {"command": "open", "payload": payload},
+            },
+            user=USER,
+        )
+
+    monkeypatch.setattr(decision_service_client, "create_execution_request", owner)
+    world.start = start
+    return world
+
+
+@pytest.mark.parametrize("number", [True, 1.0, "1", None, 0, 2])
+async def test_a_run_starts_with_the_number_one_and_nothing_that_only_equals_it(starts, number):
+    with pytest.raises(HTTPException) as refused:
+        await starts.start(run_opening=number)
+    assert refused.value.status_code == 409
+    assert (refused.value.detail, starts.asked) == (
+        "automatic_run_starts_with_its_first_opening",
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    "fault", [asyncpg.PostgresError("x"), asyncpg.InterfaceError("x"), OSError(), TimeoutError()]
+)
+async def test_no_run_starts_while_the_fields_water_cannot_be_read(starts, monkeypatch, fault):
+    from api import irrigation_automatic_reservation
+
+    async def unreadable(*_a, **_k):
+        raise fault
+
+    monkeypatch.setattr(irrigation_automatic_reservation, "_begin_run", unreadable)
+    with pytest.raises(HTTPException) as refused:
+        await starts.start()
+    assert (refused.value.status_code, refused.value.detail) == (503, "field_water_unavailable")
+    assert starts.asked == []
+
+
+@pytest.fixture
 def pass_(rt, monkeypatch):
     """``advance_automatic_run`` with its neighbours replaced; ``did`` is what it asked of them."""
     from api import decision_service_client, irrigation_automatic_reservation
 
-    world = SimpleNamespace(did=[], sees=seen(), open=None, close=None)
+    world = SimpleNamespace(did=[], sees=seen(), open=None, close=None, asked=NOW, reads=[LIVE])
 
     def neighbour(name, answer=lambda: None):
         async def asked(*args, **_kw):
             world.did.append((name, args[1] if name == "end" else None))
+            if name == "alert":
+                world.told = args[2]
             if (refusal := answer()) is not None:
                 raise refusal
+            return {"status": "ok", "requested_at": world.asked.isoformat()}
 
         return asked
 
     async def state(*_a, **_k):
-        return {"automatic_run": LIVE}
+        """``reads``: what the owner says at each reading; the last one stands."""
+        return {"automatic_run": world.reads.pop(0) if len(world.reads) > 1 else world.reads[0]}
 
     async def sees(*_a, **_k):
         return world.sees
@@ -352,6 +502,44 @@ async def test_an_opening_that_is_refused_for_good_ends_the_run(pass_, answer, r
     pass_.open = answer
     assert await pass_.run() == {"outcome": "ended", "reason": reason}
     assert pass_.did == [("open", None), ("alert", None), ("end", reason)]
+
+
+@pytest.mark.parametrize(
+    "asked,refusal,told",
+    [
+        (NOW - GRACE * SEC, None, False),
+        (NOW - (GRACE + 1) * SEC, None, True),
+        (NOW, HTTPException(409, "automatic_run_window_over"), True),
+        (NOW, HTTPException(503, "down"), False),
+    ],
+    ids=["within its time", "not confirmed in time", "refused for good", "ask again"],
+)
+async def test_a_valve_that_does_not_confirm_the_close_is_told_to_people_at_once(
+    pass_, asked, refusal, told
+):
+    """Counted from the CLOSE, not from the end of an opening that may be half an hour long."""
+    pass_.sees, pass_.asked, pass_.close = seen(**OPEN_NOW), asked, refusal
+    again = refusal is not None and refusal.status_code == 503
+    with pytest.raises(HTTPException) if again else contextlib.nullcontext():
+        assert (await pass_.run())["outcome"] == "waiting", (
+            "it is still followed to its measurement"
+        )
+    assert pass_.did == [("close", None), *([("alert", None)] if told else [])]
+    if told:
+        assert (pass_.told.what, pass_.told.close, pass_.told.look) == (RAIN["changed"], True, True)
+
+
+async def test_an_opening_handed_out_while_it_was_being_cancelled_is_followed(pass_):
+    waiting, taken = ({**LIVE, **run(state=s, claim_age=a)} for s, a in WAS_AND_IS)
+    for one in (waiting, taken):
+        one["openings"][0]["command_payload"] = {"command": "open", "payload": {}}
+    pass_.sees, pass_.reads = not_open(**RAIN), [waiting, taken]
+    assert await pass_.run() == {"outcome": "waiting", "close": "asked"}
+    assert pass_.did == [("close", None)], "neither ended nor called finished: it may be open"
+    pass_.did.clear()
+    pass_.reads = [waiting]
+    assert (await pass_.run())["outcome"] == "ended"
+    assert pass_.did == [("close", None), ("alert", None), ("end", RAIN["changed"])]
 
 
 @pytest.mark.parametrize("status,ends", [(409, True), (422, True), (429, False), (503, False)])

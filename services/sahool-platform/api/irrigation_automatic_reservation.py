@@ -230,9 +230,10 @@ SELECT 2, s.other, s.plan_id, CASE WHEN s.known_at IS NULL THEN 'unbooked' ELSE 
 """
 # What else a sealed run's dose no longer accounts for (ADR-0060): water a person gave the field,
 # another command that may have opened its valve, or a balance or a day's water a person stated, all
-# since the decision ($3). ``$4``: the run's own plan. A row's ``created_at`` is when a person stated
-# its figure, but for water added to a day whose balance a person stated: only ``updated_at`` moves
-# then. The farm ledger's water is read from its own records: a day may hold them and not show it.
+# since the decision ($3). ``$4``: the run's own plan. Only a dispatched command is of it: one sent by
+# hand may carry its id. A row's ``created_at`` is when a person stated its figure, but for water added
+# to a day whose balance a person stated: only ``updated_at`` moves then. The farm ledger's water is read
+# from its own records: a day may hold them and not show it.
 _FIELD_WATER_SINCE_SQL = f"""
 SELECT CASE
   WHEN EXISTS (SELECT 1 FROM irrigation_manual_executions m
@@ -248,7 +249,8 @@ SELECT CASE
                 WHERE l.tenant_id = $1 AND lower(btrim(l.command)) = ANY($5::text[])
                   AND GREATEST(l.sent_at, l.published_at, l.device_acked_at) >= $3
                   AND (l.device_id = $6 OR l.payload ->> 'field_id' = $2)
-                  AND l.payload ->> 'execution_plan_id' IS DISTINCT FROM $4
+                  AND (l.payload ->> 'execution_plan_id' IS DISTINCT FROM $4
+                       OR l.triggered_by IS DISTINCT FROM 'decision_dispatch')
                   AND COALESCE(l.delivery_state, 'untracked') <> ALL($7::text[])
                   AND NOT COALESCE(l.delivery_state = 'publish_failed'
                                    AND l.delivery_reason = 'not_handed_to_broker', false)
@@ -268,6 +270,29 @@ SELECT CASE
                   AND f.record_date >= $3::date - {LEDGER_CHAIN_WINDOW}
                   AND GREATEST(f.created_at, o.updated_at) >= $3)
        THEN 'field_water_stated_since' END
+"""
+# Rain on the field since the decision ($3), more than ``$4`` of the day's ET0. Only rain that fell:
+# what a person reported since, or what a gauge on the field measured. A forecast is not counted, and
+# the decision had it. A gauge's readings are added up: one that sends its running total instead is
+# counted more than once, which stops the run sooner. One that was off the network counts when its
+# reading arrived, as far as the day before the decision: the decision did not know it.
+_EFFECTIVE_RAIN_SINCE_SQL = f"""
+SELECT EXISTS (
+         SELECT 1 FROM water_ledger w
+          WHERE w.field_id = $2 AND w.rain_source IS NULL
+            AND w.rain_mm > $4::float8 * COALESCE(w.et0_mm, 0)
+            AND w.ledger_date >= ($3::timestamptz)::date - {LEDGER_CHAIN_WINDOW}
+            AND (w.rain_provenance ->> 'stated_at')::timestamptz >= $3::timestamptz)
+    OR COALESCE((SELECT sum(t.value) FROM iot_devices d
+                   JOIN device_telemetry t
+                     ON t.tenant_id = d.tenant_id AND t.device_id = d.device_id
+                  WHERE d.tenant_id = $1 AND d.field_id = $2 AND t.sensor_type = 'rainfall'
+                    AND t.value > 0 AND t.recorded_at >= $3::timestamptz - interval '1 day'
+                    AND GREATEST(t.recorded_at, t.received_at) >= $3::timestamptz), 0)
+       > $4::float8 * COALESCE((SELECT l.et0_mm FROM water_ledger l
+                                 WHERE l.field_id = $2 AND l.et0_mm IS NOT NULL
+                                   AND l.ledger_date >= ($3::timestamptz)::date - 1
+                                 ORDER BY l.ledger_date DESC LIMIT 1), 0)
 """
 # The field's opened runs whose volume no balance has booked.
 _UNBOOKED_RUNS_SQL = """
@@ -1290,6 +1315,19 @@ async def _reserve_for_execute(
 
 
 # ── a sealed run (ADR-0060) ─────────────────────────────────────────────────────────────────
+async def effective_rain_since(
+    conn: Any, *, tenant_id: str, field_id: str, decided_at: Any
+) -> bool:
+    """Whether it rained on the field, enough to count, since the decision was made."""
+    return await conn.fetchval(
+        _EFFECTIVE_RAIN_SINCE_SQL,
+        UUID(tenant_id),
+        field_id,
+        _instant(decided_at) - _PLAN_CLOCK_SKEW,  # decision-service's clock
+        automatic_run.EFFECTIVE_RAIN_ET0_SHARE,
+    )
+
+
 async def refuse_changed_field_water(
     conn: Any,
     *,
@@ -1330,6 +1368,10 @@ async def refuse_changed_field_water(
     )
     if since:
         raise AutomaticReservationRefused(since)
+    if await effective_rain_since(
+        conn, tenant_id=tenant_id, field_id=plan["field_id"], decided_at=plan["decided_at"]
+    ):
+        raise AutomaticReservationRefused(automatic_run.RAINED_SINCE)
 
 
 async def _begin_run(
@@ -2126,7 +2168,7 @@ SELECT CASE
             AND d.metadata ->> 'measures_actuator' IN (SELECT l.device_id FROM l)
             AND t.recorded_at >= $6::timestamptz - $10::interval
             AND t.recorded_at <= $7::timestamptz + $10::interval
-         WINDOW w AS (PARTITION BY t.device_id, t.sensor_type ORDER BY t.recorded_at)) m
+         WINDOW w AS (PARTITION BY t.device_id, t.sensor_type ORDER BY t.recorded_at, t.value)) m
         WHERE (m.sensor_type = $8 AND m.value <> m.value_before
                AND m.recorded_at > $6 AND m.read_before < $7)
            OR (m.sensor_type = $9 AND m.value > 0 AND m.recorded_at BETWEEN $6 AND $7))
@@ -2236,8 +2278,12 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
             if statement.items() <= last.items() and (
                 charged["aquifer_settled_proven_m3"] == said.used_m3
             ):
-                water = {"status": "already_settled_as_stated", "reservation_held": False}
-                return {**answer, "replay": True, "water_reservation": {**water, "flags": []}}
+                water = {
+                    "status": "already_settled_as_stated",
+                    "reservation_held": False,
+                    "flags": last.get("against_record", []),
+                }
+                return {**answer, "replay": True, "water_reservation": water}
         raise AutomaticReservationRefused("AQUIFER_SETTLEMENT_WRITTEN_ONCE")
     charged = current[1]
     if now <= charged["ends_at"] + _PLAN_CLOCK_SKEW:
@@ -2245,6 +2291,10 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
         raise AutomaticReservationRefused("RESERVED_WINDOW_NOT_OVER")
     against = []
     if not said.used_m3:  # "never opened", or that nothing flowed
+        bracket = timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES)
+        if now <= charged["ends_at"] + _PLAN_CLOCK_SKEW + bracket:
+            # The meter's reading after the window is still to come, and it alone may contradict this.
+            raise AutomaticReservationRefused("METER_BRACKET_STILL_OPEN")
         opened = await conn.fetchval(
             _OPENED_ON_RECORD_SQL,
             UUID(tenant_id),
@@ -2256,7 +2306,7 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
             charged["ends_at"] + _PLAN_CLOCK_SKEW,
             WATER_METER_TOTAL_SENSOR,
             WATER_FLOW_RATE_SENSOR,
-            timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES),
+            bracket,
         )
         if opened and not said.opened:
             raise AutomaticReservationRefused(opened)
@@ -2266,14 +2316,15 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
             against = [opened]
     correlation = _authorization_correlation(tenant_id, authorization)
     event, last = await _last_statement(conn, tenant_id, charged["reservation_id"])
-    if not statement.items() <= last.items():
+    recorded = {**statement, **({"against_record": against} if against else {})}
+    if not recorded.items() <= last.items():
         # Named after the one before it, so that a figure stated again after another is a new event.
         await conn.execute(
             _RECORD_EVENT_SQL,
             UUID(tenant_id),
             charged["reservation_id"],
             "reserved",
-            uuid5(correlation, f"{event}:{json.dumps(statement, sort_keys=True)}"),
+            uuid5(correlation, f"{event}:{json.dumps(recorded, sort_keys=True)}"),
             correlation,
             json.dumps(
                 {
@@ -2281,8 +2332,7 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
                     "dispatch_authorization_id": authorization,
                     "execution_plan_id": plan_id,
                     "field_id": field_id,
-                    **statement,
-                    **({"against_record": against} if against else {}),
+                    **recorded,
                 }
             ),
         )
