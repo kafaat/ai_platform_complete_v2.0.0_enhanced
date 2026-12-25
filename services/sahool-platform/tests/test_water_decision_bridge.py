@@ -383,3 +383,134 @@ async def test_unknown_applied_water_still_holds_for_review_under_sod(monkeypatc
     assert out["status"] == "held_for_review_applied_water_unknown", out
     assert service.reviews == {} and service.plans == {}, (service.reviews, service.plans)
     assert service.authorize_calls == [] and service.execute_calls == [], "no dispatch"
+
+
+# ── the version of the ledger row a proposal was read from ──────────────────────────────────
+_ROW = {
+    "deficit_mm": 20.0,
+    "depletion_mm": 80.0,
+    "taw_mm": 120.0,
+    "raw_mm": 60.0,
+    "confidence": 0.7,
+    "applied_water_status": "recorded",
+}
+
+
+def _candidate(after=None, **figures):
+    return build_candidate(
+        tenant_id="t",
+        field_id="f",
+        season_id="s",
+        ledger_date=date(2026, 12, 26),
+        entry={**_ROW, **figures},
+        policy_version="v1",
+        after=after,
+    )
+
+
+@pytest.mark.unit
+def test_a_proposal_keeps_the_version_of_its_row_and_its_id_is_of_that_version():
+    decision_id, lineage, payload = _candidate()
+    version = payload["decision_value"]["ledger_version"]
+    assert version["figures"] == {
+        **_ROW,
+        "tenant_id": "t",
+        "field_id": "f",
+        "ledger_date": "2026-12-26",
+    }
+    # A label is not the balance.
+    assert _candidate(notes=["root_zone_texture_fallback"])[0] == decision_id
+    for name, other in {**dict.fromkeys(_ROW, 1.0), "applied_water_status": "unrecorded"}.items():
+        moved = _candidate(**{name: other})
+        assert moved[0] != decision_id and moved[1] != lineage, name
+    assert _candidate(after=decision_id)[0] != decision_id
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("figures", "previous", "again"),
+    [
+        ({}, {}, False),
+        ({"depletion_mm": 80.01, "deficit_mm": 20.01}, {}, False),
+        ({"depletion_mm": 80.02, "deficit_mm": 20.02}, {}, True),
+        ({"applied_water_status": "unrecorded"}, {}, True),
+        ({"confidence": 0.4}, {}, True),
+        ({"taw_mm": None}, {}, True),
+        ({}, {"stated_since": True}, True),
+        ({}, {"policy_version": "older"}, True),
+    ],
+)
+async def test_the_same_balance_is_proposed_once_and_a_moved_one_again(
+    monkeypatch, figures, previous, again
+):
+    monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "true")
+    monkeypatch.setenv("WATER_DEFICIT_POLICY_VERSION", "v1")
+    decision_id, _, payload = _candidate()
+    recorder = AsyncMock(return_value={"persisted": True, "authoritative": True})
+    with patch("api.decision_service_client.record_decision", recorder):
+        out = await process_water_deficit(
+            tenant_id="t",
+            field_id="f",
+            season_id="s",
+            ledger_date=date(2026, 12, 26),
+            entry={**_ROW, **figures},
+            previous={
+                "decision_id": decision_id,
+                "policy_version": "v1",
+                "ledger_version": payload["decision_value"]["ledger_version"],
+                "stated_since": False,
+                **previous,
+            },
+        )
+    if not again:
+        assert out == {"status": "already_proposed", "decision_id": decision_id}
+        recorder.assert_not_awaited()
+        return
+    assert out["status"] == "candidate_created" and out["decision_id"] != decision_id, out
+    recorded = recorder.await_args.args[0]
+    assert recorded["decision_id"] == out["decision_id"]
+    assert recorded["decision_value"]["ledger_version"] == out["ledger_version"]
+
+
+@pytest.mark.unit
+def test_every_proposal_of_a_day_has_an_event_of_its_own():
+    from api.phase_runtime_workers import _water_deficit_dedup_key
+
+    keys = {
+        _water_deficit_dedup_key("t", "f", "2026-12-26", {**result, "status": "candidate_created"})
+        for result in (
+            {"decision_id": "a", "ledger_version": {}},
+            {"decision_id": "b", "ledger_version": {}},
+            {},
+        )
+    }
+    assert len(keys) == 3
+
+
+@pytest.mark.unit
+async def test_only_an_opening_of_a_ledger_proposal_is_checked_and_no_answer_is_no_yes(monkeypatch):
+    from types import SimpleNamespace
+
+    from api.water_decision_bridge import checked_ledger_version
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("DECISION_SERVICE_URL", "http://127.0.0.1:1")  # nobody answers there
+    user = SimpleNamespace(tenant_id="11111111-1111-1111-1111-111111111111", user_id="u")
+
+    async def checked(decision_id, command):
+        request = {
+            "decision_id": decision_id,
+            "execution_plan_id": "p",
+            "target_id": "valve",
+            "command_payload": command,
+        }
+        return await checked_ledger_version("a", request, user=user)
+
+    assert await checked("dec_1", {"command": "open"}) is None
+    assert await checked("wtrdec_1", {"command": "close"}) is None
+    assert await checked("wtrdec_1", {"cmd": "stop"}) is None
+    for command in ({"command": "open"}, {"command": "close", "payload": {"cmd": "open"}}, {}):
+        with pytest.raises(HTTPException) as refused:
+            await checked("wtrdec_1", command)
+        assert refused.value.status_code == 503
+        assert refused.value.detail["code"] == "water_ledger_check_unavailable"

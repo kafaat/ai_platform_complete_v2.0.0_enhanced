@@ -12,19 +12,29 @@ that reviewed) authorises through decision-service's existing
 ``POST /v1/dispatch-authorizations/{id}/execute``. One actor reviewing and authorising is what
 decision-service refuses under separation of duties
 (``DECISION_REQUIRE_SEPARATION_OF_DUTIES``, on by default in production).
+
+A proposal keeps the version of the ledger row it was read from (``shared/water_ledger_version``).
+``checked_ledger_version`` compares it with the row before the depth is requested, and
+``ledger_opening_blocker`` again before the valve opens. Only that decision is refused, by name: the
+owner refused a hold on all of them (W2-04).
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import os
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from shared import water_ledger_version as ledger_versions
 from shared.security.decision_service_auth import (
     DecisionServiceAuthUnavailable,
     decision_service_auth_headers,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _bool(name: str, default: bool = False) -> bool:
@@ -128,23 +138,37 @@ def build_candidate(
     ledger_date: date,
     entry: dict[str, Any],
     policy_version: str,
+    after: str | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
-    lineage = _stable("wtrlin_", tenant_id, field_id, ledger_date.isoformat(), policy_version)
-    decision_id = _stable("wtrdec_", tenant_id, field_id, ledger_date.isoformat(), policy_version)
+    """The candidate of this row. Its ids are of the row's version: a balance that moved is another
+    proposal. ``after``: the decision it follows, when one was already made for the day."""
+    day = ledger_date.isoformat()
+    status = entry_applied_water_status(entry) or "undeclared"
+    version = ledger_versions.ledger_version(
+        tenant_id=tenant_id,
+        field_id=field_id,
+        ledger_date=day,
+        applied_water_status=status,
+        row=entry,
+    )
+    identity = (tenant_id, field_id, day, policy_version, version["digest"], after or "")
+    lineage = _stable(ledger_versions.LINEAGE_PREFIX, *identity)
+    decision_id = _stable(ledger_versions.DECISION_ID_PREFIX, *identity)
     payload = {
         "decision_id": decision_id,
         "field_id": field_id,
         "season_id": season_id,
-        "decision_type": "irrigation_deficit",
+        "decision_type": ledger_versions.DECISION_TYPE,
         "stage": "candidate",
         "confidence": entry.get("confidence"),
         "created_by": "water-ledger-governed-bridge",
         "decision_value": {
             "candidate_lineage_id": lineage,
             "policy_version": policy_version,
-            "source_type": "water_ledger",
-            "source_id": f"{field_id}:{ledger_date.isoformat()}",
-            "ledger_date": ledger_date.isoformat(),
+            "source_type": ledger_versions.SOURCE_TYPE,
+            "source_id": f"{field_id}:{day}",
+            "ledger_date": day,
+            ledger_versions.KEY: version,
             "deficit_mm": entry.get("deficit_mm"),
             "depletion_mm": entry.get("depletion_mm"),
             "taw_mm": entry.get("taw_mm"),
@@ -152,7 +176,7 @@ def build_candidate(
             "recommended_irrigation_mm": entry.get("deficit_mm"),
             # عجزٌ بُنِي على ريٍّ مجهول (لا صفَّ، أو حجمٌ غائب) هو **حدٌّ أعلى** للحاجة لا
             # قياسُها: يُسمّى للمراجِع ولا يُعتمَد آليّاً. ``undeclared`` = القيد لم يُعلِن.
-            "applied_water_status": entry_applied_water_status(entry) or "undeclared",
+            "applied_water_status": status,
             "data_quality_flags": list(entry.get("notes") or []),
             "requires_human_review": (
                 not auto_execution_enabled() or not applied_water_is_recorded(entry)
@@ -189,6 +213,304 @@ def _ledger_features(field_id: str, ledger_date: date, entry: dict[str, Any]) ->
     ]
 
 
+# ── the day's earlier proposal ──────────────────────────────────────────────────────────────
+_LAST_PROPOSAL_SQL = """
+SELECT payload ->> 'decision_id' AS decision_id, payload ->> 'policy_version' AS policy_version,
+       payload -> 'ledger_version' AS version, occurred_at
+  FROM events
+ WHERE tenant_id = $1::uuid AND entity_type = 'field' AND entity_id = $2
+   AND event_type = 'decision.water_deficit'
+   AND payload ->> 'ledger_date' = $3 AND payload ? 'ledger_version'
+ ORDER BY occurred_at DESC LIMIT 1
+"""
+
+
+async def last_proposal(
+    conn: Any, *, tenant_id: str, field_id: str, ledger_date: date
+) -> dict[str, Any] | None:
+    """The day's newest proposal, and whether a person stated the field's water since.
+
+    Such a statement stops the proposal for good (``field_water_stated_since``), even when it left
+    the balance as it was, so the same balance has to be proposed again after it.
+    """
+    from api.irrigation_automatic_reservation import field_water_changed_since
+
+    row = await conn.fetchrow(_LAST_PROPOSAL_SQL, tenant_id, field_id, ledger_date.isoformat())
+    version = ledger_versions.readable_version(_json_object(row["version"])) if row else None
+    if version is None:
+        return None
+    since = await field_water_changed_since(
+        conn, tenant_id=tenant_id, field_id=field_id, since=row["occurred_at"]
+    )
+    return {
+        "decision_id": row["decision_id"],
+        "policy_version": row["policy_version"],
+        "ledger_version": version,
+        "stated_since": since == "field_water_stated_since",
+    }
+
+
+def _json_object(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except ValueError:
+        return None
+
+
+# ── is the row still the one the depth was read from? ───────────────────────────────────────
+VERSION_MISSING = "water_ledger_version_missing"
+ROW_NOT_FOUND = "water_ledger_row_not_found"
+ROW_CHANGED = "water_ledger_row_changed"
+DAY_HELD = "water_ledger_day_held"
+LATER_BALANCE = "water_ledger_later_balance"
+
+_NEW_DECISION_AR = "لم يُحجَز ماءٌ ولم يُرسَل أمر. انتظِر الاقتراح التالي وراجِعه من جديد."
+_REFUSED_AR = {
+    VERSION_MISSING: "هذا القرار لا يحمل نسخة قيد دفتر الماء الذي بُني عليه، فلا يمكن التحقّق منه.",
+    ROW_NOT_FOUND: "قيد دفتر الماء الذي بُني عليه هذا القرار لم يعُد موجوداً لهذا الحقل.",
+    ROW_CHANGED: "تغيّر رصيد الماء في الدفتر بعد هذا الاقتراح، فلم تعُد كمّيّته صحيحة.",
+    DAY_HELD: "رصيد الماء في الدفتر موقوف لأنّه قد لا يكون كاملاً، فلا يُنفَّذ قرارٌ مبنيّ عليه.",
+    LATER_BALANCE: "في الدفتر رصيدٌ ليومٍ لاحق لا يؤكِّد أنّ الحقل يحتاج هذه الكمّيّة.",
+    "field_irrigated_by_hand_since": "رُوي الحقل يدويّاً أو بدأ ريّه بعد هذا الاقتراح.",
+    "field_valve_opened_by_another_command": "فُتح صمّام الحقل بأمرٍ آخر بعد هذا الاقتراح.",
+    "field_water_stated_since": "أدخل شخصٌ رصيد الحقل أو ماءه بعد هذا الاقتراح أو قبله بلحظات.",
+    "field_rained_since": "نزل على الحقل مطرٌ مؤثّر بعد هذا الاقتراح.",
+}
+_COULD_NOT_LOOK_AR = (
+    "تعذّر الآن التحقّق من قيد دفتر الماء الذي بُني عليه هذا القرار. هذا لا يعني أنّه لم يتغيّر."
+    " لم يُحجَز ماءٌ ولم يُرسَل أمر. أعِد المحاولة بعد قليل."
+)
+
+
+def _refusal(code: str, **facts: Any) -> Exception:
+    from api.irrigation_automatic_reservation import AutomaticReservationRefused
+
+    if code == ledger_versions.CHECK_UNAVAILABLE:
+        return AutomaticReservationRefused(code, 503, to_do={"message_ar": _COULD_NOT_LOOK_AR})
+    words = _REFUSED_AR.get(code, "تغيّر ماء الحقل بعد هذا الاقتراح.")
+    return AutomaticReservationRefused(
+        code, to_do={"message_ar": f"{words} {_NEW_DECISION_AR}", **facts}
+    )
+
+
+async def _require_current_row(
+    conn: Any,
+    *,
+    tenant_id: str,
+    authorization_id: str,
+    plan: dict[str, Any],
+    device_id: str,
+    now: datetime,
+) -> str:
+    """The digest of the plan's ledger version, when the ledger still says it.
+
+    Raises ``AutomaticReservationRefused`` with the name of what is no longer so. The field's ledger
+    is locked: a correction being written is waited for. What a person stated, irrigated or opened
+    since the decision is asked of the rule every sealed run already obeys (ADR-0060).
+    """
+    from api.irrigation_automatic_reservation import (
+        AutomaticReservationRefused,
+        FieldWaterAlreadyHeld,
+        automatic_reservation_enabled,
+        refuse_changed_field_water,
+    )
+    from api.water_ledger_auto import (
+        LEDGER_CHAIN_WINDOW,
+        applied_water_hold,
+        ledger_chain_applied_water_status,
+    )
+    from api.water_ledger_compute import lock_field_ledger
+    from api.water_ledger_inputs import SAME_BALANCE_MM
+
+    field_id = plan["field_id"]
+    version = ledger_versions.readable_version(plan[ledger_versions.KEY])
+    figures = version["figures"] if version else {}
+    if (figures.get("tenant_id"), figures.get("field_id")) != (tenant_id, field_id):
+        raise _refusal(VERSION_MISSING, field_id=field_id)
+    day = date.fromisoformat(figures["ledger_date"])
+    facts = {"field_id": field_id, "ledger_date": figures["ledger_date"]}
+    await lock_field_ledger(conn, field_id)
+    rows = await conn.fetch(
+        "SELECT ledger_date, depletion_mm, deficit_mm, taw_mm, raw_mm, confidence, decision"
+        " FROM water_ledger WHERE tenant_id = $1::uuid AND field_id = $2 AND ledger_date <= $3"
+        " ORDER BY ledger_date DESC LIMIT $4",
+        tenant_id,
+        field_id,
+        day,
+        LEDGER_CHAIN_WINDOW,
+    )
+    if not rows or rows[0]["ledger_date"] != day:
+        raise _refusal(ROW_NOT_FOUND, **facts)
+    current = ledger_versions.ledger_version(
+        tenant_id=tenant_id,
+        field_id=field_id,
+        ledger_date=figures["ledger_date"],
+        applied_water_status=ledger_chain_applied_water_status(rows) or "undeclared",
+        row=rows[0],
+    )
+    # Water missing from the balance also changes its status; the hold says which water it is.
+    hold = await applied_water_hold(conn, field_id, None)
+    if hold is not None and ledger_versions.same_depths(
+        version, current, tolerance_mm=SAME_BALANCE_MM
+    ):
+        raise _refusal(DAY_HELD, **facts, applied_water_hold=hold)
+    if not ledger_versions.same_balance(version, current, tolerance_mm=SAME_BALANCE_MM):
+        raise _refusal(ROW_CHANGED, **facts)
+    later = await conn.fetchrow(
+        "SELECT ledger_date, deficit_mm FROM water_ledger WHERE tenant_id = $1::uuid"
+        " AND field_id = $2 AND ledger_date > $3 AND depletion_mm IS NOT NULL"
+        " ORDER BY ledger_date DESC LIMIT 1",
+        tenant_id,
+        field_id,
+        day,
+    )
+    if later is not None and (
+        later["deficit_mm"] is None
+        or later["deficit_mm"] < (figures["deficit_mm"] or 0) - SAME_BALANCE_MM
+    ):
+        raise _refusal(LATER_BALANCE, **facts, later_date=later["ledger_date"].isoformat())
+    try:
+        await refuse_changed_field_water(
+            conn,
+            tenant_id=tenant_id,
+            dispatch_authorization_id=authorization_id,
+            plan=plan,
+            device_id=device_id,
+            now=now,
+        )
+    except FieldWaterAlreadyHeld:
+        # The reservation asks the same next, and first returns water that was never sent.
+        if not automatic_reservation_enabled():
+            raise
+    except AutomaticReservationRefused as exc:
+        if isinstance(exc.detail, dict) or exc.status_code != 409:
+            raise
+        raise _refusal(str(exc), **facts) from exc
+    return version["digest"]
+
+
+async def _ledger_plan(execution_plan_id: str, *, tenant_id: str) -> dict[str, Any]:
+    from api.decision_service_client import get_execution_plan_state
+
+    plan = await get_execution_plan_state(execution_plan_id, tenant_id=tenant_id)
+    if not {ledger_versions.KEY, "field_id", "decided_at", "decision_id"} <= set(plan):
+        raise _refusal(ledger_versions.CHECK_UNAVAILABLE)  # an older decision-service
+    return plan
+
+
+async def checked_ledger_version(
+    dispatch_authorization_id: str, request: dict[str, Any], *, user: Any
+) -> str | None:
+    """What the platform may vouch for when it asks for this execution; ``None`` for a request that
+    needs no such word: another decision's, one that only closes, or one that exists already.
+
+    Asked before any water is held. A refusal is an ``HTTPException`` with its name and its words;
+    "could not look" is one of its own (503), never "unchanged".
+    """
+    if not str(request.get("decision_id") or "").startswith(ledger_versions.DECISION_ID_PREFIX):
+        return None
+    import asyncpg
+    from fastapi import HTTPException
+
+    from api.decision_service_client import can_sign_ledger_version
+    from api.irrigation_automatic_reservation import AutomaticReservationRefused, may_open_water
+    from api.platform_runtime import tenant_connection
+
+    if not may_open_water(request.get("command_payload")):
+        return None
+    tenant_id = str(user.tenant_id)
+    unavailable = _refusal(ledger_versions.CHECK_UNAVAILABLE)
+    try:
+        plan = await _ledger_plan(request["execution_plan_id"], tenant_id=tenant_id)
+        if (plan["dispatch_authorization_id"], plan["decision_id"]) != (
+            dispatch_authorization_id,
+            request["decision_id"],
+        ) or plan["execution_request"]:
+            return None  # not this plan's, or it exists: the owner refuses or replays
+        if not can_sign_ledger_version():
+            raise unavailable
+        async with tenant_connection(user) as conn:
+            return await _require_current_row(
+                conn,
+                tenant_id=tenant_id,
+                authorization_id=dispatch_authorization_id,
+                plan=plan,
+                device_id=str(request["target_id"]),
+                now=datetime.now(UTC),
+            )
+    except AutomaticReservationRefused as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
+        logger.exception("the ledger row of a proposal could not be read")
+        raise HTTPException(unavailable.status_code, unavailable.detail) from exc
+    except HTTPException as exc:
+        if exc.status_code == 404:  # as every other caller who may not see the plan is told
+            raise HTTPException(404, {"detail": "dispatch authorization not found"}) from exc
+        raise HTTPException(unavailable.status_code, unavailable.detail) from exc
+
+
+_PROPOSED_FOR_FIELD_SQL = """
+SELECT EXISTS (SELECT 1 FROM events WHERE tenant_id = $1::uuid AND entity_type = 'field'
+                  AND entity_id = $2 AND event_type = 'decision.water_deficit')
+"""
+
+
+async def bridge_proposed_for(conn: Any, *, tenant_id: str, field_id: str) -> bool:
+    """Did the bridge ever propose anything for this field? Without one no opening is its own."""
+    return bool(await conn.fetchval(_PROPOSED_FOR_FIELD_SQL, tenant_id, field_id))
+
+
+async def ledger_opening_blocker(
+    *,
+    actor: Any,
+    field_id: str,
+    device_id: str,
+    dispatch_authorization_id: str | None,
+    execution_plan_id: str | None,
+) -> str | None:
+    """Before the valve opens: the same question once more, for the time since the request.
+
+    ``None``: it may open, or the plan is of another decision. ``HTTPException`` (503) when nobody
+    can tell; the actuator then asks again and the request waits.
+    """
+    from fastapi import HTTPException
+
+    from api.irrigation_automatic_reservation import AutomaticReservationRefused
+    from api.platform_runtime import tenant_connection
+
+    tenant_id = str(actor.tenant_id)
+    try:
+        if not (dispatch_authorization_id and execution_plan_id):
+            raise _refusal(ledger_versions.CHECK_UNAVAILABLE)
+        plan = await _ledger_plan(execution_plan_id, tenant_id=tenant_id)
+        if not str(plan["decision_id"]).startswith(ledger_versions.DECISION_ID_PREFIX):
+            return None
+        if (plan["field_id"], plan["dispatch_authorization_id"]) != (
+            field_id,
+            dispatch_authorization_id,
+        ):
+            return ledger_versions.NOT_CURRENT
+        async with tenant_connection(actor, read_only=True) as conn:
+            await _require_current_row(
+                conn,
+                tenant_id=tenant_id,
+                authorization_id=dispatch_authorization_id,
+                plan=plan,
+                device_id=device_id,
+                now=datetime.now(UTC),
+            )
+    except HTTPException as exc:
+        raise HTTPException(503, "water_preopen_unavailable") from exc
+    except AutomaticReservationRefused as exc:
+        if exc.status_code != 409:
+            raise HTTPException(503, "water_preopen_unavailable") from exc
+        logger.warning("opening of a ledger proposal refused: field=%s why=%s", field_id, exc)
+        return ledger_versions.NOT_CURRENT
+    return None
+
+
 async def process_water_deficit(
     *,
     tenant_id: str,
@@ -198,7 +520,10 @@ async def process_water_deficit(
     entry: dict[str, Any],
     crop: str | None = None,
     cultivar_id: str | None = None,
+    previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """``previous``: the day's newest proposal (:func:`last_proposal`). The same balance is not
+    proposed twice, unless a person stated the field's water after it; one that moved is."""
     if not bridge_enabled():
         return {"status": "disabled"}
     deficit = entry.get("deficit_mm")
@@ -220,7 +545,16 @@ async def process_water_deficit(
         ledger_date=ledger_date,
         entry=entry,
         policy_version=policy,
+        after=previous["decision_id"] if previous else None,
     )
+    version = candidate["decision_value"][ledger_versions.KEY]
+    if previous and previous["policy_version"] == policy and not previous["stated_since"]:
+        from api.water_ledger_inputs import SAME_BALANCE_MM
+
+        if ledger_versions.same_balance(
+            previous["ledger_version"], version, tolerance_mm=SAME_BALANCE_MM
+        ):
+            return {"status": "already_proposed", "decision_id": previous["decision_id"]}
     # W2-02 (decision-2): the candidate carries its AC-1 lineage, or the bridge names the gap
     # (blocked:lineage_missing) instead of meeting decision-service's 422.
     binding = await governed_candidate_lineage(
@@ -244,6 +578,8 @@ async def process_water_deficit(
         "decision_id": decision_id,
         "candidate_lineage_id": lineage,
         "applied_water_status": candidate["decision_value"]["applied_water_status"],
+        "policy_version": policy,
+        ledger_versions.KEY: version,
     }
     if not auto_execution_enabled():
         return result

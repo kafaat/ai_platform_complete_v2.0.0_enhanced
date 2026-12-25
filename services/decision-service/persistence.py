@@ -26,6 +26,7 @@ from fractions import Fraction
 from typing import Any
 
 from shared import automatic_irrigation_run as automatic_run
+from shared import water_ledger_version as ledger_versions
 from shared.agronomy.numeric_validation import validate_finite_result
 from shared.field_runtime_cohesion import derive_success, measure_outcome
 
@@ -3314,6 +3315,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                        d.field_id, d.created_at AS decided_at,
                        COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
                        d.decision_value->$4 AS automatic_source,
+                       d.decision_value->$5 AS ledger_version,
                        a.dispatch_authorization_id, a.authorized_at,
                        x.execution_request_id, x.target_type, x.target_id, x.command_payload,
                        x.status AS request_state, x.receipt_status, x.receipt_payload,
@@ -3337,6 +3339,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                 execution_plan_id,
                 automatic_run.OPERATION,
                 automatic_run.SOURCE_KEY,
+                ledger_versions.KEY,
             )
             run = (
                 await _automatic_run_state(
@@ -3412,6 +3415,8 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
             if isinstance(sealed, dict)
             else None
         ),
+        # The ledger row a deficit proposal was read from; the platform compares it with the row.
+        ledger_versions.KEY: _jsonish(row["ledger_version"]),
         # The openings of a sealed run that was started (ADR-0060); None for every other plan.
         "automatic_run": run,
         # Of a started run only: the approved irrigation decision that has replaced this one.
@@ -4418,9 +4423,28 @@ async def end_automatic_run(
     return {"status": "ok", "replay": replay, "authoritative": True, "automatic_run": state}
 
 
+def _ledger_row_unvouched(auth: Any, vouched: str | None) -> bool:
+    """A decision whose depth was read from the water ledger, without the platform's word that the
+    row still says it. This service cannot read the ledger, so it never answers that itself."""
+    value = _jsonish(auth["decision_value"])
+    if not ledger_versions.rests_on_ledger_row(
+        decision_id=auth["decision_id"], decision_type=auth["decision_type"], decision_value=value
+    ):
+        return False
+    kept = value.get(ledger_versions.KEY) if isinstance(value, dict) else None
+    version = ledger_versions.readable_version(kept)
+    return version is None or vouched != version["digest"]
+
+
 async def create_execution_request(
-    *, tenant_id: str, dispatch_authorization_id: str, requested_by: str, payload: Any
+    *,
+    tenant_id: str,
+    dispatch_authorization_id: str,
+    requested_by: str,
+    payload: Any,
+    ledger_version: str | None = None,
 ) -> dict[str, Any]:
+    """``ledger_version``: the version the platform has just found unchanged, by its signed word."""
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
@@ -4446,6 +4470,7 @@ async def create_execution_request(
             auth = await conn.fetchrow(
                 """SELECT a.dispatch_authorization_id,a.execution_plan_id,a.decision_id,a.status,
                           p.status AS plan_state,d.review_state,d.field_id AS decision_field_id,
+                          d.decision_type,d.decision_value,
                           p.operation_type AS plan_operation_type,p.target_zone_ids,
                           p.required_resources,p.constraints,p.planned_start,p.planned_end
                      FROM decision_dispatch_authorizations a
@@ -4477,6 +4502,18 @@ async def create_execution_request(
                 return {"status": "conflict", "reason": violation}
             run_opening = None
             layers = _command_layers(payload.command_payload)
+            if _opens_water(layers) and _ledger_row_unvouched(auth, ledger_version):
+                replay = await find_replay(conn)
+                if replay is not None:
+                    return replay
+                requested = await conn.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM decision_execution_requests"
+                    " WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2)",
+                    tenant_id,
+                    dispatch_authorization_id,
+                )
+                reason = "execution_request_already_exists" if requested else None
+                return {"status": "conflict", "reason": reason or ledger_versions.CHECK_REQUIRED}
             if normalize_operation_type(
                 auth["plan_operation_type"]
             ) == automatic_run.OPERATION and _opens_water(layers):

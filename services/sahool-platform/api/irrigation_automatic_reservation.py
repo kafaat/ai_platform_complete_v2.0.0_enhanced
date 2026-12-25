@@ -1340,6 +1340,33 @@ async def effective_rain_since(
     )
 
 
+async def field_water_changed_since(
+    conn: Any,
+    *,
+    tenant_id: str,
+    field_id: str,
+    since: Any,
+    own_plan_id: str | None = None,
+    device_id: str = "",
+) -> str | None:
+    """The name of what was done to the field's water, or stated about it, since ``since``."""
+    from api.irrigation_closed_loop_runtime import _NEVER_SENT_STATUSES, OPEN_COMMANDS
+    from api.water_ledger_auto import AUTO_CREATED_BY
+
+    return await conn.fetchval(
+        _FIELD_WATER_SINCE_SQL,
+        UUID(tenant_id),
+        field_id,
+        _instant(since) - _PLAN_CLOCK_SKEW,  # decision-service's clock
+        own_plan_id,
+        sorted(OPEN_COMMANDS),
+        device_id,
+        list(_NEVER_RAN_DELIVERY_STATES),
+        _NEVER_SENT_STATUSES,
+        AUTO_CREATED_BY,
+    )
+
+
 async def refuse_changed_field_water(
     conn: Any,
     *,
@@ -1354,9 +1381,6 @@ async def refuse_changed_field_water(
     Asked for every field, with or without a well. The run's own openings are part of the dose.
     Raises ``AutomaticReservationRefused`` with the name of what the decision could not have known.
     """
-    from api.irrigation_closed_loop_runtime import _NEVER_SENT_STATUSES, OPEN_COMMANDS
-    from api.water_ledger_auto import AUTO_CREATED_BY
-
     await _refuse_a_second_dose(
         conn,
         tenant_id=tenant_id,
@@ -1366,17 +1390,13 @@ async def refuse_changed_field_water(
         now=now,
         own_plan_id=plan["execution_plan_id"],
     )
-    since = await conn.fetchval(
-        _FIELD_WATER_SINCE_SQL,
-        UUID(tenant_id),
-        plan["field_id"],
-        _instant(plan["decided_at"]) - _PLAN_CLOCK_SKEW,  # decision-service's clock
-        plan["execution_plan_id"],
-        sorted(OPEN_COMMANDS),
-        device_id,
-        list(_NEVER_RAN_DELIVERY_STATES),
-        _NEVER_SENT_STATUSES,
-        AUTO_CREATED_BY,
+    since = await field_water_changed_since(
+        conn,
+        tenant_id=tenant_id,
+        field_id=plan["field_id"],
+        since=plan["decided_at"],
+        own_plan_id=plan["execution_plan_id"],
+        device_id=device_id,
     )
     if since:
         raise AutomaticReservationRefused(since)
@@ -1554,10 +1574,13 @@ async def execute_dispatch_authorization(
 
     With the flags off, or for a CLOSE/stop, this is the owner call and nothing else. The
     reservation is committed before the call and no connection is held while it runs. A sealed run
-    starts here, with its first opening; ``run_live_automatic_runs`` asks for the later ones.
+    starts here, with its first opening; ``run_live_automatic_runs`` asks for the later ones. A
+    proposal of the daily bridge is first compared with the ledger row it was read from.
     """
     from api.decision_service_client import create_execution_request
+    from api.water_decision_bridge import checked_ledger_version
 
+    vouched = await checked_ledger_version(dispatch_authorization_id, request, user=user)
     held, flags = None, []
     if (
         automatic_run.automatic_runner_enabled()
@@ -1595,6 +1618,7 @@ async def execute_dispatch_authorization(
             request,
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             requested_by=user.user_id,
+            **({"ledger_version": vouched} if vouched else {}),
         )
     except HTTPException as exc:
         if held is not None:
