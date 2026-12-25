@@ -25,6 +25,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fm_as_built import (
     GEOMETRY_OF_KIND,
+    NOT_A_QUANTITY,
     Geometry,
     Measurements,
     compare,
@@ -223,6 +224,18 @@ async def _load(conn, caller: Caller, farm_id: str, asset_id: UUID) -> dict:
         *scope,
         MAX_HISTORY + 1,
     )
+    designs = await conn.fetch(
+        """SELECT s.specification_id, s.content_digest AS digest, s.field_id, s.created_at,
+                  s.specification
+             FROM irrigation_system_specifications s
+             JOIN fields f ON f.tenant_id=s.tenant_id AND f.field_id=s.field_id AND f.farm_id=$2
+            WHERE s.tenant_id=$1::uuid AND s.system_id=$3::text AND s.specification->>'asset_id'=$3
+            ORDER BY s.created_at DESC, s.specification_id LIMIT $4""",
+        caller.tenant_id,
+        farm_id,
+        str(asset_id),
+        MAX_HISTORY + 1,
+    )
     reference = reference_of(row)
     live = None
     if reference:
@@ -244,6 +257,8 @@ async def _load(conn, caller: Caller, farm_id: str, asset_id: UUID) -> dict:
         **{k: current[k] for k in ("revision", "name", "parent_asset_id", "status", "geometry")},
         "revisions": history,
         "revisions_truncated": len(revisions) > MAX_HISTORY,
+        "designs": [_design_of_asset(d) for d in _oldest_first(designs)],
+        "designs_truncated": len(designs) > MAX_HISTORY,
         "as_built": [_version(v) for v in _oldest_first(versions)],
         "as_built_truncated": len(versions) > MAX_HISTORY,
     }
@@ -251,6 +266,19 @@ async def _load(conn, caller: Caller, farm_id: str, asset_id: UUID) -> dict:
 
 def _oldest_first(newest_first: list) -> list:
     return newest_first[:MAX_HISTORY][::-1]
+
+
+def _design_of_asset(row) -> dict:
+    """A design as the as-built names it, with what it states."""
+    said = _json(row["specification"])
+    return {
+        "design": {"specification_id": row["specification_id"], "digest": row["digest"]},
+        "field_id": row["field_id"],
+        "quantities": {k: v for k, v in said.items() if k not in NOT_A_QUANTITY},
+        "source_reference": said["source_reference"],
+        "observed_at": said["observed_at"],
+        "recorded_at": row["created_at"],
+    }
 
 
 def _version(row) -> dict:
@@ -383,8 +411,10 @@ def same_as_built(stored: dict | None, req: AsBuilt, caller: Caller) -> bool:
     )
 
 
-async def _design(conn, caller: Caller, farm_id: str, reference: DesignReference | None):
-    """The named specification, if it is for a field of this farm."""
+async def _design(
+    conn, caller: Caller, farm_id: str, asset_id: UUID, reference: DesignReference | None
+):
+    """The named specification, if it is for a field of this farm and not for another asset."""
     if reference is None:
         return None
     row = await conn.fetchrow(
@@ -399,7 +429,10 @@ async def _design(conn, caller: Caller, farm_id: str, reference: DesignReference
         raise HTTPException(404, "design_not_found")
     if row["content_digest"] != reference.digest:
         raise HTTPException(409, "design_reference_mismatch")
-    return _json(row["specification"])
+    design = _json(row["specification"])
+    if design.get("asset_id") not in (None, str(asset_id)):
+        raise HTTPException(422, "design_not_for_asset")
+    return design
 
 
 async def _record(conn, caller: Caller, farm_id: str, asset_id: UUID, req: AsBuilt) -> dict:
@@ -414,7 +447,7 @@ async def _record(conn, caller: Caller, farm_id: str, asset_id: UUID, req: AsBui
         raise HTTPException(409, "as_built_version_conflict")
     check_geometry_kind(asset["kind"], req.geometry)
     await _check_shape(conn, req.geometry)
-    design = await _design(conn, caller, farm_id, req.design)
+    design = await _design(conn, caller, farm_id, asset_id, req.design)
     wrong_units = unit_errors(design, req.measurements)
     if wrong_units:
         raise HTTPException(422, {"code": "measurement_unit", "keys": wrong_units})

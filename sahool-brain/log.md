@@ -13065,3 +13065,7 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-25 — رقم المستخدم الحقيقيّ في أعمدة uuid
 
 - خطّة الريّ اليدويّ كانت تفشل بـ500 لكلّ حساب حقيقيّ. الحالة والدليل في `sahool-brain/gaps/registry.md` (`PERSON-ID-SENT-TO-UUID-COLUMN-01`)، والعلاج في `services/sahool-platform/api/farm_scope.py`. لا ترحيل ولا نشر.
+
+## 2026-12-25 — تصميم الأصل يُسجَّل بكمّيّاته ويُقارَن بما نُفِّذ
+
+- `asset_design` في مسار شهادات التشغيل القائم يخزّن كمّيّات تصميم الأصل، وتقرؤها `services/field-management-service/fm_farm_assets.py`. الحالة والدليل في `sahool-brain/gaps/registry.md` (`AS-BUILT-DESIGN-HOLDS-TWO-QUANTITIES-01`). لا ترحيل ولا مسار جديد ولا نشر.

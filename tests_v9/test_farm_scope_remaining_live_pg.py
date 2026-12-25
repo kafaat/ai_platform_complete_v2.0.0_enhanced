@@ -868,6 +868,14 @@ def test_commissioning_records_are_written_on_a_granted_farm_only(monkeypatch):
             assert _said(await c.send("a", "valve_flow_test", **c.flow("b"))) == UNKNOWN_VALVE
             for key, told in (("b", NO_FIELD), ("none", NO_FARM)):
                 assert _said(await c.send("a", "field_soak", **c.soak(key))) == told, key
+                design = {
+                    "asset_id": str(uuid.uuid4()),
+                    "field_id": w.field[key],
+                    "quantities": {"flow_lps": 27},
+                    "source_reference": "drawing 7",
+                    "observed_at": "2026-12-01T00:00:00Z",
+                }
+                assert _said(await c.send("a", "asset_design", **design)) == told, key
             assert await c.stored() == before
 
             await w.admin.execute(

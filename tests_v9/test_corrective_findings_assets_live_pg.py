@@ -32,14 +32,14 @@ _REQUIRED = os.getenv("CORRECTIVE_FINDINGS_CERTIFICATION_REQUIRED") == "1"
 
 try:
     import asyncpg
-    import fastapi  # noqa: F401
+    import fastapi
     import httpx
 except ImportError:
     if _REQUIRED:
         raise
     asyncpg = pytest.importorskip("asyncpg")
     httpx = pytest.importorskip("httpx")
-    pytest.importorskip("fastapi")
+    fastapi = pytest.importorskip("fastapi")
 
 ROOT = Path(__file__).resolve().parents[1]
 FM_MAIN = ROOT / "services" / "field-management-service" / "main.py"
@@ -1548,6 +1548,176 @@ def test_a_design_of_something_else_is_refused():
                     status=422,
                 ),
                 "design_not_for_asset",
+            )
+
+    run(target())
+
+
+class Platform:
+    """sahool-platform's own route on the same database: it is the one that writes a design."""
+
+    URL = "/api/v1/irrigation/engineering/commissioning/certificates"
+
+    def __init__(self, live, patch):
+        self.live, self.patch = live, patch
+
+    async def __aenter__(self):
+        self.patch.syspath_prepend(str(ROOT / "services" / "sahool-platform"))
+        from api import main, platform_runtime
+        from api.routers import irrigation_engineering
+
+        self.runtime = platform_runtime
+        self.pool = await asyncpg.create_pool(DSN, min_size=1, max_size=3)
+        for module in (main, platform_runtime):
+            self.patch.setattr(module, "_DB_POOL", self.pool, raising=False)
+        self.app = fastapi.FastAPI()
+        self.app.include_router(irrigation_engineering.router)
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.pool.close()
+
+    async def design(self, asset_id, field, *, status=200, tenant=None, **over):
+        from core.canonical_schemas import UserRole, UserSchema
+
+        user = UserSchema(
+            user_id=self.live.uid("manager"),
+            tenant_id=tenant or self.live.tenant,
+            role=UserRole.MANAGER,
+            name_ar="مدير",
+        )
+        self.app.dependency_overrides[self.runtime.get_current_user] = lambda: user
+        body = {
+            "record": "asset_design",
+            "asset_id": str(asset_id),
+            "field_id": field,
+            "quantities": {"flow_lps": 27, "length_m": 412.5},
+            "source_reference": "drawing 7, sheet 2",
+            "observed_at": "2026-12-01T00:00:00+03:00",
+        } | over
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url="http://platform"
+        ) as http:
+            reply = await http.post(self.URL, json=body)
+        assert reply.status_code == status, reply.text
+        return reply.json()
+
+    async def refused(self, code, status, *args, **over):
+        assert (await self.design(*args, status=status, **over))["detail"] == {"error": code}
+
+
+def test_what_was_measured_is_compared_with_the_design_the_platform_stored(monkeypatch):
+    async def target():
+        async with Live() as s, Platform(s, monkeypatch) as platform:
+            line = await register(s, "Main line", "main_line")
+            path = f"/farms/{s.farm}/assets/{line['asset_id']}"
+            assert line["designs"] == []
+            first = await platform.design(line["asset_id"], s.field)
+            assert first["quantities"] == {"flow_lps": 27, "length_m": 412.5}
+            assert first["newer_design_exists"] is False
+            assert await platform.design(line["asset_id"], s.field) == first, "sent again"
+            (shown,) = (await s.get("reviewer", path))["designs"]
+            assert shown["design"] == {
+                "specification_id": first["specification_id"],
+                "digest": first["content_digest"],
+            }
+            assert shown["quantities"] == first["quantities"] and shown["field_id"] == s.field
+            assert shown["source_reference"] == "drawing 7, sheet 2"
+
+            task, version = await s.inspection()
+            measured = {
+                "flow_lps": {"value": 27, "method": "flow meter"},
+                "length_m": {"value": 405.0, "method": "tape"},
+                "pressure_bar": {"value": 3.1, "unit": "bar", "method": "gauge"},
+            }
+            built = as_built(s, task, version, shown["design"], measured)
+            refusal = await s.post("reviewer", f"{path}/as-built", built, status=422)
+            assert refusal["detail"]["code"] == "difference_reason_required"
+            built["difference_reason"] = "The trench turned at the old well"
+            asset = await s.post("reviewer", f"{path}/as-built", built)
+            (stored,) = asset["as_built"]
+            rows = {r["key"]: r for r in stored["comparison"]}
+            assert rows["flow_lps"]["status"] == "matches"
+            assert (rows["length_m"]["status"], rows["length_m"]["difference"]) == ("differs", -7.5)
+            assert rows["pressure_bar"]["status"] == "not_in_design"
+            assert set(rows) == {"flow_lps", "length_m", "pressure_bar", "geometry"}
+            assert stored["design_comparison"]["compared"] == 2
+            assert stored["newer_design_exists"] is False
+
+            second = await platform.design(
+                line["asset_id"], s.field, quantities={"flow_lps": 30, "pressure_bar": 3}
+            )
+            asset = await s.get("reviewer", path)
+            assert asset["as_built"][0]["newer_design_exists"] is True
+            assert [d["quantities"] for d in asset["designs"]] == [
+                first["quantities"],
+                second["quantities"],
+            ]
+            again = await platform.design(line["asset_id"], s.field)
+            assert again == first | {"newer_design_exists": True}
+
+            # Another asset of the same field does not take this one's design, nor list it.
+            pump = await register(s, "Pump", "pump")
+            other = f"/farms/{s.farm}/assets/{pump['asset_id']}"
+            await s.refused(
+                s.post("reviewer", f"{other}/as-built", built, status=422), "design_not_for_asset"
+            )
+            assert (await s.get("reviewer", other))["designs"] == []
+
+    run(target())
+
+
+def test_a_design_is_stored_only_for_an_asset_it_can_be_of(monkeypatch):
+    async def target():
+        async with Live() as s, Platform(s, monkeypatch) as platform:
+            other = f"cf-field3-{uuid.uuid4().hex[:8]}"
+            await s.admin.execute(
+                "INSERT INTO fields (field_id, name, farm_id, tenant_id) VALUES ($1,$1,$2,$3::uuid)",
+                other,
+                s.farm,
+                s.tenant,
+            )
+            of_field = {"type": "hydraulic_node", "id": await node(s, "valve", None, s.field)}
+            valve = (await register(s, "Valve", "valve", reference=of_field))["asset_id"]
+            road = (await register(s, "Road", "road"))["asset_id"]
+            tank = await register(s, "Tank", "tank")
+            await platform.refused("design_not_for_asset", 422, valve, other)
+            await platform.refused("design_not_for_asset", 422, road, s.field)
+            await platform.refused("asset_not_found", 404, valve, s.field2)
+            await platform.refused("asset_not_found", 404, uuid.uuid4(), s.field)
+            await platform.refused("asset_not_found", 404, valve, s.fieldx, tenant=s.other)
+            await platform.design(valve, s.fieldx, status=404)
+            for wrong in (
+                {},
+                {"flow_lps": None},
+                {"flow_lps": 0},
+                {"flow_lps": -1},
+                {"flow_lps": "27"},
+                {"flow_lps": True},
+                {"flow": 27},
+                {"application_efficiency": 80},
+            ):
+                await platform.design(valve, s.field, status=422, quantities=wrong)
+            await platform.design(tank["asset_id"], s.field, quantities={"volume_m3": 500})
+            await s.post(
+                "manager",
+                f"/farms/{s.farm}/assets/{tank['asset_id']}/revisions",
+                {
+                    "expected_revision": 1,
+                    "name": "Tank",
+                    "status": "retired",
+                    "parent_asset_id": None,
+                    "geometry": None,
+                    "reason": "cracked",
+                },
+            )
+            await platform.refused("asset_retired", 409, tank["asset_id"], s.field)
+            assert (
+                await s.admin.fetchval(
+                    "SELECT count(*) FROM irrigation_system_specifications WHERE tenant_id=$1::uuid",
+                    s.tenant,
+                )
+                == 1
             )
 
     run(target())

@@ -11511,3 +11511,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العلاج:** `person_uuid` في `services/sahool-platform/api/farm_scope.py`: قيمة ثابتة لكلّ شخص في مستأجره، يُعاد حسابها لمعرفة صاحب السجلّ. ومعرّفٌ هو `uuid` أصلاً يبقى كما هو.
 - **الدليل:** صارت اختبارات `tests_v9/test_irrigation_measured_evidence_journey_live_pg.py` والزائر في `tests_v9/test_farm_scope_remaining_live_pg.py` تستعمل أرقاماً، وهي تفشل بلا العلاج.
 - **درس:** بيانات الاختبار تأخذ شكل ما تصدره الخدمة الحقيقيّة، لا الشكل الذي يقبله الكود.
+
+## AS-BUILT-DESIGN-HOLDS-TWO-QUANTITIES-01 — تحديث 2026-12-25: تصميم الأصل صار له كاتب
+
+- **الحالة:** أُغلق في الكود على الفرع `claude/asset-design-20261225`، ولم يُدمَج بعد. لا ترحيل ولا مسار جديد ولا نشر، ولا يعمل قبل تطبيق v320.
+- **المصدر:** `store_asset_design` في `services/sahool-platform/api/irrigation_commissioning_runtime.py`، والقرار 6 في [ADR-0057](../../docs/adr/ADR-0057-corrective-findings-assets-as-built.md).
+- **ما صار:** يُسجَّل تصميم الأصل (تدفّق وضغط وقدرة وطول وعمق وقطر وحجم ومساحة وكفاءة، وما لا يذكره المخطّط يُترَك) باسم الأصل وحقله ومرجع المخطّط، فتُقارَن به القيمة المقيسة. ولا يُقبَل تصميم أصلٍ لأصلٍ آخر.
+- **الدليل:** `test_what_was_measured_is_compared_with_the_design_the_platform_stored` في `tests_v9/test_corrective_findings_assets_live_pg.py`: القيمة المقيسة في خدمة إدارة الحقول تُقارَن بما كتبه مسار المنصّة نفسه على PostgreSQL حيّ.
+- **ما بقي:** لا شاشة لإدخاله (`FARMLAND-WAVE5-REMAINING-01`، البند 3). والمخطّط مُعلَن من شخص ولا يتحقّق منه أحد. وعمود `design_relation` يبقى `not_checkable` لأصلٍ لا صفّ ريّ له.

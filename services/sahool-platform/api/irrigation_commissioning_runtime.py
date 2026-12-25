@@ -19,6 +19,7 @@ from typing import Annotated, Any, Literal
 import asyncpg
 from fastapi import HTTPException
 from pydantic import (
+    AllowInfNan,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -577,6 +578,58 @@ class RecordWithdrawalRequest(_RecordRequest):
     reason: str = Field(min_length=10, max_length=2000)
 
 
+_Quantity = Annotated[float | None, Field(default=None, strict=True, gt=0), AllowInfNan(False)]
+
+
+class DesignQuantities(BaseModel):
+    """What the drawing says. The name fixes the unit, and the installed value is measured under the
+    same name. What the drawing does not say is left out: nothing is assumed for it."""
+
+    model_config = ConfigDict(extra="forbid")
+    flow_lps: _Quantity
+    pressure_bar: _Quantity
+    power_kw: _Quantity
+    length_m: _Quantity
+    depth_m: _Quantity
+    internal_diameter_mm: _Quantity
+    volume_m3: _Quantity
+    irrigated_area_ha: _Quantity
+    application_efficiency: Annotated[_Quantity, Field(le=1)]
+
+    @model_validator(mode="after")
+    def _says_something(self):
+        if not self.model_dump(exclude_none=True):
+            raise ValueError("a design states at least one quantity")
+        return self
+
+
+class AssetDesignRequest(_RecordRequest):
+    """The design of one registered asset (ADR-0057), for its as-built to be compared with."""
+
+    record: Literal["asset_design"]
+    asset_id: uuid.UUID
+    #: The field it serves: a stored specification always names one.
+    field_id: str = Field(min_length=1, max_length=50)
+    quantities: DesignQuantities
+    #: The drawing or document, and when it was issued.
+    source_reference: str = Field(min_length=3, max_length=500)
+    observed_at: AwareDatetime
+
+
+class AssetDesign(BaseModel):
+    """The stored design. An as-built names it by ``specification_id`` and ``content_digest``."""
+
+    model_config = ConfigDict(extra="forbid")
+    record: Literal["asset_design"] = "asset_design"
+    specification_id: str
+    content_digest: str
+    asset_id: uuid.UUID
+    field_id: str
+    quantities: dict[str, float]
+    #: True when what was sent is an earlier design of the asset, already followed by another.
+    newer_design_exists: bool
+
+
 def _request_kind(body: Any) -> str | None:
     kind = body.get("record", "certificate") if isinstance(body, dict) else None
     return kind if isinstance(kind, str) else getattr(body, "record", "certificate")
@@ -605,7 +658,8 @@ CommissioningRequest = Annotated[
     | Annotated[ValveFlowTestRequest, Tag("valve_flow_test")]
     | Annotated[FieldSoakRequest, Tag("field_soak")]
     | Annotated[ValveFlowApprovalRequest, Tag("valve_flow_approval")]
-    | Annotated[RecordWithdrawalRequest, Tag("withdrawal")],
+    | Annotated[RecordWithdrawalRequest, Tag("withdrawal")]
+    | Annotated[AssetDesignRequest, Tag("asset_design")],
     Discriminator(_request_kind),
     WrapValidator(_checked_body),
 ]
@@ -640,7 +694,7 @@ class CommissioningRecord(BaseModel):
     content_digest: str
 
 
-CommissioningAnswer = CommissioningCertificate | CommissioningRecord
+CommissioningAnswer = CommissioningCertificate | CommissioningRecord | AssetDesign
 
 
 def tested_flow_m3_h(volume_m3: Any, duration_sec: Any) -> Fraction | None:
@@ -976,3 +1030,80 @@ async def store_commissioning_record(user, req, idempotency_key: str | None) -> 
             present_replay=as_it_is_now,
         )
     return CommissioningRecord.model_validate(stored)
+
+
+# field-management-service owns the register (v320); it is only read here.
+_DESIGNED_ASSET_SQL = """
+SELECT a.kind, p.field_id AS asset_field,
+       (SELECT r.status FROM farm_asset_revisions r
+         WHERE r.tenant_id = a.tenant_id AND r.asset_id = a.asset_id
+         ORDER BY r.revision DESC LIMIT 1) AS status
+  FROM fields f JOIN farm_assets a ON a.tenant_id = f.tenant_id AND a.farm_id = f.farm_id
+  LEFT JOIN LATERAL irrigation_row_place(
+       a.tenant_id, a.hydraulic_node_id, a.pump_id, a.machine_id, a.well_id) p ON true
+ WHERE f.tenant_id = $1::uuid AND f.field_id = $2 AND a.asset_id = $3
+"""
+_STORED_DESIGN_SQL = """
+SELECT s.specification_id, EXISTS (
+         SELECT 1 FROM irrigation_system_specifications n
+          WHERE n.tenant_id = s.tenant_id AND n.system_id = s.system_id
+            AND n.created_at > s.created_at) AS newer_design_exists
+  FROM irrigation_system_specifications s
+ WHERE s.tenant_id = $1::uuid AND s.system_id = $2 AND s.content_digest = $3
+"""
+
+
+async def store_asset_design(user, req: AssetDesignRequest) -> AssetDesign:
+    """Keep the design of an asset. The same design sent again is the one already stored."""
+    from api.irrigation_state_guard import persist_manual_specification
+    from api.platform_runtime import tenant_connection
+
+    tenant, asset = str(user.tenant_id), str(req.asset_id)
+    quantities = req.quantities.model_dump(exclude_none=True)
+    async with tenant_connection(user) as conn:
+        await _refuse_ungranted_farm(conn, user, req.field_id)
+        await _assert_field_visible(conn, req.field_id)
+        if await conn.fetchval("SELECT to_regclass('public.farm_assets')") is None:
+            raise _refused(503, "asset_register_not_migrated")
+        found = await conn.fetchrow(_DESIGNED_ASSET_SQL, tenant, req.field_id, req.asset_id)
+        if found is None:
+            raise _refused(404, "asset_not_found")
+        if found["status"] == "retired":
+            raise _refused(409, "asset_retired")
+        # The rules v320 applies to the as-built, asked before there is a design nobody can use.
+        if found["kind"] in ("road", "building") or found["asset_field"] not in (
+            None,
+            req.field_id,
+        ):
+            raise _refused(422, "design_not_for_asset")
+        specification = {
+            "tenant_id": tenant,
+            "field_id": req.field_id,
+            "system_id": asset,
+            "asset_id": asset,
+            **quantities,
+            "evidence_level": "user_declared",
+            "source_reference": req.source_reference,
+            "observed_at": req.observed_at.astimezone(UTC).isoformat(),
+        }
+        digest = _digest(specification)
+        await persist_manual_specification(
+            conn,
+            {
+                "specification": specification,
+                "specification_digest": digest,
+                "field_id": req.field_id,
+                "season_id": None,
+                "system_id": asset,
+            },
+            user.user_id,
+        )
+        stored = await conn.fetchrow(_STORED_DESIGN_SQL, tenant, asset, digest)
+    return AssetDesign(
+        specification_id=stored["specification_id"],
+        content_digest=digest,
+        asset_id=req.asset_id,
+        field_id=req.field_id,
+        quantities=quantities,
+        newer_design_exists=stored["newer_design_exists"],
+    )

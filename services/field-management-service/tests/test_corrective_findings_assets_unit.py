@@ -332,8 +332,8 @@ def measure(**values):
     return {k: fm_as_built.Measurement(value=v) for k, v in values.items()}
 
 
-# What the platform stores: build_manual_source's specification, persisted by
-# irrigation_state_guard.persist_manual_specification, the only writer of the v185 table.
+# What the platform stores for a manual plan: build_manual_source's specification. The design of an
+# asset holds asset_id too; the live suite compares with one that the platform itself wrote.
 DESIGN = {
     "tenant_id": TENANT,
     "field_id": "f1",
@@ -360,7 +360,10 @@ def test_the_design_of_these_tests_is_the_one_the_platform_stores():
     ]
     assert [k.value for k in stored.keys] == list(DESIGN)
     quantities = {k for k, v in DESIGN.items() if fm_as_built._number(v)}
-    assert set(DESIGN) - quantities == set(fm_as_built.NOT_A_QUANTITY) - {"geometry"}
+    assert set(DESIGN) - quantities == set(fm_as_built.NOT_A_QUANTITY) - {
+        "asset_id",
+        "geometry",
+    }
 
 
 def rows(design, measurements, geometry=None, registered=None):
