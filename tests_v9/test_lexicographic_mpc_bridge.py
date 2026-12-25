@@ -982,9 +982,8 @@ def test_mpc_http_confidence_never_coerces_booleans_or_nonfinite(endpoint):
         }
 
 
+@_requires_fastapi
 def test_every_number_of_a_plan_is_a_finite_number():
-    from typing import get_args
-
     import pydantic
     from api.routers import irrigation_mpc as route
 
@@ -995,10 +994,10 @@ def test_every_number_of_a_plan_is_a_finite_number():
     checked = 0
     for model, body in models:
         for name, field in model.model_fields.items():
-            if float not in (field.annotation, *get_args(field.annotation)):
+            if "float" not in repr(field.annotation):
                 continue
             checked += 1
             for bad in (True, float("nan"), float("inf"), -1.0):
                 with pytest.raises(pydantic.ValidationError):
                     model(**{**body, name: bad})
-    assert checked == 11
+    assert checked == 12
