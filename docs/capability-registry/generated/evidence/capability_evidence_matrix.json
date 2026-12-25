@@ -6818,6 +6818,7 @@
       },
       "integration_test_paths": [
         "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+        "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
         "tests_v9/test_soil_moisture_calibration_live_pg.py"
       ],
       "learning_linked": false,
@@ -6835,6 +6836,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {

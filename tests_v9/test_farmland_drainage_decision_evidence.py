@@ -244,6 +244,7 @@ def _reclamation(builders, *, complete=True, lab=True):
 
 
 _BOUNDARY = {"type": "Polygon", "coordinates": [[[44, 15], [45, 15], [45, 16], [44, 15]]]}
+_REDRAWN = {"type": "Polygon", "coordinates": [[[44, 15], [45, 15], [45, 17], [44, 15]]]}
 
 
 @pytest.mark.parametrize("complete,lab", [(True, True), (False, True), (True, False)])
@@ -277,6 +278,7 @@ def test_reclamation_annotation_is_scoped_and_never_changes_a_decision(
         {"tenant_id": "tenant-b"},
         {"field_id": "pivot-south"},
         {"field_geometry": None},
+        {"field_geometry": _REDRAWN},  # evidence made for the boundary the field had before
         {"zone_id": "unrelated"},
         {"field_state": {"field_id": "other"}},
         {"field_state": {"tenant_id": "other"}},
@@ -306,6 +308,7 @@ def test_reclamation_annotation_is_scoped_and_never_changes_a_decision(
         "drainage_not_read_back",
         "rate_true",
         "negative",
+        "lab_not_verified",
         "missing_factor",
         "invalid_class",
         "execution",
@@ -353,6 +356,8 @@ def test_unfit_reclamation_never_reaches_a_caller(owner_builders, failure):
         prov["gypsum_scenario"]["estimate"]["gypsum_t_per_ha"] = (
             True if failure == "rate_true" else -1
         )
+    elif failure == "lab_not_verified":
+        prov["lab_verified"] = False
     elif failure == "missing_factor":
         land["factors"].pop()
     elif failure == "contradiction":
@@ -379,3 +384,46 @@ def test_unfit_reclamation_never_reaches_a_caller(owner_builders, failure):
         )
         is None
     )
+
+
+@pytest.mark.parametrize("land", ["synthetic", "operator_supplied", None])
+@pytest.mark.parametrize("gypsum", ["synthetic", "operator_supplied", None])
+def test_the_farmers_line_says_assumed_when_either_input_was(owner_builders, gypsum, land):
+    from services.ai_agronomist.ai_evidence_runtime import _reclamation_line
+    from shared.contracts.soil.reclamation_evidence import project_reclamation
+
+    if gypsum is land is None:
+        return  # nothing to say: such a product never becomes evidence
+    p = _reclamation(owner_builders)
+    prov = p["provenance"]
+    if gypsum:
+        prov["gypsum_scenario"]["input_basis"] = gypsum
+    else:
+        del prov["gypsum_scenario"]
+    if land:
+        prov["land_capability_scenario"]["inputs"]["input_basis"] = land
+    else:
+        del prov["land_capability_scenario"]
+    block = project_reclamation(
+        p, tenant_id="tenant-a", field_id="pivot-north", field_geometry=_BOUNDARY
+    )
+    line = _reclamation_line(block)
+    assumed = "synthetic" in (gypsum, land)
+    assert ("افتراضية" in line, "مدخلة يدويًا" in line) == (assumed, not assumed), line
+
+
+def test_a_pack_the_evidence_would_overfill_goes_without_it():
+    """The projection is kept whole or left out; it must not cost the farmer the whole answer."""
+    from api.field_context import _CONTEXT_MAX_BYTES, apply_final_context_budget
+
+    def pack(note):
+        evidence = {"x": "y" * 1500}
+        return {"provenance": {"note": "z" * note}, "reclamation_evidence": evidence}
+
+    kept, _, _ = apply_final_context_budget(pack(1000))
+    assert kept["reclamation_evidence"] == {"x": "y" * 1500}
+    for note in (_CONTEXT_MAX_BYTES - less for less in (2000, 1500, 1000)):
+        assert len(str(pack(note))) > _CONTEXT_MAX_BYTES - 500
+        full, _, _ = apply_final_context_budget(pack(note))
+        assert "reclamation_evidence" not in full
+        assert full["provenance"]["note"] == "z" * note

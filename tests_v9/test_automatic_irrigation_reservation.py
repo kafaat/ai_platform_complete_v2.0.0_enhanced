@@ -573,6 +573,7 @@ def test_sealed_plan_must_still_belong_to_this_approval_and_scope(over):
         {"planned_volume_m3": "4"},
         {"target_volume_m3": float("inf")},
         {"target_volume_m3": float("nan")},
+        {"target_volume_m3": 1e25},
         {"planned_volume_m3": False},
         {"planned_volume_m3": 2561},
     ],

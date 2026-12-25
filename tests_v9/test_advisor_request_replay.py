@@ -1365,7 +1365,7 @@ async def test_shard_byte_quota_returns_each_answer_once(monkeypatch, advisor):
     assert len(audit) == 2
 
 
-@pytest.mark.parametrize("current", ["unchanged", "missing", "changed", "revoked"])
+@pytest.mark.parametrize("current", ["unchanged", "missing", "changed", "revoked", "altered"])
 async def test_cached_soil_answer_requires_current_owner_evidence(advisor, monkeypatch, current):
     from shared.contracts.soil.reclamation_evidence import _digest
 
@@ -1384,6 +1384,8 @@ async def test_cached_soil_answer_requires_current_owner_evidence(advisor, monke
         "gypsum": {"gypsum_t_per_ha": 15.668},
     }
     block["evidence_digest"] = _digest(block)
+    if current == "altered":  # the stored figure is no longer the one the digest was made of
+        block["gypsum"] = {"gypsum_t_per_ha": 1.5}
     checks = []
 
     async def execute(request, *, save_agent_tool_audit, **_):
@@ -1428,4 +1430,5 @@ async def test_cached_soil_answer_requires_current_owner_evidence(advisor, monke
     else:
         assert second.status_code == 409
         assert "15.668" not in second.text and "reclamation_evidence" not in second.text
-    assert len(audit) == 1 and checks == [current]
+    # An altered block is refused before its digest is shown to the owner, who would accept it.
+    assert len(audit) == 1 and checks == ([] if current == "altered" else [current])

@@ -129,15 +129,21 @@ def _no_gradient_support_envelope() -> dict:
     }
 
 
-def compute_slope_aspect(dem_path: str, pixel_size_m: float = 30.0) -> dict:
-    """يحسب الانحدار (درجات) والاتّجاه من DEM عبر طريقة Horn (المعياريّة).
+# A nominal size is accepted this close to the file's own: one arc second is told as 30 m.
+_NOMINAL_PIXEL_TOLERANCE = 0.1
 
-    Horn: تدرّج بـ3×3 نافذة (ArcGIS/GDAL يستخدمانها). يُرجِع إحصاءات الانحدار
-    لتخطيط حصاد المياه. صدق: يكتب فعليّاً عند توفّر rasterio؛ وإلّا يُبلّغ.
+
+def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> dict:
+    """يحسب إحصاءات الانحدار (درجات) لملفّ DEM كامل بالفروق المركزيّة، لتخطيط حصاد المياه.
+
+    حجم البكسل من الملفّ نفسه (نظام إحداثيّاته + تحويله)، لكلّ محور على حدة، ولا يُفترَض
+    أبداً: افتراض ٣٠م كان يُرجِع 5.7° بدل 16.7° لملفّ بدقّة ١٠م. ``pixel_size_m`` تصريحٌ
+    يُقارَن بالملفّ ولا يحلّ محلّه؛ مخالفته أو تعذّر الاشتقاق ⇒ ``computed: False``.
     """
     try:
         import numpy as np
         import rasterio
+        from raster_pixel_processing import _ground_pixel_size_m
     except ImportError:
         return {"computed": False, "reason": "numpy/rasterio غير متوفّر — يُحسب في التشغيل"}
 
@@ -150,26 +156,42 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float = 30.0) -> dict:
             # masked=True يحترم nodata من بيانات DEM الوصفيّة (مثل -32768/-9999): بدونه
             # يُعامَل الحارس كارتفاعٍ حقيقيّ (isfinite لا يمسكه) فيفسد الإحصاء ويخترع تدرّجاً.
             dem = src.read(1, masked=True).astype("float32").filled(np.nan)
+            spacing = _ground_pixel_size_m(src.crs, src.transform, src.shape)
     except rasterio.errors.RasterioIOError as e:
         return {"computed": False, "reason": f"تعذّر قراءة DEM: {type(e).__name__}"}
 
+    if spacing is None:
+        return {
+            "computed": False,
+            "source": "dem-resolution-unavailable",
+            "reason": "لا يُعرَف حجم البكسل بالأمتار من ملفّ DEM — لا يُحسَب انحدار بدقّة مفترَضة",
+        }
+    size = {"x": round(spacing[0], 3), "y": round(spacing[1], 3)}
+    low, high = min(spacing), max(spacing)
+    if pixel_size_m is not None and not (
+        low * (1 - _NOMINAL_PIXEL_TOLERANCE)
+        <= pixel_size_m
+        <= high * (1 + _NOMINAL_PIXEL_TOLERANCE)
+    ):
+        return {
+            "computed": False,
+            "source": "dem-pixel-size-mismatch",
+            "pixel_size_m": size,
+            "reason": "حجم البكسل المُرسَل يخالف حجمه في ملفّ DEM",
+        }
+
     if dem.ndim != 2 or min(dem.shape) < 2:
         return _no_gradient_support_envelope()
-    # تدرّج Horn (3×3) — dz/dx و dz/dy
-    dzdx = np.gradient(dem, pixel_size_m, axis=1)
-    dzdy = np.gradient(dem, pixel_size_m, axis=0)
-    slope_rad = np.arctan(np.sqrt(dzdx**2 + dzdy**2))
-    slope_deg = np.degrees(slope_rad)
-    aspect = np.degrees(np.arctan2(dzdy, -dzdx))
-    aspect = np.where(
-        aspect < 0, 90.0 - aspect, np.where(aspect > 90.0, 360.0 - aspect + 90.0, 90.0 - aspect)
-    )
+    dzdx = np.gradient(dem, spacing[0], axis=1)
+    dzdy = np.gradient(dem, spacing[1], axis=0)
+    slope_deg = np.degrees(np.arctan(np.sqrt(dzdx**2 + dzdy**2)))
 
     sv = slope_deg[np.isfinite(dem) & np.isfinite(slope_deg)]
     if not sv.size:
         return _no_gradient_support_envelope()
     return {
         "computed": True,
+        "pixel_size_m": size,
         "slope_deg": {
             "min": float(np.min(sv)),
             "max": float(np.max(sv)),
@@ -190,7 +212,7 @@ def compute_field_terrain(
     """يحسب إحصاءات تضاريس حقل (ارتفاع + انحدار/اتّجاه) من DEM مقصوصٍ على bbox الحقل.
 
     الأساس الصادق لعرض التضاريس: يقصّ نموذج الارتفاع على مربّع إحاطة الحقل
-    (lon/lat, EPSG:4326) ثمّ يحسب إحصاءات الارتفاع والانحدار عبر Horn. لا تلفيق:
+    (lon/lat, EPSG:4326) ثمّ يحسب إحصاءات الارتفاع والانحدار بالفروق المركزيّة. لا تلفيق:
       • لا DEM مُهيّأ/موجود ⇒ ``{computed: false, source: 'dem-not-configured'}``.
       • لا bbox للحقل ⇒ ``{computed: false, source: 'field-bbox-unavailable'}`` (لا
         نحسب إحصاءات إقليميّة ونلصقها بالحقل).

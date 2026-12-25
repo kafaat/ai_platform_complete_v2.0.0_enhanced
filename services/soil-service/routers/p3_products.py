@@ -299,14 +299,22 @@ async def economics(
             if evidence is not None
             else "reclamation-economics-owner-drainage-v1"
         )
-    # An owner gypsum estimate does not establish that drainage is unnecessary.
-    # Preserve manual planning only when the caller explicitly supplies the assumption.
-    if (
-        evidence is not None
-        and drainage_evidence is None
-        and "drainage_required" not in payload.model_fields_set
-    ):
-        raise HTTPException(409, "drainage assessment or explicit planning assumption required")
+    if evidence is not None and drainage_evidence is None:
+        # The caller's word on drainage ends once the field has a stored assessment: the reclamation
+        # assessment priced here would be made on that one (get_reclamation reads "changed").
+        if (
+            await p3_store.latest(
+                main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
+            )
+            is not None
+        ):
+            raise HTTPException(
+                409, "re-run reclamation assessment against the stored drainage assessment"
+            )
+        # An owner gypsum estimate does not establish that drainage is unnecessary.
+        # Preserve manual planning only when the caller explicitly supplies the assumption.
+        if "drainage_required" not in payload.model_fields_set:
+            raise HTTPException(409, "drainage assessment or explicit planning assumption required")
     p = build_reclamation_economics(effective)
     if evidence is not None and drainage_evidence is None:
         p.provenance["drainage_cost_basis"] = {
@@ -474,6 +482,17 @@ async def get_economics(field_id: str, x_agent_token: str = Header(None)):
             readback[key] = "changed"
         else:
             readback[key] = "matched_at_read"
+    if (
+        readback.get("gypsum_quantity_source") == "matched_at_read"
+        and "drainage_quantity_source" not in provenance
+        and await p3_store.latest(
+            main._pool, table="soil_drainage_assessments", tenant_id=tenant, field_id=field_id
+        )
+        is not None
+    ):
+        # Priced on the caller's word about drainage. The field has a stored assessment since, so
+        # the reclamation assessment behind this price is superseded, as get_reclamation says.
+        readback["gypsum_quantity_source"] = "changed"
     if not readback:
         return out
     # Historical result remains intact; these are separate, non-atomic owner reads.

@@ -547,7 +547,8 @@ class SarRviRequest(BaseModel):
 
 class TerrainRequest(BaseModel):
     dem_url: str
-    pixel_size_m: float = 30.0
+    # Read from the file; a value sent here is only compared with it.
+    pixel_size_m: float | None = None
 
 
 class ProcessFromStacRequest(BaseModel):

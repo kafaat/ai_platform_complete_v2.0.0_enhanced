@@ -110,7 +110,7 @@ def render_hillshade_tile(
 ) -> bytes | None:
     """بلاطة Hillshade رماديّة (PNG) من DEM لبقعة (z/x/y). ``None`` ⇒ شفّاف صادق.
 
-    صيغة ESRI/GDAL القياسيّة (Horn) — إضاءة من الشمال الغربيّ (315°) بارتفاع 45°.
+    صيغة إضاءة ESRI/GDAL القياسيّة على فروق مركزيّة — إضاءة من الشمال الغربيّ (315°) بارتفاع 45°.
     """
     got = _dem_mercator_tile(dem_path, z, x, y)
     if got is None:
