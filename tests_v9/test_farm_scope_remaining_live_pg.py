@@ -646,6 +646,96 @@ def test_no_valve_is_registered_on_another_tenants_field(monkeypatch, flag):
     _run(monkeypatch, flag, case)
 
 
+@FLAGS
+def test_no_valve_is_registered_with_another_tenants_device(monkeypatch, flag):
+    """The owner table proves a device belongs to the tenant, before any valve or event write."""
+
+    async def case(w):
+        async with World(w.mp, flag, w.decision_url, w.strict) as other:
+            own_device = f"act-{w.tag}"
+            foreign_device = f"act-{other.tag}"
+            for tenant, device in ((w, own_device), (other, foreign_device)):
+                await tenant.admin.execute(
+                    "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
+                    " VALUES ($1, $2::uuid, $1, 'actuator', $3)",
+                    device,
+                    tenant.tenant,
+                    tenant.field["a"],
+                )
+            before = [await _irrigation(tenant) for tenant in (w, other)]
+            for who in ("owner", "a"):
+                for device in (foreign_device, f"missing-{w.tag}"):
+                    for key in (None, str(uuid.uuid4())):
+                        body = {"name": "invalid", "field_id": w.field["a"], "device_id": device}
+                        answer = await _keyed(w, who, VALVES, body, key)
+                        assert _code(answer) == (404, "device_not_found")
+            assert [await _irrigation(tenant) for tenant in (w, other)] == before
+
+            for device in (own_device, None):
+                body = {"name": "allowed", "field_id": w.field["a"], "device_id": device}
+                key = str(uuid.uuid4())
+                answer = await _keyed(w, "a", VALVES, body, key)
+                assert answer.status_code == 201, answer.text
+                valve_id = answer.json()["valve_id"]
+                assert (
+                    await w.admin.fetchval(
+                        "SELECT device_id FROM irrigation_valves WHERE valve_id = $1", valve_id
+                    )
+                    == device
+                )
+                after = await _irrigation(w)
+                replay = await _keyed(w, "a", VALVES, body, key)
+                assert replay.status_code == 201
+                assert replay.json() == answer.json()
+                assert await _irrigation(w) == after
+
+    _run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_two_tenants_registering_valves_at_once_keep_to_their_own_devices(monkeypatch, flag):
+    """Requests of both tenants share the pool: each is judged by its own tenant's devices."""
+
+    async def case(w):
+        async with World(w.mp, flag, w.decision_url, w.strict) as other:
+            device = {w: f"act-{w.tag}", other: f"act-{other.tag}"}
+            for tenant, name in device.items():
+                await tenant.admin.execute(
+                    "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
+                    " VALUES ($1, $2::uuid, $1, 'actuator', $3)",
+                    name,
+                    tenant.tenant,
+                    tenant.field["a"],
+                )
+            sent = [(at, of) for _ in range(6) for at in (w, other) for of in (w, other)]
+            answers = await asyncio.gather(
+                *(
+                    _keyed(
+                        at,
+                        "a" if turn % 2 else "owner",
+                        VALVES,
+                        {"name": "v", "field_id": at.field["a"], "device_id": device[of]},
+                        str(uuid.uuid4()),
+                    )
+                    for turn, (at, of) in enumerate(sent)
+                )
+            )
+            for (at, of), answer in zip(sent, answers, strict=True):
+                if at is of:
+                    assert answer.status_code == 201, answer.text
+                else:
+                    assert _code(answer) == (404, "device_not_found")
+            for tenant, name in device.items():
+                stored = await tenant.admin.fetch(
+                    "SELECT device_id FROM irrigation_valves"
+                    " WHERE tenant_id = $1::uuid AND device_id IS NOT NULL",
+                    tenant.tenant,
+                )
+                assert [row["device_id"] for row in stored] == [name] * 6
+
+    _run(monkeypatch, flag, case)
+
+
 async def _keyed(w: World, who: str, path: str, body: dict, key: str | None = None):
     headers = {**w.headers[who], **({"Idempotency-Key": key} if key else {})}
     return await w.platform.request("POST", path, json=body, headers=headers)
@@ -1973,3 +2063,384 @@ def test_while_the_farms_cannot_be_asked_nothing_is_taken_in(monkeypatch):
         assert (await w.ok("owner", "POST", SYNC, operations))["queued"] == 1
 
     _run(monkeypatch, "on", case)
+
+
+def _restarted(w: World) -> None:
+    """The platform started again: the queue in memory is gone, what is stored is not."""
+    from api.platform_runtime import _OFFLINE_QUEUE
+
+    _OFFLINE_QUEUE.reset(w.tenant)
+
+
+async def _kept(w: World, op_id: str) -> set[tuple[str, str]]:
+    """Who made the stored operation of this id, and the field name or value it carries."""
+    rows = [
+        row
+        for table in JOURNAL
+        for row in await w.admin.fetch(
+            f"SELECT user_id, payload::text AS payload FROM {table} WHERE op_id = $1::uuid", op_id
+        )
+    ]
+    return {(row["user_id"], json.loads(row["payload"]).get("value")) for row in rows}
+
+
+@FLAGS
+@pytest.mark.parametrize("restarted", [False, True], ids=["running", "restarted"])
+def test_an_operation_id_answers_only_for_the_operation_it_was_given_to(
+    monkeypatch, flag, restarted
+):
+    async def case(w):
+        await w.grant("nobody", "a")
+        first = _seen_there(w.field["a"])
+        assert (await w.ok("a", "POST", SYNC, {"operations": [first]}))["op_status"] == {
+            first["op_id"]: "synced"
+        }
+        if restarted:
+            _restarted(w)
+        other = {**first, "payload": {**first["payload"], "value": 2}}
+        kind = {**first, "kind": "activity_complete"}
+        # Somebody else, with the same content or not; and its own author with other content.
+        for who, sent in (("nobody", first), ("nobody", other), ("a", other), ("a", kind)):
+            own = _seen_there(w.field["a"])
+            answer = await w.ok(who, "POST", SYNC, {"operations": [sent, own]})
+            assert answer["op_status"] == {sent["op_id"]: "op_id_taken", own["op_id"]: "synced"}
+            assert (answer["op_id_taken"], answer["synced"]) == (1, 1)
+            assert "معرّف" in answer["reason_ar"]
+        # What it is for its author: carried out once.
+        answer = await w.ok("a", "POST", SYNC, {"operations": [first]})
+        assert answer["op_status"] == {first["op_id"]: "synced"} and answer["op_id_taken"] == 0
+        assert await _kept(w, first["op_id"]) == {(w.sub["a"], 1)}
+
+    _run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_a_waiting_operation_is_not_answered_to_the_person_who_reused_its_id(monkeypatch, flag):
+    """It may be carried out in that very request: its result is still not theirs."""
+
+    async def case(w):
+        await w.grant("nobody", "a")
+        waiting = _seen_there(w.field["a"])
+        _waiting(w, "a", waiting)
+        mine = {**waiting, "payload": {**waiting["payload"], "value": 2}}
+        answer = await w.ok("nobody", "POST", SYNC, {"operations": [mine]})
+        assert answer["op_status"] == {waiting["op_id"]: "op_id_taken"}
+        assert answer["synced"] == 1
+        assert await _kept(w, waiting["op_id"]) == {(w.sub["a"], 1)}
+
+    _run(monkeypatch, flag, case)
+
+
+def test_an_id_taken_while_the_request_waits_is_not_answered_as_carried_out(monkeypatch):
+    """Two platforms, one id: the insert waits for the other transaction and then changes nothing."""
+
+    async def case(w):
+        from api.platform_runtime import _OFFLINE_QUEUE
+
+        sent, waiting = _seen_there(w.field["a"]), _seen_there(w.field["a"])
+        take = w.admin.transaction()
+        await take.start()
+        await w.admin.execute(
+            "INSERT INTO offline_pending_ops (op_id, tenant_id, user_id, op_kind, payload, status,"
+            " created_at, processed_at) VALUES ($1::uuid, $2::uuid, $3, 'observation_create',"
+            " $4::jsonb, 'processed', now(), now())",
+            sent["op_id"],
+            w.tenant,
+            w.sub["owner"],
+            json.dumps(sent["payload"]),
+        )
+        asked = asyncio.create_task(w.ok("a", "POST", SYNC, {"operations": [sent]}))
+        while not await w.admin.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity a"
+            " WHERE pg_backend_pid() = ANY (pg_blocking_pids(a.pid)))"
+        ):
+            assert not asked.done(), asked.result()
+            await asyncio.sleep(0.01)
+        # Meanwhile another operation came to wait in the queue; only the refused one leaves it.
+        _waiting(w, "a", waiting)
+        await take.commit()
+        answer = await asked
+        assert answer["op_status"] == {sent["op_id"]: "op_id_taken"} and answer["synced"] == 0
+        assert [op.op_id for op in _OFFLINE_QUEUE.operations(w.tenant)] == [waiting["op_id"]]
+        assert _OFFLINE_QUEUE._queues[w.tenant].maxlen == _OFFLINE_QUEUE.max_per_tenant
+        assert await _kept(w, sent["op_id"]) == {(w.sub["owner"], 1)}
+        assert answer["reason_ar"].startswith("⚠️")
+        drained = await w.ok("a", "POST", SYNC, {"operations": []})
+        assert drained["op_status"] == {waiting["op_id"]: "synced"}
+        # The platform that lost the race still answers the one who won it.
+        theirs = await w.ok("owner", "POST", SYNC, {"operations": [sent]})
+        assert theirs["op_status"] == {sent["op_id"]: "synced"}
+        lost = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+        assert lost["op_status"] == {sent["op_id"]: "op_id_taken"}
+        assert lost["reason_ar"].startswith("⚠️")
+
+    _run(monkeypatch, None, case)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [1e23, 3.4028234663852886e38, -3.4028234663852886e38, 1.7976931348623157e308, 1.0, -0.0, 0.1],
+)
+def test_a_number_is_the_same_after_it_was_stored(monkeypatch, value):
+    """jsonb gives a large float back as an integer; the operation is its author's all the same."""
+
+    async def case(w):
+        sent = _seen_there(w.field["a"])
+        sent["payload"]["value"] = value
+        for _ in range(2):
+            answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+            assert answer["op_status"] == {sent["op_id"]: "synced"}
+        _restarted(w)
+        answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+        assert answer["op_status"] == {sent["op_id"]: "synced"}
+        entered = await w.ok(
+            "a", "POST", "/api/v1/observations", {**_observation(w, w.field["a"]), "value": value}
+        )
+        answer = await w.ok("a", "POST", SYNC, {"operations": []})
+        assert answer["op_status"] == {entered["op_id"]: "synced"}
+
+    _run(monkeypatch, None, case)
+
+
+def test_one_is_not_the_same_content_as_true(monkeypatch):
+    async def case(w):
+        sent = _seen_there(w.field["a"])
+        await w.ok("a", "POST", SYNC, {"operations": [sent]})
+        other = {**sent, "payload": {**sent["payload"], "value": True}}
+        answer = await w.ok("a", "POST", SYNC, {"operations": [other]})
+        assert answer["op_status"] == {sent["op_id"]: "op_id_taken"}
+        assert (await w.ask("a", "POST", SYNC, {"operations": [sent, other]})).status_code == 400
+
+    _run(monkeypatch, None, case)
+
+
+@pytest.mark.parametrize(
+    "status,answered",
+    [
+        ("pending", "applied"),
+        ("processing", "queued"),
+        ("failed", "failed"),
+        ("processed", "synced"),
+    ],
+)
+def test_after_a_restart_the_author_is_told_what_became_of_it(monkeypatch, status, answered):
+    """An operation that was stored but not carried out is not called done."""
+
+    async def case(w):
+        edit = _edit(w.field["a"], "renamed")
+        await w.admin.execute(
+            "INSERT INTO offline_pending_ops (op_id, tenant_id, user_id, op_kind, payload, status,"
+            " created_at) VALUES ($1::uuid, $2::uuid, $3, 'field.update', $4::jsonb, $5, now())",
+            edit["op_id"],
+            w.tenant,
+            w.sub["a"],
+            json.dumps(edit["payload"]),
+            status,
+        )
+        before = (await _names(w))["a"]
+        answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
+        assert answer["op_status"] == {edit["op_id"]: answered}
+        assert (await _names(w))["a"] == ("renamed" if answered == "applied" else before)
+
+    _run(monkeypatch, None, case)
+
+
+def test_the_journal_itself_refuses_another_operation_under_a_used_id(monkeypatch):
+    async def case(w):
+        from api.offline_sync_db import persist_synced_operation
+        from core.offline_first import PendingOperation
+
+        def written(who, kind, op_id):
+            return PendingOperation(
+                op_id=op_id,
+                tenant_id=w.tenant,
+                user_id=w.sub[who],
+                kind=kind,
+                payload={},
+                created_at="2026-12-25T00:00:00Z",
+            )
+
+        op_id = str(uuid.uuid4())
+        mine = written("a", "observation_create", op_id)
+        for _ in range(2):
+            assert await persist_synced_operation(w.admin, op=mine, tenant_id=w.tenant)
+        for who, kind in (("owner", "observation_create"), ("a", "activity_complete")):
+            with pytest.raises(ValueError, match="already used"):
+                await persist_synced_operation(
+                    w.admin, op=written(who, kind, op_id), tenant_id=w.tenant
+                )
+
+    _run(monkeypatch, None, case)
+
+
+def test_an_id_of_another_tenant_is_never_a_success(monkeypatch):
+    async def case(w):
+        async with World(w.mp, None, w.decision_url, w.strict) as other:
+            theirs = _seen_there(other.field["a"])
+            await other.ok("a", "POST", SYNC, {"operations": [theirs]})
+            mine = {**theirs, "payload": {**theirs["payload"], "field_id": w.field["a"]}}
+            w.mp.setattr(_platform(), "_DB_POOL", w.pool)
+            answer = await w.ok("a", "POST", SYNC, {"operations": [mine]})
+            assert answer["op_status"] == {mine["op_id"]: "op_id_taken"}
+            again = await w.ok("a", "POST", SYNC, {"operations": [mine]})
+            assert (again["op_status"], again["op_id_taken"]) == (answer["op_status"], 1)
+            # A day later the other tenant's queue row is cleaned up; what it synced stays.
+            await w.admin.execute(
+                "DELETE FROM offline_pending_ops WHERE op_id = $1::uuid", mine["op_id"]
+            )
+            _restarted(w)
+            answer = await w.ok("a", "POST", SYNC, {"operations": [mine]})
+            assert answer["op_status"] == {mine["op_id"]: "queued"} and answer["synced"] == 0
+            assert await _journal(other) == {theirs["op_id"]}
+
+    _run(monkeypatch, None, case)
+
+
+def test_an_edit_sent_again_after_the_queue_was_cleaned_is_not_applied_again(monkeypatch):
+    async def case(w):
+        edit = _edit(w.field["a"], "first name")
+        edit["payload"].pop("base_version")
+        assert (await w.ok("a", "POST", SYNC, {"operations": [edit]}))["applied"] == 1
+        await w.admin.execute(
+            "DELETE FROM offline_pending_ops WHERE op_id = $1::uuid", edit["op_id"]
+        )
+        await w.admin.execute(
+            "UPDATE fields SET name = 'later name' WHERE field_id = $1", w.field["a"]
+        )
+        _restarted(w)
+        answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
+        assert answer["op_status"] == {edit["op_id"]: "synced"} and answer["applied"] == 0
+        assert (await _names(w))["a"] == "later name"
+
+    _run(monkeypatch, None, case)
+
+
+@pytest.mark.parametrize("row", ["processing", "pending"])
+def test_what_was_carried_out_counts_over_its_unfinished_queue_row(monkeypatch, row):
+    """The queue row is closed after the operation, and a failure to close it is only logged."""
+
+    async def case(w):
+        edit = _edit(w.field["a"], "first name")
+        edit["payload"].pop("base_version")
+        assert (await w.ok("a", "POST", SYNC, {"operations": [edit]}))["applied"] == 1
+        await w.admin.execute(
+            "UPDATE offline_pending_ops SET status = $2, processed_at = NULL"
+            " WHERE op_id = $1::uuid",
+            edit["op_id"],
+            row,
+        )
+        await w.admin.execute(
+            "UPDATE fields SET name = 'later name' WHERE field_id = $1", w.field["a"]
+        )
+        _restarted(w)
+        answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
+        assert answer["op_status"] == {edit["op_id"]: "synced"}
+        assert (await _names(w))["a"] == "later name"
+
+    _run(monkeypatch, None, case)
+
+
+def test_a_repeat_beside_a_refused_id_is_not_told_as_a_plain_success(monkeypatch):
+    async def case(w):
+        done, used = _seen_there(w.field["a"]), _seen_there(w.field["a"])
+        used["payload"]["observable_id"] = "other"  # or the second reading would replace the first
+        await w.ok("a", "POST", SYNC, {"operations": [done, used]})
+        other = {**used, "payload": {**used["payload"], "value": 2}}
+        answer = await w.ok("a", "POST", SYNC, {"operations": [done, other]})
+        assert answer["op_status"] == {done["op_id"]: "synced", used["op_id"]: "op_id_taken"}
+        assert answer["reason_ar"].startswith("⚠️ عمليّات مُزامَنة")
+        answer = await w.ok("a", "POST", SYNC, {"operations": [done]})
+        assert answer["reason_ar"].startswith("✅")
+
+    _run(monkeypatch, None, case)
+
+
+def test_the_same_large_payload_is_not_read_number_by_number(monkeypatch):
+    async def case(w):
+        from api import offline_pending_db
+
+        sent = _seen_there(w.field["a"])
+        sent["payload"]["value"] = [n / 7 for n in range(2000)]
+
+        def slow(content):
+            raise AssertionError("the same text needs no reading by value")
+
+        w.mp.setattr(offline_pending_db, "_by_value", slow)
+        for _ in range(2):
+            answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+            assert answer["op_status"] == {sent["op_id"]: "synced"}
+            _restarted(w)
+
+    _run(monkeypatch, None, case)
+
+
+def test_an_operation_that_could_not_be_stored_waits_under_its_id(monkeypatch):
+    async def case(w):
+        from api import offline_pending_db
+
+        sent = _seen_there(w.field["a"])
+
+        async def fails(*args, **kwargs):
+            raise ConnectionError("the insert was refused")
+
+        with w.mp.context() as mp:
+            mp.setattr(offline_pending_db, "enqueue_pending", fails)
+            answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+            assert answer["op_status"] == {sent["op_id"]: "queued"} and answer["op_id_taken"] == 0
+        answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+        assert answer["op_status"] == {sent["op_id"]: "synced"}
+
+    _run(monkeypatch, None, case)
+
+
+def test_one_id_for_two_operations_of_a_batch_takes_nothing_in(monkeypatch):
+    async def case(w):
+        from api.platform_runtime import _OFFLINE_QUEUE
+
+        one = _seen_there(w.field["a"])
+        two = {**one, "payload": {**one["payload"], "value": 2}}
+        for other in (two, {**one, "kind": "activity_complete"}):
+            sent = {"operations": [_seen_there(None), one, other]}
+            assert (await w.ask("a", "POST", SYNC, sent)).status_code == 400
+        assert _OFFLINE_QUEUE.operations(w.tenant) == [] and await _journal(w) == set()
+        # The same operation twice is one operation.
+        answer = await w.ok("a", "POST", SYNC, {"operations": [one, one]})
+        assert answer["op_status"] == {one["op_id"]: "synced"} and answer["synced"] == 1
+
+    _run(monkeypatch, None, case)
+
+
+def test_while_the_used_ids_cannot_be_read_nothing_is_taken_in(monkeypatch):
+    async def case(w):
+        from api.platform_runtime import _OFFLINE_QUEUE
+        from api.routers import sync
+
+        async def fails(*args, **kwargs):
+            raise ConnectionError("the database is away for a moment")
+
+        w.mp.setattr(sync, "stored_operations", fails)
+        answer = await w.ask("a", "POST", SYNC, {"operations": [_seen_there(w.field["a"])]})
+        assert answer.status_code == 503 and _OFFLINE_QUEUE.operations(w.tenant) == []
+
+    _run(monkeypatch, None, case)
+
+
+def test_a_second_reading_that_fails_leaves_the_operations_waiting(monkeypatch):
+    async def case(w):
+        from api.routers import sync
+
+        real, asked, sent = sync.stored_operations, [], _seen_there(w.field["a"])
+
+        async def fails_once(*args):
+            asked.append(args)
+            if len(asked) == 2:
+                raise ConnectionError("the database is away for a moment")
+            return await real(*args)
+
+        w.mp.setattr(sync, "stored_operations", fails_once)
+        assert (await w.ask("a", "POST", SYNC, {"operations": [sent]})).status_code == 503
+        assert await _journal(w) == set()
+        answer = await w.ok("a", "POST", SYNC, {"operations": [sent]})
+        assert answer["op_status"] == {sent["op_id"]: "synced"}
+
+    _run(monkeypatch, None, case)

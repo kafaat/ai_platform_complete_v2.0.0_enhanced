@@ -12864,6 +12864,7 @@
         "services/sahool-platform/tests/test_operations_summary_endpoint.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/alerts.py",
         "services/sahool-platform/api/routers/weather.py"
@@ -14493,6 +14494,7 @@
     {
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/routers/device_twin.py",
         "services/sahool-platform/api/routers/devices.py"
@@ -15659,6 +15661,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/routers/farm_operations_ledger.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
@@ -15822,6 +15825,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/routers/farm_operations_ledger.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
@@ -17492,11 +17496,13 @@
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/test_actuator_delivery_state_20261103.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/routers/decision_confidence.py",
         "services/sahool-platform/api/routers/device_twin.py",
         "services/sahool-platform/api/routers/devices.py",
+        "services/sahool-platform/api/routers/irrigation.py",
         "services/sahool-platform/api/routers/operations.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/tests/test_governance_modules.py",
@@ -18344,6 +18350,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py",
         "services/sahool-platform/api/routers/outcome.py",
@@ -18654,6 +18661,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/water_ledger_auto.py",
@@ -20441,6 +20449,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/offline_pending_db.py",
         "services/sahool-platform/api/offline_sync_db.py",
         "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],

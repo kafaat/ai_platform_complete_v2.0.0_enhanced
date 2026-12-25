@@ -9,9 +9,20 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, StrictFloat, StrictInt, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 # منطق نقيّ (v29.5-op-2/3) مُستخرَج إلى وحدة بلا fastapi كي يُختبَر في طبقة الوحدة؛
 # يُعاد تصديره هنا فيبقى api.routers.irrigation يستورده من irrigation_models كما هو.
@@ -250,3 +261,41 @@ class FieldIrrigationRequest(FiniteNumericInput, Et0WeatherInput):
             "valid_time": None,
             "source": "manual_override",
         }
+
+
+class HeldWaterStatement(BaseModel):
+    """What a person found out about a dispatched opening nobody could settle (ADR-0058, §12)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    execution_plan_id: str = Field(min_length=1, max_length=200)
+    #: Whoever states it has looked: a valve that may still be open is not settled with a figure.
+    valve_checked_closed: StrictBool
+    opened: StrictBool
+    used_m3: Decimal | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
+    #: ``meter``: the difference of two readings. ``estimate``: never less than what is held.
+    basis: Literal["meter", "estimate"] | None = None
+    note: str = Field(min_length=10, max_length=1000)
+
+    @model_validator(mode="after")
+    def _the_figure_belongs_to_an_opening(self) -> HeldWaterStatement:
+        if self.opened != (self.used_m3 is not None) or self.opened != (self.basis is not None):
+            raise ValueError("used_m3 and basis are stated when the valve opened, and only then")
+        if not self.valve_checked_closed:
+            raise ValueError("the valve must have been checked and be closed")
+        if len(self.note.strip()) < 10 or "\x00" in self.note + self.execution_plan_id:
+            raise ValueError("note must say what was found")
+        return self
+
+
+class ReconcileIrrigationRunRequest(BaseModel):
+    """Reconcile a persisted run from its records, or held water from a person's statement."""
+
+    run_id: str | None = Field(default=None, min_length=36, max_length=36)
+    held_water: HeldWaterStatement | None = None
+
+    @model_validator(mode="after")
+    def _one_of_the_two(self) -> ReconcileIrrigationRunRequest:
+        if (self.run_id is None) == (self.held_water is None):
+            raise ValueError("send run_id or held_water, not both")
+        return self

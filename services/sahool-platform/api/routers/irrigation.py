@@ -180,6 +180,12 @@ async def register_valve(
 
         async def _work():
             await _require_tenant_field(conn, req.field_id, user.tenant_id)
+            if req.device_id is not None and not await conn.fetchval(
+                "SELECT 1 FROM iot_devices WHERE device_id = $1 AND tenant_id = $2::uuid",
+                req.device_id,
+                str(user.tenant_id),
+            ):
+                raise HTTPException(status_code=404, detail="device_not_found")
             await conn.execute(
                 """INSERT INTO irrigation_valves
                     (valve_id, tenant_id, name, field_id, device_id, valve_type, flow_rate_lpm)

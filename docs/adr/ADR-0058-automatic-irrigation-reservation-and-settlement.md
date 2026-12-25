@@ -180,6 +180,59 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
     it changes, and the count `held` of the pass. An opening still inside its window whose answer may
     yet come is not listed. This needs `AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED`, like the sweep.
 
+### 12. A person settles what no record can (PROPOSED: the owner has not accepted it yet)
+
+`POST /api/v1/irrigation/executions/reconcile` takes a `held_water` statement beside the `run_id` it took
+before: which plan, that the valve was checked and is closed, whether it had opened, how much flowed and
+whether that is a meter's figure or an estimate, and a note.
+
+| Statement | What happens to the water |
+|---|---|
+| it never opened | all of it returns to the share |
+| it opened, meter read | that volume is booked, the rest returns; above what was held it is booked in full and flagged |
+| it opened, no meter | an estimate is booked; it may not be below what was held, so it gives nothing back |
+
+- **Who:** `irrigation:manage`, the farm of the field, and the `irrigation` specialty, whatever
+  `SAHOOL_SPECIALTY_ENFORCE` says. One person, whose name stays on the reservation's own log.
+- **When:** only once the reserved window is over: before that the command may still be sent or answered.
+  And only with `AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED` on (`AUTOMATIC_IRRIGATION_SETTLEMENT_OFF`),
+  because without it nothing reads what a device or a meter says afterwards. A statement that no water ran
+  waits ten minutes more (`METER_BRACKET_STILL_OPEN`): the meter's reading after the window may contradict it.
+- **"Never opened" is refused against a record:** when the device confirmed the opening
+  (`DEVICE_CONFIRMED_THE_OPENING`), when its signed answer came after the deadline
+  (`DEVICE_ANSWERED_AFTER_THE_DEADLINE`: any answer means the command arrived), and when the meter bound to
+  that device ran in the reserved window (`METER_RAN_IN_THE_RESERVED_WINDOW`). The meter is read as ADR-0049
+  reads it, up to 10 minutes before the window and after it: a rise between two readings in a row counts
+  when any part of the window lies between them, and so does a fall, which is a meter that started again. A
+  meter whose nearest reading lies more than 10 minutes outside the window proves nothing on that side.
+- **What the record of a late answer does not cover.** The actuator keeps a late signed answer only while
+  the command was still open in its log. When a list of the commands was read in between, the command was
+  closed (`no_device_ack_before_deadline`, or `publication_unconfirmed` when it was still queued), and the answer is then refused by the actuator and not
+  stored. "Never opened" is accepted after that, on the word of the person who looked at the valve.
+- **It opened, and nothing flowed.** A meter's figure may be zero: the rise may be another irrigation's.
+  When the valve's meter did run in the window the statement is still taken, because the person was there,
+  but it is flagged `METER_RAN_IN_THE_RESERVED_WINDOW`, that stays on the reservation's log, and the field
+  waits for a balance as after any other use. Only a statement of no water is held against the meter: a
+  volume above zero is taken as the person read it. A volume below what was booked is refused
+  (`STATED_LESS_THAN_WAS_MEASURED`).
+- **Settled once.** Repeating the statement that settled the water answers the same; anything else is refused
+  (`AQUIFER_SETTLEMENT_WRITTEN_ONCE`). While the water is still held, a figure above the share for example,
+  a new statement replaces the last one, on the well too: a typing error does not stay on it.
+- **What is learned later.** A run the device confirmed goes on being measured: what its meter shows above
+  the statement is recorded beside it and counts against the share, for a sealed run as soon as the
+  openings measured so far exceed it. **A command that expired without a confirmed answer is not looked at
+  again**: an answer or a reading that reaches the platform after the statement changes nothing by itself.
+- **The field still waits for its balance.** Nothing booked this water on the field, so the next automatic
+  opening is refused until a person states the depletion after the statement, and until a decision is made
+  after that. "Never opened" does not ask for it. A mistyped figure that was stated first does, whatever
+  is stated after it.
+- **For a sealed run (ADR-0060)** the statement covers all its openings together.
+
+Not `verify-outcome`: it needs a receipt, which an opening lost with its actuator never has, and it
+writes what learning reads as an outcome. Limits: there is no screen yet; water that came from another
+well than the reserved one stays held (`held_source_changed`), and so does a figure above the aquifer's
+share (`pending_share_exceeded`) until the share allows it and the person states it again.
+
 ## Before enabling
 
 Run both as a role that sees every tenant, and settle what they list first.
@@ -257,15 +310,13 @@ actuator-service was down and restarted, ends nothing on record. The sweep then 
 `NO_DEVICE_CONFIRMED_CLOSE`: the well's share stays reduced by the planned volume, not the metered
 one, and the field's next automatic opening is refused as `AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED`.
 Neither ends by waiting. A person who reads the meter and enters the field's depletion frees the
-field (§9); the planned volume stays held on the well until someone settles it, which no route does
-yet. The 60 minutes count from the confirmed OPEN, not from the outage: after a 30-minute opening, an
+field (§9); the planned volume stays held on the well until someone settles it (§12). The 60 minutes count from the confirmed OPEN, not from the outage: after a 30-minute opening, an
 outage of just over 30 minutes is enough. So run the query above after any outage in which a CLOSE may
 have been confirmed more than 60 minutes after its OPEN, and do it once the plan's window has ended:
 without a recorded CLOSE the run counts as ended only then, so before that the query lists nothing
 and a depletion entry does not free the field.
 
-Age releases none of them. A person who has proof that the valve never opened may cancel one with
-`transition_irrigation_reservation` and a written reason; no route does it.
+Age releases none of them. A person settles one by stating what they found (§12).
 
 The other preconditions are in `.env.example`.
 
@@ -310,9 +361,7 @@ The other preconditions are in `.env.example`.
 - **Commands must name their plan.** `payload.execution_plan_id` is required on a well field, because
   the as-applied producer attributes water by it. PR #2017 makes actuator-service record it.
 - **One lost acknowledgement stops the field's automatic irrigation** on a well until a person
-  settles it (§9, first row). That is the safe default while no route reconciles held water; the
-  owner may prefer another rule. The smallest existing route for it would be `POST
-  /api/v1/execution-requests/{id}/verify-outcome`: proposed to the owner, not built.
+  settles it (§9, first row; §12). The owner may prefer another rule.
 - **One unmeasured run stops it too** (§9, second row), until its volume is booked or a person
   enters the field's depletion. A field without a meter or flow sensor therefore needs a person
   after every automatic run.

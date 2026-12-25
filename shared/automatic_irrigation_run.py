@@ -5,7 +5,8 @@ checks it before the decision is stored and before a plan is accepted. Both read
 limits. Each keeps its OWN arithmetic (``automatic_run_numbers`` on the platform,
 ``_automatic_run_expected`` in decision-service), so one mistake cannot approve itself.
 
-The owner accepted every value here on 2026-12-24 (ADR-0060). This file is their only home.
+The owner accepted every value here on 2026-12-24 (ADR-0060), the runner's on 2026-12-25; those are to
+be reviewed after the first run on a real valve. This file is their only home.
 """
 
 from __future__ import annotations
@@ -74,6 +75,23 @@ NOT_IN_FORCE = "automatic_run_not_in_force"
 #: The one ending of a run that did all it was approved for. Any other name is a stop, and a
 #: stopped run is never resumed.
 RUN_COMPLETED = "completed"
+#: Owner decision of 2026-12-25: rain that counts, a person's own irrigation or a newer decision for
+#: the field stops the openings that are left. These two names are the rain's and the decision's.
+NEWER_DECISION = "newer_decision_for_field"
+RAINED_SINCE = "field_rained_since"
+
+# The runner's five values (ADR-0060, "The runner").
+#: An opening is what was signed when its measured water is within this share of it, either way.
+OPENING_VOLUME_TOLERANCE = 0.15
+#: How long after it was handed out an opening may stay without the device's confirmation, and how
+#: long after its signed length a CLOSE may.
+OPENING_ANSWER_GRACE_SEC = 120
+CLOSE_CONFIRMATION_GRACE_SEC = 120
+#: How often the runner looks at the live runs.
+RUNNER_PERIOD_SEC = 30
+#: Rain counts above this share of the day's ET0; less than that evaporates the same day (FAO-56,
+#: chapter 8). While no ET0 is known for the day, any rain counts.
+EFFECTIVE_RAIN_ET0_SHARE = 0.2
 
 #: Everything the evidence bodies may say. decision-service refuses any other key, so nothing
 #: unchecked travels with a signed run; below these levels a body is a copy for the reader, and no
@@ -112,7 +130,9 @@ WATER_TRUTH_KEYS = {
 
 __all__ = [
     "AREA_SOURCE",
+    "CLOSE_CONFIRMATION_GRACE_SEC",
     "DISABLED",
+    "EFFECTIVE_RAIN_ET0_SHARE",
     "EFFICIENCY_SOURCE",
     "EVIDENCE_CHANGED",
     "FLAG",
@@ -127,12 +147,17 @@ __all__ = [
     "MAX_OPEN_DURATION_SEC",
     "MAX_SOAK_SEC",
     "MAX_WINDOW_SEC",
+    "NEWER_DECISION",
     "NOT_IN_FORCE",
     "NO_RUNNER",
+    "OPENING_ANSWER_GRACE_SEC",
     "OPENING_KEY",
+    "OPENING_VOLUME_TOLERANCE",
     "OPERATION",
+    "RAINED_SINCE",
     "RECHECKED_KEYS",
     "RUNNER_FLAG",
+    "RUNNER_PERIOD_SEC",
     "RUN_COMPLETED",
     "RUN_DOES_NOT_FIT_WINDOW",
     "RUN_TOO_SHORT",

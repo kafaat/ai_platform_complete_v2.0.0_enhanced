@@ -1,4 +1,5 @@
 import sys
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -261,6 +262,23 @@ def test_terminal_receipt_without_start_receipt_cannot_bound_runtime():
     truth = _truth(observations(), receipts_=receipts()[1:])
     assert "EXECUTION_START_RECEIPT_REQUIRED" in truth.blocking_reasons
     assert truth.water_ledger_eligible is False
+
+
+def test_only_a_valves_run_has_numbered_openings():
+    signed = {
+        name: value
+        for name, value in asdict(plan()).items()
+        if name not in ("plan_digest", "application_profile", "run_opening")
+    }
+    for profile, number, refused in (
+        ("swept_controller", 1, "RUN_OPENING_NEEDS_A_VALVE"),
+        ("fixed_block_valve", 0, "RUN_OPENING_INVALID"),
+        ("fixed_block_valve", True, "RUN_OPENING_INVALID"),
+    ):
+        with pytest.raises(ValueError, match=refused):
+            build_authorized_irrigation_plan(
+                **signed, application_profile=profile, run_opening=number
+            )
 
 
 def test_ledger_event_refuses_a_verified_truth_without_depth():

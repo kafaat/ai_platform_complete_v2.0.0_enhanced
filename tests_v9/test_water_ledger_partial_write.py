@@ -152,7 +152,8 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
         "deficit_mm": f"{takes} THEN NULL ",
         "decision": f"{takes} THEN NULL ",
         "confidence": f"{takes} THEN NULL ",
-        "rain_mm": f"{takes} AND ({note('precipitation_assumed_zero')}) THEN NULL ",
+        "rain_mm": f"{takes} AND ({note('precipitation_assumed_zero')})"
+        " AND NOT COALESCE(water_ledger.rain_provenance ? 'stated_at', false) THEN NULL ",
         "irrigation_mm": (
             f"{takes} AND water_ledger.irrigation_reported_by IS NULL"
             f" AND {irrigation_unknown} THEN NULL "

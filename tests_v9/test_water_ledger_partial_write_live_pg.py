@@ -27,6 +27,7 @@ Run: ``TEST_DATABASE_ADMIN_URL=… TEST_DATABASE_URL=… pytest -m integration <
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import os
 import sys
 import uuid
@@ -152,6 +153,7 @@ class Live:
         self.mp.setenv("WATER_LEDGER_AUTO_ENABLED", "1")
         self.mp.setenv("WATER_LEDGER_TIMEZONE", _TZ)
         self.mp.delenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", raising=False)
+        self.forecast_rain_mm = 0.0
 
         async def forecast(lat, lon, days=2):
             return {
@@ -160,7 +162,7 @@ class Live:
                         "date": _today().isoformat(),
                         "temp_max_c": 33.0,
                         "temp_min_c": 19.0,
-                        "precipitation_mm": 0.0,
+                        "precipitation_mm": self.forecast_rain_mm,
                     }
                 ]
             }
@@ -316,6 +318,104 @@ async def test_worker_first_then_replay_then_worker_recomputes_around_the_report
         )
         assert "irrigation_unobserved" not in after["decision"], after["decision"]
         assert after["et0_mm"] is not None and after["depletion_mm"] is not None, dict(after)
+
+
+async def _rain_row(live):
+    row = await live.today_row()
+    kept = json.loads(row["rain_provenance"] or "null")
+    return row["rain_mm"], row["rain_source"], (kept or {}).get("stated_at"), row
+
+
+async def test_the_rain_a_person_reported_outlives_the_workers_forecast(monkeypatch):
+    """A rain gauge read by a person, on a day the worker computes again with 0 mm forecast."""
+    async with Live(monkeypatch) as live:
+        from api.water_ledger_auto import _effective_rain
+
+        await live.worker()
+        _, source, stated, before = await _rain_row(live)
+        assert (source, stated) == ("forecast", None)
+        await live.post(rain_mm=7.0)
+        mm, source, stated, row = await _rain_row(live)
+        assert (mm, source, row["created_by"]) == (7.0, None, "water-balance-auto")
+        assert abs((row["updated_at"] - _dt.datetime.fromisoformat(stated)).total_seconds()) < 5
+
+        await live.worker()
+        after = await _rain_row(live)
+        assert after[:3] == (7.0, None, stated), "the forecast wrote over the person's rain"
+        assert after[3]["depletion_mm"] == pytest.approx(
+            before["depletion_mm"] - _effective_rain(7.0), abs=0.01
+        )
+        assert "precipitation_assumed_zero" not in after[3]["decision"]
+
+        await live.post(rain_mm=7.0)  # an outbox sends it again
+        assert (await _rain_row(live))[:3] == (7.0, None, stated), "the same rain, not new rain"
+        await live.report(3.0)
+        assert (await _rain_row(live))[:3] == (7.0, None, stated)
+        await live.post(rain_mm=9.0)
+        mm, _, again, _ = await _rain_row(live)
+        assert mm == 9.0 and again > stated
+
+
+async def test_rain_that_opens_the_day_has_its_time_and_withdrawn_rain_has_none(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.post(rain_mm=4.0)
+        mm, _, stated, _ = await _rain_row(live)
+        assert mm == 4.0 and stated is not None
+        await live.post(rain_mm=None)
+        assert (await _rain_row(live))[:3] == (None, None, None)
+    async with Live(monkeypatch) as live:
+        await live.post(soil_moisture_pct=20.0)
+        assert (await _rain_row(live))[:3] == (None, None, None)
+
+
+async def test_a_person_who_saw_no_rain_is_believed_over_the_forecast(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        dry = (await live.today_row())["depletion_mm"]
+        live.forecast_rain_mm = 9.0
+        await live.worker()
+        assert (await live.today_row())["depletion_mm"] < dry
+        await live.post(rain_mm=0.0)
+        await live.worker()
+        mm, source, stated, row = await _rain_row(live)
+        assert (mm, source, stated is not None) == (0.0, None, True)
+        assert row["depletion_mm"] == pytest.approx(dry, abs=0.01)
+
+
+async def test_rain_a_person_reported_is_not_called_assumed_where_the_forecast_is_silent(
+    monkeypatch,
+):
+    async with Live(monkeypatch) as live:
+        live.forecast_rain_mm = None
+        await live.worker()
+        assert "precipitation_assumed_zero" in (await live.today_row())["decision"]
+        await live.post(rain_mm=7.0)
+        await live.worker()
+        mm, _, stated, row = await _rain_row(live)
+        assert mm == 7.0 and "precipitation_assumed_zero" not in row["decision"]
+    async with Live(monkeypatch) as live:
+        live.forecast_rain_mm = None
+        await live.worker()
+        await live.post(rain_mm=7.0)
+        stated = (await _rain_row(live))[2]
+        await live.post(depletion_mm=12.0)  # before the worker looked at the day again
+        assert (await _rain_row(live))[:3] == (7.0, None, stated), "it replaces what was assumed"
+
+
+async def test_rain_reported_while_the_worker_was_computing_is_kept(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        from api import weather_service_client as weather
+
+        asked = weather.get_et0_product
+
+        async def meanwhile(**kw):
+            await live.post(rain_mm=6.0)
+            return await asked(**kw)
+
+        monkeypatch.setattr(weather, "get_et0_product", meanwhile)
+        await live.worker()
+        assert (await _rain_row(live))[:2] == (6.0, None)
 
 
 async def test_negative_control_the_pre_fix_upsert_nulls_the_computed_balance(monkeypatch):

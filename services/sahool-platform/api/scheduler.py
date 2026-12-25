@@ -391,9 +391,11 @@ def register_default_tasks(
     register_dispatch_task(scheduler, cluster_singleton)
 
     # ADR-0049: تسويةُ الريّ الآليّ من إيصالات الصمّام. مُطفأة افتراضاً (العلم يُقرأ في الوحدة).
-    from api.irrigation_closed_loop_runtime import register_settlement_task
+    # ADR-0060: مُشغِّل فتحات الريّ الآليّ المُعتمَد، مُطفأ افتراضاً كذلك.
+    from api.irrigation_closed_loop_runtime import register_runner_task, register_settlement_task
 
     register_settlement_task(scheduler, cluster_singleton)
+    register_runner_task(scheduler, cluster_singleton)
 
     from api.harvest_models import register_harvest_dispatch
 

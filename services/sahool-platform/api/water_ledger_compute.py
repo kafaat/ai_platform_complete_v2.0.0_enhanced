@@ -153,15 +153,18 @@ LEDGER_UPSERT_SQL = (
     "INSERT INTO water_ledger "
     "(tenant_id, field_id, ledger_date, et0_mm, kc, etc_mm, rain_mm, "
     " irrigation_mm, soil_moisture_pct, depletion_mm, deficit_mm, "
-    " stage, decision, confidence, created_by, irrigation_reported_by, created_at, updated_at) "
-    "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, "
-    " $13, $14, $15, $16, now(), now()) "
+    " stage, decision, confidence, created_by, irrigation_reported_by, created_at, updated_at, "
+    " rain_provenance) "
+    "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::float8, $8, $9, $10, $11, $12, "
+    " $13, $14, $15, $16, now(), now(), "
+    " CASE WHEN $7::float8 IS NOT NULL THEN jsonb_build_object('stated_at', now()) END) "
     "ON CONFLICT (field_id, ledger_date) DO UPDATE SET "
     " et0_mm = CASE WHEN 'et0_mm' = ANY($17::text[]) THEN EXCLUDED.et0_mm ELSE water_ledger.et0_mm END,"
     " kc = CASE WHEN 'kc' = ANY($17::text[]) THEN EXCLUDED.kc ELSE water_ledger.kc END,"
     " etc_mm = CASE WHEN 'etc_mm' = ANY($17::text[]) THEN EXCLUDED.etc_mm ELSE water_ledger.etc_mm END,"
     " rain_mm = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN EXCLUDED.rain_mm"
-    f" WHEN {_PERSONS_BALANCE} AND {_assumed('precipitation_assumed_zero')} THEN NULL"
+    f" WHEN {_PERSONS_BALANCE} AND {_assumed('precipitation_assumed_zero')}"
+    " AND NOT COALESCE(water_ledger.rain_provenance ? 'stated_at', false) THEN NULL"
     " ELSE water_ledger.rain_mm END,"
     " irrigation_mm = CASE WHEN 'irrigation_mm' = ANY($17::text[]) THEN EXCLUDED.irrigation_mm"
     f" WHEN {_PERSONS_BALANCE} AND water_ledger.irrigation_reported_by IS NULL"
@@ -184,7 +187,12 @@ LEDGER_UPSERT_SQL = (
     " weather_snapshot_id = CASE WHEN 'et0_mm' = ANY($17::text[]) THEN NULL"
     " ELSE water_ledger.weather_snapshot_id END,"
     " rain_source = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.rain_source END,"
-    " rain_provenance = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.rain_provenance END,"
+    # Of a person's rain, only when they stated it: a run may not go on over rain its decision did
+    # not know. The same figure sent again keeps its time.
+    " rain_provenance = CASE WHEN NOT 'rain_mm' = ANY($17::text[]) OR water_ledger.rain_source IS NULL"
+    " AND EXCLUDED.rain_mm IS NOT DISTINCT FROM water_ledger.rain_mm"
+    " THEN water_ledger.rain_provenance WHEN EXCLUDED.rain_mm IS NULL THEN NULL"
+    " ELSE jsonb_build_object('stated_at', now()) END,"
     " taw_mm = CASE WHEN 'depletion_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.taw_mm END,"
     " raw_mm = CASE WHEN 'depletion_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.raw_mm END,"
     " created_by = CASE WHEN $16::text IS NULL AND "
@@ -250,9 +258,12 @@ def _coerce_number(value):
             return None
         value = s
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError) as e:
         raise ValueError(f"قيمة عدديّة غير صالحة: {value!r}") from e
+    if not math.isfinite(number):  # NaN passes the table's range checks and stops the day's balance
+        raise ValueError(f"قيمة عدديّة غير صالحة: {value!r}")
+    return number
 
 
 def normalize_ledger_input(payload: dict) -> dict:

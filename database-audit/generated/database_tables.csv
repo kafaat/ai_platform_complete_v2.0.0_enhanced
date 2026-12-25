@@ -12,7 +12,7 @@ agent_proposals,v120_phase11_federated_agents.sql,126,True,True,True,True,True,,
 agent_queries,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,0,0
 agent_reputation_scores,v111_phase11_federated_agent_runtime.sql,117,True,True,True,True,True,,1,1,1,True,False,0,0
 agent_tool_audit,v126_agent_tool_audit.sql,132,True,True,True,True,True,,0,0,0,False,False,0,0
-alerts,v36_alerts.sql,40,True,True,False,False,True,,0,0,0,False,True,11,3
+alerts,v36_alerts.sql,40,True,True,False,False,True,,0,0,0,False,True,11,4
 approval_workflows,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,1,1
 as_applied_irrigation_observations,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,2,1
 as_applied_irrigation_receipts,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,4,2
@@ -62,7 +62,7 @@ decision_policies,v69_decision_policies.sql,74,True,True,False,False,True,,0,0,0
 decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,23,25
 detection_provenance,v239_detection_provenance.sql,236,True,True,True,True,True,,1,1,1,True,False,3,3
 device_commands_log,v20_automation_tables.sql,24,True,True,False,False,True,,0,0,0,False,True,5,2
-device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,4,1
+device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,5,1
 digital_twin_scenarios,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
 dispatch_decisions,v66_dispatch_decisions.sql,71,True,True,False,False,True,,0,0,0,False,True,9,5
 distributed_raster_jobs,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -99,12 +99,12 @@ farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,
 farm_ledger_erp_projection_outbox,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_ledger_inventory_projections,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
 farm_ledger_parties,v211_simple_farm_book.sql,215,True,True,True,True,True,,1,1,1,True,False,1,1
-farm_operation_ledger,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,5,1
+farm_operation_ledger,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,6,1
 farm_production_units,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_revenue_records,v101_farm_budget_costing.sql,106,True,True,True,True,True,,1,1,1,True,False,3,2
 farm_season_budget_lines,v101_farm_budget_costing.sql,106,True,True,True,True,True,,1,1,1,True,False,2,1
 farm_season_projects,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,5,0
-farm_water_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,5,1
+farm_water_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,6,1
 farms,v19_farms.sql,23,True,True,False,False,True,,2,2,2,True,True,10,1
 feature_definitions_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,0,1
 feature_lineage_registry,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -153,7 +153,7 @@ inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,T
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,2,1
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,0,1
-iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,11,1
+iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,13,1
 irrigation_battery_systems,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_edges,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_nodes,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
@@ -182,7 +182,7 @@ irrigation_machines,v168_irrigation_engineering_foundation.sql,173,True,True,Fal
 irrigation_mainlines,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_manual_execution_events,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,6,3
 irrigation_manual_execution_sources,v190_irrx1_authoritative_recommendation_provenance_lock.sql,195,True,True,True,True,True,,1,1,1,True,False,2,1
-irrigation_manual_executions,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,8,1
+irrigation_manual_executions,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,9,1
 irrigation_manual_ledger_reconciliations,v188_irrx1_verified_manual_as_applied_ledger_bridge.sql,193,True,True,True,True,True,,1,1,1,True,False,4,1
 irrigation_outcome_evidence,v181_irrigation_closed_loop_learning_production_certification.sql,186,True,True,False,False,True,,0,0,0,False,True,0,1
 irrigation_production_certifications,v181_irrigation_closed_loop_learning_production_certification.sql,186,True,True,False,False,True,,0,0,0,False,True,0,0
@@ -192,7 +192,7 @@ irrigation_pumps,v168_irrigation_engineering_foundation.sql,173,True,True,False,
 irrigation_pv_arrays,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_resource_reservation_events,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,2,2
 irrigation_resource_reservations,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,6,2
-irrigation_runs,v136_irrigation_runs.sql,142,True,True,True,True,True,,1,1,1,True,False,5,1
+irrigation_runs,v136_irrigation_runs.sql,142,True,True,True,True,True,,1,1,1,True,False,6,1
 irrigation_schedules,v25_irrigation.sql,29,True,True,False,False,True,,0,0,0,False,True,6,3
 irrigation_sprinkler_packages,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,1,0
 irrigation_sprinkler_zones,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,0,0
@@ -251,7 +251,7 @@ odoo_sync_log,v9_odoo_bridge.sql,8,False,False,False,False,False,,0,0,0,False,Fa
 odoo_sync_state,v9_odoo_bridge.sql,8,False,False,False,False,False,,0,0,0,False,False,1,1
 offline_dataset_versions_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,0,1
 offline_pending_ops,v92_offline_pending_ops.sql,97,True,True,True,True,True,,1,1,1,True,False,2,2
-offline_synced_operations,v15_offline_synced_operations.sql,19,True,True,False,False,True,,0,0,0,False,True,2,2
+offline_synced_operations,v15_offline_synced_operations.sql,19,True,True,False,False,True,,0,0,0,False,True,3,2
 ogc_conformance_runs,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
 onboarding_responses,v9_onboarding.sql,4,True,True,True,True,True,,1,1,1,False,False,1,1
 online_feature_values,v106_phase9_10_runtime_strengthening.sql,112,True,True,True,True,True,,1,1,1,True,False,0,1

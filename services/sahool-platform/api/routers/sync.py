@@ -31,6 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api import farm_scope, platform_runtime
 from api.api_models import SyncBatchRequest
+from api.offline_pending_db import same_operation, stored_operations
 from api.offline_sync_contracts import (
     build_sync_manifest,
     normalize_offline_operation,
@@ -73,6 +74,10 @@ SYNC_KIND_PERMISSIONS: dict[str, Permission | None] = {
 }
 
 _DENIED = object()
+
+# The id of the sent operation already names another one: made by somebody else, or with other
+# content. It is not carried out and not kept; the client sends it again under an id of its own.
+OP_ID_TAKEN = "op_id_taken"
 
 
 def sync_op_allowed(user: UserSchema, kind: str) -> bool:
@@ -177,10 +182,18 @@ async def sync(
     forbidden_status: dict[str, str] = {}
     queue_full_status: dict[str, str] = {}
     replayed_status: dict[str, str] = {}
+    taken_status: dict[str, str] = {}
     try:
         incoming = [normalize_offline_operation(raw_op) for raw_op in incoming_ops]
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    # The answer has one status for each id, so one id cannot name two operations of a batch.
+    named: dict[str, tuple] = {}
+    for sent in incoming:
+        what = (user.user_id, sent["kind"], sent["payload"])
+        first = named.setdefault(sent["op_id"], what) if sent["op_id"] else what
+        if first is not what and not same_operation(first, what):
+            raise HTTPException(400, detail="one offline operation id names two operations")
     # نطاق المزارع يُسأل قبل إدخال أيّ عمليّة؛ إن تعذّر ⇒ 503 والعمليّات تبقى عند العميل.
     try:
         off_farm = await farm_scope.refused_sync(
@@ -190,6 +203,15 @@ async def sync(
         raise
     except Exception as exc:  # noqa: BLE001
         raise _db_unavailable("المزامنة", exc) from exc
+    # LEGACY_OK: the queue in memory does not outlive a restart, so the ids already used are read
+    # as stored, before anything is queued.
+    stored: dict[str, dict] = {}
+    if named and platform_runtime._DB_POOL is not None:
+        try:
+            async with tenant_connection(user) as conn:
+                stored = await stored_operations(conn, sorted(named))
+        except Exception as exc:  # noqa: BLE001
+            raise _db_unavailable("المزامنة", exc) from exc
     for normalized, not_granted in zip(incoming, off_farm, strict=True):
         raw_kind = normalized["kind"]
         if not_granted or not sync_op_allowed(user, raw_kind):
@@ -215,6 +237,19 @@ async def sync(
 
         if normalized.get("op_id"):
             existing = _OFFLINE_QUEUE.find_operation(tenant_id, normalized["op_id"])
+            what = (user.user_id, kind, normalized["payload"])
+            known = stored.get(normalized["op_id"])
+            if (known and not same_operation(known["operation"], what)) or (
+                existing is not None
+                and not same_operation((existing.user_id, existing.kind, existing.payload), what)
+            ):
+                op_ids.append(normalized["op_id"])
+                taken_status[normalized["op_id"]] = OP_ID_TAKEN
+                continue
+            if existing is None and known and known["synced"]:
+                op_ids.append(normalized["op_id"])
+                replayed_status[normalized["op_id"]] = "synced"
+                continue
             if existing is not None:
                 if existing.status == SyncStatus.QUEUED:
                     # إعادة إرسال idempotent لعمليّة ما تزال معلّقة: لا نكرّر الإدراج ولا نُعلّمها
@@ -293,13 +328,31 @@ async def sync(
         async with tenant_connection(user) as conn:
             # إدامة الطابور المعلّق أوّلاً: تنجو العمليّات من إعادة تشغيل العمليّة
             # حتّى لو فشلت مزامنتها الآن (idempotent على op_id ⇒ لا تكرار).
+            kept: set[str] = set()
             for op in batch:
                 try:
                     async with conn.transaction():  # savepoint
                         await enqueue_pending(conn, op=op, tenant_id=tenant_id)
+                    kept.add(op.op_id)
                 except Exception as exc:  # noqa: BLE001 — fail-safe: الذاكريّ يبقى مرجعاً
                     logging.warning("sync: pending enqueue failed for %s: %s", op.op_id, exc)
+            # The insert leaves an id that is in use alone: one taken since the first question, or
+            # by another tenant, whose row cannot be read here.
+            try:
+                owners = await stored_operations(conn, sorted(kept)) if kept else {}
+            except Exception as exc:  # noqa: BLE001 — they stay queued and are asked about again
+                raise _db_unavailable("المزامنة", exc) from exc
             for op in batch:
+                if op.op_id in kept and (
+                    op.op_id not in owners
+                    or not same_operation(
+                        owners[op.op_id]["operation"], (op.user_id, op.kind, op.payload)
+                    )
+                ):
+                    # LEGACY_OK: not kept in memory either, the id is the other operation's.
+                    _OFFLINE_QUEUE.discard(tenant_id, op)
+                    op_status[op.op_id] = OP_ID_TAKEN
+                    continue
                 # مطالبة ذرّيّة pending→processing: عامل واحد فقط يفوز بالصفّ (حارس
                 # تنفيذ مزدوج عند تزامن مزامنتَين على العمليّة نفسها). فشل المطالبة
                 # (صفّ مُطالَب سلفاً/نهائيّ processed·failed/لم يُدَم بعد) ⇒ نتخطّى الأثر
@@ -385,10 +438,13 @@ async def sync(
         )
 
     conflicted = sum(status == "conflict" for status in op_status.values())
+    # Last: the operation that owns the id may have been carried out in this same request.
+    op_status.update(taken_status)
+    taken = sum(status == OP_ID_TAKEN for status in op_status.values())
     duration_ms = round((datetime.now(UTC) - started).total_seconds() * 1000, 2)
     if not batch and not forbidden and not queue_full and replayed_status:
         if all(v == "synced" for v in replayed_status.values()):
-            reason = "✅ عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
+            reason = f"{'⚠️' if taken else '✅'} عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
         else:
             replayed_failed = sum(1 for v in replayed_status.values() if v == "failed")
             replayed_synced = sum(1 for v in replayed_status.values() if v == "synced")
@@ -400,13 +456,15 @@ async def sync(
             if replayed_failed:
                 parts.append(f"{replayed_failed} فاشلة")
             reason = f"⚠️ إعادة إرسال منتهية: {'، '.join(parts)}"
+    elif not batch and taken and not forbidden and not queue_full:
+        reason = "⚠️ لم تُنفَّذ أيّ عمليّة"
     elif not batch and not forbidden and not queue_full:
         reason = "✅ لا عمليّات معلّقة للـsync"
     elif not batch and queue_full and not forbidden:
         reason = f"⚠️ طابور المزامنة ممتلئ: تعذّر قبول {queue_full} عمليّة"
     elif not batch:
         reason = f"⛔ {forbidden} عمليّة مرفوضة لنقص الصلاحية"
-    elif pending_retry == 0 and conflicted == 0 and queue_full == 0:
+    elif pending_retry == 0 and conflicted == 0 and queue_full == 0 and taken == 0:
         reason = f"✅ {synced} عمليّة sync بنجاح"
     else:
         reason = f"⚠️ {synced} sync، {pending_retry} معلّقة لإعادة المحاولة"
@@ -416,6 +474,8 @@ async def sync(
         reason += f"، {forbidden} مرفوضة لنقص الصلاحية (403)"
     if queue_full and (batch or forbidden):
         reason += f"، {queue_full} مرفوضة لامتلاء الطابور"
+    if taken:
+        reason += f"، {taken} بمعرّف مستعمَل لعمليّة أخرى: أعِد إرسالها بمعرّف جديد"
     if superseded:
         reason += f" (+{superseded} مُلغاة بـsupersession)"
 
@@ -433,6 +493,8 @@ async def sync(
         "applied": applied,
         # رُفضت لنقص صلاحية الدور (لم تُدوَّن ولم تُطبَّق) — op_status = "forbidden".
         "forbidden": forbidden,
+        # المعرّف لعمليّة أخرى (شخص آخر أو محتوى آخر): لم تُنفَّذ ولم تُحفَظ.
+        "op_id_taken": taken,
         "superseded": superseded,
         "duration_ms": duration_ms,
         "reason_ar": reason,

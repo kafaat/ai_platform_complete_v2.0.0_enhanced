@@ -36,6 +36,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import time
 import urllib.request
 import uuid
 from pathlib import Path
@@ -995,21 +996,24 @@ class _Broker:
         return self.log.read_text(encoding="utf-8", errors="replace")
 
 
-async def _until_ready(b: _Broker) -> None:
+async def _until_ready(b: _Broker, seconds: float = 20.0) -> None:
     """Wait for the server. Between choosing a port and binding it another process can take it:
-    that one failure starts the server again on a new port; any other fails with its log."""
+    that one failure starts the server again on a new port; any other fails with its log.
+    Each start has the whole time to itself: a loaded runner needed more than 4 s for two."""
     restarts = 0
-    for _ in range(200):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
         if b.proc.poll() is not None:
             if "address already in use" in b.log_text() and restarts < 3:
                 restarts += 1
                 b.start()
+                until = time.monotonic() + seconds
                 continue
-            pytest.fail(b.log_text())
+            pytest.fail(f"the broker ended with {b.proc.returncode}: {b.log_text()}")
         if "Server is ready" in b.log_text():
             return
         await asyncio.sleep(0.02)
-    pytest.fail(b.log_text())
+    pytest.fail(f"no broker after {seconds:g} s and {restarts} restarts: {b.log_text()}")
 
 
 @pytest.fixture

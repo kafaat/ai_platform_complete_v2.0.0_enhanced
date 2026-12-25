@@ -50,6 +50,8 @@ except ImportError:
     httpx = pytest.importorskip("httpx", reason="httpx is not installed")
     pytest.importorskip("uvicorn", reason="uvicorn is not installed")
 
+from shared import automatic_irrigation_run as automatic_run  # noqa: E402
+
 # Refuses to import (instead of skipping) under the certification switch without the two DSNs.
 from tests_v9.test_automatic_as_applied_producer_live_pg import (  # noqa: E402
     _EFFICIENCY_PCT,
@@ -138,6 +140,9 @@ def decision_service():
                 "DATABASE_URL": dsn(_APP_DSN),
                 "DECISION_SERVICE_SOR_ENABLED": "true",
                 "DECISION_SERVICE_AUTH_TOKEN": TOKEN,
+                # A sealed run (ADR-0060) may start; an ordinary plan is executed as before.
+                automatic_run.FLAG: "1",
+                automatic_run.RUNNER_FLAG: "1",
             },
         )
         url = f"http://127.0.0.1:{port}"

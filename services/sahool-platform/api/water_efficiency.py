@@ -24,6 +24,7 @@ from api.water_ledger_auto import (
     applied_water_status,
     irrigation_known,
     ledger_notes_from_decision,
+    reported_rain,
 )
 from api.water_ledger_compute import IRRIGATION_SOURCE_FARM_LEDGER, parse_ledger_date
 from api.water_ledger_inputs import (
@@ -146,12 +147,14 @@ def compute_water_efficiency(entries, *, date_from=None, date_to=None) -> dict:
         rain = _num(e.get("rain_mm"))
         source = e.get("rain_source")
         # A manual numeric entry can predate provenance; worker forecasts (including zero)
-        # and assumed precipitation are not recorded rainfall. Reuse the owner's vocabulary.
+        # and assumed precipitation are not recorded rainfall. Reuse the owner's vocabulary. What a
+        # person stated on the worker's day is, also over a note that the day's rain was assumed.
+        stated = reported_rain(e) is not None
         if (
             rain is None
             or rain < 0
-            or "precipitation_assumed_zero" in (notes or ())
-            or (source is None and automatic)
+            or (not stated and "precipitation_assumed_zero" in (notes or ()))
+            or (source is None and automatic and not stated)
             or (
                 source is not None
                 and (not isinstance(source, str) or source not in RAIN_SOURCES_RECORDED)
