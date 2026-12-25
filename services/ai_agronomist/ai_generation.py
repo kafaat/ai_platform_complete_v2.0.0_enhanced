@@ -970,6 +970,11 @@ def _parse_provider_arguments(
 def _provider_call(
     call_id: Any, name: str, params: dict[str, Any] | None, *, complete: bool
 ) -> dict[str, Any]:
+    # Decoded arguments (including Anthropic input) can still contain non-JSON numbers.
+    # Do not echo those parameters into the next provider request: the transport would
+    # reject them even after the governed loop correctly refused the tool.
+    if params is not None and tool_governance.malformed_arguments_reason({"params": params}):
+        params = None
     call: dict[str, Any] = {"id": call_id, "tool": name, "params": params or {}}
     if params is None:
         call[tool_governance.ARGUMENTS_MALFORMED_MARKER] = True

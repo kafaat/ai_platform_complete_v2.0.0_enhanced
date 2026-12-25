@@ -508,9 +508,28 @@ def decision_replay_mismatch(existing: Any, payload: Any) -> str | None:
     return None
 
 
+def _require_persisted_advice_receipt(carrier_key: str, *, tenant_id: str, payload: Any) -> None:
+    """Apply ADR-0055 before a direct persistence call can touch the database."""
+    from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys, check_stamped_receipt
+
+    # HTTP models retain undeclared keys; direct callers may use a plain attribute record.
+    beside = (
+        payload.beside(carrier_key)
+        if isinstance(payload, KeepsUndeclaredKeys)
+        else {key: value for key, value in vars(payload).items() if key != carrier_key}
+    )
+    check_stamped_receipt(
+        getattr(payload, carrier_key),
+        tenant_id=tenant_id,
+        field_id=payload.field_id,
+        beside=beside,
+    )
+
+
 async def persist_decision_record(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
+    _require_persisted_advice_receipt("decision_value", tenant_id=tenant_id, payload=payload)
     # WX-10.7: a candidate carries operational review state in dedicated columns (not jsonb).
     is_candidate = payload.stage == "candidate"
     review_state = "pending_approval" if is_candidate else None
@@ -661,6 +680,7 @@ async def persist_decision_record(
 async def persist_dispatch_decision(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
+    _require_persisted_advice_receipt("command", tenant_id=tenant_id, payload=payload)
     conn = await _connect()
     try:
         async with conn.transaction():

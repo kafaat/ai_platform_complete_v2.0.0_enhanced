@@ -256,3 +256,72 @@ def test_dispatch_command_citing_advice_needs_the_receipt(client):
     assert http.post("/v1/dispatch/decisions", headers=_headers(), json=body).status_code == 200
     plain = {**body, "command": None}
     assert http.post("/v1/dispatch/decisions", headers=_headers(), json=plain).status_code == 200
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+@pytest.mark.parametrize(
+    "case", ["missing", "wrong_tenant", "wrong_field", "undeclared", "advisor"]
+)
+@pytest.mark.parametrize("typed", [True, False])
+def test_direct_persistence_refuses_unverified_advice_before_connection(
+    monkeypatch, kind, case, typed
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    import main
+    import persistence
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    body = {"field_id": FIELD, carrier_key: {"advice_receipt_id": RECEIPT}}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    if case == "wrong_tenant":
+        body[carrier_key]["advice_audit_receipt"] = _stamp(tenant_id=OTHER)
+    elif case == "wrong_field":
+        body[carrier_key]["advice_audit_receipt"] = _stamp(field_id="other")
+    elif case == "undeclared":
+        body[carrier_key] = {}
+        body["extra_input"] = {"advice_receipt_id": RECEIPT}
+    elif case == "advisor":
+        body[carrier_key] = {}
+        body["created_by"] = "service:ai_agronomist"
+
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    payload = model(**body) if typed else SimpleNamespace(**{**model(**body).model_dump(), **body})
+    # Nothing listens there: reaching for the database would raise OSError, not the refusal.
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(AdviceReceiptRefused):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+@pytest.mark.parametrize("verified", [True, False])
+def test_direct_persistence_keeps_verified_and_non_advice_paths(monkeypatch, kind, verified):
+    import asyncio
+
+    import main
+    import persistence
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    body = {"field_id": FIELD, carrier_key: {}}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    if verified:
+        body[carrier_key] = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp()}
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(OSError):  # past the receipt check, at the database that is not there
+        asyncio.run(write(tenant_id=TENANT, payload=model(**body), decision_id="test-id"))

@@ -459,3 +459,33 @@ async def _generate(fetched, audits):
         audit_saver=audits.append,
         timestamp="2026-12-23T00:00:00Z",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")], ids=str)
+async def test_decoded_nonfinite_messages_input_returns_serializable_refusal(monkeypatch, number):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("AI_PROVIDER", "anthropic")
+    monkeypatch.setenv("AI_MODEL", "claude-sonnet-4-5")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    answers = [
+        _messages_data(NO_REQUIRED, {"zones": [{"rate": number}]}),
+        {"stop_reason": "end_turn", "content": [{"type": "text", "text": "بلا نتيجة الأداة"}]},
+    ]
+    sent = []
+
+    class Client(_MalformedThenAnswer):
+        async def post(self, endpoint, headers=None, json=None):
+            # Real httpx rejects NaN/Infinity when serializing request JSON.
+            G.httpx.Request("POST", "https://example.invalid", json=json)
+            sent.append(json)
+            return _Resp(answers.pop(0))
+
+    monkeypatch.setattr(G.httpx, "AsyncClient", Client)
+    fetched, audits = [], []
+    gen = await _generate(fetched, audits)
+    assert fetched == [] and answers == []
+    assert gen is not None and gen.text == "بلا نتيجة الأداة"
+    assert gen.tool_calls[0]["reason"] == "tool_arguments_malformed"
+    assert [a["result"]["reason"] for a in audits] == ["tool_arguments_malformed"]
+    assert len(sent) == 2

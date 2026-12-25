@@ -11580,3 +11580,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** العلاج في #2087 (`24da7fbc2`)، ويدخل `main` مع هذا السطر في حامل واحد. نقل حالة الفجوة في الجدول قرار المالك.
 - **العلاج:** سعة كلّ عقدة على المسار تُفحَص بالتدفّق الذي وُقّع به البرنامج، والحجم يبقى محجوزاً بمتوسّطه. فالصمّامان في القياس أعلاه يُرفَضان (`CONCURRENT_LOAD_EXCEEDED`).
 - **ما بقي:** الخطّة العاديّة والريّ اليدويّ لا يحملان تدفّقاً موقَّعاً، فيُحسَبان بالمتوسّط كما كانا. وكذلك برنامجٌ حُجز قبل هذه القاعدة.
+
+## TRUST-RECEIPT-AT-THE-STORE-01 — إيصالُ النصيحة يُفحَص عند الكتابة نفسها، ومعاملاتُ الأداة الفاسدة لا تعود إلى المزوّد
+
+- **المصدر:** حزمة متابعة الثقة A9 على `717ca9f01`، 2026-12-25. الحالة: **أُصلح في الفرع، لا دمج ولا نشر.**
+- `persist_decision_record` و`persist_dispatch_decision` في `services/decision-service/persistence.py` ترفضان نصيحةً بلا إيصال مطابق قبل أيّ اتّصال بالقاعدة. كان الفحصُ في مسارَي HTTP وحدَهما. هذا بندُ فحص SoR من `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`؛ وبقيّةُ مساراته مفتوحة.
+- `_provider_call` في `services/ai_agronomist/ai_generation.py` لا يُعيد معاملاتٍ فيها NaN أو Infinity أو تداخلٌ مفرط: كان ردُّ الرفض نفسُه يفشل عند إرساله إلى المزوّد.
+- **الشاهد:** `services/decision-service/tests/test_advice_receipt_gate.py` و`tests_v9/test_tool_arguments_malformed_safe01.py`؛ على main تفشل 20 حالة و3 حالات.
+- **باقٍ:** الختمُ غيرُ موقَّع (`ADVICE-RECEIPT-STAMP-UNSIGNED-01`)، والمفاتيحُ المكرّرة في JSON تُدمَج قبل الفحص.
