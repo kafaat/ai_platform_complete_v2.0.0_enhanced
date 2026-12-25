@@ -146,6 +146,8 @@ it.each([
   ['stored from another tab with a maintenance record', { ...planned, maintenance_id: 'mnt_9' }, 'استبدال الوصلة'],
   ['refused, for one stored from another tab', planned, 'استبدال الوصلة',
     refuse('finding_revision_conflict'), 'تغيّرت المخالفة منذ فتحها'],
+  ['refused, because the account was stopped', null, 'استبدال الوصلة',
+    refuse('account_inactive_or_role_changed'), 'حسابك موقوف أو تغيّر دوره'],
   ['stored by somebody else', { ...planned, actor: '9' }, 'استبدال الوصلة'],
   ['not stored', null, 'استبدال الوصلة'],
 ])('a plan whose answer was lost does not stay ready to be sent again when it was %s', async (_name, event, left, answered: Error = new Error('lost'), said = 'تعذّر تأكيد الإجراء') => {
@@ -217,8 +219,11 @@ it('asks for the maintenance record before work on equipment is confirmed, and r
   write('رقم سجل الصيانة', 'صيانة ٩');
   expect(screen.getByRole('alert')).toHaveTextContent('أحرف لاتينية وأرقام');
   expect(button).toBeDisabled();
-  write('رقم سجل الصيانة', 'mnt_9');
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  for (const accepted of ['MNT-2026-9', 'mnt_9']) {
+    write('رقم سجل الصيانة', accepted);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(button).toBeEnabled();
+  }
   const reads = get.mock.calls.filter(([url]) => url === list + '/f-1').length;
   const post = vi.spyOn(kongApi, 'post').mockRejectedValue(refuse('maintenance_not_for_finding_equipment'));
   fireEvent.click(button);
