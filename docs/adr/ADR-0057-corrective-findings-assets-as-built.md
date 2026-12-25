@@ -106,8 +106,8 @@ What it did not hold:
   severity, and the notification agent prints neither them nor the finding, as for every
   `alert.created`. The finding's named owner is not addressed in person. A pass can be up to an
   hour late.
-- `api/routers/policy_learning.py` counts a resolved alert as useful to people. The alerts resolved by this
-  job are counted there too, under the type `other`.
+- `api/routers/policy_learning.py` counts a resolved alert as useful to people. The alerts of this job are
+  not counted there, whatever their state: no threshold made them, and the job itself resolves them.
 - A writer with raw SQL can post-date `recorded_at` on inspection evidence (v274 does not set it),
   and so make old evidence look newer than the action. The inspection routes never write it.
 - The parent-cycle check relies on READ COMMITTED, which the service uses. Two writers under

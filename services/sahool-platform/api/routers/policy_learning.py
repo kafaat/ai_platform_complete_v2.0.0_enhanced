@@ -28,6 +28,9 @@ router = APIRouter()
 _USEFUL_STATUSES = ("acknowledged", "resolved")
 # سقف أمان للقراءة (تجنّب over-fetch على تاريخ تنبيهات طويل).
 _MAX_OUTCOMES = 5000
+# تنبيهات المواعيد المتأخّرة (scheduler.alert_overdue_findings) لا تُنتجها عتبة، والمهمّة نفسها
+# تغلقها؛ فحالتها لا تقول شيئاً عن نفع عتبة، ولا تأخذ مكاناً من سقف القراءة.
+_FROM_A_RULE = "NOT starts_with(alert_id, 'alr_cf_')"
 
 
 @router.get("/api/v1/policy-learning/threshold-suggestions")
@@ -45,7 +48,7 @@ async def threshold_suggestions(
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
                 "SELECT alert_type, status FROM alerts "
-                f"WHERE tenant_id = $1::uuid AND {ON_VISIBLE_ALERT} "
+                f"WHERE tenant_id = $1::uuid AND {ON_VISIBLE_ALERT} AND {_FROM_A_RULE} "
                 "ORDER BY created_at DESC LIMIT $2",
                 str(getattr(user, "tenant_id", "")),
                 _MAX_OUTCOMES,
