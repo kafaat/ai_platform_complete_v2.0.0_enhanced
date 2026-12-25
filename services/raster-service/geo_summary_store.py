@@ -8,6 +8,7 @@ import ndvi_batch
 from raster_security_context import REQ_TENANT
 
 _readers = {}
+_WAIT = 0.75
 _log = logging.getLogger("raster-service.prepared")
 
 
@@ -28,11 +29,18 @@ def serve_snapshots(secret, fetch):
 
 async def _load(tenant, reader):
     """One read of the file and one installation, whoever still waits for it."""
-    secret, fetch, _, _ = reader
+    secret, fetch, _, late = reader
+    loop = asyncio.get_running_loop()
+    limit = loop.time() + _WAIT
     try:
         payload = await fetch(tenant)
-        if _readers.get(asyncio.get_running_loop()) is not reader:
+        if _readers.get(loop) is not reader:
             return 0  # closed, or opened again, while the disk was answering
+        if loop.time() > limit:
+            # Its file may have been replaced or withdrawn meanwhile: the next request reads it.
+            if asyncio.current_task() in late:
+                return 0  # already reported
+            raise TimeoutError
         if payload is None:
             ndvi_batch.forget_snapshots(tenant)
             return 0
@@ -49,7 +57,7 @@ async def warm_tenant(tenant):
         return 0
     _, _, reading, late = reader
     # While a read that somebody has already waited for in vain is still out, the volume hangs:
-    # nobody waits again. Once it is back, its bytes are used and the volume with it.
+    # nobody waits again. Once it is back, the volume is used again.
     if late:
         return 0
     task = reading.get(tenant)
@@ -62,7 +70,7 @@ async def warm_tenant(tenant):
 
         task.add_done_callback(answered)
     # Waiting this way, a request that is cancelled does not take the shared read along.
-    await asyncio.wait({task}, timeout=0.75)
+    await asyncio.wait({task}, timeout=_WAIT)
     if task.done():
         return 0 if task.cancelled() else task.result()
     if task not in late:

@@ -634,8 +634,9 @@ def test_a_hanging_volume_is_waited_for_once(tmp_path, monkeypatch):
                 assert len(started) == 1
                 back.set()
                 await asyncio.sleep(0.2)
-                # The late answer is not thrown away, and the volume is used again.
-                assert len(started) == 1 and len(ndvi_batch._prepared[tenant][1]) == 1
+                # The late bytes are not used; the volume is.
+                assert tenant not in ndvi_batch._prepared
+                assert (await timed(tenant))[0] == 1 and len(started) == 2
                 # Requests that arrive together share one read of the file.
                 started.clear()
                 await asyncio.gather(*(timed(tenant) for _ in range(20)))

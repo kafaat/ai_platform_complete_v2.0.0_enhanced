@@ -185,3 +185,30 @@ def test_closing_does_not_cancel_the_request_that_waits(monkeypatch):
         assert await waiting == 0
 
     _shared(monkeypatch, work)
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_bytes_after_the_time_limit_are_not_used(monkeypatch, asked):
+    """The file may have been replaced or withdrawn while the disk hung; the next request reads it."""
+    calls = []
+
+    async def work(secret, warm):
+        async def fetch(tenant):
+            calls.append(tenant)
+            if len(calls) == 1:
+                await asyncio.sleep(1)
+            return _signed(secret, tenant, 0.25 * len(calls))
+
+        with serve_snapshots(secret, fetch):
+            request = warm("a")
+            if asked:
+                assert await request == 0
+            else:
+                await asyncio.sleep(0.01)
+                request.cancel()
+            await asyncio.sleep(1.1)
+            assert not ndvi_batch._prepared
+            assert await warm("a") == 1 and calls == ["a", "a"]
+            assert ndvi_batch._prepared["a"][1][bytes(32)]["mean"] == 0.5
+
+    _shared(monkeypatch, work)
