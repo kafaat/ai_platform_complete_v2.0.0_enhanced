@@ -59,8 +59,9 @@ def _ground_pixel_size_m(crs, transform, shape) -> tuple[float, float] | None:
             ys = [y_c, y_c + col_step[1], y_c + row_step[1]]
             lon, lat = reproject(crs_obj, "EPSG:4326", xs, ys)[:2]
             lat_c = lat[0]
-            col_step = (lon[1] - lon[0], lat[1] - lat[0])
-            row_step = (lon[2] - lon[0], lat[2] - lat[0])
+            # Around the 180th meridian one of them can read -180: the short way is the step.
+            col_step = (math.remainder(lon[1] - lon[0], 360.0), lat[1] - lat[0])
+            row_step = (math.remainder(lon[2] - lon[0], 360.0), lat[2] - lat[0])
         elif crs_obj.is_geographic:
             _unit, radians_per_unit = crs_obj.units_factor
             deg_per_unit = math.degrees(float(radians_per_unit))
