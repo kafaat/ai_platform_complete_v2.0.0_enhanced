@@ -532,7 +532,7 @@ async def test_a_mark_left_out_is_not_near_any_cell(farm):
 @pytest.mark.parametrize("line_end", ["\n", "\r", "\v", "\x85", "\u2028"])
 @pytest.mark.parametrize(
     "where",
-    "budget misspelled top other_name value list nested text key rows cells".split(),
+    "budget misspelled top other_name value list nested text key keys rows cells".split(),
 )
 async def test_no_refusal_echoes_a_survey(farm, where, line_end):
     lines = _payload()["earthworks_cost_scenario"]["survey_csv"].splitlines()
@@ -546,6 +546,7 @@ async def test_no_refusal_echoes_a_survey(farm, where, line_end):
         "value": {**budget, "area_ha": survey},
         "text": survey,
         "key": {**budget, "costs": {survey: "many"}},
+        "keys": {**budget, "costs": {line[:40]: "many" for line in lines}},
         "list": [{"survey_csv": survey}],
         "nested": {**budget, "lifecycle_scenario": {"survey_csv": survey}},
         "rows": {"survey_csv": lines},
@@ -554,6 +555,7 @@ async def test_no_refusal_echoes_a_survey(farm, where, line_end):
     response = await farm.post(farm.owner, body)
     assert response.status_code == 422, response.text
     assert "BASE-A" not in response.text
+    assert not [line for line in lines[1:] if line.split(",")[0] + "," in response.text]
     assert all(error["loc"] and error["msg"] for error in response.json()["detail"])
 
 
@@ -577,3 +579,17 @@ async def test_a_short_budget_is_told_what_it_sent(farm):
     response = await farm.post(farm.owner, {"area_ha": "many"})
     assert response.status_code == 422
     assert "many" in [error.get("input") for error in response.json()["detail"]]
+
+
+@pytest.mark.parametrize("size, repeated", [(300, True), (301, False)])
+async def test_only_a_request_of_300_characters_is_repeated(farm, size, repeated):
+    word = "m" * (size - len(repr({"area_ha": ""})))
+    response = await farm.post(farm.owner, {"area_ha": word})
+    assert response.status_code == 422 and (word in response.text) is repeated
+
+
+@pytest.mark.parametrize("size, repeated", [(40, True), (41, False)])
+async def test_only_a_name_of_40_characters_is_repeated(farm, size, repeated):
+    response = await farm.post(farm.owner, {"costs": {"x" * size: "many"}})
+    assert response.status_code == 422
+    assert any("x" * size in error["loc"] for error in response.json()["detail"]) is repeated

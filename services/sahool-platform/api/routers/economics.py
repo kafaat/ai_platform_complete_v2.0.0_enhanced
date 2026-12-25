@@ -55,6 +55,14 @@ _ECHOED_REQUEST = 300
 _ECHOED_NAME = 40
 
 
+def _repeatable(step, *, echo: bool) -> bool:
+    """Whether a refusal may repeat this part of a path. The caller chose some of these names, and in
+    a long request a name with two digits can be a mark of the survey; no field here has two."""
+    if isinstance(step, int):
+        return True
+    return len(step) <= _ECHOED_NAME and (echo or sum(map(str.isnumeric, step)) < 2)
+
+
 def _budget_errors(exc: RequestValidationError, *, echo: bool) -> RequestValidationError:
     """The budget's own errors, at the paths its callers know (``body.total_cost``).
 
@@ -71,7 +79,7 @@ def _budget_errors(exc: RequestValidationError, *, echo: bool) -> RequestValidat
             continue
         if FeasibilityRequest.__name__ in model:
             path = path[1:]
-        path = [step if len(str(step)) <= _ECHOED_NAME else "…" for step in path]
+        path = [step if _repeatable(step, echo=echo) else "…" for step in path]
         kept = error if echo else {key: error[key] for key in ("type", "msg")}
         details.append({**kept, "loc": (where, *path)})
     return RequestValidationError(details, body=exc.body)
