@@ -85,13 +85,12 @@ JWT_SECRET = "farm180-journey-" + uuid.uuid4().hex
 # 51.2 -> 49.6 mm. Of the 120 m3 reserved, 100 are used and 20 go back to the aquifer.
 A_DOSE_MM, A_DOSE_M3, A_USED_M3, A_STORED_MM = 3.0, 120, 100, 2.0
 # Field B, 56 ha, by a person: a light daily pivot pass. Depletion 2 mm (the test's own shallow
-# root zone), refill 1.6 mm net. The only plan form that works today takes that figure as the
-# depth to pump: 1.6 x 56 x 10 = 896 m3 (2 mm and 1120 m3 were needed), 128 m3/h over 7 hours.
-# The day's share cannot serve A and B at once: 997 - 120 = 877 < 896. It can once A has settled
-# at what it used: 997 - 100 = 897 >= 896. The 20 m3 returned are what lets B in.
-B_REFILL_MM, B_M3, B_USED_M3 = 1.6, 896, 880
-B_GROSS_M3 = 1120
-SHARE_M3 = 997
+# root zone), refill 1.6 mm net, so 1.6 / 0.80 = 2 mm are pumped: 2 x 56 x 10 = 1120 m3, which is
+# 160 m3/h over 7 hours. The meter reads 1100 m3: 1100 / 560 = 1.964 mm gross, 1.571 mm stored.
+# The day's share cannot serve A and B at once: 1221 - 120 = 1101 < 1120. It can once A has settled
+# at what it used: 1221 - 100 = 1121 >= 1120. The 20 m3 returned are what lets B in.
+B_REFILL_MM, B_GROSS_MM, B_M3, B_USED_M3 = 1.6, 2.0, 1120, 1100
+SHARE_M3 = 1221
 ROUNDING = Decimal("0.01")  # a reserved flow is rounded up to 1e-4 m3/h
 
 # ── what no code carries from one step to the next ──────────────────────────────────────────
@@ -112,8 +111,9 @@ CARRIED = {
         "decision-service main.py:1592 _refuse_malformed_snapshot_ids",
     ),
     "close": (
-        "the CLOSE, through a second decision, approval, plan and authorization",
-        "ADR-0048: the server sends no CLOSE when the duration ends",
+        "the CLOSE, through a second decision, approval, plan and authorization, because the runs"
+        " here are placed in the past",
+        "the actuator sends it itself when FEATURE_ACTUATOR_END_CLOSE is on",
     ),
     "no_other_water_today": (
         "a person's report of 0 mm, without which the next day has no advice",
@@ -252,7 +252,9 @@ class Farm(WellWorld):
             await super().__aexit__(*exc)
 
     async def _field(self, key: str, field: str, tag: str):
-        """One field with its season, valve and three computed ledger days (depletion mm)."""
+        """One field with its season, valve and three ledger days (depletion mm): the balance a
+        person entered, which every field needs before its first automatic irrigation, and two
+        days the worker computed on it."""
         if key != "A":  # A's row, valve, meter and ledger days come from the shared harness
             await self.admin.execute(
                 "INSERT INTO fields (field_id, name, tenant_id, lat, lon, crop, area_ha,"
@@ -291,7 +293,7 @@ class Farm(WellWorld):
                 "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm,"
                 " deficit_mm, decision, confidence, created_by, etc_mm, irrigation_mm, rain_mm,"
                 " rain_source, taw_mm, raw_mm) VALUES ($1::uuid, $2, $3, $4, $4,"
-                " $7, 0.7, 'water-balance-auto', 4.0, 0, 0, 'station_observed', $5, $6)",
+                " $7, 0.7, $8, $9, 0, 0, 'station_observed', $5, $6)",
                 self.tenant,
                 field,
                 # canonical_water_state.py refuses a row dated after today in UTC, which the
@@ -300,9 +302,9 @@ class Farm(WellWorld):
                 depletion,
                 taw,
                 raw,
-                "auto:bootstrap_assumed_field_capacity"
-                if days_ago == days[0]
-                else "auto:daily_balance",
+                None if days_ago == days[0] else "auto:daily_balance",
+                "farm180-operator" if days_ago == days[0] else "water-balance-auto",
+                0.5 if key == "B" else 4.0,
             )
 
     async def _pipes(self):
@@ -507,7 +509,7 @@ class Farm(WellWorld):
     async def prepared(self, key, *, mm, opened, zones=None) -> tuple[dict, dict]:
         """Advice, a person's approval, a plan and an authorization for one opening."""
         advice = await self.advice(key, submit=True)
-        assert advice["approval_state"] == "pending_approval", advice
+        assert advice.get("approval_state") == "pending_approval", advice
         review = await self.review(advice["decision_id"])
         self.carried += ["dose", "window", "valve", "evidence_ids"]
         req = await self.authorize(
@@ -533,7 +535,8 @@ class Farm(WellWorld):
         return req
 
     async def close_request(self, key) -> dict:
-        """Nothing in the product asks for a CLOSE: the test records the decision itself."""
+        """A person's CLOSE, through a decision of its own: the run it ends lies in the past, so
+        the actuator's own CLOSE at the end of the duration (its test is below) is not asked."""
         self.carried.append("close")
         tag = f"close-{uuid.uuid4().hex}"
         recorded = await self._post(
@@ -560,7 +563,7 @@ class Farm(WellWorld):
         return req
 
     # ── a person irrigates field B ──
-    async def manual_plan(self, *, hours=7, m3=B_M3) -> str:
+    async def manual_plan(self, *, hours=7, m3=B_M3, depth=B_GROSS_MM, expect=200):
         """Advice, approval and plan of field B, and the execution of it for the operator."""
         now = dt.datetime.now(UTC)
         window = (now - 4 * MIN, now + hours * HOUR)
@@ -582,13 +585,16 @@ class Farm(WellWorld):
                     "field_id": self.fields["B"],
                     "season_id": self.seasons["B"],
                     "system_id": "farm180-pivot",
-                    "target_depth_mm": B_REFILL_MM,
+                    "target_depth_mm": depth,
                     "target_volume_m3": m3,
                     "water_truth_digest": "e" * 64,  # any 64 hex digits are accepted
                 },
                 "idempotency_key": f"m-{advice['decision_id']}",
             },
+            expect=expect,
         )
+        if expect != 200:
+            return plan
         self.manual_plan_id = plan["execution_plan_id"]
         created = await self.call(
             "operator",
@@ -722,7 +728,7 @@ class Farm(WellWorld):
         return await self.admin.fetch(
             "SELECT event_id::text, event_type, tenant_id::text, payload FROM events"
             " WHERE tenant_id = $1 AND event_type = 'irrigation.execution.completed'"
-            " AND payload ->> 'execution_plan_id' = $2",
+            " AND $2 IN (entity_id, payload ->> 'execution_plan_id')",
             self.ctx["tenant"],
             plan_id,
         )
@@ -887,10 +893,10 @@ async def test_an_unmeasured_run_changes_no_number_and_withholds_the_next_advice
     assert after["inputs"]["applied_water_status"] == "volume_untracked"
     assert after["inputs"]["depletion_upper_bound_mm"] == 64.0
     # The water is not lent to anybody else: it stays reserved, with nothing booked.
-    # 997 = 100 settled (A) + 120 held (C) + 0 unbooked + 777 remaining.
+    # 1221 = 100 settled (A) + 120 held (C) + 0 unbooked + 1001 remaining.
     used, reserved, unbooked, left = await farm.aquifer("C")
     assert (used, unbooked) == (A_USED_M3, 0) and abs(reserved - A_DOSE_M3) < ROUNDING
-    assert abs(left - 777) < ROUNDING
+    assert abs(left - 1001) < ROUNDING
 
 
 # ── 3. one aquifer, two fields ──────────────────────────────────────────────────────────────
@@ -912,13 +918,13 @@ async def test_the_water_returned_by_one_field_is_what_lets_the_other_start(farm
     used, reserved, _, _ = await farm.aquifer("B")
     assert used == A_USED_M3 and abs(reserved - B_M3) < ROUNDING
 
-    # B runs and its meter reads 880 m3: 16 more go back.
+    # B runs and its meter reads 1100 m3: 20 more go back.
     booked = await farm.run_by_hand(execution, B_USED_M3)
-    # 880 m3 / (56 ha x 10) = 1.571 mm gross, x 0.80 = 1.257 mm stored of the 1.6 advised.
-    assert booked["applied_depth_mm"] == pytest.approx(880 / 560, abs=1e-3)
-    assert booked["infiltrated_depth_mm"] == pytest.approx(880 / 560 * 0.8, abs=1e-3)
-    assert (await farm.ledger("B", 0))["irrigation_mm"] == pytest.approx(1.257, abs=1e-3)
-    assert await farm.aquifer("B") == (980, 0, 0, SHARE_M3 - 980)
+    # 1100 m3 / (56 ha x 10) = 1.964 mm gross, x 0.80 = 1.571 mm stored of the 1.6 advised.
+    assert booked["applied_depth_mm"] == pytest.approx(1100 / 560, abs=1e-3)
+    assert booked["infiltrated_depth_mm"] == pytest.approx(1100 / 560 * 0.8, abs=1e-3)
+    assert (await farm.ledger("B", 0))["irrigation_mm"] == pytest.approx(1.571, abs=1e-3)
+    assert await farm.aquifer("B") == (1200, 0, 0, SHARE_M3 - 1200)
 
     # The outcome for learning: the product emits it; only its transport (NATS) is played here.
     from workers.canonical_execution_learning_worker import handle_envelope
@@ -938,45 +944,27 @@ async def test_the_water_returned_by_one_field_is_what_lets_the_other_start(farm
     assert questions["outcome_improved"]["answer"] == "not_measured"
 
 
-async def test_a_manual_plan_for_the_gross_volume_books_less_than_was_applied(farm):
-    """FARM180-MANUAL-PLAN-NET-TAKEN-AS-GROSS-01. A plan that asks for the volume B really needs,
-    1120 m3, must still state the net depth, 1.6 mm. The product then derives the area as
-    1120 / (1.6 x 10) = 70 ha, not 56, and books 1100 m3 as 1.257 mm where 1.571 were stored."""
-    await farm.budget(1200)
-    execution = await farm.manual_plan(m3=B_GROSS_M3)
-    await farm.manual(execution, "approved")
-    booked = await farm.run_by_hand(execution, 1100)
-    assert booked["infiltrated_depth_mm"] == pytest.approx(1100 / 700 * 0.8, abs=1e-3)
-    assert 1100 / 560 * 0.8 == pytest.approx(1.571, abs=1e-3)
+async def test_a_manual_plan_that_takes_the_net_depth_for_the_pumped_one_is_refused(farm):
+    """1.6 mm is what B must store. Pumped as such it would leave the field 20 % short."""
+    await farm.budget(SHARE_M3)
+    refused = await farm.manual_plan(depth=B_REFILL_MM, m3=896, expect=409)
+    assert "plan_depth_is_net_not_gross" in json.dumps(refused)
+    assert await farm.aquifer("B") == (0, 0, 0, SHARE_M3)
 
 
-async def test_measured_soil_evidence_stops_the_daily_ledger_of_the_whole_farm(farm):
-    """FARM180-MEASURED-SOIL-PROFILE-BREAKS-THE-LEDGER-01. canonical_root_zone_profile.py passes
-    ``effective_at`` as text to a timestamptz parameter, which asyncpg refuses. As soon as a
-    farm has a measured soil profile and a validated root policy, the better evidence, the
-    daily worker skips every one of its fields and tomorrow's advice has nothing to read."""
+async def test_measured_soil_evidence_keeps_the_daily_ledger_of_the_whole_farm(farm):
+    """The better evidence, a measured soil profile and a validated root policy, does not cost
+    the farm its daily balance: every field still gets its row of today."""
     from api.phase_runtime_workers import run_water_ledger_once
 
-    await farm.next_morning()  # without that evidence every field gets its row
-    await farm.admin.execute(
-        "DELETE FROM water_ledger WHERE tenant_id = $1 AND ledger_date = $2 AND field_id <> $3",
-        farm.ctx["tenant"],
-        _today(),
-        farm.fields["B"],
-    )
     await farm.measured_soil()
     await run_water_ledger_once(farm.jobs_pool)
-    assert [k for k in "ACDE" if await farm.ledger(k, 0)] == []
+    assert [k for k in "ACDE" if (await farm.ledger(k, 0)).get("depletion_mm")] == list("ACDE")
 
 
-@pytest.mark.xfail(
-    strict=True, raises=GapStillOpen, reason="FARM180-DECLARED-MANUAL-PLAN-ANSWERS-500-01"
-)
 async def test_the_product_turns_the_advised_net_depth_into_gross_volume(farm):
-    """The one place where code converts net mm to gross mm and m3 (a declared system sent with
-    the advice request, for a manual run) needs that same soil evidence, and answers 500: first
-    for the timestamp above, then because ``canonical_water_state._rowdict`` leaves a ``date`` in
-    the evidence that decision_service_client.py:178 cannot write as JSON."""
+    """Net mm to gross mm and m3 is the product's own sum when the irrigation system is declared
+    with the request for advice: 51.2 / 0.8 = 64 mm, and 64 x 4 x 10 = 2560 m3."""
     await farm.measured_soil()
     now = dt.datetime.now(UTC)
     declared = {
@@ -1006,7 +994,7 @@ async def test_the_product_turns_the_advised_net_depth_into_gross_volume(farm):
 async def test_two_fields_asking_at_the_same_moment_are_not_both_promised_the_water(farm):
     import asyncio
 
-    await farm.budget(950)  # either 120 or 896, never both
+    await farm.budget(1200)  # either 120 or 1120, never both
     execution = await farm.manual_plan()
     _, req = await farm.prepared("A", mm=A_DOSE_MM, opened=dt.datetime.now(UTC))
     results = await asyncio.gather(
@@ -1064,20 +1052,42 @@ async def test_a_run_whose_link_never_returns_is_neither_booked_nor_forgotten(fa
     assert advice["inputs"]["applied_water_status"] == "volume_untracked"
 
 
-@pytest.mark.xfail(
-    strict=True, raises=GapStillOpen, reason="FARM180-NO-CLOSE-AT-END-OF-DURATION-01"
-)
-async def test_something_in_the_product_closes_the_valve_when_the_duration_ends(farm):
+async def test_the_valve_is_closed_by_the_product_when_the_duration_ends(farm, monkeypatch):
+    """With the actuator's end-close on, nobody asks: the CLOSE goes out at the end of the
+    opening's own time, and once the device confirmed it the valve is closed on record."""
+    import asyncio
+
     await farm.budget(SHARE_M3)
-    await farm.opened("A", mm=A_DOSE_MM, at=_local_noon(1))  # its 30 minutes ended yesterday
-    await farm.tick()
-    await farm.dispatch()
-    await farm.actuator_mod._repeat_for(farm.tenant)
-    commands = await farm.admin.fetch(
-        "SELECT command FROM device_commands_log WHERE device_id = $1", farm.actuator
+    mod = farm.actuator_mod
+    monkeypatch.setattr(mod, "FEATURE_ACTUATOR_END_CLOSE", "true")
+    monkeypatch.setattr(mod, "ACTUATOR_END_CLOSE_TENANT_IDS", farm.tenant)
+    monkeypatch.setattr(mod, "_END_CLOSE_TICK_SEC", 0.05)
+    run = await farm.opened("A", mm=A_DOSE_MM, at=dt.datetime.now(UTC), duration=2)
+
+    async def closes():
+        return await farm.admin.fetch(
+            "SELECT command_id, triggered_by FROM device_commands_log"
+            " WHERE device_id = $1 AND command = 'close' AND delivery_state = 'published'",
+            farm.actuator,
+        )
+
+    assert await closes() == []
+    loop = asyncio.create_task(mod.end_close_loop())
+    try:
+        for _ in range(100):
+            if found := await closes():
+                break
+            await asyncio.sleep(0.1)
+    finally:
+        loop.cancel()
+        await asyncio.gather(loop, return_exceptions=True)
+    ((command_id, asked_by),) = found
+    assert asked_by == "open_end"
+    await farm.device_ack({**run, "command_id": command_id}, dt.datetime.now(UTC))
+    state = await farm.admin.fetchval(
+        "SELECT delivery_state FROM device_commands_log WHERE command_id = $1", command_id
     )
-    if "close" not in {row["command"] for row in commands}:
-        raise GapStillOpen(commands)
+    assert state == "device_acked"
 
 
 # ── 5. the water itself ─────────────────────────────────────────────────────────────────────
@@ -1174,15 +1184,10 @@ async def test_replaying_every_command_of_a_settled_run_changes_nothing(farm):
     books, rows = await farm.aquifer(), await farm.footprint()
     day = await farm.ledger("A", 1)
     for req in (run, run["close"]):
-        for path, body, person in req["steps"][:-1]:
+        # Also the last step, the command itself: who retries a lost answer learns it was sent.
+        for path, body, person in req["steps"]:
             answer = await farm.call(person, "POST", path, body)
             assert answer["replay"] is True, path
-        # FARM180-EXECUTE-REPLAY-ANSWERS-503-01: once the command has been sent, the same request
-        # is answered as an outage, because the platform accepts only the state "queued". It
-        # changes nothing, but a client that retries a lost answer never learns it succeeded.
-        path, body, person = req["steps"][-1]
-        answer = await farm.call(person, "POST", path, body, expect=503)
-        assert "did not prove an authoritative execution request" in answer["detail"]
     assert await farm.dispatch() == 0
     await farm.metered(noon - 2 * MIN, noon + 27 * MIN, A_USED_M3)
     await farm.tick()
@@ -1247,16 +1252,25 @@ async def test_a_successful_automatic_run_cannot_be_recorded_as_a_success(farm):
     assert (await farm.call("verifier", "POST", path, failure))["success"] is False
 
 
-@pytest.mark.xfail(
-    strict=True, raises=GapStillOpen, reason="FARM180-AUTOMATIC-RUN-HAS-NO-COMPLETION-EVENT-01"
-)
 async def test_a_settled_automatic_run_tells_the_learning_worker(farm):
+    from api.event_bus import outbox_envelope
+    from workers.canonical_execution_learning_worker import handle_envelope
+
     await farm.budget(SHARE_M3)
     run, _ = await _irrigate_a(farm)
     await farm.tick()
     assert len(await farm.booked(run)) == 1
-    if not await farm.completions(run["plan_id"]):
-        raise GapStillOpen("no irrigation.execution.completed for the settled run")
+    (event,) = await farm.completions(run["plan_id"])
+    envelope = outbox_envelope(
+        await farm.admin.fetchrow(
+            "SELECT e.*, o.nats_subject FROM events e JOIN event_outbox o USING (event_id)"
+            " WHERE e.event_id::text = $1",
+            event["event_id"],
+        )
+    )
+    assert envelope["payload"]["source"] == "automatic"
+    answers = [await handle_envelope(farm.app_pool, envelope) for _ in range(2)]
+    assert [a["status"] for a in answers] == ["completed", "replayed"]
 
 
 # ── what the farm's size does to the loop ───────────────────────────────────────────────────
