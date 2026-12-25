@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 from decimal import Decimal
+from types import SimpleNamespace
 
 import asyncpg
 import pytest
@@ -1072,3 +1073,366 @@ async def test_two_held_openings_without_a_record_are_each_told_once(monkeypatch
     assert len(said) == 2, "each is told once, until its account changes"
     (run,) = LEDGER.recent()
     assert (run["errored"], run["evaluated"]) == (2, 0), run
+
+
+# ── a sealed run of several openings holds its water once (ADR-0060) ─────────────────────────
+class SealedRun:
+    """A run whose openings the actuator recorded, on water reserved through the platform's route.
+
+    The reservation is real. What decision-service would say of the sealed plan is given here:
+    its own tests (``test_automatic_irrigation_runner_pg16.py``) hold that answer.
+    """
+
+    def __init__(self, well, req, count):
+        self.well, self.req, self.count = well, req, count
+        self.openings, self.ended = [], None
+
+    @classmethod
+    async def start(cls, well, monkeypatch, *, count=2, **window):
+        run = cls(well, await well.request("open", start=_ago(65), **window), count)
+        real = well.rt._read_plan_state
+        run.terms = {"planned_volume_m3": 80.0, "opening_count": count, "irrigated_area_ha": 2.0}
+
+        async def owner_says(plan_id, *, tenant_id):
+            state = await real(plan_id, tenant_id=tenant_id)
+            if plan_id != run.req["plan_id"]:
+                return state
+            return {
+                **state,
+                "operation_type": "automatic_irrigation",
+                "constraints": run.terms,
+                "execution_request": run.openings[0] if run.openings else None,
+                "automatic_run": {"ended_at": run.ended, "openings": run.openings},
+            }
+
+        monkeypatch.setattr(well.rt, "_read_plan_state", owner_says)
+        return run
+
+    def asked(self, state="accepted", **receipt) -> dict:
+        number = len(self.openings) + 1
+        self.openings.append(
+            {
+                "run_opening": number,
+                "execution_request_id": f"r-{self.req['plan_id']}-{number}",
+                "target_id": self.well.actuator,
+                "command_payload": {},
+                "state": state,
+                "receipt": receipt or None,
+            }
+        )
+        return self.openings[-1]
+
+    async def opens(self, at, *, minutes=10, acked=True) -> str:
+        """The next opening, as the actuator records it, and its CLOSE ``minutes`` later."""
+        opening = self.asked()
+        plan = SimpleNamespace(
+            tenant_id=self.well.tenant,
+            execution_plan_id=self.req["plan_id"],
+            run_opening=opening["run_opening"],
+        )
+        opening["execution_request_id"] = await self.well.command(plan, "open", at, acked=acked)
+        if minutes:
+            plan.run_opening = None  # a CLOSE belongs to no opening
+            await self.well.command(plan, "close", at + minutes * MIN)
+        return opening["execution_request_id"]
+
+    async def meter(self, *readings):
+        for at, m3 in readings:
+            await self.well.reading("water_meter_total", 1000.0 + m3, "m3", at)
+
+    def end(self, reason="completed"):
+        self.ended = _ago(0).isoformat()
+
+    async def sweep(self, **kw) -> dict | None:
+        """The run's own line of one pass; its openings have theirs."""
+        found = [i for i in await self.well.sweep(**kw) if "dispatch_authorization_id" in i]
+        assert len(found) <= 1, found
+        return found[0] if found else None
+
+    async def booked(self):
+        return sorted(b["m3"] for b in await self.well.booked(self.req))
+
+
+async def _two_measured(well, monkeypatch) -> SealedRun:
+    """40 m3 and then 35 m3, with a meter reading in the soak between them."""
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.opens(_ago(40))
+    await run.meter((_ago(62), 0), (_ago(45), 40), (_ago(28), 75))
+    return run
+
+
+async def test_a_run_holds_its_water_until_it_ended_and_settles_the_sum_once(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await _two_measured(well, monkeypatch)
+    assert await run.sweep() is None, "a run in progress is nothing to report"
+    assert await run.booked() == [35.0, 40.0], "each opening is in the balance at once"
+    assert await well.states(run.req) == ["reserved", "reserved"]
+    assert (await _balance(well.ctx))[0] == 0
+
+    run.end()
+    settled = await run.sweep()
+    assert (settled["outcome"], settled["reasons"]) == ("settled", [])
+    assert settled["water_reservation"]["status"] == "settled"
+    assert Decimal(settled["water_reservation"]["proven_m3"]) == 75
+    assert await _balance(well.ctx) == (75, 0, 925)
+    assert await well.states(run.req) == ["released", "released"]
+    assert await well.sweep() == []
+    assert await _balance(well.ctx) == (75, 0, 925)
+
+
+async def test_the_last_opening_and_the_run_are_settled_in_one_pass(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await _two_measured(well, monkeypatch)
+    run.end()
+    items = await well.sweep()
+    assert [i["outcome"] for i in items] == ["settled"] * 3, items
+    states = {i["water_reservation"]["status"] for i in items}
+    assert states == {"held_run_in_progress", "settled"}
+    assert await _balance(well.ctx) == (75, 0, 925)
+
+
+async def test_a_run_nobody_ended_settles_once_its_window_has_closed(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)  # its window closes in an hour
+    await run.opens(_ago(60))
+    await run.meter((_ago(62), 0), (_ago(45), 40))
+    assert await run.sweep() is None
+    assert await run.sweep(now=_ago(-60.5)) is None, "the clocks may still differ"
+    assert (await run.sweep(now=_ago(-61.5)))["water_reservation"]["proven_m3"].startswith("40")
+    assert await _balance(well.ctx) == (40, 0, 960)
+
+
+async def test_an_opening_nothing_measured_keeps_the_whole_hold(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.opens(_ago(40))
+    await run.meter((_ago(62), 0), (_ago(45), 40))
+    run.end()
+    for _ in range(2):
+        item = await run.sweep()
+        assert (item["outcome"], item["reasons"]) == ("held", ["OPENING_NOT_MEASURED#2"])
+        assert item["water_reservation"]["reservation_held"] is True
+    assert await run.booked() == [40.0]
+    used, held, _left = await _balance(well.ctx)
+    assert used == 0 and held >= 100, "what one opening used is not what the run used"
+    await run.meter((_ago(28), 75))
+    assert (await run.sweep())["outcome"] == "settled"
+    assert await _balance(well.ctx) == (75, 0, 925)
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ("delivery_state = 'expired', expired_at = now()", "OPENING_NOT_ANSWERED:expired#2"),
+        ("ack_deadline = now() + interval '5 minutes'", "OPENING_WAITS_FOR_THE_DEVICE#2"),
+        ("delivery_state = 'device_rejected', device_rejected_at = now()", None),
+    ],
+)
+async def test_an_opening_the_device_did_not_confirm(well, monkeypatch, answer, why):
+    """No answer may hide water; only a record that it never opened lets the first one settle."""
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.meter((_ago(62), 0), (_ago(45), 40))
+    second = await run.opens(_ago(40), minutes=0, acked=False)
+    await well.admin.execute(
+        f"UPDATE device_commands_log SET {answer} WHERE command_id = $1", second
+    )
+    live = await run.sweep()
+    unanswered = why is not None and why.startswith("OPENING_NOT_ANSWERED")
+    assert (live and live["reasons"]) == ([why] if unanswered else None), "said while it runs"
+    run.end()
+    item = await run.sweep()
+    if why is None:
+        assert (item["outcome"], await _balance(well.ctx)) == ("settled", (40, 0, 960))
+    else:
+        assert (item["outcome"], item["reasons"]) == ("held", [why])
+        assert await well.states(run.req) == ["reserved", "reserved"]
+
+
+@pytest.mark.parametrize(
+    ("second", "why"),
+    [
+        ({"state": "queued"}, None),
+        ({"state": "delivering"}, "REQUEST_DELIVERING#2"),
+        ({"state": "failed", "status": "failed", "nothing_sent": True, "age_s": 90}, None),
+        (
+            {"state": "failed", "status": "failed", "nothing_sent": True, "age_s": 5},
+            "REQUEST_FAILED#2",
+        ),
+        (
+            {"state": "failed", "status": "failed", "nothing_sent": False, "age_s": 90},
+            "REQUEST_FAILED#2",
+        ),
+    ],
+)
+async def test_an_opening_the_actuator_never_recorded(well, monkeypatch, second, why):
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.meter((_ago(62), 0), (_ago(45), 40))
+    run.asked(**second)
+    assert await run.sweep() is None
+    run.end()
+    item = await run.sweep()
+    if why is None:
+        assert (item["outcome"], await _balance(well.ctx)) == ("settled", (40, 0, 960))
+    else:
+        assert (item["outcome"], item["reasons"]) == ("held", [why])
+
+
+async def test_a_refused_opening_does_not_free_the_water_of_a_live_run(well, monkeypatch):
+    """The next opening relies on the same hold and never makes another one."""
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    first = await run.opens(_ago(60), minutes=0, acked=False)
+    await well.admin.execute(
+        "UPDATE device_commands_log SET delivery_state = 'device_rejected',"
+        " device_rejected_at = now() WHERE command_id = $1",
+        first,
+    )
+    await run.sweep()
+    assert await well.states(run.req) == ["reserved", "reserved"]
+    await run.opens(_ago(40))
+    await run.meter((_ago(42), 0), (_ago(28), 35))
+    run.end()
+    assert (await run.sweep())["outcome"] == "settled"
+    assert await _balance(well.ctx) == (35, 0, 965)
+
+
+async def test_an_opening_that_seems_empty_is_not_hidden_in_the_sum(well, monkeypatch):
+    """The valve opened and only flow samples say zero: as for a run of one, that proves nothing."""
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.opens(_ago(40))
+    await run.meter((_ago(62), 0), (_ago(45), 40))
+    for step in range(11):
+        await well.reading("water_flow_rate", 0.0, "m3/h", _ago(40 - step))
+    run.end()
+    item = await run.sweep()
+    assert (item["outcome"], item["reasons"]) == ("held", ["OPENING_ZERO_NOT_PROVEN#2"])
+    assert await well.states(run.req) == ["reserved", "reserved"]
+    assert (await _balance(well.ctx))[0] == 0
+
+
+async def test_an_empty_opening_proven_by_the_meter_settles(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.opens(_ago(40))
+    await run.meter((_ago(62), 0), (_ago(45), 40), (_ago(28), 40))
+    run.end()
+    assert (await run.sweep())["outcome"] == "settled"
+    assert await _balance(well.ctx) == (40, 0, 960)
+
+
+async def test_a_run_that_ended_before_anything_opened_gives_all_its_water_back(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    run.asked("queued")
+    assert await run.sweep() is None
+    assert await well.states(run.req) == ["reserved", "reserved"]
+    run.end("emergency_stop")
+    item = await run.sweep()
+    assert item["water_reservation"]["status"] == "released_never_ran"
+    assert await well.states(run.req) == ["cancelled", "cancelled"]
+    assert await _balance(well.ctx) == (0, 0, 1000)
+
+
+async def test_a_better_reading_of_one_opening_after_the_run_was_settled(well, monkeypatch):
+    """v298 settles once: the run's new total is kept beside it, and counts on the aquifer."""
+    await _budget(well.ctx, "1000")
+    run = await SealedRun.start(well, monkeypatch)
+    await run.opens(_ago(60))
+    await run.opens(_ago(40))
+    await run.meter((_ago(62), 0), (_ago(45), 40))
+    for step in range(11):  # the second opening had a flow sensor only: 30 m3/h for 10 minutes
+        await well.reading("water_flow_rate", 30.0, "m3/h", _ago(40 - step))
+    run.end()
+    water = (await run.sweep())["water_reservation"]
+    first = Decimal(water["proven_m3"])
+    assert 44 < first < 46 and water["quality"] == "derived_flow_time", water
+
+    await run.meter((_ago(28), 100))  # 60 m3 passed in the second opening
+    items = await well.sweep()
+    water = items[-1]["water_reservation"]
+    assert (water["status"], water["correction"]["later_m3"]) == ("replayed", "100.0"), items
+    assert "AQUIFER_SETTLEMENT_CORRECTION_REFUSED" in water["flags"]
+    from api.irrigation_automatic_reservation import unbooked_automatic_use_m3
+
+    unbooked = await unbooked_automatic_use_m3(
+        well.admin,
+        tenant_id=well.tenant,
+        shared_resource_id=water["shared_resource_id"],
+        period_start=_ago(3 * 24 * 60),
+        period_end=_ago(-24 * 60),
+    )
+    assert unbooked == 100 - first
+    await run.meter((_ago(29), 90))  # one nearer to the close, received later: the last one speaks
+    water = (await well.sweep())[-1]["water_reservation"]
+    assert water["correction"]["later_m3"] == "90.0"
+
+
+async def test_an_opening_is_booked_with_its_share_of_the_signed_volume(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await _two_measured(well, monkeypatch)
+    await run.sweep()
+    rows = await well.admin.fetch(
+        "SELECT run_opening, planned_volume_m3::float AS m3, planned_depth_mm::float AS mm"
+        " FROM as_applied_irrigation_runs WHERE execution_plan_id = $1 ORDER BY run_opening",
+        run.req["plan_id"],
+    )
+    assert [tuple(r) for r in rows] == [(1, 40.0, 2.0), (2, 40.0, 2.0)]
+
+
+async def test_a_run_whose_owner_is_silent_keeps_its_water(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await _two_measured(well, monkeypatch)
+    await run.sweep()
+    run.end()
+
+    async def down(plan_id, *, tenant_id):
+        raise well.rt._Unsettleable("PLAN_STATE_UNAVAILABLE:503")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(well.rt, "_read_plan_state", down)
+        assert await run.sweep() is None
+        late = await run.sweep(now=_ago(-120))
+        assert late["reasons"] == ["RUN_NOT_SETTLED"]
+    assert (await _balance(well.ctx))[0] == 0
+    assert (await run.sweep())["outcome"] == "settled"
+
+
+async def test_a_refused_settlement_of_a_run_is_named_and_keeps_the_water(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await _two_measured(well, monkeypatch)
+    run.end()
+
+    async def refused(_conn, **_kw):
+        return {"status": "settlement_refused", "reservation_held": True, "flags": []}
+
+    with monkeypatch.context() as patch:
+        patch.setattr("api.irrigation_automatic_reservation.settle_automatic_irrigation", refused)
+        item = await run.sweep()
+    assert (item["outcome"], item["reasons"]) == ("held", ["SETTLEMENT_REFUSED"])
+    assert await well.states(run.req) == ["reserved", "reserved"]
+    assert (await run.sweep())["outcome"] == "settled"
+
+
+async def test_the_state_of_another_authorization_settles_nothing(well, monkeypatch):
+    await _budget(well.ctx, "1000")
+    run = await _two_measured(well, monkeypatch)
+    await run.sweep()
+    run.end()
+    read = well.rt._read_plan_state
+
+    async def another(plan_id, *, tenant_id):
+        return await read(plan_id, tenant_id=tenant_id) | {"dispatch_authorization_id": "other"}
+
+    monkeypatch.setattr(well.rt, "_read_plan_state", another)
+    item = await run.sweep()
+    assert (item["outcome"], item["reasons"]) == ("held", ["RUN_STATE_IS_NOT_THIS_RESERVATIONS"])
+    assert await well.states(run.req) == ["reserved", "reserved"]

@@ -126,6 +126,8 @@ async def internal_field_state(
     duration_ms: int | None = Query(None, gt=0, le=1_800_000),
     execution_request_id: str | None = Query(None, min_length=1, max_length=128),
     dispatch_authorization_id: str | None = Query(None, min_length=1, max_length=128),
+    execution_plan_id: str | None = Query(None, min_length=1, max_length=128),
+    run_opening: int | None = Query(None, ge=1),
     replay_authorization: bool = False,
     projection_read_only: bool = False,
     advice_receipt_id: str | None = None,
@@ -160,6 +162,8 @@ async def internal_field_state(
             duration_ms=duration_ms,
             execution_request_id=execution_request_id,
             dispatch_authorization_id=dispatch_authorization_id,
+            execution_plan_id=execution_plan_id,
+            run_opening=run_opening,
         )
         response.headers["Cache-Control"] = "no-store"
         return verdict

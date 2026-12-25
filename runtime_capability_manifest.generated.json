@@ -57,7 +57,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 65,
+      "capability_count": 67,
       "component_id": "decision-service",
       "domain": "decision-governance",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "be5815a9a0a3c626df6fbc72c848533ba33028baab44e771f596dafcc0e2d4c1",
+  "fingerprint": "b8dfe64b8bc4cc634888305322fe086789feadb56421d4d18fb9bd1c3e464c51",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

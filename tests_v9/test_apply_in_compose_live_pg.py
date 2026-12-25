@@ -21,11 +21,13 @@ pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "migrations" / "apply_in_compose.sh"
+# pg_roles covers the whole server, so a role another session creates meanwhile must not count here:
+# only the roles this repository's migrations and scripts name do.
 INVENTORY_SQL = (
     "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
     " WHERE n.nspname = 'public' AND c.relkind = 'r')"
     " || '|' || (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public')"
-    " || '|' || (SELECT count(*) FROM pg_roles)"
+    " || '|' || (SELECT count(*) FROM pg_roles WHERE rolname ~ '^(sahool|odoo)')"
     " || '|' || (SELECT count(*) FROM pg_policies)"
 )
 

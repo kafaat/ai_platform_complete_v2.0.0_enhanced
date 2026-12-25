@@ -3,6 +3,7 @@ Resolves the philosophical gap from AI Ag Template: 'offline as default'."""
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from core.offline_first import (
     ConnectivityState,
     OfflineQueue,
@@ -170,6 +171,21 @@ class TestSupersession:
 
         count = apply_supersession(q, "tnt_001")
         assert count == 0  # نشاطان مختلفان
+
+    @pytest.mark.parametrize(
+        "kind", [OperationKind.OBSERVATION_CREATE, OperationKind.ACTIVITY_COMPLETE]
+    )
+    def test_only_the_authors_own_newer_operation_replaces_a_waiting_one(self, kind):
+        payload = {"field_id": "f1", "activity_id": "x", "observable_id": "x", "measured_at": "t"}
+        q = OfflineQueue()
+        first, other, newer = (
+            record_operation_offline(q, tenant_id="t", user_id=who, kind=kind, payload=payload)
+            for who in ("u1", "u2", "u1")
+        )
+
+        assert detect_superseded(q.peek_pending("t")) == [(first.op_id, newer.op_id)]
+        assert apply_supersession(q, "t") == 1
+        assert [op.op_id for op in q.peek_pending("t")] == [other.op_id, newer.op_id]
 
     def test_no_supersession_across_tenants(self):
         # CRITICAL: نفس activity_id في tnt مختلفَين → لا supersession

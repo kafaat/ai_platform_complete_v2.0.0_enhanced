@@ -89,7 +89,35 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
    decision type is refused a source, and its net-depth plan is refused on a decision that has one.
    The approval is also refused when the evidence has gone since (next section, 7).
 7. **It opens nothing.** An execution request that opens water under such a plan is refused
-   (`automatic_run_has_no_runner`) until the runner exists. A close stays free.
+   (`automatic_run_has_no_runner`) until the runner exists: `AUTOMATIC_IRRIGATION_RUNNER_ENABLED` is
+   off by default and nothing sets it yet. A close stays free.
+
+## One opening at a time (decision-service migration 041, platform migration v335)
+
+- **decision-service keeps the run.** The first opening starts it, and it is live until somebody ends
+  it, once, with a reason. One live run per field and per valve controller.
+- **Each opening is its own numbered request**, exactly as long as was signed. The next one is refused
+  until the one before it was accepted by its adapter and its length and soak have passed since it was
+  claimed, and refused for good once somebody asked for a close of that valve or the run ended. An
+  opening admitted while that close was being written is refused when it is claimed.
+- **An authorization has one close.** Asked for before the run started, it stops the start: the run
+  needs a new approval, and would have no close left to stop it with. Being written while the run
+  starts, it ends the run all the same, whichever of the two has the earlier time.
+- **A run holds its water until it is over**, also when the valve refused an opening. An opening that
+  only flow samples call empty keeps the whole hold (`OPENING_ZERO_NOT_PROVEN`), as for a run of one.
+  decision-service does not see the confirmed close or the evidence below: the runner must.
+- **An ended run opens nothing.** An opening not handed out yet is refused. One already claimed is
+  answered with no time left in the window, so its adapter refuses it and writes a receipt; without a
+  receipt its water would stay held for ever.
+- **An emergency stop is final for a run's opening.** The actuator refuses it with a receipt instead of
+  keeping it queued, or it would open when the switch is released. A switch nobody can read is not an
+  engaged one: that opening waits. A stop that covers one field or valve already refused by receipt.
+  A stop engaged after the opening was asked for refuses it even if it was released, or ran out,
+  before the actuator looked; so does one that was on at that moment and ran out since. One released
+  before the opening was asked for does not, nor one that was on then and was released by hand before
+  the actuator looked, because the row does not say when: whoever asks for the next opening must end
+  the run when a stop is engaged.
+- **What each opening used is recorded by itself** (v335), so the balance knows the water at once.
 
 ## Where the evidence is recorded (migration v321)
 
@@ -213,8 +241,8 @@ therefore the first proof a valve can get.
   and nobody is told: neither the approver nor whoever makes the plan gets a warning. A withdrawal
   committed between the platform's read and decision-service's approval is missed in the same way,
   because no lock spans the two services. An approval that reaches decision-service without the
-  platform does not read the evidence at all. While nothing can open from such a plan this moves no
-  water; the runner must close it (below).
+  platform does not read the evidence at all. Such a plan opens nothing: the evidence is
+  read again before every opening (below).
 - A specialty that is revoked later does not void what its holder recorded; a withdrawal does.
 - A metered run from before the valve was registered here proves nothing.
 - **A metered run whose length is uncertain proves nothing either.** Its CLOSE was confirmed well after
@@ -235,16 +263,20 @@ therefore the first proof a valve can get.
   without the triggers, a stored one rewritten together with its digests, still agrees with itself.
 - There is no screen for recording, approving or withdrawing yet.
 - For a well with reservation enabled (ADR-0058), the approved gross `target_volume_m3` is
-  held for the run. The signed plan cannot carry a second depth limit. The current owner
-  refuses the execution request with `automatic_run_has_no_runner`. A definitive refusal
+  held for the run. The signed plan cannot carry a second depth limit. With the runner's switch
+  off the execution request is refused with `automatic_run_has_no_runner`. A definitive refusal
   releases the reservation and does not book any water.
 - Two runs for one field and deficit may both be approved and planned. The reservation's
   second-dose check still applies to well fields. A future runner must also cover fields
   without an aquifer reservation and must verify today's balance before it opens a valve.
-- **Settlement of several openings (S4).** Today the settlement sweep refuses a sealed
-  run (`PLAN_IS_NOT_IRRIGATION`, then `PLAN_APPROVES_NO_DEPTH`): nothing is booked and the hold stays.
-  The producer, called directly, settles the whole hold with the first booked opening and frees the
-  rest. The settlement of a sealed run must accept its signed volume and wait for the last opening.
+- **Settlement of several openings (S4).** Each opening is recorded and booked in the water balance by
+  itself (v335), with an equal share of the signed volume. The well's hold is one and stays whole while
+  the run is live, because the next opening relies on it. It is settled once, with the sum, when
+  decision-service says the run ended or its window has closed. Every opening that may have run must be
+  measured: one that is not, or that the device never confirmed, keeps the whole hold and is named
+  (`OPENING_NOT_MEASURED#2`). A run that ended before anything opened gives all its water back. The sum
+  is only as good as its weakest measurement. A better reading of one opening after the settlement is
+  kept beside it and counts on the aquifer, as for any other run (v298).
 - **What must be read again before EVERY opening, not once per run (S5).** The run stops, with a name,
   when one of these is not what was signed or cannot be read:
   1. the flow proof: the same test or metered run is still the newest one, it is not withdrawn, and it
@@ -258,9 +290,24 @@ therefore the first proof a valve can get.
      left enough for this opening;
   7. the water source and the field's water state, by their own rules, and what was already delivered.
 
-  `irrigation_state_guard.changed_run_evidence` answers 1 to 5 except the age limit, which the window
-  carried at sealing. It takes no lock, so the runner needs one shared with the withdrawal, or must
-  accept that an opening already sent runs to its own end.
+  **1 to 5 are read by the platform's own answer before each opening** (`automatic_irrigation_preopen`,
+  which the actuator asks twice: after its claim, and again at the broker). The actuator
+  names the plan and the opening's number inside the signed request. The platform asks decision-service
+  what that plan was approved on, and compares it with its records. A difference is
+  `automatic_run_evidence_changed`; a plan that is not this authorization's, or whose approval no longer
+  stands, is `automatic_run_not_in_force`. Both are final: nothing is sent and the receipt says so. No
+  answer within 1.5 seconds is not a refusal: the opening waits. The age limit was carried by the window
+  at sealing, and decision-service checks the window at every claim (6).
+  The run's own openings are left out when its flow proof is looked for: the first one, once measured,
+  is the valve's newest metered run, and would otherwise stop the second.
+  No lock is shared with a withdrawal. One committed after the last answer does not stop the opening
+  already being sent, which runs to its own end; the next one is refused.
+  With `AUTOMATIC_IRRIGATION_RUNNER_ENABLED` on at the platform, an actuator that does not name the plan
+  gets no answer at all, so an older actuator cannot open a run unchecked. Switch it on at the
+  platform before decision-service. The new actuator needs the new platform: an older one refuses the
+  two new names in the request, and every automatic opening waits.
+  Item 7 is only half covered: the water source is read again, the field's water state and what was
+  already delivered are not. They wait for the owner's rules on what stops a run.
 - **Rolling v321 back is refused** while a flow test or soak exists, or once any valve has changed its
   actuator, field or name: that time is kept nowhere else, and after a later re-apply an old proof would
   count again. The older code runs with v321 in place, so roll back the code and leave the schema.

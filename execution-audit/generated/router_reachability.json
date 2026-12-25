@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 4909,
+      "line": 4947,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -199,10 +199,10 @@
     },
     {
       "kind": "app",
-      "line": 151,
+      "line": 153,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
-      "route_count": 74,
+      "route_count": 76,
       "statically_reachable": true,
       "symbol": "app"
     },
@@ -1621,7 +1621,7 @@
     },
     {
       "kind": "router",
-      "line": 37,
+      "line": 38,
       "module": "services.sahool-platform.api.routers.observations",
       "node_id": "services.sahool-platform.api.routers.observations:router",
       "route_count": 1,
@@ -1774,7 +1774,7 @@
     },
     {
       "kind": "router",
-      "line": 19,
+      "line": 20,
       "module": "services.sahool-platform.api.routers.queue",
       "node_id": "services.sahool-platform.api.routers.queue:router",
       "route_count": 1,
@@ -1999,7 +1999,7 @@
     },
     {
       "kind": "router",
-      "line": 43,
+      "line": 48,
       "module": "services.sahool-platform.api.routers.sync",
       "node_id": "services.sahool-platform.api.routers.sync:router",
       "route_count": 3,
@@ -3468,7 +3468,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "108e47915bead2fda41c27fa46bf00f61ad75fc2b3275e1d18cb43e414be0145",
+  "inventory_sha256": "bc5b37b6c6998ebbfedba2e74ee89cace2f4ff5a18f15003954b248cdbabe6ac",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -4944,7 +4944,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 37,
+      "line": 38,
       "module": "services.sahool-platform.api.routers.observations",
       "node_id": "services.sahool-platform.api.routers.observations:router",
       "route_count": 1,
@@ -5114,7 +5114,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 19,
+      "line": 20,
       "module": "services.sahool-platform.api.routers.queue",
       "node_id": "services.sahool-platform.api.routers.queue:router",
       "route_count": 1,
@@ -5364,7 +5364,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 43,
+      "line": 48,
       "module": "services.sahool-platform.api.routers.sync",
       "node_id": "services.sahool-platform.api.routers.sync:router",
       "route_count": 3,

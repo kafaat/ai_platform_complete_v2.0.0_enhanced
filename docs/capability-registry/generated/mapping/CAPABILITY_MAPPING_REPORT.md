@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **51**
-- Files scanned: **8395**
-- Ambiguous artifacts queued: **318**
-- Unmapped artifacts queued: **3968**
+- Files scanned: **8399**
+- Ambiguous artifacts queued: **320**
+- Unmapped artifacts queued: **3967**
 
 ## Capability coverage
 
@@ -23,15 +23,15 @@
 | DEC-001 | decision | 2 | 0 | 0 | 3 | 0 | 0 | 4 | 3 |
 | DEC-002 | decision | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | DEC-003 | decision | 4 | 13 | 0 | 0 | 0 | 0 | 3 | 3 |
-| DEC-004 | decision | 7 | 6 | 16 | 6 | 0 | 0 | 14 | 5 |
-| DEC-005 | decision | 3 | 0 | 10 | 12 | 0 | 0 | 4 | 4 |
+| DEC-004 | decision | 7 | 6 | 21 | 7 | 0 | 0 | 15 | 5 |
+| DEC-005 | decision | 3 | 0 | 10 | 12 | 0 | 0 | 5 | 4 |
 | DEC-006 | decision | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | DEC-007 | decision | 4 | 8 | 4 | 5 | 1 | 0 | 5 | 6 |
 | DEC-008 | decision | 0 | 1 | 2 | 1 | 0 | 0 | 1 | 4 |
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
-| DEC-010 | decision | 5 | 93 | 60 | 15 | 0 | 0 | 10 | 5 |
+| DEC-010 | decision | 5 | 95 | 60 | 15 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 51 | 6 |
-| FM-002 | farm_management | 48 | 59 | 100 | 49 | 22 | 36 | 99 | 7 |
+| FM-002 | farm_management | 48 | 59 | 100 | 53 | 22 | 36 | 99 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 18 | 7 |
 | FM-004 | farm_management | 36 | 82 | 82 | 49 | 20 | 19 | 82 | 7 |
 | FM-005 | farm_management | 14 | 0 | 0 | 15 | 5 | 1 | 9 | 5 |
@@ -50,10 +50,10 @@
 | IRR-002 | irrigation | 3 | 16 | 14 | 7 | 0 | 0 | 7 | 5 |
 | IRR-003 | irrigation | 1 | 0 | 4 | 2 | 0 | 0 | 4 | 4 |
 | IRR-004 | irrigation | 3 | 1 | 0 | 0 | 0 | 0 | 2 | 3 |
-| IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 8 | 4 |
+| IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 9 | 4 |
 | IRR-006 | irrigation | 0 | 0 | 0 | 4 | 0 | 0 | 5 | 2 |
 | IRR-007 | irrigation | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 2 |
-| IRR-008 | irrigation | 3 | 0 | 1 | 5 | 0 | 0 | 4 | 4 |
+| IRR-008 | irrigation | 3 | 0 | 2 | 6 | 0 | 0 | 4 | 4 |
 | IRR-009 | irrigation | 10 | 1 | 7 | 4 | 2 | 0 | 14 | 6 |
 | IRR-010 | irrigation | 3 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | OPS-001 | operations | 0 | 0 | 24 | 11 | 0 | 1 | 5 | 4 |
@@ -67,7 +67,7 @@
 | PA-001 | precision | 9 | 34 | 8 | 4 | 2 | 0 | 12 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
-| PA-004 | precision | 1 | 0 | 34 | 1 | 0 | 0 | 3 | 4 |
+| PA-004 | precision | 1 | 0 | 42 | 2 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 70 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
@@ -83,8 +83,8 @@
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 21 | 17 | 5 | 5 | 15 | 7 |
 | SEC-005 | security | 0 | 0 | 8 | 0 | 0 | 0 | 3 | 2 |
-| SEC-006 | security | 3 | 88 | 0 | 3 | 0 | 0 | 13 | 4 |
-| SEC-007 | security | 3 | 74 | 15 | 31 | 0 | 0 | 11 | 5 |
+| SEC-006 | security | 3 | 90 | 0 | 3 | 0 | 0 | 13 | 4 |
+| SEC-007 | security | 3 | 76 | 15 | 31 | 0 | 0 | 11 | 5 |
 | SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 11 | 3 |
 | SOIL-001 | soil | 10 | 16 | 14 | 20 | 0 | 0 | 5 | 5 |
 | SOIL-002 | soil | 13 | 32 | 14 | 15 | 3 | 1 | 11 | 7 |

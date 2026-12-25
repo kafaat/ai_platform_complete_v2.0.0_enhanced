@@ -189,7 +189,7 @@ class Live:
         )
 
     # ── evidence, as its owners would have written it ──
-    def plan(self, *, start: _dt.datetime, volume: float = 100.0, tenant: str | None = None):
+    def plan(self, *, start: _dt.datetime, volume=100.0, tenant=None, plan_id=None):
         tenant = tenant or self.tenant
         actuator = self.actuator if tenant == self.tenant else self.other_actuator
         field = self.field_id if tenant == self.tenant else self.other_field
@@ -201,7 +201,7 @@ class Live:
             controller_id=self.rt.actuator_controller_uuid(tenant, actuator),
             decision_id=f"dec-{uuid.uuid4().hex[:6]}",
             authorization_id="auth-1",
-            execution_plan_id=f"plan-{uuid.uuid4().hex[:10]}",
+            execution_plan_id=plan_id or f"plan-{uuid.uuid4().hex[:10]}",
             planned_start_at=start,
             planned_end_at=start + _dt.timedelta(minutes=30),
             planned_depth_mm=volume / (_AREA_HA * 10.0),
@@ -230,6 +230,7 @@ class Live:
             verb,
             json.dumps(
                 {"execution_plan_id": plan.execution_plan_id}
+                | ({"run_opening": plan.run_opening} if plan.run_opening else {})
                 | ({"duration_sec": 1800} if verb == "open" else {})
             ),
             command_id,
@@ -825,6 +826,176 @@ async def test_the_producer_does_not_call_an_unreadable_table_a_missing_migratio
         async with _restricted_after(live, _BEFORE_V316) as conn:
             out = await live.rt.record_automatic_irrigation_as_applied(conn, **run)
         assert out["reason"] == "AS_APPLIED_PRODUCER_MIGRATION_V316_REQUIRED"
+
+
+def _opening(live, plan, number, *, volume=50.0):
+    """The authorized plan of one opening of ``plan``'s sealed run, with that opening's volume."""
+    said = {k: v for k, v in plan.to_dict().items() if k not in ("plan_digest", "run_opening")}
+    said |= {"planned_volume_m3": volume, "planned_depth_mm": volume / (_AREA_HA * 10.0)}
+    return live.aa.build_authorized_irrigation_plan(**said, run_opening=number)
+
+
+async def _two_openings(live, *, soak=8, between=1045.0):
+    """Two openings of 10 minutes, ``soak`` apart. One meter reading in the soak ends the first
+    and starts the second."""
+    minute = _dt.timedelta(minutes=1)
+    start = _local_noon(1)
+    whole = live.plan(start=start)
+    out = []
+    at = start
+    for number in (1, 2):
+        plan = _opening(live, whole, number)
+        open_id = await live.command(plan, "open", at)
+        close_id = await live.command(plan, "close", at + 10 * minute)
+        out.append((plan, open_id, close_id))
+        at += (10 + soak) * minute
+    readings = [(start - 2 * minute, 1000.0), (start + (20 + soak + 2) * minute, 1095.0)]
+    if between is not None:
+        readings.append((start + (10 + soak / 2) * minute, between))
+    for when, m3 in readings:
+        await live.reading("water_meter_total", m3, "m3", when)
+    return whole, out
+
+
+async def test_each_opening_of_a_sealed_run_is_measured_and_booked_as_itself(monkeypatch):
+    async with Live(monkeypatch) as live:
+        whole, openings = await _two_openings(live)
+        before = await live.ledger_mm(1) or 0.0
+        runs = []
+        # Produced last first: the order of the records says nothing about the water.
+        for plan, open_id, close_id in reversed(openings):
+            out = await live.produce(plan, open_id, close_id)
+            assert out["status"] == "reconciled", out
+            assert out["volume_quality"] == "measured_meter"
+            runs.append((out["producer"]["run_id"], out["reconciliation"]["applied_volume_m3"]))
+        assert [m3 for _run, m3 in runs] == [50.0, 45.0]
+        assert await live.ledger_mm(1) == pytest.approx(before + _gross_to_infiltrated(95.0))
+        rows = await live.admin.fetch(
+            "SELECT id::text AS id, run_opening, planned_volume_m3::float8 AS m3"
+            " FROM as_applied_irrigation_runs WHERE execution_plan_id = $1 ORDER BY run_opening",
+            whole.execution_plan_id,
+        )
+        assert [(r["run_opening"], r["m3"]) for r in rows] == [(1, 50.0), (2, 50.0)]
+        assert [r["id"] for r in rows] == [runs[1][0], runs[0][0]]
+        # The one reading in the soak is evidence of both.
+        assert await live.count("as_applied_irrigation_observations", whole) == 4
+        assert await live.count("irrigation_water_ledger_reconciliations", whole) == 2
+        # Again: nothing new, and nothing booked twice.
+        for plan, open_id, close_id in openings:
+            again = await live.produce(plan, open_id, close_id)
+            assert again["reconciliation"]["idempotent_replay"] is True, again
+            assert again["producer"]["observations_inserted"] == 0
+        assert await live.ledger_mm(1) == pytest.approx(before + _gross_to_infiltrated(95.0))
+        # One opening is not the irrigation: nothing is announced as completed.
+        assert not await live.admin.fetchval(
+            "SELECT count(*) FROM events WHERE tenant_id = $1::uuid"
+            " AND event_type = 'irrigation.execution.completed'",
+            live.tenant,
+        )
+
+
+async def test_without_a_reading_in_the_soak_no_opening_takes_the_others_water(monkeypatch):
+    async with Live(monkeypatch) as live:
+        whole, openings = await _two_openings(live, between=None)
+        before = await live.ledger_mm(1)
+        # The first is asked when nothing else is registered: the second is known by its commands.
+        for (plan, open_id, close_id), missing in zip(
+            openings, ("METER_END_READING_REQUIRED", "METER_START_READING_REQUIRED"), strict=True
+        ):
+            out = await live.produce(plan, open_id, close_id)
+            assert out["status"] == "blocked" and out["volume_quality"] == "estimated_provisional"
+            assert out["reconciliation"]["provisional_volume_m3"] == 50.0
+            assert missing in json.dumps(out["reconciliation"]["truth"]), out
+        assert await live.ledger_mm(1) == before
+        assert await live.count("irrigation_water_ledger_reconciliations", whole) == 0
+        assert await live.next_decision_status() == "volume_untracked"
+
+
+async def test_a_short_soak_never_books_the_water_of_both_openings_to_one(monkeypatch):
+    """A reading inside the tolerance on the far side of the other opening bounds both."""
+    async with Live(monkeypatch) as live:
+        minute = _dt.timedelta(minutes=1)
+        start = _local_noon(1)
+        whole = live.plan(start=start)
+        first, second = (_opening(live, whole, n) for n in (1, 2))
+        ids = [
+            await live.command(plan, verb, start + at * minute)
+            for plan, verb, at in (
+                (first, "open", 0),
+                (first, "close", 10),
+                (second, "open", 11),
+                (second, "close", 15),
+            )
+        ]
+        await live.reading("water_meter_total", 1000.0, "m3", start - 2 * minute)
+        await live.reading("water_meter_total", 1070.0, "m3", start + 17 * minute)
+        out = await live.produce(first, ids[0], ids[1])
+        assert out["status"] == "blocked", out
+        assert "METER_BRACKET_SPANS_ANOTHER_RUN" in json.dumps(out["reconciliation"]["truth"])
+        # The registered runs say so too, once the plan's other opening is one of them.
+        await live.produce(second, ids[2], ids[3])
+        async with _restricted_after(live, "SELECT 1") as conn:
+            intervals = await live.rt._actuator_command_intervals(conn, out["producer"]["run_id"])
+        assert intervals == [(start + 11 * minute, start + 15 * minute)]
+
+
+async def test_a_command_belongs_to_its_own_opening_alone(monkeypatch):
+    async with Live(monkeypatch) as live:
+        whole, ((first, open_1, close_1), (second, open_2, _close_2)) = await _two_openings(live)
+        for plan, open_id in ((first, open_2), (second, open_1), (whole, open_1)):
+            out = await live.produce(plan, open_id)
+            assert out["producer"]["open"] == {
+                "confirmed": False,
+                "reason": "COMMAND_IS_ANOTHER_OPENING",
+            }
+        # A plan with no openings, and a command that names none, are as before.
+        plain, open_id, close_id = await _measured_run(live, days_ago=2)
+        assert (await live.produce(plain, open_id, close_id))["status"] == "reconciled"
+        out = await live.produce(_opening(live, plain, 1), open_id, close_id)
+        assert out["producer"]["open"]["reason"] == "COMMAND_IS_ANOTHER_OPENING"
+
+
+async def test_the_openings_volume_and_number_are_what_was_registered(monkeypatch):
+    async with Live(monkeypatch) as live:
+        whole, ((plan, open_id, close_id), _second) = await _two_openings(live)
+        run = (await live.produce(plan, open_id, close_id))["producer"]["run_id"]
+        again = await live.produce(_opening(live, whole, 1, volume=60.0), open_id, close_id)
+        assert again == {"status": "blocked", "reason": "AS_APPLIED_RUN_PLAN_CONFLICT"}
+        row = dict(
+            await live.admin.fetchrow(
+                "SELECT * FROM as_applied_irrigation_runs WHERE id = $1::uuid", run
+            )
+        )
+        assert live.rt._plan_from_row(row) == plan
+        assert live.rt._plan_from_row({**row, "run_opening": 2}).plan_digest != plan.plan_digest
+        for number in (0, True, 1.0):
+            with pytest.raises(ValueError, match="RUN_OPENING_INVALID"):
+                _opening(live, whole, number)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await live.admin.execute(
+                "INSERT INTO as_applied_irrigation_runs SELECT (jsonb_populate_record(r,"
+                " jsonb_build_object('id', gen_random_uuid()))).* FROM as_applied_irrigation_runs r"
+                " WHERE id = $1::uuid",
+                run,
+            )
+
+
+async def test_before_v335_only_the_whole_plan_can_be_recorded(monkeypatch):
+    before = "ALTER TABLE as_applied_irrigation_runs RENAME COLUMN run_opening TO gone"
+    async with Live(monkeypatch) as live:
+        plan, open_id, close_id = await _measured_run(live)
+        run = {"actuator_device_id": live.actuator, "open_command_id": open_id}
+        async with _restricted_after(live, before) as conn:
+            out = await live.rt.record_automatic_irrigation_as_applied(
+                conn, plan=_opening(live, plan, 1), **run
+            )
+            assert out["reason"] == "AS_APPLIED_RUN_OPENING_MIGRATION_V335_REQUIRED"
+            for replay in (False, True):
+                out = await live.rt.record_automatic_irrigation_as_applied(
+                    conn, plan=plan, close_command_id=close_id, **run
+                )
+                assert out["status"] == "reconciled", out
+                assert bool(out["reconciliation"].get("idempotent_replay")) is replay
 
 
 async def test_L4_provisional_blocks_only_inside_its_window(monkeypatch):

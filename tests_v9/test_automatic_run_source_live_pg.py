@@ -193,7 +193,16 @@ class _AutoFarm(_Farm):
             )
 
     async def metered_run(
-        self, field, device, *, days_ago=RUN_DAYS_AGO, m3=120.0, minutes=30, meter=True, flow=None
+        self,
+        field,
+        device,
+        *,
+        days_ago=RUN_DAYS_AGO,
+        m3=120.0,
+        minutes=30,
+        meter=True,
+        flow=None,
+        plan_id=None,
     ):
         """Confirmed minutes of that valve, recorded by the real as-applied producer."""
         live = Live(self.mp)
@@ -204,7 +213,7 @@ class _AutoFarm(_Farm):
         await live.add_device(live.meter, "water_meter", self.tenant, field, device)
         start = _local_noon(days_ago)
         end = start + dt.timedelta(minutes=minutes)
-        plan = live.plan(start=start, volume=100.0)
+        plan = live.plan(start=start, volume=100.0, plan_id=plan_id)
         opened = await live.command(plan, "open", start)
         closed = await live.command(plan, "close", end)
         if meter:
@@ -998,3 +1007,19 @@ async def test_signed_run_reserves_the_approved_volume_then_releases_on_no_runne
         assert (await get_execution_plan_state(plan_id, tenant_id=farm.tenant))[
             "execution_request"
         ] is None
+
+
+async def test_a_manual_window_longer_than_its_water_evidence_is_refused_by_name(
+    monkeypatch,
+    decision_service,  # noqa: F811
+):
+    """With the runs switched on too: the refusal of the manual specification is not a crash."""
+    async with _AutoFarm(monkeypatch, decision_service) as farm:
+        await farm.root_policy()
+        field = await farm.ready_field(area_ha=4)
+        said = farm.declared(field, 0.8)
+        said["valid_until"] = (dt.datetime.now(dt.UTC) + dt.timedelta(days=30)).isoformat()
+        path = f"/api/v1/fields/{field}/irrigation-recommendation"
+        body = {"submit_to_decision": True, "manual_execution": said}
+        answer = await farm.call("POST", path, body, expect=409)
+        assert answer == {"detail": "manual_window_exceeds_water_evidence_validity"}

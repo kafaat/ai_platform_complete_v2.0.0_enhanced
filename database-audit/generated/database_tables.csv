@@ -59,7 +59,7 @@ crop_stress_memory_snapshots,v153_crop_stress_memory_store.sql,158,True,True,Tru
 custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,3,1
 decision_learning_runs,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 decision_policies,v69_decision_policies.sql,74,True,True,False,False,True,,0,0,0,False,True,1,1
-decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,23,24
+decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,23,25
 detection_provenance,v239_detection_provenance.sql,236,True,True,True,True,True,,1,1,1,True,False,3,3
 device_commands_log,v20_automation_tables.sql,24,True,True,False,False,True,,0,0,0,False,True,5,2
 device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,4,1

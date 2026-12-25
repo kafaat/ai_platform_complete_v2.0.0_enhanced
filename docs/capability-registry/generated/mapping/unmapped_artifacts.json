@@ -12312,10 +12312,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_automatic_run_source_live_pg.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_automatic_run_source_parity.py",
     "kind": "tests"
   },

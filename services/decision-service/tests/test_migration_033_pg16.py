@@ -980,6 +980,8 @@ def test_every_outbox_writer_has_a_pg16_witness_and_binds_before_sql():
     witnessed = BASELINE_WRITERS | MODEL_WRITERS | {"persist_learning_update", "review_decision"}
     for _, _, names in WRITER_SCENARIOS:
         witnessed |= names
+    # The ending of a sealed run: test_automatic_irrigation_runner_pg16.py, on this same database.
+    witnessed |= {"end_automatic_run"}
     discovered = set()
     for fn in ast.parse(source).body:
         if not isinstance(fn, ast.AsyncFunctionDef):

@@ -29,7 +29,7 @@ from core.offline_first import (
 )
 from fastapi import APIRouter, Depends, HTTPException
 
-from api import platform_runtime
+from api import farm_scope, platform_runtime
 from api.api_models import SyncBatchRequest
 from api.offline_sync_contracts import (
     build_sync_manifest,
@@ -37,7 +37,12 @@ from api.offline_sync_contracts import (
     summarize_sync_status,
 )
 from api.offline_sync_db import FIELD_UPDATE_KIND
-from api.platform_runtime import _OFFLINE_QUEUE, get_current_user, tenant_connection
+from api.platform_runtime import (
+    _OFFLINE_QUEUE,
+    _db_unavailable,
+    get_current_user,
+    tenant_connection,
+)
 from api.sync_delta import filter_since, newest_cursor
 
 router = APIRouter()
@@ -104,17 +109,19 @@ async def sync_status(user: UserSchema = Depends(get_current_user)):
     تستخدم الذاكرة دائماً، وتضيف pending durable من Postgres عند توفره.
     """
     durable_pending = None
+    whose = farm_scope.counted_for(user)
     if platform_runtime._DB_POOL is not None:
         try:
             from api.offline_pending_db import fetch_pending
 
             async with tenant_connection(user) as conn:
-                durable_pending = len(await fetch_pending(conn, limit=5000))
+                rows = await fetch_pending(conn, limit=5000)
+                durable_pending = sum(whose in (None, row["user_id"]) for row in rows)
         except Exception as exc:  # noqa: BLE001 — حالة status لا تكسر التطبيق
             logging.warning("sync status: durable pending check failed: %s", exc)
     return summarize_sync_status(
-        queued=_OFFLINE_QUEUE.total_pending(user.tenant_id),
-        queue_size=_OFFLINE_QUEUE.queue_size(user.tenant_id),
+        queued=_OFFLINE_QUEUE.total_pending(user.tenant_id, whose),
+        queue_size=_OFFLINE_QUEUE.queue_size(user.tenant_id, whose),
         durable_pending=durable_pending,
     )
 
@@ -170,14 +177,22 @@ async def sync(
     forbidden_status: dict[str, str] = {}
     queue_full_status: dict[str, str] = {}
     replayed_status: dict[str, str] = {}
-    for raw_op in incoming_ops:
-        try:
-            normalized = normalize_offline_operation(raw_op)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from None
-
+    try:
+        incoming = [normalize_offline_operation(raw_op) for raw_op in incoming_ops]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    # نطاق المزارع يُسأل قبل إدخال أيّ عمليّة؛ إن تعذّر ⇒ 503 والعمليّات تبقى عند العميل.
+    try:
+        off_farm = await farm_scope.refused_sync(
+            user, [(o["kind"], o["payload"]) for o in incoming]
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise _db_unavailable("المزامنة", exc) from exc
+    for normalized, not_granted in zip(incoming, off_farm, strict=True):
         raw_kind = normalized["kind"]
-        if not sync_op_allowed(user, raw_kind):
+        if not_granted or not sync_op_allowed(user, raw_kind):
             denied_id = normalized.get("op_id") or str(uuid.uuid4())
             from core.tenant_audit import AUDIT
 
@@ -186,7 +201,9 @@ async def sync(
                 user_id=str(user.user_id),
                 tenant_id=str(tenant_id),
                 action=f"sync:{raw_kind}",
-                reason_ar=f"الدور '{user.role.value}' لا يملك صلاحية عمليّة المزامنة '{raw_kind}'",
+                reason_ar=f"عمليّة المزامنة '{raw_kind}' على حقل خارج مزارع المستخدم"
+                if not_granted
+                else f"الدور '{user.role.value}' لا يملك صلاحية عمليّة المزامنة '{raw_kind}'",
             )
             forbidden_status[denied_id] = "forbidden"
             op_ids.append(denied_id)
@@ -241,7 +258,9 @@ async def sync(
     #     عمليّات هذا الطلب فقط بينما الـqueue قد يحوي أقدم، فتُعلَّم FAILED بلا رجعة).
     #     حتّى عند امتلاء الطابور ورفض العمليّات الواردة، نواصل تصريف العمليّات
     #     المقبولة سلفاً كي لا يتجمّد الطابور الممتلئ بلا مخرج.
-    batch = _OFFLINE_QUEUE.peek_pending(tenant_id, limit=max(len(incoming_ops), 1))
+    #     وبنطاق المزارع ينتظر تعديلُ الحقل صاحبَه (``farm_scope.syncs_with``).
+    waiting = _OFFLINE_QUEUE.peek_pending(tenant_id, limit=_OFFLINE_QUEUE.max_per_tenant)
+    batch = [op for op in waiting if farm_scope.syncs_with(user, op)][: max(len(incoming_ops), 1)]
 
     # ٤) نُثبّت كلّ عمليّة في الدفعة بمتانة ضمن سياق RLS. الناجح ⇒ SYNCED؛ الفاشل
     #    يبقى QUEUED (لا FAILED) ليُعاد في الدورة التالية (peek_pending يُرجع QUEUED

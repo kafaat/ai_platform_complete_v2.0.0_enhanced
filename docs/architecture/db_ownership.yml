@@ -2102,6 +2102,11 @@ tables:
     writers: [decision-service]
     readers: []
     source: "services/decision-service/migrations/038_context_compositions.sql"
+  decision_automatic_irrigation_runs:
+    owner: decision-service
+    writers: [decision-service]
+    readers: []
+    source: "services/decision-service/migrations/041_automatic_irrigation_runs.sql"
   decision_consumer_heartbeats:
     owner: decision-service
     writers: [decision-service]
