@@ -651,8 +651,9 @@ async def field_ai_context_pack(
         harvest, _ = await read_harvest_context(conn, user, field_id)
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
-    (imagery, weather, operation_windows, outcomes), reclamation = await asyncio.gather(
-        _owner_reads(
+    reclamation_read = asyncio.create_task(read_reclamation_context(user, field_id))
+    try:
+        imagery, weather, operation_windows, outcomes = await _owner_reads(
             field_id,
             str(user.tenant_id),
             days,
@@ -661,9 +662,10 @@ async def field_ai_context_pack(
             warnings,
             include_imagery=include_imagery,
             include_weather=include_weather,
-        ),
-        read_reclamation_context(user, field_id),
-    )
+        )
+        reclamation = await reclamation_read
+    finally:
+        reclamation_read.cancel()  # no-op once awaited; stops the read if the pack failed first
 
     evidence_provenance: list[dict[str, Any]] = []
     for block in (imagery, weather, operations, drawings, alerts, recommendations, outcomes):

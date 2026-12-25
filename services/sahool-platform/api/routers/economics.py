@@ -50,6 +50,24 @@ from api.platform_runtime import get_current_user
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 
+def _budget_errors(exc: RequestValidationError) -> RequestValidationError:
+    """The budget's own errors, at the paths its callers know (``body.total_cost``).
+
+    The body is a levelling request or a budget, and Pydantic names the model it tried in each
+    path. This request names no levelling design, so that model's errors say nothing about it.
+    """
+    details = []
+    for error in exc.errors():
+        where, *path = error["loc"]
+        model = str(path[0]) if path else ""  # "function-after[validator(), FeasibilityRequest]"
+        if FieldLevellingRequest.__name__ in model:
+            continue
+        if FeasibilityRequest.__name__ in model:
+            path = path[1:]
+        details.append({**error, "loc": (where, *path)})
+    return RequestValidationError(details, body=exc.body)
+
+
 class _EconomicsValidationRoute(APIRoute):
     def get_route_handler(self):
         original = super().get_route_handler()
@@ -64,6 +82,7 @@ class _EconomicsValidationRoute(APIRoute):
                     raise HTTPException(422, detail="invalid_levelling_design") from exc
                 if isinstance(exc.body, dict) and "earthworks_cost_scenario" in exc.body:
                     raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
+                exc = _budget_errors(exc)
                 try:
                     return await request_validation_exception_handler(request, exc)
                 except ValueError:
@@ -208,6 +227,73 @@ async def _attach_stored_schedules(scenario, digests: list[str], user: UserSchem
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+# The v134 geometry and its version are read atomically under farm RLS. Only
+# transform fields within the requested WGS84 UTM zone and hemisphere.
+_FIELD_DESIGN_SQL = """
+SELECT farm_id, geometry_version,
+       CASE WHEN ST_SRID(g) = 4326 AND ST_GeometryType(g) = 'ST_Polygon'
+             AND ST_NDims(g) = 2 AND NOT ST_IsEmpty(g) AND ST_IsValid(g)
+             AND ST_NPoints(g) <= 512
+             AND ST_XMin(g) >= ($3::integer % 100) * 6 - 186
+             AND ST_XMax(g) <= ($3::integer % 100) * 6 - 180
+             AND ST_YMin(g) >= CASE WHEN $3::integer < 32700 THEN 0 ELSE -80 END
+             AND ST_YMax(g) <= CASE WHEN $3::integer < 32700 THEN 84 ELSE 0 END
+            THEN ST_AsGeoJSON(ST_Transform(g, $3::integer), 9, 0)
+       END AS projected
+  FROM (
+    SELECT farm_id, geometry_version, ST_GeomFromGeoJSON(geometry::text) AS g
+      FROM fields WHERE tenant_id = $1::uuid AND field_id = $2
+        AND ($4::boolean OR farm_id = ANY($5::text[]))
+  ) visible_field
+"""
+
+
+async def _preview_levelling(design: LevellingDesign, user: UserSchema, request: Request):
+    permissions = (authorization.Permission.FIELD_VIEW, authorization.Permission.ACTIVITY_PLAN)
+    for permission in permissions:
+        platform_runtime.require_permission(permission)(user=user, request=request)
+    tenant_id = str(user.tenant_id)
+    try:
+        async with platform_runtime.tenant_connection(user, read_only=True) as conn:
+            await farm_scope.require_server_farm_scope(conn, user)
+            row = await conn.fetchrow(
+                _FIELD_DESIGN_SQL,
+                tenant_id,
+                design.field_id,
+                int(design.plane.crs[5:]),
+                user.farm_access_all,
+                user.farm_ids_access,
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise platform_runtime._db_unavailable("قراءة حدود الحقل للتسوية", exc) from exc
+    if (
+        row is None
+        or (not row["farm_id"] and not user.farm_access_all)
+        or not all(
+            farm_scope.allowed_on_server_farm(user, permission, row["farm_id"])
+            for permission in permissions
+        )
+    ):
+        raise HTTPException(404, detail="field_not_found")
+    version = row["geometry_version"]
+    if design.expected_geometry_version is not None and version != design.expected_geometry_version:
+        raise HTTPException(409, detail="field_geometry_changed")
+    if row["projected"] is None:
+        raise HTTPException(422, detail="field_boundary_or_zone_unavailable")
+    try:
+        return await run_in_threadpool(
+            design_field_levelling,
+            design,
+            tenant_id=tenant_id,
+            geometry_version=version,
+            polygon=json.loads(row["projected"]),
+        )
+    except (ValueError, ArithmeticError) as exc:
+        raise HTTPException(422, detail="invalid_levelling_design") from exc
+
+
 @router.get("/api/v1/economics/cost-categories")
 def economics_categories_endpoint():
     """بنود التكلفة القياسيّة لبناء تقدير الجدوى."""
@@ -342,70 +428,3 @@ async def economics_feasibility_endpoint(
 def economics_break_even_endpoint(area_ha: float, yield_t_per_ha: float, total_cost: float):
     """سعر التعادل: أدنى سعر/طن يغطّي التكاليف."""
     return break_even_price(area_ha, yield_t_per_ha, total_cost)
-
-
-# The v134 geometry and its version are read atomically under farm RLS. Only
-# transform fields within the requested WGS84 UTM zone and hemisphere.
-_FIELD_DESIGN_SQL = """
-SELECT farm_id, geometry_version,
-       CASE WHEN ST_SRID(g) = 4326 AND ST_GeometryType(g) = 'ST_Polygon'
-             AND ST_NDims(g) = 2 AND NOT ST_IsEmpty(g) AND ST_IsValid(g)
-             AND ST_NPoints(g) <= 512
-             AND ST_XMin(g) >= ($3::integer % 100) * 6 - 186
-             AND ST_XMax(g) <= ($3::integer % 100) * 6 - 180
-             AND ST_YMin(g) >= CASE WHEN $3::integer < 32700 THEN 0 ELSE -80 END
-             AND ST_YMax(g) <= CASE WHEN $3::integer < 32700 THEN 84 ELSE 0 END
-            THEN ST_AsGeoJSON(ST_Transform(g, $3::integer), 9, 0)
-       END AS projected
-  FROM (
-    SELECT farm_id, geometry_version, ST_GeomFromGeoJSON(geometry::text) AS g
-      FROM fields WHERE tenant_id = $1::uuid AND field_id = $2
-        AND ($4::boolean OR farm_id = ANY($5::text[]))
-  ) visible_field
-"""
-
-
-async def _preview_levelling(design: LevellingDesign, user: UserSchema, request: Request):
-    permissions = (authorization.Permission.FIELD_VIEW, authorization.Permission.ACTIVITY_PLAN)
-    for permission in permissions:
-        platform_runtime.require_permission(permission)(user=user, request=request)
-    tenant_id = str(user.tenant_id)
-    try:
-        async with platform_runtime.tenant_connection(user, read_only=True) as conn:
-            await farm_scope.require_server_farm_scope(conn, user)
-            row = await conn.fetchrow(
-                _FIELD_DESIGN_SQL,
-                tenant_id,
-                design.field_id,
-                int(design.plane.crs[5:]),
-                user.farm_access_all,
-                user.farm_ids_access,
-            )
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise platform_runtime._db_unavailable("قراءة حدود الحقل للتسوية", exc) from exc
-    if (
-        row is None
-        or (not row["farm_id"] and not user.farm_access_all)
-        or not all(
-            farm_scope.allowed_on_server_farm(user, permission, row["farm_id"])
-            for permission in permissions
-        )
-    ):
-        raise HTTPException(404, detail="field_not_found")
-    version = row["geometry_version"]
-    if design.expected_geometry_version is not None and version != design.expected_geometry_version:
-        raise HTTPException(409, detail="field_geometry_changed")
-    if row["projected"] is None:
-        raise HTTPException(422, detail="field_boundary_or_zone_unavailable")
-    try:
-        return await run_in_threadpool(
-            design_field_levelling,
-            design,
-            tenant_id=tenant_id,
-            geometry_version=version,
-            polygon=json.loads(row["projected"]),
-        )
-    except (ValueError, ArithmeticError) as exc:
-        raise HTTPException(422, detail="invalid_levelling_design") from exc

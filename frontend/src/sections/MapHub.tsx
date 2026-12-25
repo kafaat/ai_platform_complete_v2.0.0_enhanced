@@ -44,7 +44,6 @@ import FieldViewInsightStrip from '../components/fieldview/FieldViewInsightStrip
 import FieldHealthReportCard from '../components/fieldview/FieldHealthReportCard';
 import ZoneVraEntryCard from '../components/fieldview/ZoneVraEntryCard';
 import FieldEconomicsCard from '../components/fieldview/FieldEconomicsCard';
-import LevellingDesignCard from '../components/fieldview/LevellingDesignCard';
 import { seasonWaterPeriod, seasonIrrigationMm } from '../lib/seasonWaterEvidence';
 import { seasonPrescriptionCount, seasonCompletedOperations } from '../lib/fieldTraceability';
 import PumpingCostScenarioCard from '../components/fieldview/PumpingCostScenarioCard';
@@ -140,6 +139,7 @@ import { buildPivotDrawFeature, summarizePivotDesign, createDrawingFeatureOfflin
 // العرض ثلاثيّ الأبعاد مقسوم بالكود — لا يُحمَّل إلا عند تفعيل وضع التضاريس،
 // فلا يُثقِل الحزمة الأساسيّة (يحوي مستقبلاً maplibre-gl الثقيل).
 const FarmerMetricsCard = lazy(() => import('../components/fieldview/FarmerMetricsCard'));
+const LevellingDesignCard = lazy(() => import('../components/fieldview/LevellingDesignCard'));
 const TerrainView3D = lazy(() => import('../components/maphub/TerrainView3D'));
 
 // محرّك MapLibre GL (WebGL) — إثبات مفهوم المرحلة 2 خلف عَلَم MAP_ENGINE. مقسوم
@@ -2938,11 +2938,13 @@ function MapHubCore() {
       )}
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (
-        <LevellingDesignCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, selected.geometry])}
-          fieldId={selected.id}
-          authScope={drawingOwnerScope}
-        />
+        <Suspense fallback={<LoadingState message="جارٍ تحميل تصميم التسوية…" />}>
+          <LevellingDesignCard
+            key={JSON.stringify([drawingOwnerScope, selected.id, selected.geometry])}
+            fieldId={selected.id}
+            authScope={drawingOwnerScope}
+          />
+        </Suspense>
       )}
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (

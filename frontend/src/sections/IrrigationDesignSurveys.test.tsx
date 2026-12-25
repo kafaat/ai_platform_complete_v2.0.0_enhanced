@@ -16,8 +16,10 @@ import ReservoirBoosterNetworkCalculator from './ReservoirBoosterNetworkCalculat
 import type { InteractiveCalculatorResult } from '../services/api/irrigationEngineeringCalculator';
 import { DesignReports, designInputs, wellInputs } from './IrrigationDesignSurveys';
 
+const signInAs = (user: string) => { api.user = user; };
+
 beforeEach(() => {
-  api.user = 'user-A';
+  signInAs('user-A');
   api.post.mockReset();
 });
 
@@ -77,7 +79,7 @@ describe('field irrigation engineering evidence', () => {
     }));
     expect(await screen.findByText(/يتجاوز حد الوصفة/)).toBeInTheDocument();
     expect(screen.getByLabelText('نتيجة تصميم الصرف')).toHaveTextContent('survey-A');
-    api.user = 'user-B';
+    signInAs('user-B');
     rerender(<IrrigationEngineeringCalculator fieldId="A" seasonId="winter" />);
     expect(screen.queryByText(/يتجاوز حد الوصفة/)).toBeNull();
     expect(screen.getByLabelText('مرجع مسح الصرف')).toHaveValue('');

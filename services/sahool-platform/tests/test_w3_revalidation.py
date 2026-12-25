@@ -52,6 +52,16 @@ def test_nonfinite_json_input_returns_serializable_validation_error(
     assert any(error["loc"][: len(prefix)] == prefix for error in response.json()["detail"])
 
 
+def test_a_budget_error_names_the_budgets_own_field_and_nothing_else(pumping_http):
+    """The body may also be a levelling request; a budget's caller is not told about that one."""
+    client, headers = pumping_http
+    response = client.post(
+        "/api/v1/economics/feasibility", json=dict(area_ha=1, yield_t_per_ha=2), headers=headers
+    )
+    assert response.status_code == 422, response.text
+    assert [error["loc"] for error in response.json()["detail"]] == [["body", "price_per_t"]]
+
+
 def test_budget_with_discount_and_matching_total_preserves_http_result(pumping_http):
     client, headers = pumping_http
     url = "/api/v1/economics/feasibility"
