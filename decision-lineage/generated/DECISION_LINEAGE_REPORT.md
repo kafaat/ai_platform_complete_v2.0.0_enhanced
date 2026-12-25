@@ -19,7 +19,7 @@
 | 2 | `candidate` | `sahool-platform` | 665 |
 | 3 | `decision` | `sahool-platform` | 253 |
 | 4 | `review` | `sahool-platform` | 535 |
-| 5 | `plan` | `decision-service` | 70 |
+| 5 | `plan` | `decision-service` | 71 |
 | 6 | `authorization` | `sahool-platform` | 346 |
 | 7 | `request` | `decision-service` | 61 |
 | 8 | `receipt` | `decision-service` | 67 |
