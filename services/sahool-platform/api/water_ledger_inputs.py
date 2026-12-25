@@ -598,14 +598,13 @@ def plan_correction_recompute(rows, auto_created_by: str = AUTO_CREATED_BY):
     with a start of its own that ended the walk, with what it is: another person's, a calibrated
     measurement, or a bootstrap that does not follow a stated day (``None``: it reached the last).
     """
-    from api.water_ledger_auto import _BOOTSTRAP_NOTE
+    from api.water_ledger_auto import _BOOTSTRAP_NOTE, never_computed
 
     updates: list[dict] = []
     previous = rows[0]
     for row in rows[1:]:
         day = row["ledger_date"]
-        uncomputed = row["created_by"] == auto_created_by and row["decision"] is None
-        if uncomputed or row["depletion_mm"] is None:
+        if never_computed(row, auto_created_by) or row["depletion_mm"] is None:
             continue  # it holds water and no balance, whoever wrote it
         if row["created_by"] != auto_created_by:
             return updates, None, (day, CARRY_ENDED_BY_PERSON)

@@ -722,7 +722,7 @@ def plan_verified_chain_recompute(
     it and the walk ends there, or it did not, and the anchor is withdrawn with its reason.
     ``water_at`` None is water of unknown time: nothing shows the reading followed it.
     """
-    from api.water_ledger_auto import _BOOTSTRAP_NOTE, ledger_notes_from_decision
+    from api.water_ledger_auto import _BOOTSTRAP_NOTE, ledger_notes_from_decision, never_computed
     from api.water_ledger_inputs import (
         _finite,
         _row_rebuildable,
@@ -746,7 +746,9 @@ def plan_verified_chain_recompute(
                 return updates, None, False  # a person's entry anchors what follows
             carry, previous, unstated = None, row, True
             continue
-        if row["decision"] is None:  # a day the worker never computed: it holds water only
+        if never_computed(
+            row, auto_created_by
+        ):  # a day the worker never computed: it holds water only
             booked_uncomputed = booked_uncomputed or day == booked_date
             carry, previous = None, row
             continue

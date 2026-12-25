@@ -77,9 +77,9 @@ def ledger_write_columns(fields_set) -> tuple[str, ...]:
 # created_by, $19 the author. On conflict:
 #   * a report ($16 set) on a worker day records the reporter; on any other day (a manual entry,
 #     an as-applied reconciliation) it writes the figure and leaves the owner alone;
-#   * any other write onto a day a report opened and the worker has not computed yet (worker row,
-#     a reporter, no decision: the worker always writes one) takes the day for its author, as it
-#     would have taken a new day;
+#   * any other write that states the water or the balance of a day a report opened and the worker
+#     has not computed yet (worker row, no decision: the worker always writes one) takes the day
+#     for its author, as it would have taken a new day;
 #   * any other write that states the depletion takes a day the worker computed (_PERSONS_BALANCE)
 #     and has no reporter: its irrigation is in the balance it states;
 #   * any other write that sends irrigation_mm onto a worker day records its author as reporter
@@ -90,8 +90,22 @@ _WORKER_DAY = "water_ledger.created_by = $18"
 # A worker row with no decision is a day the worker has not computed (it always writes one). Such
 # a row is opened by a report (W0-13) or the farm-ledger projection (W1-13), and the projection
 # may later clear its figure and reporter (a record of unknown volume arrived), so "uncomputed"
-# rests on the decision alone, not on a reporter being present.
-_UNCOMPUTED_REPORT_DAY = f"({_WORKER_DAY} AND water_ledger.decision IS NULL)"
+# does not rest on a reporter being present. A remark a person left in ``decision`` is not the
+# worker's either: such a day has no balance (water_ledger_auto.never_computed says the same).
+_UNCOMPUTED_REPORT_DAY = (
+    f"({_WORKER_DAY} AND (water_ledger.decision IS NULL OR water_ledger.depletion_mm IS NULL"
+    " AND water_ledger.decision NOT LIKE 'auto:%'))"
+)
+#
+# An entry takes such a day for its author when it states the day's water or its balance. A note
+# that states neither (a stage, a reading, rain) leaves the day with the worker, as it does on a
+# computed day: taken over, the day no longer received the farm records and verified runs that came
+# after the note, and a figure a meter gave read as the person's own total.
+_STATES_WATER_OR_BALANCE = (
+    "('irrigation_mm' = ANY($17::text[]) AND EXCLUDED.irrigation_mm IS NOT NULL"
+    " OR 'depletion_mm' = ANY($17::text[]) AND EXCLUDED.depletion_mm IS NOT NULL)"
+)
+_TAKES_UNCOMPUTED_DAY = f"({_UNCOMPUTED_REPORT_DAY} AND {_STATES_WATER_OR_BALANCE})"
 #
 # A person's depletion on a day the worker computed takes the day for its author. Left with the
 # worker, its next pass (hourly) wrote its own figure over it, and nothing in the row told the
@@ -196,7 +210,7 @@ LEDGER_UPSERT_SQL = (
     " taw_mm = CASE WHEN 'depletion_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.taw_mm END,"
     " raw_mm = CASE WHEN 'depletion_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.raw_mm END,"
     " created_by = CASE WHEN $16::text IS NULL AND "
-    + _UNCOMPUTED_REPORT_DAY
+    + _TAKES_UNCOMPUTED_DAY
     + f" THEN $19 WHEN {_PERSONS_BALANCE} THEN $19 ELSE water_ledger.created_by END,"
     f" created_at = CASE WHEN {_NEW_BALANCE} OR {_NEW_TOTAL} THEN now()"
     " ELSE water_ledger.created_at END,"
@@ -205,7 +219,7 @@ LEDGER_UPSERT_SQL = (
     f" WHEN {_AFTER_PERSONS_BALANCE} THEN $19"
     f" WHEN $16::text IS NOT NULL AND {_WORKER_DAY} THEN $16"
     " WHEN $16::text IS NOT NULL THEN water_ledger.irrigation_reported_by"
-    f" WHEN {_UNCOMPUTED_REPORT_DAY} THEN NULL"
+    f" WHEN {_TAKES_UNCOMPUTED_DAY} THEN NULL"
     f" WHEN 'irrigation_mm' = ANY($17::text[]) AND {_WORKER_DAY}"
     " THEN CASE WHEN EXCLUDED.irrigation_mm IS NULL THEN NULL ELSE $19 END"
     " ELSE water_ledger.irrigation_reported_by END,"
@@ -787,6 +801,7 @@ def _after_skipped_days(row, before, rows, runs) -> dict | None:
         AUTO_CREATED_BY,
         gap_irrigation_by_day,
         ledger_notes_from_decision,
+        never_computed,
         stated_irrigation_by_day,
         stated_rain_by_day,
     )
@@ -801,7 +816,7 @@ def _after_skipped_days(row, before, rows, runs) -> dict | None:
         return None
     first, day = before["ledger_date"], row["ledger_date"]
     between = [r for r in rows if first < r["ledger_date"] < day]
-    if any(r["created_by"] == AUTO_CREATED_BY and r["decision"] is not None for r in between):
+    if any(r["created_by"] == AUTO_CREATED_BY and not never_computed(r) for r in between):
         return None
     water, unobserved, untracked = gap_irrigation_by_day(
         [{"d": d, "mm": r["mm"], "untracked": r["untracked"], "runs": 1} for d, r in runs.items()],

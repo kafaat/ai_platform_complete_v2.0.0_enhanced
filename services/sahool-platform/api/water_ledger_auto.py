@@ -245,6 +245,18 @@ def ledger_notes_from_decision(decision: str | None) -> list[str] | None:
     return [note for note in body.split(";") if note]
 
 
+def never_computed(row, auto_created_by: str = AUTO_CREATED_BY) -> bool:
+    """A worker's row that holds a day's water and no balance: the worker never computed the day.
+
+    It always writes a balance and its own flags, so a day without a balance whose ``decision`` is
+    a person's remark is still not computed.
+    """
+    return row["created_by"] == auto_created_by and (
+        row["decision"] is None
+        or (row["depletion_mm"] is None and ledger_notes_from_decision(row["decision"]) is None)
+    )
+
+
 async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None:
     """حالةُ الماء المضاف لأحدث قيد، **موروثةً** عبر السلسلة حين يقول اليومُ «مُسجَّل».
 
@@ -646,7 +658,12 @@ class _Balance:
             # ``created_at`` is that time, or in an older row the earliest it can have been.
             return row["created_at"] >= water["ended"]
         if water["source"] == "farm":
-            return row is not None and row["irrigation_source"] == "farm_ledger"
+            # On a day a person owns the projection no longer writes, so its figure may be old.
+            return (
+                row is not None
+                and row["irrigation_source"] == "farm_ledger"
+                and not self._owned(row)
+            )
         if water["source"] != "run":
             return True  # it has a day because it is booked on it
         if not water["completed"] or (row is not None and row["irrigation_reported_by"]):

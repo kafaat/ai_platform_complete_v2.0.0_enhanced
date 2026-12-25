@@ -248,9 +248,46 @@ def test_the_worker_skips_uncomputed_rows_as_the_prior_balance():
     assert '" AND depletion_mm IS NOT NULL"' in prev_sql, (
         "a person's note without a balance must not be read as the prior day either"
     )
-    # A worker row's own figure is not a report; a person's row is, and so is a reported figure.
-    assert '" AND (created_by IS DISTINCT FROM $4"' in src
-    assert '" OR irrigation_reported_by IS NOT NULL)"' in src
+
+
+def test_a_skipped_days_stated_water_is_a_persons_or_a_reported_figure():
+    """A worker row's own figure is not a report; a person's row is, and so is a reported one."""
+    import datetime as dt
+
+    from api.water_ledger_auto import AUTO_CREATED_BY, stated_irrigation_by_day
+
+    def row(day, mm, author, reporter=None):
+        return {
+            "ledger_date": dt.date(2026, 11, day),
+            "irrigation_mm": mm,
+            "created_by": author,
+            "irrigation_reported_by": reporter,
+        }
+
+    rows = [
+        row(1, 5.0, AUTO_CREATED_BY),
+        row(2, 6.0, AUTO_CREATED_BY, "farmer"),
+        row(3, 7.0, "farmer"),
+        row(4, 8.0, None),
+        row(5, None, "farmer"),
+    ]
+    stated = stated_irrigation_by_day(rows)
+    assert stated == {dt.date(2026, 11, day): float(day + 4) for day in (2, 3, 4)}
+
+
+def test_a_day_the_worker_never_computed_has_no_balance_of_its():
+    from api.water_ledger_auto import AUTO_CREATED_BY, never_computed
+
+    def row(decision, depletion, author=AUTO_CREATED_BY):
+        return {"created_by": author, "decision": decision, "depletion_mm": depletion}
+
+    assert never_computed(row(None, None))
+    assert never_computed(row(None, 12.0))
+    assert never_computed(row("looks dry", None))
+    assert not never_computed(row("looks dry", 12.0))  # a remark on a computed day
+    assert not never_computed(row("auto:daily_balance", 12.0))
+    assert not never_computed(row("auto:daily_balance", None))
+    assert not never_computed(row(None, None, author="farmer"))
 
 
 def test_a_skipped_days_reported_water_is_its_measured_total():
