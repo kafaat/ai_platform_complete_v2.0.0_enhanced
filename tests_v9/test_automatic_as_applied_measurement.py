@@ -853,6 +853,8 @@ def test_a_completed_run_holds_every_signed_opening():
         ([3], 2, "field_rained_since"),
         ([0], 2, "field_rained_since"),
         ([True], 2, "field_rained_since"),
+        (["1", 2], 2, "completed"),
+        ([1.0, 2], 2, "completed"),
     ],
 )
 def test_an_opening_that_was_not_signed_is_not_the_runs(numbers, signed, end_reason, monkeypatch):
