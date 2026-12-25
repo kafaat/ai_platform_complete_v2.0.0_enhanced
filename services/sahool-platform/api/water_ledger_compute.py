@@ -780,13 +780,15 @@ def _after_skipped_days(row, before, rows, runs) -> dict | None:
     """``row``, which follows skipped days, estimated again from the balance ``before`` them.
 
     As the worker does (``compute_daily_ledger_entry``): each skipped day used today's ETc and got
-    the water stored for it, or stated there by a person who gave no balance. ``None`` when the worker had
-    computed one of the days and its balance is gone.
+    the water stored for it, or stated there by a person who gave no balance, their rain included.
+    ``None`` when the worker had computed one of the days and its balance is gone.
     """
     from api.water_ledger_auto import (
         AUTO_CREATED_BY,
         gap_irrigation_by_day,
         ledger_notes_from_decision,
+        stated_irrigation_by_day,
+        stated_rain_by_day,
     )
     from api.water_ledger_inputs import _row_rebuildable, rebuild_ledger_row
 
@@ -805,12 +807,8 @@ def _after_skipped_days(row, before, rows, runs) -> dict | None:
         [{"d": d, "mm": r["mm"], "untracked": r["untracked"], "runs": 1} for d, r in runs.items()],
         first,
         day,
-        {
-            r["ledger_date"]: float(r["irrigation_mm"])
-            for r in between
-            if r["irrigation_mm"] is not None
-            and (r["irrigation_reported_by"] is not None or r["created_by"] != AUTO_CREATED_BY)
-        },
+        stated_irrigation_by_day(between),
+        stated_rain_by_day(between),
     )
     start, taw = float(before["depletion_mm"]), float(row["taw_mm"])
     for mm in water:

@@ -635,6 +635,130 @@ async def test_water_stated_beside_a_note_counts_on_its_skipped_day(monkeypatch)
             assert "missing_days_irrigation" not in row["decision"], row["decision"]
 
 
+async def _note_yesterday(live, *, hour: int | None = None, **body) -> None:
+    """A person's balance of the day before yesterday, and their entry for yesterday, made at
+    ``hour`` of that day."""
+    yesterday = _today() - _dt.timedelta(days=1)
+    await live.admin.execute(
+        "UPDATE water_ledger SET ledger_date = $2, created_by = $3, decision = NULL,"
+        " created_at = $4, updated_at = $4 WHERE field_id = $1",
+        live.field_id,
+        yesterday - _dt.timedelta(days=1),
+        live.farmer,
+        _dt.datetime.combine(yesterday, _dt.time(), ZoneInfo(_TZ)),
+    )
+    await live.router.upsert_water_ledger(
+        req=live.router.WaterLedgerUpsertRequest(ledger_date=yesterday.isoformat(), **body),
+        field_id=live.field_id,
+        user=_user(live.tenant, live.farmer),
+    )
+    if hour is not None:
+        await live.admin.execute(
+            "UPDATE water_ledger SET created_at = $3, updated_at = $3"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            yesterday,
+            _dt.datetime.combine(yesterday, _dt.time(hour), ZoneInfo(_TZ)),
+        )
+        await live.admin.execute(
+            "UPDATE settings SET created_at = now() - interval '9 days'"
+            " WHERE tenant_id = $1::uuid AND key = 'water_report_times_since'",
+            live.tenant,
+        )
+
+
+async def _valve_ran_yesterday(live, *, hour: int, minutes: int, mm: float) -> str:
+    started = _dt.datetime.combine(_today() - _dt.timedelta(days=1), _dt.time(hour), ZoneInfo(_TZ))
+    await live.admin.execute(
+        "INSERT INTO irrigation_valves (valve_id, tenant_id, field_id, name, status,"
+        " last_changed_at) VALUES ($1, $2::uuid, $1, 'v', 'closed', now())",
+        live.field_id,
+        live.tenant,
+    )
+    return await live.admin.fetchval(
+        "INSERT INTO irrigation_runs (tenant_id, field_id, valve_id, started_at, stopped_at,"
+        " status, volume_mm) VALUES ($1::uuid, $2, $2, $3, $4, 'completed', $5)"
+        " RETURNING 'irrigation_run:' || id",
+        live.tenant,
+        live.field_id,
+        started,
+        started + _dt.timedelta(minutes=minutes),
+        mm,
+    )
+
+
+@pytest.mark.parametrize("noted_at", [6, 12])
+@pytest.mark.parametrize("hour, minutes", [(10, 60), (23, 90)])
+@pytest.mark.parametrize("body", [{"stage": "tillering"}, {}])
+async def test_a_valve_that_ran_after_the_days_water_was_stated_holds_the_field(
+    monkeypatch, body, hour, minutes, noted_at
+):
+    """A person's figure is the day's water as they knew it. A run that ended later is in no
+    balance, whether a note stands beside the figure or not."""
+    _platform()
+    from api.water_ledger_auto import applied_water_facts, provisional_automatic_runs
+
+    async with Live(monkeypatch) as live:
+        try:
+            await _note_yesterday(live, hour=noted_at, irrigation_mm=5.0, **body)
+            run = await _valve_ran_yesterday(live, hour=hour, minutes=minutes, mm=20.0)
+            await live.report(0.0)
+            await live.worker()
+            facts = await applied_water_facts(live.admin, live.field_id)
+            held = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+            if noted_at > hour:  # stated once the valve had closed: the figure is all there was
+                assert (held, facts["applied_water_status"]) == ([], "recorded")
+            else:
+                assert held == [run]
+                assert facts["applied_water_status"] != "recorded", facts
+        finally:
+            for table in ("irrigation_runs", "irrigation_valves"):
+                await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
+
+
+@pytest.mark.parametrize("body", [{"irrigation_mm": 0.0}, {}])
+async def test_the_rain_a_person_stated_on_a_skipped_day_wets_the_soil(monkeypatch, body):
+    """40 mm left out of a skipped day called for irrigation the field did not need."""
+    _platform()
+    from api.water_balance import _effective_rain
+    from api.water_ledger_auto import applied_water_facts
+
+    seen = {}
+    for mm in (0.0, 5.0, 40.0):
+        async with Live(monkeypatch) as live:
+            await _note_yesterday(live, rain_mm=mm, **body)
+            await live.report(0.0)
+            await live.worker()
+            seen[mm] = await live.today_row()
+            facts = await applied_water_facts(live.admin, live.field_id)
+            hold = facts["applied_water_hold"]
+            assert hold is None, ("the later check must read the day as the worker did", hold)
+            assert (facts["applied_water_status"] == "recorded") is bool(body), facts
+    dry = seen[0.0]
+    assert dry["depletion_mm"] - seen[5.0]["depletion_mm"] == pytest.approx(
+        _effective_rain(5.0), abs=0.02
+    )
+    # More than the soil lacked: full at the end of that day, and no fuller.
+    assert seen[40.0]["depletion_mm"] == dry["etc_mm"]
+    assert (dry["deficit_mm"] > 0, seen[40.0]["deficit_mm"]) == (True, 0)
+
+
+async def test_a_skipped_day_without_an_author_is_still_counted(monkeypatch):
+    seen = {}
+    for mm in (0.0, 9.0):
+        async with Live(monkeypatch) as live:
+            await _note_yesterday(live, irrigation_mm=mm, stage="tillering")
+            await live.admin.execute(
+                "UPDATE water_ledger SET created_by = NULL WHERE field_id = $1 AND ledger_date < $2"
+                " AND stage IS NOT NULL",
+                live.field_id,
+                _today(),
+            )
+            await live.worker()
+            seen[mm] = (await live.today_row())["depletion_mm"]
+    assert seen[0.0] - seen[9.0] == pytest.approx(9.0)
+
+
 async def test_another_tenants_report_is_404_and_changes_nothing(monkeypatch):
     from fastapi import HTTPException
 

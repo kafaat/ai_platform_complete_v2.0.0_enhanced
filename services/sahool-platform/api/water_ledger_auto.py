@@ -392,7 +392,8 @@ SELECT 'farm', 'farm_operation:' || o.operation_id, FALSE, w.record_date, w.reco
 _LEDGER_ROWS_SQL = (
     "SELECT ledger_date, depletion_mm, decision, created_by, created_at, updated_at,"
     " irrigation_reported_by,"
-    " irrigation_source, etc_mm, rain_mm, rain_source, irrigation_mm, taw_mm, raw_mm"
+    " irrigation_source, etc_mm, rain_mm, rain_source, rain_provenance, irrigation_mm, taw_mm,"
+    " raw_mm"
     " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2"
 )
 
@@ -576,6 +577,15 @@ class _Balance:
     def _persons(self, row) -> bool:
         return self._owned(row) and row["depletion_mm"] is not None
 
+    def _states_water(self, row) -> bool:
+        """A person's row that says how much water the day had, and nothing of its balance."""
+        return (
+            self._owned(row)
+            and row["depletion_mm"] is None
+            and row["irrigation_mm"] is not None
+            and row["irrigation_source"] is None
+        )
+
     def _day_starts(self, day: _dt.date) -> _dt.datetime:
         return _dt.datetime.combine(day, _dt.time(), ZoneInfo(self.tz))
 
@@ -631,7 +641,7 @@ class _Balance:
             return False
         if row is not None and self._persons(row):
             return water["last_day"] <= day  # stated after it ended: ``reaches`` asked
-        if row is not None and is_persons_total(row):
+        if row is not None and (is_persons_total(row) or self._states_water(row)):
             # The day's whole water, as a person knew it when they reported it.
             # ``created_at`` is that time, or in an older row the earliest it can have been.
             return row["created_at"] >= water["ended"]
@@ -1082,8 +1092,9 @@ def compute_daily_ledger_entry(
     if not bootstrap and missing_prior_days:
         # DAILY-WATER-LEDGER-SKIPPED-DAYS-DROP-CONSUMPTION-01: آخرُ قيدٍ أقدم من الأمس. كان
         # الميزانُ يبني على ذلك القيد كأنّه الأمس، فيضيع استهلاكُ الأيّام الفائتة (ثلاثةُ أيّام
-        # ⇒ ~18 ملم) ويتأخّر الريّ. يُقدَّر استهلاكُها بـETc اليوم بلا مطرٍ (لا مطرَ مقيساً
-        # لها: تقديرٌ محافِظ نحو استنزافٍ أعلى)، ويُطرَح ريُّها المسجَّل — ويُعلَن ويُخفِّض الثقة.
+        # ⇒ ~18 ملم) ويتأخّر الريّ. يُقدَّر استهلاكُها بـETc اليوم، ويُطرَح ماؤها المعلوم: ريُّها
+        # المسجَّل ومطرٌ ذكره شخص (``gap_irrigation_by_day``). ومطرٌ لم يذكره أحدٌ لا يُحسَب
+        # (تقديرٌ محافِظ نحو استنزافٍ أعلى) — ويُعلَن ويُخفِّض الثقة.
         # Daily recurrence, clamped after every day (Copilot on #1342): clamping once after the
         # sum let excess irrigation on an early day cancel later days' consumption, which
         # understated depletion and could delay irrigation.
@@ -1154,8 +1165,9 @@ def gap_irrigation_by_day(
     last_entry_date: _dt.date,
     ledger_date: _dt.date,
     reported: Mapping[_dt.date, float] | None = None,
+    rain: Mapping[_dt.date, float] | None = None,
 ) -> tuple[list[float], bool, bool]:
-    """Per-day irrigation for the skipped days strictly between the last entry and today.
+    """The known water of the skipped days strictly between the last entry and today, day by day.
 
     ``rows`` are completed-run aggregates per local date (``d``, ``mm``, ``untracked``,
     ``runs``). Returns ``(mm_per_day, any_day_unobserved, any_volume_untracked)``: a skipped
@@ -1165,9 +1177,13 @@ def gap_irrigation_by_day(
     person's report, W0-13, or the farm-ledger projection, W1-13). Like today's report it is the
     day's measured total: it replaces that day's run sum and the day is neither unobserved nor
     untracked.
+
+    ``rain`` maps a skipped day to what a person's rain on it left in the soil
+    (:func:`stated_rain_by_day`). It is added to the day's irrigation; the two flags speak of the
+    irrigation alone.
     """
     by_day = {r["d"]: r for r in rows}
-    reported = reported or {}
+    reported, rain = reported or {}, rain or {}
     mm: list[float] = []
     unobserved = untracked = False
     day = last_entry_date + _dt.timedelta(days=1)
@@ -1181,8 +1197,29 @@ def gap_irrigation_by_day(
         else:
             untracked = untracked or bool(r["untracked"])
             mm.append(float(r["mm"] or 0.0))
+        mm[-1] += rain.get(day, 0.0)
         day += _dt.timedelta(days=1)
     return mm, unobserved, untracked
+
+
+def stated_irrigation_by_day(rows) -> dict[_dt.date, float]:
+    """The irrigation a person stated, or that was reported, for each skipped day of ``rows``."""
+    return {
+        row["ledger_date"]: float(row["irrigation_mm"])
+        for row in rows
+        if row["irrigation_mm"] is not None
+        and (row["created_by"] != AUTO_CREATED_BY or row["irrigation_reported_by"] is not None)
+    }
+
+
+def stated_rain_by_day(rows) -> dict[_dt.date, float]:
+    """The effective rain a person stated for each skipped day of ``rows``, computed or not."""
+    out = {}
+    for row in rows:
+        mm = row["rain_mm"] if row["created_by"] != AUTO_CREATED_BY else reported_rain(row)
+        if mm is not None and row["rain_source"] is None:
+            out[row["ledger_date"]] = _effective_rain(float(mm))
+    return out
 
 
 def forecast_day_for_ledger_date(forecast: Mapping, ledger_date: _dt.date) -> dict | None:

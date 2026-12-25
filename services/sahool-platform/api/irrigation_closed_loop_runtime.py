@@ -735,7 +735,7 @@ def plan_verified_chain_recompute(
     previous = None
     carry: float | None = None
     booked_uncomputed = False
-    unstated = False  # a person's row without a depletion: the worker's next day starts anew
+    unstated = False  # a person's row without a depletion: an older worker started anew after it
     for row in rows:
         day = row["ledger_date"]
         if day < booked_date:
@@ -783,7 +783,7 @@ def plan_verified_chain_recompute(
         if anchored and withdrawn is None:
             return updates, None, False  # nothing after it rests on the booked water
         carry, previous = fixed["depletion_mm"], {**row, **fixed}
-    return updates, None, booked_uncomputed and not unstated
+    return updates, None, booked_uncomputed
 
 
 async def _recompute_past_chain(

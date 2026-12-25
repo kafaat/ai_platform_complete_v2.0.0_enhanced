@@ -309,7 +309,8 @@ def test_a_carry_ends_at_another_persons_day():
 
 
 def test_a_booking_before_a_persons_day_without_a_balance_reaches_no_new_start():
-    """The worker starts anew after such a day: that start lacks nothing of the booked water."""
+    """An older worker started anew after such a day: that start lacks nothing of the booked water.
+    Today's worker reads both days as skipped ones, and counts the water itself."""
     from api.irrigation_closed_loop_runtime import plan_verified_chain_recompute
 
     person, booked, unstated, anew = _chain(
@@ -326,7 +327,7 @@ def test_a_booking_before_a_persons_day_without_a_balance_reaches_no_new_start()
     assert stale_from == anew["ledger_date"]
     booked.update(decision=None, depletion_mm=None)
     assert plan_verified_chain_recompute([person, booked], day) == ([], None, True)
-    assert plan_verified_chain_recompute([person, booked, unstated], day) == ([], None, False)
+    assert plan_verified_chain_recompute([person, booked, unstated], day) == ([], None, True)
 
 
 async def test_an_empty_write_is_refused_before_the_database(wl_mod, monkeypatch):

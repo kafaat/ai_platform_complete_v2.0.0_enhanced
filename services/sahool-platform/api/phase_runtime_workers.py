@@ -629,6 +629,8 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
         reported_irrigation,
         reported_rain,
         resolve_applied_water_status,
+        stated_irrigation_by_day,
+        stated_rain_by_day,
     )
     from api.water_ledger_compute import catch_up_past_days, lock_field_ledger
     from api.water_ledger_inputs import (
@@ -795,27 +797,24 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                 ledger_tz,
                             )
                             # The water a person stated on a skipped day, or that was reported
-                            # on its uncomputed row, is that day's total, as on its own day.
-                            gap_reported = await conn.fetch(
-                                "SELECT ledger_date, irrigation_mm FROM water_ledger"
-                                " WHERE field_id=$1 AND ledger_date > $2 AND ledger_date < $3"
-                                " AND (created_by IS DISTINCT FROM $4"
-                                " OR irrigation_reported_by IS NOT NULL)"
-                                " AND irrigation_mm IS NOT NULL",
+                            # on its uncomputed row, is that day's total, as on its own day. So
+                            # is the rain a person stated.
+                            gap_days = await conn.fetch(
+                                "SELECT ledger_date, irrigation_mm, irrigation_reported_by,"
+                                " created_by, rain_mm, rain_source, rain_provenance"
+                                " FROM water_ledger"
+                                " WHERE field_id=$1 AND ledger_date > $2 AND ledger_date < $3",
                                 field_id,
                                 prev["ledger_date"],
                                 today,
-                                AUTO_CREATED_BY,
                             )
                             gap_irrigation_mm, gap_unobserved, gap_untracked = (
                                 gap_irrigation_by_day(
                                     gap_rows,
                                     prev["ledger_date"],
                                     today,
-                                    {
-                                        r["ledger_date"]: float(r["irrigation_mm"])
-                                        for r in gap_reported
-                                    },
+                                    stated_irrigation_by_day(gap_days),
+                                    stated_rain_by_day(gap_days),
                                 )
                             )
                         # نسيج مخبريّ معتمَد إن وُجد ⇒ TAW أدقّ؛ وإلّا fallback مُعلَن المصدر.
