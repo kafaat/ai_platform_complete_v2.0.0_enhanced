@@ -501,7 +501,7 @@ async def upsert_season_budget_lines(
                              editable = EXCLUDED.editable,
                              notes = EXCLUDED.notes,
                              updated_at = now()
-                           WHERE farm_season_budget_lines.tenant_id = EXCLUDED.tenant_id
+                           WHERE (farm_season_budget_lines.tenant_id, farm_season_budget_lines.season_id) = (EXCLUDED.tenant_id, EXCLUDED.season_id)
                            RETURNING budget_line_id""",
                         line_id,
                         str(user.tenant_id),
@@ -519,9 +519,9 @@ async def upsert_season_budget_lines(
                         user.user_id,
                     )
                     if row is None:
-                        raise HTTPException(403, "budget_line_not_owned_by_tenant")
+                        raise HTTPException(409, "budget_line_not_in_this_season")
                     saved.append({"budget_line_id": line_id, "planned_cost": item.planned_cost})
-    except HTTPException:  # 404 season / 403 ownership are answers, not an outage
+    except HTTPException:  # 404 season / 409 line are answers, not an outage
         raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("حفظ موازنة الموسم", e) from e

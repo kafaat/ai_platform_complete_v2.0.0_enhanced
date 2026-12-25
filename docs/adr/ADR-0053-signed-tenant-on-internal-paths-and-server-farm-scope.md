@@ -385,7 +385,7 @@ routers use what they ask. When a table moves, its question changes in one place
 | `PATCH /api/v1/alerts/{id}/acknowledge`, `POST /api/v1/alerts`, `POST /api/v1/weather/alerts/notify` | write |
 | `GET /api/v1/devices`, `/devices/fleet-health`, `/devices/twin`, `/devices/{id}/telemetry`; `POST /api/v1/devices`, `/devices/{id}/telemetry` | list; write, on the device's field |
 | `GET /api/v1/documents`, `/documents/{id}`, `POST /api/v1/documents`; `GET /api/v1/onboarding/responses`, `POST` the same | list, one row, write; an answer that names no field is also its author's |
-| `GET /api/v1/harvest-lots`, `/{id}/traceability`; `POST /api/v1/harvest-lots`, `/{id}/custody-events`, `POST /api/v1/fields/{id}/seasons/{id}/harvest-reconciliation` | list, one row, write, by the server's grants **with the flag off too** (404 for a lot, 403 `harvest_farm_not_authorized` for a field or a season). On, a lot of a field that is on no farm is the owner's |
+| `GET /api/v1/harvest-lots`, `/{id}/traceability`; `POST /api/v1/harvest-lots`, `/{id}/custody-events`, `POST /api/v1/fields/{id}/seasons/{id}/harvest-reconciliation` | list, one row, write, by the server's grants **with the flag off too** (404 for a lot, 403 `harvest_farm_not_authorized` for a field or a season). On, another farm's field or season is a 404 too, and a lot of a field that is on no farm is the owner's |
 | `GET /api/v1/farm-ledger/operations`, `/farm-ledger/summary` | list; an operation that names no field follows its `farm_id`, and with neither it is the owner's |
 | `GET /api/v1/agro/kc-timeseries/{field_id}`, `/compare`, `POST /api/v1/agro/kc-timeseries`, `GET /api/v1/fields/{id}/rotations` | list, write |
 | `PATCH /api/v1/fields/{id}/boundary/review`, `POST .../boundary/score`, `.../boundary/clean`; `GET /api/v1/fields/{id}/boundary-graph` | write; a neighbour on another farm is left out |
@@ -499,8 +499,8 @@ does not exist was a 500.
 - **sharing keys** (`GET` and `POST /api/v1/sharing/keys`, `POST /api/v1/sharing/keys/{key_id}/revoke`):
   tenant-wide. A key may name the fields it is for, and those are neither checked nor filtered: any user lists
   the keys of another farm's fields, and who may invite users issues and revokes them;
-- **a season's money**, by a `season_id` that is not looked up: `POST /api/v1/farm-ledger/budgets`,
-  `GET /api/v1/farm-ledger/budgets/{season_id}`, `/variance/{season_id}`, `/erp-projection/{season_id}`,
+- **a season's money**, by a `season_id` that is not looked up: `POST /api/v1/farm-ledger/budgets` when it names a
+  season project (another farm's season is a 404), `GET /api/v1/farm-ledger/budgets/{season_id}`, `/variance/{season_id}`, `/erp-projection/{season_id}`,
   `/inventory-projection/{season_id}` (`/profitability/{season_id}` and `/economic-state/{season_id}` ask the
   season's farm, with the flag off too). And
   `POST /api/v1/farm-ledger/operations` and `/revenues`, when they name only a production unit or a season

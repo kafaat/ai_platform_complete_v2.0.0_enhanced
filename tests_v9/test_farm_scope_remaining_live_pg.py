@@ -344,6 +344,28 @@ def test_a_stored_recommendation_is_read_on_a_granted_farm_only(monkeypatch, fla
     _run(monkeypatch, flag, case)
 
 
+@FLAGS
+def test_advice_given_for_another_farm_stays_closed_after_the_field_moved(monkeypatch, flag):
+    """The field is on farm A now. Its older recommendation was issued for farm B."""
+
+    async def case(w):
+        rec = (await _recommended(w))["a"]
+        assert (await w.ask("a", "GET", f"{RECS}/{rec}")).status_code == 200
+        older = f"rec-older-{w.tag}"
+        await w.admin.execute(
+            "INSERT INTO recommendations (rec_id, tenant_id, farm_id, field_id, crop, delivered,"
+            " recommendation, issued_at) VALUES ($1, $2::uuid, $3, $4, 'wheat', true, '{}', now())",
+            older,
+            w.tenant,
+            w.farm["b"],
+            w.field["a"],
+        )
+        assert _code(await w.ask("a", "GET", f"{RECS}/{older}")) == NOT_HIS_REC
+        assert (await w.ask("owner", "GET", f"{RECS}/{older}")).status_code == 200
+
+    _run(monkeypatch, flag, case)
+
+
 @pytest.mark.parametrize("strict", [False, True], ids=["platform-stores", "service-stores"])
 def test_an_outcome_is_recorded_on_a_granted_farm_only(monkeypatch, decisions, strict):
     async def case(w):
@@ -404,6 +426,12 @@ def test_a_reused_key_does_not_answer_after_the_grant_is_gone(monkeypatch, decis
         assert first.status_code == 201
         await w.grant("a", "a", active=False)
         assert _code(await w.ask("a", "POST", f"{RECS}/outcomes", body)) == NO_FIELD
+        # The field and the grant are on farm B now. The kept answer is of farm A's outcome.
+        await w.admin.execute(
+            "UPDATE fields SET farm_id = $1 WHERE field_id = $2", w.farm["b"], w.field["a"]
+        )
+        await w.grant("a", "b")
+        assert _code(await w.ask("a", "POST", f"{RECS}/outcomes", body)) == NOT_HIS_REC
 
     _run(monkeypatch, "on", case, decisions)
 
@@ -1553,6 +1581,38 @@ async def _visitor(w: World) -> str:
     w.headers["guest"] = {"Authorization": f"Bearer {_platform().create_token(user)}"}
     await w.grant("guest", "a")
     return "guest"
+
+
+@FLAGS
+def test_a_budget_line_is_not_taken_over_from_another_season(monkeypatch, flag):
+    async def case(w, ids):
+        path = "/api/v1/farm-ledger/budgets"
+
+        def line(key, cost):
+            return {
+                "budget_line_id": f"line-{w.tag}",
+                "season_id": f"season-{key}-{w.tag}",
+                "category": "seed",
+                "planned_cost": cost,
+            }
+
+        for key in ("a", "b"):
+            await _put(w, "seasons", season_id=f"season-{key}-{w.tag}", field_id=w.field[key])
+        for cost in (90, 100):  # who may write the season may change its line
+            assert (
+                await w.ask("owner", "POST", path, {"lines": [line("b", cost)]})
+            ).status_code == 201
+        for who in ("a", "owner"):
+            answer = await w.ask(who, "POST", path, {"lines": [line("a", 1)]})
+            assert _code(answer) == (409, "budget_line_not_in_this_season"), who
+        kept = await w.admin.fetch(
+            "SELECT season_id, planned_cost::int FROM farm_season_budget_lines"
+            " WHERE tenant_id = $1::uuid",
+            w.tenant,
+        )
+        assert [tuple(row) for row in kept] == [(f"season-b-{w.tag}", 100)]
+
+    _records_run(monkeypatch, flag, case)
 
 
 @FLAGS
