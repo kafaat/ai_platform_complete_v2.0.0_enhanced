@@ -3485,6 +3485,9 @@ _STOP = (
         ("field", True, False, 5, False, True),
         ("field", False, False, 5, False, False),  # of another field
         ("tenant", None, False, -5, False, False),  # over before this opening was asked for
+        ("tenant", None, True, -0.5, True, True),  # on when it was asked for, and over by itself
+        ("tenant", None, True, -5, True, False),
+        ("tenant", None, False, -0.5, True, False),  # released: nothing says that it was still on
     ],
 )
 async def test_a_stop_nobody_saw_still_ends_the_opening_it_followed(

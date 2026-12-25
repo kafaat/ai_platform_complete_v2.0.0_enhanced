@@ -101,7 +101,8 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
   claimed, and refused for good once somebody asked for a close of that valve or the run ended. An
   opening admitted while that close was being written is refused when it is claimed.
 - **An authorization has one close.** Asked for before the run started, it stops the start: the run
-  needs a new approval, and would have no close left to stop it with.
+  needs a new approval, and would have no close left to stop it with. Being written while the run
+  starts, it ends the run all the same, whichever of the two has the earlier time.
 - **A run holds its water until it is over**, also when the valve refused an opening. An opening that
   only flow samples call empty keeps the whole hold (`OPENING_ZERO_NOT_PROVEN`), as for a run of one.
   decision-service does not see the confirmed close or the evidence below: the runner must.
@@ -112,8 +113,10 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
   keeping it queued, or it would open when the switch is released. A switch nobody can read is not an
   engaged one: that opening waits. A stop that covers one field or valve already refused by receipt.
   A stop engaged after the opening was asked for refuses it even if it was released, or ran out,
-  before the actuator looked. One released before the opening was asked for does not: whoever asks for
-  the next opening must end the run when a stop is engaged.
+  before the actuator looked; so does one that was on at that moment and ran out since. One released
+  before the opening was asked for does not, nor one that was on then and was released by hand before
+  the actuator looked, because the row does not say when: whoever asks for the next opening must end
+  the run when a stop is engaged.
 - **What each opening used is recorded by itself** (v335), so the balance knows the water at once.
 
 ## Where the evidence is recorded (migration v321)

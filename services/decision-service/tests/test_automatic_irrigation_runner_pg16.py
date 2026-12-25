@@ -290,6 +290,51 @@ async def test_no_run_starts_once_its_only_close_was_used(world):
     assert (await world.ask(other, 1))["status"] == "ok", "another valve's CLOSE stops nothing"
 
 
+async def _write_close(conn, plan, device):
+    """The row of a CLOSE under ``plan``'s authorization, with the time its transaction began."""
+    await conn.execute(
+        "INSERT INTO decision_execution_requests(execution_request_id,tenant_id,"
+        "dispatch_authorization_id,execution_plan_id,decision_id,target_type,target_id,"
+        "operation_type,command_payload,status,idempotency_key,request_hash,requested_by)"
+        " VALUES($1,$2::uuid,$3,$4,$5,'equipment',$6,'irrigation',$7::jsonb,'queued',$1,$1,'u')",
+        f"c-{uuid4().hex}",
+        TENANT,
+        plan.auth,
+        plan.plan,
+        plan.decision,
+        device,
+        json.dumps({"command": "close", "payload": {}}),
+    )
+
+
+@pytest.mark.parametrize("reached", ["asked", "claimed", "delivered"])
+async def test_the_runs_only_close_begun_just_before_it_started_stops_the_whole_run(
+    world, database, reached
+):
+    """The run starts first and the CLOSE carries the earlier time. It is the only one there is."""
+    run = await world.plan()
+    closing = await database.app_connection()
+    try:
+        async with closing.transaction():
+            await closing.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT)
+            first = await world.ask(run, 1)
+            assert first["status"] == "ok"
+            if reached == "claimed":
+                assert (await world.claim(first))["plan_window_remaining_s"] > 0
+            elif reached == "delivered":
+                await world.delivered(first)
+            await _write_close(closing, run, run.device)
+    finally:
+        await closing.close()
+    if reached == "asked":
+        assert await world.claim(first) == refused("automatic_run_was_closed")
+    elif reached == "claimed":
+        answer = await world.claim(first)
+        assert (answer["status"], answer["plan_window_remaining_s"]) == ("ok", 0)
+    else:
+        assert await world.ask(run, 2) == refused("automatic_run_was_closed")
+
+
 @pytest.mark.parametrize("claimed", [False, True])
 async def test_a_close_written_while_an_opening_was_admitted_still_stops_it(
     world, database, claimed
@@ -302,20 +347,7 @@ async def test_a_close_written_while_an_opening_was_admitted_still_stops_it(
     try:
         async with closing.transaction():
             await closing.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT)
-            await closing.execute(
-                "INSERT INTO decision_execution_requests(execution_request_id,tenant_id,"
-                "dispatch_authorization_id,execution_plan_id,decision_id,target_type,target_id,"
-                "operation_type,command_payload,status,idempotency_key,request_hash,requested_by)"
-                " VALUES($1,$2::uuid,$3,$4,$5,'equipment',$6,'irrigation',$7::jsonb,'queued',$1,"
-                "$1,'u')",
-                f"c-{uuid4().hex}",
-                TENANT,
-                other.auth,
-                other.plan,
-                other.decision,
-                run.device,
-                json.dumps({"command": "close", "payload": {}}),
-            )
+            await _write_close(closing, other, run.device)
             second = await world.ask(run, 2)
             assert second["status"] == "ok"
             if claimed:
