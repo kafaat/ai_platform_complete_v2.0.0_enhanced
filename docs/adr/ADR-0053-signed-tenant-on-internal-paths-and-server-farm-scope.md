@@ -565,5 +565,18 @@ With the switch on (`POST /api/v1/sync`, `POST /api/v1/observations`, 25 Decembe
   whoever made them, and any request of the tenant still carries them;
 - `GET /api/v1/sync/status` and `GET /api/v1/queue/status` count the caller's own operations; the owner sees all.
 
-With the switch off nothing changes, except that a batch with an unreadable operation is refused (400) before any
+Whatever the switch says, **an operation id stands for one operation**: its author, its kind and its content. The id
+was the only thing compared, so a second operation under a used id was answered with the first one's result and was
+never carried out. Now:
+
+- an id that already names another operation is answered `op_id_taken`, with the count in the answer's `op_id_taken`
+  and the reason in `reason_ar`. That operation is not carried out and not kept; the client sends it again under a
+  new id. The person is not told how the other operation ended. The rest of the batch goes on;
+- the ids are compared with what is stored before anything is queued, and once more after the insert, which finds an
+  id taken in between or by another tenant. If they cannot be read the answer is 503 and nothing is taken in;
+- the author's own repetition is still answered `synced`, also after a restart and after the queue row was cleaned
+  up. It used to be carried out a second time then;
+- a batch that uses one id for two operations is refused (400) before any of it is queued.
+
+With the switch off nothing else changes, except that a batch with an unreadable operation is refused (400) before any
 of it is queued, and `GET /api/v1/queue/status` no longer fails while an edit of a field is waiting.

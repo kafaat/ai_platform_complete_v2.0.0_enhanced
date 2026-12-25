@@ -68,6 +68,39 @@ def _default_max_attempts() -> int:
 MAX_ATTEMPTS = _default_max_attempts()
 FIELD_UPDATE_CONFLICT_CODE = "field_update_conflict"
 
+_STORED_SQL = """
+SELECT op_id::text AS op_id, user_id, op_kind AS kind, payload, false AS synced
+  FROM offline_pending_ops WHERE op_id = ANY($1::uuid[])
+UNION ALL
+SELECT op_id::text, user_id, kind, payload, true
+  FROM offline_synced_operations WHERE op_id = ANY($1::uuid[])
+ORDER BY synced
+"""
+
+
+def operation_identity(user_id: object, kind: object, payload: dict | None) -> tuple:
+    """What an operation id stands for: who made it, its kind and its content.
+
+    None of the three is ever updated once stored, so a comparison stays true.
+    """
+    return str(user_id), _kind_value(kind), payload or {}
+
+
+async def stored_operations(conn: asyncpg.Connection, op_ids: list[str]) -> dict[str, dict]:
+    """``{op_id: {"identity": …, "synced": bool}}`` for the ids this tenant has already used.
+
+    Another tenant's id is absent (RLS), although the primary key covers every tenant.
+    """
+    stored: dict[str, dict] = {}
+    for row in await conn.fetch(_STORED_SQL, op_ids):
+        payload = row["payload"]
+        payload = json.loads(payload) if isinstance(payload, str) else payload
+        stored[row["op_id"]] = {
+            "identity": operation_identity(row["user_id"], row["kind"], payload),
+            "synced": row["synced"],
+        }
+    return stored
+
 
 def should_fail(attempts: int, max_attempts: int = MAX_ATTEMPTS) -> bool:
     """هل تنتقل عمليّة إلى ``failed`` النهائيّة بعد هذه المحاولة الفاشلة؟
