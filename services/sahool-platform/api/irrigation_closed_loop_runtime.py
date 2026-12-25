@@ -108,25 +108,26 @@ def run_is_as_recorded(run: dict[str, Any], truth: dict[str, Any]) -> bool:
 
     The actuator is held by the controller id, the run's field, controller and window by the plan's
     digest, the plan by the truth's lineage, and the truth by its own digest. The columns a reader
-    filters on must be the snapshot's. Pure; both rows as read, JSON columns decoded.
+    filters on must be the snapshot's; the digest does not hold the status, so the reasons that
+    decide it, which it does hold, must be none. Pure; both rows as read, JSON columns decoded.
     """
-    snapshot = truth.get("snapshot") or {}
     try:
+        snapshot = truth["snapshot"]
+        measured_plan = snapshot["source_lineage"]["plan_digest"]
         plan = _plan_from_row(run)
         digest = fixed_block_truth_digest(snapshot)
         same_times = all(
             truth[key] == _timestamp(snapshot.get(key))
             for key in ("actual_start_at", "actual_end_at")
         )
-    except (KeyError, TypeError, ValueError):
+    except (AttributeError, KeyError, TypeError, ValueError):
         return False
     return (
         not isinstance(plan, dict)
         and plan.controller_id
         == actuator_controller_uuid(plan.tenant_id, str(run.get("actuator_device_id")))
-        and plan.plan_digest
-        == run["plan_digest"]
-        == (snapshot.get("source_lineage") or {}).get("plan_digest")
+        and plan.plan_digest == run["plan_digest"] == measured_plan
+        and snapshot.get("blocking_reasons") == []
         and digest == truth["as_applied_digest"] == snapshot.get("as_applied_digest")
         and same_times
         and all(

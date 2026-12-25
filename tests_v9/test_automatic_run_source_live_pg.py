@@ -583,19 +583,42 @@ _RUN_ROW = "as_applied_irrigation_runs SET {} WHERE id = $1::uuid"
         _TRUTH_ROW.format("limitations = '[\"OVERRUN_ABOVE_PLAN\"]'"),
         _TRUTH_ROW.format("as_applied_digest = repeat('a', 64)"),
         _TRUTH_ROW.format("snapshot = snapshot || '{\"actual_volume_m3\": 60.0}'"),
+        _TRUTH_ROW.format('snapshot = snapshot || \'{"status": "blocked"}\''),
+        _TRUTH_ROW.format('snapshot = snapshot || \'{"verification_status": "unverified"}\''),
+        # Rows no reader can make sense of are refused, not an internal error.
+        _TRUTH_ROW.format("actual_end_at = 'infinity'"),
+        _TRUTH_ROW.format('snapshot = snapshot || \'{"source_lineage": "a plan"}\''),
         _RUN_ROW.format("planned_start_at = planned_start_at - interval '1 minute'"),
         _RUN_ROW.format("plan_digest = repeat('0', 64)"),
         _RUN_ROW.format("controller_id = gen_random_uuid()"),
     ],
 )
-async def test_a_metered_run_that_was_changed_proves_no_flow(monkeypatch, change):
+async def test_a_metered_run_that_was_changed_proves_no_flow(monkeypatch, caplog, change):
     async with _AutoFarm(monkeypatch) as farm:
         field = await farm.ready_field()
-        _valve, device = await farm.valve(field)
+        valve, device = await farm.valve(field)
+        older = dt.datetime.now(UTC) - dt.timedelta(days=RUN_DAYS_AGO + 1)
+        await farm.specialty("agronomist")
+        await farm.flow_test(valve, ended=older)
+        assert (await farm.flow_evidence(field))["kind"] == "commissioning_test"
         await farm.metered_run(field, device)
         proof = await farm.flow_evidence(field)
         assert proof["volume_m3"] == 120.0
         await _alter(farm, change, proof["run_id"])
+        # The older commissioning test does not speak in its place.
+        assert await farm.flow_evidence(field) is None
+    said = f"metered_run_changed_after_it_was_recorded run_id={proof['run_id']}"
+    assert said in caplog.text
+
+
+async def test_a_refused_run_whose_status_was_rewritten_proves_no_flow(monkeypatch):
+    """The digest holds why the producer refused it, not the status that follows from it."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        _valve, device = await farm.valve(field)
+        run = (await farm.metered_run(field, device))["producer"]["run_id"]
+        assert (await farm.flow_evidence(field))["run_id"] == run
+        await _rewrite_truth(farm, run, blocking_reasons=["METER_SHARED_WITH_OVERLAPPING_VALVE"])
         assert await farm.flow_evidence(field) is None
 
 

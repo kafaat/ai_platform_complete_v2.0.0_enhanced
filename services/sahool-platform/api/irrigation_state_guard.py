@@ -405,13 +405,16 @@ def _as_recorded(run_row, truth_row) -> bool:
     from api.irrigation_closed_loop_runtime import run_is_as_recorded
 
     run, truth = (json.loads(row) if isinstance(row, str) else row for row in (run_row, truth_row))
-    for row, names in (
-        (run, ("planned_start_at", "planned_end_at", "created_at")),
-        (truth, ("actual_start_at", "actual_end_at")),
-    ):
-        row.update({name: datetime.fromisoformat(row[name]) for name in names if row.get(name)})
-    if run_is_as_recorded(run, truth):
-        return True
+    try:
+        for row, names in (
+            (run, ("planned_start_at", "planned_end_at", "created_at")),
+            (truth, ("actual_start_at", "actual_end_at")),
+        ):
+            row.update({name: datetime.fromisoformat(row[name]) for name in names if row.get(name)})
+        if run_is_as_recorded(run, truth):
+            return True
+    except ValueError:  # 'infinity' is a time to the database only
+        pass
     _LOG.error("metered_run_changed_after_it_was_recorded run_id=%s", run.get("id"))
     return False
 
@@ -461,6 +464,8 @@ async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
         if run is not None:
             run = dict(run)
             intact = _as_recorded(run.pop("run_row"), run.pop("truth_row"))
+            if run["measured_at"].tzinfo is None:  # how the driver gives 'infinity'
+                run["measured_at"] = run["measured_at"].replace(tzinfo=UTC)
             proof = {"kind": "metered_run", "valve_id": valves[0]["valve_id"], **run}
             proofs.append({**proof, "in_force": intact})
     # The newest one speaks. A withdrawn test newer than a metered run leaves no proof: that run is
