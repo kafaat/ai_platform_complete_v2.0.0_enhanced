@@ -111,7 +111,10 @@ def _without_recorded_simulator(text: str) -> str:
     kernel = kernels[0]
     if ast.get_docstring(kernel) is not None:
         kernel.body = kernel.body[1:]
-    digest = hashlib.sha256(ast.dump(kernel, include_attributes=False).encode()).hexdigest()
+    # Python 3.13 stopped printing empty fields; the pin was recorded with them (3.12, as in CI).
+    options = {"show_empty": True} if sys.version_info >= (3, 13) else {}
+    executable = ast.dump(kernel, include_attributes=False, **options)
+    digest = hashlib.sha256(executable.encode()).hexdigest()
     if digest != recorded.get("executable_ast_sha256"):
         return text
     tree.body.remove(kernel)
