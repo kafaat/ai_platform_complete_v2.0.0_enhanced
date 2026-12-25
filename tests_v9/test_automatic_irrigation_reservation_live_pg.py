@@ -644,6 +644,7 @@ def _sign(ctx, field, *, target, planned, area=50, **terms) -> str:
             "valid_from": plan["planned_start"],
             "valid_until": plan["planned_end"],
             "opening_count": 9,
+            "proven_flow_m3_h": 240,
             "target_volume_m3": target,
             "planned_volume_m3": planned,
             **terms,
@@ -689,6 +690,39 @@ async def test_two_signed_runs_hold_their_approved_volumes_once_each(auto):
     assert len(ctx["owner"].requests) == 2
 
 
+async def test_the_pump_carries_the_valves_that_are_open_not_their_average(auto):
+    """500 m3 over six hours are 84 m3/h, and each open valve passes 2,000 of the pump's 3,600."""
+    ctx = auto
+    await _areas(ctx, 50, "f1", "f2")
+    await _budget(ctx, "1100")
+    alone = _sign(ctx, "f1", target=500, planned=499.2, proven_flow_m3_h=3600.1)
+    assert await _refused(ctx, alone) == (409, "CONCURRENT_LOAD_EXCEEDED")
+    first = _sign(ctx, "f1", target=500, planned=499.2, proven_flow_m3_h=2000)
+    await _execute(ctx, first)
+    both = _sign(ctx, "f2", target=500, planned=499.2, proven_flow_m3_h=1600.5)
+    assert await _refused(ctx, both) == (409, "CONCURRENT_LOAD_EXCEEDED")
+    assert await _rows(ctx, both) == []
+    # The well still holds each run's volume and nothing more, so both volumes fit together.
+    fits = _sign(ctx, "f2", target=500, planned=499.2, proven_flow_m3_h=1600)
+    await _execute(ctx, fits)
+    for authorization in (first, fits):
+        assert all(500 <= m3 < Decimal("500.01") for m3 in await _held_m3(ctx, authorization))
+
+
+async def test_an_ordinary_plan_sees_the_open_valve_of_a_signed_run(auto):
+    ctx = auto
+    await _areas(ctx, 50, "f1", "f2")
+    await _budget(ctx, "100000")
+    await _execute(ctx, _sign(ctx, "f1", target=500, planned=499.2, proven_flow_m3_h=3400))
+    # 30 mm on 50 ha over six hours: 2,500 m3/h.
+    assert await _refused(ctx, ctx["owner"].authorize(ctx["f2"])) == (
+        409,
+        "CONCURRENT_LOAD_EXCEEDED",
+    )
+    small = ctx["owner"].authorize(ctx["f2"], mm=1)
+    assert (await _execute(ctx, small))["state"] == "queued"
+
+
 async def test_a_share_below_the_signed_target_refuses_even_if_the_openings_would_fit(auto):
     ctx = auto
     await _areas(ctx, 50, "f1")
@@ -706,6 +740,8 @@ async def test_a_share_below_the_signed_target_refuses_even_if_the_openings_woul
         ({"season_id": "season-2"}, "AQUIFER_SIGNED_SCOPE_MISMATCH"),
         ({"irrigated_area_ha": 49.99}, "AQUIFER_SIGNED_AREA_MISMATCH"),
         ({"planned_volume_m3": 501}, "AQUIFER_PLANNED_VOLUME_UNPROVEN"),
+        ({"proven_flow_m3_h": None}, "AQUIFER_PLANNED_VOLUME_UNPROVEN"),
+        ({"proven_flow_m3_h": 0}, "AQUIFER_PLANNED_VOLUME_UNPROVEN"),
     ],
 )
 async def test_a_signed_run_that_is_not_this_one_holds_no_water(auto, over, code):

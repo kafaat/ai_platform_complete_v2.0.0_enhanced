@@ -238,6 +238,13 @@ Limits, stated so that nobody relies on more:
   CLOSE too. The alert is what is left.
 - Somebody else's command that opens the valve while the soil soaks ends the run with a warning and no
   CLOSE: it may be a person's own irrigation.
+- **The well's volume and the pump's load are two checks.** The hold spreads the approved volume over the whole
+  window, soaks included: 3750 m3 over 20 hours are 187.5 m3/h, while the open valve passes 240. The volume is
+  judged and held by that average; the capacity of every node on the path by the flow the run was signed with.
+  Two such valves on a pump of 400 m3/h are therefore refused (`CONCURRENT_LOAD_EXCEEDED`), also when their
+  openings might have fallen between each other: nothing coordinates two runs. An ordinary plan and a manual
+  irrigation carry no signed flow, so they still count with their average, and so does a run reserved before
+  this rule.
 - Switching the runner off in the middle of a run leaves the run live and tells nobody. The valve closes by
   its own timer, and the hold on the well is settled once the window is over.
 - An alert is one row and one event. Whether it reaches a phone at night is the notification agent's work.

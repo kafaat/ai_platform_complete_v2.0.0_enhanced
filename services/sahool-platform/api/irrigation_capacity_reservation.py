@@ -44,6 +44,8 @@ class ReservationWindow:
     starts_at: datetime
     ends_at: datetime
     reserved_flow_m3h: Decimal
+    #: What passes while its valve is open, when the reserved flow is an average over the window.
+    opening_flow_m3h: Decimal = Decimal("0")
 
     def __post_init__(self) -> None:
         if self.ends_at <= self.starts_at:
@@ -210,7 +212,11 @@ def peak_reserved_flow(
             continue
         # Sampling the segment start is valid for [start, end) ranges.
         load = sum(
-            (item.reserved_flow_m3h for item in relevant if item.starts_at <= start < item.ends_at),
+            (
+                max(item.reserved_flow_m3h, item.opening_flow_m3h)
+                for item in relevant
+                if item.starts_at <= start < item.ends_at
+            ),
             Decimal("0"),
         )
         peak = max(peak, load)
@@ -227,12 +233,17 @@ def evaluate_admission(
     derated_capacity_m3h: Decimal | None,
     period_volume_budget: PeriodVolumeBudget | None = None,
     period_existing: Sequence[ReservationWindow] | None = None,
+    opening_flow_m3h: Decimal | None = None,
 ) -> CapacityAdmission:
     """Evaluate one locked resource for exclusive or shared-capacity admission.
 
     ``period_existing`` is the outstanding set the period volume is charged against when it
     differs from this node's own windows (a budget shared across nodes). Peak flow is always
     evaluated against ``existing``, this node's windows.
+
+    ``opening_flow_m3h`` is what the valve passes while it is open. A run of several openings
+    reserves its volume as an average over the whole window, and the pump must carry more than that:
+    the period volume is judged by the average, the load by the opening.
     """
 
     if requested_flow_m3h <= 0:
@@ -255,6 +266,8 @@ def evaluate_admission(
                 remaining_at_peak_m3h=Decimal("0"),
                 blocking_code=blocker,
             )
+    if opening_flow_m3h is not None:
+        requested_flow_m3h = max(requested_flow_m3h, opening_flow_m3h)
     if policy is ResourcePolicy.EXCLUSIVE:
         if peak_existing > 0:
             return CapacityAdmission(

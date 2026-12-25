@@ -52,6 +52,7 @@ from api.canonical_as_applied_irrigation import (
     WATER_SOURCE_NOT_ON_RECORD,
 )
 from api.irrigation_authoritative_reservation import (
+    RESERVATION_FLOW_PLACES,
     ExecutionReservationPort,
     execution_reservations,
     flow_over_window,
@@ -741,6 +742,15 @@ def planned_volume_m3(constraints: Any, area_ha: Any) -> Decimal:
     return (depth * area * 10).quantize(Decimal("0.001"), rounding=ROUND_CEILING)
 
 
+def _signed_amount(terms: dict[str, Any], key: str) -> Decimal:
+    value = terms.get(key)
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        amount = Decimal(str(value))
+        if amount.is_finite() and amount > 0:
+            return amount
+    raise AutomaticReservationRefused("AQUIFER_PLANNED_VOLUME_UNPROVEN")
+
+
 def signed_reservation_volume(
     plan: dict[str, Any], *, tenant_id: str, target_id: str, area_ha: Any
 ) -> Decimal | None:
@@ -789,18 +799,10 @@ def signed_reservation_volume(
     ):
         raise AutomaticReservationRefused("AQUIFER_SIGNED_SCOPE_MISMATCH")
 
-    def positive(key: str) -> Decimal:
-        value = terms.get(key)
-        if isinstance(value, int | float) and not isinstance(value, bool):
-            amount = Decimal(str(value))
-            if amount.is_finite() and amount > 0:
-                return amount
-        raise AutomaticReservationRefused("AQUIFER_PLANNED_VOLUME_UNPROVEN")
-
-    if area_ha is None or positive("irrigated_area_ha") != Decimal(str(area_ha)):
+    if area_ha is None or _signed_amount(terms, "irrigated_area_ha") != Decimal(str(area_ha)):
         raise AutomaticReservationRefused("AQUIFER_SIGNED_AREA_MISMATCH")
-    approved = positive("target_volume_m3")
-    if positive("planned_volume_m3") > approved:
+    approved = _signed_amount(terms, "target_volume_m3")
+    if _signed_amount(terms, "planned_volume_m3") > approved:
         raise AutomaticReservationRefused("AQUIFER_PLANNED_VOLUME_UNPROVEN")
     return approved
 
@@ -1025,11 +1027,16 @@ async def _hold_water(
             decided_at=plan.get("decided_at"),
             now=now,
         )
-        volume = (
-            signed_volume
-            if signed_volume is not None
-            else planned_volume_m3(plan.get("constraints"), area)
-        )
+        opening_flow = None
+        if signed_volume is None:
+            volume = planned_volume_m3(plan.get("constraints"), area)
+        else:
+            # The hold spreads the volume over the window, soaks included. The pump has to carry
+            # the valve's own flow, the one this run was signed with.
+            volume = signed_volume
+            opening_flow = _signed_amount(plan["constraints"], "proven_flow_m3_h").quantize(
+                RESERVATION_FLOW_PLACES, rounding=ROUND_CEILING
+            )
         try:
             evidence = await reserve_field_volume(
                 conn,
@@ -1046,6 +1053,7 @@ async def _hold_water(
                 execution_port=ExecutionReservationPort("dispatch-authorization"),
                 refusal=AutomaticReservationRefused,
                 reason_prefix="AQUIFER_AUTOMATIC",
+                opening_flow=opening_flow,
                 # A released reservation keeps its key forever (v195): number the next one.
                 idempotency_key=(
                     f"{AUTOMATIC_RESERVATION_REF_TYPE}:{dispatch_authorization_id}:{len(groups)}"
