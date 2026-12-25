@@ -2,8 +2,8 @@
 
 The last live hop of Gate B-delivery: subscribe to the reservation dispatch events the existing
 ``OutboxWorker`` publishes to NATS (``irrigation.reservation.dispatch_requested`` / ``_failed``),
-map each delivered envelope with the PURE mapper (``irrigation_dispatch_relay``), and POST it to
-decision-service's durable inbox (``POST /v1/reservation-dispatch-intents``, migration 027).
+map each delivered envelope with the PURE mapper (``build_reservation_dispatch_ingest``, below), and
+POST it to decision-service's durable inbox (``POST /v1/reservation-dispatch-intents``, migration 027).
 
 Boundaries this worker MUST preserve (the delivery≠fulfillment contract locked by
 ``tests/irrigation/test_gate_b_dispatch_relay_and_contract.py``):
@@ -32,17 +32,21 @@ import logging
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from decision_service_client import decision_service_headers, decision_service_url
-from irrigation_dispatch_relay import (
-    SUPPORTED_DISPATCH_EVENTS,
-    build_reservation_dispatch_ingest,
-)
 from worker_heartbeat import HeartbeatState
 
 logger = logging.getLogger("sahool.irrigation.dispatch_relay")
+
+# The only reservation dispatch events the inbox accepts (mirrors migration 027's CHECK).
+SUPPORTED_DISPATCH_EVENTS = frozenset(
+    {
+        "irrigation.reservation.dispatch_requested",
+        "irrigation.reservation.dispatch_failed",
+    }
+)
 
 RELAY_FLAG = "FEATURE_RESERVATION_DISPATCH_RELAY"
 # WORKERS-INHERIT-AN-HTTP-HEALTHCHECK-THEY-CANNOT-ANSWER-01: the platform image's Dockerfile
@@ -84,6 +88,55 @@ _PERMANENT_STATUSES = frozenset({400, 404, 409, 410, 422})
 _SETTLED_STATUSES = frozenset({200, 201})
 
 PostFn = Callable[[str | None, dict[str, Any]], Awaitable[tuple[int, Any]]]
+
+
+# --- the pure mapper: event outbox -> decision-service ingest -------------------------------
+# It performs NO fulfillment: it never derives an execution_request, and has no side effects.
+
+
+def build_reservation_dispatch_ingest(
+    *,
+    event_type: str,
+    source_event_id: str,
+    payload: Mapping[str, Any] | None,
+    correlation_id: str | None = None,
+    causation_id: str | None = None,
+) -> dict[str, Any]:
+    """Map one delivered outbox event to the decision-service ingest body.
+
+    ``source_event_id`` is the platform ``events.event_id`` — the sink's dedup anchor, so a
+    redelivered event maps to the same request and is a no-op at the inbox. Raises ValueError on
+    an unsupported event type or a missing event id (fail-closed: never silently drop a delivery).
+    """
+    if not isinstance(event_type, str) or event_type not in SUPPORTED_DISPATCH_EVENTS:
+        raise ValueError(f"UNSUPPORTED_DISPATCH_EVENT:{event_type}")
+    if not isinstance(source_event_id, str) or not source_event_id.strip():
+        raise ValueError("MISSING_SOURCE_EVENT_ID")
+    if payload is not None and not isinstance(payload, Mapping):
+        raise ValueError("INVALID_DISPATCH_PAYLOAD")
+    p: Mapping[str, Any] = payload if payload is not None else {}
+    reservation_ids = p.get("reservation_ids")
+    # Never turn strings into characters, or mappings into keys, in an owner identity list.
+    if reservation_ids is not None and (
+        not isinstance(reservation_ids, list)
+        or any(not isinstance(item, str) or not item.strip() for item in reservation_ids)
+    ):
+        raise ValueError("INVALID_RESERVATION_IDS")
+    return {
+        "source_event_id": source_event_id,
+        "event_type": event_type,
+        "evaluation_id": p.get("evaluation_id"),
+        "reservation_ids": list(reservation_ids) if reservation_ids is not None else [],
+        "execution_ref_type": p.get("execution_ref_type"),
+        "execution_ref_id": p.get("execution_ref_id"),
+        "correlation_id": str(correlation_id) if correlation_id else None,
+        "causation_id": str(causation_id) if causation_id else None,
+        # The full delivered payload is preserved verbatim for provenance/audit at the sink.
+        "raw_payload": dict(p),
+    }
+
+
+# --- the live relay -------------------------------------------------------------------------
 
 
 def relay_enabled() -> bool:

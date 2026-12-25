@@ -23,6 +23,7 @@ from datetime import UTC, date, datetime
 
 from fastapi import HTTPException
 
+from api.canonical_as_applied_irrigation import RUN_LENGTH_UNCERTAIN
 from api.irrigation_commissioning_runtime import newest_commissioning_records
 from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
@@ -374,6 +375,8 @@ SELECT v.valve_id, v.device_id,
 # flow. ``irrigation_valves.flow_rate_lpm`` and
 # ``fields.flow_rate_m3h`` are typed by hand and prove nothing, so they are never read here. The
 # volume is read from the snapshot: the truth's ``actual_volume_m3`` column is not written.
+# A run whose confirmed interval may be longer than its water ran ($8) shows no flow: read as one,
+# it would be too small, and the opening computed from it too long.
 _VALVE_METERED_RUN_SQL = """
 SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
        t.snapshot->>'volume_quality' AS volume_quality,
@@ -388,6 +391,7 @@ SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
    AND t.snapshot->>'volume_quality' = $4 AND t.actual_end_at IS NOT NULL
    AND t.actual_start_at > $5
    AND t.actual_runtime_minutes >= $6 AND (t.snapshot->>'actual_volume_m3')::float8 >= $7
+   AND NOT t.limitations ?| $8::text[]
  ORDER BY t.actual_end_at DESC, t.created_at DESC
  LIMIT 1
 """
@@ -414,6 +418,7 @@ async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
             valves[0]["bound_since"],
             automatic_run.FLOW_RUN_MIN_MINUTES,
             automatic_run.FLOW_RUN_MIN_M3,
+            list(RUN_LENGTH_UNCERTAIN),
         )
         test = records["flow"].get(valves[0]["valve_id"])
         if test is not None:

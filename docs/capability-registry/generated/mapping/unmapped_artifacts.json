@@ -5500,10 +5500,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/decision-service/tests/test_wx10_9_execution_plan.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/decision-service/tests/test_wx11_2_model_evaluation.py",
     "kind": "tests"
   },
@@ -7029,10 +7025,6 @@
   },
   {
     "path": "services/sahool-platform/api/irrigation_commissioning_runtime.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/irrigation_dispatch_relay.py",
     "kind": "backend"
   },
   {
@@ -12301,6 +12293,10 @@
   },
   {
     "path": "tests_v9/test_authority_cutover_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_automatic_irrigation_reservation.py",
     "kind": "tests"
   },
   {
