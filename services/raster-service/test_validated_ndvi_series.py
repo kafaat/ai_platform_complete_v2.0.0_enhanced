@@ -218,3 +218,102 @@ async def test_a_batch_whose_predecessor_lookup_fails_is_not_an_older_day(monkey
             ["f"], "t", raster_field_runtime.read_resolved_grid, fields._validated_ndvi_point
         )
     assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
+
+
+@pytest.mark.asyncio
+async def test_a_failed_lookup_is_told_only_to_who_asked(monkeypatch):
+    """Maps and archives go on without the store; whoever must know is told at every lookup."""
+    import db_persist
+    import layer_lookup
+    import ndvi_revision
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+
+    async def restore(date="2026-12-20", **asked):
+        return await layer_lookup.rehydrate_field_layer_from_db(
+            "f",
+            "ndvi",
+            date,
+            layers={},
+            field_layers={},
+            tenant_getter=lambda: "t",
+            logger=raster_field_runtime.logger,
+            object_store_module=raster_field_runtime.object_store,
+            **asked,
+        )
+
+    assert await db_persist.fetch_latest_asset("f", "ndvi", tenant_id="t") is None
+    assert await restore() is None
+    with pytest.raises(ConnectionError):
+        await restore(required=True)
+
+    # The store names an image whose file is gone, then stops answering what preceded it.
+    fetch, asked = db_persist.fetch_latest_asset, []
+
+    async def once(*args, **kw):
+        asked.append(kw)
+        if len(asked) % 2 == 0:
+            return await fetch(*args, **kw)
+        return {
+            "cog_url": "file:///nowhere/gone.tif",
+            "acquisition_date": "2026-12-20",
+            "algorithm_version": ndvi_revision.SIGNED_NATIVE,
+        }
+
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", once)
+    assert await restore() is None
+    with pytest.raises(ConnectionError):
+        await restore(required=True)
+    assert [bool(kw.get("unreadable_signed_uri")) for kw in asked] == [False, True] * 2
+
+    async def refuses(*args, **kw):
+        raise ConnectionError("the object store")
+
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", refuses)
+    assert await restore() is None
+
+
+@pytest.mark.asyncio
+async def test_a_single_series_whose_predecessor_lookup_fails_is_not_an_older_day(
+    monkeypatch, tmp_path
+):
+    """The newest signed image cannot be read, and the store no longer answers what preceded it."""
+    import db_persist
+    import layer_lookup
+    import ndvi_revision
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    restore = layer_lookup.rehydrate_field_layer_from_db
+    layer = {
+        "field_id": "f",
+        "index": "ndvi",
+        "algorithm_version": ndvi_revision.SIGNED_NATIVE,
+        "signed_ndvi_verified": True,
+        "acquisition_date": "2026-12-20",
+        "cog_url": (tmp_path / "gone.tif").as_uri(),
+    }
+
+    async def newest(*args, **kw):
+        return await restore(*args, **kw) if kw.get("unreadable_signed_uri") else layer
+
+    monkeypatch.setattr(layer_lookup, "rehydrate_field_layer_from_db", newest)
+    with pytest.raises(ConnectionError):
+        await raster_field_runtime._real_field_grid(
+            "f", "ndvi", "2026-12-20", 16, durable_only=True
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_fault_of_the_program_is_not_told_as_a_failed_lookup(monkeypatch):
+    import ndvi_batch
+
+    async def candidates(ids, tenant):
+        return {"f": [{"acquisition_date": "2026-12-20"}]}
+
+    async def broken(*args, **kw):
+        raise TypeError("a fault of the program")
+
+    monkeypatch.setattr(ndvi_batch, "select_candidates", candidates)
+    with pytest.raises(ExceptionGroup) as e:
+        await ndvi_batch.observe(["f"], "t", broken, fields._validated_ndvi_point)
+    assert e.value.subgroup(TypeError)
