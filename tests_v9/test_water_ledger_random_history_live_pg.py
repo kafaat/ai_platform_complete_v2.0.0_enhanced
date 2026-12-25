@@ -1298,9 +1298,25 @@ class RanBehind(Behind):
         self.at(self.midnight(2) + 1000 * _MIN, self.valve_run, True)
 
 
-async def test_a_run_of_a_skipped_day_is_in_the_balance_after_it(monkeypatch):
+class RanBehindTwice(RanBehind):
+    """Two skipped days with a computed one between them, and a run on each."""
+
+    ENTRIES = {"a run": {2: Corrected.QUIET, 4: Corrected.QUIET}}
+
+    def plan(self):
+        super().plan()
+        self.events = [e for e in self.events if e[2] != self.worker or self.day_of(e[0]) != 4]
+        self.at(self.midnight(4) + 1000 * _MIN, self.valve_run, True)
+
+    def __init__(self, live, seed: int, kind: str):
+        super().__init__(live, seed, kind)
+        self.days = 6
+
+
+@pytest.mark.parametrize("history", [RanBehind, RanBehindTwice])
+async def test_a_run_of_a_skipped_day_is_in_the_balance_after_it(monkeypatch, history):
     async with Live(monkeypatch) as live:
-        field = RanBehind(live, _FIRST_SEED, "a run")
+        field = history(live, _FIRST_SEED, "a run")
         try:
             await field.run()
             status, held, off = await field.reads()
