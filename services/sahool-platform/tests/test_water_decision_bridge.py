@@ -514,3 +514,23 @@ async def test_only_an_opening_of_a_ledger_proposal_is_checked_and_no_answer_is_
             await checked("wtrdec_1", command)
         assert refused.value.status_code == 503
         assert refused.value.detail["code"] == "water_ledger_check_unavailable"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("authorization", ["a", None])
+async def test_an_opening_nobody_can_answer_for_waits(monkeypatch, authorization):
+    from types import SimpleNamespace
+
+    from api.water_decision_bridge import ledger_opening_blocker
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("DECISION_SERVICE_URL", "http://127.0.0.1:1")  # nobody answers there
+    with pytest.raises(HTTPException) as unknown:
+        await ledger_opening_blocker(
+            actor=SimpleNamespace(tenant_id="11111111-1111-1111-1111-111111111111", user_id="u"),
+            field_id="f",
+            device_id="valve",
+            dispatch_authorization_id=authorization,
+            execution_plan_id="p",
+        )
+    assert (unknown.value.status_code, unknown.value.detail) == (503, "water_preopen_unavailable")
