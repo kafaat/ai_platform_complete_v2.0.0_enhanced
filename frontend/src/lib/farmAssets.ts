@@ -103,13 +103,16 @@ export function refused(error: unknown, words: Record<string, string> = {}): str
   if (!answered(error)) return undefined;
   const [code, status] = [codeOf(error), responseOf(error)?.status];
   return words[code] ?? REFUSAL[code] ?? (/[\u0600-\u06ff]/.test(code) ? code
-    : status === 422 ? REFUSAL.value_refused : `رفض الخادم الطلب (${status}).`);
+    : status === 422 ? REFUSAL.value_refused
+      : status === 429 ? 'طلبات كثيرة على الخادم الآن. انتظر دقيقة ثم أعد المحاولة.' : `رفض الخادم الطلب (${status}).`);
 }
 export const refusal = (error: unknown) => refused(error) ?? 'تعذّر تأكيد الحفظ. راجع السجل قبل المحاولة مجددًا.';
 
-/** A read with nothing to show: none came yet, or the service now refuses it. When only the last read
- *  was lost, what came before stays on the page, and so does an open form. */
-export const unread = (query: { data?: unknown; error: unknown }) => query.data === undefined || answered(query.error);
+/** A read with nothing to show: none came yet, or the service now says it is not the reader's to see or
+ *  is gone. After any other failure, too many requests included, what came before stays on the page, and
+ *  so does an open form. */
+export const unread = (query: { data?: unknown; error: unknown }) =>
+  query.data === undefined || [401, 403, 404].includes(responseOf(query.error)?.status ?? 0);
 
 export const FIELD = 'mt-1 block w-full max-w-md rounded border bg-white px-2 py-1';
 export const BUTTON = 'self-start rounded border px-3 py-1 disabled:opacity-50';

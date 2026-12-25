@@ -57,9 +57,9 @@ async function open({ role = 'owner', assets = [pump] as unknown[], one = detail
   signIn(role);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // `unreachable` holds the reads that fail; reread is what a reconnect does.
-  const stored = { assets, one, unreachable: [] as string[], reread: () => act(() => client.invalidateQueries()) };
+  const stored = { assets, one, unreachable: [] as string[], failure: new Error('network'), reread: () => act(() => client.invalidateQueries()) };
   const get = vi.spyOn(kongApi, 'get').mockImplementation(async url => {
-    if (stored.unreachable.includes(url)) throw new Error('network');
+    if (stored.unreachable.includes(url)) throw stored.failure;
     if (url === list.replace('north', 'south') + '?limit=500') return { data: { assets: [{ ...pump, asset_id: 's-1', name: 'بئر الجنوب' }], truncated: false } };
     if (url === list + '?limit=500') return { data: { assets: stored.assets, truncated } };
     if (url === list + '/a-1') return { data: stored.one };
@@ -75,6 +75,8 @@ const write = (label: string, value: string) => fireEvent.change(screen.getByLab
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const show = async () => fireEvent.click(await screen.findByRole('button', { name: pump.name }));
 const refuse = (status: number, code: unknown) => Object.assign(new Error('refused'), { response: { status, data: { detail: code } } });
+// What keeps a read from telling anything new: no answer, too many requests, a store that is down.
+const FAILURES: [string, Error][] = [['lost', new Error('network')], ['limited', refuse(429, undefined)], ['503', refuse(503, 'x')]];
 const edit = async () => {
   await show();
   fireEvent.click(await screen.findByRole('button', { name: 'تعديل بيانات الأصل' }));
@@ -251,8 +253,9 @@ it('does not send an edit over a change stored after it was opened', async () =>
   expect(post.mock.calls[0][1]).toMatchObject({ expected_revision: 2, status: 'out_of_service', geometry: { coordinates: [45, 16] } });
 });
 
-it('says a change was stored, and shows it, though the asset cannot be read again', async () => {
+it.each(FAILURES)('says a change was stored, and shows it, though the next read is %s', async (_name, failure) => {
   const stored = await open();
+  stored.failure = failure;
   vi.spyOn(kongApi, 'post').mockImplementation(async () => {
     stored.unreachable = [list + '/a-1', list + '?limit=500'];
     return { data: { ...detail, revision: 2, geometry: { type: 'Point', coordinates: [45, 16] } } };
@@ -269,8 +272,9 @@ it('says a change was stored, and shows it, though the asset cannot be read agai
   await waitFor(() => expect(screen.queryByText(/تعذّر تحديث بيانات الأصل/)).not.toBeInTheDocument());
 });
 
-it('keeps the form when both the answer and the next read are lost, and knows its own change later', async () => {
+it.each(FAILURES)('keeps the form when the answer is lost and the next read is %s, and knows its own change later', async (_name, failure) => {
   const stored = await open();
+  stored.failure = failure;
   const post = vi.spyOn(kongApi, 'post').mockImplementation(async () => {
     stored.unreachable = [list + '/a-1', list + '?limit=500'];
     throw new Error('network');
@@ -296,6 +300,7 @@ it.each([
   [404, 'asset_not_found', 'الأصل غير موجود في هذه المزرعة.'],
   [409, 'changed_concurrently', 'فلم يُحفظ شيء'],
   [422, [{ msg: 'x' }], 'قيمة لا يقبلها السجل'],
+  [429, undefined, 'طلبات كثيرة على الخادم الآن'],
   [418, 'something_new', 'رفض الخادم الطلب (418).'],
   [503, 'field_management_store_unavailable', 'تعذّر تأكيد الحفظ'],
   [500, undefined, 'تعذّر تأكيد الحفظ'],
@@ -328,13 +333,53 @@ it.each([['the list', list + '?limit=500', 'تعذّر جلب أصول المز�
     expect(await screen.findByText('ما رُكّب يختلف عن التصميم.')).toBeInTheDocument();
   });
 
-it('a register the service now refuses is not shown any longer', async () => {
+it('finds its own change when the asset is read again, but closes no form typed in since', async () => {
+  const stored = await open();
+  const post = vi.spyOn(kongApi, 'post').mockImplementation(async () => {
+    stored.unreachable = [list + '/a-1'];
+    throw new Error('network');
+  });
+  await edit();
+  write('سبب التسجيل أو التعديل', 'قياس');
+  press('حفظ التعديل');
+  expect(await screen.findByText(/تعذّر تأكيد الحفظ/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'حفظ التعديل' })).toBeEnabled());
+  write('سبب التسجيل أو التعديل', 'قياس ثانٍ');
+  stored.unreachable = [];
+  stored.one = { ...detail, revision: 2, revisions: [first, { ...first, revision: 2, reason: 'قياس' }] };
+  press('إعادة الجلب');
+  expect(await screen.findByText(/تغيّر الأصل منذ فتح هذا التعديل/)).toBeInTheDocument();
+  expect(screen.getByLabelText('سبب التسجيل أو التعديل')).toHaveValue('قياس ثانٍ');
+  write('سبب التسجيل أو التعديل', '');
+  expect(screen.getByRole('form', { name: 'تعديل الأصل' })).toBeInTheDocument();
+  write('سبب التسجيل أو التعديل', 'قياس');
+  expect(await screen.findByText('حُفظ التعديل.')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'تعديل الأصل' })).not.toBeInTheDocument();
+  expect(post).toHaveBeenCalledOnce();
+  press('تعديل بيانات الأصل');
+  expect(screen.getByLabelText('سبب التسجيل أو التعديل')).toHaveValue('');
+  expect(screen.queryByText('حُفظ التعديل.')).not.toBeInTheDocument();
+});
+
+it('an edit can be closed after somebody else retired the asset, and not opened again', async () => {
+  const stored = await open();
+  await edit();
+  stored.one = { ...detail, revision: 2, status: 'retired' };
+  await stored.reread();
+  expect(await screen.findByRole('alert')).toHaveTextContent('تغيّر الأصل منذ فتح هذا التعديل');
+  press('تعديل بيانات الأصل');
+  expect(screen.queryByRole('form', { name: 'تعديل الأصل' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'تعديل بيانات الأصل' })).not.toBeInTheDocument();
+});
+
+it.each([401, 403, 404])('a register the service now refuses with %s is not shown any longer', async status => {
   const stored = await open();
   await show();
   await screen.findByText('ما رُكّب يختلف عن التصميم.');
-  vi.spyOn(kongApi, 'get').mockRejectedValue(refuse(403, 'farm_access_denied'));
+  vi.spyOn(kongApi, 'get').mockRejectedValue(refuse(status, 'farm_access_denied'));
   await stored.reread();
-  expect(await screen.findByRole('alert')).toHaveTextContent('لا صلاحية لك على هذه المزرعة.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر جلب أصول المزرعة. لا صلاحية لك على هذه المزرعة.');
   expect(screen.queryByRole('button', { name: pump.name })).not.toBeInTheDocument();
 });
 

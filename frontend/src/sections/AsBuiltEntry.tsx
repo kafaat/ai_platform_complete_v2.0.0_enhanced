@@ -85,8 +85,12 @@ function EntryFields({ asset, evidence, record }: { asset: Detail; evidence: Evi
   const [values, setValues] = useState<Record<string, string>>({});
   const [place, setPlace] = useState({ lon: '', lat: '' });
   const [reason, setReason] = useState('');
-  const known = (d: Design) => d.design.specification_id === design?.design.specification_id;
-  const designs = !design || asset.designs.some(known) ? asset.designs : [design, ...asset.designs];
+  const listed = (one?: Design) => asset.designs.some(d => d.design.specification_id === one?.design.specification_id);
+  const designs = !design || listed(design) ? asset.designs : [design, ...asset.designs];
+  // A design that left a whole list no longer belongs to the asset; that says nothing of a newer one.
+  const gone = !!design && !listed(design) && !asset.designs_truncated;
+  const last = newest(asset)?.design.specification_id;
+  const newer = !gone && !!last && last !== opened.design?.design.specification_id && last !== design?.design.specification_id;
   const designed = Object.keys(design?.quantities ?? {})
     .filter(name => typeof (design?.quantities[name] ?? 0) === 'number');
   const others = Object.keys(QUANTITY).filter(name => !(name in (design?.quantities ?? {})));
@@ -122,7 +126,8 @@ function EntryFields({ asset, evidence, record }: { asset: Detail; evidence: Evi
         {[...designs].reverse().map(d => <option key={d.design.specification_id} value={d.design.specification_id}>
           {d.source_reference} · {issued(d.observed_at)}</option>)}</select></label>
       {asset.designs_truncated && <p role="status">تظهر أحدث مئة تصميم فقط.</p>}
-      {newest(asset)?.design.specification_id !== opened.design?.design.specification_id &&
+      {gone && <p role="alert">التصميم المختار لم يعد من تصاميم هذا الأصل. اختر غيره.</p>}
+      {newer &&
         <p role="status">سُجّل تصميم أحدث منذ فتح النموذج. اختره إن كان هو المقصود.</p>}
       <p>اكتب ما قيس في هذا التفتيش فقط. الخانة الفارغة تُسجَّل «لم يُقَس»، ولا تُعدّ مطابقة.</p>
       {designed.map(input)}

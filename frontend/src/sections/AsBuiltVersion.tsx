@@ -1,10 +1,11 @@
 import { COMPARED, QUANTITY, RESULT, refused, shown, when, type AsBuilt } from '../lib/farmAssets';
 
-/** A read that failed, and the way to ask again. */
+/** A read that failed, why when the service said it, and the way to ask again. What failed is always
+ *  named: beside a form, a refusal alone reads as that of the save. */
 export function ReadFailed({ query, children }: {
   query: { error: unknown; isFetching: boolean; refetch: () => unknown }; children: string;
 }) {
-  return <p role="alert">{refused(query.error) ?? children} <button type="button" className="underline"
+  return <p role="alert">{[children.replace(/\.$/, ''), refused(query.error)].filter(Boolean).join('. ')} <button type="button" className="underline"
     disabled={query.isFetching} onClick={() => void query.refetch()}>إعادة الجلب</button></p>;
 }
 

@@ -91,15 +91,10 @@ function AssetDetail({ context, farmId, assetId, assets, writer }: Place & { ass
       sessionPost<Detail>(context, path + '/revisions', { ...request.change, expected_revision: request.expected_revision }),
     onSuccess: asset => { if (inspectionSessionMatches(context)) { cache.setQueryData(key, asset); close(); } },
     // Read again whatever the answer was: a change whose answer was lost may have been stored.
-    onSettled: async (_data, error, request) => {
+    onSettled: async () => {
       if (!inspectionSessionMatches(context)) return;
       await Promise.all([cache.invalidateQueries({ queryKey: key }),
         cache.invalidateQueries({ queryKey: ['farm-assets', context.scope, farmId] })]);
-      // Also after a refusal: sent again, a change stored the first time is refused as already changed.
-      const stored = error && isStored(
-        cache.getQueryData<Detail>(key)?.revisions.find(r => r.revision === request.expected_revision + 1),
-        request.change, String(context.session[1]));
-      if (stored && inspectionSessionMatches(context)) { close(); revise.reset(); }
     },
   });
   if (query.isError && unread(query)) return <ReadFailed query={query}>تعذّر جلب الأصل</ReadFailed>;
@@ -108,7 +103,13 @@ function AssetDetail({ context, farmId, assetId, assets, writer }: Place & { ass
   const parent = assets.find(a => a.asset_id === asset.parent_asset_id);
   const latest = asset.as_built[asset.as_built.length - 1];
   const change = draft && changeOf(draft, opened?.geometry ?? null);
-  const moved = !!draft && !revise.isPending && asset.revision !== opened?.revision;
+  // Whenever the asset is read: a change whose answer was lost, or that was refused as already changed when
+  // sent again, is found among the revisions. A form that was typed in since is not closed for it.
+  const sent = revise.isError ? revise.variables : undefined;
+  const stored = !!sent && JSON.stringify(change) === JSON.stringify(sent.change) && isStored(
+    asset.revisions.find(r => r.revision === sent.expected_revision + 1), sent.change, String(context.session[1]));
+  const editing = stored ? null : draft;
+  const moved = !!editing && !revise.isPending && asset.revision !== opened?.revision;
   return <div className="my-2 space-y-2 border-r-2 pr-3">
     {query.isError && <ReadFailed query={query}>تعذّر تحديث بيانات الأصل. المعروض آخر ما جُلب.</ReadFailed>}
     <p>الموقع: {location(asset.geometry)}{asset.parent_asset_id && <> · يتبع {parent?.name ?? asset.parent_asset_id}</>}</p>
@@ -129,17 +130,17 @@ function AssetDetail({ context, farmId, assetId, assets, writer }: Place & { ass
     <details><summary>سجل التعديلات</summary><ol>{asset.revisions.map(r => <li key={r.revision}>
       {r.revision} · {r.name} · {STATUS[r.status]} · {r.reason} · {r.recorded_by} · {when(r.recorded_at)}</li>)}</ol>
       {asset.revisions_truncated && <p role="status">تظهر أحدث مئة تعديل فقط.</p>}</details>
-    {writer && asset.status !== 'retired' && <button type="button" className={BUTTON} aria-expanded={!!draft} disabled={revise.isPending}
-      onClick={() => { revise.reset(); setSaved(false); setOpened(asset); setDraft(draft ? null : draftOf(asset)); }}>تعديل بيانات الأصل</button>}
-    {saved && <p role="status">حُفظ التعديل.</p>}
-    {draft && <form aria-label="تعديل الأصل" onSubmit={e => { e.preventDefault();
+    {writer && (editing || asset.status !== 'retired') && <button type="button" className={BUTTON} aria-expanded={!!editing} disabled={revise.isPending}
+      onClick={() => { revise.reset(); setSaved(false); setOpened(asset); setDraft(editing ? null : draftOf(asset)); }}>تعديل بيانات الأصل</button>}
+    {(saved || stored) && <p role="status">حُفظ التعديل.</p>}
+    {editing && <form aria-label="تعديل الأصل" onSubmit={e => { e.preventDefault();
       if (change && opened && !moved) revise.mutate({ change, expected_revision: opened.revision }); }}>
       <fieldset disabled={revise.isPending} className="flex flex-col gap-2">
-        <StateFields kind={asset.kind} draft={draft} kept={opened?.geometry ?? null} assets={assets} self={asset.asset_id} onChange={setDraft} />
-        {moved && <p role="alert">تغيّر الأصل منذ فتح هذا التعديل. أغلقه وافتحه من جديد لتبدأ من حالته الآن.</p>}
+        <StateFields kind={asset.kind} draft={editing} kept={opened?.geometry ?? null} assets={assets} self={asset.asset_id} onChange={setDraft} />
+        {moved && <p role="alert">تغيّر الأصل منذ فتح هذا التعديل. أغلقه وراجع حالته الآن قبل أي تعديل جديد.</p>}
         <button type="submit" className={BUTTON} disabled={!change || moved}>حفظ التعديل</button>
       </fieldset></form>}
-    {revise.isError && <p role="alert">{refusal(revise.error)}</p>}
+    {revise.isError && !stored && <p role="alert">{refusal(revise.error)}</p>}
   </div>;
 }
 

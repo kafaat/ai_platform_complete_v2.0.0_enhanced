@@ -47,13 +47,16 @@ const write = (label: string | RegExp, value: string) => fireEvent.change(screen
 const save = () => screen.getByRole('button', { name: 'تسجيل ما رُكّب' });
 const refuse = (status: number, body: unknown) => Object.assign(new Error('refused'), { response: { status, data: { detail: body } } });
 
+// What keeps a read from telling anything new: no answer, too many requests, a store that is down.
+const FAILURES: [string, Error][] = [['lost', new Error('network')], ['limited', refuse(429, undefined)], ['503', refuse(503, 'x')]];
+
 /** Opens the card and chooses the farm; `stored.one` is what the service holds for the asset. */
 async function open({ role = 'agronomist', handoff = approved as unknown, assets = [pump] as unknown[], one = detail as unknown } = {}) {
   signIn(role);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const stored = { one, handoff, truncated: false, unreachable: [] as string[], reread: () => act(() => client.invalidateQueries()) };
+  const stored = { one, handoff, truncated: false, unreachable: [] as string[], failure: new Error('network'), reread: () => act(() => client.invalidateQueries()) };
   const get = vi.spyOn(kongApi, 'get').mockImplementation(async url => {
-    if (stored.unreachable.includes(url)) throw new Error('network');
+    if (stored.unreachable.includes(url)) throw stored.failure;
     if (url === task) return { data: stored.handoff };
     if (url === list + '?limit=500') return { data: { assets, truncated: stored.truncated } };
     if (url === list + '/a-2') return { data: { ...detail, asset_id: 'a-2', designs: [design(5, { depth_m: 90 })] } };
@@ -243,8 +246,9 @@ it('a 503 may have stored the record: it is sent again as the same request', asy
   expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
 });
 
-it('keeps saying what was stored when nothing can be read after it', async () => {
+it.each(FAILURES)('keeps saying what was stored when the read after it is %s', async (_name, failure) => {
   const stored = await open();
+  stored.failure = failure;
   vi.spyOn(kongApi, 'post').mockImplementation(async () => {
     stored.unreachable = [list + '/a-1', list + '?limit=500'];
     return { data: { ...detail, as_built: [version(1)] } };
@@ -257,8 +261,9 @@ it('keeps saying what was stored when nothing can be read after it', async () =>
   expect(screen.getByText('كل الكميات المقيسة مطابقة للتصميم.')).toBeInTheDocument();
 });
 
-it('keeps the form and its warning when both the answer and the next read are lost', async () => {
+it.each(FAILURES)('keeps the form and its warning when the answer is lost and the next read is %s', async (_name, failure) => {
   const stored = await open();
+  stored.failure = failure;
   vi.spyOn(kongApi, 'post').mockImplementation(async () => {
     stored.unreachable = [task, list + '/a-1', list + '?limit=500'];
     throw new Error('network');
@@ -291,11 +296,25 @@ it('what is read while the form is open does not change what the typed values ar
   expect(post.mock.calls[0][1]).toMatchObject({ design: { specification_id: 'd-2' }, expected_version: 2, evidence });
   await waitFor(() => expect(save()).toBeEnabled());
   write('التصميم الذي يُقارَن به', 'd-3');
+  expect(screen.queryByText(/سُجّل تصميم أحدث/)).not.toBeInTheDocument();
   // The list is cut at a hundred: a design chosen stays chosen when it is no longer in it.
   stored.one = { ...detail, designs_truncated: true };
   await stored.reread();
   expect(await screen.findByText(/أحدث مئة تصميم/)).toBeInTheDocument();
   expect(screen.getByLabelText('التصميم الذي يُقارَن به')).toHaveValue('d-3');
+  expect(screen.queryByText(/لم يعد من تصاميم/)).not.toBeInTheDocument();
+});
+
+it('a design that left the asset is told as that, not as a newer one', async () => {
+  const stored = await open();
+  await choose();
+  stored.one = { ...detail, designs: [detail.designs[0]] };
+  await stored.reread();
+  expect(await screen.findByText(/لم يعد من تصاميم هذا الأصل/)).toBeInTheDocument();
+  expect(screen.queryByText(/سُجّل تصميم أحدث/)).not.toBeInTheDocument();
+  write('التصميم الذي يُقارَن به', 'd-1');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByText(/سُجّل تصميم أحدث/)).not.toBeInTheDocument();
 });
 
 it('sends once while the answer is awaited', async () => {
