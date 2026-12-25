@@ -235,8 +235,6 @@ def _local_cache_key(layer, index, date, grid, tenant):
         # a pipe is not waited for, and the bytes must be those of the file seen above.
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with open(fd, "rb") as stream:
-            if version(os.fstat(fd)) != version(meta):
-                return None
             payload = stream.read(meta.st_size + 1)
             if len(payload) != meta.st_size or version(os.fstat(fd)) != version(meta):
                 return None

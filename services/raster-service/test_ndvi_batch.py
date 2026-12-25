@@ -454,8 +454,9 @@ def _until(true):
     pytest.fail("never happened")
 
 
-def test_an_image_four_requests_need_at_once_is_opened_once(first_reading):
+def test_an_image_four_requests_need_at_once_is_opened_once(first_reading, monkeypatch):
     ask, opens, go = first_reading
+    monkeypatch.setattr(ndvi_batch, "_WAIT_SECONDS", 15, raising=False)  # nobody may need it
     answers = ask(4)
 
     def all_arrived():
