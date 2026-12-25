@@ -743,6 +743,35 @@ async def test_the_rain_a_person_stated_on_a_skipped_day_wets_the_soil(monkeypat
     assert (dry["deficit_mm"] > 0, seen[40.0]["deficit_mm"]) == (True, 0)
 
 
+async def test_a_note_that_states_no_water_leaves_the_days_run_counted(monkeypatch):
+    """The worker sums the run of such a day itself, so it holds nothing, however early the note."""
+    _platform()
+    from api.water_ledger_auto import provisional_automatic_runs
+
+    async with Live(monkeypatch) as live:
+        try:
+            await _note_yesterday(live, hour=6, stage="tillering")
+            await _valve_ran_yesterday(live, hour=10, minutes=60, mm=20.0)
+            await live.worker()
+            held = await provisional_automatic_runs(live.admin, live.field_id)
+            assert held["blocking"] == []
+        finally:
+            for table in ("irrigation_runs", "irrigation_valves"):
+                await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
+
+
+async def test_forecast_rain_on_a_skipped_day_is_nobodys_statement(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await _note_yesterday(live, rain_mm=20.0)
+        await live.admin.execute(
+            "UPDATE water_ledger SET rain_source = 'forecast' WHERE field_id = $1"
+            " AND rain_mm IS NOT NULL",
+            live.field_id,
+        )
+        await live.worker()
+        assert (await live.today_row())["deficit_mm"] > 0
+
+
 async def test_a_skipped_day_without_an_author_is_still_counted(monkeypatch):
     seen = {}
     for mm in (0.0, 9.0):
