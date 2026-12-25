@@ -62,16 +62,17 @@ async def archived_days(
     return seen
 
 
-async def read_points(field_id, index, days, grid, latest, read, validated, dates="", before=""):
+async def read_points(field_id, index, days, grid, latest, read, validated, before=None):
     """The points of ``days``, how many days were read and refused as a current NDVI, and which
     images could not be read.
 
     An unreadable image refuses the answer only while no newer point stands: the days are read
     newest first. Behind a newer point it is a gap in the past, and named as one. So it is in an
     answer about the time ``before`` a day gone by, which does not stand for the present.
+    ``before`` is the discovery's own bound: None when the caller named the days.
     """
     rejected, newest, unreadable = 0, "", []
-    past = "" < before <= datetime.now(UTC).date().isoformat()
+    past = bool(before) and before <= datetime.now(UTC).date().isoformat()
 
     async def point_of(day: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected, newest
@@ -86,7 +87,7 @@ async def read_points(field_id, index, days, grid, latest, read, validated, date
             return refuse(day, e)
         if real is None:
             # The archive holds a discovered day; its image holds no measurement.
-            rejected += not dates
+            rejected += before is not None
             return None
         point = validated_ndvi_point(real, field_id, day)
         if point is None and real.get("successor_unreadable"):

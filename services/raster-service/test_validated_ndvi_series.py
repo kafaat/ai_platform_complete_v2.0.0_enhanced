@@ -385,3 +385,112 @@ async def test_a_past_slice_names_its_newest_unreadable_day(monkeypatch):
         with pytest.raises(HTTPException) as failed:
             await get(**asked)
         assert failed.value.status_code == 503
+
+
+@pytest.fixture
+def series(tmp_path, monkeypatch):
+    """The route itself, its own query parser and real files: one image a day, "bad" ones damaged.
+
+    Yesterday's is the newest; the days are counted back from today.
+    """
+    import db_persist
+    import raster_security_context
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    async def owned(_, **kw):
+        return None
+
+    app = FastAPI()
+    app.include_router(fields.router)
+    monkeypatch.setattr(fields, "_require_field_tenant", owned)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "")
+    monkeypatch.setattr(raster_field_runtime, "_layers", layers := {})
+    monkeypatch.setattr(fields, "_layers", layers)
+    monkeypatch.setattr(raster_field_runtime, "_field_layers", held := {"f": []})
+    monkeypatch.setattr(fields, "_field_layers", held)
+
+    today = datetime.now(UTC).date()
+
+    def day(back):
+        return (today - timedelta(days=back)).isoformat()
+
+    def image(back, value):
+        path = tmp_path / f"{back}.tif"
+        if value == "bad":
+            path.write_bytes(b"II*\0 not an image")
+        else:
+            with rasterio.open(
+                path,
+                "w",
+                driver="GTiff",
+                width=4,
+                height=4,
+                count=1,
+                dtype="float32",
+                nodata=-9999,
+                crs="EPSG:32638",
+                transform=from_origin(417000, 1551000, 10, 10),
+            ) as out:
+                out.write(np.full((1, 4, 4), value, "float32"))
+        layers[path.name] = {
+            "field_id": "f",
+            "tenant_id": TENANT,
+            "index": "ndvi",
+            "scene_id": f"S2-{back}",
+            "acquisition_date": day(back),
+            "asset_status": "ready",
+            "algorithm_version": "v",
+            "cog_url": path.as_uri(),
+            "valid_pixel_ratio": 1.0,
+        }
+        held["f"].append(path.name)
+
+    def get(**query):
+        token = raster_security_context.REQ_TENANT.set(TENANT)
+        try:
+            with TestClient(app) as client:
+                return client.get(
+                    "/v1/fields/f/timeseries", params={"validated_ndvi": True, **query}
+                )
+        finally:
+            raster_security_context.REQ_TENANT.reset(token)
+
+    return image, get, day
+
+
+@pytest.mark.parametrize("latest", [None, 1])
+def test_a_bound_of_the_discovery_changes_nothing_for_named_dates(series, latest):
+    """``before`` once turned a refusal into an older day presented as the current one."""
+    image, get, day = series
+    image(5, 0.5)
+    image(1, "bad")
+    named = {"dates": f"{day(5)},{day(1)}"} | ({"latest": latest} if latest else {})
+    plain = get(**named)
+    assert plain.status_code == 503 and "unreadable" in plain.text
+    for before in (day(3), day(0), "0"):
+        answer = get(**named, before=before)
+        assert (answer.status_code, answer.json()) == (503, plain.json()), before
+
+
+def test_a_discovered_past_still_names_its_gap_and_the_present_is_refused(series):
+    image, get, day = series
+    image(9, 0.5)
+    image(5, "bad")
+    image(1, 0.7)
+    for dates in ("", ",", " , "):
+        past = get(dates=dates, before=day(3)).json()
+        assert [p["mean"] for p in past["points"]] == [0.5]
+        assert past["unreadable_dates"] == [day(5)] and past["window"]["to"] == day(5)
+        assert get(dates=dates, before="not a day").status_code == 422
+    image(0, "bad")
+    for dates in ("", ",", " , "):
+        assert get(dates=dates).status_code == 503, "the present"
+
+
+def test_dates_that_name_no_day_are_a_discovery_throughout(series):
+    image, get, _ = series
+    image(1, -9999)
+    whole = get().json()
+    assert whole["reason"] == "NO_VALIDATED_NDVI_ASSET"
+    assert get(dates=",").json() == whole

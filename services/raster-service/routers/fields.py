@@ -1241,19 +1241,19 @@ async def field_timeseries(
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
     dates_list, window = requested_dates(dates), None
     if not dates_list:
-        cached = [_layers.get(lid) for lid in _field_layers.get(field_id, [])]
         seen = await field_series.archived_days(
             field_id,
             index,
             _REQ_TENANT.get(),
-            cached,
+            [_layers.get(lid) for lid in _field_layers.get(field_id, [])],
             db_persist.list_asset_dates,
             required=durable,
         )
         dates_list, window = rhp.discovered_window(seen, since, before)
+    bound = before if window else None  # of the discovery; dates the caller named have none
 
     points, rejected, gaps = await field_series.read_points(
-        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, dates, before
+        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, bound
     )
     if not points:
         archived = window["archived_dates"] if window else 0
