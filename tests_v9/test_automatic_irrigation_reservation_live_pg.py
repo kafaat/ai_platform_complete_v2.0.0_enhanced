@@ -2383,13 +2383,8 @@ async def test_the_preopen_proof_is_for_this_opening_only(auto):
     assert await _states(ctx, authorization) == ["reserved", "reserved"]  # it changed nothing
 
 
-@pytest.mark.parametrize("assignment_change", ["validity_boundary", "source_id"])
-async def test_governed_preopen_requires_held_water_and_current_quality(
-    auto, monkeypatch, assignment_change
-):
-    from api import irrigation_runtime_orchestrator as orchestrator
-
-    ctx = auto
+async def _governed_valve(ctx) -> str:
+    """A registered valve on f1, whose well has a fresh good sample and an EC limit."""
     device = f"cert-well-valve-{uuid4().hex}"
     await ctx["admin"].execute(
         "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id) "
@@ -2403,9 +2398,11 @@ async def test_governed_preopen_requires_held_water_and_current_quality(
         ctx["source"],
     )
     await _record(ctx, "1.2", certified=True, age=timedelta(days=1))
-    await _budget(ctx, "2500")
-    authorization = ctx["owner"].authorize(ctx["f1"], required_resources=[{"target_id": device}])
-    await _execute(
+    return device
+
+
+async def _open_on(ctx, authorization, device):
+    return await _execute(
         ctx,
         authorization,
         target_id=device,
@@ -2418,6 +2415,53 @@ async def test_governed_preopen_requires_held_water_and_current_quality(
             },
         },
     )
+
+
+async def test_a_signed_run_opens_on_its_own_hold_until_its_water_is_bad(auto):
+    """The approved volume of a sealed run (ADR-0060) through the last check before a publish."""
+    from api import irrigation_runtime_orchestrator as orchestrator
+
+    ctx = auto
+    device = await _governed_valve(ctx)
+    await _areas(ctx, 50, "f1")
+    await _budget(ctx, "1100")
+    authorization = _sign(ctx, "f1", target=500, planned=499.2, actuator_device_id=device)
+    ctx["owner"].plans[authorization]["required_resources"] = [{"target_id": device}]
+    await _open_on(ctx, authorization, device)
+    held = await _held_m3(ctx, authorization)
+    assert len(held) == 2 and all(500 <= m3 < Decimal("500.01") for m3 in held)
+
+    async def verdict(duration_ms=900_000):
+        answer = await orchestrator.automatic_irrigation_preopen(
+            actor=_user(ctx),
+            field_id=ctx["f1"],
+            device_id=device,
+            duration_ms=duration_ms,
+            execution_request_id=ctx["owner"].requests[authorization]["id"],
+            dispatch_authorization_id=authorization,
+        )
+        return answer["allowed"], answer["reason"]
+
+    assert await verdict() == (True, None)
+    longer_than_its_window = await verdict(23 * 3_600_000)
+    assert longer_than_its_window == (False, "automatic_well_reservation_outside_window")
+    await _record(ctx, "9.9", certified=True)
+    assert await verdict() == (False, "water_salinity_gate_blocked")
+    assert await _held_m3(ctx, authorization) == held  # asking changes nothing
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+@pytest.mark.parametrize("assignment_change", ["validity_boundary", "source_id"])
+async def test_governed_preopen_requires_held_water_and_current_quality(
+    auto, monkeypatch, assignment_change
+):
+    from api import irrigation_runtime_orchestrator as orchestrator
+
+    ctx = auto
+    device = await _governed_valve(ctx)
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"], required_resources=[{"target_id": device}])
+    await _open_on(ctx, authorization, device)
 
     async def verdict(authorization_id):
         return await orchestrator.automatic_irrigation_preopen(
