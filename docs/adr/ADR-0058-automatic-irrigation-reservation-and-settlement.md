@@ -29,7 +29,8 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
 
 1. **Reserve, commit, then ask.** An execute that may open water on a well field first reserves in a
    short transaction. The connection is returned before decision-service is called. The field, window
-   and approved depth come from the owner's plan; the volume is that depth over `fields.area_ha`.
+   and approved depth come from the owner's plan; the volume is that depth over `fields.area_ha`,
+   or the approved volume itself for a signed run of ADR-0060.
    Nothing is taken from the browser body.
 2. **Same authority, same tables.** Rows carry `execution_ref_type='execution_request'` and the
    dispatch authorization id. The request's own id does not exist until the reservation is committed,
@@ -71,7 +72,7 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    Reservations already made are settled whatever the flag says later.
 5. **Fail closed for OPEN only.** On a well field a missing budget, binding, field area, bounded
    window, depth limit, v298 or v316 is a named refusal and no command is requested. A close or stop
-   is recognised before any read and never enters this code. 
+   is recognised before any read and never enters this code.
    A field whose recorded source is not a well is served as before. So is a field with **no recorded
    source at all**, because no record says it draws on a well; but its opening is marked
    `WATER_SOURCE_NOT_ON_RECORD`: in the execute answer, in the log, and in the `limitations` of the
@@ -319,9 +320,12 @@ The other preconditions are in `.env.example`.
   their second dose. Neither does it look at manual runs, at a command sent while the flag was off
   and not recorded yet (query 2), or whether the daily ledger row the decision read already held
   the last run. A decision submitted late on old data passes (§9, `decided_at`). The runner of ADR-0060 must check these for itself.
-- **ADR-0060's sealed run cannot reserve yet.** Its plan has `target_volume_m3` and no
-  `max_irrigation_mm`, so a well field answers `AQUIFER_PLANNED_VOLUME_UNPROVEN`. The slice that
-  connects them must read the signed volume.
+- **ADR-0060's sealed run reserves its approved gross target.** A well reservation reads
+  `target_volume_m3` from the owner's approved, bound `automatic_irrigation` plan. This keeps
+  the margin lost to whole-second rounding in `planned_volume_m3`. The reader checks the tenant,
+  field, season, actuator, window and registered area before holding or reusing water. A mixed
+  depth and signed-volume contract is refused. The owner still refuses execution with
+  `automatic_run_has_no_runner`, which cancels a definite, unambiguous hold (§9 still applies).
 - **Zone plans stay held.** The sweep records only whole-field plans (`PLAN_ZONE_AREA_UNKNOWN`), so a
   well field's zone plan reserves for the whole field and is never settled by itself.
 - **Water stays held on doubt.** A crashed execute nobody repeats, `publish_failed`, `expired`, provisional and above-share

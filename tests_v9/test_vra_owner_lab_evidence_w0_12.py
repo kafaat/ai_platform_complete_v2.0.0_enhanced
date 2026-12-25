@@ -22,7 +22,13 @@ pytestmark = pytest.mark.unit
 
 # Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
 # keeps the historical 120 kg/ha base these tests compare against.
-_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+_FERT_BASIS = {
+    "rate_basis": "product",
+    "base_rate": 120,
+    "product_ref": "TSP 0-46-0",
+    "nutrient": "P2O5",
+    "product_grade_pct": 46,
+}
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +60,7 @@ def _approved(result_id="res-1", **values):
     # depth-declared Olsen-P measurement in mg/kg; these tests are about its source.
     record = {
         "analyte": "phosphorus_mg_kg",
-        "value": 12,
+        "value": 8,
         "unit": "mg/kg",
         "method_code": "olsen",
         "sampled_on": (date.today() - timedelta(days=30)).isoformat(),
@@ -87,7 +93,7 @@ def test_model_lab_results_do_not_make_any_zone_lab_supported(key):
     assert out["data_completeness"]["lab_results"] is False, (
         "model lab results must not count as lab completeness"
     )
-    assert out["readiness_gate"]["reason"] == "estimated_with_user_consent", (
+    assert out["readiness_gate"]["reason"] == "estimated_on_explicit_request", (
         f"unexpected gate reason: {out['readiness_gate']['reason']}"
     )
     assert out["readiness_gate"]["model_lab_results_ignored"] is True, (

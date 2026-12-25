@@ -7,4 +7,4 @@ edge:plan:authorization,stage:plan,stage:authorization,authorization_for_plan,tr
 edge:authorization:request,stage:authorization,stage:request,request_from_authorization,true,38,false
 edge:request:receipt,stage:request,stage:receipt,receipt_for_request,true,31,false
 edge:receipt:outcome,stage:receipt,stage:outcome,outcome_from_receipt,true,14,false
-edge:outcome:learning,stage:outcome,stage:learning,learning_from_outcome,true,48,false
+edge:outcome:learning,stage:outcome,stage:learning,learning_from_outcome,true,49,false

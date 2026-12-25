@@ -86,3 +86,170 @@ def test_both_branches_reconcile_before_their_write():
     assert legacy.index("await _server_outcome_labels(conn, req)") < legacy.index(
         "INSERT INTO recommendation_outcomes"
     )
+
+
+def _sealed_row(**change):
+    return {
+        **SEALED,
+        "farm_id": "farm-1",
+        "owner_farm_id": "farm-1",
+        "match_count": 1,
+        "delivered": True,
+        "sealed_season": "s1",
+        "owner_season": "s1",
+        "season_crops": '["wheat"]',
+        "valid_window": True,
+        **change,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"match_count": 2},
+        {"field_id": "f2"},
+        {"crop": "barley"},
+        # The record names no season, so this one is the caller's own claim.
+        {"sealed_season": None, "owner_season": None},
+        {"sealed_season": None, "season_crops": '["coffee"]'},
+        {"sealed_season": None, "valid_window": False},
+        {"sealed_season": None, "overlapping_season": True},
+        {"delivered": False},
+    ],
+)
+async def test_outcome_refuses_a_scope_the_records_contradict(change):
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    req = r.OutcomeRecordRequest(
+        field_id="f1", crop="wheat", recommendation_id="r1", season_id="s1"
+    )
+    conn = AsyncMock(fetchrow=AsyncMock(return_value=_sealed_row(**change)))
+    with pytest.raises(r.HTTPException) as exc:
+        await r._server_outcome_labels(conn, req)
+    assert exc.value.status_code == 422
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"farm_id": "farm-2"},
+        {"owner_season": None},
+        {"season_crops": '["coffee"]'},
+        {"season_crops": "[]"},
+        {"season_crops": "not-json"},
+        {"valid_window": False},
+    ],
+)
+async def test_a_season_the_records_cannot_prove_is_left_out_not_refused(change):
+    """The farmer's answer is kept. The phone only sent back our own record's season, so an
+    unproved one is dropped, and the answer never reaches learning."""
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    req = r.OutcomeRecordRequest(
+        field_id="f1", crop="wheat", recommendation_id="r1", season_id="s1"
+    )
+    conn = AsyncMock(fetchrow=AsyncMock(return_value=_sealed_row(**change)))
+    labels = await r._server_outcome_labels(conn, req)
+    assert labels["season_id"] is None
+    assert labels["season_binding_source"] == "observation_only"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_unbound_outcomes_never_use_the_current_active_season():
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    req = r.OutcomeRecordRequest(field_id="f1", crop="wheat", recommendation_id="r1")
+    conn = AsyncMock(
+        fetchrow=AsyncMock(return_value=_sealed_row(sealed_season=None, owner_season=None))
+    )
+    assert (await r._server_outcome_labels(conn, req))["season_id"] is None
+    assert "status='active'" not in conn.fetchrow.await_args.args[0]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_historical_harvest_matches_measurement_time_and_can_only_repair_null_season():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+    from core.canonical_schemas import UserRole, UserSchema
+
+    user = UserSchema("u", "t", UserRole.OWNER, "owner")
+    row = _sealed_row(issued_at="2021-01-01T00:00:00+00:00")
+    req = r.OutcomeRecordRequest(
+        field_id="f1", crop="wheat", recommendation_id="r1", actual_yield_t_ha=3.2004
+    )
+    old = dict(
+        field_id="f1",
+        farm_id="farm-1",
+        season_id=None,
+        crop="wheat",
+        match_count=1,
+        outcome_id=11,
+        actual_yield_t_ha=3.2,
+        predicted_yield_t_ha=3.2,
+        accepted=True,
+        matured_within_lag=True,
+    )
+    conn = AsyncMock(fetchrow=AsyncMock(side_effect=[old, row]))
+    result = await r._record_platform_outcome(conn, req, user, measured_at="2021-06-01")
+    assert result["season_repaired"] and result["season_id"] == "s1"
+    assert result["outcome_id"] == 11
+    assert "AND season_id IS NULL" in conn.execute.await_args.args[0]
+    for conflict in (
+        {"season_id": "another"},
+        {"farm_id": "another"},
+        {"field_id": "another"},
+        {"crop": "barley"},
+        {"match_count": 2},
+        {"actual_yield_t_ha": 3.201},
+        {"predicted_yield_t_ha": 4.5},
+        {"matured_within_lag": False},
+    ):
+        conn = AsyncMock(fetchrow=AsyncMock(side_effect=[{**old, **conflict}, row]))
+        with pytest.raises(r.HTTPException) as exc:
+            await r._record_platform_outcome(conn, req, user, measured_at="2021-06-01")
+        assert exc.value.status_code in {409, 422}
+        conn.execute.assert_awaited_once()
+        assert "pg_advisory_xact_lock" in conn.execute.await_args.args[0]
+
+    pending = {**old, "actual_yield_t_ha": None, "matured_within_lag": False}
+    conn = AsyncMock(fetchrow=AsyncMock(side_effect=[pending, row]))
+    result = await r._record_platform_outcome(conn, req, user, measured_at="2021-06-01")
+    assert result["completed_pending"] and result["matured_within_lag"] is True
+    assert conn.execute.await_args.args[4] is None  # preserve earlier acceptance
+    assert conn.execute.await_args.args[6] == "s1"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_unknown_crop_cannot_self_attest_maturity():
+    from unittest.mock import AsyncMock
+
+    from api.routers import recommendations as r
+
+    conn = AsyncMock(
+        fetchrow=AsyncMock(return_value=_sealed_row(crop="unknown", season_crops=["unknown"]))
+    )
+    req = r.OutcomeRecordRequest(
+        field_id="f1",
+        crop="unknown",
+        recommendation_id="r1",
+        actual_yield_t_ha=2,
+        matured_within_lag=True,
+    )
+    with pytest.raises(r.HTTPException) as exc:
+        await r._server_outcome_labels(conn, req)
+    assert exc.value.status_code == 422

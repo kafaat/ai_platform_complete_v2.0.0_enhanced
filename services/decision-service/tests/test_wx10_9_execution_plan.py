@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -423,3 +424,25 @@ def test_a_legacy_approval_without_a_bound_version_cannot_be_planned():
     did, rid, lin = _run(_seed(approved_digest=None))
     res = _run(_create(did, rid, lin))
     assert res == {"status": "conflict", "reason": "decision_version_unbound"}
+
+
+async def _created(decision_id):
+    conn = await _connect()
+    try:
+        await conn.execute("SELECT set_config('app.current_tenant', $1, false)", TENANT)
+        return await conn.fetchval(
+            "SELECT created_at FROM decision_record WHERE decision_id = $1", decision_id
+        )
+    finally:
+        await conn.close()
+
+
+def test_decided_at_is_when_the_decision_was_recorded():
+    """However late the plan's state is read."""
+    from persistence import get_execution_plan_state
+
+    did, rid, lin = _run(_seed())
+    plan_id = _run(_create(did, rid, lin))["execution_plan_id"]
+    time.sleep(0.2)
+    state = _run(get_execution_plan_state(tenant_id=TENANT, execution_plan_id=plan_id))
+    assert state["decided_at"] == _run(_created(did)).isoformat()

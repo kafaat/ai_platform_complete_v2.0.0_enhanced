@@ -20,7 +20,13 @@ from shared.ai import tool_schema as SCH  # noqa: E402
 
 # Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
 # keeps the historical 120 kg/ha base these tests compare against.
-_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+_FERT_BASIS = {
+    "rate_basis": "product",
+    "base_rate": 120,
+    "product_ref": "TSP 0-46-0",
+    "nutrient": "P2O5",
+    "product_grade_pct": 46,
+}
 
 
 def _zones():
@@ -75,7 +81,7 @@ def _olsen_p(**over):
     """An approved result that is fertilizer evidence (F-SN-01): recent Olsen-P, depth known."""
     return {
         "analyte": "phosphorus_mg_kg",
-        "value": 12,
+        "value": 8,
         "unit": "mg/kg",
         "method_code": "olsen",
         "sampled_on": (date.today() - timedelta(days=30)).isoformat(),
@@ -119,7 +125,7 @@ def test_vra_prescription_proposes_zone_rates_with_estimation_warning():
     rates = [z["rate"] for z in out["prescription_zones"]]
     assert rates[0] == 100
     assert rates[1] < rates[0]
-    assert rates[2] > rates[0]
+    assert rates[2] == rates[0]  # low yield alone does not show that more nitrogen is needed
     assert out["warnings"]
 
 
@@ -128,7 +134,7 @@ def test_vra_prescription_lab_supported_has_higher_confidence():
         {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True}
     )
     lab = generate_vra_prescription(
-        {**_FERT_BASIS, "zones": _zones()},
+        {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True},
         evidence_context=_owner_lab(_olsen_p(result_id="r-1", zone_id="pz-1")),
     )
     assert lab["vra_prescription"]["confidence"] > estimated["vra_prescription"]["confidence"]
@@ -178,10 +184,15 @@ def test_vra_rejects_unit_that_differs_from_product_unit():
 
 def test_vra_accepts_the_product_unit_and_its_spelling_variants():
     for unit in (None, "t_ha", "t/ha", " T_HA "):
-        params = {"zones": _zones(), "product_type": "lime", "allow_estimated": True}
+        params = {"zones": _zones(), "product_type": "lime", "base_rate": 2}
         if unit is not None:
             params["unit"] = unit
-        out = generate_vra_prescription(params)
+        out = generate_vra_prescription(
+            params,
+            evidence_context=_owner_lab(
+                _olsen_p(result_id="r-ph", analyte="ph", value=5.4, unit="1", method_code="water")
+            ),
+        )
         assert out["vra_prescription"]["unit"] == "t_ha"
         assert {z["unit"] for z in out["prescription_zones"]} == {"t_ha"}
 

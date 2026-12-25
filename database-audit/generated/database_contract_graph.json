@@ -309,6 +309,10 @@
       "v309_weather_registration_per_tenant.sql",
       "v316_automatic_as_applied_producer.sql",
       "v321_valve_flow_and_field_soak_records.sql",
+      "v330_season_learning_refresh.sql",
+      "v331_harvest_reconciliation.sql",
+      "v332_harvest_outcome_links.sql",
+      "v333_harvest_farm_snapshot.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -2606,6 +2610,33 @@
       "name": "weather_cache_worker_delete",
       "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 38,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_refresh_requests"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 57,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_event_aliases"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 31,
+      "name": "tenant_isolation",
+      "source": "v332_harvest_outcome_links.sql",
+      "table": "harvest_outcome_links"
     }
   ],
   "policy_declarations": [
@@ -4894,6 +4925,33 @@
       "name": "weather_cache_worker_delete",
       "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 38,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_refresh_requests"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 57,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_event_aliases"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 31,
+      "name": "tenant_isolation",
+      "source": "v332_harvest_outcome_links.sql",
+      "table": "harvest_outcome_links"
     }
   ],
   "policy_history": [
@@ -9279,6 +9337,60 @@
     },
     {
       "action": "drop",
+      "in_manifest_projection": true,
+      "line": 37,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_refresh_requests"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 38,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_refresh_requests"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 56,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_event_aliases"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 57,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_event_aliases"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 30,
+      "name": "tenant_isolation",
+      "source": "v332_harvest_outcome_links.sql",
+      "table": "harvest_outcome_links"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 31,
+      "name": "tenant_isolation",
+      "source": "v332_harvest_outcome_links.sql",
+      "table": "harvest_outcome_links"
+    },
+    {
+      "action": "drop",
       "in_manifest_projection": false,
       "line": 15,
       "name": "sc_farm_scope",
@@ -9519,6 +9631,10 @@
       "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
       "v321_valve_flow_and_field_soak_records.sql",
+      "v330_season_learning_refresh.sql",
+      "v331_harvest_reconciliation.sql",
+      "v332_harvest_outcome_links.sql",
+      "v333_harvest_farm_snapshot.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9574,6 +9690,10 @@
       "v317_user_specialty_grants.down.sql",
       "v320_corrective_findings_assets_as_built.down.sql",
       "v321_valve_flow_and_field_soak_records.down.sql",
+      "v330_season_learning_refresh.down.sql",
+      "v331_harvest_reconciliation.down.sql",
+      "v332_harvest_outcome_links.down.sql",
+      "v333_harvest_farm_snapshot.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -9893,6 +10013,10 @@
       "v309_weather_registration_per_tenant.sql",
       "v316_automatic_as_applied_producer.sql",
       "v321_valve_flow_and_field_soak_records.sql",
+      "v330_season_learning_refresh.sql",
+      "v331_harvest_reconciliation.sql",
+      "v332_harvest_outcome_links.sql",
+      "v333_harvest_farm_snapshot.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10027,6 +10151,8 @@
       "v318_event_identity_and_trace_threads.sql",
       "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
+      "v330_season_learning_refresh.sql",
+      "v332_harvest_outcome_links.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -10049,26 +10175,30 @@
       "v316_automatic_as_applied_producer.down.sql",
       "v320_corrective_findings_assets_as_built.down.sql",
       "v321_valve_flow_and_field_soak_records.down.sql",
+      "v330_season_learning_refresh.down.sql",
+      "v331_harvest_reconciliation.down.sql",
+      "v332_harvest_outcome_links.down.sql",
+      "v333_harvest_farm_snapshot.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 309,
+    "manifest_entries": 313,
     "manifest_missing_count": 0,
-    "policies": 254,
-    "policy_declarations": 254,
+    "policies": 257,
+    "policy_declarations": 257,
     "production_certified": false,
-    "rls_enabled": 246,
-    "rls_forced": 229,
+    "rls_enabled": 249,
+    "rls_forced": 232,
     "runtime_verified": false,
-    "sql_files": 353,
-    "surviving_policies": 247,
-    "tables": 377,
+    "sql_files": 361,
+    "surviving_policies": 250,
+    "tables": 380,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 138,
-    "tenant_tables": 360,
+    "tenant_tables": 363,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -11039,6 +11169,15 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
+      "line": 31,
+      "name": "tenant_isolation",
+      "source": "v332_harvest_outcome_links.sql",
+      "table": "harvest_outcome_links"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
       "line": 39,
       "name": "historical_weather_tenant_isolation",
       "source": "v209_historical_weather_sor.sql",
@@ -11984,6 +12123,24 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
+      "line": 57,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_event_aliases"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 38,
+      "name": "tenant_isolation",
+      "source": "v330_season_learning_refresh.sql",
+      "table": "season_learning_refresh_requests"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
       "line": 200,
       "name": "sc_farm_scope",
       "source": "v287_farm_access_grants.sql",
@@ -12827,6 +12984,7 @@
     {
       "code_readers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
@@ -13326,6 +13484,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/water_ledger_inputs.py"
       ],
@@ -14081,6 +14240,8 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py",
+        "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/routers/harvest_traceability.py"
       ],
       "code_writers": [
@@ -14188,6 +14349,7 @@
         "services/decision-service/tests/test_migration_036_correlation_pg16.py",
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
+        "services/decision-service/tests/test_wx10_9_execution_plan.py",
         "services/sahool-platform/api/routers/agronomic_replay.py",
         "services/sahool-platform/api/routers/decision_explain.py",
         "services/sahool-platform/api/routers/decision_record.py",
@@ -14742,6 +14904,7 @@
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_context.py",
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_execution_request_port.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/routers/admin.py",
@@ -15550,9 +15713,12 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py",
+        "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/routers/farm_operations_ledger.py"
       ],
       "created_in": "v101_farm_budget_costing.sql",
@@ -15613,6 +15779,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/simple_farm_book.py",
         "services/sahool-platform/core/farm_operations_ledger.py",
@@ -15681,6 +15848,7 @@
     {
       "code_readers": [
         "services/field-management-service/fm_farm_scope.py",
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/routers/farms.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
@@ -16502,12 +16670,14 @@
         "services/sahool-platform/api/field_models.py",
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/freshness_store.py",
+        "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/lab_store.py",
+        "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/main.py",
         "services/sahool-platform/api/onboarding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -16849,10 +17019,15 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/field_context.py",
-        "services/sahool-platform/api/routers/harvest_traceability.py"
+        "services/sahool-platform/api/harvest_models.py",
+        "services/sahool-platform/api/routers/farm_operations_ledger.py",
+        "services/sahool-platform/api/routers/harvest_traceability.py",
+        "services/sahool-platform/api/season_lifecycle.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
         "services/sahool-platform/tests/test_harvest_phi_gate.py"
       ],
@@ -16879,6 +17054,37 @@
       "tenant_id_add_declarations": [],
       "tenant_rls_gap": false,
       "write_policy_with_check": false
+    },
+    {
+      "code_readers": [
+        "services/sahool-platform/api/harvest_models.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/harvest_models.py"
+      ],
+      "created_in": "v332_harvest_outcome_links.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 309,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "harvest_outcome_links",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 4,
+          "source": "v332_harvest_outcome_links.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
     },
     {
       "code_readers": [
@@ -21017,6 +21223,8 @@
     {
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
+        "services/sahool-platform/api/harvest_models.py",
+        "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/routers/agro_intelligence.py",
         "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/recommendations.py"
@@ -21992,6 +22200,69 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/learning_feedback.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/learning_feedback.py"
+      ],
+      "created_in": "v330_season_learning_refresh.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 307,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "season_learning_event_aliases",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 44,
+          "source": "v330_season_learning_refresh.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
+      "code_readers": [
+        "services/sahool-platform/api/learning_feedback.py",
+        "services/sahool-platform/api/scheduler.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/learning_feedback.py"
+      ],
+      "created_in": "v330_season_learning_refresh.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 307,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "season_learning_refresh_requests",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 17,
+          "source": "v330_season_learning_refresh.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
+      "code_readers": [
         "services/field-management-service/fm_verification_store.py",
         "services/sahool-platform/api/routers/agronomic_replay.py",
         "services/sahool-platform/api/routers/seasons.py"
@@ -22104,7 +22375,9 @@
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_state_projection.py",
+        "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+        "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/economics.py",
@@ -22137,6 +22410,7 @@
         "services/sahool-platform/tests/test_yield_map_ingestion.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/seasons.py",
         "services/sahool-platform/api/season_lifecycle.py",

@@ -35,6 +35,11 @@ SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS = 730
 # engine's ``recommend_phosphorus``). Bray/Mehlich/total-P values are not comparable.
 OLSEN_P_METHOD_CODES = frozenset({"olsen", "olsen_p", "olsen-p"})
 
+# Olsen-P (mg/kg) below which the platform reads the soil as needing phosphorus; at or above
+# it the need is low. One constant for the 4R engine (``recommend_phosphorus``) and VRA lab
+# support. It is approximate: the local value is an agronomist's decision, changed here only.
+OLSEN_P_DEFICIENT_BELOW_MG_KG = 10.0
+
 
 def _collection_date(sampled_on) -> date | None:
     if isinstance(sampled_on, datetime):

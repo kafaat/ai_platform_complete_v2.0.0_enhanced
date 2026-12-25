@@ -262,7 +262,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "producer",
-          "line": 515,
+          "line": 487,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool.dlq.canonical_execution_learning"

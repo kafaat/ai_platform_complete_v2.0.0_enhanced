@@ -219,6 +219,125 @@ def authoritative_outcome_label_refusal(labels: dict) -> str | None:
     return None
 
 
+def check_season_crop(crops, crop, *, allow_empty=False):
+    """An empty owner crop list permits an observation, but never a training attribution."""
+    import json
+
+    if isinstance(crops, str):
+        try:
+            crops = json.loads(crops)
+        except ValueError:
+            crops = None
+    if not isinstance(crops, list) or not all(isinstance(item, str) for item in crops):
+        raise OutcomeLabelConflict("season_crops_invalid")
+    if allow_empty and not crops:
+        return
+    if crop not in crops:
+        from core.season_phenology import resolve_crop_id
+
+        crop_id = resolve_crop_id(crop)
+        if not crop_id or not any(resolve_crop_id(item) == crop_id for item in crops):
+            raise OutcomeLabelConflict("season_crop_mismatch")
+
+
+def resolve_outcome_identity(
+    stored: dict, *, field_id: str, crop: str, farm_id: str | None, season_id: str | None
+) -> dict:
+    """Bind the issued season or an explicit, independently verified legacy reference.
+
+    A field's current season says nothing about when an older recommendation was issued.
+    The query supplies the farm and matching season under the same tenant snapshot.
+    """
+    if stored["match_count"] != 1:
+        raise OutcomeLabelConflict("ambiguous_recommendation")
+    if stored["field_id"] != field_id or stored["crop"] != crop:
+        raise OutcomeLabelConflict("recommendation_scope_mismatch")
+    farm = stored["owner_farm_id"] or None
+    if any(value and value != farm for value in (farm_id, stored["farm_id"])):
+        raise OutcomeLabelConflict("farm_mismatch")
+
+    sealed = stored["sealed_season"]
+    if sealed is not None and (not sealed or (season_id is not None and sealed != season_id)):
+        raise OutcomeLabelConflict("season_mismatch")
+    target = sealed if sealed is not None else season_id
+    source = "unbound"
+    if target is not None:
+        if not target.strip() or target != stored["owner_season"]:
+            raise OutcomeLabelConflict("season_not_in_field")
+        if sealed is None and stored.get("overlapping_season"):
+            raise OutcomeLabelConflict("ambiguous_legacy_season")
+        if not stored["valid_window"]:
+            raise OutcomeLabelConflict("season_issuance_unverified")
+        check_season_crop(stored["season_crops"], crop)
+        source = "recommendation_provenance" if sealed is not None else "verified_season"
+    return {"season_id": target, "farm_id": farm, "season_binding_source": source}
+
+
+def reconcile_existing_outcome_identity(
+    existing: dict,
+    labels: dict,
+    *,
+    field_id: str,
+    crop: str,
+    read_only_replay: bool = False,
+    clear_unverified_season: bool = False,
+) -> None:
+    """Never reparent historical observations. Accept identical duplicates only for reads."""
+    if existing["match_count"] != 1 and not (
+        read_only_replay
+        and existing.get("identical_count") == existing["match_count"]
+        # The old writer kept no season, and an accept tap could leave more than one row.
+        and existing["season_id"] in (None, labels["season_id"])
+        and existing["farm_id"] in (None, labels["farm_id"])
+    ):
+        raise OutcomeLabelConflict("ambiguous_outcome")
+    for key, value in {
+        "field_id": field_id,
+        "crop": crop,
+        "farm_id": labels["farm_id"],
+        "season_id": labels["season_id"],
+    }.items():
+        if key == "season_id" and clear_unverified_season and value is None:
+            continue
+        if existing[key] != value and (key in ("field_id", "crop") or existing[key] is not None):
+            raise OutcomeLabelConflict("existing_outcome_scope_mismatch", {"key": key})
+
+
+def _same_stored_yield(previous, requested) -> bool:
+    """Compare at numeric(8,3) precision, including a half unit at the last place."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    if previous is None or requested is None:
+        return previous is requested
+    if not math.isfinite(previous) or not math.isfinite(requested) or abs(requested) > 99999.999:
+        return False
+    return Decimal(str(previous)) == Decimal(str(requested)).quantize(
+        Decimal("0.001"), rounding=ROUND_HALF_UP
+    )
+
+
+def verified_replay_labels(existing, labels: dict, *, harvest: bool) -> dict:
+    """Report the original evidence on replay. A late retry cannot make a row mature."""
+    if existing["actual_yield_t_ha"] is not None:
+        same = _same_stored_yield(existing["predicted_yield_t_ha"], labels["predicted_yield_t_ha"])
+        if harvest and not same:
+            raise OutcomeLabelConflict("existing_outcome_prediction_mismatch")
+        if harvest and not existing["matured_within_lag"]:
+            raise OutcomeLabelConflict("existing_outcome_labels_unverified")
+        if not same:
+            stored = existing["predicted_yield_t_ha"]
+            labels = {
+                **labels,
+                "predicted_yield_t_ha": None if stored is None else float(stored),
+                "prediction_source": "stored_outcome",
+            }
+    return {
+        **labels,
+        "matured_within_lag": existing["matured_within_lag"],
+        "maturity_source": "stored_outcome",
+    }
+
+
 def recommendation_outcome_write_action(existing: dict | None, *, actual_yield_t_ha) -> str:
     """لا صفَّ ثانياً لـ(المستأجِر، recommendation_id) — يقرّر الكاتب ماذا يفعل بالموجود.
 
@@ -231,9 +350,9 @@ def recommendation_outcome_write_action(existing: dict | None, *, actual_yield_t
     new = _num(actual_yield_t_ha)
     if prev is None and new is not None:
         return "complete"
-    if new is None or not labels_differ(prev, new):
+    if new is None:
         return "replay"
-    return "conflict"
+    return "replay" if _same_stored_yield(prev, new) else "conflict"
 
 
 def reconcile_planned_with_decision(

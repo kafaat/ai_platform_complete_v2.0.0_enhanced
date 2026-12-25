@@ -1008,3 +1008,67 @@ async def test_a_release_waits_for_the_opening_being_recorded(well):
         )
     await asyncio.wait_for(sweep, 20)
     assert await well.states(run) == ["reserved", "reserved"]
+
+
+async def test_the_latest_opening_on_record_speaks_for_the_plan(well):  # noqa: F811
+    """The first opening expired; a newer one was just sent and may still be answered."""
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    assert await well.dispatch() == 1
+    await well.admin.execute(
+        "UPDATE device_commands_log SET delivery_state = 'expired', expired_at = now(),"
+        " delivery_reason = 'publication_unconfirmed' WHERE command_id = $1",
+        run["command_id"],
+    )
+    assert _held_item(await well.sweep(), run) == [
+        "OPENING_NOT_ANSWERED:expired:publication_unconfirmed"
+    ]
+    await well.admin.execute(
+        "INSERT INTO device_commands_log (tenant_id, device_id, command, payload, status,"
+        " triggered_by, command_id, delivery_state, queued_at, published_at, ack_deadline)"
+        " VALUES ($1::uuid, $2, 'open', jsonb_build_object('execution_plan_id', $3::text), 'sent',"
+        " 'decision_dispatch', $4, 'published', now(), now(), now() + interval '5 minutes')",
+        well.tenant,
+        well.actuator,
+        run["plan_id"],
+        run["command_id"] + "-later",
+    )
+    assert await well.sweep() == []
+    assert await well.states(run) == ["reserved", "reserved"]
+
+
+def _held_opening(n):
+    """As ``_account_for_held_water`` names an opening the actuator has no record of."""
+    return {
+        "execution_plan_id": f"plan-{n}",
+        "command_id": None,
+        "dispatch_authorization_id": f"authorization-{n}",
+        "field_id": f"field-{n}",
+        "outcome": "held",
+        "reasons": ["REFUSED_WITHOUT_PROOF:timeout"],
+        "water_reservation": {"flags": ["AQUIFER_SETTLEMENT_REQUIRED"]},
+    }
+
+
+async def test_two_held_openings_without_a_record_are_each_told_once(monkeypatch, caplog):
+    from api import irrigation_closed_loop_runtime as rt
+    from api import scheduler
+    from core.automation_ledger import LEDGER
+
+    async def tenants(*_a, **_k):
+        return ["tenant-1"]
+
+    async def outcomes(*_a, **_k):
+        return [_held_opening(1), _held_opening(2)]
+
+    monkeypatch.setattr(scheduler, "list_sweep_tenant_ids", tenants)
+    monkeypatch.setattr(rt, "settle_tenant_dispatches", outcomes)
+    monkeypatch.setattr(rt, "_REPORTED", {})
+    LEDGER.clear()
+    with caplog.at_level("WARNING"):
+        for _ in range(3):
+            assert (await rt.run_settlement_sweep(None))["held"] == 2
+    said = [r.getMessage() for r in caplog.records if "REFUSED_WITHOUT_PROOF" in r.getMessage()]
+    assert len(said) == 2, "each is told once, until its account changes"
+    (run,) = LEDGER.recent()
+    assert (run["errored"], run["evaluated"]) == (2, 0), run

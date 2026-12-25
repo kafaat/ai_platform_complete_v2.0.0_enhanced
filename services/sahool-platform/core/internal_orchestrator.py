@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime
+from uuid import uuid4
 
 from core.authorization import Permission, authorize
 from core.canonical_schemas import UserSchema
@@ -206,7 +207,8 @@ def orchestrate_recommendation(
         farm_id,
     )
 
-    rec_id = f"rec_{tenant_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    # Outcome links require an unambiguous ID even across workers in the same second.
+    rec_id = f"rec_{uuid4().hex}"
 
     if not auth_decision.allowed:
         # رفض مبكّر — لا حساب توصية لمستخدم بلا صلاحية

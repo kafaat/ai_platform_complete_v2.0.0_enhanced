@@ -654,6 +654,7 @@ class EngineRecommendation {
   const EngineRecommendation({
     required this.delivered,
     this.recId,
+    this.seasonId,
     this.reasonAr,
     this.headline,
     this.qualityGrade,
@@ -670,6 +671,7 @@ class EngineRecommendation {
 
   final bool delivered;
   final String? recId;
+  final String? seasonId;
 
   /// سبب الحجب (delivered=false) كما كتبه الخادم.
   final String? reasonAr;
@@ -689,6 +691,9 @@ class EngineRecommendation {
   final String? crop;
   final DateTime? issuedAt;
 
+  /// التوصية المحجوبة تُعرض وتُرفض، ولا تُقبل للتنفيذ (الخادم يرفض قبولها أيضًا).
+  bool get canAccept => delivered && status != 'blocked';
+
   factory EngineRecommendation.fromJson(Map<String, dynamic> json) {
     if (json['delivered'] is! bool) {
       throw const FormatException('استجابة التوصية بلا حقل delivered.');
@@ -697,6 +702,7 @@ class EngineRecommendation {
     return EngineRecommendation(
       delivered: json['delivered'] as bool,
       recId: _str(json['rec_id']),
+      seasonId: _str(json['season_id']),
       reasonAr: _str(json['reason_ar']),
       headline: _str(rec['headline']),
       qualityGrade: _str(rec['quality_grade']),

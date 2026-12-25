@@ -49,7 +49,7 @@ from api.canonical_salinity_state import (  # noqa: E402  (import after sys.path
     CanonicalSalinityState,
 )
 from api.irrigation_closed_loop_runtime import (  # noqa: E402  (import after sys.path insertion)
-    finalize_irrigation_closed_loop,
+    record_automatic_execution_outcome,
     record_manual_execution_outcome,
 )
 from api.learning_feedback import (  # noqa: E402  (import after sys.path insertion)
@@ -340,14 +340,6 @@ def _season_id_of(envelope: dict[str, Any], payload: dict[str, Any]) -> str:
     return str(season_id)
 
 
-def _positive_minimum(value: Any, default: int) -> int:
-    """حدٌّ أدنى من حمولة الحدث ≥ 1 — صفرٌ/سالب كان يُمرّر بوّابة العيّنة على لا شيء (F5)."""
-    try:
-        return max(1, int(value))
-    except (TypeError, ValueError):
-        return default
-
-
 async def handle_envelope(pool: Any, envelope: dict[str, Any]) -> dict[str, Any]:
     event_type = str(envelope.get("event_type") or "")
     event_id = str(envelope.get("event_id") or "")
@@ -375,28 +367,7 @@ async def handle_envelope(pool: Any, envelope: dict[str, Any]) -> dict[str, Any]
                 conn, tenant_id=tenant_id, event_id=event_id, payload=payload
             )
         elif event_type == "irrigation.execution.completed":
-            required = {"run_id", "expected_depletion_after_mm", "source_digests"}
-            missing = sorted(required - payload.keys())
-            if missing:
-                raise ValueError(f"IRRIGATION_EVENT_FIELDS_REQUIRED:{','.join(missing)}")
-            result = await finalize_irrigation_closed_loop(
-                conn,
-                run_id=str(payload["run_id"]),
-                measured_at=datetime.fromisoformat(
-                    str(payload.get("measured_at") or datetime.now(UTC).isoformat()).replace(
-                        "Z", "+00:00"
-                    )
-                ),
-                expected_depletion_after_mm=float(payload["expected_depletion_after_mm"]),
-                source_digests=dict(payload["source_digests"]),
-                minimum_samples=_positive_minimum(payload.get("minimum_samples", 5), 5),
-                # F2: رصدُ رطوبة تربة مستقلّ بعد الريّ (اختياريّ) — بدونه لا مقترح فيزياء تربة.
-                observed_depletion_after_mm=payload.get("observed_depletion_after_mm"),
-                water_use_efficiency_kg_m3=payload.get("water_use_efficiency_kg_m3"),
-                energy_kwh=payload.get("energy_kwh"),
-                stress_days_observed=payload.get("stress_days_observed"),
-                yield_t_ha=payload.get("yield_t_ha"),
-            )
+            result = await record_automatic_execution_outcome(conn, envelope)
         else:
             raise ValueError(f"UNSUPPORTED_EVENT_TYPE:{event_type}")
         await tx.commit()
@@ -482,7 +453,8 @@ def result_is_not_ready(envelope: dict[str, Any], result: Any) -> bool:
     """A ``blocked`` irrigation closure means its inputs are not visible yet: retry later.
 
     Scoped to ``irrigation.execution.completed``: ``season.closed`` also reports
-    ``blocked`` but as a recorded verdict (too few outcomes), persisted and final.
+    ``blocked`` as a final verdict for this delivery. A later outcome can request
+    a fresh evaluation through the transactional v330 cursor.
     """
     return (
         str(envelope.get("event_type") or "") == "irrigation.execution.completed"
@@ -595,6 +567,23 @@ def event_source_readiness() -> dict[str, Any]:
     }
 
 
+REQUIRED_TABLES = (
+    "decision_learning_runs",
+    "season_learning_refresh_requests",
+    "season_learning_event_aliases",
+    "governed_model_promotion_candidates",
+    "as_applied_irrigation_runs",
+    "canonical_as_applied_irrigation_truths",
+    "irrigation_water_ledger_reconciliations",
+    "irrigation_outcome_evidence",
+    "irrigation_closed_loop_records",
+    "irrigation_learning_proposals",
+    "events",
+    "event_outbox",
+    "canonical_projection_requests",
+)
+
+
 async def preflight() -> dict[str, Any]:
     """Fail-closed connectivity/schema check and return auditable facts."""
     import asyncpg
@@ -612,26 +601,14 @@ async def preflight() -> dict[str, Any]:
     conn = await asyncpg.connect(database_url)
     try:
         missing = await conn.fetch(
-            """SELECT required.name FROM (VALUES
-               ('decision_learning_runs'),
-               ('governed_model_promotion_candidates'),
-               ('irrigation_closed_loop_records'),
-               ('events'),('event_outbox'),('canonical_projection_requests')
-             ) AS required(name)
-             WHERE to_regclass('public.' || required.name) IS NULL"""
+            "SELECT name FROM unnest($1::text[]) AS required(name)"
+            " WHERE to_regclass('public.' || name) IS NULL",
+            list(REQUIRED_TABLES),
         )
         if missing:
             raise RuntimeError(
                 "missing runtime tables: " + ",".join(str(r["name"]) for r in missing)
             )
-        tables = [
-            "decision_learning_runs",
-            "governed_model_promotion_candidates",
-            "irrigation_closed_loop_records",
-            "events",
-            "event_outbox",
-            "canonical_projection_requests",
-        ]
     finally:
         await conn.close()
 
@@ -654,7 +631,7 @@ async def preflight() -> dict[str, Any]:
         await nc.drain()
 
     return {
-        "database": {"required_tables": tables, "status": "passed"},
+        "database": {"required_tables": list(REQUIRED_TABLES), "status": "passed"},
         "jetstream": {"subject_streams": subject_streams, "status": "passed"},
         "event_source": event_source,
     }

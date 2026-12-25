@@ -177,6 +177,17 @@ def allowed_on_server_farm(user, permission, farm_id: str | None) -> bool:
     return authorize(user, permission, farm_id=farm_id).allowed
 
 
+def allowed_on_stored_farm(user, permission, farm_id: str | None) -> bool:
+    """:func:`allowed_on_server_farm` for a stored field, which may be a legacy one with no farm.
+
+    There is no grant to ask for then: it is the owner's once ``SAHOOL_FARM_SCOPE_ENFORCE`` is on
+    (as ``sc_field_writable`` has it), and nobody loses it before that.
+    """
+    if not farm_id:
+        return user.farm_access_all or not enforcement_requested()
+    return allowed_on_server_farm(user, permission, farm_id)
+
+
 async def on_the_fields_farm(user, req):
     """``req`` with the farm its field is stored on, after checking the caller may ask for it.
 
@@ -294,6 +305,7 @@ def on_visible_field(row_field: str, more: str = "") -> str:
 
 ON_VISIBLE_LEDGER = on_visible_field("execution_ledger.field_id")
 ON_VISIBLE_MANUAL = on_visible_field("irrigation_manual_executions.field_id")
+_ON_VISIBLE_RUN = on_visible_field("as_applied_irrigation_runs.field_id")
 
 
 async def refuse_ungranted_field(conn, user, field_id: str | None, missing=None) -> None:
@@ -428,6 +440,9 @@ def _seen() -> dict[str, str]:
         "dispatch_decision": DISPATCH_SEEN,
         "irrigation_manual_execution": f"(SELECT {ON_VISIBLE_MANUAL} "
         "FROM irrigation_manual_executions WHERE execution_id::text = $1)",
+        # Its completion event is a pointer without a field: the stored run says where it is.
+        "irrigation_execution_plan": f"(SELECT bool_and({_ON_VISIBLE_RUN}) "
+        "FROM as_applied_irrigation_runs WHERE execution_plan_id = $1)",
     }
 
 

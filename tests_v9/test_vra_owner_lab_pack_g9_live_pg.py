@@ -4,7 +4,7 @@
 ``evidence_context["approved_soil_lab"]`` block (W0-12). The advisor feeds the engine the
 platform's AI context pack, so the pack has to carry that block, read from the lab owner
 (sahool-platform, ``soil_lab_results``) through the same read the field 4R plan uses
-(``lab_store.latest_soil_4r_rows``). Over a migrated Postgres, through a NOBYPASSRLS role:
+(``lab_store._advisor_soil_rows``). Over a migrated Postgres, through a NOBYPASSRLS role:
 
 - an approved sample reaches the prescription with each result's method, unit, sampling
   date, depth and approval reference, and the zones are lab supported by its
@@ -25,6 +25,7 @@ import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -70,7 +71,13 @@ _ZONES = [
 
 # Fertilizer VRA needs an explicit rate basis (no invented default rate); these tests measure
 # lab eligibility, so they declare a product basis at the former default of 120 kg/ha.
-_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+_BASIS = {
+    "rate_basis": "product",
+    "base_rate": 120,
+    "product_ref": "TSP 0-46-0",
+    "nutrient": "P2O5",
+    "product_grade_pct": 46,
+}
 
 
 def _platform():
@@ -212,7 +219,7 @@ async def _scenario(
             sampled_on=today - timedelta(days=10),
             results=[
                 ("ph", 7.9, "1", "saturated_paste_ph", "approved"),
-                ("phosphorus_mg_kg", 12.0, "mg/kg", "olsen", "approved"),
+                ("phosphorus_mg_kg", 8.0, "mg/kg", "olsen", "approved"),
             ],
         )
         # A newer sample whose results are not reviewed: not lab evidence.
@@ -384,6 +391,155 @@ def test_reopened_sample_keeps_approved_owner_evidence(monkeypatch):
     test_unapproved_and_other_tenant_results_are_not_used(scenario)
     soil = scenario["lab_context_soil"]
     assert soil["approved"] is True
-    assert soil["phosphorus_mg_kg"] == 12.0
+    assert soil["phosphorus_mg_kg"] == 8.0
     assert soil["ph"] == 7.9
     assert scenario["bare_context_soil"] is None
+
+
+def test_a_newer_field_composite_does_not_hide_a_zone_result(monkeypatch):
+    """Before the fix the pack carried one sample, so the newest composite hid the zone's."""
+    original = _seed_sample
+
+    async def both_scopes(admin, **kw):
+        if kw["status"] != "approved" or len(kw["results"]) != 2:
+            return await original(admin, **kw)
+        olsen, ph = ("mg/kg", "olsen", "approved"), ("1", "water_1_2_5", "approved")
+        # (days before the composite, or None for undated; result). None of the later rows
+        # measures the same thing at a known date, so none may replace the first two.
+        for age, result in [
+            (3, ("ph", 8.5, *ph)),
+            (3, ("phosphorus_mg_kg", 18, *olsen)),
+            (1, ("phosphorus_mg_kg", 800, "mg/kg", "total_p_digest", "approved")),
+            (None, ("ph", 5.2, *ph)),
+            (9, ("ph", 5.1, *ph)),  # older than the pH 8.5: replaced by it
+        ]:
+            day = None if age is None else kw["sampled_on"] - timedelta(days=age)
+            sample_id, _ = await original(admin, **{**kw, "sampled_on": day, "results": [result]})
+            await admin.execute(
+                "UPDATE lab_samples SET sampling_origin=$1::jsonb WHERE sample_id=$2",
+                json.dumps({"zone_id": " pz-3 "}),
+                sample_id,
+            )
+        kw["results"] = [("ph", 5.5, *ph), ("phosphorus_mg_kg", 5, *olsen)]
+        return await original(admin, **kw)
+
+    monkeypatch.setitem(globals(), "_seed_sample", both_scopes)
+    out = asyncio.run(_scenario(monkeypatch))
+    pack = out["lab_pack"]
+    got = {(r.get("zone_id"), r["value"]) for r in pack["approved_soil_lab"]["results"]}
+    zone = {("pz-3", 8.5), ("pz-3", 18), ("pz-3", 800), ("pz-3", 5.2)}
+    assert got == zone | {(None, 5.5), (None, 5)}
+
+    from services.ai_agronomist import ai_evidence_runtime as runtime
+
+    fetch = runtime._build_agent_tool_fetcher(
+        field_state={"field_id": pack["field_id"]}, ai_pack=pack, annotations={}
+    )
+    lime = fetch(
+        "generate_vra_prescription",
+        {"zones": _ZONES, "product_type": "lime", "base_rate": 1, "allow_estimated": True},
+    )
+    assert lime["readiness_gate"]["reason"] == "soil_ph_not_acid"
+    assert out["lab_estimated"]["prescription_zones"][2]["rate"] == 120
+
+
+def _read_block(samples, *, reader_tenant=None, whole=False):
+    """``read_approved_soil_lab`` over ``samples`` of one new field, read as the admin role.
+
+    The admin bypasses row security, so only the query's own filters are under test. Each
+    sample is ``{"age": days or None, "result": (analyte, value, method), ...column values}``.
+    """
+    _platform()
+    from api import lab_store
+
+    async def run():
+        admin = await asyncpg.connect(ADMIN_DSN)
+        tenant, field = str(uuid.uuid4()), f"g9-read-{uuid.uuid4().hex[:8]}"
+        try:
+            await admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, lat, lon) "
+                "VALUES ($1, $1, $2::uuid, 15.3, 44.2)",
+                field,
+                tenant,
+            )
+            for sample in samples:
+                analyte, value, method = sample["result"]
+                age = sample["age"]
+                sample_id, _ = await _seed_sample(
+                    admin,
+                    tenant=tenant,
+                    field=field,
+                    status=sample.get("status", "approved"),
+                    sampled_on=None if age is None else date.today() - timedelta(days=age),
+                    results=[
+                        (analyte, value, "1" if analyte == "ph" else "mg/kg", method, "approved")
+                    ],
+                )
+                await admin.execute(
+                    "UPDATE lab_samples SET depth_cm_to=$1 WHERE sample_id=$2",
+                    sample.get("depth_to", 30),
+                    sample_id,
+                )
+            user = SimpleNamespace(tenant_id=reader_tenant or tenant)
+            warnings: list = []
+            block = await lab_store.read_approved_soil_lab(admin, user, field, warnings)
+            if whole:
+                return len(block["results"]), block["reason"]
+            assert warnings == []
+            return sorted((r["value"], r["depth_cm_to"]) for r in block["results"])
+        finally:
+            await admin.execute(
+                "DELETE FROM soil_lab_results WHERE sample_id IN "
+                "(SELECT sample_id FROM lab_samples WHERE field_id=$1)",
+                field,
+            )
+            await admin.execute("DELETE FROM lab_samples WHERE field_id=$1", field)
+            await admin.execute("DELETE FROM fields WHERE field_id=$1", field)
+            await admin.close()
+
+    return asyncio.run(run())
+
+
+def _olsen(value, age, method="olsen", **over):
+    return {"result": ("phosphorus_mg_kg", value, method), "age": age, **over}
+
+
+@pytest.mark.parametrize(
+    "samples, expected",
+    [
+        pytest.param([_olsen(80, 400), _olsen(5, 5)], [(5, 30)], id="newer replaces older"),
+        pytest.param(
+            [_olsen(80, 400, " Olsen "), _olsen(5, 5, "olsen_p")], [(5, 30)], id="one method"
+        ),
+        pytest.param(
+            [_olsen(80, 400, "bray_1"), _olsen(5, 5)], [(5, 30), (80, 30)], id="two methods"
+        ),
+        pytest.param(
+            [_olsen(80, 400, None), _olsen(5, 5)], [(5, 30), (80, 30)], id="undeclared method"
+        ),
+        pytest.param(
+            [_olsen(80, 400, depth_to=20), _olsen(5, 5)], [(5, 30), (80, 20)], id="two depths"
+        ),
+        pytest.param([_olsen(80, 9), _olsen(5, 5, status="rejected")], [(80, 30)], id="rejected"),
+        pytest.param([_olsen(80, 9), _olsen(5, 5, status="cancelled")], [(80, 30)], id="cancelled"),
+        pytest.param([_olsen(80, 9), _olsen(5, -3)], [(80, 30)], id="dated in the future"),
+        pytest.param([_olsen(80, 9), _olsen(5, None)], [(5, 30), (80, 30)], id="undated"),
+    ],
+)
+def test_the_advisor_read_keeps_the_latest_valid_result_of_each_measurement(samples, expected):
+    assert _read_block(samples) == expected
+
+
+def test_the_advisor_read_filters_the_tenant_itself():
+    samples = [_olsen(80, 9)]
+    assert _read_block(samples) == [(80, 30)]
+    assert _read_block(samples, reader_tenant=str(uuid.uuid4())) == []
+
+
+@pytest.mark.parametrize(
+    "count, expected", [(256, (256, None)), (257, (0, "too_many_soil_lab_results"))]
+)
+def test_the_advisor_gets_every_result_or_none(count, expected):
+    # Each method is a measurement of its own, so none replaces another.
+    samples = [_olsen(5, 9, f"method_{i}") for i in range(count)]
+    assert _read_block(samples, whole=True) == expected

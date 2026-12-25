@@ -47,7 +47,47 @@ export interface ProfitabilitySummary {
   currency: string;
 }
 
-export interface ProfitabilityResponse {
+/** قيود من دفتر المزرعة خارج الهامش، مجموعةً بنوعها وبندها وعملتها (المبلغ نصّ عشريّ من الخادم). */
+export interface ExcludedBookEntry {
+  category: string;
+  amount: string;
+  currency: string;
+  entry_type?: string;
+  entries?: number;
+}
+
+/** تسميات بنود الدفتر كما يعرضها الجوّال (farm_book_text.dart). */
+const BOOK_LABELS: Record<string, string> = {
+  income: 'دخل', expense: 'مصروف', payment: 'سداد دين',
+  seed: 'بذور', fertilizer: 'أسمدة', pesticide: 'مبيدات', labor: 'عمالة', fuel: 'وقود', water: 'ري',
+  equipment: 'معدّات', transport: 'نقل', other_expense: 'مصروف آخر',
+  harvest_sale: 'بيع المحصول', subsidy: 'دعم/منحة', other_income: 'دخل آخر', debt_payment: 'سداد دين',
+};
+
+export interface IncomeDisclosure {
+  excluded_currencies?: string[];
+  currencies?: string[];
+  farm_book?: { excluded: ExcludedBookEntry[] };
+  custody_review_pending?: boolean;
+}
+
+/** ما بقي خارج الهامش، كلّ مبلغ بعملته بلا جمع عبر العملات. */
+export function incomeNotes(data?: IncomeDisclosure | null): string[] {
+  const notes: string[] = [];
+  if (data?.custody_review_pending) notes.push('تحتاج مبيعات الحيازة إلى مطابقة مع الدفتر.');
+  const codes = data?.excluded_currencies ?? data?.currencies;
+  if (Array.isArray(codes) && codes.length) notes.push('عملات خارج الحساب المعروض ' + codes.join('، '));
+  const other = data?.farm_book?.excluded;
+  if (Array.isArray(other)) {
+    for (const row of other) {
+      const names = [row.entry_type, row.category].filter((n): n is string => !!n).map((n) => BOOK_LABELS[n] ?? n);
+      notes.push(['خارج هامش الحصاد', ...new Set(names), `${row.amount} ${row.currency}`].join(' · '));
+    }
+  }
+  return notes;
+}
+
+export interface ProfitabilityResponse extends IncomeDisclosure {
   season_id: string;
   profitability: ProfitabilitySummary | null;
   note_ar?: string;
@@ -102,6 +142,8 @@ export interface ProfitabilityView {
   currency: string;
   /** موجب = ربح · سالب = خسارة · null = غير معروف. */
   profitable: boolean | null;
+  /** للموسم دخل أو مصروف في دفتر المزرعة لا يدخل في الأرقام أعلاه: لا حكم رابح/خاسر. */
+  incomplete: boolean;
 }
 
 /** يترجم استجابة الربحيّة إلى نموذج عرض صادق (لا يخترع صفراً مكان null). */
@@ -116,6 +158,7 @@ export function summarizeProfitability(resp: ProfitabilityResponse | null | unde
     costPerUnit: null,
     currency: 'YER',
     profitable: null,
+    incomplete: (resp?.farm_book?.excluded ?? []).some((e) => e.entry_type !== 'payment'),
   };
   if (!resp) return empty;
   if (resp.disabled) return { ...empty, reason: 'سجلّ التكاليف غير مفعّل.' };
@@ -133,7 +176,9 @@ export function summarizeProfitability(resp: ProfitabilityResponse | null | unde
     marginPercent: p.margin_percent,
     costPerUnit: p.cost_per_unit,
     currency: p.currency || 'YER',
-    profitable: p.gross_margin > 0 ? true : p.gross_margin < 0 ? false : null,
+    // الهامش ناقص ما دام للموسم مال في الدفتر لا يدخل فيه.
+    profitable: empty.incomplete ? null : p.gross_margin > 0 ? true : p.gross_margin < 0 ? false : null,
+    incomplete: empty.incomplete,
   };
 }
 

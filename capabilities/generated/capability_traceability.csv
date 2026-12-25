@@ -5,15 +5,15 @@ DEC-003,Human approval,decision,decision-service,1,34,25,0,1,10,83,ui
 DEC-004,Execution request,decision,decision-service,1,9,4,0,0,2,67,"ui,mobile"
 DEC-005,Dispatch authorization,decision,decision-service,1,18,21,0,0,5,67,"ui,mobile"
 DEC-006,Execution receipt,decision,decision-service,1,1,2,0,0,1,67,"ui,mobile"
-DEC-007,Outcome recording,decision,decision-service,1,13,15,0,0,5,67,"ui,mobile"
+DEC-007,Outcome recording,decision,decision-service,1,13,20,0,0,7,67,"ui,mobile"
 DEC-008,Learning attribution,decision,decision-service,1,4,1,0,1,1,83,ui
 DEC-009,Model calibration,decision,decision-service,1,23,20,1,0,9,83,mobile
 DEC-010,Model lifecycle and activation,decision,decision-service,1,11,10,0,0,7,67,"ui,mobile"
 FM-001,Tenant and organization management,farm_management,auth+field-management-service,2,36,25,1,9,8,100,
 FM-002,Farm registry,farm_management,field-management-service,1,40,25,0,20,5,83,ui
 FM-003,Field registry and boundaries,farm_management,field-management-service,1,40,25,7,20,5,100,
-FM-004,Season lifecycle,farm_management,field-management-service,1,28,25,2,14,5,100,
-FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,11,8,50,"service,ui,owner"
+FM-004,Season lifecycle,farm_management,field-management-service,1,29,25,2,16,5,100,
+FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,13,8,50,"service,ui,owner"
 FM-006,Farm economics,farm_management,UNASSIGNED,0,15,23,1,0,9,50,"service,mobile,owner"
 FM-007,Inventory and procurement,farm_management,UNASSIGNED,0,7,19,1,8,6,67,"service,owner"
 FM-008,ERP integration,farm_management,erp-bridge,1,14,13,0,0,5,67,"ui,mobile"
@@ -29,7 +29,7 @@ IRR-001,Water source registry,irrigation,sahool-platform,1,1,1,0,0,5,67,"ui,mobi
 IRR-002,Water quality samples,irrigation,sahool-platform,1,2,3,0,0,1,67,"ui,mobile"
 IRR-003,Field water-source binding,irrigation,sahool-platform,1,0,4,0,0,4,50,"api,ui,mobile"
 IRR-004,Water balance,irrigation,sahool-platform,1,1,4,0,0,3,67,"ui,mobile"
-IRR-005,Irrigation recommendation,irrigation,sahool-platform,1,11,24,0,4,5,83,ui
+IRR-005,Irrigation recommendation,irrigation,sahool-platform,1,11,25,0,4,5,83,ui
 IRR-006,Irrigation scheduling,irrigation,sahool-platform,1,4,10,0,1,0,83,ui
 IRR-007,Pump and valve control,irrigation,actuator-service+sahool-platform,2,23,25,0,0,8,67,"ui,mobile"
 IRR-008,Execution verification,irrigation,decision-service+sahool-platform,2,0,0,0,0,0,33,"api,test,ui,mobile"
@@ -71,7 +71,7 @@ SOIL-003,Laboratory results,soil,soil-service,1,2,0,0,1,0,67,"test,ui"
 SOIL-004,pH EC SOM nutrients,soil,soil-service,1,1,7,0,0,4,67,"ui,mobile"
 SOIL-005,Soil water properties,soil,soil-service,1,0,3,0,0,1,50,"api,ui,mobile"
 WX-001,Current weather,weather,weather-service,1,2,0,0,0,0,50,"test,ui,mobile"
-WX-002,Weather forecast,weather,weather-service,1,2,0,1,0,0,67,"test,mobile"
+WX-002,Weather forecast,weather,weather-service,1,2,2,1,0,0,83,mobile
 WX-003,Weather history,weather,weather-service,1,4,0,0,0,1,50,"test,ui,mobile"
 WX-004,ET0,weather,weather-service,1,2,9,0,0,3,67,"ui,mobile"
 WX-005,VPD,weather,weather-service,1,1,2,0,0,2,67,"ui,mobile"

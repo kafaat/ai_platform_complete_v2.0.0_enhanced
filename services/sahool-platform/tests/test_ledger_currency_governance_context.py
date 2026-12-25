@@ -8,7 +8,10 @@ those paths rely on, with no database.
 from __future__ import annotations
 
 import asyncio
+import re
+import sys
 from datetime import date
+from pathlib import Path
 
 import pytest
 from core import farm_operations_ledger as ledger
@@ -113,7 +116,7 @@ def test_unpriced_work_is_scoped_to_its_recorded_currency_and_the_rest_listed():
     incomplete, other = asyncio.run(ledger.fetch_unpriced_work(conn, "t1", "s1", "USD"))
     assert (incomplete, other) == ([], []), "no rows, nothing incomplete or listed"
     own, others = (call.args for call in conn.fetch.await_args_list)
-    assert own[1:] == ("t1", "s1", "USD") and "upper(trim(currency)) = $3" in own[0], (
+    assert own[1:] == ("t1", "s1", "USD") and f"{ledger.currency_sql()} = $3" in own[0], (
         f"the report's unpriced work is filtered by its currency: {own}"
     )
     assert others[1:] == ("t1", "s1", "USD") and "IS DISTINCT FROM $3::text" in others[0], (
@@ -130,6 +133,23 @@ def test_unpriced_work_is_scoped_to_its_recorded_currency_and_the_rest_listed():
 
 def test_money_filter_matches_one_currency_and_nothing_when_none():
     sql = ledger.money_filter_sql(3)
-    assert sql == "upper(trim(currency)) IS NOT DISTINCT FROM $3::text", (
+    assert sql == f"{ledger.currency_sql()} IS NOT DISTINCT FROM $3::text", (
         f"money sums are filtered by one normalised currency parameter: {sql}"
     )
+
+
+def test_sql_and_python_remove_the_same_spaces_from_a_currency():
+    """One character in only one list splits a currency in SQL that Python then adds up."""
+    trigger = Path(__file__).resolve().parents[3] / "migrations/v331_harvest_reconciliation.sql"
+    in_python = {chr(c) for c in range(sys.maxunicode + 1) if chr(c).isspace()}
+    for sql in (ledger.currency_sql(), trigger.read_text(encoding="utf-8")):
+        quoted = re.search(r"upper\(btrim\([\w.]+,\s*E('.*?')\)\)", sql, re.S)
+        text = "".join(re.findall(r"'([^']*)'", quoted[1]))
+        assert set(text.encode().decode("unicode_escape")) == in_python
+
+
+def test_two_groups_of_one_currency_are_not_a_known_revenue():
+    """If SQL ever splits a currency again, its revenue is withheld, not added up."""
+    rows = [{"currency": c, "amount": 2400.0, "rows": 1, "overlap": False} for c in ("USD", "usd")]
+    assert ledger._revenue_facts(rows[:1]) == ({"USD": 2400.0}, [], 2400.0, "ok")
+    assert ledger._revenue_facts(rows) == ({}, ["USD"], None, "typed_income_overlap:USD")

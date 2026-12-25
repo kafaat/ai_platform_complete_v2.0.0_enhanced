@@ -35,6 +35,8 @@ except ImportError:
     asyncpg = pytest.importorskip("asyncpg")
     httpx = pytest.importorskip("httpx")
 
+from test_manual_irrigation_reservation_live_pg import manual_live  # noqa: E402
+
 from tests_v9.test_automatic_as_applied_producer_live_pg import (  # noqa: E402
     Live,
     _local_noon,
@@ -738,3 +740,98 @@ async def test_the_owner_refuses_a_run_that_was_not_sealed_by_these_rules(
         await store(422, "automatic_irrigation_source_scope_mismatch")
         headers["X-Tenant-Id"] = farm.tenant
         await store(200)
+
+
+async def test_signed_run_reserves_the_approved_volume_then_releases_on_no_runner(
+    monkeypatch, decision_service, manual_live
+):
+    """Use both real owners. A signed plan alone is never permission to move equipment."""
+    from decimal import Decimal
+
+    from api.decision_service_client import get_execution_plan_state
+    from test_manual_irrigation_reservation_live_pg import _balance, _budget
+
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", "true")
+    ctx = manual_live
+    farm = _AutoFarm(monkeypatch, decision_service)
+    farm.tenant = str(ctx["tenant"])
+    async with farm:
+        field = await farm.ready_field()
+        await farm.root_policy()
+        valve, device = await farm.valve(field)
+        await farm.specialty("agronomist")
+        await farm.specialty("technician")
+        await farm.flow_test(valve)
+        approved = await farm.approved(field, automatic_execution=farm.window(field))
+        source = approved["value"][SOURCE]
+        plan_id = (await farm.plan_run(approved))["execution_plan_id"]
+        ids = {"decision_id": approved["decision_id"], "idempotency_key": uuid.uuid4().hex}
+        authorized = await farm.call(
+            "POST",
+            f"/api/v1/execution-plans/{plan_id}/authorize-dispatch",
+            {
+                **ids,
+                "review_id": approved["review_id"],
+                "candidate_lineage_id": approved["candidate_lineage_id"],
+                "policy_version": "p1",
+                "weather_snapshot_id": "wx-1",
+                "resource_snapshot_id": "res-1",
+            },
+        )
+        auth = authorized["dispatch_authorization_id"]
+        # Connect the field to the existing test well with its governed target and budget.
+        await farm.admin.execute(
+            "INSERT INTO field_irrigation_source_assignments "
+            "(tenant_id,field_id,water_source_id,valid_from) VALUES ($1,$2,$3,now()-interval '1 hour')",
+            ctx["tenant"],
+            field,
+            ctx["source"],
+        )
+        await farm.admin.execute(
+            "INSERT INTO irrigation_target_bindings (tenant_id,project_id,terminal_node_id,"
+            " target_type,target_id,target_version_id,valid_from)"
+            " VALUES ($1,$2,$3,'field',$4,'tv1',now()-interval '1 hour')",
+            ctx["tenant"],
+            ctx["project"],
+            ctx["nv"],
+            field,
+        )
+        await _budget(ctx, "1000")
+        state = await get_execution_plan_state(plan_id, tenant_id=farm.tenant)
+        assert state["bound"] is True
+        assert state["constraints"]["planned_volume_m3"] == source["planned_volume_m3"]
+        wire = {
+            "execution_plan_id": plan_id,
+            "device_id": device,
+            "field_id": field,
+            "duration_sec": source["opening_duration_sec"],
+        }
+        response = await farm.call(
+            "POST",
+            f"/api/v1/dispatch-authorizations/{auth}/execute",
+            {
+                **ids,
+                "dispatch_authorization_id": auth,
+                "execution_plan_id": plan_id,
+                "target_type": "equipment",
+                "target_id": device,
+                "operation_type": "automatic_irrigation",
+                "command_payload": {"command": "open_valve", "payload": wire},
+            },
+            expect=409,
+        )
+        assert "automatic_run_has_no_runner" in json.dumps(response), response
+        rows = await farm.admin.fetch(
+            "SELECT state,reserved_flow_m3h * extract(epoch FROM"
+            " upper(active_interval) - lower(active_interval))/3600 AS volume"
+            " FROM irrigation_resource_reservations WHERE tenant_id=$1 AND execution_ref_id=$2"
+            " AND execution_ref_type='execution_request'",
+            ctx["tenant"],
+            auth,
+        )
+        assert [row["state"] for row in rows] == ["cancelled", "cancelled"]
+        assert all(Decimal("76.8") <= row["volume"] < Decimal("76.9") for row in rows)
+        assert await _balance(ctx) == (0, 0, 1000)
+        assert (await get_execution_plan_state(plan_id, tenant_id=farm.tenant))[
+            "execution_request"
+        ] is None
