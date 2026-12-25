@@ -434,6 +434,6 @@ def test_an_account_number_becomes_one_uuid_per_person():
 
     one = person_uuid("t1", "17")
     assert str(uuid.UUID(one)) == one == person_uuid("t1", 17)
-    assert len({one, person_uuid("t1", "18"), person_uuid("t2", "17"), person_uuid("t1", "")}) == 4
+    assert len({one, person_uuid("t1", "18"), person_uuid("t2", "17")}) == 3
     known = str(uuid.uuid4())
     assert person_uuid("t1", known) == person_uuid("t1", known.upper()) == known

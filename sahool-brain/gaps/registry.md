@@ -11511,6 +11511,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العلاج:** `person_uuid` في `services/sahool-platform/api/farm_scope.py`: قيمة ثابتة لكلّ شخص في مستأجره، يُعاد حسابها لمعرفة صاحب السجلّ. ومعرّفٌ هو `uuid` أصلاً يبقى كما هو.
 - **الدليل:** صارت اختبارات `tests_v9/test_irrigation_measured_evidence_journey_live_pg.py` والزائر في `tests_v9/test_farm_scope_remaining_live_pg.py` تستعمل أرقاماً، وهي تفشل بلا العلاج.
 - **درس:** بيانات الاختبار تأخذ شكل ما تصدره الخدمة الحقيقيّة، لا الشكل الذي يقبله الكود.
+- **تصحيح بعد المراجعة (2026-12-25):** الأعمدة المذكورة أعلاه خمسة لا أربعة. وكان العلاج يقبل في شهادة التشغيل أيّ نصّ اسماً للمُصدِر والمراجِع، فيمرّ اسم فارغ أو الشخص نفسه بكتابتين (`17` و`017`)، بعد أن كان عمود `uuid` يرفضهما. فصار الطلب يقبل رقم حساب أو `uuid` بكتابة واحدة، وغيرهما 422 (`PersonId` في `services/sahool-platform/api/irrigation_commissioning_runtime.py`).
+- **باقٍ وقديم:** `marketplace_installations.installed_by` عمود `uuid`، و`services/sahool-platform/api/phase_runtime_store.py` يخزّنه فارغاً بلا إعلان حين يكون المعرّف رقماً.
 
 ## AS-BUILT-DESIGN-HOLDS-TWO-QUANTITIES-01 — تحديث 2026-12-25: تصميم الأصل صار له كاتب
 
