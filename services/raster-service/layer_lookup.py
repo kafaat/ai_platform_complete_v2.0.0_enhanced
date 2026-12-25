@@ -42,14 +42,20 @@ def display_index(index: str | None) -> str:
     return key
 
 
-def _finite_rank(value: Any, *, lower_is_better: bool = False) -> float:
+def _finite_rank(value: Any) -> float:
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):
         return float("-inf")
     if not isfinite(number):
         return float("-inf")
-    return -number if lower_is_better else number
+    return number
+
+
+def _cloud_rank(value: Any) -> float:
+    """Less cloud ranks higher; a figure that is no percentage ranks with an unknown one."""
+    cloud = _finite_rank(value)
+    return -cloud if type(value) is not bool and 0 <= cloud <= 100 else float("-inf")
 
 
 def find_field_layer(
@@ -140,7 +146,7 @@ def find_field_layer(
         created = utc_instant(layer.get("created_at"))
         return (
             _finite_rank(layer.get("quality_score")),
-            _finite_rank(layer.get("cloud_pct"), lower_is_better=True),
+            _cloud_rank(layer.get("cloud_pct")),
             created is not None,
             created,
         )
@@ -393,7 +399,8 @@ async def rehydrate_field_layer_from_db(
     """Restore a COG layer from ``raster_assets`` into in-memory layer maps.
 
     ``required``: a lookup that could not be made raises ``ConnectionError``; None then means that
-    the store answered and holds no such layer.
+    the store answered and holds no such layer. A file missing on this host is then left to the
+    reader, which names it unreadable instead of passing the day over.
     """
     try:
         import db_persist
@@ -412,7 +419,7 @@ async def rehydrate_field_layer_from_db(
         )
         if not asset or not asset.get("cog_url"):
             return None
-        if not object_store_module.exists_locally(asset["cog_url"]):
+        if not required and not object_store_module.exists_locally(asset["cog_url"]):
             if logger:
                 logger.warning("raster_assets hit but COG missing on host: %s", asset["cog_url"])
             if (
@@ -429,7 +436,6 @@ async def rehydrate_field_layer_from_db(
                 asset["acquisition_date"],
                 tenant_id=tenant_id,
                 unreadable_signed_uri=asset["cog_url"],
-                **demand,
             )
             if (
                 not asset

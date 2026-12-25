@@ -35,7 +35,8 @@ async def test_validation_can_continue_to_older_observation(monkeypatch, failure
     async def allow(field):
         assert field == "f"
 
-    async def grid(field, index, day, size):
+    async def grid(field, index, day, size, *, required):
+        assert required
         seen.append(day)
         row = dict(
             field_id=field,
@@ -262,9 +263,9 @@ async def test_a_failed_lookup_is_told_only_to_who_asked(monkeypatch):
 
     monkeypatch.setattr(db_persist, "fetch_latest_asset", once)
     assert await restore() is None
-    with pytest.raises(ConnectionError):
-        await restore(required=True)
-    assert [bool(kw.get("unreadable_signed_uri")) for kw in asked] == [False, True] * 2
+    assert [bool(kw.get("unreadable_signed_uri")) for kw in asked] == [False, True]
+    # Whoever must know gets the image named, for the reader to say that it is gone.
+    assert (await restore(required=True))["cog_url"] == "file:///nowhere/gone.tif"
 
     async def refuses(*args, **kw):
         raise ConnectionError("the object store")
@@ -298,9 +299,7 @@ async def test_a_single_series_whose_predecessor_lookup_fails_is_not_an_older_da
 
     monkeypatch.setattr(layer_lookup, "rehydrate_field_layer_from_db", newest)
     with pytest.raises(ConnectionError):
-        await raster_field_runtime._real_field_grid(
-            "f", "ndvi", "2026-12-20", 16, durable_only=True
-        )
+        await raster_field_runtime._real_field_grid("f", "ndvi", "2026-12-20", 16, required=True)
 
 
 @pytest.mark.asyncio

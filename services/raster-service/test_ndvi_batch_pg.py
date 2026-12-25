@@ -193,3 +193,62 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 await conn.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+def test_batch_sql_rejects_misbound_rows_before_the_reader():
+    """Probe the joins independently of the real table's additional RLS fence.
+
+    Only this connection sees the synthetic temporary table. All queries against
+    public.fields and the owner function keep the restricted role and RLS.
+    """
+
+    async def run():
+        con = await asyncpg.connect(DSN, statement_cache_size=0)
+        owner, other = str(uuid4()), str(uuid4())
+        field, orphan = uuid4().hex, uuid4().hex
+        end = datetime.now(UTC).date()
+        start = end - timedelta(days=45)
+        try:
+            async with con.transaction():
+                await con.execute("SELECT set_config('app.current_tenant',$1,true)", owner)
+                await con.execute(
+                    "INSERT INTO public.fields(field_id,tenant_id,name) VALUES($1,$2::uuid,$3)",
+                    field,
+                    owner,
+                    "Batch SQL " + field,
+                )
+                await con.execute(
+                    "CREATE TEMP TABLE raster_assets ON COMMIT DROP AS "
+                    "SELECT * FROM public.raster_assets WITH NO DATA"
+                )
+                await con.executemany(
+                    """INSERT INTO pg_temp.raster_assets
+                    (field_id,tenant_id,acquisition_date,index_name,asset_status,cog_uri,
+                     algorithm_version,valid_pixel_ratio,scene_id,quality_score)
+                    VALUES ($1,$2,$3,'ndvi',$4,'file:///test.tif','test-v1',1,$5,$6)""",
+                    [
+                        (field, owner, start, "ready", "first", 10),
+                        (field, owner, end, "ready", "last", 10),
+                        (field, owner, end, "ready", "worse", 1),
+                        (field, other, end, "ready", "foreign", 99),
+                        (field, owner, end, "stale", "withdrawn", 100),
+                        (orphan, owner, end, "ready", "no-owner", 98),
+                        (field, owner, start - timedelta(days=1), "ready", "old", 90),
+                        (field, owner, end + timedelta(days=1), "ready", "future", 90),
+                    ],
+                )
+                rows = await con.fetch(ndvi_batch._QUERY, [field, orphan], owner, start, end)
+                assert [(r["scene_id"], r["owned"]) for r in rows if r["fid"] == field] == [
+                    ("last", True),
+                    ("first", True),
+                ]
+                (no_owner,) = [r for r in rows if r["fid"] == orphan]
+                assert no_owner["owned"] is not True and no_owner["cog_uri"] is None
+                await con.execute(
+                    "DELETE FROM public.fields WHERE field_id=$1 AND tenant_id=$2", field, owner
+                )
+        finally:
+            await con.close()
+
+    asyncio.run(run())

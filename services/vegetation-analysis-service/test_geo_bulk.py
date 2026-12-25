@@ -91,6 +91,37 @@ def test_batch_order_deduplication_null_and_zero(monkeypatch):
             assert row["scene_id"] == "scene_" + row["field_id"]
 
 
+def _with_row(**patch):
+    def change(body):
+        body["observations"][0].update(patch)
+
+    return change
+
+
+def test_unreadable_image_costs_only_its_own_field(monkeypatch, caplog):
+    catalog = [{"field_id": fid} for fid in ("a", "empty")]
+    _wire(monkeypatch, catalog, _with_row(reason="raster_image_unreadable"))
+    out = asyncio.run(analysis.all_fields(token=None))
+    assert [row["available"] for row in out["fields"]] == [True, False]
+    assert "empty: its newest image cannot be read" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"reason": "something_else"},
+        {"reason": "raster_image_unreadable", "error": "x"},
+        {"reason": "raster_image_unreadable", "point": _point("empty")},
+        {"error": "raster_image_unreadable"},
+    ],
+)
+def test_no_other_addition_to_a_row_is_taken_for_an_answer(monkeypatch, patch):
+    _wire(monkeypatch, [{"field_id": "a"}, {"field_id": "empty"}], _with_row(**patch))
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(analysis.all_fields(token=None))
+    assert error.value.status_code == 502
+
+
 @pytest.mark.parametrize(
     "patch",
     [

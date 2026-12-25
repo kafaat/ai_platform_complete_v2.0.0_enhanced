@@ -221,6 +221,8 @@ _display_index = layer_lookup.display_index
 
 
 def _grid_from_cog(layer: dict, index: str, date: str, grid: int) -> dict | None:
+    if layer.get("_report_cog_io_failure") and not object_store.exists_locally(layer["cog_url"]):
+        raise layer_lookup.CogReadFailure("asset unavailable")
     return layer_lookup.grid_from_cog(
         layer, index, date, grid, object_store, cache_tenant=_REQ_TENANT.get()
     )
@@ -242,8 +244,12 @@ async def _resolve_field_layer(field_id: str, index: str, date: str) -> dict | N
 async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, required=False):
     """Return the actual source alongside its grid, trying one predecessor only on COG I/O failure.
 
-    ``required``: as in ``rehydrate_field_layer_from_db``, for the predecessor's lookup.
+    ``required``: the caller answers for the measurement. The predecessor's lookup must succeed (as in
+    ``rehydrate_field_layer_from_db``), and an image that cannot be read raises ``CogReadFailure``:
+    None would read as a day without a measurement.
     """
+    if required:
+        layer = {**layer, "_report_cog_io_failure": True}
     if not layer.get("signed_ndvi_verified"):
         return layer, await run_raster_io(reader, layer, index, date, grid)
     try:
@@ -265,15 +271,26 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
             **({"required": True} if required else {}),
         )
         if prior is None:
+            if required:
+                raise
             return layer, None
+        if required:
+            prior = {**prior, "_report_cog_io_failure": True}
         return prior, await run_raster_io(reader, prior, index, date, grid)
 
 
 async def _real_field_grid(
-    field_id: str, index: str, date: str, grid: int, *, durable_only: bool = False
+    field_id: str,
+    index: str,
+    date: str,
+    grid: int,
+    *,
+    required: bool = False,
 ) -> dict | None:
     # Same contract as layer_lookup.real_field_grid, but the COG read runs off the loop (R9).
-    if durable_only:
+    import db_persist
+
+    if required and db_persist.DATABASE_URL:
         # A local layer may have been withdrawn or superseded by a different worker.
         layer = await layer_lookup.rehydrate_field_layer_from_db(
             field_id,
@@ -291,7 +308,7 @@ async def _real_field_grid(
     if layer is None:
         return None
     _, result = await read_resolved_grid(
-        layer, field_id, index, date, grid, _grid_from_cog, required=durable_only
+        layer, field_id, index, date, grid, _grid_from_cog, required=required
     )
     return result
 

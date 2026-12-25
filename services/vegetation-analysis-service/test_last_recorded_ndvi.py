@@ -25,6 +25,7 @@ def test_field_screen_reads_old_observation_by_acquisition_not_generation(monkey
             "mean": 0.0,
             "scene_id": "S2_L2A_scene",
             "quality_gate_passed": True,
+            "valid_pixel_ratio": 1.0,
         }
         return httpx.Response(
             200,
@@ -81,7 +82,13 @@ def test_no_observation_time_from_retrieval_or_future(monkeypatch, capture):
         return {
             "generated_at": "2025-01-01",
             "points": [
-                {"datetime": capture, "mean": 0.5, "scene_id": "s", "quality_gate_passed": True}
+                {
+                    "datetime": capture,
+                    "mean": 0.5,
+                    "scene_id": "s",
+                    "quality_gate_passed": True,
+                    "valid_pixel_ratio": 1.0,
+                }
             ],
         }, "OK"
 

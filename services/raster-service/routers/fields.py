@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import backfill_admission_policy as scan_policy
+import layer_lookup
 import ndvi_batch
 import raster_http_policy as rhp
 import raster_security_context
@@ -1348,15 +1349,20 @@ async def field_timeseries(
 
     async def _point(date: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected
-        if durable:
-            try:
-                real = await _real_field_grid(field_id, index, date, grid, durable_only=True)
-            except ConnectionError as e:
-                # Skipping this day would present an older one as the current observation.
-                raise HTTPException(503, "raster_lookup_failed") from e
-        else:
-            real = await _real_field_grid(field_id, index, date, grid)
+        demand = {"required": True} if validated_ndvi else {}
+        try:
+            real = await _real_field_grid(field_id, index, date, grid, **demand)
+        except (ConnectionError, layer_lookup.CogReadFailure) as e:
+            if not validated_ndvi:
+                raise
+            # Skipping this day would present an older one as the current observation.
+            unread = isinstance(e, layer_lookup.CogReadFailure)
+            raise HTTPException(
+                503, ndvi_batch.UNREADABLE if unread else "raster_lookup_failed"
+            ) from e
         if real is None:
+            if validated_ndvi and not dates:
+                rejected += 1  # The archive holds this day; its image holds no measurement.
             return None
         if not validated_ndvi:
             return _timeseries_point(real, date)

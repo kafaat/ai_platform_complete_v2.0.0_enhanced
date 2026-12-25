@@ -3272,6 +3272,7 @@ jobs:
             grant usage on schema public to sahool_app;
             grant select, insert, update, delete on all tables in schema public to sahool_app;
             grant usage, select on all sequences in schema public to sahool_app;
+            grant execute on function public.sahool_field_owner_tenant(text) to sahool_app;
           "
       - run: pip install -r tests_v9/requirements-test.txt
       - name: Schema contract must match the live catalogue (before any test)
@@ -3379,6 +3380,8 @@ jobs:
           python -m pytest -q -rs -o addopts= -p scripts.raster_pg.required_cases --raster-pg-major=16 \
             services/raster-service/test_raster_batch_postgres_integration.py \
             services/raster-service/test_single_scene_concurrent_pg.py \
+            services/raster-service/test_ndvi_batch_pg.py \
+            services/raster-service/test_raster_read_pool.py \
             --junitxml="$report_dir/certification.xml"
       - name: Retain PostgreSQL 16 raster certification evidence
         if: always() && steps.raster_live_pg16.outcome != 'skipped'

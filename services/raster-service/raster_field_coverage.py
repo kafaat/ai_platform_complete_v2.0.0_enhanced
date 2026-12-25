@@ -95,6 +95,10 @@ async def for_published_asset(req, stats, meta):
         return None
 
 
+def _known_revision(value) -> bool:
+    return type(value) is int and value >= 0
+
+
 def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     """Resample each scene COG onto one fixed field grid for the common valid mask.
 
@@ -107,8 +111,9 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     already aligned scene is copied unchanged. Blocking: call via ``run_raster_io``.
 
     All scenes must be cut with one boundary revision: the saved boundary's, or, when that is
-    not known (no history row, database unavailable), the newest scene's. A scene that states
-    another revision, or none, is excluded with its reason.
+    not known (no history row, database unavailable), the newest scene's. A polygon whose
+    revision is not known says nothing about the boundary of older images, so it is not used
+    then. A scene that states another revision, or none, is excluded with its reason.
     """
     import numpy as np
     import rasterio
@@ -126,22 +131,24 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         {"datetime": sc.get("datetime"), "scene_id": sc.get("scene_id"), "values": None}
         for sc in scenes
     ]
-    if type(revision) is not int:
-        stated = [scenes[i].get("geometry_revision") for i in order]
-        revision = next((r for r in reversed(stated) if type(r) is int), None)
+    revision_basis = "saved_field_revision"
+    if not _known_revision(revision):
+        geometry, revision_basis = None, "newest_scene_revision"
+        stated = [scenes[i].get("geometry_revision") for i in reversed(order)]
+        revision = next((r for r in stated if _known_revision(r)), None)
     grid = None
     for i in order:
         sc = scenes[i]
         scene_revision = sc.get("geometry_revision")
-        if not sc.get("path"):
-            out[i]["excluded_reason"] = "source_asset_unknown"
-            continue
         # A scene that does not say which boundary it was cut with may be cut with another.
-        if type(scene_revision) is not int:
+        if not _known_revision(scene_revision):
             out[i]["excluded_reason"] = "geometry_revision_unknown"
             continue
         if scene_revision != revision:
             out[i]["excluded_reason"] = "geometry_revision_mismatch"
+            continue
+        if not sc.get("path"):
+            out[i]["excluded_reason"] = "source_asset_unknown"
             continue
         try:
             with rasterio.open(sc["path"]) as src:
@@ -195,11 +202,9 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         except Exception as exc:  # noqa: BLE001 — one unreadable scene is excluded, not fatal
             logger.warning("common mask: scene unreadable (%s)", type(exc).__name__)
             out[i]["excluded_reason"] = "scene_unreadable"
-    if grid is None:
+    if grid is None or all(sc["values"] is None for sc in out):
         reasons = {sc.get("excluded_reason") for sc in out}
-        only = reasons.pop() if len(reasons) == 1 else None
-        named = only in ("geometry_revision_unknown", "geometry_revision_mismatch")
-        return {"error": only if named else "no_readable_scene"}
+        return {"error": (reasons.pop() if len(reasons) == 1 else None) or "no_readable_scene"}
     basis = "saved_field_geometry"
     if field_mask is None:
         basis = "scene_valid_union"
@@ -208,4 +213,11 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
             if sc["values"] is not None:
                 field_mask |= np.isfinite(sc["values"])
     grid = {k: v for k, v in grid.items() if not k.endswith("_obj")}
-    return {"scenes": out, "field_mask": field_mask, "field_mask_basis": basis, "grid": grid}
+    return {
+        "scenes": out,
+        "field_mask": field_mask,
+        "field_mask_basis": basis,
+        "geometry_revision": revision,
+        "geometry_revision_basis": revision_basis,
+        "grid": grid,
+    }

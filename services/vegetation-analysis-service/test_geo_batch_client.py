@@ -53,6 +53,7 @@ def test_overlapping_requests_keep_tenant_connections_separate(monkeypatch):
             "datetime": datetime.now(UTC).date().isoformat(),
             "mean": 0.3,
             "scene_id": "s",
+            "valid_pixel_ratio": 1.0,
             "quality_gate_passed": True,
         }
         return httpx.Response(
@@ -126,5 +127,32 @@ def test_other_tenant_and_later_reads_do_not_borrow_batch(monkeypatch):
         await runtime._current_ndvi_from_raster("4", tenant_id="one")
         assert visits == [(0, "one"), (1, "two"), (0, "one"), (2, "one")]
         assert all(client.is_closed for client in clients)
+
+    asyncio.run(run())
+
+
+def test_failed_sibling_drains_active_reads_before_closing_client(monkeypatch):
+    async def run():
+        clients = _wire(monkeypatch, None)
+        busy = asyncio.Event()
+        blocked = asyncio.Event()
+        releases = []
+
+        async def read(fid, tenant_id):
+            if fid.endswith("_0"):
+                await busy.wait()
+                raise RuntimeError("field decoder failed")
+            busy.set()
+            try:
+                await blocked.wait()
+            finally:
+                releases.append(clients[0].is_closed)
+
+        monkeypatch.setattr(main, "_current_ndvi_from_raster", read)
+        monkeypatch.setattr(runtime, "VEGETATION_NDVI_BATCH_READ", False)
+        with pytest.raises((ExceptionGroup, RuntimeError)):
+            await asyncio.wait_for(analysis.all_fields(token="a"), timeout=3)
+        assert releases and not any(releases)
+        assert clients[0].is_closed
 
     asyncio.run(run())

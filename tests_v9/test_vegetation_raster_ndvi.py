@@ -498,6 +498,7 @@ class _RasterClient:
 
     async def get(self, url, params=None, headers=None):
         assert url.endswith("/timeseries") and (params or {}).get("index") == "ndvi", url
+        assert params["validated_ndvi"] == "true"
         body = type(self).timeseries
 
         class _Response:
@@ -517,6 +518,7 @@ async def test_current_ndvi_reads_the_point_the_raster_owner_produces(veg, monke
 
     # المالك: مشهدٌ واحد لكلّ المؤشّرات، ونَسَبُه على النقطة وفي الحزمة.
     point = owner["timeseries"]["points"][-1]
+    assert point["quality_gate_passed"] is True
     assert point["mean"] == pytest.approx(0.1243)
     assert point["scene_id"] == _SCENE, "النقطةُ لا تحمل نَسَبَ مشهدِها (أو تحمله بلاحقة المؤشّر)"
     bundle = owner["bundle"]

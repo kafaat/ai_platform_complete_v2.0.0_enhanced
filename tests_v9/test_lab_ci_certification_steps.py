@@ -26,6 +26,12 @@ README = ROOT / "scripts" / "lab" / "README.md"
 RUN_SH = ROOT / "scripts" / "lab" / "run.sh"
 RASTER_STEP = "Exercise raster leases and scene enqueue as the restricted application role"
 RASTER_ADAPTER = "scripts.raster_pg.required_cases"
+RASTER_LIVE_FILES = {
+    "services/raster-service/test_raster_batch_postgres_integration.py",
+    "services/raster-service/test_single_scene_concurrent_pg.py",
+    "services/raster-service/test_ndvi_batch_pg.py",
+    "services/raster-service/test_raster_read_pool.py",
+}
 
 # The steps #1272 left uncovered; a floor, not the whole list (new CI steps run too).
 COVERED_FLOOR = (
@@ -151,12 +157,8 @@ def test_raster_certification_uses_live_files_restricted_role_and_pg15() -> None
     calls = runner.pytest_calls(raster["run"])
     assert len(calls) == 1
     assert _has_required_gate(raster, calls[0])
-    assert _test_files(calls[0]) == {
-        "services/raster-service/test_raster_batch_postgres_integration.py",
-        "services/raster-service/test_ndvi_batch_pg.py",
-        "services/raster-service/test_raster_read_pool.py",
-        "services/raster-service/test_single_scene_concurrent_pg.py",
-    }
+    assert _test_files(calls[0]) == RASTER_LIVE_FILES
+    assert "--raster-pg-major=15" in shlex.split(calls[0])
     env = raster["env"]
     dsn = urlsplit(env["RASTER_TEST_DATABASE_URL"])
     assert dsn.username == env["APP_ROLE"] == env["SAHOOL_TEST_PGROLE"] == "sahool_app_test"
@@ -202,10 +204,7 @@ def test_pg16_raster_certification_enforces_cases_role_and_evidence() -> None:
     assert RASTER_ADAPTER in options.p and f"no:{RASTER_ADAPTER}" not in options.p
     assert options.raster_pg_major == 16
     assert options.junitxml
-    assert _test_files(calls[0]) == {
-        "services/raster-service/test_raster_batch_postgres_integration.py",
-        "services/raster-service/test_single_scene_concurrent_pg.py",
-    }
+    assert _test_files(calls[0]) == RASTER_LIVE_FILES
     env = raster["env"]
     dsn = urlsplit(env["RASTER_TEST_DATABASE_URL"])
     assert dsn.username == env["SAHOOL_TEST_PGROLE"] == "sahool_app"
@@ -213,6 +212,15 @@ def test_pg16_raster_certification_enforces_cases_role_and_evidence() -> None:
     assert dsn.hostname == env["PGHOST"]
     assert dsn.port == int(env["PGPORT"]) == 5435
     assert dsn.path.removeprefix("/") == env["SAHOOL_TEST_PGDATABASE"] == "sahool"
+    # v88 grants execution only to an existing role. PG16 provisions it after migrations.
+    migrations = next(step for step in steps if step.get("id") == "live_pg_migrations")
+    role = next(
+        step for step in steps if step.get("name") == "Provision the restricted application role"
+    )
+    assert steps.index(migrations) < steps.index(role) < steps.index(raster)
+    sql = " ".join(role["run"].lower().split())
+    assert "grant execute on function public.sahool_field_owner_tenant(text) to sahool_app;" in sql
+    assert "grant execute on all functions" not in sql
     uploads = [
         step
         for step in steps

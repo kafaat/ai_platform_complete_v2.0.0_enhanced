@@ -1299,9 +1299,14 @@ async def raster_batch(tenant_id: str):
             _batch_client.reset(token)
 
 
-def _validated_ndvi_point(point: dict, now: datetime) -> tuple[datetime, float | None] | None:
+def _validated_ndvi_point(point: dict, now: datetime) -> tuple[datetime, float] | None:
     """Validate measurements once per series, using the raster owner's units and UTC clock."""
-    if point.get("degraded", False) is not False or point.get("quality_gate_passed") is not True:
+    # An older provider can ignore validated_ndvi=true, so each point must prove itself.
+    if (
+        point.get("quality_gate_passed") is not True
+        or point.get("degraded", False) is not False
+        or point.get("estimated", False) is not False
+    ):
         return None
     value = point.get("mean")
     if type(value) not in (int, float) or not -1 <= value <= 1:
@@ -1336,31 +1341,28 @@ def _validated_ndvi_point(point: dict, now: datetime) -> tuple[datetime, float |
             return None
     except (ValueError, OverflowError):
         return None
-    # المالكُ يُصدِر النسبةَ (0..1) لا المئويّة؛ غيابُها يبقى غياباً لا صفراً.
+    # المالكُ يُصدِر النسبةَ (0..1)؛ ولا تقوم مئويّةٌ معروضة مقام النسبة المقيسة.
     valid_pixel_pct = point.get("valid_pixel_pct")
     ratio = point.get("valid_pixel_ratio")
     # Bound before float conversion: an arbitrarily large JSON integer can overflow.
-    for number, maximum in ((valid_pixel_pct, 100), (ratio, 1)):
-        if number is not None and (
-            isinstance(number, bool)
-            or not isinstance(number, (int, float))
-            or not 0 < number <= maximum
+    # Zero valid pixels cannot support a mean, even though a mean of zero is a valid measurement.
+    if type(ratio) not in (int, float) or not 0 < ratio <= 1:
+        return None
+    pct = ratio * 100.0
+    if valid_pixel_pct is not None:
+        if (
+            type(valid_pixel_pct) not in (int, float)
+            or not 0 < valid_pixel_pct <= 100
+            or not math.isclose(valid_pixel_pct, pct, abs_tol=0.0005)
         ):
             return None
-    if ratio is not None:
-        pct = ratio * 100.0
-        # Keep precision at decision thresholds. Zero valid pixels cannot support
-        # a mean, even though a mean of zero is a perfectly valid measurement.
-        if valid_pixel_pct is not None:
-            if not math.isclose(valid_pixel_pct, pct, abs_tol=0.0005):
-                return None
-            pct = min(valid_pixel_pct, pct)
-        valid_pixel_pct = pct
-    return captured, valid_pixel_pct
+        pct = min(valid_pixel_pct, pct)  # Keep precision at decision thresholds.
+    return captured, pct
 
 
 # A row says whose it is and holds a point or null; a row that says more may be a failed read.
 _BATCH_ROW = {"field_id", "tenant_id", "index", "point"}
+_UNREADABLE = "raster_image_unreadable"
 
 
 def _batch_observations(data: dict, tenant: str, requested: list[str]) -> dict:
@@ -1395,7 +1397,11 @@ def _batch_observations(data: dict, tenant: str, requested: list[str]) -> dict:
     cutoff = now.date() - timedelta(days=45)
     observations = {}
     for row in rows:
-        if not trusted(row) or "point" not in row or not set(row) <= _BATCH_ROW:
+        if not trusted(row) or "point" not in row:
+            raise invalid
+        extra = {k: row[k] for k in row if k not in _BATCH_ROW}
+        # The one thing a row without a point may add: this field's newest image is unreadable.
+        if extra and (row["point"] is not None or extra != {"reason": _UNREADABLE}):
             raise invalid
         fid = row.get("field_id")
         if not isinstance(fid, str) or fid not in pending:
@@ -1403,6 +1409,8 @@ def _batch_observations(data: dict, tenant: str, requested: list[str]) -> dict:
         pending.remove(fid)
         point = row["point"]
         if point is None:
+            if extra:
+                logger.warning("current NDVI of %s: its newest image cannot be read", fid)
             observations[fid] = None
             continue
         if (
@@ -1537,6 +1545,7 @@ async def _real_timeseries_from_raster(
         or any(not isinstance(data.get(key, False), bool) for key in flags)
         or data.get("synthetic")
         or data.get("degraded", False) is not False
+        or (index == "ndvi" and data.get("estimated", False) is not False)
         or data.get("quality_gate_passed", True) is not True
     ):
         return None, "RASTER_RESPONSE_INVALID"

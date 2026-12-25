@@ -18,6 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 FieldKey = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-zA-Z0-9_-]{1,50}$")]
 
 
+# Said of a field whose newest image exists and cannot be read: neither its figure nor "none".
+UNREADABLE = "raster_image_unreadable"
+
+
 class CurrentFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field_ids: list[FieldKey] = Field(min_length=1, max_length=100)
@@ -175,6 +179,8 @@ def read_stats(layer, index, day, grid):
 
 
 async def observe(ids, tenant, read_resolved, validate):
+    import layer_lookup
+
     grouped = await select_candidates(ids, tenant)
     limit = asyncio.Semaphore(8)
 
@@ -182,9 +188,14 @@ async def observe(ids, tenant, read_resolved, validate):
         async with limit:
             for layer in grouped[fid]:
                 day = layer["acquisition_date"]
-                source, measured = await read_resolved(
-                    layer, fid, "ndvi", day, 16, read_stats, required=True
-                )
+                try:
+                    source, measured = await read_resolved(
+                        layer, fid, "ndvi", day, 16, read_stats, required=True
+                    )
+                except layer_lookup.CogReadFailure:
+                    # An older day must not pass for the current one, and one bad file must
+                    # not take the answer from the other fields.
+                    return {"point": None, "reason": UNREADABLE}
                 if (
                     measured is None
                     or source.get("tenant_id") != tenant
@@ -194,7 +205,7 @@ async def observe(ids, tenant, read_resolved, validate):
                 point = validate(measured, fid, day)
                 if point:
                     # Expose only the observation, never the COG URI or database provenance.
-                    return {
+                    shown = {
                         k: point[k]
                         for k in (
                             "datetime",
@@ -205,8 +216,9 @@ async def observe(ids, tenant, read_resolved, validate):
                             "cloud_pct",
                             "coverage_ratio",
                         )
-                    } | {"real_data": True}
-        return None
+                    }
+                    return {"point": shown | {"real_data": True}}
+        return {"point": None}
 
     try:
         async with asyncio.TaskGroup() as group:
@@ -219,5 +231,5 @@ async def observe(ids, tenant, read_resolved, validate):
     return {
         "tenant_id": tenant,
         "index": "ndvi",
-        "observations": [{"field_id": f, "point": tasks[f].result()} for f in ids],
+        "observations": [{"field_id": f, **tasks[f].result()} for f in ids],
     }
