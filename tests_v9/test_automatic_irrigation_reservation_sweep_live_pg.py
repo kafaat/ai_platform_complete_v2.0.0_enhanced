@@ -2840,6 +2840,63 @@ async def test_a_run_with_an_opening_nobody_signed_is_not_reported(sealed_run, w
     assert event["payload"]["openings"] == 2
 
 
+async def test_a_run_is_not_reported_with_water_booked_under_another_approval(sealed_run, well):
+    """A plan has one authorization for good, so the record is changed past its own guards. The
+    owner's reading then misses that opening; were it to list it all the same, the run's one event
+    must still not be spent."""
+    import api.irrigation_automatic_reservation as reservation
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    assert await run.passes() == {"opening_asked": 1}
+    await run.opens(_ago(30), m3=39)
+    assert await run.passes() == {"ended": 1}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(well.rt, "_report_finished_runs", _nothing)
+        await well.sweep()  # books both openings
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+    current = said["state"]["dispatch_authorization_id"]
+    listed = _answers((True, dict.fromkeys(("1", "2"), reservation.OPENING_BOOKED), []))
+
+    async def book_under(authorization_id, *numbers):
+        async with well.admin.transaction():
+            await well.admin.execute("SET LOCAL session_replication_role = replica")
+            changed = await well.admin.execute(
+                "UPDATE as_applied_irrigation_runs SET authorization_id = $3"
+                " WHERE execution_plan_id = $1 AND run_opening = ANY($2::int[])",
+                run.plan_id,
+                list(numbers),
+                authorization_id,
+            )
+        assert changed == f"UPDATE {len(numbers)}"
+
+    async def refused(**state):
+        for end in ("completed", "field_rained_since"):
+            signed = said["state"]["automatic_run"] | {"end_reason": end}
+            changed = said["state"] | {"automatic_run": signed} | state
+            async with tenant_connection(well._user()) as conn:
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setattr(reservation, "openings_of_run", listed)
+                    with pytest.raises(well.rt._Unsettleable, match="EVIDENCE_MISMATCH"):
+                        await well.rt._emit_run_completion(conn, **said | {"state": changed})
+
+    for others in ((2,), (1,), (1, 2)):
+        await book_under("an-older-approval", *others)
+        async with tenant_connection(well._user()) as conn:
+            assert await well.rt._emit_run_completion(conn, **said) is False
+        await refused()
+        await book_under(current, *others)
+    for unknown in (None, ""):  # the column takes no NULL, but the owner's answer might
+        await refused(dispatch_authorization_id=unknown)
+    assert await _completions(run) == []
+    await well.sweep()
+    (event,) = await _completions(run)
+    assert (event["payload"]["openings"], event["payload"]["end_reason"]) == (2, "completed")
+
+
 async def test_two_passes_at_once_report_a_run_once(sealed_run, well):
     from api.platform_runtime import tenant_connection
 

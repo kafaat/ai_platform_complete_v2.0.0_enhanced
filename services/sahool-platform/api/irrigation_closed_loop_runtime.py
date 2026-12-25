@@ -422,8 +422,13 @@ async def _emit_run_completion(
     ):
         return False
     run = state["automatic_run"]
-    if not holds_signed_openings(
-        ran, signed=run["opening_count"], end_reason=run.get("end_reason")
+    # decision-service keeps one authorization per plan for good, and the openings were read by it.
+    # Water booked under another one is a contradiction: refused, not left out of the sum.
+    approved = state.get("dispatch_authorization_id")
+    if any(row["authorization_id"] != approved for row in booked) or (
+        not holds_signed_openings(
+            ran, signed=run["opening_count"], end_reason=run.get("end_reason")
+        )
     ):
         # Its own worker would refuse the event, and the run's one event would be spent.
         raise _Unsettleable("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
