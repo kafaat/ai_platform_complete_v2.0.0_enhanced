@@ -44,9 +44,15 @@ async def test_overdue_findings_are_looked_for_every_hour(monkeypatch):
     from api import scheduler as module
 
     jobs_pool, service, look = object(), module.Scheduler(), AsyncMock()
+    alone = {}
+
+    def one_replica_at_a_time(task, *, task_name, pool_getter):
+        alone[task_name] = pool_getter
+        return task
+
     monkeypatch.setattr(module, "scheduler", service)
     monkeypatch.setattr(module, "alert_overdue_findings", look)
-    monkeypatch.setattr(module, "cluster_singleton", lambda task, **_: task)
+    monkeypatch.setattr(module, "cluster_singleton", one_replica_at_a_time)
     main = SimpleNamespace(_JOBS_POOL=jobs_pool)
     monkeypatch.setattr(api, "main", main, raising=False)
     monkeypatch.setitem(sys.modules, "api.main", main)
@@ -55,6 +61,7 @@ async def test_overdue_findings_are_looked_for_every_hour(monkeypatch):
     assert task.enabled and task.interval_seconds == 3600
     await task.fn()
     look.assert_awaited_once_with(jobs_pool)
+    assert alone["overdue_corrective_findings"]() is jobs_pool
 
 
 @pytest.mark.asyncio

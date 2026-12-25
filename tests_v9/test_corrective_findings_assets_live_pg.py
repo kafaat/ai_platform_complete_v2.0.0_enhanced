@@ -1988,7 +1988,10 @@ class Overdue:
 
         self.scheduler = scheduler
         self.jobs = await asyncpg.create_pool(ADMIN_DSN, min_size=1, max_size=2)
-        self.app = await asyncpg.create_pool(DSN, min_size=1, max_size=4)
+        # A server that keeps local time: what people read says UTC all the same.
+        self.app = await asyncpg.create_pool(
+            DSN, min_size=1, max_size=4, server_settings={"timezone": "Asia/Aden"}
+        )
         for module in (main, platform_runtime):
             self.patch.setattr(module, "_DB_POOL", self.app, raising=False)
         return self
@@ -2047,7 +2050,8 @@ def test_an_overdue_finding_is_told_once(monkeypatch, severity, shown):
             "other",
         )
         assert alert["field_id"] == s.field and finding["title"] in alert["message_ar"]
-        assert datetime.fromisoformat(finding["due_at"]).strftime("%Y-%m-%d") in alert["message_ar"]
+        shown_at = datetime.fromisoformat(finding["due_at"]).strftime("%Y-%m-%d %H:%M (UTC)")
+        assert shown_at in alert["message_ar"]
         ((name, payload),) = await job.told()
         assert name == alert["alert_id"]
         assert json.loads(payload) == {
@@ -2074,6 +2078,53 @@ def test_an_overdue_finding_is_told_once(monkeypatch, severity, shown):
         await s.planned(planned)
         await job.pass_(days=5)
         assert sum(a["status"] == "active" for a in await job.alerts()) == 2
+
+    overdue_case(monkeypatch, case)
+
+
+def test_an_earlier_date_settles_the_old_alert_too(monkeypatch):
+    async def case(s, job):
+        finding = await s.finding()
+        await job.pass_(days=4)
+        await s.planned(finding, due_at=due(1))
+        await job.pass_(days=5)
+        old, new = await job.alerts()
+        assert (old["status"], new["status"]) == ("resolved", "active")
+        assert due(1)[:10] in new["message_ar"]
+
+    overdue_case(monkeypatch, case)
+
+
+def test_overdue_findings_are_told_while_farm_grants_are_enforced(monkeypatch):
+    """Nobody granted the job a farm; it has to see every field of the tenant all the same."""
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+
+    async def case(s, job):
+        finding = await s.finding()
+        await job.pass_(days=4)
+        assert [a["status"] for a in await job.alerts()] == ["active"]
+        assert len(await job.told()) == 1
+        await s.planned(finding, due_at=due(9))
+        await job.pass_(days=5)
+        assert [a["status"] for a in await job.alerts()] == ["resolved"]
+
+    overdue_case(monkeypatch, case)
+
+
+def test_the_job_is_quiet_before_v320_and_loud_when_it_sees_no_tenant(monkeypatch, caplog):
+    async def case(s, job):
+        await s.finding()
+        empty = await asyncpg.create_pool(ADMIN_DSN, database="postgres", min_size=1, max_size=1)
+        try:
+            assert await job.scheduler.alert_overdue_findings(empty) == 0
+        finally:
+            await empty.close()
+        assert await job.scheduler.alert_overdue_findings(None) == 0
+        assert "overdue_corrective_findings" not in caplog.text
+        # The restricted role reads no tenant's findings: a wrong setting, not a day without delays.
+        assert await job.scheduler.alert_overdue_findings(job.app) == 0
+        assert "overdue_corrective_findings" in caplog.text and "NOBYPASSRLS" in caplog.text
+        assert await job.alerts() == []
 
     overdue_case(monkeypatch, case)
 

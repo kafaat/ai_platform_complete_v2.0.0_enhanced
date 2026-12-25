@@ -562,17 +562,19 @@ WITH latest AS (
      WHERE tenant_id = $1::uuid
      ORDER BY finding_id, revision DESC)
 """
-_SETTLE_FINDING_ALERTS_SQL = (
-    _LATEST_FINDINGS
-    + """
-UPDATE alerts a SET status = 'resolved'
-  FROM latest l JOIN corrective_finding_events e
-    ON e.tenant_id = $1::uuid AND e.finding_id = l.finding_id
- WHERE a.tenant_id = $1::uuid AND a.status <> 'resolved'
-   AND a.alert_id = 'alr_cf_' || l.hex || '_' || e.revision
-   AND (l.state = 'closed' OR l.due_at <> e.due_at)
+# The ids are read first, as a list: joined to the alerts, a thousand findings took from seconds to a
+# minute on tables the database had not analysed yet, as after a restore.
+_SETTLE_FINDING_ALERTS_SQL = """
+UPDATE alerts SET status = 'resolved'
+ WHERE tenant_id = $1::uuid AND status <> 'resolved' AND alert_id = ANY (ARRAY(
+    SELECT alert_id FROM (
+    SELECT 'alr_cf_' || replace(finding_id::text, '-', '') || '_' || revision AS alert_id, due_at,
+           first_value(state) OVER newest AS state_now, first_value(due_at) OVER newest AS due_now
+      FROM corrective_finding_events
+     WHERE tenant_id = $1::uuid
+    WINDOW newest AS (PARTITION BY finding_id ORDER BY revision DESC)) told
+     WHERE state_now = 'closed' OR due_now <> due_at))
 """
-)
 _ALERT_OVERDUE_FINDINGS_SQL = (
     _LATEST_FINDINGS
     + """
