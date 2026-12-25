@@ -179,11 +179,17 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
         (0.1, None, False),
         (40, "noop_unavailable/1", False),
         (40, "provider_precomputed_expected/1", False),
+        # Its share leaves out cirrus, so neither 0 nor "not reported" is a clear sky.
         (40, "landsat_qa_pixel/1", False),
+        (0.0, "landsat_qa_pixel/1", False),
+        (None, "landsat_qa_pixel/1", False),
+        (40, "landsat_qa_pixel/2", True),
         (40, "", False),
         # The share may be that of the whole scene: a masked field can be clear under it.
         (100.0, "sentinel2_scl/1", True),
         (100, "cdse-native-scl-datamask/3", True),
+        (100, "cdse-native-scl-datamask/2", True),  # made before this service's present revision
+        (100, "sentinel2_scl/2", True),
         # Nothing was reported as cloud. An unreported share stays unreported on the point.
         (0.0, None, True),
         (None, None, True),

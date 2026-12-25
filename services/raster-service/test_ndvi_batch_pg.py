@@ -64,7 +64,14 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await conn.execute("SELECT set_config('app.current_tenant',$1,false)", owner)
 
         async def insert(
-            scene, value, age=2, quality=80, algorithm="test-v1", cloud=None, mask=None
+            scene,
+            value,
+            age=2,
+            quality=80,
+            algorithm="test-v1",
+            cloud=None,
+            mask=None,
+            applied=True,
         ):
             uri = tmp_path / (scene + ".tif")
             with rasterio.open(
@@ -99,7 +106,7 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 quality,
                 cloud,
                 mask,
-                json.dumps({"stats": {"cloud_mask_applied": True}} if mask else {}),
+                json.dumps({"stats": {"cloud_mask_applied": applied}} if mask else {}),
             )
             return uri.as_uri()
 
@@ -155,6 +162,10 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await insert("covered", 0.7, age=0, cloud=100)
             await compare("clean", 0.5, age=1)
             await conn.execute("DELETE FROM raster_assets WHERE scene_id='covered'")
+            # A mask that was asked for and not applied took no cloud out.
+            await insert("asked", 0.7, age=0, cloud=100, mask="sentinel2_scl/1", applied=False)
+            await compare("clean", 0.5, age=1)
+            await conn.execute("DELETE FROM raster_assets WHERE scene_id='asked'")
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert ("clean", 5) in {(row["scene_id"], row["cloud_pct"]) for row in listed}
             # Two images equal in every respect: the list names the scene the map shows.

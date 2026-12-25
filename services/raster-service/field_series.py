@@ -12,7 +12,6 @@ import raster_security_context
 from fastapi import HTTPException
 from raster_available_dates import utc_day
 from raster_backfill_admission import layer_serves_timeseries
-from raster_cloud_mask_strategies import cloud_is_unmasked
 from raster_indicator_product import eligible_observation_product
 
 # Said of a field whose newest image exists and cannot be read: neither its figure nor "none".
@@ -145,9 +144,6 @@ def validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:
     if coverage is not None and (type(coverage) not in (int, float) or not 0 < coverage <= 1):
         return None
     if clouds is not None and (type(clouds) not in (int, float) or not 0 <= clouds <= 100):
-        return None
-    # Readers give a mask version only when the producer recorded that it was applied.
-    if cloud_is_unmasked(clouds, product["provenance"].get("qa_mask_version")):
         return None
     return {
         **raster_field_runtime._timeseries_point(real, day),

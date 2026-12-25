@@ -59,6 +59,42 @@ async def test_bundle_reports_consistent_single_scene(monkeypatch, valid_ratio):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("mask", "given"), [(None, False), ("sentinel2_scl/1", True)])
+async def test_bundle_leaves_out_an_image_whose_cloud_no_mask_took_out(monkeypatch, mask, given):
+    async def allow_field(field_id: str, **kwargs):
+        return None
+
+    async def resolve(field_id: str, index: str, date: str):
+        return {"field_id": field_id, "scene_id": "scene-1", "acquisition_date": "2026-07-10"}
+
+    def grid(layer, index, date, size):
+        payload = {
+            "field_id": layer["field_id"],
+            "index": index,
+            "real_data": True,
+            "date": "2026-07-10",
+            "stats": {"mean": 0.7},
+            "valid_pixel_ratio": 1.0,
+            "cloud_pct": 60.0,
+            "provenance": {"scene_id": "scene-1", "qa_mask_version": mask},
+        }
+        payload["indicator_product"] = from_grid_response(payload)
+        return payload
+
+    monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
+    monkeypatch.setattr(fields, "_require_field_tenant", allow_field)
+    monkeypatch.setattr(fields, "_resolve_field_layer", resolve)
+    monkeypatch.setattr(fields, "_grid_from_cog", grid)
+
+    result = await fields.field_indicator_observation_bundle(
+        "field-1", indices="ndvi", date="latest", grid=16, x_agent_token="token"
+    )
+
+    assert set(result["observations"]) == ({"ndvi"} if given else set())
+    assert result["unavailable"] == ({} if given else {"ndvi": "product_quality_unavailable"})
+
+
+@pytest.mark.asyncio
 async def test_bundle_marks_mixed_scenes(monkeypatch):
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
 

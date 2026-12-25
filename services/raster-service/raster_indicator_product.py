@@ -26,6 +26,7 @@ import math
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
+from raster_cloud_mask_strategies import cloud_is_unmasked
 from raster_validated_product import ProvenanceRecord
 
 RASTER_SOURCE = "raster-service"
@@ -92,13 +93,20 @@ class ValidatedIndicatorProduct(BaseModel):
 
 
 def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
-    """Return the validated envelope only when a real grid passed pixel quality."""
+    """Return the validated envelope only when a real grid passed pixel quality.
+
+    A pixel ratio says nothing of cloud, so an image with cloud in its pixels is refused here,
+    for every reader alike.
+    """
     if not isinstance(payload, dict) or payload.get("real_data") is not True:
         return None
     product = payload.get("indicator_product")
     if not isinstance(product, dict) or product.get("quality_gate_passed") is not True:
         return None
-    return product
+    # Readers give a mask version only when the producer recorded that it was applied.
+    provenance = product.get("provenance")
+    mask = provenance.get("qa_mask_version") if isinstance(provenance, dict) else None
+    return None if cloud_is_unmasked(payload.get("cloud_pct"), mask) else product
 
 
 def _coerce_stats(raw: Any) -> IndicatorStats:
