@@ -2041,6 +2041,23 @@ def test_a_waiting_operation_is_not_answered_to_the_person_who_reused_its_id(mon
     _run(monkeypatch, flag, case)
 
 
+def test_operations_without_an_id_are_different_operations(monkeypatch):
+    """The platform names each of them: no id is no common name."""
+
+    async def case(w):
+        sent = [_seen_there(w.field["a"]) for _ in range(2)]
+        for number, op in enumerate(sent):
+            del op["op_id"]
+            op["payload"] = {**op["payload"], "observable_id": f"o-{number}", "value": number}
+        answer = await w.ok("a", "POST", SYNC, {"operations": sent})
+        assert list(answer["op_status"].values()) == ["synced"] * 2
+        assert (answer["synced"], answer["op_id_taken"]) == (2, 0)
+        kept = {value for op_id in answer["op_status"] for _, value in await _kept(w, op_id)}
+        assert kept == {0, 1}
+
+    _run(monkeypatch, None, case)
+
+
 def test_an_id_taken_while_the_request_waits_is_not_answered_as_carried_out(monkeypatch):
     """Two platforms, one id: the insert waits for the other transaction and then changes nothing."""
 
