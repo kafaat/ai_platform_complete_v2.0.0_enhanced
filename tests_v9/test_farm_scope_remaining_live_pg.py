@@ -2018,16 +2018,12 @@ def test_a_persons_own_operations_are_not_cut_off_behind_other_peoples(monkeypat
 @pytest.mark.parametrize("down", ["no pool", "no answer"])
 def test_while_the_farms_cannot_be_asked_nothing_is_taken_in(monkeypatch, down):
     async def case(w):
-        from api import platform_runtime
+        import asyncpg
         from api.platform_runtime import _OFFLINE_QUEUE
 
-        def fails(_user):
-            raise OSError("connection lost")
-
-        if down == "no pool":
-            w.mp.setattr(_platform(), "_DB_POOL", None)
-        else:
-            w.mp.setattr(platform_runtime, "tenant_connection", fails)
+        # Nobody listens on port 1: a real pool that cannot reach its server.
+        away = asyncpg.create_pool("postgresql://nobody@127.0.0.1:1/none", min_size=0, max_size=1)
+        w.mp.setattr(_platform(), "_DB_POOL", None if down == "no pool" else await away)
         operations = {"operations": [_edit(w.field["b"], "taken")]}
         for path, body in (
             (SYNC, operations),
