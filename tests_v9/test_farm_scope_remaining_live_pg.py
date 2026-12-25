@@ -1975,6 +1975,32 @@ def test_while_the_farms_cannot_be_asked_nothing_is_taken_in(monkeypatch):
     _run(monkeypatch, "on", case)
 
 
+def test_a_question_about_the_farms_that_breaks_is_no_answer(monkeypatch):
+    """The database is there and the question fails: 503, and nothing is taken in unasked."""
+
+    async def case(w):
+        import os
+
+        import asyncpg
+        from api.platform_runtime import _OFFLINE_QUEUE
+
+        gone = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=0, max_size=1)
+        await gone.close()
+        unnamed = {k: v for k, v in _edit(w.field["b"], "taken").items() if k != "op_id"}
+        with w.mp.context() as broken:
+            broken.setattr(_platform(), "_DB_POOL", gone)
+            for path, body in (
+                (SYNC, {"operations": [unnamed]}),
+                ("/api/v1/observations", _observation(w, w.field["b"])),
+            ):
+                answer = await w.ask("a", "POST", path, body)
+                assert answer.status_code == 503, (path, answer.status_code, answer.text[:200])
+            assert _OFFLINE_QUEUE.operations(w.tenant) == []
+        assert await _journal(w) == set()
+
+    _run(monkeypatch, "on", case)
+
+
 def _restarted(w: World) -> None:
     """The platform started again: the queue in memory is gone, what is stored is not."""
     from api.platform_runtime import _OFFLINE_QUEUE
