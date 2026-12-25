@@ -457,9 +457,9 @@ does not exist was a 500.
 
 **Not covered, open before the switch goes on:**
 
-- `POST /api/v1/irrigation/valves` does not look up the `device_id` it is given: the foreign key accepts a
-  device of another farm or, whatever the switch says, of another tenant (measured). actuator-service refuses
-  a command for a device of another field or tenant, so this does not open that valve;
+- `POST /api/v1/irrigation/valves` refuses a `device_id` that is not the tenant's (404, with the switch on or
+  off), but accepts a device of another farm of the same tenant. actuator-service refuses a command for a
+  device of another field, so this does not open that valve;
 
 - history routes hide an entity by its row or by the `field_id` in its events; an entity whose events name no
   field (equipment, inventory, an irrigation valve's state changes when its creation is not recorded) is
