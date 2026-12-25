@@ -749,6 +749,7 @@ def test_a_sealed_run_is_the_sum_of_its_openings():
     )
     assert (whole.applied_volume_m3, whole.planned_depth_mm) == (150, 20)
     assert whole.actual_depth_mm == pytest.approx(7.5) == booking["applied_depth_mm"]
+    assert booking["applied_volume_m3"] == 150, "the record holds every opening, not the last"
     assert (whole.depletion_before_mm, whole.depletion_after_mm) == (20.0, pytest.approx(14.0))
     assert whole.expected_depletion_after_mm is None
     assert whole.reason_codes == [
@@ -813,7 +814,20 @@ def test_a_sealed_run_that_does_not_add_up_is_refused(openings, signed):
         build_automatic_run_evidence(made, signed_openings=signed, end_reason="field_rained_since")
 
 
-@pytest.mark.parametrize("who", ["tenant_id", "field_id", "season_id", "decision_id"])
+def test_a_sealed_run_without_water_says_so():
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence
+
+    dry, _ = build_automatic_run_evidence(
+        [_opening(1, 0), _opening(2, 0)], signed_openings=2, end_reason="completed"
+    )
+    assert dry.actual_depth_mm == 0
+    assert "NO_MEASURED_WATER_APPLIED" in dry.reason_codes
+
+
+_SUBJECT = ["tenant_id", "field_id", "season_id", "decision_id"]
+
+
+@pytest.mark.parametrize("who", [*_SUBJECT, "execution_plan_id", "authorization_id", "content"])
 def test_openings_of_two_subjects_are_not_one_run(who, monkeypatch):
     """Each proved by itself, one plan and one authorization: only the subject differs."""
     from dataclasses import replace
@@ -831,7 +845,11 @@ def test_openings_of_two_subjects_are_not_one_run(who, monkeypatch):
         lambda *, plan, reconciliation: proofs[plan.run_opening],
     )
     learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
-    openings[1] = (replace(openings[1][0], **{who: "another"}), openings[1][1])
+    if who == "content":  # one decision by its number, another by what it says
+        other = proofs[2].source_digests | {"decision_content_digest": "f" * 64}
+        proofs[2] = replace(proofs[2], source_digests=other)
+    else:
+        openings[1] = (replace(openings[1][0], **{who: "another"}), openings[1][1])
     with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
         learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
 

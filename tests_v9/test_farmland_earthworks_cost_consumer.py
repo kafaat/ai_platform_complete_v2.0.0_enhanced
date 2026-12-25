@@ -314,3 +314,24 @@ def test_a_name_that_cannot_be_shown_is_counted_and_not_repeated(client, name):
     answer = http.post(URL, content=body.encode(), headers={"content-type": "application/json"})
     assert answer.status_code == 200
     assert answer.json()["ignored_request_keys"] == ["مساحة", "…"]
+
+
+@pytest.mark.parametrize(
+    "interval, half_width, accepted",
+    [(1, 2.5, False), (0.5, 0.5, False), (2, 9, False), (10, 100, True)],
+)
+def test_a_section_asks_for_no_more_samples_than_its_limit(interval, half_width, accepted):
+    from api.feasibility_models import SectionLine
+    from pydantic import ValidationError
+
+    line = {
+        "start": [500050.0, 1700050.0],
+        "end": [500950.0, 1700050.0],
+        "interval_m": float(interval),
+        "half_width_m": float(half_width),
+    }
+    if accepted:
+        assert SectionLine(**line).interval_m == interval
+    else:
+        with pytest.raises(ValidationError, match="excessive section"):
+            SectionLine(**line)

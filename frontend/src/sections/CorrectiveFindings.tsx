@@ -66,6 +66,7 @@ const REFUSAL: Record<string, string> = {
   closing_evidence_other_equipment: 'هذا التفتيش لمعدّة أخرى.',
   farm_access_denied: 'لا صلاحية لك على هذه المزرعة.',
   permission_denied: 'دورك لا يسمح بهذا الإجراء.',
+  account_inactive_or_role_changed: 'حسابك موقوف أو تغيّر دوره. سجّل الدخول من جديد.',
 };
 /** What the service answered with, undefined when it is not known whether it stored anything. */
 function refused(error: unknown): string | undefined {
@@ -215,6 +216,8 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
   const data = query.data;
   if (!data) return <p>جارٍ جلب المخالفة…</p>;
   const onEquipment = data.equipment_id !== null;
+  // The service takes no other spelling, and answers one with a refusal that names no field.
+  const badMaintenance = maintenance !== '' && !/^[A-Za-z0-9_-]{1,50}$/.test(maintenance);
   const request = (action: Action): Request => ({
     action, expected_revision: data.revision, note: note.trim(),
     ...(action === 'plan' && named ? named : {}),
@@ -222,7 +225,8 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
     ...((action === 'plan' || action === 'complete') && maintenance ? { maintenance_id: maintenance } : {}),
   });
   const ready = (action: Action) => !!note.trim() && (action !== 'plan' || !!named) &&
-    (action !== 'close' || typeof version === 'number') && (action !== 'complete' || !onEquipment || !!maintenance);
+    (action !== 'close' || typeof version === 'number') && (action !== 'complete' || !onEquipment || !!maintenance) &&
+    !(badMaintenance && (action === 'plan' || action === 'complete'));
   return <div className="my-2 space-y-2 border-r-2 pr-3">
     {data.equipment_id && <p>المعدّة: {data.equipment_id}</p>}
     {data.standard_ref && <p>البند: {data.standard_ref} · {data.clause_id} (كما كتبه المفتش؛ لم يُراجَع على نص المعيار)</p>}
@@ -234,8 +238,9 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
       <label className="block">الملاحظة <textarea className={FIELD} value={note} maxLength={4000} onChange={e => setNote(e.target.value)} /></label>
       {data.allowed_actions.includes('plan') && <OwnerFields context={context} fieldId={fieldId} value={owner} onChange={setOwner} />}
       {onEquipment && data.allowed_actions.some(a => a === 'plan' || a === 'complete') &&
-        <label className="block">رقم سجل الصيانة <input className={FIELD} value={maintenance} maxLength={50}
-          onChange={e => setMaintenance(e.target.value.trim())} /></label>}
+        <><label className="block">رقم سجل الصيانة <input className={FIELD} value={maintenance} maxLength={50}
+          aria-invalid={badMaintenance} onChange={e => setMaintenance(e.target.value.trim())} /></label>
+        {badMaintenance && <p role="alert">رقم سجل الصيانة أحرف لاتينية وأرقام و«-» و«_» فقط.</p>}</>}
       {data.allowed_actions.includes('close') && version !== undefined && <p>{version === null
         ? 'للإغلاق افتح المخالفة من بطاقة تفتيش جديد معتمد أُجري بعد تنفيذ الإجراء.'
         : `يُغلَق بالنسخة المعتمدة ${version} من نتيجة هذا التفتيش. يجب أن يكون أحدث من تنفيذ الإجراء.`}</p>}

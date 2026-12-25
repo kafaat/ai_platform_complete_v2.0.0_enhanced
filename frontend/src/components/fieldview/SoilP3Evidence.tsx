@@ -87,19 +87,26 @@ const ownerSourceLabels = {
 
 export function reclamationDrainageSourceStatus(product: RecordValue) {
   const provenance = record(product.provenance);
-  if (provenance.drainage_need_source === 'caller_asserted') return 'caller_asserted';
+  const status = record(provenance.owner_source_readback).drainage_assessment_source;
+  // The owner says `changed` here when the field has a stored drainage assessment by now.
+  if (provenance.drainage_need_source === 'caller_asserted') {
+    return status === 'changed' ? 'caller_assertion_superseded' : 'caller_asserted';
+  }
   if (provenance.drainage_need_source !== 'stored_drainage_assessment' ||
       typeof provenance.drainage_assessment_product_id !== 'string' ||
       !provenance.drainage_assessment_product_id.trim() ||
       typeof provenance.drainage_assessment_snapshot_digest !== 'string' ||
       !/^[a-f0-9]{64}$/.test(provenance.drainage_assessment_snapshot_digest)) return 'unproven';
-  const status = record(provenance.owner_source_readback).drainage_assessment_source;
   return status === 'matched_at_read' || status === 'changed' || status === 'missing' ? status : 'unproven';
 }
 
 export function reclamationDrainageSourceLabel(product: RecordValue): string {
   const status = reclamationDrainageSourceStatus(product);
-  return status === 'caller_asserted' ? 'احتياج الصرف مبني على افتراض غير متحقق منه' : ownerSourceLabels[status];
+  if (status === 'caller_asserted') return 'احتياج الصرف مبني على افتراض غير متحقق منه';
+  if (status === 'caller_assertion_superseded') {
+    return 'احتياج الصرف مبني على افتراض غير متحقق منه، وللحقل الآن تقييم صرف محفوظ — يلزم إعادة التقييم';
+  }
+  return ownerSourceLabels[status];
 }
 
 // A literature comparison is not a local approval or work authorization.
