@@ -120,8 +120,11 @@ async def persist_synced_operation(
     -------
     bool
         True إن كُتبت أو كانت موجودة سلفاً (ON CONFLICT DO NOTHING).
+
+    يرفع ``ValueError`` إن كان المعرّف لعمليّة أخرى: لا نجاح يُعلَن لعمليّة لم تُكتَب.
     """
-    await conn.execute(
+    kind = op.kind.value if hasattr(op.kind, "value") else str(op.kind)
+    written = await conn.execute(
         """
         INSERT INTO offline_synced_operations
             (op_id, tenant_id, user_id, kind, payload, created_at, synced_at)
@@ -131,10 +134,18 @@ async def persist_synced_operation(
         op.op_id,
         tenant_id,
         str(op.user_id),
-        op.kind.value if hasattr(op.kind, "value") else str(op.kind),
+        kind,
         json.dumps(op.payload or {}),
         _parse_ts(op.created_at),
     )
+    if written == "INSERT 0 0" and not await conn.fetchval(
+        "SELECT true FROM offline_synced_operations"
+        " WHERE op_id = $1::uuid AND user_id = $2 AND kind = $3",
+        op.op_id,
+        str(op.user_id),
+        kind,
+    ):
+        raise ValueError("operation id already used by another operation")
     return True
 
 

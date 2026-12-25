@@ -5426,7 +5426,7 @@
       "function": "sync_manifest",
       "method": "GET",
       "path": "/api/v1/sync/manifest",
-      "line": 95,
+      "line": 100,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/sync.py::GET /api/v1/sync/manifest::sync_manifest"
@@ -5436,7 +5436,7 @@
       "function": "sync_status",
       "method": "GET",
       "path": "/api/v1/sync/status",
-      "line": 105,
+      "line": 110,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/sync.py::GET /api/v1/sync/status::sync_status"
@@ -5446,7 +5446,7 @@
       "function": "sync",
       "method": "POST",
       "path": "/api/v1/sync",
-      "line": 129,
+      "line": 134,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/sync.py::POST /api/v1/sync::sync"
