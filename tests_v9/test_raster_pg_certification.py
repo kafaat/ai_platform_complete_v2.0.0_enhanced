@@ -50,6 +50,10 @@ LIVE_CASES = [
         "test_ndvi_batch_pg",
         "test_prepared_figures_follow_the_owner_the_boundary_and_the_image",
     ),
+    (
+        "test_ndvi_batch_pg",
+        "test_the_job_prepares_every_named_tenant_and_only_its_own_fields",
+    ),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 ]
@@ -123,7 +127,7 @@ def test_complete_report_reaches_existing_guard_with_actual_junit_path(
             "--junit",
             str(actual_path),
             "--min-executed",
-            "12",
+            "13",
             "--evidence",
             str(actual_path.with_suffix(".evidence.json")),
             "--schema-contract",

@@ -7,7 +7,8 @@ image at a time, on a thread and a database connection of its own; requests shar
 images the last snapshot does not know are opened.
 
 Limits: 256 fields of a tenant (the first ones by identifier; the log says when there are more) and
-the newest three days of a field. A new image is read by the requests until the next pass. Requests
+the newest three days of a field. Images are files of this disk up to 1 MiB, or objects this
+service itself stored in its bucket. A new image is read by the requests until the next pass. Requests
 read the snapshots of all tenants on one thread, so a disk that hangs costs every tenant its
 prepared figures, never an answer: the images are read as before.
 """

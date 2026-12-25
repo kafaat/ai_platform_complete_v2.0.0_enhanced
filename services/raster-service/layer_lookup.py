@@ -161,15 +161,8 @@ class CogReadFailure(RuntimeError):
 _SIDECARS = (".msk", ".aux.xml", ".ovr")
 
 
-def _local_cache_key(layer, index, date, grid, tenant):
-    """Only small, single-file, versioned field products. Called off the ASGI loop."""
-    import hashlib
-    import json
-    import os
-    import stat
-
-    uri = layer.get("cog_url", "")
-    if not (
+def _is_field_product(layer, index, grid, tenant):
+    return bool(
         tenant
         and tenant == layer.get("tenant_id")
         and layer.get("field_id")
@@ -179,7 +172,46 @@ def _local_cache_key(layer, index, date, grid, tenant):
         and layer.get("scene_id")
         and layer.get("algorithm_version")
         and type(layer.get("geometry_revision")) is int
-        and isinstance(uri, str)
+        and isinstance(layer.get("cog_url"), str)
+    )
+
+
+def stored_object_key(layer, index, date, grid, tenant):
+    """The same for an image this service put into its own bucket, without asking the store.
+
+    Such a name is drawn for one image and never written again (``cog_uid`` in
+    ``raster_pixel_processing``), so the row says which image it is. An object somebody replaces by
+    hand under its old name is not noticed.
+    """
+    import hashlib
+    import json
+    import re
+
+    import object_store
+
+    if not (_is_field_product(layer, index, grid, tenant) and object_store.S3_BUCKET):
+        return None
+    name = f"s3://{object_store.S3_BUCKET}/{layer['field_id']}/ndvi_"
+    uri = layer["cog_url"]
+    if not (uri.startswith(name) and re.fullmatch(r"[0-9a-f]{8}\.tif", uri[len(name) :])):
+        return None
+    try:
+        descriptor = json.dumps([layer, date, grid], sort_keys=True, allow_nan=False)
+    except (ValueError, TypeError):
+        return None
+    return hashlib.sha256(b"object\0" + descriptor.encode()).digest()
+
+
+def _local_cache_key(layer, index, date, grid, tenant):
+    """Only small, single-file, versioned field products. Called off the ASGI loop."""
+    import hashlib
+    import json
+    import os
+    import stat
+
+    uri = layer.get("cog_url", "")
+    if not (
+        _is_field_product(layer, index, grid, tenant)
         and uri.startswith("file:///")
         and uri.endswith(".tif")
     ):

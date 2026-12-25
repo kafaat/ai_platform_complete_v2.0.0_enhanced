@@ -159,9 +159,11 @@ def _read_summary(layer, index, day, grid):
             if key in _summaries:
                 _summaries.move_to_end(key)
                 return dict(_summaries[key])
-            ready = _prepared.get(tenant)
-            if ready and key in ready[1]:
-                return dict(ready[1][key])
+    ready = _prepared.get(tenant)
+    if ready:
+        found = ready[1].get(key or layer_lookup.stored_object_key(layer, index, day, grid, tenant))
+        if found:
+            return dict(found)
     stats, alone = _measure(uri)
     if not alone:
         key = None
@@ -262,14 +264,16 @@ def prepared_entry(layer, known=(), blank=()):
 
     args = (layer, "ndvi", layer["acquisition_date"], 16, REQ_TENANT.get())
     key = layer_lookup._local_cache_key(*args)
-    if key is None:
+    stored = None if key else layer_lookup.stored_object_key(*args)
+    if not (key or stored):
         raise ValueError("ineligible source")
+    key = key or stored
     if key in blank:
         return key, None, False
     if key in known:
         return key, known[key], False
     stats, alone = _measure(layer["cog_url"])
-    if key != layer_lookup._local_cache_key(*args):
+    if not stored and key != layer_lookup._local_cache_key(*args):
         raise OSError("asset replaced while it was read")
     if not alone:
         raise ValueError("uncacheable source")

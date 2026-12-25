@@ -14,9 +14,11 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import db_persist
+import field_series
 import geo_snapshot_job as job
 import ndvi_batch
 import numpy as np
+import object_store
 import pytest
 import raster_field_runtime as runtime
 import rasterio
@@ -297,6 +299,139 @@ def test_a_changed_definition_of_the_figures_needs_a_new_snapshot_version(images
         dst.write((np.arange(16, dtype="float32").reshape(4, 4) ** 1.5 / 97), 1)
     assert ndvi_batch._measure(path.as_uri()) == ({"min": 0.0, "mean": 0.2436, "max": 0.5989}, True)
     assert Snapshot(b"k" * 32)._tag("t", b"").hex().startswith("16d00a712a8aff6e")
+
+
+@pytest.fixture
+def bucket(tmp_path, monkeypatch):
+    """A store on loopback that GDAL reads as /vsis3/, and the requests it was sent."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    asked = []
+
+    class Store(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            path = tmp_path / "bucket" / self.path.split("?")[0].removeprefix("/rasters/")
+            if not path.is_file():
+                return self.send_error(404)
+            data, span = path.read_bytes(), self.headers.get("Range")
+            first, last = 0, len(data) - 1
+            if span:
+                first, last = (int(n) for n in span.removeprefix("bytes=").split("-"))
+                last = min(last, len(data) - 1)
+            self.send_response(206 if span else 200)
+            self.send_header("Content-Length", str(last - first + 1))
+            if span:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+            self.end_headers()
+            if self.command == "GET":
+                self.wfile.write(data[first : last + 1])
+
+        do_HEAD = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Store)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    for name, value in (
+        ("AWS_S3_ENDPOINT", f"127.0.0.1:{server.server_port}"),
+        ("AWS_HTTPS", "NO"),
+        ("AWS_VIRTUAL_HOSTING", "FALSE"),
+        ("AWS_NO_SIGN_REQUEST", "YES"),
+        ("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR"),
+        ("NO_PROXY", "127.0.0.1"),
+        ("no_proxy", "127.0.0.1"),
+    ):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(object_store, "S3_BUCKET", "rasters")
+    yield tmp_path / "bucket", asked
+    server.shutdown()
+    server.server_close()
+
+
+def _stored(root, tenant, field, value, name="ndvi_0a1b2c3d.tif", **changes):
+    (root / field).mkdir(parents=True, exist_ok=True)
+    _image(root / field / name, value)
+    row = _row(root / field / name, field) | {"tenant_id": tenant}
+    return row | {"cog_url": f"s3://rasters/{field}/{name}"} | changes
+
+
+def test_images_in_the_bucket_are_prepared_and_the_store_is_not_asked_again(
+    tmp_path, bucket, opened, monkeypatch
+):
+    from geo_summary_store import serve_snapshots, warm_tenant
+
+    root, asked = bucket
+    tenant, store = str(uuid4()), _store(tmp_path)
+    rows = {
+        "plain": [_stored(root, tenant, "plain", 0.5)],
+        "signed": [_stored(root, tenant, "signed", -0.25, signed_ndvi_verified=True)],
+    }
+    _rows(monkeypatch, {tenant: rows})
+    first, again = _passes(store, [tenant], 2)
+    assert first == Counter(fields=2, opened=2) and again == Counter(fields=2)
+    assert asked and _held(store, tenant) == [-0.25, 0.5]
+
+    async def lookup(ids, owner):
+        return rows
+
+    monkeypatch.setattr(ndvi_batch, "select_candidates", lookup)
+
+    async def ask():
+        REQ_TENANT.set(tenant)
+        with serve_snapshots(store.key, store.fetch):
+            await warm_tenant(tenant)
+            answer = await ndvi_batch.observe(
+                list(rows), tenant, runtime.read_resolved_grid, field_series.validated_ndvi_point
+            )
+        return [o["point"]["mean"] for o in answer["observations"]]
+
+    asked.clear()
+    opened.clear()
+    assert asyncio.run(ask()) == [0.5, -0.25] and not asked and not opened
+    # Another boundary, another scene, a corrected algorithm: the row no longer says the same image.
+    for change in ({"geometry_revision": 2}, {"scene_id": "t"}, {"algorithm_version": "w"}):
+        rows["plain"][0] |= change
+        opened.clear()  # GDAL still holds the bytes, so the store itself may hear nothing
+        assert asyncio.run(ask()) == [0.5, -0.25] and len(opened) == 1
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "s3://rasters/another/ndvi_0a1b2c3d.tif",
+        "s3://elsewhere/f/ndvi_0a1b2c3d.tif",
+        "s3://rasters/f/ndvi_latest.tif",
+        "s3://rasters/f/sub/ndvi_0a1b2c3d.tif",
+        "s3://rasters/f/ndvi_0a1b2c3d.tif/../x.tif",
+        "s3://rasters/f/ndre_0a1b2c3d.tif",
+        "https://rasters/f/ndvi_0a1b2c3d.tif",
+    ],
+)
+def test_a_name_that_may_be_written_twice_identifies_nothing(tmp_path, monkeypatch, uri):
+    import layer_lookup
+
+    monkeypatch.setattr(object_store, "S3_BUCKET", "rasters")
+    row = _row(tmp_path / "f.tif", "f") | {"cog_url": "s3://rasters/f/ndvi_0a1b2c3d.tif"}
+    args = ("ndvi", row["acquisition_date"], 16, "a")
+    assert layer_lookup.stored_object_key(row, *args)
+    assert layer_lookup.stored_object_key(row | {"cog_url": uri}, *args) is None
+    assert layer_lookup.stored_object_key(row | {"tenant_id": "b"}, *args) is None
+    assert layer_lookup.stored_object_key(row | {"asset_status": "stale"}, *args) is None
+    assert layer_lookup._local_cache_key(row, *args) is None, "live reads cache no remote image"
+
+
+def test_every_uploaded_image_gets_a_name_of_its_own():
+    """What identifies a stored image without asking the store for it."""
+    import inspect
+
+    import raster_pixel_processing
+
+    source = inspect.getsource(raster_pixel_processing)
+    uploads = source.count("object_store.upload_cog(")
+    assert uploads == source.count("cog_uid = uuid.uuid4().hex[:8]") == 4
+    assert source.count("{req.field_id or 'nofield'}/{req.indicator.value}_{cog_uid}.tif") == 2
 
 
 def test_requests_find_what_the_job_prepared(tmp_path, images, monkeypatch):
