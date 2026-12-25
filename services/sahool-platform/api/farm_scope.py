@@ -524,6 +524,14 @@ def syncs_with(user, operation) -> bool:
     )
 
 
+def own_first(user, waiting: list) -> list:
+    """The caller's own waiting operations before the others', each in their order: an edit only its
+    author can carry out is not cut off behind other people's records. Unchanged with the flag off."""
+    if not enforcement_requested():
+        return waiting
+    return sorted(waiting, key=lambda op: str(op.user_id) != str(user.user_id))
+
+
 async def visible_rows(user, rows: list, field=lambda row: row.get("field_id")) -> list:
     """``rows`` read from another service, without those on a field the caller may not see."""
     seen = await visible_fields(user, [field(row) for row in rows])

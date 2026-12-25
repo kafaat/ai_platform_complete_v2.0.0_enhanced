@@ -1816,7 +1816,7 @@ def test_a_waiting_edit_is_carried_out_for_its_author_not_under_another_persons_
         # A record of what he saw needs no one's farms: whoever syncs next stores it, in its turn.
         seen = _seen_there(w.field["a"])
         _waiting(w, "a", seen)
-        answer = await w.ok("nobody", "POST", SYNC, {"operations": [_seen_there(w.field["b"])]})
+        answer = await w.ok("nobody", "POST", SYNC, {"operations": []})
         assert answer["op_status"] == {seen["op_id"]: "synced"}
         assert seen["op_id"] in await _journal(w)
         answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
@@ -1901,11 +1901,51 @@ def test_the_waiting_operations_counted_for_a_person_are_their_own(monkeypatch, 
     _run(monkeypatch, flag, case)
 
 
-def test_while_the_farms_cannot_be_asked_nothing_is_taken_in(monkeypatch):
+def test_an_edit_that_waits_is_kept_while_its_author_has_lost_the_farm(monkeypatch):
+    """Sent again meanwhile it is refused, not closed: with the farm given back it is carried out."""
+
     async def case(w):
+        await w.grant("nobody", "b")
+        edit = _edit(w.field["b"], "renamed")
+        _waiting(w, "a", edit)
+        answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
+        assert answer["op_status"] == {edit["op_id"]: "forbidden"}
+        assert (answer["forbidden"], answer["conflicted"]) == (1, 0)
+        await w.grant("a", "b")
+        answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
+        assert answer["op_status"] == {edit["op_id"]: "applied"}
+        assert (await _names(w))["b"] == "renamed"
+
+    _run(monkeypatch, "on", case)
+
+
+@FLAGS
+def test_a_persons_own_operations_are_not_cut_off_behind_other_peoples(monkeypatch, flag):
+    async def case(w):
+        others = [_seen_there(w.field["b"]) for _ in range(3)]
+        for operation in others:
+            _waiting(w, "owner", operation)
+        edit = _edit(w.field["a"], "renamed")
+        answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
+        assert len(answer["op_status"]) == 1
+        assert (edit["op_id"] in answer["op_status"]) is (flag is not None)
+
+    _run(monkeypatch, flag, case)
+
+
+@pytest.mark.parametrize("down", ["no pool", "no answer"])
+def test_while_the_farms_cannot_be_asked_nothing_is_taken_in(monkeypatch, down):
+    async def case(w):
+        from api import platform_runtime
         from api.platform_runtime import _OFFLINE_QUEUE
 
-        w.mp.setattr(_platform(), "_DB_POOL", None)
+        def fails(_user):
+            raise OSError("connection lost")
+
+        if down == "no pool":
+            w.mp.setattr(_platform(), "_DB_POOL", None)
+        else:
+            w.mp.setattr(platform_runtime, "tenant_connection", fails)
         operations = {"operations": [_edit(w.field["b"], "taken")]}
         for path, body in (
             (SYNC, operations),
@@ -1913,6 +1953,7 @@ def test_while_the_farms_cannot_be_asked_nothing_is_taken_in(monkeypatch):
         ):
             assert (await w.ask("a", "POST", path, body)).status_code == 503
         assert _OFFLINE_QUEUE.operations(w.tenant) == []
-        assert (await w.ok("owner", "POST", SYNC, operations))["queued"] == 1
+        if down == "no pool":  # the owner is not asked for a farm
+            assert (await w.ok("owner", "POST", SYNC, operations))["queued"] == 1
 
     _run(monkeypatch, "on", case)

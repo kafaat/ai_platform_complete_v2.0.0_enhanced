@@ -557,13 +557,24 @@ With the switch on (`POST /api/v1/sync`, `POST /api/v1/observations`, 25 Decembe
 
 - the farms are asked before anything is queued. An operation that names a field the caller may not see, or a
   `field.update` of one they may not write, is answered `forbidden` in `op_status` and is not stored; a field that
-  does not exist gets the same answer. An observation in the older form is 404. When the farms cannot be asked, the
+  does not exist gets the same answer. An edit taken in earlier, and sent again after its author lost the farm, is
+  refused too and goes on waiting. An observation in the older form is 404. When the farms cannot be asked, the
   answer is 503 and nothing is taken in, so the client keeps its operations;
 - a waiting edit of a field is carried out only in a request of the person who made it. Under another manager's
   farms it touched no row and was closed as a `conflict`; under the owner's it would have passed a farm its author
   had lost meanwhile. Until its author syncs again it waits. The other operations are records, stored in the name of
-  whoever made them, and any request of the tenant still carries them;
+  whoever made them, and any request of the tenant still carries them. A request takes its caller's own operations
+  first;
 - `GET /api/v1/sync/status` and `GET /api/v1/queue/status` count the caller's own operations; the owner sees all.
+
+What stays open, and is settled before a client uses `POST /api/v1/sync` (none in this repository does today):
+
+- an edit without `base_version` that waited for its author is written over a newer one a colleague made meanwhile.
+  With `base_version` it is a `conflict`, so clients must send it;
+- a request that carries other people's records names their `op_id` and outcome in its answer;
+- the queue holds 1000 operations a tenant. Edits whose author never syncs again fill it, and then everyone is
+  answered `queue_full` until the process restarts;
+- a `field_id` the database cannot read (a NUL character) refuses its whole batch with 503.
 
 With the switch off nothing changes, except that a batch with an unreadable operation is refused (400) before any
 of it is queued, and `GET /api/v1/queue/status` no longer fails while an edit of a field is waiting.
