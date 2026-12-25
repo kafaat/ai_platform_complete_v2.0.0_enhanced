@@ -87,10 +87,26 @@ def test_the_load_is_the_open_valve_and_the_volume_is_the_average() -> None:
     assert _load([run], "187.5", opening="240", capacity="480", available="7500").eligible
     short = _load([run], "187.5", opening="240", capacity="480", available="7499")
     assert short.blocking_code == "PERIOD_VOLUME_EXCEEDED"
-    # A signed flow below the average never lowers the load.
+    # A signed flow below the average never lowers the load, held or asked for.
+    slow = kernel.ReservationWindow(START, START + 20 * HOUR, Decimal("187.5"), Decimal("1"))
+    assert _load([slow], "1", capacity="188").blocking_code == "CONCURRENT_LOAD_EXCEEDED"
     assert (
         _load([], "187.5", opening="1", capacity="187").blocking_code == "CONCURRENT_LOAD_EXCEEDED"
     )
+
+
+def test_an_exclusive_node_takes_one_run_whatever_its_flow() -> None:
+    held = kernel.ReservationWindow(START, START + HOUR, Decimal("1"), Decimal("1"))
+    said = kernel.evaluate_admission(
+        policy=kernel.ResourcePolicy.EXCLUSIVE,
+        existing=[held],
+        requested_start=START,
+        requested_end=START + HOUR,
+        requested_flow_m3h=Decimal("1"),
+        derated_capacity_m3h=Decimal("1000"),
+        opening_flow_m3h=Decimal("1"),
+    )
+    assert not said.eligible
 
 
 @pytest.mark.parametrize("shared", ["", "   ", 7])

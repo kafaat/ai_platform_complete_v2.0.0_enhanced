@@ -742,11 +742,15 @@ def planned_volume_m3(constraints: Any, area_ha: Any) -> Decimal:
     return (depth * area * 10).quantize(Decimal("0.001"), rounding=ROUND_CEILING)
 
 
+#: decision-service signs no number from here on (``_stored_as_is``).
+_SIGNED_BELOW = Decimal(10) ** 16
+
+
 def _signed_amount(terms: dict[str, Any], key: str) -> Decimal:
     value = terms.get(key)
     if isinstance(value, int | float) and not isinstance(value, bool):
         amount = Decimal(str(value))
-        if amount.is_finite() and amount > 0:
+        if amount.is_finite() and 0 < amount < _SIGNED_BELOW:
             return amount
     raise AutomaticReservationRefused("AQUIFER_PLANNED_VOLUME_UNPROVEN")
 

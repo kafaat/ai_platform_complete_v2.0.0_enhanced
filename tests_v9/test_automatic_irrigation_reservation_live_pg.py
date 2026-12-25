@@ -709,6 +709,34 @@ async def test_the_pump_carries_the_valves_that_are_open_not_their_average(auto)
         assert all(500 <= m3 < Decimal("500.01") for m3 in await _held_m3(ctx, authorization))
 
 
+async def test_a_run_that_is_active_or_held_again_still_loads_the_pump(auto):
+    ctx = auto
+    await _areas(ctx, 50, "f1", "f2")
+    await _budget(ctx, "100000")
+    first = _sign(ctx, "f1", target=500, planned=499.2, proven_flow_m3_h=2000)
+    asked = []
+
+    async def refuse_once(_):
+        asked.append(1)
+        if len(asked) == 1:
+            raise HTTPException(409, detail={"detail": "field_season_lifecycle_closed"})
+
+    ctx["owner"].before = refuse_once
+    await _refused(ctx, first)
+    await _execute(ctx, first)
+    assert sorted(await _states(ctx, first)) == ["cancelled", "cancelled", "reserved", "reserved"]
+    over = _sign(ctx, "f2", target=500, planned=499.2, proven_flow_m3_h=1601)
+    assert await _refused(ctx, over) == (409, "CONCURRENT_LOAD_EXCEEDED")
+    await ctx["admin"].execute(
+        "UPDATE irrigation_resource_reservations SET state = 'active', activated_at = now()"
+        " WHERE tenant_id = $1 AND execution_ref_id = $2 AND state = 'reserved'",
+        ctx["tenant"],
+        first,
+    )
+    assert await _refused(ctx, over) == (409, "CONCURRENT_LOAD_EXCEEDED")
+    await _execute(ctx, _sign(ctx, "f2", target=500, planned=499.2, proven_flow_m3_h=1600))
+
+
 async def test_an_ordinary_plan_sees_the_open_valve_of_a_signed_run(auto):
     ctx = auto
     await _areas(ctx, 50, "f1", "f2")
