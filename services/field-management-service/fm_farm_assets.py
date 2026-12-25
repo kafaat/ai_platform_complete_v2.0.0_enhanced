@@ -215,6 +215,8 @@ async def _load(conn, caller: Caller, farm_id: str, asset_id: UUID) -> dict:
                             JOIN irrigation_system_specifications n
                               ON n.tenant_id=d.tenant_id AND n.system_id=d.system_id
                              AND n.created_at > d.created_at
+                             -- a plan of a field may carry any system_id: it is no asset's design
+                             AND (n.specification ? 'asset_id' OR NOT d.specification ? 'asset_id')
                            WHERE d.tenant_id=b.tenant_id
                              AND d.specification_id=b.design_specification_id)
                       AS newer_design_exists

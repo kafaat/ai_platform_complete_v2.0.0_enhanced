@@ -332,13 +332,17 @@ def apply_ledger_trigger_basis(basis: dict, sw: dict, soil_prov: dict):
 
 # Moved from routers/irrigation_recommendation.py (router size ceiling); the router re-exports it.
 async def persist_manual_specification(conn, source: dict, user_id: str) -> None:
-    """Append-only v185 storage; deterministic identity makes retries harmless."""
+    """Append-only v185 storage; deterministic identity makes retries harmless.
+
+    The identity is in two unique keys. Two equal requests at once may meet on either, so the
+    conflict names neither.
+    """
     spec = source["specification"]
     await conn.execute(
         """INSERT INTO irrigation_system_specifications
            (specification_id,tenant_id,field_id,season_id,system_id,specification,content_digest,created_by)
            VALUES ($1,$2::uuid,$3,$4,$5,$6::jsonb,$7,$8::uuid)
-           ON CONFLICT (tenant_id,system_id,content_digest) DO NOTHING""",
+           ON CONFLICT DO NOTHING""",
         "manual_spec_" + source["specification_digest"],
         spec["tenant_id"],
         source["field_id"],

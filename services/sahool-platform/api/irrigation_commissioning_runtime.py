@@ -19,6 +19,7 @@ from typing import Annotated, Any, Literal
 import asyncpg
 from fastapi import HTTPException
 from pydantic import (
+    AfterValidator,
     AllowInfNan,
     AwareDatetime,
     BaseModel,
@@ -589,7 +590,10 @@ class RecordWithdrawalRequest(_RecordRequest):
     reason: str = Field(min_length=10, max_length=2000)
 
 
-_Quantity = Annotated[float | None, Field(default=None, strict=True, gt=0), AllowInfNan(False)]
+# The bounds only keep the difference in per cent a number: no asset comes near them.
+_Quantity = Annotated[
+    float | None, Field(default=None, strict=True, ge=1e-6, le=1e12), AllowInfNan(False)
+]
 
 
 class DesignQuantities(BaseModel):
@@ -614,6 +618,16 @@ class DesignQuantities(BaseModel):
         return self
 
 
+def _issued(at: datetime) -> datetime:
+    try:
+        at = at.astimezone(UTC)
+    except OverflowError as exc:  # the first or last day of the calendar
+        raise ValueError("not a date a drawing can have") from exc
+    if at > datetime.now(UTC) + timedelta(days=1):
+        raise ValueError("a drawing is not issued in the future")
+    return at
+
+
 class AssetDesignRequest(_RecordRequest):
     """The design of one registered asset (ADR-0057), for its as-built to be compared with."""
 
@@ -624,7 +638,7 @@ class AssetDesignRequest(_RecordRequest):
     quantities: DesignQuantities
     #: The drawing or document, and when it was issued.
     source_reference: str = Field(min_length=3, max_length=500)
-    observed_at: AwareDatetime
+    observed_at: Annotated[AwareDatetime, AfterValidator(_issued)]
 
 
 class AssetDesign(BaseModel):
@@ -637,7 +651,8 @@ class AssetDesign(BaseModel):
     asset_id: uuid.UUID
     field_id: str
     quantities: dict[str, float]
-    #: True when what was sent is an earlier design of the asset, already followed by another.
+    #: True when another design of the asset was entered after this one. The order is that of entry,
+    #: not of the drawings' dates.
     newer_design_exists: bool
 
 
@@ -1058,7 +1073,7 @@ _STORED_DESIGN_SQL = """
 SELECT s.specification_id, EXISTS (
          SELECT 1 FROM irrigation_system_specifications n
           WHERE n.tenant_id = s.tenant_id AND n.system_id = s.system_id
-            AND n.created_at > s.created_at) AS newer_design_exists
+            AND n.specification ? 'asset_id' AND n.created_at > s.created_at) AS newer_design_exists
   FROM irrigation_system_specifications s
  WHERE s.tenant_id = $1::uuid AND s.system_id = $2 AND s.content_digest = $3
 """
@@ -1095,7 +1110,7 @@ async def store_asset_design(user, req: AssetDesignRequest) -> AssetDesign:
             **quantities,
             "evidence_level": "user_declared",
             "source_reference": req.source_reference,
-            "observed_at": req.observed_at.astimezone(UTC).isoformat(),
+            "observed_at": req.observed_at.isoformat(),
         }
         digest = _digest(specification)
         await persist_manual_specification(

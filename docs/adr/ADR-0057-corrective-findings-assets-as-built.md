@@ -56,6 +56,8 @@ What it did not hold:
    acceptance above, which does not cover it). It names the asset, a field of the asset's farm, the
    drawing, and any of: flow, pressure, power, length, depth, internal diameter, volume, irrigated
    area, application efficiency. The key fixes the unit; what the drawing does not say is left out.
+   A newer design is one entered later, whatever the date on the drawing. A design follows its field:
+   when the field moves to another farm, the asset's list no longer shows it.
    The design is declared by a person: nobody checks the drawing. A retired asset, a road, a
    building, or an asset whose irrigation row is of another field takes none, and an as-built of
    another asset cannot name it. The register lists each asset's designs with what an as-built needs

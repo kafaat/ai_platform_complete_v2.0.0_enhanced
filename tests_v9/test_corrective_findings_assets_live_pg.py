@@ -1667,6 +1667,70 @@ def test_what_was_measured_is_compared_with_the_design_the_platform_stored(monke
     run(target())
 
 
+def test_only_the_designs_of_the_asset_are_listed_or_make_one_older(monkeypatch):
+    """A plan of the field that calls its system by the asset's id is not the asset's design."""
+
+    async def target():
+        async with Live() as s, Platform(s, monkeypatch) as platform:
+            line = (await register(s, "Main line", "main_line"))["asset_id"]
+            path = f"/farms/{s.farm}/assets/{line}"
+            first = await platform.design(line, s.field)
+            named = {
+                "specification_id": first["specification_id"],
+                "digest": first["content_digest"],
+            }
+            task, version = await s.inspection()
+            measured = {"flow_lps": {"value": 27, "method": "flow meter"}}
+            built = as_built(s, task, version, named, measured)
+            await s.post("reviewer", f"{path}/as-built", built)
+            await s.admin.execute(
+                "INSERT INTO irrigation_system_specifications (specification_id, tenant_id,"
+                " field_id, system_id, specification, content_digest)"
+                " SELECT 'plan-' || specification_id, tenant_id, field_id, system_id,"
+                " specification - 'asset_id', md5(content_digest) || md5(system_id)"
+                " FROM irrigation_system_specifications WHERE specification_id = $1",
+                first["specification_id"],
+            )
+            asset = await s.get("reviewer", path)
+            assert [d["design"] for d in asset["designs"]] == [named]
+            assert asset["as_built"][0]["newer_design_exists"] is False
+            assert (await platform.design(line, s.field))["newer_design_exists"] is False
+            # The field and its drawings now belong to another farm; what was installed does not.
+            await s.admin.execute(
+                "UPDATE fields SET farm_id = $2 WHERE field_id = $1", s.field, s.farm2
+            )
+            asset = await s.get("reviewer", path)
+            assert (asset["designs"], len(asset["as_built"])) == ([], 1)
+
+    run(target())
+
+
+def test_the_same_design_from_several_people_at_once_is_one_design(monkeypatch):
+    async def target():
+        async with Live() as s, Platform(s, monkeypatch) as platform:
+            line = (await register(s, "Main line", "main_line"))["asset_id"]
+            stored = await asyncio.gather(*(platform.design(line, s.field) for _ in range(6)))
+            assert stored == [stored[0]] * 6
+            # They may meet on either unique key. A row with the same id alone stands for the other.
+            from api.irrigation_state_guard import persist_manual_specification
+
+            source = {
+                "specification": {"tenant_id": s.tenant},
+                "specification_digest": stored[0]["content_digest"],
+                "field_id": s.field,
+                "season_id": None,
+                "system_id": "another key",
+            }
+            await persist_manual_specification(s.admin, source, s.uid("manager"))
+            assert await s.admin.fetchval(
+                "SELECT count(*) = 1 FROM irrigation_system_specifications"
+                " WHERE tenant_id = $1::uuid",
+                s.tenant,
+            )
+
+    run(target())
+
+
 def test_a_design_is_stored_only_for_an_asset_it_can_be_of(monkeypatch):
     async def target():
         async with Live() as s, Platform(s, monkeypatch) as platform:
@@ -1696,8 +1760,17 @@ def test_a_design_is_stored_only_for_an_asset_it_can_be_of(monkeypatch):
                 {"flow_lps": True},
                 {"flow": 27},
                 {"application_efficiency": 80},
+                {"volume_m3": 1e-307},
+                {"length_m": 1e300},
             ):
                 await platform.design(valve, s.field, status=422, quantities=wrong)
+            for wrong in (
+                "0001-01-01T00:00:00+14:00",
+                "9999-12-31T23:59:59-14:00",
+                "2099-01-01T00:00:00Z",
+                "2026-12-01T00:00:00",
+            ):
+                await platform.design(valve, s.field, status=422, observed_at=wrong)
             await platform.design(tank["asset_id"], s.field, quantities={"volume_m3": 500})
             await s.post(
                 "manager",
