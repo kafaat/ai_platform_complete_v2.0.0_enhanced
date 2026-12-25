@@ -259,8 +259,8 @@ def detect_superseded(
 ) -> list[tuple[str, str]]:
     """يكشف العمليات التي حلّت محلّها أخرى.
 
-    قاعدة: لو عمليّتان من نفس النوع على نفس الكيان (field_id, observable_id)،
-    الأقدم تصبح SUPERSEDED.
+    قاعدة: لو عمليّتان لنفس الشخص من نفس النوع على نفس الكيان (field_id, observable_id)،
+    الأقدم تصبح SUPERSEDED. ما سجّله شخص آخر سجلّ مستقلّ لا تصحيح.
 
     يُرجع [(op_id_old, op_id_new), ...]
     """
@@ -279,13 +279,13 @@ def detect_superseded(
                 continue
             raw_ts = op.payload.get("measured_at")
             ts_key = raw_ts if isinstance(raw_ts, (str, int, float)) else ""
-            key = (op.kind, fid, oid, ts_key)
+            key = (op.user_id, op.kind, fid, oid, ts_key)
         else:
             fid = op.payload.get("field_id")
             eid = op.payload.get("activity_id") or op.payload.get("observable_id")
             if not isinstance(fid, (str, int, float)) or not isinstance(eid, (str, int, float)):
                 continue
-            key = (op.kind, fid, eid)
+            key = (op.user_id, op.kind, fid, eid)
         prev = by_key.get(key)
         if prev:
             superseded_pairs.append((prev, op.op_id))

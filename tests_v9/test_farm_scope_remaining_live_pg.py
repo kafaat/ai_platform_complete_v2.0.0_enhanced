@@ -1824,6 +1824,9 @@ def test_a_waiting_edit_is_carried_out_for_its_author_not_under_another_persons_
             assert changed is (flag is None), who
             if flag:  # nor does it stand in the way of what the other person sent
                 assert answer["synced"] == 1 and edit["op_id"] not in answer["op_status"]
+        # With the flag off the edit took the first turn, so the owner's own record still waits.
+        left = await w.ok("owner", "POST", SYNC, {"operations": []})
+        assert left["synced"] == (0 if flag else 1)
         # A record of what he saw needs no one's farms: whoever syncs next stores it, in its turn.
         seen = _seen_there(w.field["a"])
         _waiting(w, "a", seen)
@@ -1833,6 +1836,49 @@ def test_a_waiting_edit_is_carried_out_for_its_author_not_under_another_persons_
         answer = await w.ok("a", "POST", SYNC, {"operations": [edit]})
         assert answer["op_status"][edit["op_id"]] == ("applied" if flag else "synced")
         assert (await _names(w))["a"] == "renamed"
+
+    _run(monkeypatch, flag, case)
+
+
+@FLAGS
+@pytest.mark.parametrize(
+    "kind, what", [("observation_create", "observable_id"), ("activity_complete", "activity_id")]
+)
+def test_a_record_still_waiting_is_not_replaced_by_another_persons(monkeypatch, flag, kind, what):
+    async def case(w):
+        import api.offline_sync_db as store
+
+        await w.grant("nobody", "a")
+        keep = store.persist_synced_operation
+
+        async def fails(*args, **kwargs):
+            raise RuntimeError("the store is away for a moment")
+
+        def record(value):
+            payload = {"field_id": w.field["a"], what: "same", "value": value}
+            payload["measured_at"] = "2026-12-25T06:00:00Z"
+            return {"op_id": str(uuid.uuid4()), "kind": kind, "payload": payload}
+
+        first, other, corrected = record(1), record(2), record(3)
+        w.mp.setattr(store, "persist_synced_operation", fails)
+        answer = await w.ok("a", "POST", SYNC, {"operations": [first]})
+        assert answer["op_status"] == {first["op_id"]: "queued"}
+        answer = await w.ok("nobody", "POST", SYNC, {"operations": [other]})
+        assert answer["superseded"] == 0 and answer["queued"] == 1
+        # The author's own newer record does replace the waiting one.
+        answer = await w.ok("a", "POST", SYNC, {"operations": [corrected]})
+        assert answer["superseded"] == 1
+        w.mp.setattr(store, "persist_synced_operation", keep)
+        for who in ("nobody", "a", "nobody", "a"):
+            await w.ok(who, "POST", SYNC, {"operations": []})
+        stored = await w.admin.fetch(
+            "SELECT op_id, user_id FROM offline_synced_operations WHERE tenant_id = $1::uuid",
+            w.tenant,
+        )
+        assert {str(row["op_id"]): str(row["user_id"]) for row in stored} == {
+            other["op_id"]: w.sub["nobody"],
+            corrected["op_id"]: w.sub["a"],
+        }
 
     _run(monkeypatch, flag, case)
 
