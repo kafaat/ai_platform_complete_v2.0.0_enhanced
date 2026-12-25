@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import time
-from collections import deque
+from collections import Counter, deque
 from datetime import UTC, datetime
 from urllib.parse import urljoin, urlsplit
 
@@ -116,6 +117,120 @@ def crawl(client, endpoint, payload, limiter, token=None, max_pages=10000):
     raise ValueError("pagination budget exhausted; result incomplete")
 
 
+_NAME = re.compile(
+    r"(S2[A-Z])_MSI(L1C|L2A)_(\d{8}T\d{6})_N(\d{4})_R(\d{3})_T(\d{2}[A-Z]{3})_(\d{8}T\d{6})(?:\.SAFE)?"
+)
+_PARTS = ("platform", "level", "datatake", "baseline", "orbit", "tile")
+
+
+def product_identity(item):
+    """What an item says about which Sentinel-2 product it is: (identity, contradictory).
+
+    ``name`` is the full product name when the item gives one. The other parts come from the name
+    and from the properties. The capture time is not a part: it only speaks against a name.
+    """
+    given = item.get("properties")
+    given = given if isinstance(given, dict) else {}
+    said = {part: set() for part in (*_PARTS, "name")}
+    for text in (item.get("id"), given.get("s2:product_uri")):
+        if isinstance(text, str) and (found := _NAME.fullmatch(text)):
+            said["name"].add(text.removesuffix(".SAFE"))
+            for part, value in zip(_PARTS, found.groups(), strict=False):
+                said[part].add(value)
+
+    def tell(part, key, pattern, form):
+        value = given.get(key)
+        if type(value) in (str, int) and (found := re.fullmatch(pattern, str(value).upper())):
+            said[part].add(form(*found.groups()))
+
+    tell("platform", "platform", r"SENTINEL-(2[A-Z])", "S{}".format)
+    tell("level", "s2:product_type", r"S2MSI(1C|2A)", "L{}".format)
+    tell("orbit", "sat:relative_orbit", r"(\d{1,3})", lambda n: n.zfill(3))
+    tell("tile", "grid:code", r"MGRS-(\d{2}[A-Z]{3})", str)
+    tell("baseline", "s2:processing_baseline", r"(\d{2})\.(\d{2})", "{}{}".format)
+    take = r"G(S2[A-Z])_(\d{8}T\d{6})_\d{6}_N(\d{2})\.(\d{2})"
+    tell("platform", "s2:datatake_id", take, lambda sat, *_: sat)
+    tell("datatake", "s2:datatake_id", take, lambda _, start, *__: start)
+    tell("baseline", "s2:datatake_id", take, lambda _, __, *n: "".join(n))
+    contradictory = any(len(values) > 1 for values in said.values())
+    identity = {part: min(values) for part, values in said.items() if len(values) == 1}
+    try:
+        seen = datetime.fromisoformat(given["datetime"].replace("Z", "+00:00"))
+        start = datetime.strptime(identity["datatake"], "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
+        # A datatake lasts minutes; the time of a tile lies in it or shortly after its start.
+        contradictory |= bool(seen.tzinfo) and not -60 <= (seen - start).total_seconds() <= 7200
+    except (KeyError, AttributeError, ValueError, OverflowError):
+        pass
+    return identity, contradictory
+
+
+def reconcile(old, new):
+    """For each product of ``old`` its counterpart in ``new``, or why there is none.
+
+    MATCHED needs the same product name, or every part of the identity, and one candidate only.
+    Captures at the same time are never matched for that.
+    """
+
+    def complete(identity):
+        return all(part in identity for part in _PARTS)
+
+    def same(a, b, parts=_PARTS):
+        return all(a[part] == b[part] for part in parts)
+
+    def is_product(a, b):
+        return a["name"] == b["name"] if "name" in a and "name" in b else same(a, b)
+
+    def described(catalogue):
+        return {key: product_identity(item) for key, item in catalogue.items()}
+
+    ours, theirs = described(old), described(new)
+    known = {k: i for k, (i, odd) in theirs.items() if complete(i) and not odd}
+    vague = [k for k in theirs if k not in known]
+
+    def answer(identity, contradictory):
+        if contradictory:
+            return "UNRESOLVED", "IDENTITY_CONTRADICTORY", []
+        if not complete(identity):
+            return "UNRESOLVED", "IDENTITY_INCOMPLETE", []
+        found = [k for k, i in known.items() if is_product(identity, i)]
+        twins = [
+            i for i, odd in ours.values() if complete(i) and not odd and is_product(identity, i)
+        ]
+        if len(found) > 1 or (found and len(twins) > 1):
+            return "AMBIGUOUS", "SEVERAL_CANDIDATES", found
+        if found:
+            named = "name" in identity and "name" in known[found[0]]
+            reason = "SAME_PRODUCT_NAME" if named else "SAME_ACQUISITION_AND_PROCESSING"
+            return "MATCHED", reason, found
+        capture = [part for part in _PARTS if part != "baseline"]
+        found = [k for k, i in known.items() if same(identity, i, capture)]
+        if found:
+            return "AMBIGUOUS", "ONLY_ANOTHER_PROCESSING", found
+        # One of those that do not say what they are may be the product.
+        if vague:
+            return "UNRESOLVED", "CANDIDATE_WITHOUT_IDENTITY", vague
+        return "ABSENT", "NO_SUCH_PRODUCT", []
+
+    rows = []
+    for key in sorted(ours, key=str):
+        status, reason, found = answer(*ours[key])
+        rows.append(
+            {
+                "item": list(key),
+                "status": status,
+                "reason": reason,
+                "candidates": [list(k) for k in found],
+                "missing": [part for part in _PARTS if part not in ours[key][0]],
+            }
+        )
+    counts = Counter(row["status"] for row in rows)
+    return {
+        "products": rows,
+        "counts": dict(counts),
+        "all_matched": bool(rows) and counts["MATCHED"] == len(rows),
+    }
+
+
 def compare(old, new):
     """URLs may legitimately differ; expose metadata deltas for review."""
 
@@ -168,11 +283,16 @@ def compare(old, new):
 
     common = old.keys() & new.keys()
     changed = [list(k) for k in sorted(common) if fingerprint(old[k]) != fingerprint(new[k])]
+    products = reconcile(old, new)
     return {
+        "products": products,
         "old_count": len(old),
         "new_count": len(new),
         "old_only": [list(k) for k in sorted(old.keys() - new.keys())],
         "new_only": [list(k) for k in sorted(new.keys() - old.keys())],
         "metadata_changed": changed,
-        "correctness_pass": bool(common) and old.keys() == new.keys() and not changed,
+        "correctness_pass": bool(common)
+        and old.keys() == new.keys()
+        and not changed
+        and not products["counts"].get("AMBIGUOUS"),
     }

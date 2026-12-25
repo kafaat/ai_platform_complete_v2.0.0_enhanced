@@ -37,7 +37,16 @@ next-body replacement/merge, duplicate IDs, loops and cross-origin links are tes
 
 Reports compare `(collection,id)`, capture dates and asset declarations. Different
 asset URLs are allowed because hosts may change; pixel accessibility is explicitly
-`NOT_MEASURED`. Review metadata differences and paired acquisition timing before
+`NOT_MEASURED`.
+
+`products` says, for every product of the old catalogue, which one of the new catalogue it is:
+`MATCHED` (same product name, or the same satellite, level, datatake, baseline, orbit and tile, and
+a single candidate), `AMBIGUOUS` (several candidates, or only another processing of the capture),
+`UNRESOLVED` (the item, or a possible counterpart, does not say or contradicts what it is) or
+`ABSENT`. Captures at the same time are never matched for that alone. An ambiguous product fails the
+comparison; read `all_matched` before adopting a catalogue whose items are named differently.
+
+Review metadata differences and paired acquisition timing before
 attributing changes to a provider. Do not switch production from this report alone.
 
 ## 2. VRT windows and NDVI
