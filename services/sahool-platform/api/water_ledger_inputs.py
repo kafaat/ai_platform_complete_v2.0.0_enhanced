@@ -397,14 +397,17 @@ def _rain_unknown(day_before) -> bool:
     return "precipitation_assumed_zero" in notes
 
 
-def _anchor_notes(start: MeasuredStart, day_before) -> list[str]:
+def _anchor_notes(start: MeasuredStart, day_before, taw_mm: float) -> list[str]:
     """The notes of a day anchored on ``start``, against the day before as it is stored now."""
     notes = [CALIBRATED_ANCHOR_NOTE, start.note()]
     if _rain_unknown(day_before):
         notes.append(CALIBRATED_RAIN_UNKNOWN_NOTE)
     if day_before is not None:
         gap = balance_disagreement(
-            _finite(day_before["depletion_mm"]), start.depletion_mm, start.uncertainty_mm
+            _finite(day_before["depletion_mm"]),
+            start.depletion_mm,
+            start.uncertainty_mm,
+            taw_mm=taw_mm,
         )
         if gap.get("disagrees"):
             notes.append(_DISAGREES_NOTE)
@@ -527,7 +530,7 @@ def rebuild_ledger_row(
         notes = [n for n in notes if not _is_anchor_note(n)]
         if anchor_withdrawn is None:
             start_depletion_mm = measured.depletion_mm
-            notes = [*_anchor_notes(measured, day_before), *unchecked, *notes]
+            notes = [*_anchor_notes(measured, day_before, taw_mm), *unchecked, *notes]
         else:
             notes.append(
                 _reason(CALIBRATED_WITHDRAWN_NOTE, measured.depletion_mm, anchor_withdrawn)
@@ -1154,18 +1157,22 @@ def depletion_from_vwc(corrected_vwc_pct, *, field_capacity, wilting_point, taw_
 DRIFT_FLOOR_MM = 5.0
 
 
-def balance_disagreement(chain_mm, sensor_mm, sensor_uncertainty_mm) -> dict:
+def balance_disagreement(chain_mm, sensor_mm, sensor_uncertainty_mm, *, taw_mm) -> dict:
     """SM-08: does the carried balance disagree with the calibrated sensor beyond 2 sigma?
 
     A disagreement flags the probe (drift, salt, contact, displacement) or the balance (missed
     irrigation, rain) for a field check. It never changes the calibration: that needs new
     reference samples and a specialist's approval.
+
+    Both figures lie between 0 and ``taw_mm``. A limit that wide would call every pair of them
+    equal, so the probe is too coarse to say anything of the balance: nothing was compared.
     """
     chain, sensor, sigma = _num(chain_mm), _num(sensor_mm), _num(sensor_uncertainty_mm)
-    if None in (chain, sensor, sigma) or min(chain, sensor, sigma) < 0:
+    taw = _num(taw_mm)
+    if None in (chain, sensor, sigma, taw) or min(chain, sensor, sigma) < 0:
         return {"compared": False}
     limit = max(2.0 * sigma, DRIFT_FLOOR_MM)
-    if not math.isfinite(limit):
+    if not limit < taw:
         return {"compared": False}
     gap, limit = round(chain - sensor, 2), round(limit, 2)
     return {"compared": True, "gap_mm": gap, "limit_mm": limit, "disagrees": abs(gap) > limit}
@@ -1601,8 +1608,9 @@ def _not_used(refusal: str, *, stated: bool = True, gone: Sequence[str] = ()) ->
 async def _start_refusal(conn, day, start: MeasuredStart, read=_read) -> Withdrawal:
     """Does the evidence stored now still let ``start`` begin the day?
 
-    Refused now (superseded, or a later stop) is withdrawn. A reading no longer stored at all is
-    not evidence against it. One that cannot be read is still compared with the last stop.
+    Refused now (superseded, a later stop, no approved calibration for it any more) is withdrawn.
+    A reading no longer stored at all is not evidence against it. One that cannot be read is still
+    compared with the last stop.
     A reason found holds whatever was not read; without one, ``unread`` says none can be ruled out.
     """
     window, _water = await _anchor_window(conn, day, read)
@@ -1615,6 +1623,13 @@ async def _start_refusal(conn, day, start: MeasuredStart, read=_read) -> Withdra
         )
         why = refused if refused != "no_sensor_reading" else None
         not_read = not_read or (reading or {}).get("unread", False)
+        if reading is not None and "source_id" in reading:
+            rows = await read(conn, "fetch", SENSOR_CALIBRATIONS_SQL, *day[:2], PRODUCT_TYPE)
+            if rows is _UNREAD:
+                not_read = True
+            else:
+                record, refused = select_calibration(_numbers(reading), _calibrations(rows))
+                why = None if record else refused
     return Withdrawal(why, window.unbooked, not_read)
 
 
@@ -1685,6 +1700,24 @@ async def _start_kept(conn, day, failure: str) -> tuple[float | None, dict]:
     }
 
 
+def _calibrations(rows) -> list[dict]:
+    return [
+        {
+            **dict(r),
+            "payload": json.loads(r["payload"]) if isinstance(r["payload"], str) else r["payload"],
+        }
+        for r in rows
+    ]
+
+
+def _numbers(reading: dict) -> dict:
+    """The stored reading with its numeric columns as floats."""
+    return reading | {
+        key: float(reading[key]) if reading[key] is not None else None
+        for key in ("value", "depth_from_cm", "depth_to_cm")
+    }
+
+
 async def _calibrated_sensor_prior(conn, day, zone):
     rows = await conn.fetch(SENSOR_CALIBRATIONS_SQL, *day[:2], PRODUCT_TYPE)
     if not rows:
@@ -1698,17 +1731,7 @@ async def _calibrated_sensor_prior(conn, day, zone):
     reading, why_not = await _sensor_reading(conn, day, window)
     if reading is None:
         return _not_used(why_not)
-    records = [
-        {
-            **dict(r),
-            "payload": json.loads(r["payload"]) if isinstance(r["payload"], str) else r["payload"],
-        }
-        for r in rows
-    ]
-    reading["value"] = float(reading["value"]) if reading["value"] is not None else None
-    for key in ("depth_from_cm", "depth_to_cm"):
-        reading[key] = float(reading[key]) if reading[key] is not None else None
-    prior, trace = calibrated_prior_depletion(reading, records, zone)
+    prior, trace = calibrated_prior_depletion(_numbers(reading), _calibrations(rows), zone)
     if prior is None:
         return _not_used(trace["reason"])
     start = MeasuredStart(

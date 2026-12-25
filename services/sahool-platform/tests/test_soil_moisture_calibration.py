@@ -121,7 +121,21 @@ def test_a_calibration_error_above_the_whole_range_anchors_no_balance(rmse, used
     [(-1.0, 12.0, 1.0), (20.0, -1.0, 1.0), (20.0, 10.0, -1.0), (20.0, 10.0, 1.7e308)],
 )
 def test_impossible_values_are_not_reported_as_agreeing(chain, sensor, sigma):
-    assert balance_disagreement(chain, sensor, sigma) == {"compared": False}
+    assert balance_disagreement(chain, sensor, sigma, taw_mm=90.0) == {"compared": False}
+
+
+@pytest.mark.parametrize(("sigma", "compared"), [(44.9, True), (45.0, False), (600.0, False)])
+def test_a_probe_too_coarse_for_the_root_zone_neither_agrees_nor_disagrees(sigma, compared):
+    """Two depletions are never further apart than the zone holds: 90 mm here."""
+    out = balance_disagreement(90.0, 0.0, sigma, taw_mm=90.0)
+    assert out["compared"] is compared
+    assert irrigation_response(30.0, out)["checked"] is compared
+
+
+def test_a_measured_start_without_error_is_a_start():
+    start = replace(START, uncertainty_mm=0.0)
+    row = {"decision": "auto:prior_depletion_from_calibrated_sensor;" + start.note()}
+    assert measured_start(row) == start
 
 
 def test_readings_beyond_the_hydraulic_limits_are_clipped_and_said():
@@ -273,10 +287,10 @@ def test_a_device_index_maps_to_volumetric_content_through_its_field_calibration
 
 
 def test_a_balance_far_from_the_calibrated_probe_is_flagged_not_recalibrated():
-    near = balance_disagreement(60.0, 57.0, 10.2)
-    far = balance_disagreement(85.0, 57.0, 10.2)
+    near = balance_disagreement(60.0, 57.0, 10.2, taw_mm=90.0)
+    far = balance_disagreement(85.0, 57.0, 10.2, taw_mm=90.0)
     assert near["disagrees"] is False and far["disagrees"] is True and far["limit_mm"] == 20.4
-    assert balance_disagreement(None, 57.0, 10.2) == {"compared": False}
+    assert balance_disagreement(None, 57.0, 10.2, taw_mm=90.0) == {"compared": False}
     entry = compute_daily_ledger_entry(
         prev_depletion_mm=57.0,
         taw_mm=90.0,
@@ -303,7 +317,7 @@ def test_a_balance_far_from_the_calibrated_probe_is_flagged_not_recalibrated():
 )
 def test_the_soil_response_to_yesterdays_irrigation_is_named(balance_mm, probe_mm, verdict):
     """SM-07: the calibrated probe's next-morning reading against the balance after watering."""
-    out = irrigation_response(30.0, balance_disagreement(balance_mm, probe_mm, 5.0))
+    out = irrigation_response(30.0, balance_disagreement(balance_mm, probe_mm, 5.0, taw_mm=90.0))
     assert out["checked"] and out["verdict"] == verdict
     entry = compute_daily_ledger_entry(
         prev_depletion_mm=probe_mm,
@@ -320,7 +334,7 @@ def test_the_soil_response_to_yesterdays_irrigation_is_named(balance_mm, probe_m
 
 
 def test_no_response_check_without_irrigation_or_without_a_comparison():
-    compared = balance_disagreement(20.0, 50.0, 5.0)
+    compared = balance_disagreement(20.0, 50.0, 5.0, taw_mm=90.0)
     assert irrigation_response(0.0, compared) == {"checked": False}
     assert irrigation_response(None, compared) == {"checked": False}
     assert irrigation_response(30.0, {"compared": False}) == {"checked": False}

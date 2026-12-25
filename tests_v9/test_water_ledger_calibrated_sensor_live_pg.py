@@ -1043,10 +1043,8 @@ async def test_an_unreadable_table_across_midnight_costs_no_start_and_hides_no_r
                 day = rows[field][_D1]
                 assert _start(day) == 57.0 and not _stated(day), day["decision"]
                 assert day["depletion_mm"] == before[field][_D1]["depletion_mm"]
-                # A past day's evidence is all but the calibration: without that it is checked.
-                checked = rows is outage and table == "soil_regional_calibrations"
-                assert day["confidence"] == (0.7 if checked else 0.4)
-                assert ("calibrated_sensor_not_checked:" in day["decision"]) is not checked
+                assert day["confidence"] == 0.4
+                assert "calibrated_sensor_not_checked:" in day["decision"]
         # The valve's 30 mm are in no figure of N-1: known at once, unless it is that table.
         assert (_start(outage[soaked][_D1]) is None) is (table != "irrigation_runs")
 
@@ -1217,6 +1215,36 @@ async def test_a_calibration_deleted_during_the_day_says_why_the_start_went(monk
                 rows[field][_D0]["depletion_mm"] + day["etc_mm"], abs=0.011
             )
             assert not _stated(rows[never][_D1])
+
+
+async def test_a_past_start_goes_with_the_approval_of_its_calibration(monkeypatch):
+    """The day is over and is not measured again: its start stands on the stored evidence."""
+    async with _Season(monkeypatch) as w:
+        kept, deleted, revoked = [await w.start() for _ in range(3)]
+        for field in (kept, deleted, revoked):
+            await w.read(field, _clock(_D0, 20))
+        await w.run(_D0)
+        await w.run(_D1)
+        before = await w.rows()
+        table = "soil_regional_calibrations"
+        await w.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", deleted)
+        await w.admin.execute(
+            f"UPDATE {table} SET status = 'rejected' WHERE field_id = $1", revoked
+        )
+        for hour in (6, 12):
+            await w.run(_D2, hour)
+            rows = await w.rows()
+            assert _start(rows[kept][_D1]) == 57.0
+            for field, why in ((deleted, "no_calibration"), (revoked, "calibration_not_approved")):
+                day = rows[field][_D1]
+                assert _stated(day) == [f"{_WITHDRAWN}57.0:{why}"] and _start(day) is None
+                assert day["depletion_mm"] == pytest.approx(
+                    rows[field][_D0]["depletion_mm"] + day["etc_mm"], abs=0.011
+                )
+                assert day["depletion_mm"] != before[field][_D1]["depletion_mm"]
+                assert rows[field][_D2]["depletion_mm"] == pytest.approx(
+                    day["depletion_mm"] + rows[field][_D2]["etc_mm"], abs=0.011
+                )
 
 
 async def test_another_tenants_correction_does_not_withdraw_the_start(monkeypatch):

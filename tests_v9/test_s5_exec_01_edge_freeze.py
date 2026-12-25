@@ -21,14 +21,14 @@ def test_frozen_runtime_surface_and_legacy_receipt_are_stable():
     data = mod.build()
     # The authority-bearing migration surface is unchanged even though end-state tests and
     # destination-service witnesses have legitimately grown since the original freeze.
-    assert data["runtime_migration_surface_counts"] == {"total": 31, "reads": 25, "writes": 6}
+    assert data["runtime_migration_surface_counts"] == {"total": 30, "reads": 24, "writes": 6}
     assert data["frozen_runtime_migration_surface_counts"] == {
-        "total": 31,
-        "reads": 25,
+        "total": 30,
+        "reads": 24,
         "writes": 6,
     }
     assert data["runtime_migration_surface_fingerprint_sha256"] == (
-        "bb8565c7a42368ee57cb01a3b4ec42dec1d2b5c676425b6b62b45df38d7ef7a7"
+        "bcbc9575ee31658c657afc81763af63a503cfeb50d2f57d12046d4a4a57c37e7"
     )
     assert (
         data["runtime_migration_surface_fingerprint_sha256"]
