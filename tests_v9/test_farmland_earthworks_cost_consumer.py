@@ -255,3 +255,24 @@ def _design(partial=False):
     for key in ("outer", "boundary_crs", "currency", "unit_rates"):
         del survey[key]
     return {"levelling_design": {**survey, "field_id": "pivot-a"}}
+
+
+@pytest.mark.parametrize(
+    "interval, half_width, accepted",
+    [(1, 2.5, False), (0.5, 0.5, False), (2, 9, False), (10, 100, True)],
+)
+def test_a_section_asks_for_no_more_samples_than_its_limit(interval, half_width, accepted):
+    from api.feasibility_models import SectionLine
+    from pydantic import ValidationError
+
+    line = {
+        "start": [500050.0, 1700050.0],
+        "end": [500950.0, 1700050.0],
+        "interval_m": float(interval),
+        "half_width_m": float(half_width),
+    }
+    if accepted:
+        assert SectionLine(**line).interval_m == interval
+    else:
+        with pytest.raises(ValidationError, match="excessive section"):
+            SectionLine(**line)

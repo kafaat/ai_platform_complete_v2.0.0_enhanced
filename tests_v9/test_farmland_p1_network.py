@@ -138,3 +138,40 @@ def test_hourly_main_rejects_mismatched_terminal_field():
     data["pivots"][0]["field_id"] = "south"
     with pytest.raises(ValueError, match="one field"):
         run(data)
+
+
+def test_a_well_too_weak_to_represent_is_not_reported_as_zero():
+    from api.irrigation_network import PumpingTest
+
+    well = PumpingTest(
+        source_ref="t-1",
+        duration_min=1.0,
+        static_level_m=0.0,
+        pumping_level_m=1e8,
+        discharge_m3_h=5e-324,
+    )
+    with pytest.raises(ValueError, match="outside numeric range"):
+        well.result()
+
+
+def test_a_concentration_too_small_to_represent_is_not_reported_as_zero():
+    from shared.precision_agriculture.nutrient_units import concentration_mg_l
+
+    assert concentration_mg_l(0, 5) == 0
+    with pytest.raises(ValueError, match="outside numeric range"):
+        concentration_mg_l(5e-324, 1e9)
+
+
+@pytest.mark.parametrize("limit, exceeds", [(99.9, True), (100.0, False), (100.1, False)])
+def test_a_concentration_at_its_limit_does_not_exceed_it(limit, exceeds):
+    from api.irrigation_engineering_workspace import FertigationScenario, IrrigationSystemType
+
+    scenario = FertigationScenario(
+        recipe_ref="synthetic",
+        nitrogen_kg=1.0,
+        injection_fraction=0.5,
+        max_concentration_mg_l=limit,
+    )
+    told = scenario.estimate(IrrigationSystemType.DRIP, 20.0)
+    assert told["concentration_mg_l"] == 100.0
+    assert told["exceeds_declared_limit"] is exceeds

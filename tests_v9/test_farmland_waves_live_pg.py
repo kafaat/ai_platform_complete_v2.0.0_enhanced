@@ -251,7 +251,9 @@ async def test_levelling_never_reads_another_tenants_field(farm):
 
 
 # A boundary that crosses itself, or is no GeoJSON, cannot be stored: the database refuses it.
-@pytest.mark.parametrize("case", ["none", "multi", "other_zone", "south", "point"])
+@pytest.mark.parametrize(
+    "case", ["none", "multi", "other_zone", "zone_to_the_west", "south", "point"]
+)
 async def test_a_boundary_that_cannot_be_projected_is_refused_by_name(farm, case):
     good = await farm.boundary()
     ring = good["coordinates"][0]
@@ -261,6 +263,10 @@ async def test_a_boundary_that_cannot_be_projected_is_refused_by_name(farm, case
         "other_zone": {
             "type": "Polygon",
             "coordinates": [[[x + 6, y] for x, y in ring]],
+        },
+        "zone_to_the_west": {
+            "type": "Polygon",
+            "coordinates": [[[x - 6, y] for x, y in ring]],
         },
         "south": {"type": "Polygon", "coordinates": [[[x, -y] for x, y in ring]]},
         "point": {"type": "Point", "coordinates": ring[0]},
@@ -497,6 +503,20 @@ async def test_a_mark_on_the_edge_belongs_to_the_field_within_its_accuracy(farm,
         for i, (x, y) in enumerate(marks)
     )
     assert (await farm.post(farm.owner, body)).status_code == status
+
+
+@pytest.mark.parametrize(
+    "mark", [(499950, 1700000), (501080, 1700500), (500000, 1700560)], ids=["west", "east", "north"]
+)
+async def test_a_mark_in_line_with_an_edge_but_past_its_corner_is_outside(farm, mark):
+    """The distance is to the edge as far as it goes, not to the line it lies on."""
+    field = await farm.add_field(await farm.boundary())
+    body = design(field)
+    body["levelling_design"]["survey_csv"] += (
+        f"PAST,{mark[0]},{mark[1]},101,EPSG:32638,"
+        "rtk_fixed,0.01,0.015,2026-11-20T08:00:00+03:00,1.8,BASE-A,EGM2008\n"
+    )
+    assert (await farm.post(farm.owner, body)).status_code == 422
 
 
 async def test_a_mark_inside_a_hole_is_not_in_the_field(farm):

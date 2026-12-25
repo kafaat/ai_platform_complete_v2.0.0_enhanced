@@ -410,3 +410,20 @@ def test_the_farmers_line_says_assumed_when_either_input_was(owner_builders, gyp
     line = _reclamation_line(block)
     assumed = "synthetic" in (gypsum, land)
     assert ("افتراضية" in line, "مدخلة يدويًا" in line) == (assumed, not assumed), line
+
+
+def test_a_pack_the_evidence_would_overfill_goes_without_it():
+    """The projection is kept whole or left out; it must not cost the farmer the whole answer."""
+    from api.field_context import _CONTEXT_MAX_BYTES, apply_final_context_budget
+
+    def pack(note):
+        evidence = {"x": "y" * 1500}
+        return {"provenance": {"note": "z" * note}, "reclamation_evidence": evidence}
+
+    kept, _, _ = apply_final_context_budget(pack(1000))
+    assert kept["reclamation_evidence"] == {"x": "y" * 1500}
+    for note in (34_000, 34_500, 35_000):
+        assert len(str(pack(note))) > _CONTEXT_MAX_BYTES - 500
+        full, _, _ = apply_final_context_budget(pack(note))
+        assert "reclamation_evidence" not in full
+        assert full["provenance"]["note"] == "z" * note
