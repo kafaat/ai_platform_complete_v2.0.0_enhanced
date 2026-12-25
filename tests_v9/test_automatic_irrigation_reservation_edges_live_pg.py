@@ -1,7 +1,7 @@
 """Cases of the automatic irrigation reservation that its other tests leave open.
 
-Each fails on one small fault in the reservation that every other test passes with. They came
-with the independent lab's receipt for the carrier that merged the reservation (PR 2053).
+Each closes a gap: a small fault in the reservation that the lab's selected tests did not
+notice. They came with the independent lab's receipt for the carrier that merged the reservation (PR 2053).
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ from test_automatic_irrigation_reservation_live_pg import (  # noqa: F401
     auto,
     manual_live,
 )
+from test_manual_irrigation_reservation_live_pg import _until_waiting
 
 pytestmark = pytest.mark.integration
 KEPT = ["reserved", "reserved"]
@@ -151,7 +152,9 @@ async def test_a_zone_label_of_two_fields_resolves_to_neither(auto):  # noqa: F8
 
 
 async def test_a_run_booked_after_the_decision_was_made_stops_it(auto):  # noqa: F811
-    """The run ended and was recorded before the decision, but its volume was booked after it."""
+    """The run ended and was recorded before the decision, but its volume was booked after it.
+
+    A row stored unbooked keeps its creation time when a later pass books it."""
     ctx = auto
     await _budget(ctx, "2500")
     first = ctx["owner"].authorize(ctx["f1"])
@@ -161,16 +164,18 @@ async def test_a_run_booked_after_the_decision_was_made_stops_it(auto):  # noqa:
     assert (await run.record())["water_reservation"]["status"] == "settled"
     async with ctx["admin"].transaction():
         await ctx["admin"].execute("SET LOCAL session_replication_role = replica")
-        await ctx["admin"].execute(
-            "UPDATE as_applied_irrigation_runs SET created_at = created_at - interval '4 minutes'"
-            " WHERE tenant_id = $1",
-            ctx["tenant"],
-        )
+        for table in ("as_applied_irrigation_runs", "irrigation_water_ledger_reconciliations"):
+            await ctx["admin"].execute(
+                f"UPDATE {table} SET created_at = created_at - interval '4 minutes'"
+                " WHERE tenant_id = $1",
+                ctx["tenant"],
+            )
     between = (datetime.now(UTC) - 2 * MINUTE).isoformat()  # ended -5, recorded -4, booked now
     assert await _refused(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=between)) == STALE
 
 
 async def test_the_platforms_own_balance_does_not_free_the_field(auto):  # noqa: F811
+    """Two checks refuse this dose; the test fails only when both are gone."""
     ctx = auto
     await _budget(ctx, "2500")
     from api.water_ledger_auto import _LEGACY_AS_APPLIED_DECISIONS
@@ -189,7 +194,10 @@ async def test_the_platforms_own_balance_does_not_free_the_field(auto):  # noqa:
 async def test_a_zero_the_meter_did_not_prove_is_still_a_dose(auto):  # noqa: F811
     ctx = auto
     await _budget(ctx, "2500")
-    first, second = (ctx["owner"].authorize(ctx["f1"]) for _ in range(2))
+    # the second window starts after the first ends, so only the unproven zero can refuse it
+    ends, starts = ((datetime.now(UTC) + hours * HOUR).isoformat() for hours in (2, 3))
+    first = ctx["owner"].authorize(ctx["f1"], planned_end=ends)
+    second = ctx["owner"].authorize(ctx["f1"], planned_start=starts)
     await _execute(ctx, first)
     run = await Run(ctx, first).start()
     await _flow(run, *((minute, 0.0) for minute in range(16)))
@@ -325,7 +333,7 @@ async def test_an_estimate_settles_nothing(auto):  # noqa: F811
             reconciliation={"applied_volume_m3": 100, "status": "reconciled", "truth": {}},
             quality="provisional_planned",
         )
-    assert out["status"] != "settled", out
+    assert out["status"] == "provisional_unconfirmed", out
 
 
 async def test_two_hydraulic_targets_refuse_by_name(auto):  # noqa: F811
@@ -494,20 +502,28 @@ async def test_an_unreserved_run_counts_in_its_own_period_alone(auto, monkeypatc
 
 
 async def test_a_settlement_waits_for_the_same_authorization(auto):  # noqa: F811
-    """While another transaction decides this authorization's water, its settlement reads nothing."""
-    from api.irrigation_automatic_reservation import _lock_authorization
+    """The settlement decides on what the other transaction left, not on what it read before."""
+    from api.irrigation_automatic_reservation import _cancel_group, _lock_authorization
 
     ctx = auto
     await _budget(ctx, "2500")
     run = await Run(ctx, await _dispatched(ctx)).start()
     await run.metered(450)
     async with ctx["admin"].transaction():
+        await _scope(ctx["admin"], ctx["tenant"])
         await _lock_authorization(ctx["admin"], str(ctx["tenant"]), run.authorization)
         settling = asyncio.create_task(run.record())
-        done, _ = await asyncio.wait({settling}, timeout=3)
-        assert not done
-    assert (await settling)["water_reservation"]["status"] == "settled"
-    assert (await _balance(ctx))[0] == 450
+        await _until_waiting(settling)
+        released = await _cancel_group(
+            ctx["admin"],
+            tenant_id=str(ctx["tenant"]),
+            dispatch_authorization_id=run.authorization,
+            reason="test",
+        )
+        assert len(released) == 2
+    out = (await settling)["water_reservation"]
+    assert out["status"] == "use_unbooked_no_live_reservation"
+    assert float(out["volume_m3"]) == 450
 
 
 async def test_an_assignment_that_had_ended_does_not_silence_the_graph(auto, monkeypatch):  # noqa: F811
