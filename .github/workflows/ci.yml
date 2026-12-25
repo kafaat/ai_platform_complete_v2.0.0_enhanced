@@ -2488,7 +2488,7 @@ jobs:
           AQUIFER_BUDGET_CERTIFICATION_REQUIRED: "1"
           AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py tests_v9/test_hourly_mpc_owner_scope_live_pg.py tests_v9/test_manual_irrigation_reservation_live_pg.py tests_v9/test_automatic_irrigation_reservation_live_pg.py tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py tests_v9/test_hourly_mpc_owner_scope_live_pg.py tests_v9/test_manual_irrigation_reservation_live_pg.py tests_v9/test_automatic_irrigation_reservation_live_pg.py tests_v9/test_automatic_irrigation_reservation_edges_live_pg.py tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # What the hourly route stores (net depths, pumped volumes) is read back by the economics
       # reader, F8's reader and the feasibility route; a row that contradicts itself is hidden

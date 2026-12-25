@@ -3622,3 +3622,30 @@ async def test_a_payload_json_cannot_carry(runtime, world, manual, bad):
     assert json.loads(raw, parse_constant=no_constant)["payload"] == {}
     [row] = await _rows(tenant)
     assert (row["delivery_state"], json.loads(row["payload"])) == ("published", {"by": "a\\u0000"})
+
+
+@pytest.mark.parametrize("answer_takes, sent", [(0.0, 1), (2.2, 0)])
+async def test_a_slow_claim_answer_uses_up_the_claim(
+    runtime,
+    world,
+    dispatch,
+    monkeypatch,
+    answer_takes,
+    sent,  # noqa: F811
+):
+    """decision-service may grant the claim at once and answer late: the claim is that old."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "OPEN_CLAIM_MAX_AGE_SEC", 2.0)
+
+    class _Answer(dict):
+        waited = False
+
+        def __bool__(self):  # read by the fixture while it builds the answer to the claim
+            if not self.waited:
+                self.waited = True
+                time.sleep(answer_takes)
+            return True
+
+    out = await dispatch(tenant, _item(device, "open", {"duration_sec": 60}), claim=_Answer())
+    assert len(out.claims) == 1 and len(_Broker.published) == sent, out.receipts
