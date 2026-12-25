@@ -685,3 +685,60 @@ def test_a_command_without_its_number_is_an_opening_of_its_own():
         now=RUN_AT,
     )
     assert found == {"1": "booked", "?": "OPENING_NOT_MEASURED"}
+
+
+# ── ADR-0058 §12: what a person may state about held water ─────────────────────────────────
+@pytest.mark.parametrize(
+    "said,fine",
+    [
+        ({"opened": False}, True),
+        ({"opened": True, "used_m3": 0, "basis": "meter"}, True),
+        ({"opened": True, "used_m3": 60.5, "basis": "estimate"}, True),
+        ({"opened": False, "used_m3": 60, "basis": "meter"}, False),
+        ({"opened": True}, False),
+        ({"opened": True, "used_m3": 60}, False),
+        ({"opened": True, "used_m3": -1, "basis": "meter"}, False),
+        ({"opened": True, "used_m3": float("nan"), "basis": "meter"}, False),
+        ({"opened": False, "valve_checked_closed": False}, False),
+        ({"opened": False, "note": "          "}, False),
+        ({"opened": False, "note": "dry and shut\x00"}, False),
+        ({"opened": False, "stated_by": "somebody else"}, False),
+    ],
+)
+def test_a_statement_says_what_was_found_and_nothing_that_contradicts_it(said, fine):
+    from api.irrigation_models import ReconcileIrrigationRunRequest
+    from pydantic import ValidationError
+
+    base = {"execution_plan_id": "p", "valve_checked_closed": True, "note": "walked to the valve"}
+    try:
+        ReconcileIrrigationRunRequest(held_water={**base, **said})
+    except ValidationError:
+        assert not fine
+    else:
+        assert fine
+
+
+def test_the_reconcile_route_takes_a_run_or_a_statement_and_never_both():
+    from api.irrigation_models import ReconcileIrrigationRunRequest
+    from pydantic import ValidationError
+
+    said = {"execution_plan_id": "p", "valve_checked_closed": True, "opened": False}
+    said["note"] = "walked to the valve"
+    ReconcileIrrigationRunRequest(run_id="0" * 36)
+    for body in ({}, {"run_id": "0" * 36, "held_water": said}):
+        with pytest.raises(ValidationError):
+            ReconcileIrrigationRunRequest(**body)
+
+
+async def test_the_reconcile_route_hands_a_statement_to_the_settlement(monkeypatch):
+    from api.irrigation_models import ReconcileIrrigationRunRequest
+    from api.routers import irrigation_mpc
+
+    async def settle(user, said):
+        return {"user": user, "plan": said.execution_plan_id}
+
+    monkeypatch.setattr(mod, "settle_by_statement", settle)
+    said = {"execution_plan_id": "p-7", "valve_checked_closed": True, "opened": False}
+    request = ReconcileIrrigationRunRequest(held_water={**said, "note": "walked to the valve"})
+    answer = await irrigation_mpc.reconcile_irrigation_execution(request, user="u")
+    assert answer == {"user": "u", "plan": "p-7"}

@@ -43,6 +43,7 @@ from api.canonical_well_capability import (
 )
 from api.connection_lease import TenantConnectionLease
 from api.farm_scope import refuse_ungranted_write
+from api.irrigation_models import ReconcileIrrigationRunRequest
 from api.irrigation_mpc import ForecastDay
 from api.irrigation_runtime_orchestrator import orchestrate_irrigation_recommendation
 from api.irrigation_source_binding import (
@@ -765,20 +766,18 @@ async def irrigation_mpc_hourly_recommendation(
 # (v184 + irrigation_closed_loop_runtime). `tenant_id` من JWT؛ لا أمر تنفيذ — قياس بحت.
 
 
-class ReconcileIrrigationRunRequest(BaseModel):
-    """Trigger server-owned reconciliation for an already persisted execution run."""
-
-    run_id: str = Field(min_length=36, max_length=36)
-
-
 @router.post("/api/v1/irrigation/executions/reconcile")
 async def reconcile_irrigation_execution(
     req: ReconcileIrrigationRunRequest,
     user: UserSchema = Depends(get_current_user),
 ) -> dict:
-    """Derive measured as-applied truth and update the water ledger idempotently."""
+    """Derive measured as-applied truth and update the water ledger idempotently, or settle held
+    water with what a person states (``held_water``)."""
+    from api.irrigation_automatic_reservation import settle_by_statement
     from api.irrigation_closed_loop_runtime import reconcile_irrigation_run_for_user
 
+    if req.held_water is not None:
+        return await settle_by_statement(user, req.held_water)
     async with tenant_connection(user) as conn:
         async with conn.transaction():
             return await reconcile_irrigation_run_for_user(conn, run_id=req.run_id)

@@ -805,6 +805,234 @@ async def test_an_expired_open_is_listed_with_its_field(well):
     ]
 
 
+# ── settled by a person (ADR-0058, §12) ─────────────────────────────────────────────────────
+WINDOW_OVER = -24 * 60
+
+
+async def _unanswered(well, share="1000"):
+    """An opening the device never answered: nobody can tell what became of its water."""
+    await _budget(well.ctx, share)
+    run = await well.request("open")
+    assert await well.dispatch() == 1
+    await well.admin.execute(
+        "UPDATE device_commands_log SET delivery_state = 'expired', expired_at = now(),"
+        " delivery_reason = 'publication_unconfirmed' WHERE command_id = $1",
+        run["command_id"],
+    )
+    return run
+
+
+async def _agronomist(well, person="u-ops"):
+    async with well.admin.transaction():
+        await _scope(well.admin, well.ctx["tenant"])
+        await well.admin.execute("SET LOCAL session_replication_role = replica")
+        await well.admin.execute(
+            "INSERT INTO user_specialty_events (tenant_id, user_id, specialty, action,"
+            " actor_user_id, reason) VALUES ($1::uuid, $2, 'irrigation', 'grant', 'u-owner', 'holds the licence')",
+            well.tenant,
+            person,
+        )
+
+
+async def _states_it(well, run, *, now=WINDOW_OVER, tenant=None, user=None, **said):
+    from api.irrigation_automatic_reservation import settle_by_statement
+    from api.irrigation_models import HeldWaterStatement
+
+    said = {"opened": False, "note": "walked to the valve: shut and dry", **said}
+    statement = HeldWaterStatement(
+        execution_plan_id=run["plan_id"], valve_checked_closed=True, **said
+    )
+    user = user or well._user(tenant)
+    return await settle_by_statement(user, statement, now=_ago(now))
+
+
+async def _refused_statement(well, run, **said):
+    with pytest.raises(HTTPException) as refused:
+        await _states_it(well, run, **said)
+    return refused.value.status_code, refused.value.detail
+
+
+METERED = {"opened": True, "used_m3": 60, "basis": "meter"}
+
+
+async def test_a_person_who_found_the_valve_never_opened_frees_the_field_and_the_share(well):
+    run = await _unanswered(well)
+    await _agronomist(well)
+    assert await _refused_request(well) == ALREADY_HELD
+    said = await _states_it(well, run)
+    assert said["water_reservation"]["status"] == "released_as_stated"
+    assert await well.states(run) == ["cancelled", "cancelled"]
+    assert await _balance(well.ctx) == (0, 0, 1000)
+    again = await _states_it(well, run)
+    assert again["replay"] is True, "an answer that was lost"
+    assert await _refused_statement(well, run, **METERED) == (
+        409,
+        "AQUIFER_SETTLEMENT_WRITTEN_ONCE",
+    )
+    await well.request("open")
+
+
+@pytest.mark.parametrize("basis,m3", [("meter", 60), ("meter", 130), ("estimate", 101)])
+async def test_the_stated_volume_is_booked_and_the_field_waits_for_its_balance(well, basis, m3):
+    run = await _unanswered(well)
+    await _agronomist(well)
+    insert = (
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, created_by)"
+        " VALUES ($1::uuid, $2, current_date + $3::int, 12, 'u-person')"
+    )
+    # Stated before anyone knew what this opening used: it cannot hold its water.
+    await well.admin.execute(insert, well.tenant, well.field_id, 3)
+    said = await _states_it(well, run, opened=True, used_m3=m3, basis=basis)
+    water = said["water_reservation"]
+    assert (water["status"], water["quality"]) == ("settled", f"stated_by_person:{basis}")
+    assert ("AUTOMATIC_USE_EXCEEDED_RESERVATION" in water["flags"]) is (m3 > 100.1)
+    assert await _balance(well.ctx) == (m3, 0, 1000 - m3)
+    assert await _refused_request(well) == (409, "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED")
+    # A balance stated for a day before the opening holds none of its water.
+    await well.admin.execute(insert, well.tenant, well.field_id, -30)
+    assert await _refused_request(well) == (409, "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED")
+    await well.admin.execute(insert, well.tenant, well.field_id, 2)
+    assert await _refused_request(well) == (409, "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED")
+    await well.admin.execute(
+        "UPDATE water_ledger SET created_at = created_at - interval '2 minutes' WHERE field_id = $1",
+        well.field_id,
+    )
+    async with well.admin.transaction():  # time passes; the log itself is append-only
+        await well.admin.execute("SET LOCAL session_replication_role = replica")
+        await well.admin.execute(
+            "UPDATE irrigation_resource_reservation_events SET occurred_at = occurred_at"
+            " - interval '3 minutes' WHERE payload ->> 'attempt_state' = 'stated_by_person'"
+            " AND payload ->> 'field_id' = $1",
+            well.field_id,
+        )
+    await well.request("open")
+
+
+async def test_a_statement_is_refused_by_name_and_changes_nothing(well):
+    run = await _unanswered(well)
+    code, detail = await _refused_statement(well, run)
+    assert (code, detail["error"]) == (403, "specialty_required")
+    await _agronomist(well)
+    for said, answer in (
+        ({"now": 0}, (409, "RESERVED_WINDOW_NOT_OVER")),
+        (
+            {"opened": True, "used_m3": 99, "basis": "estimate"},
+            (409, "ESTIMATE_BELOW_THE_RESERVED_VOLUME"),
+        ),
+        ({"tenant": well.other}, (404, "NO_WATER_HELD_FOR_THIS_PLAN")),
+    ):
+        assert await _refused_statement(well, run, **said) == answer
+    from core.canonical_schemas import UserRole, UserSchema
+
+    viewer = UserSchema(user_id="u-ops", tenant_id=well.tenant, role=UserRole.VIEWER, name_ar="م")
+    assert (await _refused_statement(well, run, user=viewer))[0] == 403
+    assert await _refused_statement(well, {"plan_id": "nobody's"}) == (
+        404,
+        "NO_WATER_HELD_FOR_THIS_PLAN",
+    )
+    assert await well.states(run) == ["reserved", "reserved"]
+    assert await well.admin.fetchval(
+        "SELECT count(*) = 0 FROM irrigation_resource_reservation_events"
+        " WHERE payload ->> 'attempt_state' = 'stated_by_person' AND payload ->> 'field_id' = $1",
+        well.field_id,
+    )
+
+
+async def test_a_statement_never_goes_against_a_record(well):
+    """The device confirmed this one and its meter was never read."""
+    await _budget(well.ctx, "1000")
+    run, _ = await well.irrigate(_ago(60))
+    await well.sweep()
+    assert await well.states(run) == ["active", "active"]
+    await _agronomist(well)
+    assert await _refused_statement(well, run) == (409, "DEVICE_CONFIRMED_THE_OPENING")
+    said = await _states_it(well, run, **METERED)
+    assert said["water_reservation"]["status"] == "settled"
+    # A meter read later is kept beside it, and what it adds is counted on the aquifer.
+    await well.metered(_ago(62), _ago(38), 80.0)
+    late = _one(await well.sweep(), run)["water_reservation"]
+    assert late["correction"]["later_m3"] == "80.0"
+    assert late["flags"] == ["AQUIFER_SETTLEMENT_CORRECTION_REFUSED"]
+    used, _, left = await _balance(well.ctx)
+    assert (used, left) == (60, 920)
+
+
+async def test_a_statement_below_what_was_measured_is_refused(well):
+    await _budget(well.ctx, "110")
+    run, _ = await well.irrigate(_ago(60))
+    await well.metered(_ago(62), _ago(38), 130.0)
+    await well.sweep()  # above the share: booked on the field, held on the well
+    await _agronomist(well)
+    assert await _refused_statement(well, run, **METERED) == (409, "STATED_LESS_THAN_WAS_MEASURED")
+
+
+async def test_a_person_without_the_farm_learns_nothing_and_settles_nothing(well, monkeypatch):
+    run = await _unanswered(well)
+    await _agronomist(well)
+    farm = f"farm-{uuid.uuid4().hex[:8]}"
+    await well.admin.execute(
+        "INSERT INTO farms (farm_id, name, tenant_id) VALUES ($1, $1, $2::uuid)", farm, well.tenant
+    )
+    await well.admin.execute(
+        "UPDATE fields SET farm_id = $2 WHERE field_id = $1", well.field_id, farm
+    )
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
+    assert await _refused_statement(well, run) == (404, "NO_WATER_HELD_FOR_THIS_PLAN")
+    assert await well.states(run) == ["reserved", "reserved"]
+    await well.admin.execute(
+        "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+        " VALUES ($1::uuid, 'u-ops', $2, 'cert')",
+        well.tenant,
+        farm,
+    )
+    said = await _states_it(well, run)
+    assert said["water_reservation"]["status"] == "released_as_stated"
+
+
+async def test_a_statement_reads_the_reservation_after_whoever_holds_it(well):
+    """What the first one settled is what the second one sees, not what stood before it waited."""
+    from api.irrigation_automatic_reservation import _cancel_group, _lock_authorization
+
+    run = await _unanswered(well)
+    await _agronomist(well)
+    held = run["authorization_id"]
+    async with well.admin.transaction():
+        await _scope(well.admin, well.ctx["tenant"])
+        await _lock_authorization(well.admin, well.tenant, held)
+        first = await well.admin.fetchval("SELECT pg_backend_pid()")
+        second = asyncio.create_task(_refused_statement(well, run, **METERED))
+        for _ in range(100):
+            if await well.admin.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted"
+                " AND $1 = ANY(pg_blocking_pids(l.pid)))",
+                first,
+            ):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("the statement did not wait for the reservation's holder")
+        assert await _cancel_group(
+            well.admin,
+            tenant_id=well.tenant,
+            dispatch_authorization_id=held,
+            reason="cancelled by the first one",
+        )
+    assert await asyncio.wait_for(second, 20) == (409, "AQUIFER_SETTLEMENT_WRITTEN_ONCE")
+    assert await _balance(well.ctx) == (0, 0, 1000)
+
+
+async def test_two_people_who_state_it_at_once_settle_it_once(well):
+    run = await _unanswered(well)
+    await _agronomist(well)
+    answers = await asyncio.gather(
+        _states_it(well, run, **METERED), _states_it(well, run), return_exceptions=True
+    )
+    (refused,) = [a for a in answers if isinstance(a, HTTPException)]
+    assert refused.detail == "AQUIFER_SETTLEMENT_WRITTEN_ONCE"
+    used, held, left = await _balance(well.ctx)
+    assert held == 0 and used + left == 1000 and used in (0, 60)
+
+
 @pytest.mark.parametrize("reason", ["a_reason_nobody_classified", "command_id_conflict", None])
 async def test_a_refusal_that_proves_nothing_keeps_its_water_and_is_listed(
     well, monkeypatch, reason
@@ -1230,6 +1458,12 @@ async def test_an_opening_nothing_measured_keeps_the_whole_hold(well, monkeypatc
         ("delivery_state = 'expired', expired_at = now()", "OPENING_NOT_ANSWERED:expired#2"),
         ("ack_deadline = now() + interval '5 minutes'", "OPENING_WAITS_FOR_THE_DEVICE#2"),
         ("delivery_state = 'device_rejected', device_rejected_at = now()", None),
+        # Only the actuator's own proof says a failed publish never reached the broker.
+        ("delivery_state = 'publish_failed'", "OPENING_NOT_ANSWERED:publish_failed#2"),
+        (
+            "delivery_state = 'publish_failed', delivery_reason = 'something_else'",
+            "OPENING_NOT_ANSWERED:publish_failed:something_else#2",
+        ),
     ],
 )
 async def test_an_opening_the_device_did_not_confirm(well, monkeypatch, answer, why):
@@ -1239,9 +1473,12 @@ async def test_an_opening_the_device_did_not_confirm(well, monkeypatch, answer, 
     await run.opens(_ago(60))
     await run.meter((_ago(62), 0), (_ago(45), 40))
     second = await run.opens(_ago(40), minutes=0, acked=False)
-    await well.admin.execute(
-        f"UPDATE device_commands_log SET {answer} WHERE command_id = $1", second
-    )
+    async with well.admin.transaction():
+        if "publish_failed" in answer:  # v238 lets no published command become this one
+            await well.admin.execute("SET LOCAL session_replication_role = replica")
+        await well.admin.execute(
+            f"UPDATE device_commands_log SET {answer} WHERE command_id = $1", second
+        )
     live = await run.sweep()
     unanswered = why is not None and why.startswith("OPENING_NOT_ANSWERED")
     assert (live and live["reasons"]) == ([why] if unanswered else None), "said while it runs"
