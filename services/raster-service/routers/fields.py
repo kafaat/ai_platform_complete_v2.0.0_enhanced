@@ -1349,7 +1349,11 @@ async def field_timeseries(
     async def _point(date: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected
         if durable:
-            real = await _real_field_grid(field_id, index, date, grid, durable_only=True)
+            try:
+                real = await _real_field_grid(field_id, index, date, grid, durable_only=True)
+            except ConnectionError as e:
+                # Skipping this day would present an older one as the current observation.
+                raise HTTPException(503, "raster_lookup_failed") from e
         else:
             real = await _real_field_grid(field_id, index, date, grid)
         if real is None:

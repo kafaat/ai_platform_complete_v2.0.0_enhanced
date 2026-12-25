@@ -239,8 +239,11 @@ async def _resolve_field_layer(field_id: str, index: str, date: str) -> dict | N
     )
 
 
-async def read_resolved_grid(layer, field_id, index, date, grid, reader):
-    """Return the actual source alongside its grid, trying one predecessor only on COG I/O failure."""
+async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, required=False):
+    """Return the actual source alongside its grid, trying one predecessor only on COG I/O failure.
+
+    ``required``: as in ``rehydrate_field_layer_from_db``, for the predecessor's lookup.
+    """
     if not layer.get("signed_ndvi_verified"):
         return layer, await run_raster_io(reader, layer, index, date, grid)
     try:
@@ -259,6 +262,7 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader):
             logger=logger,
             object_store_module=object_store,
             unreadable_signed_uri=layer["cog_url"],
+            **({"required": True} if required else {}),
         )
         if prior is None:
             return layer, None
@@ -280,12 +284,15 @@ async def _real_field_grid(
             tenant_getter=_REQ_TENANT.get,
             logger=logger,
             object_store_module=object_store,
+            required=True,
         )
     else:
         layer = await _resolve_field_layer(field_id, index, date)
     if layer is None:
         return None
-    _, result = await read_resolved_grid(layer, field_id, index, date, grid, _grid_from_cog)
+    _, result = await read_resolved_grid(
+        layer, field_id, index, date, grid, _grid_from_cog, required=durable_only
+    )
     return result
 
 

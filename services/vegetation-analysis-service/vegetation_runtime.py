@@ -436,8 +436,11 @@ async def list_fields_from_platform(tenant_id: str) -> list[dict]:
         if isinstance(items, dict):
             envelope = items
             keys = [key for key in ("fields", "items", "data") if key in envelope]
+            # Anything else in the envelope may say the list is cut short or failed.
+            known = {"tenant_id", "count", "total", "success", "partial", "has_more"}
             if (
                 len(keys) != 1
+                or not set(envelope) <= {*keys, *known, "next_cursor", "error"}
                 or envelope.get("tenant_id", tenant_id) != tenant_id
                 or envelope.get("success", True) is not True
                 or envelope.get("partial", False) is not False
@@ -1356,6 +1359,10 @@ def _validated_ndvi_point(point: dict, now: datetime) -> tuple[datetime, float |
     return captured, valid_pixel_pct
 
 
+# A row says whose it is and holds a point or null; a row that says more may be a failed read.
+_BATCH_ROW = {"field_id", "tenant_id", "index", "point"}
+
+
 def _batch_observations(data: dict, tenant: str, requested: list[str]) -> dict:
     """Validate all identities and points before any part of the batch is returned."""
     invalid = HTTPException(502, "invalid_raster_batch")
@@ -1373,7 +1380,12 @@ def _batch_observations(data: dict, tenant: str, requested: list[str]) -> dict:
             and row.get("real_data", True) is True
         )
 
-    if not trusted(data) or data.get("tenant_id") != tenant or data.get("index") != "ndvi":
+    if (
+        not trusted(data)
+        or set(data) != {"tenant_id", "index", "observations"}
+        or data["tenant_id"] != tenant
+        or data["index"] != "ndvi"
+    ):
         raise invalid
     rows = data.get("observations")
     if not isinstance(rows, list) or len(rows) != len(requested):
@@ -1383,7 +1395,7 @@ def _batch_observations(data: dict, tenant: str, requested: list[str]) -> dict:
     cutoff = now.date() - timedelta(days=45)
     observations = {}
     for row in rows:
-        if not trusted(row) or "point" not in row:
+        if not trusted(row) or "point" not in row or not set(row) <= _BATCH_ROW:
             raise invalid
         fid = row.get("field_id")
         if not isinstance(fid, str) or fid not in pending:

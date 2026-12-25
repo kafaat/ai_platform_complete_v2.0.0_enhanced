@@ -388,8 +388,13 @@ async def rehydrate_field_layer_from_db(
     object_store_module: Any,
     unreadable_signed_uri: str | None = None,
     confirm_absence: bool = False,
+    required: bool = False,
 ) -> dict[str, Any] | None:
-    """Restore a COG layer from ``raster_assets`` into in-memory layer maps."""
+    """Restore a COG layer from ``raster_assets`` into in-memory layer maps.
+
+    ``required``: a lookup that could not be made raises ``ConnectionError``; None then means that
+    the store answered and holds no such layer.
+    """
     try:
         import db_persist
 
@@ -401,8 +406,9 @@ async def rehydrate_field_layer_from_db(
         )
         if confirm_absence:
             extra["confirm_absence"] = True
+        demand = {"required": True} if required else {}
         asset = await db_persist.fetch_latest_asset(
-            field_id, internal, date, tenant_id=tenant_id, **extra
+            field_id, internal, date, tenant_id=tenant_id, **extra, **demand
         )
         if not asset or not asset.get("cog_url"):
             return None
@@ -423,6 +429,7 @@ async def rehydrate_field_layer_from_db(
                 asset["acquisition_date"],
                 tenant_id=tenant_id,
                 unreadable_signed_uri=asset["cog_url"],
+                **demand,
             )
             if (
                 not asset
@@ -472,6 +479,8 @@ async def rehydrate_field_layer_from_db(
     except ndvi_revision.NoReadyNativeAsset:
         raise
     except Exception as exc:  # noqa: BLE001
+        if required and isinstance(exc, ConnectionError):
+            raise
         if logger:
             logger.warning("DB rehydrate skipped (%s): %s", field_id, exc)
         return None

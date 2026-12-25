@@ -138,6 +138,22 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             )
             await insert("replacement", 0.625, quality=95)
             await compare("replacement", 0.625)
+            # The store answers the connection and refuses the query: neither "no imagery" nor
+            # an older day. Every table is out of reach of this search path.
+            lost = DSN + ("&" if "?" in DSN else "?") + "search_path=pg_catalog"
+            with monkeypatch.context() as broken:
+                broken.setattr(db_persist, "DATABASE_URL", lost)
+                for call in (
+                    db_persist.list_asset_dates(fid, "ndvi", tenant_id=tenant, required=True),
+                    db_persist.fetch_latest_asset(fid, "ndvi", tenant_id=tenant, required=True),
+                ):
+                    with pytest.raises(ConnectionError, match="raster_lookup_failed"):
+                        await call
+                assert await db_persist.list_asset_dates(fid, "ndvi", tenant_id=tenant) == []
+                assert await db_persist.fetch_latest_asset(fid, "ndvi", tenant_id=tenant) is None
+                with pytest.raises(HTTPException) as err:
+                    await batch(fid)
+                assert (err.value.status_code, err.value.detail) == (503, "raster_lookup_failed")
             await conn.execute(
                 "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", fid
             )

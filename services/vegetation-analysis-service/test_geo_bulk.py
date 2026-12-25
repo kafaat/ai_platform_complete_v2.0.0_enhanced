@@ -136,6 +136,9 @@ def test_invalid_point_fails_closed(monkeypatch, patch):
         lambda b: b["observations"][0].update(field_id=b["observations"][1]["field_id"]),
         lambda b: b["observations"][0].update(tenant_id="foreign"),
         lambda b: b["observations"][0].pop("point"),
+        lambda b: b.update(partial=True),
+        lambda b: b.update(error="cut short"),
+        lambda b: b["observations"][0].update(point=None, error="read failed"),
         lambda b: b["observations"][0]["point"].pop("quality_gate_passed"),
         lambda b: b["observations"][0]["point"].pop("real_data"),
         lambda b: httpx.Response(200, text="bad json"),
@@ -230,6 +233,12 @@ def _wire_catalog(monkeypatch, payload):
         b'{"fields":[],"error":"catalog offline"}',
         b'{"items":[],"success":false}',
         b'{"fields":[{"field_id":"f"}],"partial":true}',
+        b'{"fields":[{"field_id":"f"}],"truncated":true}',
+        b'{"fields":[{"field_id":"f"}],"next":"p2"}',
+        b'{"fields":[{"field_id":"f"}],"total_count":9}',
+        b'{"fields":[{"field_id":"f"}],"errors":["x"]}',
+        b'{"fields":[{"field_id":"f"}],"status":"error"}',
+        b'{"fields":[{"field_id":"f"}],"degraded":true}',
     ],
 )
 def test_invalid_catalog_never_produces_partial_or_empty_success(monkeypatch, payload):
@@ -237,6 +246,26 @@ def test_invalid_catalog_never_produces_partial_or_empty_success(monkeypatch, pa
     with pytest.raises(HTTPException) as exc:
         asyncio.run(analysis.all_fields(token=None))
     assert exc.value.status_code == 502 and exc.value.detail == "invalid_field_catalog"
+
+
+def test_with_the_switch_off_the_catalog_is_read_as_before(monkeypatch):
+    """The switch is how the batch is withdrawn: off, it may not refuse a list it used to serve."""
+    rows = [
+        {"id": 5, "field_id": "5"},
+        {"id": "", "field_id": "a"},
+        {"field_id": "b", "tenant_id": None},
+        {"id": " c "},
+        {"name": "nameless"},
+    ]
+    _wire_catalog(monkeypatch, json.dumps({"fields": rows, "truncated": True}).encode())
+    monkeypatch.setattr(runtime, "VEGETATION_NDVI_BATCH_READ", False)
+
+    async def nothing(*args, **kwargs):
+        return None, "NO_VALIDATED_NDVI_ASSET"
+
+    monkeypatch.setattr(main, "_current_ndvi_from_raster", nothing)
+    result = asyncio.run(analysis.all_fields(token=None))
+    assert [f["field_id"] for f in result["fields"]] == ["5", "a", "b", "c"]
 
 
 def test_valid_empty_catalog_is_not_an_outage(monkeypatch):

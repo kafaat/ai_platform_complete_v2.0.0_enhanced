@@ -1152,6 +1152,7 @@ async def fetch_latest_asset(
     *,
     unreadable_signed_uri: str | None = None,
     confirm_absence: bool = False,
+    required: bool = False,
 ) -> dict | None:
     """يقرأ أحدث COG مُخزَّن لحقل+مؤشّر من raster_assets (لإعادة ترطيب الذاكرة).
 
@@ -1160,6 +1161,8 @@ async def fetch_latest_asset(
     القاعدة فيعمل عرض الشبكة/البلاطات على COG الموجود على القرص.
 
     يُرجِع dict {cog_url, index, acquisition_date, srid, bounds_4326} أو None.
+
+    ``required``: كما في ``list_asset_dates``: قراءة لم تتمّ ترفع ``ConnectionError`` بدل None.
     """
     # asyncpg يستنتج نوع $3 كـdate من `$3::date` ⇒ يجب تمرير datetime.date لا نصّ
     # (نصّ ⇒ 'str' object has no attribute 'toordinal' ⇒ يُبتلَع ⇒ لا صفوف لتاريخ
@@ -1217,6 +1220,8 @@ async def fetch_latest_asset(
     )
     conn = await connect_read(DATABASE_URL, _connect)
     if conn is None:
+        if required:
+            raise ConnectionError("raster_store_unavailable")
         return None
     try:
         await conn.execute(
@@ -1283,6 +1288,8 @@ async def fetch_latest_asset(
     except NoReadyNativeAsset:
         raise
     except Exception as e:  # noqa: BLE001 — غياب القاعدة/الجدول لا يُفشل القراءة
+        if required:
+            raise ConnectionError("raster_lookup_failed") from e
         logger.warning("raster_assets fetch skipped: %s", e)
         return None
     finally:

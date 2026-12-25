@@ -165,15 +165,14 @@ async def all_fields(token: str = Depends(main.security)):
     valid = []
     for item in catalog:
         primary, alternate = item.get("id"), item.get("field_id")
-        if item.get("tenant_id", tenant_id) != tenant_id or (
-            primary is not None and alternate is not None and primary != alternate
-        ):
-            raise HTTPException(502, "field_catalog_identity_mismatch")
-        raw = primary if primary is not None else alternate
-        if vegetation_runtime.VEGETATION_NDVI_BATCH_READ and (
-            not isinstance(raw, str) or not raw or raw != raw.strip()
-        ):
-            raise HTTPException(502, "invalid_catalog_field")
+        raw = primary or alternate
+        if vegetation_runtime.VEGETATION_NDVI_BATCH_READ:
+            if item.get("tenant_id", tenant_id) != tenant_id or (
+                primary is not None and alternate is not None and primary != alternate
+            ):
+                raise HTTPException(502, "field_catalog_identity_mismatch")
+            if not isinstance(raw, str) or not raw or raw != raw.strip():
+                raise HTTPException(502, "invalid_catalog_field")
         if fid := str(raw or "").strip():
             valid.append((fid, item))
     _sem = asyncio.Semaphore(8)

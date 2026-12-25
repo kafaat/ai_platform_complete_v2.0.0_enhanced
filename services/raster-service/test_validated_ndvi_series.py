@@ -181,3 +181,40 @@ async def test_a_store_that_does_not_answer_is_not_a_field_without_imagery(monke
     assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
     archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
     assert archive["available"] is False
+    # Nor may a day whose own lookup failed be skipped: the one before it would pass for current.
+    with pytest.raises(HTTPException) as e:
+        await fields.field_timeseries(
+            "f", index="ndvi", dates="2026-12-01,2026-12-20", grid=16, latest=1, validated_ndvi=True
+        )
+    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
+    archive = await fields.field_timeseries("f", index="ndvi", dates="2026-12-01", grid=16)
+    assert archive["available"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_batch_whose_predecessor_lookup_fails_is_not_an_older_day(monkeypatch, tmp_path):
+    """The newest signed image is gone and the store no longer answers what preceded it."""
+    import db_persist
+    import ndvi_batch
+    import ndvi_revision
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    layer = {
+        "tenant_id": "t",
+        "field_id": "f",
+        "index": "ndvi",
+        "algorithm_version": ndvi_revision.SIGNED_NATIVE,
+        "signed_ndvi_verified": True,
+        "acquisition_date": "2026-12-20",
+        "cog_url": (tmp_path / "gone.tif").as_uri(),
+    }
+
+    async def candidates(ids, tenant):
+        return {"f": [layer]}
+
+    monkeypatch.setattr(ndvi_batch, "select_candidates", candidates)
+    with pytest.raises(HTTPException) as e:
+        await ndvi_batch.observe(
+            ["f"], "t", raster_field_runtime.read_resolved_grid, fields._validated_ndvi_point
+        )
+    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")

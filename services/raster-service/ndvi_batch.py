@@ -182,7 +182,9 @@ async def observe(ids, tenant, read_resolved, validate):
         async with limit:
             for layer in grouped[fid]:
                 day = layer["acquisition_date"]
-                source, measured = await read_resolved(layer, fid, "ndvi", day, 16, read_stats)
+                source, measured = await read_resolved(
+                    layer, fid, "ndvi", day, 16, read_stats, required=True
+                )
                 if (
                     measured is None
                     or source.get("tenant_id") != tenant
@@ -206,8 +208,14 @@ async def observe(ids, tenant, read_resolved, validate):
                     } | {"real_data": True}
         return None
 
-    async with asyncio.TaskGroup() as group:
-        tasks = {fid: group.create_task(one(fid)) for fid in ids}
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = {fid: group.create_task(one(fid)) for fid in ids}
+    except ExceptionGroup as failed:
+        if failed.subgroup(ConnectionError) is None:
+            raise
+        # A field whose lookup failed must not be answered with an older day or with none.
+        raise HTTPException(503, "raster_lookup_failed") from failed
     return {
         "tenant_id": tenant,
         "index": "ndvi",

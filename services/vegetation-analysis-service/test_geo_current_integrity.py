@@ -26,6 +26,8 @@ def _read(monkeypatch, changes, patch, *, series=False):
         "points": [point],
         **changes,
     }
+    if patch.get("omit_gate"):
+        del point["omit_gate"], point["quality_gate_passed"]
     if changes.get("omit_identity"):
         del payload["field_id"], payload["index"]
     client = httpx.AsyncClient
@@ -115,7 +117,8 @@ def test_unrounded_ratio_cannot_cross_the_eligibility_threshold(monkeypatch, pct
         {"valid_pixel_pct": 35, "valid_pixel_ratio": 0.75},
         {"quality_score": 10**400},
         {"quality_gate_passed": False},
-        {"quality_gate_passed": None},  # a raster-service that ignored ``validated_ndvi``
+        {"quality_gate_passed": None},
+        {"omit_gate": True},  # an older raster-service, which ignores ``validated_ndvi``
         {"coverage_ratio": 0},
         {"cloud_pct": -1},
         {"degraded": True},
