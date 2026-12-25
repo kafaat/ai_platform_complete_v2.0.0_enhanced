@@ -150,7 +150,7 @@ def test_fao56_example_38_early_wetting_closes_mass_balance():
 def test_stress_is_judged_after_the_early_wetting_not_before_it():
     """Above RAW before the water and below it after: the day transpires its whole demand."""
     day = simulate_trajectory(
-        100, 50, 80, [DayPlan(6, irrigation_mm=60, wetting_before_et=True)]
+        80, 100, 50, [DayPlan(6, irrigation_mm=60, wetting_before_et=True)]
     ).states[0]
     assert (day.ks, day.eta_mm, day.depletion_mm) == (1.0, 6.0, 26.0)
 
