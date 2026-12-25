@@ -46,6 +46,10 @@ LIVE_CASES = [
         "test_current_and_batch_recheck_catalog_ownership_and_asset_state",
     ),
     ("test_ndvi_batch_pg", "test_batch_sql_rejects_misbound_rows_before_the_reader"),
+    (
+        "test_ndvi_batch_pg",
+        "test_prepared_figures_follow_the_owner_the_boundary_and_the_image",
+    ),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 ]
