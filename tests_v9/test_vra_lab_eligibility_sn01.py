@@ -19,7 +19,6 @@ Pure functions over the platform's own block builder (``lab_store.approved_soil_
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import importlib.util
 import json
 import sys
@@ -539,27 +538,6 @@ def test_support_for_one_zone_does_not_replace_consent_for_the_others():
     assert _reason(out) == "missing_lab_results_or_estimation_consent"
     assert "z-high" in _message(out)
     assert out["readiness_gate"]["zones_without_lab_support"] == ["z-high"]
-
-
-class _RowsConn:
-    """The two calls ``read_approved_soil_lab`` makes on its connection."""
-
-    def __init__(self, rows):
-        self.rows = rows
-
-    def transaction(self):
-        return contextlib.nullcontext()  # an async context manager too
-
-    async def fetch(self, _sql, *args):
-        return self.rows[: args[2]]
-
-
-@pytest.mark.parametrize("count, reason", [(256, None), (257, "too_many_soil_lab_results")])
-def test_the_advisor_gets_every_result_or_none(count, reason):
-    rows = [_ph(result_id=f"r-{i}") for i in range(count)]
-    user = SimpleNamespace(tenant_id=_TENANT)
-    block = asyncio.run(LAB_STORE.read_approved_soil_lab(_RowsConn(rows), user, _FIELD, []))
-    assert (len(block["results"]), block["reason"]) == (0 if reason else count, reason)
 
 
 def _message(out):

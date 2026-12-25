@@ -443,7 +443,7 @@ def test_a_newer_field_composite_does_not_hide_a_zone_result(monkeypatch):
     assert out["lab_estimated"]["prescription_zones"][2]["rate"] == 120
 
 
-def _read_block(samples, *, reader_tenant=None):
+def _read_block(samples, *, reader_tenant=None, whole=False):
     """``read_approved_soil_lab`` over ``samples`` of one new field, read as the admin role.
 
     The admin bypasses row security, so only the query's own filters are under test. Each
@@ -483,6 +483,8 @@ def _read_block(samples, *, reader_tenant=None):
             user = SimpleNamespace(tenant_id=reader_tenant or tenant)
             warnings: list = []
             block = await lab_store.read_approved_soil_lab(admin, user, field, warnings)
+            if whole:
+                return len(block["results"]), block["reason"]
             assert warnings == []
             return sorted((r["value"], r["depth_cm_to"]) for r in block["results"])
         finally:
@@ -532,3 +534,12 @@ def test_the_advisor_read_filters_the_tenant_itself():
     samples = [_olsen(80, 9)]
     assert _read_block(samples) == [(80, 30)]
     assert _read_block(samples, reader_tenant=str(uuid.uuid4())) == []
+
+
+@pytest.mark.parametrize(
+    "count, expected", [(256, (256, None)), (257, (0, "too_many_soil_lab_results"))]
+)
+def test_the_advisor_gets_every_result_or_none(count, expected):
+    # Each method is a measurement of its own, so none replaces another.
+    samples = [_olsen(5, 9, f"method_{i}") for i in range(count)]
+    assert _read_block(samples, whole=True) == expected
