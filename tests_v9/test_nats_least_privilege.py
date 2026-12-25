@@ -964,15 +964,18 @@ class _Broker:
             "مسارا الشهادة في nats.conf تغيّرا — حدِّث البديلَ هنا"
         )
         (tmp / "nats.conf").write_text(conf, encoding="utf-8")
-        self.port, self.monitor = _free_port(), _free_port()
         self.log = tmp / "nats.log"
+        self.start()
+
+    def start(self) -> None:
+        self.port, self.monitor = _free_port(), _free_port()
         self.proc = subprocess.Popen(
             [
                 "/bin/sh",
                 str(ROOT / "nats" / "start-nats.sh"),
                 _server_binary(),
                 "-c",
-                str(tmp / "nats.conf"),
+                str(self.tmp / "nats.conf"),
                 "-a",
                 "127.0.0.1",
                 "-p",
@@ -992,6 +995,23 @@ class _Broker:
         return self.log.read_text(encoding="utf-8", errors="replace")
 
 
+async def _until_ready(b: _Broker) -> None:
+    """Wait for the server. Between choosing a port and binding it another process can take it:
+    that one failure starts the server again on a new port; any other fails with its log."""
+    restarts = 0
+    for _ in range(200):
+        if b.proc.poll() is not None:
+            if "address already in use" in b.log_text() and restarts < 3:
+                restarts += 1
+                b.start()
+                continue
+            pytest.fail(b.log_text())
+        if "Server is ready" in b.log_text():
+            return
+        await asyncio.sleep(0.02)
+    pytest.fail(b.log_text())
+
+
 @pytest.fixture
 async def broker(tmp_path, monkeypatch):
     _require_live()
@@ -999,18 +1019,29 @@ async def broker(tmp_path, monkeypatch):
     # الآليّةُ نفسُها التي تُسلِّمها compose للعملاء: CA الوسيط مُضافاً إلى مخزن النظام.
     monkeypatch.setenv("SSL_CERT_DIR", f"{b.ca_dir}:/etc/ssl/certs")
     try:
-        for _ in range(200):
-            if b.proc.poll() is not None:
-                pytest.fail(b.log_text())
-            if "Server is ready" in b.log_text():
-                break
-            await asyncio.sleep(0.02)
-        else:
-            pytest.fail(b.log_text())
+        await _until_ready(b)
         yield b
     finally:
         b.proc.terminate()
         await asyncio.to_thread(b.proc.wait, 5)
+
+
+async def test_live_broker_starts_again_when_another_process_took_its_port(tmp_path, monkeypatch):
+    """The port is free when it is chosen and taken when the server binds it (CI, 2026-12-25)."""
+    _require_live()
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        ports = iter([taken.getsockname()[1]])
+        real = _free_port
+        monkeypatch.setattr(f"{__name__}._free_port", lambda: next(ports, None) or real())
+        b = _Broker(tmp_path)
+        try:
+            await _until_ready(b)
+            assert b.port != taken.getsockname()[1]
+        finally:
+            b.proc.terminate()
+            await asyncio.to_thread(b.proc.wait, 5)
 
 
 class _Client:
