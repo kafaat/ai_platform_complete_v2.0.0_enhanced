@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Droplets, ShieldAlert, Thermometer } from 'lucide-react';
 import {
   useFieldIrrigationRecommendation,
@@ -9,9 +9,11 @@ import {
 } from '../../hooks/useFieldIrrigationRecommendation';
 import { fmtNum, parseMeasure } from '../../lib/irrigationDecisionAids';
 import { T } from '../ds';
-import FieldWaterBalance from './FieldWaterBalance';
 import IrrigationDrainageEvidence from './IrrigationDrainageEvidence';
 import { kongApi } from '../../services/api';
+
+// خارج حزمة MapHub: ميزانيّتها ممتلئة.
+const FieldWaterBalance = lazy(() => import('./FieldWaterBalance'));
 
 interface Props {
   /** مُعرّف الحقل — النقطة على مستوى الحقل (لا استدعاء بلا مُعرّف). */
@@ -243,8 +245,6 @@ export default function IrrigationDecisionCard({ fieldId, cropLabel, enabled = t
             </span>
           </div>
 
-          <FieldWaterBalance key={fieldId} fieldId={fieldId} hold={data.inputs.applied_water_hold} onSaved={() => void refetch()} />
-
           {data.evidence_ids?.length > 0 && <details className="text-[11px]">
             <summary>مراجع بيانات التوصية</summary>
             <ul>{data.evidence_ids.map((ref, index) => <li key={index}><bdi>{ref}</bdi></li>)}</ul>
@@ -254,13 +254,21 @@ export default function IrrigationDecisionCard({ fieldId, cropLabel, enabled = t
           <div className="text-[10px]" style={{ color: '#fdba74' }}>⚠ غير معايَر يمنيّاً (calibrated=false).</div>
           {data.limitations.length > 0 && (
             <ul className="text-[10px] ps-4 list-disc" style={{ color: T.faint }}>
-              {data.limitations.map((l) => (
+              {/* سبب الإيقاف معروض بتفصيله أدناه، فلا يُكرَّر. */}
+              {data.limitations.filter((l) => !l.startsWith('applied_water_hold')).map((l) => (
                 <li key={l}>{l}</li>
               ))}
             </ul>
           )}
         </div>
       ) : null}
+
+      {/* يبقى مع كلّ حالة: حفظٌ نجح لا تختفي رسالته لأنّ التوصية بعده تعذّرت. */}
+      {fieldId && (
+        <Suspense fallback={null}>
+          <FieldWaterBalance key={fieldId} fieldId={fieldId} hold={data?.inputs.applied_water_hold} tawMm={data?.inputs.taw_mm} />
+        </Suspense>
+      )}
     </section>
   );
 }

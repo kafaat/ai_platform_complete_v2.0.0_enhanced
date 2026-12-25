@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
 import type { AppliedWaterHold } from '../../hooks/useFieldIrrigationRecommendation';
 import { parseMeasure } from '../../lib/irrigationDecisionAids';
@@ -7,31 +8,36 @@ import { T } from '../ds';
 
 interface Props {
   fieldId: string;
+  /** غيابه = لم يصل جواب الخادم أو لا إيقاف: يبقى الإدخال متاحاً. */
   hold: AppliedWaterHold | null | undefined;
-  /** يُستدعى بعد الحفظ: الخادم وحده يقول هل تحرَّر الحقل. */
-  onSaved: () => void;
+  /** سعة ماء التربة كما أعلنها الخادم — لتنبيه من كتب كمّيّة ريٍّ مكان الاستنزاف. */
+  tawMm?: number | null;
 }
 
 /** يوم الدفتر بتوقيت الخادم الافتراضيّ (WATER_LEDGER_TIMEZONE = Asia/Aden)، لا بتوقيت الجهاز. */
-export function ledgerToday(now = new Date()): string {
+export function ledgerDay(offset = 0): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(now);
+  }).format(Date.now() + offset * 86_400_000);
 }
 
 function refusal(error: unknown): string {
   const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response;
-  if (!response) return 'لم يصل ردّ الخادم، فلا يُعرَف هل حُفِظ الرصيد. أعِد الإرسال بالأرقام نفسها: لا يتكرّر القيد.';
+  const detail = response?.data?.detail;
+  // ردّ بوّابة (502/504) ليس ردّ الخادم: قد يكون القيد كُتِب.
+  if (!response || ((response.status ?? 500) >= 500 && typeof detail !== 'string'))
+    return 'لم يصل ردّ الخادم، فلا يُعرَف هل حُفِظ الرصيد. أعِد الإرسال بالأرقام نفسها: لا يتكرّر القيد.';
   if (response.status === 403) return 'لا تملك صلاحية تعديل هذا الحقل. لم يُحفَظ شيء.';
-  const detail = response.data?.detail;
   return `لم يُحفَظ الرصيد. ${typeof detail === 'string' ? detail : ''}`.trim();
 }
 
 const inputStyle = { border: `1px solid ${T.line}`, background: 'rgba(2,6,23,.5)', color: T.ink } as const;
 
 /** سبب إيقاف رصيد ماء الحقل، وإدخال استنزاف يحرّره. الرقم يُكتَب كما قاسه الإنسان: لا قيمة مقترَحة. */
-export default function FieldWaterBalance({ fieldId, hold, onSaved }: Props) {
-  const [day, setDay] = useState(ledgerToday);
+export default function FieldWaterBalance({ fieldId, hold, tawMm }: Props) {
+  const queryClient = useQueryClient();
+  const [chosenDay, setChosenDay] = useState<string | null>(null);
+  const day = chosenDay ?? ledgerDay(); // ما لم يُختَر يومٌ: يوم الإرسال، لا يوم فتح الصفحة
   const [depletion, setDepletion] = useState('');
   const [ended, setEnded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,7 +45,7 @@ export default function FieldWaterBalance({ fieldId, hold, onSaved }: Props) {
   const sending = useRef(false);
 
   const value = parseMeasure(depletion);
-  const ready = day !== '' && value != null && value >= 0 && ended;
+  const ready = day !== '' && day <= ledgerDay(1) && value != null && value >= 0 && ended;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -52,13 +58,15 @@ export default function FieldWaterBalance({ fieldId, hold, onSaved }: Props) {
     setBusy(true);
     setMessage('');
     try {
-      await kongApi.post(`/api/v1/fields/${encodeURIComponent(fieldId)}/water-ledger`, {
+      const { data } = await kongApi.post(`/api/v1/fields/${encodeURIComponent(fieldId)}/water-ledger`, {
         ledger_date: day,
         depletion_mm: value,
       });
-      setMessage(`حُفِظ استنزاف يوم ${day}. يُعاد الآن فحص الحقل.`);
+      const note = (data as { note_ar?: unknown } | undefined)?.note_ar;
+      setMessage(`حُفِظ استنزاف يوم ${day}. ${typeof note === 'string' ? note : 'يُعاد الآن فحص الحقل.'}`);
       setEnded(false);
-      onSaved();
+      // الحقل الذي حُفِظ له، ولو انتقل المستخدم إلى غيره؛ والخادم وحده يقول هل تحرَّر.
+      void queryClient.invalidateQueries({ queryKey: ['field-irrigation-recommendation', fieldId] });
     } catch (error) {
       setMessage(refusal(error));
     } finally {
@@ -74,7 +82,7 @@ export default function FieldWaterBalance({ fieldId, hold, onSaved }: Props) {
             <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> رصيد ماء الحقل موقوف
           </div>
           <p>{hold.message_ar}</p>
-          <ul className="ps-4 list-disc" style={{ color: T.muted }}>
+          <ul className="ps-4 list-disc max-h-32 overflow-y-auto" style={{ color: T.muted }}>
             {hold.reasons.map((reason, index) => (
               <li key={index}>{reason.text_ar}{reason.record && <> (<bdi>{reason.record}</bdi>)</>}</li>
             ))}
@@ -83,9 +91,10 @@ export default function FieldWaterBalance({ fieldId, hold, onSaved }: Props) {
       )}
       <details open={hold != null}>
         <summary>إدخال استنزاف مقيس للحقل</summary>
+        <p style={{ color: T.muted }}>الاستنزاف: ما ينقص التربة من الماء عن سعتها الحقليّة. صفر يعني أنّها ممتلئة. ليس كمّيّة الريّ ولا نسبة الرطوبة.</p>
         <form onSubmit={submit} className="flex flex-wrap items-center gap-1.5 pt-1.5">
           <label htmlFor="fwb-day">اليوم</label>
-          <input id="fwb-day" type="date" required value={day} onChange={(e) => setDay(e.target.value)} className="px-2 py-0.5 rounded-lg" style={inputStyle} />
+          <input id="fwb-day" type="date" required max={ledgerDay(1)} value={day} onChange={(e) => setChosenDay(e.target.value)} className="px-2 py-0.5 rounded-lg" style={inputStyle} />
           <label htmlFor="fwb-depletion">الاستنزاف (مم)</label>
           <input id="fwb-depletion" type="number" step="any" min="0" required value={depletion} onChange={(e) => setDepletion(e.target.value)} placeholder="من قياس" className="w-20 px-2 py-0.5 rounded-lg" style={inputStyle} />
           <label className="inline-flex items-center gap-1">
@@ -96,6 +105,9 @@ export default function FieldWaterBalance({ fieldId, hold, onSaved }: Props) {
             {busy ? 'جارٍ الحفظ…' : 'احفظ الرصيد'}
           </button>
         </form>
+        {value != null && tawMm != null && value > tawMm && (
+          <p style={{ color: '#fdba74' }}>أكبر من سعة ماء تربة الحقل المعلَنة ({tawMm} مم). راجِع الرقم قبل الحفظ.</p>
+        )}
       </details>
       <p role="status">{message}</p>
     </div>
