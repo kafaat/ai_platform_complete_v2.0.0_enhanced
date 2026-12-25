@@ -18,13 +18,11 @@ Pure functions over the platform's own block builder (``lab_store.approved_soil_
 
 from __future__ import annotations
 
-import asyncio
 import importlib.util
 import json
 import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -515,6 +513,12 @@ def test_results_dropped_by_the_context_budget_leave_no_lab_support():
         ("TSP 0–46–0", True),
         ("سوبر فوسفات ثلاثي ٠-٤٦-٠", True),
         ("TSP 0 - 46 - 0", True),
+        ("TSP 0-46-0 50-100 kg/ha", True),
+        ("TSP 0-46-0 25-50 kg", True),
+        ("TSP 0-46-0 15-15-15%", False),
+        ("TSP 0-46-0 10-12%", False),
+        ("TSP 0-46-0 50-100", False),
+        ("TSP 0-46-0 5-11-24", False),
     ],
 )
 def test_olsen_p_supports_a_named_product_only_when_its_grade_is_phosphorus_alone(
@@ -588,6 +592,13 @@ def test_sufficient_phosphorus_is_said_before_any_product_detail(product):
         "Urea 2024-11",
         "يوريا دفعة 24-11",
         "Urea 2-4 mm",
+        "Urea 50-100 kg/ha",
+        "Urea 25-50 kg",
+        "يوريا ٥٠-١٠٠ كجم/هكتار",
+        "Urea 50-100 كغ",
+        "Urea 2.5–5.5kg",
+        "Urea batch 5-11-24",
+        "Urea lot 15-15-15",
         "Phosphogypsum",
     ],
 )
@@ -599,6 +610,32 @@ def test_a_fertilizer_without_phosphorus_is_not_judged_by_the_phosphorus_result(
     out = _vra("fertilizer", _p(80), **product, allow_estimated=True)
     assert set(_not_eligible(out).values()) == {"declared_nutrient_is_not_p2o5"}
     assert not any("غير ناقص" in w for w in out["warnings"])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "15-15-15%",
+        "15-15-15% 50-100 kg/ha",
+        "15-15-15 10-12%",
+        # A two-part nitrogen-phosphorus grade is not a percentage or weight range.
+        "سماد 18-46%",
+        "Compound 20-20 %",
+        "NP 18-46 kg",
+        "سماد 18-46 50 kg",
+        "سماد 18-46 25-50 kg",
+    ],
+)
+def test_a_complete_grade_keeps_its_phosphorus_even_next_to_a_quantity(name):
+    out = _vra("fertilizer", _p(80), product_ref=name, nutrient="N")
+    assert _reason(out) == "phosphorus_analysis_shows_no_deficiency"
+
+
+@pytest.mark.parametrize("name", ["TSP 50-100 kg/ha", "TSP 10-12%", "TSP 0-46-0 15-15-15%"])
+def test_quantities_cannot_establish_a_phosphorus_only_grade(name):
+    out = _vra("fertilizer", _p(5), product_ref=name)
+    assert out["vra_prescription"] is None
+    assert "lab_supported" not in set(_levels(out).values())
 
 
 @pytest.mark.parametrize(

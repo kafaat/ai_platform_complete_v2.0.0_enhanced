@@ -312,10 +312,20 @@ _OTHER_FERTILIZER_NAME = re.compile(
 )
 
 
+def _is_weight_range(name: str, found: re.Match[str]) -> bool:
+    """True for two numbers followed by a weight unit, unless "NP" says they are nutrients."""
+    return bool(
+        re.fullmatch(r"\d+(?:\.\d+)?-\d+(?:\.\d+)?", found[0])
+        and re.match(r"\s*(?:kg|كجم|كغم|كغ|كيلو\w*)\b", name[found.end() :])
+        and not re.search(r"\bnp[ks]?\W*$", name[: found.start()])
+    )
+
+
 def _product_grades(name: str) -> set[str]:
     """The distinct N-P-K style grades in a ``_plain_text`` name, e.g. ``{"0-46-0"}``.
 
-    Dates, batch numbers and granule sizes are not grades.
+    Dates, batch numbers, granule sizes and weight ranges ("50-100 kg/ha") are not grades.
+    "18-46%" stays a grade: it is how nitrogen-phosphorus products are often written.
     """
     name = _BATCH_NUMBER.sub(" ", name)
     name = re.sub(r"(\d) - (\d+(?:\.\d+)?) - (?=\d)", r"\1-\2-", name)
@@ -323,6 +333,7 @@ def _product_grades(name: str) -> set[str]:
         found[0].replace(":", "-")
         for found in re.finditer(r"\d[\d.]*(?:[-:]\d[\d.]*)+", name)
         if not re.match(r"\s*(?:mm|مم|ملم)\b", name[found.end() :])
+        and not _is_weight_range(name, found)
         and all((_as_float(part) or 0) <= 100 for part in re.split("[-:]", found[0]))
     }
 
