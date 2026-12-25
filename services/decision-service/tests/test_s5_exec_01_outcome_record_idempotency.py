@@ -259,6 +259,7 @@ def test_owner_checks_labels_and_historical_replay_live(monkeypatch):
                     ("dec_recommended_irrigation_mm_", '{"recommended_irrigation_mm":-3}', "field_a", tenant),
                     ("dec_predicted_stress_days_", '{"predicted_stress_days":1.5}', "field_a", tenant),
                     ("dec_later_", '{"recommended_irrigation_mm":12}', "field_a", tenant),
+                    ("dec_both_", '{"recommended_irrigation_mm":12,"season_budget_mm":100}', "field_a", tenant),
                     ("dec_theirs_", '{"recommended_irrigation_mm":12}', "field_a", str(uuid4())),
                 ):  # fmt: skip
                     await conn.execute("SELECT set_config('app.current_tenant',$1,true)", whose)
@@ -323,6 +324,27 @@ def test_owner_checks_labels_and_historical_replay_live(monkeypatch):
                     assert unproven["success"] is None, scope
                     assert unproven["outcome"]["metrics"]["n_evaluated"] == 0
                 await post(about(decision_link_status="unlinked"), "verified_" + prefix, 409)
+                # A comparison its own sender calls unproven stays without a verdict.
+                for i, doubt in enumerate(
+                    (
+                        {"settlement": "unverified"},
+                        {"unverified_metrics": ["irrigation"]},
+                        {"planned_sources": {"recommended_irrigation_mm": "client_unverified"}},
+                    )
+                ):
+                    assert (await post(about(**doubt), f"doubt_{i}_{prefix}"))["success"] is None
+                # Every measurement the decision foretold is compared, named by the sender or not.
+                both = about(requested_decision_id="dec_both_" + prefix)
+                both["actual"] = {"actual_irrigation_mm": 12.0, "actual_water_used_mm": 900}
+                assert (await post(both, "both_" + prefix))["success"] is None
+                # The threshold is the decision's: a figure beside it cannot move it.
+                near = about(
+                    requested_decision_id="dec_both_" + prefix,
+                    planned_sources={"season_budget_mm": "decision_record"},
+                )
+                near["planned"] = {"season_budget_mm": 100.0 + 8e-8}
+                near["actual"] = {"actual_water_used_mm": 100.0 + 4e-8}
+                assert (await post(near, "near_" + prefix))["success"] is False
                 # No depth is below zero and no day of stress is half a day, stored or not.
                 for name, actual_name, stored in (
                     ("recommended_irrigation_mm", "actual_irrigation_mm", -3),
@@ -377,9 +399,11 @@ def test_owner_checks_labels_and_historical_replay_live(monkeypatch):
                     "n_success": 99,
                     "n_evaluated": 99,
                     "success_flags": ["invented"],
+                    "owner_direct_scope": {"invented": True},
                 }
                 altered = await post({**marked, "metrics": altered_metrics}, "altered_" + prefix)
                 assert altered["success"] is True
+                assert "owner_direct_scope" not in altered["outcome"]["metrics"]
                 canonical_metrics = altered["outcome"]["metrics"]
                 assert canonical_metrics["metrics"][0]["status"] == "followed"
                 assert canonical_metrics["n_evaluated"] == canonical_metrics["n_success"] == 1
