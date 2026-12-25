@@ -588,11 +588,11 @@ SELECT 'alr_cf_' || l.hex || '_' || l.revision, $1::uuid, l.field_id, 'other',
   JOIN corrective_findings f
     ON f.tenant_id = $1::uuid AND f.field_id = l.field_id AND f.finding_id = l.finding_id
  WHERE l.state <> 'closed' AND l.due_at < $2::timestamptz
-   AND NOT EXISTS (
-       SELECT 1 FROM corrective_finding_events e JOIN alerts a
-           ON a.alert_id = 'alr_cf_' || l.hex || '_' || e.revision
-        WHERE e.tenant_id = $1::uuid AND e.finding_id = l.finding_id
-          AND a.tenant_id = $1::uuid AND a.status <> 'resolved')
+   AND l.hex <> ALL (ARRAY(
+       -- read once for the tenant, not once per finding: alr_cf_<finding>_<revision>
+       SELECT split_part(a.alert_id, '_', 3) FROM alerts a
+        WHERE a.tenant_id = $1::uuid AND a.status <> 'resolved'
+          AND starts_with(a.alert_id, 'alr_cf_')))
 ON CONFLICT (alert_id) DO NOTHING
 RETURNING alert_id, field_id, severity
 """
