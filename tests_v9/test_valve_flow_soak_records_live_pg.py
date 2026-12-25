@@ -29,6 +29,7 @@ import pytest
 from tests_v9.test_automatic_run_source_live_pg import (
     _WHY,
     BODIES,
+    RUN_DAYS_AGO,
     SOURCE,
     UTC,
     _AutoFarm,
@@ -204,6 +205,38 @@ async def test_recorded_then_accepted_then_withdrawn_then_refused_by_name(
         assert await farm.refused(field) == "automatic_valve_flow_unproven"
 
 
+def _ways_to_change(farm):
+    """Everything a sealed run rests on, with how it stops being what was approved: name, action."""
+
+    def withdraw(record):
+        return farm.record("withdrawal", record_id=record["record_id"], reason="no longer true")
+
+    def update(table, change, key, value):
+        return farm.admin.execute(
+            f"UPDATE {table} SET {change} WHERE {key} = $1",  # noqa: S608
+            value,
+        )
+
+    return (
+        (["flow_evidence"], lambda f, v, test, soak: withdraw(test)),
+        (["soak_evidence"], lambda f, v, test, soak: withdraw(soak)),
+        (
+            ["valve", "flow_evidence"],
+            lambda f, v, *_: update("irrigation_valves", "device_id = NULL", "valve_id", v),
+        ),
+        (["flow_evidence"], lambda f, v, *_: farm.flow_test(v, m3=50.0)),
+        (
+            ["soak_evidence"],
+            lambda f, *_: farm.record("field_soak", field_id=f, soak_sec=900, reason=WHY),
+        ),
+        (["irrigated_area_ha"], lambda f, *_: update("fields", "area_ha = 5", "field_id", f)),
+        (
+            ["application_efficiency"],
+            lambda f, *_: update("fields", "irrigation_efficiency_pct = 70", "field_id", f),
+        ),
+    )
+
+
 async def test_a_run_whose_evidence_is_gone_is_not_approved(
     monkeypatch,
     decision_service,  # noqa: F811
@@ -246,30 +279,7 @@ async def test_a_run_whose_evidence_is_gone_is_not_approved(
         def withdraw(record):
             return farm.record("withdrawal", record_id=record["record_id"], reason="no longer true")
 
-        def update(table, change, key, value):
-            return farm.admin.execute(
-                f"UPDATE {table} SET {change} WHERE {key} = $1",  # noqa: S608
-                value,
-            )
-
-        for changed, change in (
-            (["flow_evidence"], lambda f, v, test, soak: withdraw(test)),
-            (["soak_evidence"], lambda f, v, test, soak: withdraw(soak)),
-            (
-                ["valve", "flow_evidence"],
-                lambda f, v, *_: update("irrigation_valves", "device_id = NULL", "valve_id", v),
-            ),
-            (["flow_evidence"], lambda f, v, *_: farm.flow_test(v, m3=50.0)),
-            (
-                ["soak_evidence"],
-                lambda f, *_: farm.record("field_soak", field_id=f, soak_sec=900, reason=WHY),
-            ),
-            (["irrigated_area_ha"], lambda f, *_: update("fields", "area_ha = 5", "field_id", f)),
-            (
-                ["application_efficiency"],
-                lambda f, *_: update("fields", "irrigation_efficiency_pct = 70", "field_id", f),
-            ),
-        ):
+        for changed, change in _ways_to_change(farm):
             *facts, review = await submitted()
             await change(*facts)
             refused = (await review(409))["detail"]
@@ -311,6 +321,187 @@ async def test_a_run_whose_evidence_is_gone_is_not_approved(
                 "error": "automatic_run_evidence_not_in_force",
                 "changed": ["soak_evidence"],
             }
+
+
+class _Opening:
+    """An approved, planned and authorised run, and the question the actuator asks before opening."""
+
+    def __init__(self, farm, facts, plan):
+        self.farm, self.facts = farm, facts
+        self.plan_id, self.authorization = plan
+
+    @classmethod
+    async def ready(cls, farm, *, tested=None):
+        field = await farm.ready_field(area_ha=4)
+        valve, device = await farm.valve(field)
+        test = await farm.flow_test(valve, ended=tested)
+        soak = await farm.record("field_soak", field_id=field, soak_sec=300, reason=WHY)
+        approved = await farm.approved(field, automatic_execution=farm.window(field))
+        plan_id = (await farm.plan_run(approved))["execution_plan_id"]
+        body = {
+            "decision_id": approved["decision_id"],
+            "review_id": approved["review_id"],
+            "candidate_lineage_id": approved["candidate_lineage_id"],
+            "policy_version": "p1",
+            "weather_snapshot_id": "w",
+            "resource_snapshot_id": "r",
+            "idempotency_key": f"d-{uuid.uuid4().hex}",
+        }
+        path = f"/api/v1/execution-plans/{plan_id}/authorize-dispatch"
+        allowed = await farm.call("POST", path, body)
+        self = cls(
+            farm, (field, valve, test, soak), (plan_id, allowed["dispatch_authorization_id"])
+        )
+        self.device = device
+        return self
+
+    async def ask(self, **over):
+        from api import irrigation_runtime_orchestrator as orchestrator
+
+        said = {
+            "field_id": self.facts[0],
+            "device_id": self.device,
+            "duration_ms": 1_745_000,
+            "execution_request_id": "exec-1",
+            "dispatch_authorization_id": self.authorization,
+            "execution_plan_id": self.plan_id,
+            "run_opening": 2,
+            **over,
+        }
+        verdict = await orchestrator.automatic_irrigation_preopen(
+            actor=self.farm.people["planner"], **said
+        )
+        assert verdict["allowed"] is (verdict["reason"] is None)
+        # The actuator accepts an answer about exactly what it asked, and nothing it did not name.
+        named = {key: value for key, value in said.items() if value is not None}
+        assert {key: verdict.get(key) for key in named} == named
+        assert not {key for key, value in said.items() if value is None} & verdict.keys() - {
+            "execution_request_id"
+        }
+        return verdict["reason"]
+
+
+@pytest.fixture
+def water_is_fine(monkeypatch):
+    """The water's own checks have their own tests; here they allow, and say how often asked."""
+    from api import irrigation_runtime_orchestrator as orchestrator
+
+    asked = []
+
+    async def allows(_conn, **about):
+        if about.get("opening_duration_ms"):  # not the advice's own look at the water
+            asked.append(about)
+
+    monkeypatch.setattr(orchestrator, "water_quality_action_blocker", allows)
+    return asked
+
+
+async def test_no_opening_once_what_the_run_rests_on_has_changed(
+    monkeypatch,
+    water_is_fine,
+    decision_service,  # noqa: F811
+):
+    """Approved while everything was in force; before each opening the records are read again."""
+    async with _AutoFarm(monkeypatch, decision_service) as farm:
+        await farm.root_policy()
+        await farm.specialty("agronomist")
+        for number, (_changed, change) in enumerate(_ways_to_change(farm), 1):
+            run = await _Opening.ready(farm)
+            assert await run.ask() is None
+            assert len(water_is_fine) == number
+            await change(*run.facts)
+            assert await run.ask() == "automatic_run_evidence_changed", _changed
+        assert len(water_is_fine) == number  # a refusal is final: the water was not asked again
+
+
+async def test_a_run_is_not_stopped_by_the_measurement_of_its_own_openings(
+    monkeypatch,
+    water_is_fine,
+    decision_service,  # noqa: F811
+):
+    """Opening 1 is the valve's newest metered run; it is no reason against opening 2 of its run."""
+    async with _AutoFarm(monkeypatch, decision_service) as farm:
+        await farm.root_policy()
+        await farm.specialty("agronomist")
+        tested = dt.datetime.now(UTC) - dt.timedelta(days=RUN_DAYS_AGO + 2)
+        run = await _Opening.ready(farm, tested=tested)
+        field = run.facts[0]
+        own = await farm.metered_run(field, run.device, plan_id=run.plan_id)
+        assert own["volume_quality"] == "measured_meter", own
+        assert (await _equipment(farm, field))["flow_evidence"]["kind"] == "metered_run"
+        assert await run.ask() is None
+        # Measured by anything else, it is a newer proof than the one that was approved.
+        await farm.metered_run(field, run.device, days_ago=RUN_DAYS_AGO - 1)
+        assert await run.ask() == "automatic_run_evidence_changed"
+
+
+async def test_only_the_run_that_was_authorised_may_open(
+    monkeypatch,
+    water_is_fine,
+    decision_service,  # noqa: F811
+):
+    from fastapi import HTTPException
+
+    async with _AutoFarm(monkeypatch, decision_service) as farm:
+        await farm.root_policy()
+        await farm.specialty("agronomist")
+        run, other = [await _Opening.ready(farm) for _ in range(2)]
+        not_in_force = "automatic_run_not_in_force"
+        assert await run.ask(execution_plan_id=other.plan_id) == not_in_force
+        assert await run.ask(dispatch_authorization_id=other.authorization) == not_in_force
+        assert await run.ask(dispatch_authorization_id=None) == not_in_force
+        assert await run.ask(field_id=other.facts[0], device_id=other.device) == not_in_force
+
+        async def unanswered(**over):
+            with pytest.raises(HTTPException) as failed:
+                await run.ask(**over)
+            assert failed.value.status_code == 503
+            return failed.value.detail
+
+        for over in ({"execution_plan_id": "plan-unknown"}, {"execution_plan_id": None}):
+            assert await unanswered(**over) == "water_preopen_unavailable"
+
+        # An actuator that does not know runs: nothing is looked up while no run may open. Once one
+        # may, a plan it names is looked at, and a plan it does not name holds the valve.
+        old = {"execution_plan_id": None, "run_opening": None}
+        assert await run.ask(**old) is None
+        assert await run.ask(run_opening=None) is None
+        monkeypatch.setenv("AUTOMATIC_IRRIGATION_RUNNER_ENABLED", "1")
+        assert await unanswered(**old) == "water_preopen_unavailable"
+        assert await run.ask(run_opening=None) == not_in_force
+        assert await run.ask() is None
+
+        # The decision was replaced or its approval taken back: the plan no longer stands on it.
+        from api import decision_service_client
+
+        real = decision_service_client.get_execution_plan_state
+        for change, answer in (
+            ({"bound": False}, not_in_force),
+            ({"bound": None}, not_in_force),
+            ({"operation_type": "irrigation"}, not_in_force),
+            ({"operation_type": " Automatic_Irrigation "}, None),
+        ):
+
+            async def said(*args, _change=change, **kwargs):
+                return {**await real(*args, **kwargs), **_change}
+
+            monkeypatch.setattr(decision_service_client, "get_execution_plan_state", said)
+            assert await run.ask() == answer, change
+            if change == {"operation_type": "irrigation"}:  # an ordinary plan is not held by it
+                assert await run.ask(run_opening=None) is None
+        for source in (None, {}, {"valve_id": run.facts[1]}):
+
+            async def older(*args, _source=source, **kwargs):
+                return {**await real(*args, **kwargs), "automatic_run_source": _source}
+
+            monkeypatch.setattr(decision_service_client, "get_execution_plan_state", older)
+            assert await unanswered() == "water_preopen_unavailable"
+
+        async def silent(*_args, **_kwargs):
+            await asyncio.sleep(30)
+
+        monkeypatch.setattr(decision_service_client, "get_execution_plan_state", silent)
+        assert await unanswered() == "water_preopen_unavailable"
 
 
 async def test_the_valve_list_shows_what_counts_and_what_waits(monkeypatch):

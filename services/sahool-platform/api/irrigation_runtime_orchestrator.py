@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
@@ -45,10 +46,16 @@ from api.irrigation_source_binding import (
     source_assignment_transition_blocker,
     summarize_blend_water_quality,
 )
-from api.irrigation_state_guard import field_application_efficiency, net_volume_limitations
+from api.irrigation_state_guard import (
+    changed_run_evidence,
+    field_application_efficiency,
+    net_volume_limitations,
+    sealed_run_source,
+)
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.platform_runtime import UserSchema, tenant_connection
 from api.weather_service_client import get_hourly_etc_product
+from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_killswitch import is_safe_direction
 from shared.agronomy.scheduled_depth import application_block
 from shared.knowledge.context_resolver import ContextResolver
@@ -640,49 +647,75 @@ async def automatic_irrigation_preopen(
     duration_ms: int,
     execution_request_id: str | None,
     dispatch_authorization_id: str | None = None,
+    execution_plan_id: str | None = None,
+    run_opening: int | None = None,
 ) -> dict[str, Any]:
-    """One read-only owner verdict for a signed, automatic valve-opening request."""
+    """One read-only owner verdict for a signed, automatic valve-opening request.
+
+    An opening of a sealed run (ADR-0060) also needs what the run was approved on to be what the
+    records say now: its flow proof, soak, valve, actuator, area and efficiency.
+    """
 
     tenant = str(actor.tenant_id)
     try:
-        # The quality gate must see a writer's commit after it waits for the source lock.
-        async with (
-            asyncio.timeout(_AUTOMATIC_PREOPEN_TIMEOUT_SECONDS),
-            tenant_connection(actor, read_only=True) as conn,
-        ):
-            bound = await conn.fetchval(
-                """SELECT EXISTS (
-                       SELECT 1 FROM iot_devices
-                       WHERE tenant_id=$1::uuid AND device_id=$2 AND field_id=$3
-                         AND type='actuator'
-                   )""",
-                tenant,
-                device_id,
-                field_id,
-            )
-            if bound is not True:
-                raise HTTPException(404, "actuator_field_binding_unavailable")
-            reason = await water_quality_action_blocker(
-                conn,
+        async with asyncio.timeout(_AUTOMATIC_PREOPEN_TIMEOUT_SECONDS):
+            # Asked before a connection is taken: none is held while another service answers.
+            sealed = await sealed_run_source(
                 tenant_id=tenant,
                 field_id=field_id,
-                opening_duration_ms=duration_ms,
-                opening_device_id=device_id,
                 dispatch_authorization_id=dispatch_authorization_id,
+                execution_plan_id=execution_plan_id,
+                run_opening=run_opening,
             )
+            # The quality gate must see a writer's commit after it waits for the source lock.
+            async with tenant_connection(actor, read_only=True) as conn:
+                bound = await conn.fetchval(
+                    """SELECT EXISTS (
+                           SELECT 1 FROM iot_devices
+                           WHERE tenant_id=$1::uuid AND device_id=$2 AND field_id=$3
+                             AND type='actuator'
+                       )""",
+                    tenant,
+                    device_id,
+                    field_id,
+                )
+                if bound is not True:
+                    raise HTTPException(404, "actuator_field_binding_unavailable")
+                if isinstance(sealed, dict) and await changed_run_evidence(
+                    lambda: nullcontext(conn),
+                    sealed,
+                    tenant_id=tenant,
+                    field_id=field_id,
+                    own_plan_id=execution_plan_id,
+                ):
+                    sealed = automatic_run.EVIDENCE_CHANGED
+                reason = (
+                    sealed
+                    if isinstance(sealed, str)
+                    else await water_quality_action_blocker(
+                        conn,
+                        tenant_id=tenant,
+                        field_id=field_id,
+                        opening_duration_ms=duration_ms,
+                        opening_device_id=device_id,
+                        dispatch_authorization_id=dispatch_authorization_id,
+                    )
+                )
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
         raise HTTPException(503, "water_preopen_unavailable") from exc
+    named = {
+        "dispatch_authorization_id": dispatch_authorization_id,
+        "execution_plan_id": execution_plan_id,
+        "run_opening": run_opening,
+    }
     return {
         "tenant_id": tenant,
         "field_id": field_id,
         "device_id": device_id,
         "duration_ms": duration_ms,
         "execution_request_id": execution_request_id,
-        **(
-            {"dispatch_authorization_id": dispatch_authorization_id}
-            if dispatch_authorization_id is not None
-            else {}
-        ),
+        # Echoed only when named, so that an actuator compares exactly what it asked.
+        **{name: value for name, value in named.items() if value is not None},
         "allowed": reason is None,
         "reason": reason,
     }

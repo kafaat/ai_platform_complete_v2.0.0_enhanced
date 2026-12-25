@@ -38,6 +38,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from shared import automatic_irrigation_run as sealed_run
+
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
 # Switch read before any import (test_certification_switch_precedes_importorskip): on the
@@ -3446,6 +3448,194 @@ async def test_a_full_held_page_refuses_no_request_already_claimed(
     seen = await dispatch(tenant, *opens, recovery=(sent,))
     assert seen.reasons == ["killswitch_held_and_queue_full"] * 5
     assert not any(sent["execution_request_id"] in path for path in seen.claims)
+
+
+def _run_opening(device, field, number=2, **request):
+    """One opening of a sealed automatic run (ADR-0060)."""
+    payload = {"duration_sec": 60, "field_id": field, "run_opening": number}
+    return _item(device, "open_valve", payload, execution_plan_id="plan-1", **request)
+
+
+async def test_the_emergency_stop_refuses_an_opening_of_a_sealed_run_for_good(
+    runtime, world, dispatch
+):
+    """It must not wait and open when the switch is released: the stop ended its run."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    await _halt(tenant)
+    single = _item(device, "open_valve", {"duration_sec": 60})
+    seen = await dispatch(tenant, single, _run_opening(device, field))
+    assert len(seen.claims) == 1, "an ordinary opening still waits in the queue"
+    [receipt] = seen.receipts
+    assert receipt["receipt_status"] == "failed"
+    assert receipt["receipt_payload"]["reason"] == "killswitch:drill"
+    assert receipt["receipt_payload"]["nothing_sent"] is True
+    assert _wire() == [] and await _rows(tenant) == []
+
+
+_STOP = (
+    "INSERT INTO actuation_killswitch (tenant_id, scope, field_id, reason, active, engaged_at,"
+    " expires_at) VALUES ($1::uuid, $2, $3, 'drill', $4, $5::timestamptz, $6::timestamptz)"
+)
+
+
+@pytest.mark.parametrize(
+    ("scope", "of_field", "active", "after", "expired", "refused"),
+    [
+        ("tenant", None, False, 5, False, True),  # released before anybody looked
+        ("tenant", None, True, 5, True, True),  # over by itself
+        ("field", True, False, 5, False, True),
+        ("field", False, False, 5, False, False),  # of another field
+        ("tenant", None, False, -5, False, False),  # over before this opening was asked for
+        ("tenant", None, True, -0.5, True, True),  # on when it was asked for, and over by itself
+        ("tenant", None, True, -5, True, False),
+        ("tenant", None, False, -0.5, True, False),  # released: nothing says that it was still on
+    ],
+)
+async def test_a_stop_nobody_saw_still_ends_the_opening_it_followed(
+    runtime, world, dispatch, scope, of_field, active, after, expired, refused
+):
+    """decision-service or this service was down while it was on. An ordinary opening has no run
+    to end: it goes once the switch is released."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    asked = datetime.now(UTC) - timedelta(seconds=30)
+    engaged = asked + timedelta(seconds=after)
+    where = None if of_field is None else field if of_field else "another-field"
+    over = engaged + timedelta(seconds=1) if expired else None
+    await _admin(_STOP, tenant, scope, where, active, engaged, over)
+    seen = await dispatch(tenant, _run_opening(device, field, requested_at=asked.isoformat()))
+    [receipt] = seen.receipts
+    if refused:
+        assert (receipt["receipt_status"], _wire()) == ("failed", [])
+        assert "killswitch:drill" in receipt["receipt_payload"].values()
+    else:
+        assert (receipt["receipt_status"], _wire()) == ("accepted", ["OPEN"])
+
+
+async def test_an_ordinary_opening_follows_a_released_stop(runtime, world, dispatch):
+    tenant, field, device = world
+    await _seen(tenant, device)
+    asked = datetime.now(UTC) - timedelta(seconds=30)
+    await _admin(_STOP, tenant, "tenant", None, False, asked + timedelta(seconds=5), None)
+    payload = {"duration_sec": 60, "field_id": field}
+    await dispatch(tenant, _item(device, "open_valve", payload, requested_at=asked.isoformat()))
+    assert _wire() == ["OPEN"]
+
+
+async def test_a_stop_engaged_and_released_at_the_last_moment_is_seen_at_the_broker(
+    runtime, world, dispatch, monkeypatch
+):
+    tenant, field, device = world
+    await _seen(tenant, device)
+    item = _run_opening(device, field, requested_at=datetime.now(UTC).isoformat())
+
+    async def water(*_a, **_k):  # the second verdict is asked at the broker
+        if runtime._water_preopen_blocker.await_count == 2:
+            await _admin(_STOP, tenant, "tenant", None, False, datetime.now(UTC), None)
+
+    monkeypatch.setattr(runtime, "_water_preopen_blocker", AsyncMock(side_effect=water))
+    seen = await dispatch(tenant, item)
+    [receipt] = seen.receipts
+    assert (receipt["receipt_status"], _wire()) == ("failed", [])
+    assert "killswitch:drill" in receipt["receipt_payload"].values()
+
+
+async def test_a_switch_nobody_can_read_leaves_the_runs_opening_waiting(
+    runtime, world, dispatch, unreachable, monkeypatch
+):
+    """A database that is down is not an emergency stop: it must not end a run."""
+    tenant, field, device = world
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    seen = await dispatch(tenant, _run_opening(device, field))
+    assert (seen.claims, seen.receipts, _wire()) == ([], [], [])
+
+
+@pytest.mark.parametrize("sent", [True, False])
+async def test_the_emergency_stop_answers_an_opening_already_claimed(
+    runtime, world, dispatch, sent
+):
+    """With a row of it the receipt says what happened; without one nothing was sent."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    item = _run_opening(device, field)
+    if sent:
+        await dispatch(tenant, item)
+        assert _wire() == ["OPEN"]
+    item["claimed_at"] = "2026-12-23T08:00:01+00:00"
+    await _halt(tenant)
+    seen = await dispatch(tenant, recovery=(item,))
+    [receipt] = seen.receipts
+    said = receipt["receipt_payload"]
+    assert _wire() == ["OPEN"] * sent
+    if sent:
+        assert (receipt["receipt_status"], said["published"]) == ("accepted", True)
+    else:
+        assert (receipt["receipt_status"], said["device_validation"]) == (
+            "failed",
+            "killswitch:drill",
+        )
+        assert said["nothing_sent"] is True
+
+
+async def test_the_record_of_an_opening_keeps_its_number(runtime, world, dispatch):
+    """The settlement of the run tells its openings apart by it."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    await dispatch(tenant, _run_opening(device, field, 3))
+    [row] = await _rows(tenant)
+    recorded = json.loads(row["payload"])
+    assert (recorded["run_opening"], recorded["execution_plan_id"]) == (3, "plan-1")
+
+
+async def test_the_platform_is_told_which_opening_of_which_plan_is_asked_for(
+    runtime, world, dispatch
+):
+    """Both names are decision-service's. What the requester wrote about the plan is not used."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    ordinary = _item(
+        device,
+        "open_valve",
+        {"duration_sec": 60, "field_id": field, "execution_plan_id": "plan-typed"},
+    )
+    for item, named in (
+        (_run_opening(device, field), ("plan-1", 2)),
+        (ordinary, (None, None)),
+    ):
+        runtime._water_preopen_blocker.reset_mock()
+        await dispatch(tenant, item)
+        asked = [call.kwargs for call in runtime._water_preopen_blocker.await_args_list]
+        assert asked, "the opening was sent without the platform's verdict"
+        assert {(q.get("execution_plan_id"), q.get("run_opening")) for q in asked} == {named}
+
+
+@pytest.mark.parametrize("reason", [sealed_run.EVIDENCE_CHANGED, sealed_run.NOT_IN_FORCE])
+async def test_an_opening_whose_run_no_longer_stands_is_refused_for_good(
+    runtime, world, dispatch, monkeypatch, reason
+):
+    tenant, field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "_water_preopen_blocker", AsyncMock(return_value=reason))
+    seen = await dispatch(tenant, _run_opening(device, field))
+    [receipt] = seen.receipts
+    said = receipt["receipt_payload"]
+    assert (receipt["receipt_status"], said["device_validation"]) == ("failed", reason)
+    assert said["nothing_sent"] is True and _wire() == []
+
+
+async def test_no_time_left_in_the_window_is_refused_and_proves_nothing_was_sent(
+    runtime, world, dispatch
+):
+    """decision-service says so of an opening whose run was ended after it was claimed."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    seen = await dispatch(
+        tenant, _run_opening(device, field), claim={"plan_window_remaining_s": 0.0}
+    )
+    [receipt] = seen.receipts
+    assert receipt["receipt_payload"]["reason"] == "duration_exceeds_plan_window"
+    assert receipt["receipt_payload"]["nothing_sent"] is True and _wire() == []
 
 
 async def test_a_full_page_with_an_unreadable_switch_says_so(

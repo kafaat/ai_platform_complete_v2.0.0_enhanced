@@ -3122,6 +3122,7 @@ jobs:
           pytest tests/test_migration_033_pg16.py tests/test_migration_034_pg16.py
           tests/test_migration_036_correlation_pg16.py tests/test_element84_inventory_pg16.py
           tests/test_platform_v235_correlation_pg16.py tests/test_migration_037_force_rls_pg16.py
+          tests/test_automatic_irrigation_runner_pg16.py
           -v -p no:cacheprovider --junitxml=decision-033-pg16.xml
           --cov=${{ github.workspace }}/services/decision-service
           --cov-config=${{ github.workspace }}/services/decision-service/.coveragerc

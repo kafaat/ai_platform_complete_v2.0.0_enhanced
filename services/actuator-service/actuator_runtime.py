@@ -32,6 +32,7 @@ from aiomqtt import Client as MQTTClient
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_duration import MAX_OPEN_DURATION_SEC, open_duration_refusal
 from shared.actuation_killswitch import (
     FAIL_CLOSED_REASON,
@@ -610,6 +611,8 @@ _WATER_REFUSAL_REASONS = (
     "water_salinity_gate_blocked",
     "water_quality_evidence_required",
     "water_quality_sample_required",
+    "automatic_run_evidence_changed",
+    "automatic_run_not_in_force",
 )
 
 
@@ -622,6 +625,8 @@ async def _water_preopen_blocker(
     duration_ms: int,
     execution_request_id: str,
     dispatch_authorization_id: str | None = None,
+    execution_plan_id: str | None = None,
+    run_opening: int | None = None,
 ) -> str | None:
     """Fail closed unless the platform decision matches this exact opening."""
     key = _water_assertion_key()
@@ -638,6 +643,11 @@ async def _water_preopen_blocker(
     }
     if dispatch_authorization_id is not None:
         binding["dispatch_authorization_id"] = dispatch_authorization_id
+    # The platform compares a sealed run's evidence with its records before each opening (ADR-0060).
+    if execution_plan_id is not None:
+        binding["execution_plan_id"] = execution_plan_id
+    if run_opening is not None:
+        binding["run_opening"] = run_opening
     query = urlencode({"water_preopen": "1", **binding})
     path = f"/internal/fields/{field}/state?{query}"
     request_id = str(uuid4())
@@ -918,10 +928,16 @@ async def _dispatch_items(
             and "claimed_at" in item
         )
         # `_consult_killswitch`: CLOSE لا يستعير اتّصالاً أصلاً، فتعذّرُ المجمّع لا يحجبه.
+        # The emergency stop ends a sealed run (ADR-0060): an opening of it does not wait for the
+        # switch to be released, and is refused by a stop engaged since it was asked for even if
+        # nobody saw it on. A switch nobody can read is not an engaged one: that opening waits.
+        of_run = pre is not None and pre[2].get("run_opening") is not None
+        stop_since = _requested_at(item) if of_run else None
         halted, halt_reason = await _consult_killswitch(
-            tenant_id, None, None, command=pre[1] if pre else None
+            tenant_id, None, None, command=pre[1] if pre else None, since=stop_since
         )
-        if halted and req_id not in drop_held and not recovering_open:
+        run_stopped = halted and halt_reason != FAIL_CLOSED_REASON and of_run
+        if halted and req_id not in drop_held and not recovering_open and not run_stopped:
             logger.warning(
                 f"dispatch consumer: kill-switch مُشتبَك ({halt_reason}) — الطلب {req_id} يبقى مصفوفاً"
             )
@@ -971,6 +987,8 @@ async def _dispatch_items(
             (
                 "killswitch_unreadable_and_queue_full"
                 if halt_reason == FAIL_CLOSED_REASON
+                else f"killswitch:{halt_reason}"
+                if run_stopped
                 else "killswitch_held_and_queue_full",
             )
             if halted and not recovering_open
@@ -1016,6 +1034,10 @@ async def _dispatch_items(
                 sent = previously_published
                 receipt_status = "accepted" if sent else "failed"
                 device_reason = "previous_dispatch"
+            elif run_stopped and field_id:
+                # Claimed, and the look above found no row of it: it never left this service.
+                sent, receipt_status = False, "failed"
+                device_reason = f"killswitch:{halt_reason}"
             elif halted:
                 continue
             else:
@@ -1029,7 +1051,11 @@ async def _dispatch_items(
                     # Re-check the scoped kill-switch after the command has been parsed: tenant + field + device.
                     # A command that names no field is held by the field its device is registered in.
                     scoped_halted, scoped_reason = await _consult_killswitch(
-                        tenant_id, field_id or device_field, device_id, command=cmd
+                        tenant_id,
+                        field_id or device_field,
+                        device_id,
+                        command=cmd,
+                        since=stop_since,
                     )
                     if scoped_halted:
                         sent = False
@@ -1081,6 +1107,11 @@ async def _dispatch_items(
                                 )
                             ):
                                 return processed, True
+                            named = {
+                                "dispatch_authorization_id": authorization,
+                                "execution_plan_id": recorded_payload.get("execution_plan_id"),
+                                "run_opening": payload.get(automatic_run.OPENING_KEY),
+                            }
                             water_check = partial(
                                 _water_preopen_blocker,
                                 client,
@@ -1089,11 +1120,7 @@ async def _dispatch_items(
                                 device_id=device_id,
                                 duration_ms=_wire_duration_ms(payload),
                                 execution_request_id=req_id,
-                                **(
-                                    {"dispatch_authorization_id": authorization}
-                                    if authorization
-                                    else {}
-                                ),
+                                **{key: value for key, value in named.items() if value},
                             )
                             queue, sent, refusal = await _dispatch_governed_open(
                                 tenant_id=tenant_id,
@@ -1104,6 +1131,7 @@ async def _dispatch_items(
                                 command_id=command_id,
                                 issued_at=issued_at,
                                 requested_us=requested_us,
+                                stop_since=stop_since,
                                 window_end=window_end,
                                 claim_end=claim_end,
                                 prepare=prepare,
@@ -1326,6 +1354,7 @@ async def _dispatch_governed_open(
     command_id: str,
     issued_at: str | None,
     requested_us: int,
+    stop_since: datetime | None,
     window_end: float | None,
     claim_end: float | None,
     prepare: Callable[..., Awaitable[_Publication | None]],
@@ -1387,7 +1416,7 @@ async def _dispatch_governed_open(
                 blocker = "superseded_by_close"
                 return False
             halted, reason = await _consult_killswitch(
-                tenant_id, field_id, device_id, command=command
+                tenant_id, field_id, device_id, command=command, since=stop_since
             )
         except Exception as exc:
             logger.warning("Final dispatch checks unavailable for %s: %r", command_id, exc)
@@ -2175,7 +2204,11 @@ def _inverse_command(command: str) -> str | None:
 
 
 async def _consult_killswitch(
-    tenant_id: str, field_id: str | None, valve_id: str | None, command: str | None = None
+    tenant_id: str,
+    field_id: str | None,
+    valve_id: str | None,
+    command: str | None = None,
+    since: datetime | None = None,
 ) -> tuple[bool, str | None]:
     """مَفصِلُ استشارة مفتاح الطوارئ — بنفس نطاق ``evaluate_rules`` (مستأجِر+حقل+صمّام).
 
@@ -2191,7 +2224,12 @@ async def _consult_killswitch(
     try:
         async with _db() as ks_conn:
             return await is_actuation_halted(
-                ks_conn, tenant_id, field_id=field_id, valve_id=valve_id, command=command
+                ks_conn,
+                tenant_id,
+                field_id=field_id,
+                valve_id=valve_id,
+                command=command,
+                since=since,
             )
     except Exception:
         # An acquisition error is subject to the same fail-closed policy as a read error.

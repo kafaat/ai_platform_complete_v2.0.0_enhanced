@@ -3042,6 +3042,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                        d.review_state, d.decision_value_digest AS current_decision_value_digest,
                        d.field_id, d.created_at AS decided_at,
                        COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
+                       d.decision_value->$4 AS automatic_source,
                        a.dispatch_authorization_id, a.authorized_at,
                        x.execution_request_id, x.target_type, x.target_id, x.command_payload,
                        x.status AS request_state, x.receipt_status, x.receipt_payload,
@@ -3051,13 +3052,29 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                     ON d.tenant_id = p.tenant_id AND d.decision_id = p.decision_id
                   LEFT JOIN decision_dispatch_authorizations a
                     ON a.tenant_id = p.tenant_id AND a.execution_plan_id = p.execution_plan_id
-                  LEFT JOIN decision_execution_requests x
-                    ON x.tenant_id = a.tenant_id
-                   AND x.dispatch_authorization_id = a.dispatch_authorization_id
+                  LEFT JOIN LATERAL (
+                       SELECT q.* FROM decision_execution_requests q
+                        WHERE q.tenant_id = a.tenant_id
+                          AND q.dispatch_authorization_id = a.dispatch_authorization_id
+                          -- Of a sealed run: its first opening. A CLOSE under it is not the
+                          -- dispatch; naming it here would say that the run had been opened.
+                          AND (lower(btrim(p.operation_type)) <> $3 OR q.run_opening IS NOT NULL)
+                        ORDER BY q.run_opening NULLS FIRST LIMIT 1) x ON true
                  WHERE p.tenant_id = $1::uuid AND p.execution_plan_id = $2
                 """,
                 tenant_id,
                 execution_plan_id,
+                automatic_run.OPERATION,
+                automatic_run.SOURCE_KEY,
+            )
+            run = (
+                await _automatic_run_state(
+                    conn,
+                    tenant_id=tenant_id,
+                    dispatch_authorization_id=row["dispatch_authorization_id"],
+                )
+                if row is not None and row["dispatch_authorization_id"]
+                else None
             )
     finally:
         await conn.close()
@@ -3069,19 +3086,9 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
 
     # What the adapter said about the request, and how long ago on this database's clock: a refused
     # command leaves no other trace, and the platform returns the water it held only on this proof.
-    said = _jsonish(row["receipt_payload"])
-    said = said if isinstance(said, dict) else {}
-    receipt = (
-        {
-            "status": row["receipt_status"],
-            "reason": said.get("reason") or said.get("device_validation"),
-            "nothing_sent": said.get("nothing_sent") is True,
-            "age_s": row["receipt_age_s"],
-        }
-        if row["receipt_status"]
-        else None
-    )
+    receipt = _request_receipt(row)
     plan_digest = row["plan_decision_value_digest"]
+    sealed = _jsonish(row["automatic_source"])
     bound = (
         row["review_state"] == "approved"
         and plan_digest is not None
@@ -3121,6 +3128,27 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
             if row["execution_request_id"]
             else None
         ),
+        # What a sealed run rests on, for the platform to compare with its records before each opening.
+        "automatic_run_source": (
+            {key: sealed.get(key) for key in automatic_run.RECHECKED_KEYS}
+            if isinstance(sealed, dict)
+            else None
+        ),
+        # The openings of a sealed run that was started (ADR-0060); None for every other plan.
+        "automatic_run": run,
+    }
+
+
+def _request_receipt(row: Any) -> dict[str, Any] | None:
+    said = _jsonish(row["receipt_payload"])
+    said = said if isinstance(said, dict) else {}
+    if not row["receipt_status"]:
+        return None
+    return {
+        "status": row["receipt_status"],
+        "reason": said.get("reason") or said.get("device_validation"),
+        "nothing_sent": said.get("nothing_sent") is True,
+        "age_s": row["receipt_age_s"],
     }
 
 
@@ -3704,10 +3732,10 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
         return "operation_type_mismatch"
 
     layers = _command_layers(payload.command_payload)
-    # ADR-0060: a sealed run is several openings with soaks. Nothing executes one yet, so no
-    # single command may open the valve in its name; a close stays free.
-    if plan_operation == automatic_run.OPERATION and _opens_water(layers):
-        return "automatic_run_has_no_runner"
+    # ADR-0060: a sealed run is several openings with soaks. A command opens the valve in its name
+    # only as one numbered opening of it, exactly as long as was signed; a close stays free.
+    if problem := _automatic_opening_violation(plan, plan_operation, payload, layers):
+        return problem
     # N4: the actuator records the claimed request's plan id; a command naming another plan's id
     # in either layer is refused rather than recorded beside it.
     command_plans = {str(v).strip() for v in _layer_values(layers, ("execution_plan_id",))}
@@ -3795,6 +3823,283 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
     return None
 
 
+def _automatic_opening_violation(
+    plan: Any, plan_operation: str, payload: Any, layers: list[dict[str, Any]]
+) -> str | None:
+    """What one command may say about the opening it is, from the command and the plan alone."""
+    named = [
+        layer[automatic_run.OPENING_KEY] for layer in layers if automatic_run.OPENING_KEY in layer
+    ]
+    if plan_operation != automatic_run.OPERATION or not _opens_water(layers):
+        return "run_opening_needs_an_automatic_run" if named else None
+    if not automatic_run.automatic_runner_enabled():
+        return automatic_run.NO_RUNNER
+    if payload.target_type != "equipment":
+        return "automatic_run_opens_equipment_only"
+    inner = layers[1] if len(layers) > 1 else {}
+    signed = _mapping(_jsonish(plan.get("constraints")))
+    number, count = inner.get(automatic_run.OPENING_KEY), signed.get("opening_count")
+    if type(number) is not int or type(count) is not int or not 1 <= number <= count:
+        return "automatic_run_opening_unknown"
+    if any(type(name) is not int or name != number for name in named):
+        return "automatic_run_opening_unknown"
+    duration = inner.get("duration_sec")
+    if type(duration) is not int or duration != signed.get("opening_duration_sec"):
+        return "automatic_run_opening_duration_mismatch"
+    return None
+
+
+async def _automatic_run_state(
+    conn: Any, *, tenant_id: str, dispatch_authorization_id: str
+) -> dict[str, Any] | None:
+    """A started run and every opening asked for, with this database's clock; None: not started."""
+    run = await conn.fetchrow(
+        """SELECT *, extract(epoch FROM now() - started_at)::float8 AS age_s
+             FROM decision_automatic_irrigation_runs
+            WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2""",
+        tenant_id,
+        dispatch_authorization_id,
+    )
+    if run is None:
+        return None
+    openings = await conn.fetch(
+        """SELECT r.execution_request_id, r.run_opening, r.target_type, r.target_id,
+                  r.command_payload, r.status, r.receipt_status, r.receipt_payload, r.requested_at,
+                  a.claimed_at, extract(epoch FROM now() - a.claimed_at)::float8 AS claim_age_s,
+                  extract(epoch FROM now() - r.received_at)::float8 AS receipt_age_s
+             FROM decision_execution_requests r
+             LEFT JOIN decision_execution_delivery_attempts a
+               ON a.tenant_id=r.tenant_id AND a.execution_request_id=r.execution_request_id
+            WHERE r.tenant_id=$1::uuid AND r.dispatch_authorization_id=$2
+              AND r.run_opening IS NOT NULL
+            ORDER BY r.run_opening""",
+        tenant_id,
+        dispatch_authorization_id,
+    )
+    return {
+        **{
+            key: run[key]
+            for key in (
+                "dispatch_authorization_id",
+                "execution_plan_id",
+                "decision_id",
+                "field_id",
+                "actuator_device_id",
+                "opening_count",
+                "opening_duration_sec",
+                "soak_sec",
+                "started_by",
+                "end_reason",
+                "ended_by",
+                "age_s",
+            )
+        },
+        "started_at": _iso(run["started_at"]),
+        "ended_at": _iso(run["ended_at"]),
+        "openings": [
+            {
+                "run_opening": opening["run_opening"],
+                "execution_request_id": opening["execution_request_id"],
+                "target_type": opening["target_type"],
+                "target_id": opening["target_id"],
+                "command_payload": _jsonish(opening["command_payload"]) or {},
+                "state": opening["status"],
+                "requested_at": _iso(opening["requested_at"]),
+                "claimed_at": _iso(opening["claimed_at"]),
+                "claim_age_s": opening["claim_age_s"],
+                "receipt": _request_receipt(opening),
+            }
+            for opening in openings
+        ],
+    }
+
+
+async def _admit_automatic_opening(
+    conn: Any, *, tenant_id: str, auth: Any, number: int, requested_by: str
+) -> str | None:
+    """Start the run with its first opening, or say why this one may not follow the one before.
+
+    The caller holds the authorization's row lock, so two callers never ask at once. Nothing here
+    looks at the water or the valve's evidence: the platform does, before it asks.
+    """
+    signed = _mapping(_jsonish(auth["constraints"]))
+    run = await conn.fetchrow(
+        """SELECT * FROM decision_automatic_irrigation_runs
+            WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2 FOR UPDATE""",
+        tenant_id,
+        auth["dispatch_authorization_id"],
+    )
+    if run is not None and run["ended_at"] is not None:
+        return "automatic_run_ended"
+    if number == 1:
+        if run is not None:
+            return "automatic_run_opening_already_requested"
+        # One authorization has room for one CLOSE. Asked for already, it has done what a CLOSE does
+        # to a run, and there would be none left to stop this one with.
+        if await conn.fetchval(
+            """SELECT EXISTS (SELECT 1 FROM decision_execution_requests
+                 WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2)""",
+            tenant_id,
+            auth["dispatch_authorization_id"],
+        ):
+            return "automatic_run_was_closed"
+        soak = signed.get("soak_sec")
+        started = await conn.fetchval(
+            """INSERT INTO decision_automatic_irrigation_runs
+                 (tenant_id, dispatch_authorization_id, execution_plan_id, decision_id, field_id,
+                  actuator_device_id, opening_count, opening_duration_sec, soak_sec, started_by)
+               VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+               ON CONFLICT DO NOTHING RETURNING dispatch_authorization_id""",
+            tenant_id,
+            auth["dispatch_authorization_id"],
+            auth["execution_plan_id"],
+            auth["decision_id"],
+            auth["decision_field_id"],
+            signed["actuator_device_id"],
+            signed["opening_count"],
+            signed["opening_duration_sec"],
+            0 if soak is None else soak,
+            requested_by,
+        )
+        return None if started else "another_automatic_run_is_live"
+    if run is None:
+        return "automatic_run_not_started"
+    before = await conn.fetchrow(
+        """SELECT r.status, extract(epoch FROM clock_timestamp() - a.claimed_at)::float8 AS age_s
+             FROM decision_execution_requests r
+             LEFT JOIN decision_execution_delivery_attempts a
+               ON a.tenant_id=r.tenant_id AND a.execution_request_id=r.execution_request_id
+            WHERE r.tenant_id=$1::uuid AND r.dispatch_authorization_id=$2 AND r.run_opening=$3""",
+        tenant_id,
+        auth["dispatch_authorization_id"],
+        number - 1,
+    )
+    if before is None:
+        return "automatic_run_opening_out_of_order"
+    if before["status"] != "accepted" or before["age_s"] is None:
+        return "automatic_run_opening_before_not_confirmed"
+    # From the claim, the earliest the valve can have opened: the caller waits for the confirmed
+    # CLOSE as well, which this service cannot see.
+    if before["age_s"] < run["opening_duration_sec"] + run["soak_sec"]:
+        return "automatic_run_soak_not_over"
+    if await _run_was_closed(conn, tenant_id, run):
+        return "automatic_run_was_closed"
+    return None
+
+
+async def _run_was_closed(conn: Any, tenant_id: str, run: Any) -> bool:
+    """Whether somebody asked for a CLOSE of this run's valve since it started: a run ends with it.
+
+    A CLOSE under the run's own authorization counts whatever its time: one that was being written
+    while the first opening was admitted has the earlier time, and there is no other left to stop
+    the run with. Only a CLOSE has no opening number there.
+    """
+    from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
+
+    return bool(
+        await conn.fetchval(
+            f"""SELECT EXISTS (SELECT 1 FROM decision_execution_requests r
+                 WHERE r.tenant_id=$1::uuid AND r.target_type='equipment' AND r.target_id=$2
+                   AND r.requested_at >= $3
+                   AND {sql_is_safe_direction("r.command_payload", "$4")})
+                OR EXISTS (SELECT 1 FROM decision_execution_requests r
+                 WHERE r.tenant_id=$1::uuid AND r.dispatch_authorization_id=$5
+                   AND r.run_opening IS NULL)""",
+            tenant_id,
+            run["actuator_device_id"],
+            run["started_at"],
+            sorted(SAFE_DIRECTION_COMMANDS),
+            run["dispatch_authorization_id"],
+        )
+    )
+
+
+async def list_live_automatic_runs(*, tenant_id: str, limit: int = 50) -> dict[str, Any]:
+    """The runs nobody has ended yet, oldest first, with their openings: the runner's work list."""
+    conn = await _connect()
+    try:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
+            rows = await conn.fetch(
+                """SELECT dispatch_authorization_id FROM decision_automatic_irrigation_runs
+                    WHERE tenant_id=$1::uuid AND ended_at IS NULL
+                    ORDER BY started_at, dispatch_authorization_id LIMIT $2""",
+                tenant_id,
+                limit,
+            )
+            items = [
+                await _automatic_run_state(
+                    conn, tenant_id=tenant_id, dispatch_authorization_id=row[0]
+                )
+                for row in rows
+            ]
+    finally:
+        await conn.close()
+    return {"authoritative": True, "read_only": True, "items": items, "count": len(items)}
+
+
+async def end_automatic_run(
+    *, tenant_id: str, dispatch_authorization_id: str, reason: str, ended_by: str
+) -> dict[str, Any]:
+    """End a run, once: no opening of it is accepted or handed out afterwards.
+
+    Ending stays possible with every switch off. ``completed`` is refused unless every signed
+    opening was accepted by its valve. A second ending changes nothing and returns the first.
+    """
+    conn = await _connect()
+    try:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
+            run = await conn.fetchrow(
+                """SELECT * FROM decision_automatic_irrigation_runs
+                    WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2 FOR UPDATE""",
+                tenant_id,
+                dispatch_authorization_id,
+            )
+            if run is None:
+                return {"status": "not_found"}
+            replay = run["ended_at"] is not None
+            if not replay:
+                if reason == automatic_run.RUN_COMPLETED:
+                    accepted = await conn.fetchval(
+                        """SELECT count(*) FROM decision_execution_requests
+                            WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2
+                              AND run_opening IS NOT NULL AND status='accepted'""",
+                        tenant_id,
+                        dispatch_authorization_id,
+                    )
+                    if accepted != run["opening_count"]:
+                        return {"status": "conflict", "reason": "automatic_run_not_complete"}
+                await conn.execute(
+                    """UPDATE decision_automatic_irrigation_runs
+                          SET ended_at=now(), end_reason=$3, ended_by=$4
+                        WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2""",
+                    tenant_id,
+                    dispatch_authorization_id,
+                    reason,
+                    ended_by,
+                )
+                await emit_outbox_event(
+                    conn,
+                    tenant_id=tenant_id,
+                    event_type="AUTOMATIC_IRRIGATION_RUN_ENDED",
+                    aggregate_type="decision_automatic_irrigation_runs",
+                    aggregate_id=dispatch_authorization_id,
+                    payload={
+                        "execution_plan_id": run["execution_plan_id"],
+                        "field_id": run["field_id"],
+                        "end_reason": reason,
+                        "ended_by": ended_by,
+                    },
+                )
+            state = await _automatic_run_state(
+                conn, tenant_id=tenant_id, dispatch_authorization_id=dispatch_authorization_id
+            )
+    finally:
+        await conn.close()
+    return {"status": "ok", "replay": replay, "authoritative": True, "automatic_run": state}
+
+
 async def create_execution_request(
     *, tenant_id: str, dispatch_authorization_id: str, requested_by: str, payload: Any
 ) -> dict[str, Any]:
@@ -3852,6 +4157,22 @@ async def create_execution_request(
                 if replay is not None:
                     return replay
                 return {"status": "conflict", "reason": violation}
+            run_opening = None
+            layers = _command_layers(payload.command_payload)
+            if normalize_operation_type(
+                auth["plan_operation_type"]
+            ) == automatic_run.OPERATION and _opens_water(layers):
+                run_opening = layers[1][automatic_run.OPENING_KEY]
+                refusal = await _admit_automatic_opening(
+                    conn,
+                    tenant_id=tenant_id,
+                    auth=auth,
+                    number=run_opening,
+                    requested_by=requested_by,
+                )
+                if refusal:
+                    replay = await find_replay(conn)
+                    return replay or {"status": "conflict", "reason": refusal}
             request_id = (
                 "exec_"
                 + hashlib.sha256(
@@ -3862,8 +4183,8 @@ async def create_execution_request(
                 """INSERT INTO decision_execution_requests
                    (execution_request_id,tenant_id,dispatch_authorization_id,execution_plan_id,
                     decision_id,target_type,target_id,operation_type,command_payload,status,
-                    idempotency_key,request_hash,requested_by)
-                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12)
+                    idempotency_key,request_hash,requested_by,run_opening)
+                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13)
                    ON CONFLICT DO NOTHING RETURNING *""",
                 request_id,
                 tenant_id,
@@ -3877,6 +4198,7 @@ async def create_execution_request(
                 payload.idempotency_key,
                 request_hash,
                 requested_by,
+                run_opening,
             )
             if row is None:
                 # The winning insert may have committed after the first replay lookup.
@@ -4088,6 +4410,44 @@ async def _later_close_requested_at(conn: Any, request: Any) -> str | None:
     return _iso(latest) if latest is not None else None
 
 
+async def _automatic_opening_not_claimable(conn: Any, request: Any) -> str | None:
+    """Why an opening of a sealed run may no longer be handed to the adapter, or None.
+
+    A CLOSE is never asked: it has no opening number. The run's row is locked, so an ending
+    waits for this claim or is seen by it.
+    """
+    if not automatic_run.automatic_runner_enabled():
+        return automatic_run.NO_RUNNER
+    standing = await conn.fetchrow(
+        """SELECT u.ended_at, u.started_at, u.actuator_device_id, u.dispatch_authorization_id,
+                  a.status AS authorization_state, p.status AS plan_state, d.review_state
+             FROM decision_automatic_irrigation_runs u
+             JOIN decision_dispatch_authorizations a
+               ON a.tenant_id=u.tenant_id
+              AND a.dispatch_authorization_id=u.dispatch_authorization_id
+             JOIN decision_execution_plans p
+               ON p.tenant_id=a.tenant_id AND p.execution_plan_id=a.execution_plan_id
+             JOIN decision_record d ON d.tenant_id=a.tenant_id AND d.decision_id=a.decision_id
+            WHERE u.tenant_id=$1::uuid AND u.dispatch_authorization_id=$2
+              FOR SHARE OF u""",
+        str(request["tenant_id"]),
+        request["dispatch_authorization_id"],
+    )
+    if standing is None or standing["ended_at"] is not None:
+        return "automatic_run_ended"
+    if (standing["authorization_state"], standing["plan_state"], standing["review_state"]) != (
+        "authorized",
+        "planned",
+        "approved",
+    ):
+        return "authorization_not_executable"
+    # Asked again here: a CLOSE that was being written while this opening was admitted was not seen
+    # then, and carries the earlier time, so the adapter would not count it either.
+    if await _run_was_closed(conn, str(request["tenant_id"]), standing):
+        return "automatic_run_was_closed"
+    return None
+
+
 async def claim_execution_request(
     *,
     tenant_id: str,
@@ -4142,6 +4502,11 @@ async def claim_execution_request(
                 or (now - requested_at).total_seconds() > _execution_request_max_age_s()
             ):
                 return {"status": "conflict", "reason": "execution_request_expired"}
+            run_over = None
+            if request.get("run_opening") is not None:
+                run_over = await _automatic_opening_not_claimable(conn, request)
+                if run_over and not prior:
+                    return {"status": "conflict", "reason": run_over}
             plan = await conn.fetchrow(
                 "SELECT planned_start, planned_end FROM decision_execution_plans WHERE tenant_id=$1::uuid AND execution_plan_id=$2",
                 tenant_id,
@@ -4164,6 +4529,11 @@ async def claim_execution_request(
                 if planned_end
                 else None,
             }
+            if run_over:
+                # Its adapter already claimed it and may have sent it: it is answered, so that the
+                # request gets a receipt instead of staying in delivery for ever. No time is left,
+                # which every adapter refuses to open in.
+                at_dispatch["plan_window_remaining_s"] = 0.0
             if prior:
                 return {**_authoritative_delivery(prior, replay=True), **at_dispatch}
             attempt_id = (

@@ -23,7 +23,7 @@ from persistence import (
     evaluate_self_approval,
 )
 
-from shared.automatic_irrigation_run import FLAG
+from shared.automatic_irrigation_run import FLAG, RUNNER_FLAG
 
 pytestmark = pytest.mark.unit
 TENANT = "11111111-1111-1111-1111-111111111111"
@@ -780,12 +780,27 @@ def request_against_plan(command, target_type="equipment"):
     return _execution_request_plan_violation(plan, payload, now=now)
 
 
-def test_nothing_opens_from_an_automatic_plan_until_a_runner_exists():
+def test_nothing_opens_from_an_automatic_plan_while_the_runner_is_switched_off(monkeypatch):
+    """What a numbered opening needs once it is on: test_automatic_irrigation_runner_pg16.py."""
+    monkeypatch.delenv(RUNNER_FLAG, raising=False)
     for command in ("open", "open_valve", "start", None):
         assert request_against_plan(command) == "automatic_run_has_no_runner"
         assert request_against_plan(command, "task") == "automatic_run_has_no_runner"
     # A close is the safe direction and is never held back by this rule.
     assert request_against_plan("close") is None
+
+
+@pytest.mark.parametrize("on", [{RUNNER_FLAG: "1"}, {FLAG: "1", RUNNER_FLAG: "no"}])
+def test_the_runner_needs_both_switches(monkeypatch, on):
+    monkeypatch.delenv(FLAG, raising=False)
+    for name, value in on.items():
+        monkeypatch.setenv(name, value)
+    assert request_against_plan("open") == "automatic_run_has_no_runner"
+
+
+def test_a_task_never_opens_a_sealed_run(monkeypatch):
+    monkeypatch.setenv(RUNNER_FLAG, "1")
+    assert request_against_plan("open", "task") == "automatic_run_opens_equipment_only"
 
 
 # ── arithmetic: this service's own, against an exact outside calculation ─────

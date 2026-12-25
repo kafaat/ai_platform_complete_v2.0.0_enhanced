@@ -986,6 +986,9 @@ v333_harvest_farm_snapshot.sql
 # v334: what was measured of an irrigation is written once (ADR-0060): UPDATE, DELETE and TRUNCATE
 #   refused on v178's four as-applied tables. No table, column, row or policy changes. Before v240.
 v334_as_applied_evidence_append_only.sql
+# v335: one as-applied run per opening of a sealed automatic irrigation (ADR-0060): run_opening and
+#   the unique key (tenant, plan, opening). Deploy the platform that knows it first. Before v240.
+v335_as_applied_run_openings.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.
