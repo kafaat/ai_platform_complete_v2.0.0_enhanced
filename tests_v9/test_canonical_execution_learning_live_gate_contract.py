@@ -85,7 +85,7 @@ def test_worker_preflight_json_reports_subject_to_stream_mapping():
     text = path.read_text(encoding="utf-8")
     assert "subject_streams" in text
     assert "find_stream_name_by_subject" in text
-    assert '"required_tables": tables' in text
+    assert '"required_tables": list(REQUIRED_TABLES)' in text
 
     # Flags read from the parsed CLI, never from a source substring: the substring form
     # broke once already when `ruff format` reflowed the call.

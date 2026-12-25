@@ -17,6 +17,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from api.canonical_as_applied_irrigation import (
@@ -163,6 +164,7 @@ async def reconcile_irrigation_run(
     if isinstance(plan, dict):
         return {"status": "blocked", "reason": plan["blocked"]}
 
+    run_id = str(UUID(str(run_id)))
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{run_id}")
     # Authorization can change while waiting for the run lock. Re-read the same
     # RLS-backed scope before any replay, retry, or new authoritative write.
@@ -180,7 +182,10 @@ async def reconcile_irrigation_run(
                 return {**payload, "status": "blocked", "reason": MANUAL_BOOKING_OVERLAP}
             # Verified water that never entered the ledger: a replay books it now (e.g. the
             # field's efficiency has since been set) instead of returning the old refusal.
-            return await _retry_unbooked_reconciliation(conn, run_id=run_id, payload=payload)
+            retried = await _retry_unbooked_reconciliation(conn, run_id=run_id, payload=payload)
+            if retried.get("booking_retried") and not retried.get("idempotent_replay"):
+                await _emit_automatic_completion(conn, plan, retried)
+            return retried
         payload["idempotent_replay"] = True
         return payload
 
@@ -248,7 +253,7 @@ async def reconcile_irrigation_run(
         },
         booking,
     )
-    await conn.execute(
+    inserted = await conn.execute(
         """
         INSERT INTO irrigation_water_ledger_reconciliations (
             tenant_id, run_id, field_id, season_id, execution_plan_id,
@@ -275,7 +280,39 @@ async def reconcile_irrigation_run(
         result["status"],
         json.dumps(result, default=str),
     )
+    if plan.application_profile == PROFILE_FIXED_BLOCK_VALVE:
+        if inserted != "INSERT 0 1":
+            # Never commit the preceding additive ledger upsert on a lost insert race.
+            raise RuntimeError("AUTOMATIC_RECONCILIATION_CONFLICT")
+        await _emit_automatic_completion(conn, plan, result)
     return result
+
+
+async def _emit_automatic_completion(conn, plan, reconciliation: dict[str, Any]) -> None:
+    """One event in the booking transaction, on insert or on the successful persisted retry."""
+    if plan.application_profile != PROFILE_FIXED_BLOCK_VALVE or not reconciliation["ledger_booked"]:
+        return
+    # v318 has no dedup without a commands row. The locked reconciliation transition
+    # owns idempotency. A run UUID must never be passed as a synthetic command_id.
+    event_id = await conn.fetchval(
+        """SELECT emit_event($1::text,$2::text,$3::text,$4::uuid,$5::jsonb,$6::text,
+                             NULL::text,NULL::uuid,$7::timestamptz)""",
+        "irrigation.execution.completed",
+        "irrigation_execution_plan",
+        plan.execution_plan_id,
+        UUID(plan.tenant_id),
+        json.dumps(
+            {
+                "source": "automatic",
+                "run_id": reconciliation["run_id"],
+                "ledger_event_digest": reconciliation["water_ledger_event_digest"],
+            }
+        ),
+        EventSource.SYSTEM.value,
+        _timestamp(reconciliation["observed_at"]),
+    )
+    if event_id is None:
+        raise RuntimeError("AUTOMATIC_COMPLETION_EVENT_REQUIRED")
 
 
 async def _insert_truth(conn, run_id: str, truth) -> None:
@@ -827,24 +864,11 @@ async def finalize_irrigation_closed_loop(
     from api.irrigation_closed_loop_learning import (
         DEPLETION_BASIS_MODEL,
         DEPLETION_BASIS_OBSERVED,
-        build_irrigation_closed_loop_record,
         build_irrigation_outcome_evidence,
-        propose_governed_irrigation_learning,
     )
 
-    await conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-learning:{run_id}"
-    )
-    existing = await conn.fetchrow(
-        "SELECT payload FROM irrigation_closed_loop_records WHERE execution_plan_id=(SELECT execution_plan_id FROM as_applied_irrigation_runs WHERE id=$1::uuid)",
-        run_id,
-    )
-    if existing is not None:
-        return {
-            "status": "replayed",
-            "idempotent_replay": True,
-            "payload": dict(decode_jsonb(existing["payload"], {}) or {}),
-        }
+    if existing := await _locked_closure(conn, run_id):
+        return existing
 
     reconciliation = await reconcile_irrigation_run(conn, run_id=run_id, now=measured_at)
     if reconciliation.get("status") != "reconciled":
@@ -861,16 +885,10 @@ async def finalize_irrigation_closed_loop(
     plan = await _load_plan(conn, run_id)
     if plan is None or isinstance(plan, dict):
         return {"status": "blocked", "reason": "AUTHORIZED_PLAN_REQUIRED"}
-    truth = reconciliation["truth"]
-    ledger_event = {
-        **reconciliation,
-        "status": "persisted",
-        "reconciled": True,
-        "tenant_id": plan.tenant_id,
-        "decision_id": plan.decision_id,
-        "authorization_digest": reconciliation["authorization_digest"],
-        "execution_plan_digest": reconciliation["execution_plan_digest"],
-    }
+    if plan.application_profile == PROFILE_FIXED_BLOCK_VALVE:
+        # Either caller can win the run lock. Only the canonical booking backs
+        # automatic delivery, never optional samples supplied by a direct caller.
+        return await _close_automatic_delivery(conn, plan, reconciliation)
     before = reconciliation.get("depletion_before_mm")
     after = reconciliation.get(
         "applied_balance_depletion_mm", reconciliation.get("depletion_after_mm")
@@ -901,21 +919,104 @@ async def finalize_irrigation_closed_loop(
         yield_t_ha=yield_t_ha,
         depletion_after_basis=basis,
     )
+    return await _persist_irrigation_learning(conn, plan, reconciliation, outcome, minimum_samples)
+
+
+async def _locked_closure(conn, run_id: str) -> dict[str, Any] | None:
+    """Serialize worker redelivery and direct finalization on the same canonical run UUID."""
+    run_id = str(UUID(str(run_id)))
     await conn.execute(
-        """INSERT INTO irrigation_outcome_evidence
-        (tenant_id,field_id,season_id,decision_id,execution_plan_id,measured_at,outcome_status,source_digests,payload,outcome_evidence_digest)
-        VALUES (current_setting('app.current_tenant')::uuid,$1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9)
-        ON CONFLICT (tenant_id,outcome_evidence_digest) DO NOTHING""",
-        plan.field_id,
-        plan.season_id,
-        plan.decision_id,
-        plan.execution_plan_id,
-        measured_at,
-        outcome.outcome_status,
-        json.dumps(outcome.source_digests),
-        json.dumps(outcome.to_dict(), default=str),
-        outcome.outcome_evidence_digest,
+        "SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-learning:{run_id}"
     )
+    existing = await conn.fetchrow(
+        "SELECT payload FROM irrigation_closed_loop_records WHERE execution_plan_id=(SELECT execution_plan_id FROM as_applied_irrigation_runs WHERE id=$1::uuid)",
+        run_id,
+    )
+    if existing is not None:
+        return {
+            "status": "replayed",
+            "idempotent_replay": True,
+            "payload": dict(decode_jsonb(existing["payload"], {}) or {}),
+        }
+    return None
+
+
+async def record_automatic_execution_outcome(conn, envelope: dict[str, Any]) -> dict[str, Any]:
+    """Accept an outbox pointer only. Never book water or consume sensor values from a message."""
+    payload = envelope["payload"]
+    if (
+        payload.get("source") != "automatic"
+        or set(payload) != {"source", "run_id", "ledger_event_digest"}
+        or envelope.get("entity_type") != "irrigation_execution_plan"
+    ):
+        raise ValueError("AUTOMATIC_COMPLETION_POINTER_REQUIRED")
+    run_id = str(UUID(str(payload["run_id"])))
+    row = await conn.fetchrow(
+        """SELECT e.entity_id, e.payload AS pointer, r.*, w.payload AS booking,
+                  w.ledger_event_digest, w.applied_depth_mm, w.applied_volume_m3
+           FROM events e
+           JOIN as_applied_irrigation_runs r ON r.tenant_id=e.tenant_id
+             AND r.execution_plan_id=e.entity_id AND r.id=$3::uuid
+           JOIN irrigation_water_ledger_reconciliations w ON w.tenant_id=r.tenant_id
+             AND w.run_id=r.id AND w.execution_plan_id=r.execution_plan_id
+             AND w.field_id=r.field_id AND w.season_id=r.season_id
+           JOIN canonical_as_applied_irrigation_truths t ON t.tenant_id=r.tenant_id
+             AND t.run_id=r.id AND t.as_applied_digest=w.as_applied_digest
+           WHERE e.tenant_id=$1::uuid AND e.event_id=$2::uuid
+             AND e.event_type='irrigation.execution.completed'
+             AND e.entity_type='irrigation_execution_plan' AND e.source='system'
+             AND r.application_profile='fixed_block_valve'
+             AND w.status='reconciled' AND w.reconciled_at IS NOT NULL
+             AND t.status='verified' AND t.verification_status='verified' AND t.water_ledger_eligible
+             AND t.snapshot=w.payload->'truth' AND t.actual_end_at=e.occurred_at""",
+        envelope["tenant_id"],
+        envelope["event_id"],
+        run_id,
+    )
+    if row is None:
+        return {"status": "blocked", "reason": "AUTOMATIC_COMPLETION_NOT_VISIBLE"}
+    booking = decode_jsonb(row["booking"], {})
+    if (
+        row["entity_id"] != envelope.get("entity_id")
+        or decode_jsonb(row["pointer"], {}) != payload
+        or row["ledger_event_digest"] != payload["ledger_event_digest"]
+        or booking.get("water_ledger_event_digest") != row["ledger_event_digest"]
+        or booking.get("applied_depth_mm") != row["applied_depth_mm"]
+        or booking.get("applied_volume_m3") != row["applied_volume_m3"]
+        or booking.get("run_id") != run_id
+    ):
+        raise ValueError("AUTOMATIC_COMPLETION_POINTER_MISMATCH")
+    if existing := await _locked_closure(conn, run_id):
+        return existing
+    plan = _plan_from_row(dict(row))
+    if isinstance(plan, dict) or plan.plan_digest != row["plan_digest"]:
+        raise ValueError("AUTOMATIC_COMPLETION_PLAN_MISMATCH")
+    return await _close_automatic_delivery(conn, plan, booking)
+
+
+async def _close_automatic_delivery(conn, plan, booking):
+    from api.irrigation_closed_loop_learning import build_automatic_delivery_evidence
+
+    outcome = build_automatic_delivery_evidence(plan=plan, reconciliation=booking)
+    return await _persist_irrigation_learning(conn, plan, booking, outcome, 5)
+
+
+async def _persist_irrigation_learning(conn, plan, reconciliation, outcome, minimum_samples):
+    from api.irrigation_closed_loop_learning import (
+        build_irrigation_closed_loop_record,
+        propose_governed_irrigation_learning,
+    )
+
+    truth = reconciliation["truth"]
+    ledger_event = {
+        **reconciliation,
+        "status": "persisted",
+        "reconciled": True,
+        "tenant_id": plan.tenant_id,
+        "decision_id": plan.decision_id,
+        "authorization_digest": reconciliation["authorization_digest"],
+        "execution_plan_digest": reconciliation["execution_plan_digest"],
+    }
     closed = build_irrigation_closed_loop_record(
         tenant_id=plan.tenant_id,
         field_id=plan.field_id,
@@ -929,6 +1030,23 @@ async def finalize_irrigation_closed_loop(
         as_applied_truth=truth,
         water_ledger_event=ledger_event,
         outcome_evidence=outcome,
+    )
+    if not closed.verified:
+        raise ValueError("IRRIGATION_CLOSURE_BLOCKED:" + ",".join(closed.blocking_reasons))
+    await conn.execute(
+        """INSERT INTO irrigation_outcome_evidence
+        (tenant_id,field_id,season_id,decision_id,execution_plan_id,measured_at,outcome_status,source_digests,payload,outcome_evidence_digest)
+        VALUES (current_setting('app.current_tenant')::uuid,$1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9)
+        ON CONFLICT (tenant_id,outcome_evidence_digest) DO NOTHING""",
+        plan.field_id,
+        plan.season_id,
+        plan.decision_id,
+        plan.execution_plan_id,
+        _timestamp(outcome.measured_at),
+        outcome.outcome_status,
+        json.dumps(outcome.source_digests),
+        json.dumps(outcome.to_dict(), default=str),
+        outcome.outcome_evidence_digest,
     )
     closed_payload = closed.to_dict()
     await conn.execute(
@@ -981,8 +1099,6 @@ async def finalize_irrigation_closed_loop(
         proposal.evidence_digest,
         proposal.proposal_digest,
     )
-    from uuid import UUID
-
     event_id = await conn.fetchval(
         """SELECT emit_event($1::text,$2::text,$3::text,$4::uuid,$5::jsonb,$6::text,NULL::text,$7::uuid,now())""",
         "irrigation.closed_loop.completed",
@@ -996,6 +1112,8 @@ async def finalize_irrigation_closed_loop(
         EventSource.SYSTEM.value,
         None,
     )
+    if event_id is None and plan.application_profile == PROFILE_FIXED_BLOCK_VALVE:
+        raise RuntimeError("AUTOMATIC_CLOSURE_EVENT_REQUIRED")
     return {
         "status": "completed",
         "applied_depth_mm": float(reconciliation["applied_depth_mm"]),
