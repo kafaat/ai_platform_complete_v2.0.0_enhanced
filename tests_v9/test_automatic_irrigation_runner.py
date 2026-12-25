@@ -164,6 +164,40 @@ def test_anything_else_ends_the_run_by_name(rt, the_run, what, reason, close):
     assert rt.next_run_step(the_run, what, now=NOW) == ("end", reason, close)
 
 
+LATE = {"opened": NOW - (SOAK + DURATION + GRACE + 1) * SEC, "closed": NOW - SOAK * SEC}
+
+
+def test_a_late_close_ends_the_run_before_its_volume_is_known(rt):
+    step = rt.next_run_step(run(1), seen(**LATE, booked_m3=None), now=NOW)
+    assert step == ("end", "closed_late", False)
+
+
+@pytest.mark.parametrize(
+    "m3,step",
+    [
+        (SHARE, ("end", "completed", False)),
+        (SHARE * 1.2, ("end", "opening_volume_not_as_signed", False)),
+        (None, ("measure", None, False)),
+    ],
+)
+def test_the_last_opening_is_judged_by_its_volume_however_late_it_closed(rt, m3, step):
+    assert rt.next_run_step(run(3), seen(**LATE, booked_m3=m3), now=NOW) == step
+
+
+async def test_the_owner_is_asked_for_two_hundred_live_runs(monkeypatch):
+    from api import decision_service_client as client
+
+    asked = []
+
+    async def get(path, *, tenant_id, params):
+        asked.append((path, params))
+        return {"authoritative": True, "tenant_id": tenant_id, "items": []}
+
+    monkeypatch.setattr(client, "decision_get_json", get)
+    assert await client.list_live_automatic_runs(tenant_id="a") == []
+    assert asked == [("/v1/automatic-runs/live", {"limit": 200})]
+
+
 def test_the_room_left_is_enough_when_the_opening_just_fits(rt):
     fits = seen(window_end=NOW + 600 * SEC)
     assert rt.next_run_step(run(), fits, now=NOW).do == "open"
