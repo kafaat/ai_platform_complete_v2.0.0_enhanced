@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 670,
+          "line": 673,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 605,
+          "line": 608,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 610,
+          "line": 613,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 599,
+          "line": 602,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -1222,8 +1222,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1189,
-  "route_inventory_sha256": "03da183392e1facc855383eb6332b2a4523a4224d344a681b6007652bf3f55f2",
+  "route_count": 1191,
+  "route_inventory_sha256": "db6cc7111ac660b445206d303540f6a5a731b6be3a08b39d5f2fa05f391a97aa",
   "runtime_verified": false,
   "schema_version": 1
 }

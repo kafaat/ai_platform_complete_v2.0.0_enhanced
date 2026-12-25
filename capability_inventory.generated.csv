@@ -60,6 +60,7 @@ decision-service.activation.satellite_cdse.probe,query,decision-service,GET /v1/
 decision-service.activation.satellite_cdse.reset,command,decision-service,POST /v1/activation/satellite_cdse/reset,,route,False
 decision-service.activation.satellite_cdse.revoke,command,decision-service,POST /v1/activation/satellite_cdse/revoke,,route,False
 decision-service.activation.satellite_cdse.source,query,decision-service,GET /v1/activation/satellite_cdse/source,,route,False
+decision-service.automatic-runs.live,query,decision-service,GET /v1/automatic-runs/live,,route,False
 decision-service.context-snapshots,command,decision-service,POST /v1/context-snapshots,,route,False
 decision-service.context-snapshots.snapshot_id,query,decision-service,GET /v1/context-snapshots/{snapshot_id},,route,False
 decision-service.cutover.readiness,query,decision-service,GET /v1/cutover/readiness,,route,False
@@ -70,6 +71,7 @@ decision-service.decisions.decision_id.lineage,query,decision-service,GET /v1/de
 decision-service.decisions.decision_id.review,command,decision-service,POST /v1/decisions/{decision_id}/review,,route,False
 decision-service.decisions.record,command,decision-service,POST /v1/decisions/record,,route,False
 decision-service.decisions.review-queue,query,decision-service,GET /v1/decisions/review-queue,,route,False
+decision-service.dispatch-authorizations.dispatch_authorization_id.automatic-run,command,decision-service,POST /v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end,,route,False
 decision-service.dispatch-authorizations.dispatch_authorization_id.execute,command,decision-service,POST /v1/dispatch-authorizations/{dispatch_authorization_id}/execute,,route,False
 decision-service.dispatch.decisions,mixed,decision-service,GET /v1/dispatch/decisions|POST /v1/dispatch/decisions,,route,False
 decision-service.evidence.field-counts,command,decision-service,POST /v1/evidence/field-counts,,route,False

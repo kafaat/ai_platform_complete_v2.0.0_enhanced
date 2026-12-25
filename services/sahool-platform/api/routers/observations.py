@@ -24,6 +24,7 @@ from core.offline_first import OperationKind, record_operation_offline
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BeforeValidator
 
+from api import farm_scope
 from api.api_models import ObservationRequest
 from api.irrigation_observations import TaskIrrigationObservationRequest
 from api.platform_runtime import (
@@ -73,6 +74,12 @@ async def observations(
 
     if req.tenant_id != user.tenant_id:
         raise HTTPException(status_code=403, detail="Tenant mismatch")
+    try:
+        await farm_scope.require_visible_fields(user, [req.field_id] if req.field_id else [])
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — لا تُسجَّل على حقل لم يُعرَف أهو من مزارعه
+        raise _db_unavailable("تسجيل المشاهدة", exc) from exc
 
     op = record_operation_offline(
         _OFFLINE_QUEUE,

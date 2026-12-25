@@ -192,12 +192,16 @@ class OfflineQueue:
             return []
         return [op for op in q if op.status == SyncStatus.QUEUED][:limit]
 
-    def queue_size(self, tenant_id: str) -> int:
-        return len(self._queues.get(tenant_id, []))
+    def operations(self, tenant_id: str, user_id: str | None = None) -> list[PendingOperation]:
+        """كلّ عمليّات المستأجر، أو عمليّات ``user_id`` وحده إن ذُكر."""
+        q = self._queues.get(tenant_id) or ()
+        return [op for op in q if user_id is None or str(op.user_id) == str(user_id)]
 
-    def total_pending(self, tenant_id: str) -> int:
-        q = self._queues.get(tenant_id, deque())
-        return sum(1 for op in q if op.status == SyncStatus.QUEUED)
+    def queue_size(self, tenant_id: str, user_id: str | None = None) -> int:
+        return len(self.operations(tenant_id, user_id))
+
+    def total_pending(self, tenant_id: str, user_id: str | None = None) -> int:
+        return sum(op.status == SyncStatus.QUEUED for op in self.operations(tenant_id, user_id))
 
     def mark_status(
         self, tenant_id: str, op_id: str, status: SyncStatus, error: str | None = None
@@ -215,6 +219,13 @@ class OfflineQueue:
                     op.synced_at = datetime.now(UTC).isoformat()
                 return True
         return False
+
+    def discard(self, tenant_id: str, refused: PendingOperation) -> None:
+        """يُخرج عمليّة رُفض معرّفها، هي نفسها: صاحبُ المعرّف قد يكون أدخل عمليّته به بعدها."""
+        q = self._queues.get(tenant_id) or ()
+        self._queues[tenant_id] = deque(
+            (op for op in q if op is not refused), maxlen=self.max_per_tenant
+        )
 
     def clear_synced(self, tenant_id: str, older_than_hours: int = 24) -> int:
         """ينظّف العمليّات المُنجزة. retention للـaudit."""
@@ -255,8 +266,8 @@ def detect_superseded(
 ) -> list[tuple[str, str]]:
     """يكشف العمليات التي حلّت محلّها أخرى.
 
-    قاعدة: لو عمليّتان من نفس النوع على نفس الكيان (field_id, observable_id)،
-    الأقدم تصبح SUPERSEDED.
+    قاعدة: لو عمليّتان لنفس الشخص من نفس النوع على نفس الكيان (field_id, observable_id)،
+    الأقدم تصبح SUPERSEDED. ما سجّله شخص آخر سجلّ مستقلّ لا تصحيح.
 
     يُرجع [(op_id_old, op_id_new), ...]
     """
@@ -275,13 +286,13 @@ def detect_superseded(
                 continue
             raw_ts = op.payload.get("measured_at")
             ts_key = raw_ts if isinstance(raw_ts, (str, int, float)) else ""
-            key = (op.kind, fid, oid, ts_key)
+            key = (op.user_id, op.kind, fid, oid, ts_key)
         else:
             fid = op.payload.get("field_id")
             eid = op.payload.get("activity_id") or op.payload.get("observable_id")
             if not isinstance(fid, (str, int, float)) or not isinstance(eid, (str, int, float)):
                 continue
-            key = (op.kind, fid, eid)
+            key = (op.user_id, op.kind, fid, eid)
         prev = by_key.get(key)
         if prev:
             superseded_pairs.append((prev, op.op_id))
@@ -425,14 +436,14 @@ def record_operation_offline(
     return op
 
 
-def queue_summary(queue: OfflineQueue, tenant_id: str) -> dict:
-    """ملخّص الـqueue لـtenant. للواجهة وللتشخيص."""
-    q = queue._queues.get(tenant_id, deque())
+def queue_summary(queue: OfflineQueue, tenant_id: str, user_id: str | None = None) -> dict:
+    """ملخّص الـqueue لـtenant، أو لعمليّات ``user_id`` وحده. للواجهة وللتشخيص."""
+    q = queue.operations(tenant_id, user_id)
     by_status: dict = defaultdict(int)
     by_kind: dict = defaultdict(int)
     for op in q:
         by_status[op.status.value] += 1
-        by_kind[op.kind.value] += 1
+        by_kind[getattr(op.kind, "value", op.kind)] += 1  # field.update نصّ لا عضو تعداد
 
     return {
         "tenant_id": tenant_id,

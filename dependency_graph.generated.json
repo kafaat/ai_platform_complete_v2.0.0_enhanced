@@ -1,5 +1,5 @@
 {
-  "edge_count": 1507,
+  "edge_count": 1508,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:4839",
+      "evidence": "services/actuator-service/actuator_runtime.py:4877",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -10602,6 +10602,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/tests/test_execution_request_feed.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -15092,7 +15102,7 @@
     "EMITS": 3,
     "READS": 872,
     "ROUTES_TO": 86,
-    "WRITES": 474
+    "WRITES": 475
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15107,8 +15117,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1348,
-      "resolved": 1346,
+      "observed": 1349,
+      "resolved": 1347,
       "unresolved_component_paths": 0
     }
   }

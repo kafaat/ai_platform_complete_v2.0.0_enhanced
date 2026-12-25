@@ -314,6 +314,7 @@
       "v332_harvest_outcome_links.sql",
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
+      "v335_as_applied_run_openings.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9697,6 +9698,7 @@
       "v332_harvest_outcome_links.down.sql",
       "v333_harvest_farm_snapshot.down.sql",
       "v334_as_applied_evidence_append_only.down.sql",
+      "v335_as_applied_run_openings.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10021,6 +10023,7 @@
       "v332_harvest_outcome_links.sql",
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
+      "v335_as_applied_run_openings.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10184,13 +10187,14 @@
       "v331_harvest_reconciliation.down.sql",
       "v332_harvest_outcome_links.down.sql",
       "v333_harvest_farm_snapshot.down.sql",
+      "v335_as_applied_run_openings.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 314,
+    "manifest_entries": 315,
     "manifest_missing_count": 0,
     "policies": 257,
     "policy_declarations": 257,
@@ -10198,7 +10202,7 @@
     "rls_enabled": 249,
     "rls_forced": 232,
     "runtime_verified": false,
-    "sql_files": 363,
+    "sql_files": 365,
     "surviving_policies": 250,
     "tables": 380,
     "tenant_column_unknown": 0,
@@ -14369,6 +14373,7 @@
         "services/decision-service/persistence.py",
         "services/decision-service/tests/decision_chain_fixture.py",
         "services/decision-service/tests/test_agronomic_lineage_integrity.py",
+        "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_execution_request_feed.py",
         "services/decision-service/tests/test_migration_033_pg16.py",
         "services/decision-service/tests/test_migration_036_correlation_pg16.py",
