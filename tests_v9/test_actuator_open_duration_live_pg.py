@@ -3678,4 +3678,6 @@ async def test_a_slow_claim_answer_uses_up_the_claim(
             return True
 
     out = await dispatch(tenant, _item(device, "open", {"duration_sec": 60}), claim=_Answer())
-    assert len(out.claims) == 1 and len(_Broker.published) == sent, out.receipts
+    assert len(_Broker.published) == sent, out.receipts
+    # An opening that gets as far as the broker replays its own claim once; a late one never asks.
+    assert len(out.claims) == 1 + sent and len(set(out.claims)) == 1
