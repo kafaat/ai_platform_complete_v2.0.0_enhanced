@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "d8fc2be926024d89fe80c49717d708b80c81a2fd",
+  "measured_on": "a6bef543f9572a0361818738d01bd8d223c404bf",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "333ab8aceaa45d4cea6f1c07f30b0ceff04c3f248936f4b12c4a97633c4a395e",
+  "measurement_input_digest": "50755f9295afcb915eaeb2aa213280769048e2b16e42a33530cc4e4cf4e7fbb2",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "fa9714d55e7bd419a94875fa265903550c0034d6d1f4e832ad3520939c2731ea",
+  "measurement_basis_digest": "4e7fc2d0383de1c20b1b9933a92ca908fcc9608573b63829231a5abd741d5c8b",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -136,15 +136,11 @@
     },
     {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "902cf502e731ba532e409619c6df2d8a3f10551c66a1fdb62a5a6e9719551cd1"
+      "sha256": "36b64ea06a58119fd8ea724dc1f4111ebf7ddb888212d1443a26167a62fc24de"
     },
     {
       "path": "services/raster-service/follow_up_store.py",
       "sha256": "33fc9c1bb37470ded9a7e34d55ec9284bc09cc3db5e3535f39f2e04f46cd2cf9"
-    },
-    {
-      "path": "services/raster-service/ndvi_batch.py",
-      "sha256": "6f3880fc44377fa0918ea6632d3b0b7ad64b37a413fdaeeaf4094d197e92bfb2"
     },
     {
       "path": "services/raster-service/ndvi_revision_inventory.py",
@@ -176,7 +172,7 @@
     },
     {
       "path": "services/sahool-platform/api/farm_scope.py",
-      "sha256": "69194e68bf6ef905576d5e778ea738bce316b0fcd2d5924c2c5ce0c31c54da98"
+      "sha256": "dc05f0113ac2bde4e62a34ebec0e9f9e9f81eab0ee0b1416fc2ac59396d5f7af"
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",

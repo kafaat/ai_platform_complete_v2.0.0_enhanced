@@ -25,6 +25,23 @@ def k2o_from_k(kg_k: float) -> float:
     return kg_k / K2O_TO_K
 
 
+def concentration_mg_l(nutrient_kg: float, water_m3: float) -> float:
+    """Convert kg/m³ to mg/L for the *specified* volume, without a dosing decision."""
+    if (
+        isinstance(water_m3, bool)
+        or isinstance(nutrient_kg, bool)
+        or not math.isfinite(water_m3)
+        or not math.isfinite(nutrient_kg)
+        or water_m3 <= 0
+        or nutrient_kg < 0
+    ):
+        raise ValueError("invalid water volume or nutrient mass")
+    value = nutrient_kg * 1000.0 / water_m3
+    if not math.isfinite(value) or (nutrient_kg > 0 and value == 0):
+        raise ValueError("concentration outside numeric range")
+    return value
+
+
 def recipe_elemental_input(rate: float, unit: str) -> dict:
     """Convert only an explicit nutrient mass per area, never product mass or water.
 

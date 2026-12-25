@@ -915,7 +915,7 @@ def check_field_fit(
             rain_min_mm=t["rain_min"],
             temp_range_c=t["temp"],
         )
-        result = score_crop(cond, tol).to_dict()
+        result = score_crop(cond, tol, source=INTRO_SALINITY_SOURCE).to_dict()
     except Exception as exc:  # pragma: no cover
         return {"supported": True, "scored": False, "message_ar": f"تعذّر التقييم الكمّي: {exc}"}
 

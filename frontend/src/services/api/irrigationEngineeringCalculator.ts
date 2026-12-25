@@ -4,6 +4,36 @@ import type { IrrigationEngineeringSummary, IrrigationSystemType } from '../../l
 
 export type EvidenceLevel = 'measured' | 'commissioned' | 'manufacturer_spec' | 'user_declared' | 'estimated' | 'unknown';
 
+export interface DrainageDesign {
+  source_ref: string;
+  k_above_m_day: number;
+  k_below_m_day: number;
+  equivalent_depth_m: number;
+  midpoint_head_m: number;
+  recharge_mm_day: number;
+}
+
+export interface FertigationScenario {
+  recipe_ref: string;
+  nitrogen_kg: number;
+  injection_fraction: number;
+  max_concentration_mg_l?: number;
+}
+
+interface FertigationResult {
+  nitrogen_kg: number;
+  injection_fraction: number;
+  max_concentration_mg_l: number | null;
+  status: 'estimated' | 'not_evaluated';
+  reason: 'unsupported_system' | 'no_water_need' | null;
+  recipe_ref: string;
+  injection_water_m3: number | null;
+  concentration_mg_l: number | null;
+  whole_irrigation_average_mg_l: number | null;
+  exceeds_declared_limit: boolean | null;
+  execution_authorized: false;
+}
+
 export interface InteractiveCalculatorInput {
   tenantId: string;
   fieldId: string;
@@ -41,6 +71,8 @@ export interface InteractiveCalculatorInput {
   filters: number;
   customMinorLossM: number;
   safetyMarginM: number;
+  drainageDesign?: DrainageDesign;
+  fertigationScenario?: FertigationScenario;
   uniformitySurvey?: UniformitySurveyInput;
   deficitScenario?: { etc_fraction_pct: number; water_ec_ds_m?: number; crop_salinity_threshold_ece_ds_m?: number; evidence_ref?: string };
 }
@@ -61,8 +93,11 @@ export interface UniformityResult {
 export interface InteractiveCalculatorResult {
   status: 'pass' | 'degraded' | 'fail' | 'incomplete';
   calculations: Record<string, number | null>;
-  water_demand: Record<string, unknown> & { deficit_scenario?: { status: 'estimated' | 'not_evaluated'; salinity_risk_heuristic: string | null; literature_yield_penalty_pct: number | null; evidence_ref: string | null; missing_inputs: string[]; execution_authorized: false } };
-  hydraulics: Record<string, unknown> & { uniformity?: UniformityResult };
+  water_demand: Record<string, unknown> & { fertigation_scenario?: FertigationResult; deficit_scenario?: { status: 'estimated' | 'not_evaluated'; salinity_risk_heuristic: string | null; literature_yield_penalty_pct: number | null; evidence_ref: string | null; missing_inputs: string[]; execution_authorized: false } };
+  hydraulics: Record<string, unknown> & {
+    uniformity?: UniformityResult;
+    drainage_design?: { inputs: DrainageDesign; spacing_m: number; execution_authorized: false };
+  };
   pump_energy: Record<string, unknown>;
   feasibility: Record<string, unknown>;
   warnings: string[];
@@ -129,6 +164,8 @@ export async function calculateInteractiveIrrigation(input: InteractiveCalculato
       filters: input.filters,
       custom_minor_loss_m: input.customMinorLossM,
     },
+    ...(input.drainageDesign && { drainage_design: input.drainageDesign }),
+    ...(input.fertigationScenario && { fertigation_scenario: input.fertigationScenario }),
     ...(input.uniformitySurvey ? { uniformity_survey: input.uniformitySurvey } : {}),
     ...(input.deficitScenario ? { deficit_scenario: input.deficitScenario } : {}),
     safety_margin_m: input.safetyMarginM,

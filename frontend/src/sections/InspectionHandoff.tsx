@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
-import { getAuthScope } from '../lib/authStorage';
+import { assertInspectionSession, inspectionScope, inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
 import { can } from '../lib/permissions';
 import { planInspectionMaintenance } from '../lib/inspectionMaintenancePlan';
 import { kongApi } from '../services/api';
@@ -45,20 +45,6 @@ function currentApprovedEquipment(data: History | undefined) {
       reference.evidence_version !== approved.version) return null;
   return {version:approved.version, digest:approved.digest, equipmentId:approved.equipment_id,
     approvalRevision:reference.approval_revision};
-}
-
-type InspectionSession = NonNullable<ReturnType<typeof useAuthSessionQueryIdentity>>;
-type InspectionScope = { session: InspectionSession; scope: string; authScope: string; token: string };
-
-function inspectionSessionMatches({ session, scope, authScope, token }: InspectionScope): boolean {
-  const state = useAuthStore.getState();
-  return state.isAuthenticated && !state.isDemoMode && state.token === token &&
-    state.tenantId === scope && (state.user?.id ?? state.user?.email ?? null) === session[1] &&
-    (state.user?.role ?? null) === session[2] && getAuthScope() === authScope;
-}
-
-function assertInspectionSession(context: InspectionScope) {
-  if (!inspectionSessionMatches(context)) throw new Error('Inspection session changed');
 }
 
 type EquipmentAsset = { equipment_id: string; name: string };
@@ -187,12 +173,8 @@ type Command = {
 export function InspectionHandoff({fieldId, taskId, tenant}: {fieldId: string; taskId: string; tenant?: string}) {
   const session = useAuthSessionQueryIdentity();
   const token = useAuthStore(s => s.token);
-  const scope = session?.[0];
-  const authScope = getAuthScope();
-  if (!session || !scope || !session[2] || !token || !authScope ||
-      (tenant !== undefined && tenant !== scope) ||
-      authScope !== JSON.stringify([scope, String(session[1])])) return null;
-  const context = {session, scope, authScope, token};
+  const context = inspectionScope(session, token);
+  if (!context || (tenant !== undefined && tenant !== context.scope)) return null;
   // Remount forms and owner reads on a different account, login, field or task.
   // The token itself is never part of a React key or query cache key.
   return <InspectionHandoffSession key={JSON.stringify([session, fieldId, taskId])}

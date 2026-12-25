@@ -82,6 +82,14 @@ REVIEWED = (
         source_commit="2197033947b13d547790bc8b5b002e066a7720ad",
     ),
     ReviewedMatch(
+        path="tests_v9/test_farm180_irrigation_journey_live_pg.py",
+        before='JWT_SECRET = "',
+        literal_parts=("farm180-", "journey-"),
+        after='"',
+        match_sha256="d8dacecb35727416bce668ec2a10a1560cf4bedc940d99050c57d8302ec01c44",
+        source_commit="06fe18f1c29821831880e6371475214928b9cd47",
+    ),
+    ReviewedMatch(
         path="tests_v9/test_kg_postgres_backend_unit.py",
         before='SECRET = "',
         literal_parts=("s3cr3t-P", "assw0rd-", "must-nev", "er-leak"),

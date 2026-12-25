@@ -221,6 +221,8 @@ class PlanningInput(BaseModel):
 
 
 class PumpingTest(PlanningInput):
+    model_config = ConfigDict(strict=True)
+
     source_ref: Source
     duration_min: Positive
     static_level_m: Rate
@@ -236,7 +238,7 @@ class PumpingTest(PlanningInput):
     def result(self):
         drawdown = self.pumping_level_m - self.static_level_m
         capacity = self.discharge_m3_h / drawdown
-        if not math.isfinite(capacity):
+        if not math.isfinite(capacity) or capacity <= 0:
             raise ValueError("pumping test outside numeric range")
         return {
             **self.model_dump(),

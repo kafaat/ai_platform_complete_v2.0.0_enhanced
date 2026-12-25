@@ -572,6 +572,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/LevellingDesignCard.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/LevellingDesignCard.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/MpcGovernanceCard.tsx",
     "kind": "web"
   },
@@ -1696,6 +1704,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/inspectionSession.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/irrigationDecisionAids.drainage.test.ts",
     "kind": "tests"
   },
@@ -2108,6 +2120,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/sections/ChatbotPage.reclamation.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/ChatbotPage.tsx",
     "kind": "web"
   },
@@ -2293,6 +2309,14 @@
   },
   {
     "path": "frontend/src/sections/HybridMonitor.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/IrrigationDesignSurveys.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/IrrigationDesignSurveys.tsx",
     "kind": "web"
   },
   {
@@ -9725,6 +9749,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_irrigation_depletion_wiring_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_irrigation_design_scenarios.py",
     "kind": "tests"
   },
   {

@@ -60,6 +60,9 @@ interface HarnessTransparency {
   pending_approvals?: HarnessApproval[];
 }
 interface AiChatResponse {
+  tenant_id?: string;
+  field_id?: string;
+  reclamation_evidence?: Record<string, unknown>;
   answer_ar?: string;
   message?: string;
   confidence?: number;
@@ -77,8 +80,61 @@ interface AiChatResponse {
   rag_unavailable_reason?: string | null;
   confidence_calibrated?: boolean;
   confidence_unscored?: unknown;
-  audit_event?: unknown;
+  audit_event?: { persisted?: boolean; status?: string; advisory_validation?: Record<string, unknown> };
 }
+
+// Keep planning data outside the validated prose, clipboard and subsequent requests.
+// In evidence-only mode the server already renders it with the original answer.
+function reclamationNote(data: AiChatResponse, tenantId?: string, fieldId?: string) {
+  const audit = data.audit_event;
+  const receipt = audit?.advisory_validation;
+  const block = data.reclamation_evidence;
+  if (!tenantId || !fieldId || data.tenant_id !== tenantId || data.field_id !== fieldId ||
+      data.mode !== 'validated_field_facts' || data.generation_status !== 'validated_structured_facts' ||
+      audit?.persisted !== true || audit.status !== 'recorded' || receipt?.status !== 'verified' ||
+      receipt.schema_version !== 'sahool.structured_advisory.v1' ||
+      receipt.tenant_id !== tenantId || receipt.field_id !== fieldId ||
+      !data.answer_ar || receipt.answer_ar !== data.answer_ar ||
+      receipt.creates_decision !== false || receipt.executes_action !== false ||
+      !Array.isArray(receipt.claims) || !receipt.claims.length ||
+      !Array.isArray(receipt.candidate_previews) || receipt.candidate_previews.length !== 0 ||
+      block?.source !== 'soil-service' || block.tenant_id !== tenantId || block.field_id !== fieldId ||
+      block.execution_authorized !== false || block.local_compliance_evaluated !== false ||
+      block.input_quality !== 'caller_supplied_unverified' ||
+      typeof block.evidence_digest !== 'string' || !/^[a-f0-9]{64}$/.test(block.evidence_digest) ||
+      !Array.isArray(data.evidence_ids) || !data.evidence_ids.includes('soil-service:reclamation:' + block.evidence_digest) ||
+      !Array.isArray(block.blocked_actions) || !block.blocked_actions.includes('reclamation_execution')) return;
+
+  const parts: string[] = [];
+  for (const key of ['gypsum', 'land_capability']) {
+    const item = block[key];
+    if (item === null) continue;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+    const fact = item as Record<string, unknown>;
+    if (fact.input_basis !== 'synthetic' && fact.input_basis !== 'operator_supplied') return;
+    const basis = fact.input_basis === 'synthetic' ? 'بيانات افتراضية' : 'بيانات مدخلة يدويًا';
+    if (key === 'gypsum') {
+      const rate = fact.gypsum_t_per_ha;
+      if (fact.status === 'estimated' && typeof rate === 'number' && Number.isFinite(rate) &&
+          rate >= 0 && block.blocked_actions.includes('gypsum_rate')) {
+        parts.push(`تقدير الجبس ${rate} طن/هكتار (${basis})`);
+      } else if (fact.status === 'not_evaluated' && rate === null) parts.push('تعذّر تقدير الجبس');
+      else return;
+    } else {
+      const label = fact.capability_class;
+      if (fact.standard !== 'USDA-AH210-INDICATIVE@v1' || fact.calibrated_for_region !== false ||
+          !Array.isArray(fact.missing_factors)) return;
+      if (fact.status === 'estimated' && !fact.missing_factors.length && typeof label === 'string' &&
+          ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'].includes(label)) {
+        parts.push(`صنف قدرة الأرض الإرشادي ${label} (${basis})`);
+      } else if (fact.status === 'incomplete' && fact.missing_factors.length && label === null) {
+        parts.push('تصنيف الأرض غير مكتمل');
+      } else return;
+    }
+  }
+  if (parts.length) return parts.join('، ') + '. بيانات غير متحققة للتخطيط فقط، لا تجيز التنفيذ.';
+}
+
 interface ChatTurn {
   id: number;
   body: { question: string; field_id?: string; language: 'ar'; final_k: number; model?: string };
@@ -152,6 +208,7 @@ interface Msg {
   confidenceCalibrated?: boolean;
   confidenceNotMeasured?: string | null;
   auditNotPersisted?: string | null;
+  reclamationNote?: string;
 }
 
 // ── BotMessage component ─────────────────────────────────────────
@@ -205,6 +262,11 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
               <span className="text-[10px] text-sahool-muted" data-testid="ai-answer-field">
                 {msg.requestFieldId ? `حقل السؤال: ${msg.requestFieldId}` : 'سؤال عامّ بلا حقل'}
               </span>
+              {msg.reclamationNote && (
+                <p data-testid="ai-reclamation-note" className="rounded-lg bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
+                  {msg.reclamationNote}
+                </p>
+              )}
               <div className="flex items-center gap-2">
                 {msg.source === 'ai-runtime'
                   ? <><Sparkles className="w-3 h-3 text-ops-info" /><span className="text-[10px] text-sahool-muted" data-testid="ai-source-badge">{sourceBadgeText(msg.evidenceSources)}</span></>
@@ -431,10 +493,10 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
 export function ChatbotPage() {
   const identity = useAuthSessionQueryIdentity();
   const expectedAuthScope = identity ? JSON.stringify([identity[0], String(identity[1])]) : undefined;
-  return <AdvisorConversation key={JSON.stringify(identity)} expectedAuthScope={expectedAuthScope} />;
+  return <AdvisorConversation key={JSON.stringify(identity)} expectedAuthScope={expectedAuthScope} tenantId={identity?.[0] ?? undefined} />;
 }
 
-function AdvisorConversation({ expectedAuthScope }: { expectedAuthScope?: string }) {
+function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScope?: string; tenantId?: string }) {
   const WELCOME: Msg = {
     // Static greeting: no runtime answered it, so it carries no runtime badge.
     id:'welcome', role:'assistant',
@@ -624,6 +686,7 @@ function AdvisorConversation({ expectedAuthScope }: { expectedAuthScope?: string
         confidenceCalibrated: data.confidence_calibrated === true,
         confidenceNotMeasured: confidenceNotMeasuredText(data.confidence, data.confidence_unscored),
         auditNotPersisted: auditNotPersistedText(data.audit_event),
+        reclamationNote: reclamationNote(data, tenantId, turn.body.field_id),
         readinessWarnings: Array.isArray(data.ai_context_pack_readiness?.warnings)
           ? data.ai_context_pack_readiness?.warnings
           : [],
@@ -638,7 +701,7 @@ function AdvisorConversation({ expectedAuthScope }: { expectedAuthScope?: string
     } finally {
       finish();
     }
-  }, [expectedAuthScope]);
+  }, [expectedAuthScope, tenantId]);
 
   function send(text: string) {
     if (!text.trim() || inFlight.current) return;

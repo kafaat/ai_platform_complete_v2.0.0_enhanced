@@ -34,6 +34,7 @@ from enum import Enum
 from shared.precision_agriculture.nutrient_units import (  # noqa: F401 — public compatibility API
     K2O_TO_K,
     P2O5_TO_P,
+    concentration_mg_l,
     k2o_from_k,
     k_from_k2o,
     p2o5_from_p,
@@ -48,13 +49,6 @@ def gross_irrigation_m3(net_mm: float, area_ha: float, application_efficiency: f
     if net_mm < 0 or area_ha <= 0:
         raise ValueError("ماءٌ صافٍ سالب أو مساحةٌ غير موجبة")
     return net_mm * 10.0 * area_ha / application_efficiency
-
-
-def concentration_mg_l(nutrient_kg: float, water_m3: float) -> float:
-    """``kg/m³ × 1000 = mg/L``. الماء هنا حجمُ **نافذة الحقن** لا الرية كلّها."""
-    if water_m3 <= 0:
-        raise ValueError("حجم الماء يجب أن يكون موجباً")
-    return nutrient_kg * 1000.0 / water_m3
 
 
 class FertigationDecisionOutcome(str, Enum):

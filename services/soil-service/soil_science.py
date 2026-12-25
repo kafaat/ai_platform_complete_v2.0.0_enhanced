@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 
 from shared.agronomy.crop_salinity import (
     ContractRecord,
@@ -24,8 +24,11 @@ from shared.agronomy.crop_salinity import (
     Quantity,
     SourceRef,
     SuitabilityPolicy,
+    ZeroScoreLimit,
     records_from_zero_score_profiles,
 )
+from shared.agronomy.numeric_validation import FiniteNumericInput
+from shared.agronomy.suitability import aggregate_score, salinity_score, soil_ece
 from shared.agronomy.suitability import range_score as _range_score
 from shared.soil_texture import (
     usda_texture_class,  # noqa: F401 -- re-exported for callers of soil_science
@@ -101,13 +104,12 @@ def contract_records() -> list[ContractRecord]:
     )
 
 
-def _salinity_score(ec: float, ec_max: float) -> float:
+def _salinity_score(ec: float, ec_max: float, *, crop: str = "") -> float:
     """1.0 حتى نصف حدّ الدرجة الصفريّة؛ يتناقص خطّيّاً إلى 0 عند الحدّ (ليس عتبة تدهور الغلّة)."""
-    if ec <= ec_max * 0.5:
-        return 1.0
-    if ec >= ec_max:
-        return 0.0
-    return (ec_max - ec) / (ec_max * 0.5)
+    limit = ZeroScoreLimit(
+        crop, ec_max, Quantity.SOIL_ECE, MeasurementMethod.UNSPECIFIED, SALINITY_SOURCE
+    )
+    return salinity_score(SUITABILITY_POLICY, soil_ece(ec), limit)
 
 
 def crop_suitability(
@@ -128,9 +130,9 @@ def crop_suitability(
 
     factors: dict[str, float] = {}
     if ph is not None:
-        factors["ph"] = round(_range_score(float(ph), profile["ph_opt"], profile["ph_ok"]), 3)
+        factors["ph"] = round(_range_score(ph, profile["ph_opt"], profile["ph_ok"]), 3)
     if ec is not None:
-        factors["salinity"] = round(_salinity_score(float(ec), profile["ec_max"]), 3)
+        factors["salinity"] = round(_salinity_score(ec, profile["ec_max"], crop=crop), 3)
     if texture_key is not None:
         factors["texture"] = 1.0 if texture_key in profile["textures"] else 0.4
 
@@ -144,7 +146,7 @@ def crop_suitability(
             "limiting_ar": "لا توجد بيانات تربة (pH/EC/قوام) للتقييم",
         }
 
-    score = min(factors.values())
+    score = aggregate_score(SUITABILITY_POLICY, factors)
     limiting = min(factors, key=lambda k: factors[k])
     _lim_ar = {"ph": "الحموضة (pH)", "salinity": "الملوحة (EC)", "texture": "القوام"}
     if score >= 0.8:
@@ -176,7 +178,7 @@ def rank_crops(
     return sorted(out, key=lambda r: (r["score"] is None, -(r["score"] or 0.0)))
 
 
-class SoilEceInput(BaseModel):
+class SoilEceInput(FiniteNumericInput):
     """Base of a request whose ``ec`` is soil ECe (saturated-paste extract, dS/m).
 
     Crop salinity tolerances here are ECe thresholds (``Quantity.SOIL_ECE``); a 1:5

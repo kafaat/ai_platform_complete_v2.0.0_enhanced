@@ -50,7 +50,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from functools import cache
+from uuid import NAMESPACE_URL, uuid5
 
 from core.authorization import Permission, authorize, farm_restriction
 from fastapi import HTTPException
@@ -71,6 +73,22 @@ _GRANTS = (
 )
 
 _present = False
+
+_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+
+
+def person_uuid(tenant_id, user_id) -> str:
+    """The person as a ``uuid`` column can hold them.
+
+    An account's id is the integer of ``users.id``. Some columns that name a person are ``uuid``
+    (v114, v185, v186), and an integer sent to one is an error, not a person. The same person always
+    gives the same value, and two people never share one, so a lock or a session still belongs to
+    whoever took it and an author can be recognised by computing it again. An id that is a UUID is
+    kept.
+    """
+    if _UUID.fullmatch(str(user_id)):
+        return str(user_id).lower()
+    return str(uuid5(NAMESPACE_URL, f"sahool:user:{tenant_id}:{user_id}"))
 
 
 def enforcement_requested() -> bool:

@@ -1138,6 +1138,7 @@ def apply_final_context_budget(
     # Source records stay intact until the byte budget can report omissions.
     for section in ("imagery_timeline", "weather_history", "approved_soil_lab", "outcomes_context"):
         payload[section] = _redact_value("", payload.get(section) or {}, limit_lists=False)
+    reclamation = payload.pop("reclamation_evidence", None)
     operation_windows = payload.pop("operation_windows", None)
     payload["active_season"] = (
         redact_context(payload.get("active_season")) if payload.get("active_season") else None
@@ -1296,6 +1297,13 @@ def apply_final_context_budget(
             }
             if size() > _CONTEXT_MAX_BYTES:
                 payload.pop("operation_windows")
+
+    # Keep the projection intact or omit it. Trimming a set of factors
+    # would invalidate its digest and could hide the limiting factor.
+    if reclamation:
+        payload["reclamation_evidence"] = reclamation
+        if size() > _CONTEXT_MAX_BYTES:
+            payload.pop("reclamation_evidence")
 
     # A huge policy envelope or uncompressible provenance must fail closed.
     # Never return an oversized pack with an apparently successful budget claim.

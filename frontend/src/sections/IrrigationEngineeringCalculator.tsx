@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
+import { DesignInputs, DesignReports, designInputs } from './IrrigationDesignSurveys';
 import { Calculator, Droplets, Gauge, Zap } from 'lucide-react';
-import { useTenantId } from '../hooks/useAuth';
+import { useAuthQueryIdentity, useTenantId } from '../hooks/useAuth';
 import { parseUniformitySurvey } from '../lib/irrigationUniformity';
 import { calculateInteractiveIrrigation, type InteractiveCalculatorInput, type InteractiveCalculatorResult } from '../services/api/irrigationEngineeringCalculator';
 
@@ -20,7 +21,8 @@ function NumberField({ label, value, onChange, unit, min = 0, step = 'any' }: { 
 
 export default function IrrigationEngineeringCalculator({ fieldId, seasonId }: { fieldId: string; seasonId?: string | null }) {
   const tenantId = useTenantId();
-  return <IrrigationCalculatorForm key={JSON.stringify([tenantId, fieldId, seasonId])} tenantId={tenantId} fieldId={fieldId} seasonId={seasonId} />;
+  const identity = useAuthQueryIdentity();
+  return <IrrigationCalculatorForm key={JSON.stringify([identity, tenantId, fieldId, seasonId])} tenantId={tenantId} fieldId={fieldId} seasonId={seasonId} />;
 }
 
 function IrrigationCalculatorForm({ tenantId, fieldId, seasonId }: { tenantId: ReturnType<typeof useTenantId>; fieldId: string; seasonId?: string | null }) {
@@ -70,6 +72,9 @@ function IrrigationCalculatorForm({ tenantId, fieldId, seasonId }: { tenantId: R
 
   async function calculate() {
     if (!input) { setError('هوية المستأجر غير متاحة.'); return; }
+    let designs;
+    try { designs = designInputs(form); }
+    catch (e) { setResult(null); setError(e instanceof Error ? e.message : 'تعذر قراءة بيانات التصميم.'); return; }
     let uniformitySurvey: ReturnType<typeof parseUniformitySurvey>;
     try { uniformitySurvey = parseUniformitySurvey(form.surveyEvidence, form.surveyRows); }
     catch (e) { setResult(null); setError(e instanceof Error ? e.message : 'تعذر قراءة عينات الري.'); return; }
@@ -87,7 +92,7 @@ function IrrigationCalculatorForm({ tenantId, fieldId, seasonId }: { tenantId: R
       evidence_ref: form.deficitEvidence.trim() || undefined,
     } : undefined;
     setBusy(true); setError(null); setResult(null);
-    try { setResult(await calculateInteractiveIrrigation({ ...input, ...(uniformitySurvey ? { uniformitySurvey } : {}), ...(deficitScenario ? { deficitScenario } : {}) })); }
+    try { setResult(await calculateInteractiveIrrigation({ ...input, ...designs, ...(uniformitySurvey ? { uniformitySurvey } : {}), ...(deficitScenario ? { deficitScenario } : {}) })); }
     catch (e) {
       const detail: unknown = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
       const messages = Array.isArray(detail)
@@ -119,6 +124,13 @@ function IrrigationCalculatorForm({ tenantId, fieldId, seasonId }: { tenantId: R
       </div>
       <div className="space-y-3"><h3 className="text-sm font-semibold text-emerald-300">المضخة والطاقة</h3>
         <div className="grid grid-cols-2 gap-2"><NumberField label="كفاءة المضخة" value={form.pumpEfficiency} onChange={v => set('pumpEfficiency', v)} step="0.01" /><NumberField label="كفاءة المحرك" value={form.motorEfficiency} onChange={v => set('motorEfficiency', v)} step="0.01" /></div>
+        <label className="block text-xs text-slate-300">نظام الري للحساب
+          <select className="block w-full rounded-lg border border-slate-700 bg-slate-950 p-2" value={form.systemType}
+            onChange={e => set('systemType', e.target.value)}>
+            <option value="center_pivot">محور مركزي</option>
+            <option value="drip">تنقيط</option>
+          </select>
+        </label>
         <NumberField label="قدرة المحرك المركبة" value={form.motorPower} onChange={v => set('motorPower', v)} unit="kW" />
         <NumberField label="هامش الأمان" value={form.safety} onChange={v => set('safety', v)} unit="م" />
         <details className="space-y-2 rounded-lg border border-slate-700 p-3">
@@ -136,6 +148,7 @@ function IrrigationCalculatorForm({ tenantId, fieldId, seasonId }: { tenantId: R
           <NumberField label="حد تحمل المحصول ECe" value={form.deficitCropEce} onChange={v => set('deficitCropEce', v)} unit="dS/m" />
           <label className="block space-y-1 text-xs text-slate-400">مرجع الملوحة وحد التحمل<input maxLength={512} className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-slate-100" value={form.deficitEvidence} onChange={e => set('deficitEvidence', e.target.value)} /></label>
         </details>
+        <DesignInputs form={form} set={set} />
         <button type="button" disabled={busy} onClick={calculate} className="w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-50">{busy ? 'جارٍ الحساب…' : 'احسب الكمية والضغط'}</button>
         {error && <p className="rounded-lg border border-rose-800 bg-rose-950/30 p-3 text-xs text-rose-300">{error}</p>}
       </div>
@@ -149,6 +162,7 @@ function IrrigationCalculatorForm({ tenantId, fieldId, seasonId }: { tenantId: R
       </div>
       <div className="grid gap-3 md:grid-cols-3 text-sm"><div className="rounded-xl bg-slate-900 p-3">سرعة الماء: <b>{fmt(result.calculations.mainline_velocity_m_s)} م/ث</b></div><div className="rounded-xl bg-slate-900 p-3">فاقد الاحتكاك: <b>{fmt(result.calculations.mainline_friction_loss_m)} م</b></div><div className="rounded-xl bg-slate-900 p-3">الحالة: <b>{result.status}</b></div></div>
       {(result.blocking_constraints.length > 0 || result.warnings.length > 0) && <div className="rounded-xl border border-amber-800/60 bg-amber-950/20 p-3 text-xs text-amber-200"><p className="font-bold">ملاحظات هندسية</p><ul className="mt-2 list-disc space-y-1 pr-5">{[...result.blocking_constraints, ...result.warnings].map(item => <li key={item}>{item}</li>)}</ul></div>}
+      <DesignReports form={form} result={result} />
       {result.hydraulics.uniformity ? <section aria-label="نتائج انتظام توزيع المياه" className="space-y-2 rounded-xl border border-slate-700 p-3 text-sm text-slate-200">
         <h3 className="font-semibold text-emerald-300">نتائج انتظام توزيع المياه</h3>
         <div className="grid gap-2 sm:grid-cols-3">

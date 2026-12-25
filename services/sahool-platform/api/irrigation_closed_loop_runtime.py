@@ -331,7 +331,7 @@ async def _emit_automatic_completion(conn, plan, reconciliation: dict[str, Any])
     if plan.application_profile != PROFILE_FIXED_BLOCK_VALVE or not reconciliation["ledger_booked"]:
         return
     if plan.run_opening is not None:
-        return  # One opening is not the irrigation: a sealed run completes once, when it ends.
+        return  # One opening is not the irrigation: ``_report_finished_runs`` says when the run is.
     # v318 has no dedup without a commands row. The locked reconciliation transition
     # owns idempotency. A run UUID must never be passed as a synthetic command_id.
     event_id = await conn.fetchval(
@@ -353,6 +353,130 @@ async def _emit_automatic_completion(conn, plan, reconciliation: dict[str, Any])
     )
     if event_id is None:
         raise RuntimeError("AUTOMATIC_COMPLETION_EVENT_REQUIRED")
+
+
+# Sealed runs of the tenant whose every recorded opening is booked and that have not told anybody.
+_UNREPORTED_RUNS_SQL = """
+SELECT r.execution_plan_id, min(r.authorization_id) AS authorization_id
+  FROM as_applied_irrigation_runs r
+  LEFT JOIN irrigation_water_ledger_reconciliations w
+    ON w.tenant_id = r.tenant_id AND w.run_id = r.id
+ WHERE r.tenant_id = $1::uuid AND r.application_profile = 'fixed_block_valve'
+   AND to_jsonb(r) ->> 'run_opening' IS NOT NULL AND r.created_at >= $2::timestamptz
+   AND NOT EXISTS (SELECT 1 FROM events e
+                    WHERE e.tenant_id = r.tenant_id AND e.entity_type = 'irrigation_execution_plan'
+                      AND e.entity_id = r.execution_plan_id
+                      AND e.event_type = 'irrigation.execution.completed')
+ GROUP BY r.execution_plan_id
+HAVING bool_and(COALESCE(w.status = 'reconciled', false))
+ ORDER BY max(r.created_at) DESC
+"""
+# Every booked opening of a sealed run with its verified truth, in the order they ran.
+_BOOKED_OPENINGS_SQL = """
+SELECT r.*, w.payload AS booking, w.ledger_event_digest, w.applied_depth_mm, w.applied_volume_m3,
+       t.actual_end_at AS ended
+  FROM as_applied_irrigation_runs r
+  JOIN irrigation_water_ledger_reconciliations w
+    ON w.tenant_id = r.tenant_id AND w.run_id = r.id AND w.execution_plan_id = r.execution_plan_id
+   AND w.field_id = r.field_id AND w.season_id = r.season_id
+  JOIN canonical_as_applied_irrigation_truths t
+    ON t.tenant_id = r.tenant_id AND t.run_id = r.id AND t.as_applied_digest = w.as_applied_digest
+ WHERE r.tenant_id = $1::uuid AND r.execution_plan_id = $2
+   AND r.application_profile = 'fixed_block_valve' AND to_jsonb(r) ->> 'run_opening' IS NOT NULL
+   AND w.status = 'reconciled' AND w.reconciled_at IS NOT NULL
+   AND t.status = 'verified' AND t.verification_status = 'verified' AND t.water_ledger_eligible
+   AND t.snapshot = w.payload -> 'truth'
+ ORDER BY t.actual_end_at, (to_jsonb(r) ->> 'run_opening')::int
+"""
+_RUN_REPORT = frozenset(
+    {"source", "openings", "signed_openings", "ledger_event_digest", "end_reason"}
+)
+
+
+async def _emit_run_completion(
+    conn, *, tenant_id: str, plan_id: str, state: dict[str, Any], now: datetime
+) -> bool:
+    """One completion for a whole sealed run, once it is over and all the water it used is booked."""
+    from api.irrigation_automatic_reservation import NEVER_OPENED, OPENING_BOOKED, openings_of_run
+    from api.irrigation_closed_loop_learning import openings_digest
+
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{plan_id}")
+    if await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM events WHERE tenant_id = $1::uuid AND entity_id = $2"
+        " AND entity_type = 'irrigation_execution_plan'"
+        " AND event_type = 'irrigation.execution.completed')",
+        tenant_id,
+        plan_id,
+    ):
+        return False
+    over, openings, _ = await openings_of_run(
+        conn, tenant_id=tenant_id, plan_id=plan_id, state=state, now=now
+    )
+    ran = [number for number, why in openings.items() if why != NEVER_OPENED]
+    booked = await conn.fetch(_BOOKED_OPENINGS_SQL, tenant_id, plan_id)
+    if (
+        not over
+        or not ran
+        or sorted(str(row["run_opening"]) for row in booked) != sorted(map(str, ran))
+        or any(openings[n] != OPENING_BOOKED for n in ran)
+    ):
+        return False
+    run = state["automatic_run"]
+    if run.get("end_reason") == automatic_run.RUN_COMPLETED and len(ran) != run["opening_count"]:
+        # Its own worker would refuse the event, and the run's one event would be spent.
+        raise _Unsettleable("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
+    event_id = await conn.fetchval(
+        """SELECT emit_event($1::text,$2::text,$3::text,$4::uuid,$5::jsonb,$6::text,
+                             NULL::text,NULL::uuid,$7::timestamptz)""",
+        "irrigation.execution.completed",
+        "irrigation_execution_plan",
+        plan_id,
+        UUID(tenant_id),
+        json.dumps(
+            {
+                "source": "automatic_run",
+                "openings": len(booked),
+                "signed_openings": run["opening_count"],
+                "ledger_event_digest": openings_digest([r["ledger_event_digest"] for r in booked]),
+                "end_reason": run.get("end_reason") or "window_over",
+            }
+        ),
+        EventSource.SYSTEM.value,
+        booked[-1]["ended"],
+    )
+    if event_id is None:
+        raise RuntimeError("AUTOMATIC_COMPLETION_EVENT_REQUIRED")
+    return True
+
+
+async def _report_finished_runs(user, *, current: _Pass, now: datetime) -> None:
+    """Tell the learning loop of every sealed run that is over. A fault here leaves it to the next
+    pass: the records are asked, not remembered, so nothing is lost with a process that stops."""
+    from api.platform_runtime import tenant_connection
+
+    tenant_id = str(user.tenant_id)
+    async with tenant_connection(user) as conn:
+        rows = await conn.fetch(
+            _UNREPORTED_RUNS_SQL, tenant_id, now - timedelta(days=SETTLEMENT_LOOKBACK_DAYS)
+        )
+    for row in rows:
+        if current.over() or current.owner_down:
+            return
+        plan_id = row["execution_plan_id"]
+        try:
+            state = await _plan_state_in_pass(current, plan_id, tenant_id=tenant_id)
+            if not state.get("automatic_run") or (
+                state.get("dispatch_authorization_id") != row["authorization_id"]
+            ):
+                continue
+            async with asyncio.timeout(SETTLEMENT_RUN_SECONDS), tenant_connection(user) as conn:
+                await _emit_run_completion(
+                    conn, tenant_id=tenant_id, plan_id=plan_id, state=state, now=now
+                )
+        except _Unsettleable as exc:
+            _logger.warning("sealed run %s not reported: %s", plan_id, exc)
+        except Exception:  # noqa: BLE001 — its transaction rolled back; the rest go on
+            _logger.exception("sealed run %s could not be reported", plan_id)
 
 
 async def _insert_truth(conn, run_id: str, truth) -> None:
@@ -925,6 +1049,8 @@ async def finalize_irrigation_closed_loop(
     plan = await _load_plan(conn, run_id)
     if plan is None or isinstance(plan, dict):
         return {"status": "blocked", "reason": "AUTHORIZED_PLAN_REQUIRED"}
+    if plan.run_opening is not None:  # one closure per plan: an opening may not take the run's
+        return {"status": "blocked", "reason": "SEALED_RUN_IS_CLOSED_AS_A_WHOLE"}
     if plan.application_profile == PROFILE_FIXED_BLOCK_VALVE:
         # Either caller can win the run lock. Only the canonical booking backs
         # automatic delivery, never optional samples supplied by a direct caller.
@@ -984,6 +1110,8 @@ async def _locked_closure(conn, run_id: str) -> dict[str, Any] | None:
 async def record_automatic_execution_outcome(conn, envelope: dict[str, Any]) -> dict[str, Any]:
     """Accept an outbox pointer only. Never book water or consume sensor values from a message."""
     payload = envelope["payload"]
+    if payload.get("source") == "automatic_run":
+        return await _record_sealed_run_outcome(conn, envelope)
     if (
         payload.get("source") != "automatic"
         or set(payload) != {"source", "run_id", "ledger_event_digest"}
@@ -1033,6 +1161,55 @@ async def record_automatic_execution_outcome(conn, envelope: dict[str, Any]) -> 
     if isinstance(plan, dict) or plan.plan_digest != row["plan_digest"]:
         raise ValueError("AUTOMATIC_COMPLETION_PLAN_MISMATCH")
     return await _close_automatic_delivery(conn, plan, booking)
+
+
+async def _record_sealed_run_outcome(conn, envelope: dict[str, Any]) -> dict[str, Any]:
+    """The delivery of a sealed run, read again from its own bookings: the event only points."""
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence, openings_digest
+
+    payload, plan_id = envelope["payload"], envelope.get("entity_id")
+    if set(payload) != _RUN_REPORT or envelope.get("entity_type") != "irrigation_execution_plan":
+        raise ValueError("AUTOMATIC_COMPLETION_POINTER_REQUIRED")
+    pointer = await conn.fetchval(
+        "SELECT payload FROM events WHERE tenant_id = $1::uuid AND event_id = $2::uuid"
+        " AND event_type = 'irrigation.execution.completed' AND source = 'system'"
+        " AND entity_type = 'irrigation_execution_plan' AND entity_id = $3",
+        envelope["tenant_id"],
+        envelope["event_id"],
+        plan_id,
+    )
+    if pointer is None:
+        return {"status": "blocked", "reason": "AUTOMATIC_COMPLETION_NOT_VISIBLE"}
+    rows = [
+        _rowdict(row)
+        for row in await conn.fetch(_BOOKED_OPENINGS_SQL, envelope["tenant_id"], plan_id)
+    ]
+    if (
+        decode_jsonb(pointer, {}) != payload
+        or len(rows) != payload["openings"]
+        or openings_digest([r["ledger_event_digest"] for r in rows])
+        != payload["ledger_event_digest"]
+    ):
+        raise ValueError("AUTOMATIC_COMPLETION_POINTER_MISMATCH")
+    if existing := await _locked_closure(conn, str(rows[0]["id"])):
+        return existing
+    openings = []
+    for row in rows:
+        plan, booking = _plan_from_row(row), decode_jsonb(row["booking"], {})
+        if isinstance(plan, dict) or plan.plan_digest != row["plan_digest"]:
+            raise ValueError("AUTOMATIC_COMPLETION_PLAN_MISMATCH")
+        if (
+            booking.get("run_id") != str(row["id"])
+            or booking.get("water_ledger_event_digest") != row["ledger_event_digest"]
+            or booking.get("applied_depth_mm") != row["applied_depth_mm"]
+            or booking.get("applied_volume_m3") != row["applied_volume_m3"]
+        ):
+            raise ValueError("AUTOMATIC_COMPLETION_POINTER_MISMATCH")
+        openings.append((plan, booking))
+    outcome, booking = build_automatic_run_evidence(
+        openings, signed_openings=payload["signed_openings"], end_reason=payload["end_reason"]
+    )
+    return await _persist_irrigation_learning(conn, openings[0][0], booking, outcome, 5)
 
 
 async def _close_automatic_delivery(conn, plan, booking):
@@ -2633,6 +2810,7 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
                 if water:
                     item["water_reservation"] = water
     out += await _account_for_held_water(user, openings, current=current, tried=tried, now=now)
+    await _report_finished_runs(user, current=current, now=now)
     return out
 
 

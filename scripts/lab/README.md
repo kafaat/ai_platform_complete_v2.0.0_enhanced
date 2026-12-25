@@ -117,25 +117,27 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 53. Field-season state reads its platform sources (restricted role)
 54. Historical weather ingest and replay over HTTP (two tenants, restricted role)
 55. Drawing topology validation and save on PostGIS over HTTP (restricted role)
-56. Canonical observations store (W1-11, v286, restricted role)
-57. Install pinned nats-server for the W3-01 outbox proof
-58. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
-59. Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
-60. Work order creates its field task and records the close outcome (G3, real-PG)
-61. Field task on an API-created field (G3, real-PG)
-62. Field task owner authority and outbox (DATA-01, restricted role)
-63. Governed learning proposals are reviewed under RLS (G14, real-PG)
-64. Weather save refuses a point outside the field (G1, real-PG)
-65. Farm ledger deducts a named inventory batch once (G6, real-PG)
-66. Activity lifecycle on its own row (v319, restricted role)
-67. Equipment maintenance schedule (real-PG, restricted role)
-68. Feasibility from a stored hourly schedule (real-PG, restricted role)
-69. Owner-bound irrigation graph publication (real-PG, restricted role)
-70. Aquifer budget allocation (restricted role)
-71. Stored hourly schedule readers (real-PG, restricted role)
-72. Recommendation policy read rolls back to a savepoint (restricted role)
-73. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
-74. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
+56. Farmland levelling and reclamation evidence on PostGIS (restricted role)
+57. Canonical observations store (W1-11, v286, restricted role)
+58. Install pinned nats-server for the W3-01 outbox proof
+59. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
+60. Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
+61. Work order creates its field task and records the close outcome (G3, real-PG)
+62. Field task on an API-created field (G3, real-PG)
+63. Field task owner authority and outbox (DATA-01, restricted role)
+64. Governed learning proposals are reviewed under RLS (G14, real-PG)
+65. Weather save refuses a point outside the field (G1, real-PG)
+66. Farm ledger deducts a named inventory batch once (G6, real-PG)
+67. Activity lifecycle on its own row (v319, restricted role)
+68. Equipment maintenance schedule (real-PG, restricted role)
+69. Feasibility from a stored hourly schedule (real-PG, restricted role)
+70. Owner-bound irrigation graph publication (real-PG, restricted role)
+71. Aquifer budget allocation (restricted role)
+72. Stored hourly schedule readers (real-PG, restricted role)
+73. Farm irrigation journey, end to end (restricted role)
+74. Recommendation policy read rolls back to a savepoint (restricted role)
+75. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+76. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path
@@ -156,11 +158,11 @@ from `pg_roles`; either of the first two true fails the run. Steps, exit codes,
 switches, suites and role flags are recorded under `ci_certification_steps` in
 `lab_evidence.json`, and the verdict is `PASS` only when all of them pass.
 
-Step 57 downloads nats-server v2.15.0 from github.com into
+Step 58 downloads nats-server v2.15.0 from github.com into
 `/tmp/sahool-nats-server-v2.15.0/` and checks the sha256 that
 `notification-rollout.yml` pins. Without network to github.com, place the release
 tarball there as `nats-server.tar.gz` first: it is used only if it matches that
-digest, otherwise the step fails (and steps 58 and 59 fail rather than skips).
+digest, otherwise the step fails (and steps 59 and 60 fail rather than skips).
 
 ## What it does not cover
 

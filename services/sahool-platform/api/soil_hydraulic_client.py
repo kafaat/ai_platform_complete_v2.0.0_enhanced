@@ -295,3 +295,68 @@ async def store_sampling_plan_copies(
     if not isinstance(payload, dict) or not _number(payload.get("stored")):
         raise SamplingPlanVerificationUnavailable("soil-service answered no plan-copy receipt")
     return payload
+
+
+async def read_reclamation_context(user, field_id: str | None) -> tuple[dict, dict] | None:
+    """Read optional, field-wide planning evidence, never authority to apply a rate.
+
+    Bind the current geometry and active farm grant even before global RLS
+    enforcement. Close the transaction before contacting the soil owner.
+    """
+    import asyncio
+    import json
+    import re
+    from copy import copy
+
+    import asyncpg
+    from core.authorization import Permission, has_permission
+    from fastapi import HTTPException
+
+    from api import farm_scope, platform_runtime
+    from shared.contracts.soil.reclamation_evidence import project_reclamation
+
+    if (
+        not isinstance(field_id, str)
+        or not re.fullmatch(r"[a-zA-Z0-9_-]{1,50}", field_id)
+        or not user.tenant_id
+        or not _soil_token()
+        or not has_permission(user, Permission.FIELD_VIEW)
+    ):
+        return None
+    tenant_id = str(user.tenant_id)
+    reader = copy(user)
+    try:
+        async with asyncio.timeout(4):
+            async with platform_runtime.tenant_connection(reader, read_only=True) as conn:
+                await farm_scope.require_server_farm_scope(conn, reader)
+                row = await conn.fetchrow(
+                    "SELECT farm_id, geometry FROM fields WHERE tenant_id=$1::uuid AND field_id=$2",
+                    tenant_id,
+                    field_id,
+                )
+                if not row:
+                    return None
+                farm_id = row["farm_id"]
+                if not reader.farm_access_all and (
+                    not farm_id
+                    or not farm_scope.allowed_on_server_farm(
+                        reader, Permission.FIELD_VIEW, str(farm_id)
+                    )
+                ):
+                    return None
+                geometry = row["geometry"]
+                if isinstance(geometry, str):
+                    geometry = json.loads(geometry)
+                if not isinstance(geometry, dict):
+                    return None
+            product = await _soil_get_json(
+                f"/v1/fields/{quote(field_id, safe='')}/soil/reclamation-assessment",
+                tenant_id=tenant_id,
+                field_id=field_id,
+            )
+            block = project_reclamation(
+                product, tenant_id=tenant_id, field_id=field_id, field_geometry=geometry
+            )
+            return (geometry, block) if block else None
+    except (TimeoutError, OSError, HTTPException, asyncpg.PostgresError, ValueError):
+        return None
