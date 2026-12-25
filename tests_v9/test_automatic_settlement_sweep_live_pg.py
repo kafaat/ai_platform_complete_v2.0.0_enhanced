@@ -3488,6 +3488,26 @@ async def test_what_a_person_enters_while_the_past_is_settled_stays_theirs(
     assert [found[ago] for ago in (4, 3, 2, 1)] == [balance + 6.0 * days for days in range(4)]
 
 
+@pytest.mark.parametrize(
+    "whose", [{"irrigation_reported_by": "farmer-1"}, {"irrigation_source": "farm_ledger"}, {}]
+)
+async def test_the_worker_writes_no_day_whose_water_is_someone_elses(world, whose):
+    """The write itself asks, for a release that writes a day without waiting for its lock."""
+    from api.water_ledger_auto import AUTO_CREATED_BY
+    from api.water_ledger_compute import _DAY_WATER_SQL
+
+    await _worker_chain(world, 4, 60.0)
+    day = _days_ago(2)
+    await _set_day(world, day, irrigation_mm=9.0, **whose)
+    await world.admin.execute(_DAY_WATER_SQL, world.field_id, day, 4.0, AUTO_CREATED_BY)
+    stored = await world.admin.fetchval(
+        "SELECT irrigation_mm FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        day,
+    )
+    assert stored == (9.0 if whose else 4.0)
+
+
 @pytest.mark.parametrize("status", ["completed", "aborted", "running"])
 async def test_only_a_completed_run_is_the_water_of_a_past_day(world, status):
     """The volume of a run cut short or still running is not the water it applied."""

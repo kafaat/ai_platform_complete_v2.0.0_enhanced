@@ -946,6 +946,31 @@ def test_a_flow_test_is_recorded_while_its_field_is_being_deleted(monkeypatch):
     _run(monkeypatch, "on", case)
 
 
+def test_who_may_not_see_a_field_is_not_told_what_its_record_would_need(monkeypatch):
+    """Without the specialty too: another farm's field answers as one that does not exist."""
+
+    async def case(w):
+        from api.platform_runtime import tenant_connection
+        from api.routers.rbac import revoke_specialty
+        from core.canonical_schemas import UserRole, UserSchema
+
+        async with Commissioning(w) as c:
+            owner = UserSchema(
+                user_id=w.sub["owner"], tenant_id=w.tenant, role=UserRole.OWNER, name_ar="م"
+            )
+            async with tenant_connection(owner) as conn:
+                await revoke_specialty(
+                    conn, owner, w.sub["a"], "irrigation", reason="live test 2026"
+                )
+            before = await c.stored()
+            assert _said(await c.send("a", "field_soak", **c.soak("b"))) == NO_FIELD
+            own = await c.send("a", "field_soak", **c.soak("a"))
+            assert own.status_code == 403 and "specialty" in own.text
+            assert await c.stored() == before
+
+    _run(monkeypatch, "on", case)
+
+
 def test_a_repeated_commissioning_request_is_asked_about_its_farm_again(monkeypatch):
     async def case(w):
         async with Commissioning(w) as c:
