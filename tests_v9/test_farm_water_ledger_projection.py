@@ -245,10 +245,12 @@ def test_the_worker_skips_uncomputed_rows_as_the_prior_balance():
         "a balance-less row a report or projection opened must not be read as the prior day: "
         f"{prev_sql}"
     )
-    assert '" AND created_by = $4 AND decision IS NULL"' in src, (
-        "the water reported on a skipped day's uncomputed row must count on that day"
+    assert '" AND depletion_mm IS NOT NULL"' in prev_sql, (
+        "a person's note without a balance must not be read as the prior day either"
     )
-    assert '" AND irrigation_reported_by IS NOT NULL"' in src, "only a reported figure counts"
+    # A worker row's own figure is not a report; a person's row is, and so is a reported figure.
+    assert '" AND (created_by IS DISTINCT FROM $4"' in src
+    assert '" OR irrigation_reported_by IS NOT NULL)"' in src
 
 
 def test_a_skipped_days_reported_water_is_its_measured_total():

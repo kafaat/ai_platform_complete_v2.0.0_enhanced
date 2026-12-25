@@ -734,11 +734,13 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         # W1-13: a report or the farm-ledger projection can open a row the worker
                         # never computes (an earlier day, or a today the worker skipped). It holds
                         # the day's water and no balance; read as the prior day it would restart
-                        # the chain from field capacity. The prior balance is the latest row that
-                        # has one; an uncomputed worker row in between is a skipped day.
+                        # the chain from field capacity. So would a person's note without a
+                        # balance (a moisture, a stage). The prior balance is the latest row that
+                        # has one; any other row in between is a skipped day.
                         prev = await conn.fetchrow(
                             "SELECT depletion_mm, ledger_date, irrigation_mm FROM water_ledger"
                             " WHERE field_id=$1 AND ledger_date < $2"
+                            " AND depletion_mm IS NOT NULL"
                             " AND NOT (created_by IS NOT DISTINCT FROM $3 AND decision IS NULL)"
                             " ORDER BY ledger_date DESC LIMIT 1",
                             field_id,
@@ -792,13 +794,13 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                 today,
                                 ledger_tz,
                             )
-                            # The water reported on a skipped day's uncomputed row is that
-                            # day's measured total, as it would have been on its own day.
+                            # The water a person stated on a skipped day, or that was reported
+                            # on its uncomputed row, is that day's total, as on its own day.
                             gap_reported = await conn.fetch(
                                 "SELECT ledger_date, irrigation_mm FROM water_ledger"
                                 " WHERE field_id=$1 AND ledger_date > $2 AND ledger_date < $3"
-                                " AND created_by = $4 AND decision IS NULL"
-                                " AND irrigation_reported_by IS NOT NULL"
+                                " AND (created_by IS DISTINCT FROM $4"
+                                " OR irrigation_reported_by IS NOT NULL)"
                                 " AND irrigation_mm IS NOT NULL",
                                 field_id,
                                 prev["ledger_date"],
