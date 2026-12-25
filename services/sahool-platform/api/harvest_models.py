@@ -1293,6 +1293,69 @@ def register_harvest_dispatch(scheduler, cluster_singleton):
     scheduler.register(name, 30, cluster_singleton(sweep, task_name=name, pool_getter=pool_getter))
 
 
+async def read_sealed_season_harvest(conn, user, field_id, season_id):
+    """The season owner, not a recommendation feedback row, supplies measured mass."""
+    import asyncpg
+
+    if season_id is None:
+        return None  # field-wide inputs do not correspond to a single harvest
+    try:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                """SELECT s.harvest_digest,s.harvested_area_ha,s.harvest_field_area_ha,
+                          s.actual_yield_kg_ha,s.harvest_farm_id,
+                          (SELECT SUM(l.quantity_kg) FROM harvest_lots l
+                            WHERE l.tenant_id=s.tenant_id AND l.field_id=s.field_id
+                              AND l.season_id=s.season_id) AS quantity_kg
+                   FROM seasons s JOIN fields f USING(tenant_id,field_id)
+                   WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
+                     AND s.harvest_digest ~ '^[0-9a-f]{64}$'
+                     AND s.harvest_reconciled_at IS NOT NULL AND s.harvest_snapshot_at IS NOT NULL
+                     AND NULLIF(btrim(s.harvest_reconciled_by),'') IS NOT NULL
+                     AND s.harvest_farm_id=f.farm_id""",
+                str(user.tenant_id),
+                field_id,
+                season_id,
+            )
+    except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+        return None  # partial schema: never fall back to unverified yield labels
+    if row is None:
+        return None
+    try:
+        async with conn.transaction():
+            await require_server_farm_scope(conn, user)
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        return None  # no grant authority => no harvest evidence
+    if not allowed_on_server_farm(user, Permission.FIELD_VIEW, row["harvest_farm_id"]):
+        return None
+    values = (
+        row["quantity_kg"],
+        row["harvested_area_ha"],
+        row["harvest_field_area_ha"],
+        row["actual_yield_kg_ha"],
+    )
+    if any(v is None or not math.isfinite(v) or v <= 0 for v in values):
+        return None
+    kg, harvested, field_area, yield_kg_ha = values
+    if harvested > field_area or (kg / harvested).quantize(
+        Decimal("0.001"), rounding=ROUND_HALF_UP
+    ) != Decimal(str(yield_kg_ha)):
+        return None
+    return {
+        "source_authority": "sahool-platform",
+        "source": "verified_harvest",
+        "harvest_digest": row["harvest_digest"],
+        "season_id": season_id,
+        "farm_id": row["harvest_farm_id"],
+        "quantity_kg": float(kg),
+        "harvested_area_ha": float(harvested),
+        "field_area_ha": float(field_area),
+        "actual_yield_t_ha": float(yield_kg_ha) / 1000,
+    }
+
+
 async def read_harvest_context(conn, user, field_id, *, with_economics=False):
     """Last sealed harvest, separate from the current crop and active season."""
     from core.authorization import Permission

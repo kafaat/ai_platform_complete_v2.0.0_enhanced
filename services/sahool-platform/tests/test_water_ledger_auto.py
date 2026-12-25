@@ -1733,3 +1733,36 @@ def test_a_capped_day_stored_with_a_full_confidence_is_graded_again():
     assert (updates[0]["depletion_mm"], updates[0]["deficit_mm"]) == (100.0, 50.0)
     graded = {**capped, "confidence": CONFIDENCE_BOOTSTRAP}
     assert plan_catch_up([persons, graded], {}) == ([], []), "the same day is written every pass"
+
+
+@pytest.mark.parametrize("path", ["daily", "rebuilt", "sensor"])
+def test_a_dry_field_is_never_stored_drier_than_its_soil_can_be(path):
+    """TAW has four decimals and the balance two: 100.006 was stored as 100.01, and the driest
+    field then got no advice at all (``depletion_exceeds_taw``)."""
+    from api.irrigation_state_guard import assess_irrigation_state
+    from api.water_ledger_inputs import depletion_from_vwc, rebuild_ledger_row
+
+    def stored(taw):
+        if path == "daily":
+            row = compute_daily_ledger_entry(**_ok(prev_depletion_mm=99.0, taw_mm=taw, et0_mm=9.0))
+        elif path == "rebuilt":
+            day = {"decision": "auto:daily_balance", "etc_mm": 9.0, "irrigation_mm": 0.0}
+            row = rebuild_ledger_row(
+                day,
+                start_depletion_mm=99.0,
+                rain_mm=0.0,
+                rain_source="observed",
+                taw_mm=taw,
+                raw_mm=50.0,
+            )
+        else:
+            row = depletion_from_vwc(
+                5.0, field_capacity=0.3, wilting_point=0.1, taw_mm=taw, rmse_vwc_pct=0.5
+            )
+        return row["depletion_mm"]
+
+    assert (stored(100.006), stored(100.004), stored(100.0)) == (100.006, 100.0, 100.0)
+    state = assess_irrigation_state(
+        depletion_mm=stored(100.006), taw_mm=100.006, taw_source="canonical"
+    )
+    assert "depletion_exceeds_taw" not in state["limitations"] and state["available"]

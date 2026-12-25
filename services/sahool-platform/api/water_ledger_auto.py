@@ -991,6 +991,15 @@ def applied_water_limitation_notes(status: str | None, hold: dict | None = None)
     return [note for note in notes if note]
 
 
+def depth_within(raw_mm: float, taw_mm: float) -> float:
+    """``raw_mm`` clipped to ``[0, TAW]`` at two decimals, and never rounded up past the TAW.
+
+    The root zone states its TAW at four decimals: a dry field at 100.006 mm was stored 100.01, and
+    every reader that checks ``Dr <= TAW`` then refused the driest fields as inconsistent.
+    """
+    return min(round(min(max(raw_mm, 0.0), taw_mm), 2), taw_mm)
+
+
 def compute_daily_ledger_entry(
     *,
     prev_depletion_mm: float | None,
@@ -1168,7 +1177,7 @@ def compute_daily_ledger_entry(
         notes.append("irrigation_unknown_inherited")
 
     raw_depletion = prev + etc_mm - p_eff - irrigation_mm
-    depletion_mm = round(min(max(raw_depletion, 0.0), taw_mm), 2)
+    depletion_mm = depth_within(raw_depletion, taw_mm)
     if raw_depletion > taw_mm:
         # استنزاف محسوب فوق السعة = إجهاد فعليّ فوق المتاح — يُعلَن لا يُخفى بالقصّ.
         notes.append("depletion_capped_at_taw")

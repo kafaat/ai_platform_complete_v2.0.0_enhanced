@@ -980,3 +980,25 @@ def test_mpc_http_confidence_never_coerces_booleans_or_nonfinite(endpoint):
             "rejected_simulation",
             "not_applicable_simulation",
         }
+
+
+def test_every_number_of_a_plan_is_a_finite_number():
+    from typing import get_args
+
+    import pydantic
+    from api.routers import irrigation_mpc as route
+
+    day = {"et0_mm": 5.0, "kc": 1.0, "rain_mm": 0.0, "runoff_mm": 0.0}
+    plan = {"field_id": "f", "forecast": [day], "taw_mm": 90.0}
+    route.MpcPlanRequest(**plan)
+    models = ((route.ForecastDayIn, day), (route.MpcPlanRequest, plan))
+    checked = 0
+    for model, body in models:
+        for name, field in model.model_fields.items():
+            if float not in (field.annotation, *get_args(field.annotation)):
+                continue
+            checked += 1
+            for bad in (True, float("nan"), float("inf"), -1.0):
+                with pytest.raises(pydantic.ValidationError):
+                    model(**{**body, name: bad})
+    assert checked == 11

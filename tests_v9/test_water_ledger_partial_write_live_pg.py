@@ -1220,3 +1220,58 @@ async def test_another_tenants_report_is_404_and_changes_nothing(monkeypatch):
             await live.report(50.0, tenant=live.other_tenant)
         assert caught.value.status_code == 404, caught.value.detail
         assert dict(await live.today_row()) == before, "a foreign report changed the row"
+
+
+async def test_grading_a_capped_day_again_does_not_hold_the_field(monkeypatch):
+    """Only the confidence of the capped day is written again. The old booking after it stands on
+    the same balance as before, so the days since are not in doubt."""
+    from api.water_ledger_auto import applied_water_facts
+
+    noon = _dt.time(12, tzinfo=_dt.UTC)
+    days = [
+        # days ago, balance, etc, water, decision, confidence, author
+        (5, 88.0, None, 0.0, None, None, "a-person"),
+        (4, 90.0, 5.0, 0.0, "auto:depletion_capped_at_taw", 0.7, "water-balance-auto"),
+        (3, 70.0, None, 20.0, "measured_as_applied", None, "as_applied:old"),
+        (2, 75.0, 5.0, 0.0, "auto:daily_balance", 0.7, "water-balance-auto"),
+        (1, 80.0, 5.0, 0.0, "auto:daily_balance", 0.7, "water-balance-auto"),
+    ]
+    async with Live(monkeypatch) as live:
+        await live.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", live.field_id)
+        for ago, dr, etc, water, decision, confidence, author in days:
+            day = _today() - _dt.timedelta(days=ago)
+            worker = author == "water-balance-auto"
+            await live.admin.execute(
+                "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, et0_mm, kc, etc_mm,"
+                " rain_mm, irrigation_mm, depletion_mm, deficit_mm, decision, confidence,"
+                " created_by, irrigation_reported_by, taw_mm, raw_mm, rain_source, created_at,"
+                " updated_at) VALUES ($1::uuid, $2, $3, 5, 1, $4, 0, $5, $6, $7, $8, $9, $10,"
+                " $11, $12, $13, $14, $15, $15)",
+                live.tenant,
+                live.field_id,
+                day,
+                etc,
+                water,
+                dr,
+                dr - 45.0 if worker else None,
+                decision,
+                confidence,
+                author,
+                live.farmer if worker else None,
+                90.0 if worker else None,
+                45.0 if worker else None,
+                "reanalysis" if worker else None,
+                _dt.datetime.combine(day, noon),
+            )
+        await live.report(0.0)
+        await live.worker()
+        graded = await live.admin.fetchrow(
+            "SELECT confidence, depletion_mm, updated_at::date AS day FROM water_ledger"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today() - _dt.timedelta(days=4),
+        )
+        assert (graded["confidence"], graded["depletion_mm"]) == (0.4, 90.0)
+        assert graded["day"] == _today() - _dt.timedelta(days=4)
+        facts = await applied_water_facts(live.admin, live.field_id)
+        assert (facts["applied_water_status"], facts["applied_water_hold"]) == ("recorded", None)
