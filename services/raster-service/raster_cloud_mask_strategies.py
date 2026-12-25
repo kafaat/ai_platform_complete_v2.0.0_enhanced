@@ -311,6 +311,28 @@ def strategy_for_source_format(source_format: str | None) -> CloudMaskStrategy:
     return NoOpCloudMaskStrategy()
 
 
+# Published masks that took cloud out of the pixels. An allow-list: a name this service does not
+# know proves nothing. ``landsat_qa_pixel/1`` let cirrus and dilated cloud through as clear.
+CLOUD_MASKS = frozenset(
+    {
+        "sentinel2_scl/1",
+        "sentinel2_scl/2",
+        f"{LandsatQAPixelStrategy.name}/{LandsatQAPixelStrategy.version}",
+        "cdse-native-scl-datamask/2",
+        "cdse-native-scl-datamask/3",
+    }
+)
+
+
+def cloud_is_unmasked(cloud_pct: float | None, mask: str | None) -> bool:
+    """Cloud was reported, and no known mask says which pixels it covers.
+
+    The share alone never refuses a masked image: it may describe the whole scene, and the field
+    can be clear under it. An unreported share (``None``) is not read as cloud, nor as clear sky.
+    """
+    return bool(cloud_pct) and mask not in CLOUD_MASKS
+
+
 def qa_mask_version(strategy_name: str, *, sources: list[str] | None = None) -> str:
     """Published mask identity for an applied strategy (``<name>/<version>``)."""
 

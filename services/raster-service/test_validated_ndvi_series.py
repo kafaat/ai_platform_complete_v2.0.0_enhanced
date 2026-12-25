@@ -1,5 +1,6 @@
 """Verify QA is applied before selection and aggregation, not after latest=1."""
 
+import field_series
 import numpy as np
 import pytest
 import raster_field_runtime
@@ -163,6 +164,62 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
     stored = (0.4, layer["valid_pixel_ratio"], layer["scene_id"])
     assert await points(False) == [stored]
     assert await points(True) == ([] if missing else [stored])
+    # The same file under a clouded scene: a mask that was asked for is not a mask that was applied.
+    layer.update(cloud_pct=100.0, qa_mask_version="sentinel2_scl/1", cloud_mask_applied=False)
+    assert await points(False) == [stored]
+    assert await points(True) == []
+    layer["cloud_mask_applied"] = True
+    assert await points(True) == ([] if missing else [stored])
+
+
+@pytest.mark.parametrize(
+    "cloud, mask, stands",
+    [
+        (100.0, None, False),
+        (0.1, None, False),
+        (40, "noop_unavailable/1", False),
+        (40, "provider_precomputed_expected/1", False),
+        (40, "landsat_qa_pixel/1", False),
+        (40, "", False),
+        # The share may be that of the whole scene: a masked field can be clear under it.
+        (100.0, "sentinel2_scl/1", True),
+        (100, "cdse-native-scl-datamask/3", True),
+        # Nothing was reported as cloud. An unreported share stays unreported on the point.
+        (0.0, None, True),
+        (None, None, True),
+    ],
+)
+def test_reported_cloud_needs_a_mask_that_says_where_it_is(cloud, mask, stands):
+    row = dict(
+        field_id="f",
+        index="ndvi",
+        date="2026-01-03",
+        real_data=True,
+        stats={"mean": 0.4},
+        valid_pixel_ratio=0.8,
+        cloud_pct=cloud,
+    )
+    row["indicator_product"] = from_grid_response(
+        row, provenance=ProvenanceRecord(scene_id="S2", qa_mask_version=mask)
+    )
+    point = field_series.validated_ndvi_point(row, "f", "2026-01-03")
+    assert (point is not None) is stands
+    if point:
+        assert (point["cloud_pct"], point["qa_mask_version"]) == (cloud, mask)
+
+
+def test_every_mask_this_service_applies_is_a_known_one():
+    """A new revision that is left out of the list would refuse every masked image."""
+    import cdse_native_product
+    import raster_cloud_mask_strategies as masks
+
+    made = {
+        masks.qa_mask_version("sentinel2_scl", sources=["SCL"]),
+        masks.qa_mask_version("sentinel2_scl", sources=["SCL", "CLP"]),
+        masks.qa_mask_version("landsat_qa_pixel"),
+        cdse_native_product.MASK_VERSION,
+    }
+    assert made <= masks.CLOUD_MASKS
 
 
 @pytest.mark.asyncio
