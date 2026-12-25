@@ -11501,3 +11501,13 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الدليل:** `tests_v9/test_ledger_season_currency_governance_live_pg.py`، `tests_v9/test_harvest_reconciliation.py`، `tests_v9/test_harvest_outcome_link.py`، `tests_v9/test_season_learning_refresh_live_pg.py`، وسلسلة الترحيلات كاملةً مرّتين على PostgreSQL 16 نظيف.
 - **شرط قبل النشر:** حالُ المنح. تسجيلُ النتيجة وقراءةُ التوصية وتقريرا الربحيّة تسأل منحَ المستخدم على مزرعة الحقل وإن كان `SAHOOL_FARM_SCOPE_ENFORCE` مطفأً، فمستخدمٌ غير المالك بلا منحٍ يُرفَض 403. وعاملُ التعلّم لا يبدأ قبل تطبيق v330.
 - **ما بقي:** المحرّك الأساسيّ لا يختم غلّةً متوقَّعة، فتُحسَب نتائجه ناقصةَ التوقّع (`YIELD-PREDICTION-CALIBRATION-NOT-APPLIED-TO-LIVE-PREDICTIONS-01`). ولا شاشةَ لإدخال الدفعات والبيع. وختمُ الحصاد لا يُصحَّح بعد وقوعه. وجمعُ الدفترين يحتاج قراراً: أيُّهما مصدر الموسم، وكيف يُكشَف التكرار.
+
+## PERSON-ID-SENT-TO-UUID-COLUMN-01 — رقم المستخدم الحقيقيّ كان يُرسَل إلى عمود uuid فيفشل الطلب (2026-12-25)
+
+- **الحالة:** أُصلح في الفرع `claude/real-user-ids-20261225`، ولم يُدمَج بعد. لا ترحيل ولا مسار جديد ولا نشر.
+- **المصدر:** معرّف الحساب عددٌ صحيح (`users.id`)، وخدمة المصادقة تضعه نصّاً في `sub` (`services/auth/main.py:609`). وأربعة أعمدة تسمّي شخصاً من نوع `uuid`: `irrigation_system_specifications.created_by` (v185)، و`irrigation_commissioning_certificates_v2.issued_by` و`reviewed_by` (v186)، و`geometry_editing_sessions.user_id` و`geometry_locks.locked_by` (v114).
+- **العطل المقيس:** بمعرّف `17` كانت توصية الريّ مع خطّة يدويّة (`manual_execution`) تعيد 500 لكلّ مستخدم حقيقيّ، فلا تبدأ دورة الريّ اليدويّ. وكانت جلسات تحرير الحدود وأقفالها وإصدار شهادة التشغيل تفشل بالسبب نفسه.
+- **لماذا لم يُكشف:** كلّ الاختبارات الحيّة كانت تعطي أشخاصها معرّفات `uuid`، ومنها تعليقٌ يقول إنّ خدمة المصادقة تعطيها هكذا، وليس كذلك.
+- **العلاج:** `person_uuid` في `services/sahool-platform/api/farm_scope.py`: قيمة ثابتة لكلّ شخص في مستأجره، يُعاد حسابها لمعرفة صاحب السجلّ. ومعرّفٌ هو `uuid` أصلاً يبقى كما هو.
+- **الدليل:** صارت اختبارات `tests_v9/test_irrigation_measured_evidence_journey_live_pg.py` والزائر في `tests_v9/test_farm_scope_remaining_live_pg.py` تستعمل أرقاماً، وهي تفشل بلا العلاج.
+- **درس:** بيانات الاختبار تأخذ شكل ما تصدره الخدمة الحقيقيّة، لا الشكل الذي يقبله الكود.

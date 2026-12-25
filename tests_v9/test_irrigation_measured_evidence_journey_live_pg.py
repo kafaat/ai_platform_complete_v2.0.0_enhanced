@@ -176,7 +176,8 @@ class _Farm(_World):
 
         self.people = {
             name: UserSchema(
-                user_id=str(uuid.uuid4()),
+                # An integer in text, as the auth service issues it (users.id).
+                user_id=str(uuid.uuid4().int % 2_000_000_000),
                 tenant_id=self.tenant,
                 role=UserRole.OWNER,
                 name_ar="u",
@@ -571,6 +572,15 @@ async def test_a_declared_system_turns_the_net_refill_into_the_gross_volume(
         window = (source["valid_from"], source["valid_until"])
         plan = await farm.plan(approved, source, window=window)
         assert plan["state"] == "planned"
+        # The declaration names its author, whose account is a number and not a uuid.
+        from api.farm_scope import person_uuid
+
+        author = await farm.admin.fetchval(
+            "SELECT created_by::text FROM irrigation_system_specifications WHERE field_id = $1",
+            field,
+        )
+        assert author == person_uuid(farm.tenant, farm.people["planner"].user_id)
+        assert author != person_uuid(farm.tenant, farm.people["reviewer"].user_id)
         # One efficiency from the plan to the ledger: 64 mm pumped, 51.2 mm booked.
         booked = await farm.run_by_hand(plan["execution_plan_id"], 2560)
         assert booked["applied_depth_mm"] == pytest.approx(64)

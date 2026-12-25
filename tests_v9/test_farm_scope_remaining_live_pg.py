@@ -1099,8 +1099,9 @@ def _certificate(w: World, field: str, system: str, version: int) -> dict:
         "safety_interlocks": dict.fromkeys(
             ("emergency_stop", "dry_run_protection", "overpressure_protection"), True
         ),
-        "issued_by": str(uuid.uuid4()),
-        "reviewed_by": str(uuid.uuid4()),
+        # Accounts are integers (users.id), as the auth service issues them.
+        "issued_by": "17",
+        "reviewed_by": "18",
     }
 
 
@@ -1571,10 +1572,10 @@ def test_a_record_is_changed_by_who_may_change_it(monkeypatch, flag, key):
 
 
 async def _visitor(w: World) -> str:
-    """A manager of farm A whose id is a uuid, as the auth service gives them."""
+    """A manager of farm A under the id the auth service gives: ``users.id``, a number in text."""
     from core.canonical_schemas import UserRole, UserSchema
 
-    w.sub["guest"] = str(uuid.uuid4())
+    w.sub["guest"] = str(uuid.uuid4().int % 2_000_000_000)
     user = UserSchema(
         user_id=w.sub["guest"], tenant_id=w.tenant, role=UserRole.MANAGER, name_ar="م"
     )
@@ -1674,6 +1675,22 @@ def test_a_new_record_is_placed_on_a_granted_farm_only(monkeypatch, flag):
             for field in fields:
                 answer = await w.ask(who, "POST", path, {**body, "field_id": field})
                 assert answer.status_code in (200, 201), (path, field, answer.text[:300])
+        # The lock is the one person's, whoever else asks: nobody takes or releases it.
+        locked = w.field["a" if flag else "b"]
+        for other in ("a2", "owner"):
+            if not flag or other == "owner":
+                taken = await w.ask(other, "POST", f"{GIS}/locks", {"field_id": locked})
+                assert taken.status_code == 409, taken.text[:300]
+            answer = await w.ok(other, "DELETE", f"{GIS}/locks/{locked}")
+            assert answer == {"released": False}, other
+        assert await w.ok(who, "DELETE", f"{GIS}/locks/{locked}") == {"released": True}
+        undone = await w.ok(
+            who,
+            "POST",
+            f"{GIS}/editing-sessions/undo-redo",
+            {"field_id": locked, "action": "push", "event": {"id": 1}},
+        )
+        assert undone["can_undo"] is True
         mine = (await w.ok(who, "GET", "/api/v1/onboarding/responses"))["responses"]
         assert None in [one["field_id"] for one in mine]
 

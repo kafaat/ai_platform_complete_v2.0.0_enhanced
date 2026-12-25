@@ -30,7 +30,12 @@ from pydantic import (
     model_validator,
 )
 
-from api.farm_scope import enforcement_requested, on_visible_field, refuse_ungranted_field
+from api.farm_scope import (
+    enforcement_requested,
+    on_visible_field,
+    person_uuid,
+    refuse_ungranted_field,
+)
 from shared import automatic_irrigation_run as automatic_run
 from shared.security.specialty_authority import (
     AuthorityRefused,
@@ -504,8 +509,9 @@ async def persist_commissioning_certificate(
         json.dumps(certificate.warnings),
         certificate.model_dump_json(),
         certificate.certificate_digest,
-        certificate.issued_by,
-        certificate.reviewed_by,
+        # The certificate itself keeps both as they were given.
+        person_uuid(tenant_id, certificate.issued_by),
+        person_uuid(tenant_id, certificate.reviewed_by),
         certificate.supersedes_certificate_id,
     )
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import re
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -424,3 +425,15 @@ def test_every_set_config_on_the_request_path_is_transaction_local():
     assert {"app.current_tenant", "app.current_user_id", "app.current_role"} <= names
     assert "app.enforce_farm_scope" in names
     assert all(local == "true" for _, local in calls), calls
+
+
+def test_an_account_number_becomes_one_uuid_per_person():
+    """``users.id`` is a number; the columns that hold a person as ``uuid`` need the same value for
+    the same person every time, and never one value for two."""
+    from api.farm_scope import person_uuid
+
+    one = person_uuid("t1", "17")
+    assert str(uuid.UUID(one)) == one == person_uuid("t1", 17)
+    assert len({one, person_uuid("t1", "18"), person_uuid("t2", "17"), person_uuid("t1", "")}) == 4
+    known = str(uuid.uuid4())
+    assert person_uuid("t1", known) == person_uuid("t1", known.upper()) == known
