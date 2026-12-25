@@ -714,6 +714,23 @@ def _row(depletion, decision):
             ],
             "recorded",
         ),
+        # A person's note on a day without a balance is no beginning: the unknown stays.
+        (
+            [
+                _row(40.0, "auto:daily_balance"),
+                _row(None, "looks dry"),
+                _row(50.0, "auto:irrigation_unobserved"),
+            ],
+            "inherited_unknown",
+        ),
+        (
+            [
+                _row(0.0, "auto:daily_balance"),
+                _row(None, "looks wet"),
+                _row(50.0, "auto:depletion_direction_unknown"),
+            ],
+            "inherited_unknown",
+        ),
         # نفادُ النافذة بلا مرساة ⇒ لا دليلَ على بدايةٍ معلومة.
         ([_row(40.0, "auto:daily_balance"), _row(35.0, "auto:daily_balance")], "inherited_unknown"),
     ],
@@ -1076,6 +1093,10 @@ def test_forecast_rain_stops_at_an_anchor_and_ignores_dry_forecasts():
     report = _chain_row(29, decision=None, depletion_mm=None)
     legacy = _chain_row(28, decision="measured_as_applied", created_by="as_applied:" + "a" * 64)
     assert ledger_chain_forecast_rain([_chain_row(30), report, legacy, wet]) is not None
+    # nor is a person's day that states no balance, noted or not
+    for said in (None, "looks dry"):
+        noted = _chain_row(29, decision=said, depletion_mm=None, created_by="u-farmer")
+        assert ledger_chain_forecast_rain([_chain_row(30), noted, wet]) is not None
 
 
 # ── the worker settles the past days today's balance rests on ──
