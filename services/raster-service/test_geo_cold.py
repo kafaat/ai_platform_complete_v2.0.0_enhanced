@@ -417,13 +417,15 @@ def test_the_same_summaries_are_installed_once(monkeypatch):
     """Installed on every request, stale ones would push other tenants' live summaries out."""
     from geo_summary_store import serve_snapshots
 
-    payloads, installed = [b"one", b"one", b"two", b"two"], []
+    payloads, installed = [b"bad", b"bad", b"one", b"one", b"two", b"two"], []
 
     async def fetch(_tenant):
         return payloads.pop(0)
 
     def install(_tenant, _secret, payload):
         installed.append(payload)
+        if payload == b"bad":
+            raise ValueError("not this process's snapshot yet")
         return 1
 
     monkeypatch.setattr(ndvi_batch, "install_snapshot", install)
@@ -432,9 +434,10 @@ def test_the_same_summaries_are_installed_once(monkeypatch):
         token = REQ_TENANT.set("a")
         try:
             with serve_snapshots(bytes(32), fetch):
-                return [await warm_tenant("a") for _ in range(4)]
+                return [await warm_tenant("a") for _ in range(6)]
         finally:
             REQ_TENANT.reset(token)
 
-    assert asyncio.run(run()) == [1, 0, 1, 0]
-    assert installed == [b"one", b"two"]
+    assert asyncio.run(run()) == [0, 0, 1, 0, 1, 0]
+    # What failed to install is tried again.
+    assert installed == [b"bad", b"bad", b"one", b"two"]
