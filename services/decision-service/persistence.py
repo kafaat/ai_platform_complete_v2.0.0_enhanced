@@ -3982,13 +3982,18 @@ async def _admit_automatic_opening(
     # CLOSE as well, which this service cannot see.
     if before["age_s"] < run["opening_duration_sec"] + run["soak_sec"]:
         return "automatic_run_soak_not_over"
-    if await _closed_since(conn, tenant_id, run["actuator_device_id"], run["started_at"]):
+    if await _run_was_closed(conn, tenant_id, run):
         return "automatic_run_was_closed"
     return None
 
 
-async def _closed_since(conn: Any, tenant_id: str, target_id: str, since: datetime) -> bool:
-    """Whether somebody asked for a CLOSE of this valve after ``since``: a run ends with it."""
+async def _run_was_closed(conn: Any, tenant_id: str, run: Any) -> bool:
+    """Whether somebody asked for a CLOSE of this run's valve since it started: a run ends with it.
+
+    A CLOSE under the run's own authorization counts whatever its time: one that was being written
+    while the first opening was admitted has the earlier time, and there is no other left to stop
+    the run with. Only a CLOSE has no opening number there.
+    """
     from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
 
     return bool(
@@ -3996,11 +4001,15 @@ async def _closed_since(conn: Any, tenant_id: str, target_id: str, since: dateti
             f"""SELECT EXISTS (SELECT 1 FROM decision_execution_requests r
                  WHERE r.tenant_id=$1::uuid AND r.target_type='equipment' AND r.target_id=$2
                    AND r.requested_at >= $3
-                   AND {sql_is_safe_direction("r.command_payload", "$4")})""",
+                   AND {sql_is_safe_direction("r.command_payload", "$4")})
+                OR EXISTS (SELECT 1 FROM decision_execution_requests r
+                 WHERE r.tenant_id=$1::uuid AND r.dispatch_authorization_id=$5
+                   AND r.run_opening IS NULL)""",
             tenant_id,
-            target_id,
-            since,
+            run["actuator_device_id"],
+            run["started_at"],
             sorted(SAFE_DIRECTION_COMMANDS),
+            run["dispatch_authorization_id"],
         )
     )
 
@@ -4410,8 +4419,8 @@ async def _automatic_opening_not_claimable(conn: Any, request: Any) -> str | Non
     if not automatic_run.automatic_runner_enabled():
         return automatic_run.NO_RUNNER
     standing = await conn.fetchrow(
-        """SELECT u.ended_at, u.started_at, u.actuator_device_id, a.status AS authorization_state, p.status AS plan_state,
-                  d.review_state
+        """SELECT u.ended_at, u.started_at, u.actuator_device_id, u.dispatch_authorization_id,
+                  a.status AS authorization_state, p.status AS plan_state, d.review_state
              FROM decision_automatic_irrigation_runs u
              JOIN decision_dispatch_authorizations a
                ON a.tenant_id=u.tenant_id
@@ -4434,9 +4443,7 @@ async def _automatic_opening_not_claimable(conn: Any, request: Any) -> str | Non
         return "authorization_not_executable"
     # Asked again here: a CLOSE that was being written while this opening was admitted was not seen
     # then, and carries the earlier time, so the adapter would not count it either.
-    if await _closed_since(
-        conn, str(request["tenant_id"]), standing["actuator_device_id"], standing["started_at"]
-    ):
+    if await _run_was_closed(conn, str(request["tenant_id"]), standing):
         return "automatic_run_was_closed"
     return None
 

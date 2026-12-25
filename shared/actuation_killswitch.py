@@ -120,8 +120,10 @@ async def is_actuation_halted(
     الفعّالة غير المنتهية ويُفوّض ``match_killswitch``. أيّ استثناء (لا اتّصال/خطأ) ⇒
     ``(True, FAIL_CLOSED_REASON)`` — لا تشغيل بلا تأكّد من غياب إيقاف الطوارئ.
 
-    ``since``: a stop engaged at or after this moment counts even if it was released since. For a
-    command that a stop refuses for good, however late somebody looks.
+    ``since``: a stop engaged at or after this moment counts even if it was released since, and one
+    that was on then and has expired. For a command that a stop refuses for good, however late
+    somebody looks. (When a stop is released by hand the row does not say when: one that was
+    engaged before ``since`` and released after it cannot be told.)
 
     ``conn``: اتّصال asyncpg (قد يكون داخل معاملة مستأجِر قائمة — نفتح savepoint آمناً).
     """
@@ -142,7 +144,8 @@ async def is_actuation_halted(
             if since is not None:
                 past = await conn.fetch(
                     """SELECT scope, field_id, valve_id, reason FROM actuation_killswitch
-                        WHERE tenant_id = $1::uuid AND engaged_at >= $2""",
+                        WHERE tenant_id = $1::uuid
+                          AND (engaged_at >= $2 OR (active = TRUE AND expires_at > $2))""",
                     str(tenant_id),
                     since,
                 )
