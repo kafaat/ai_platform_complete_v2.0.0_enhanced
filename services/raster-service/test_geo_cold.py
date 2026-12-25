@@ -767,3 +767,41 @@ def test_a_publication_that_fails_leaves_the_last_snapshot_whole(tmp_path, monke
         assert await store.fetch(tenant) != whole
 
     _as_tenant(tenant, work)
+
+
+@pytest.mark.parametrize("damage", ["cut short", "block overwritten", "empty", "directory"])
+def test_an_image_damaged_behind_a_sound_header_is_unreadable(tmp_path, monkeypatch, damage):
+    """An interrupted download or a full disk leaves the header and loses the pixels."""
+    path = tmp_path / "damaged.tif"
+    values = np.random.default_rng(9).uniform(-0.2, 0.9, (256, 256)).astype(np.float32)
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=256,
+        height=256,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32638",
+        transform=from_origin(417000, 1551000, 10, 10),
+        tiled=True,
+        blockxsize=64,
+        blockysize=64,
+        compress="deflate",
+    ) as dst:
+        dst.write(values, 1)
+    whole = path.read_bytes()
+    if damage == "cut short":
+        path.write_bytes(whole[: int(len(whole) * 0.95)])
+        with rasterio.open(path) as src:
+            assert src.shape == (256, 256), "the header alone looks sound"
+    elif damage == "block overwritten":
+        middle = len(whole) // 2
+        path.write_bytes(whole[:middle] + bytes(400) + whole[middle + 400 :])
+    else:
+        path.unlink()
+        path.mkdir() if damage == "directory" else path.touch()
+    older = tmp_path / "older.tif"
+    _image(older, 0.25)
+    seen = _observe(monkeypatch, {"f": [_row(path, "f"), _row(older, "f", "2026-10-01")]})
+    assert (seen["f"]["point"], seen["f"]["reason"]) == (None, "raster_image_unreadable")

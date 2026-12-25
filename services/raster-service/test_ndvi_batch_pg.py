@@ -269,3 +269,126 @@ def test_batch_sql_rejects_misbound_rows_before_the_reader():
             await con.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+def test_prepared_figures_follow_the_owner_the_boundary_and_the_image(tmp_path, monkeypatch):
+    """The snapshot saves opening the images. It decides nothing about whose field it is."""
+    import secrets
+    from collections import OrderedDict
+
+    from geo_snapshot_files import configured_files
+
+    key, root = tmp_path / "signing", tmp_path / "snapshots"
+    key.write_bytes(secrets.token_bytes(32))
+    key.chmod(0o600)
+    root.mkdir(mode=0o700)
+    for name, value in (
+        ("RASTER_NDVI_SNAPSHOT_DIR", str(root)),
+        ("RASTER_NDVI_SNAPSHOT_KEY_FILE", str(key)),
+        ("RASTER_NDVI_BATCH_READ", "1"),
+    ):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", DSN)
+    monkeypatch.setattr(raster_settings, "AGENT_TOKEN", "test-batch")
+    monkeypatch.setattr(ndvi_batch, "_summaries", OrderedDict())
+    tenant, other, fid, foreign = str(uuid4()), str(uuid4()), uuid4().hex, uuid4().hex
+    day = datetime.now(UTC).date() - timedelta(days=2)
+    opened, real = [], rasterio.open
+
+    def image(name, value):
+        with real(
+            tmp_path / name,
+            "w",
+            driver="GTiff",
+            width=16,
+            height=16,
+            count=1,
+            dtype="float32",
+            crs="EPSG:32638",
+            transform=from_origin(410000, 1550000, 10, 10),
+        ) as ds:
+            ds.write(np.full((16, 16), value, dtype="float32"), 1)
+        return (tmp_path / name).as_uri()
+
+    async def answer(field=fid, owner=tenant):
+        """What a process started a moment ago says, and how many images it opened."""
+        ndvi_batch._summaries.clear()
+        ndvi_batch.forget_snapshots()
+        opened.clear()
+        scope = security.REQ_TENANT.set(owner)
+        try:
+            request = ndvi_batch.CurrentFields(field_ids=[field])
+            result = await observation_feed.current_ndvi_batch(request, "test-batch")
+        finally:
+            security.REQ_TENANT.reset(scope)
+        point = result["observations"][0]["point"]
+        return point and point["mean"], len(opened)
+
+    async def run():
+        conn = await asyncpg.connect(DSN)
+
+        async def use(owner):
+            await conn.execute("SELECT set_config('app.current_tenant',$1,false)", owner)
+
+        async def field(name, owner):
+            await use(owner)
+            await conn.execute(
+                "INSERT INTO fields(field_id,tenant_id,name) VALUES($1::text,$2::uuid,$1::text)",
+                name,
+                owner,
+            )
+
+        try:
+            await field(foreign, other)
+            await field(fid, tenant)
+            await conn.execute(
+                """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
+                  index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
+                  quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash)
+                VALUES ($1::text,$2::uuid,'s',$3,'ndvi',$4,'test-v1','{}','ready',$1,90,1,1,1,$1)""",
+                fid,
+                tenant,
+                day,
+                image("one.tif", 0.25),
+            )
+            monkeypatch.setattr(rasterio, "open", lambda *a, **k: opened.append(a) or real(*a, **k))
+            with configured_files() as store:
+                scope = security.REQ_TENANT.set(tenant)
+                try:
+                    with pytest.raises(HTTPException) as err:
+                        await store.prepare(tenant, [fid, foreign])
+                    assert err.value.status_code == 403 and not list(root.iterdir())
+                    assert await store.prepare(tenant, [fid]) == 1
+                finally:
+                    security.REQ_TENANT.reset(scope)
+                assert await answer() == (0.25, 0)
+                with pytest.raises(HTTPException) as err:
+                    await answer(owner=other)
+                assert err.value.status_code == 403
+                # The boundary moved: what was prepared for the old one is not used.
+                await conn.execute(
+                    "UPDATE raster_assets SET geometry_revision=2 WHERE field_id=$1", fid
+                )
+                assert await answer() == (0.25, 1)
+                await conn.execute(
+                    "UPDATE raster_assets SET geometry_revision=1 WHERE field_id=$1", fid
+                )
+                assert await answer() == (0.25, 0)
+                image("one.tif", 0.75)  # another file under the same name
+                assert await answer() == (0.75, 1)
+                await conn.execute(
+                    "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", fid
+                )
+                assert await answer() == (None, 0)
+        finally:
+            for owner in (tenant, other):
+                await use(owner)
+                for table in ("raster_assets", "fields"):
+                    await conn.execute(
+                        f"DELETE FROM {table} WHERE field_id=ANY($1::text[])",  # noqa: S608
+                        [fid, foreign],
+                    )
+            await conn.close()
+
+    asyncio.run(run())
