@@ -244,6 +244,12 @@ def test_a_file_record_that_disagrees_is_not_matched(changed, reason):
     assert only(stac.odata_item(odata(**changed)), cdse()) == ("UNRESOLVED", reason)
 
 
+def test_the_same_name_on_another_revolution_is_not_matched():
+    other = cdse(**{"swap": ("_A058991_", "_A000001_"), "sat:absolute_orbit": 1})
+    assert only(other, item(NAME))[0] == "MATCHED"
+    assert only(other, cdse()) == ("UNRESOLVED", "IDENTITY_DISAGREES")
+
+
 def test_a_file_record_without_its_parts_is_unresolved_and_not_an_error():
     for odd in ({}, {"Name": None, "ContentDate": None, "S3Path": 5, "Id": 7}):
         assert only(stac.odata_item(odd), cdse())[0] == "UNRESOLVED"
