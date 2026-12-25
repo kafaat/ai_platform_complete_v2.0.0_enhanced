@@ -60,13 +60,14 @@ What it did not hold:
    under the existing `/api/v1/field-tasks/` gateway location, so nginx and the platform's route
    budget are unchanged. No permission is added. A caller who is not an owner needs an active
    `farm_access_grants` row for the farm (ADR-0053), whatever `SAHOOL_FARM_SCOPE_ENFORCE` says.
-8. **A due date that passes is told once.** Added on 2026-12-25. The platform's scheduler reads the
-   findings every hour and never writes them. An overdue finding becomes one row in `alerts` and one
-   `alert.created` event in the same transaction; the finding's severity sets the alert's
-   (`critical`, then `warning` for major, `info` for minor). Work on the finding does not repeat it.
-   Closing the finding or giving it a later date resolves the alert, and a second delay is told
-   again. A person who resolves the alert while the finding is still overdue at the same revision is
-   not told again until the finding changes.
+8. **A due date that passes is told once.** Added on 2026-12-25, after the acceptance above, which
+   does not cover it. The platform's scheduler reads the findings every hour and never writes them.
+   An overdue finding becomes one row in `alerts` and one `alert.created` event in the same
+   transaction: if the event cannot be written the alert is not kept, and the next hour tries again.
+   The finding's severity sets the alert's (`critical`, then `warning` for major, `info` for minor).
+   Work on the finding does not repeat it. Closing the finding or giving it another date resolves
+   the alert, and a second delay is told again, also when the new date came and went between two
+   runs. An alert that was resolved otherwise is not told again until the finding changes.
 
 ## Alternatives
 
@@ -88,9 +89,13 @@ What it did not hold:
 
 ## Limits
 
-- The message goes out through the notification agent, to people whose notification preferences
-  list `alert.created`. The finding's named owner is not addressed in person: without that
-  preference they see the alert only in the platform. A pass can be up to an hour late.
+- The alert's text is read in the platform. Outside it, people whose notification preferences list
+  `alert.created` are only told that there is an alert: the event carries its type, field and
+  severity, and the notification agent prints neither them nor the finding, as for every
+  `alert.created`. The finding's named owner is not addressed in person. A pass can be up to an
+  hour late.
+- `api/policy_learning.py` counts a resolved alert as useful to people. The alerts resolved by this
+  job are counted there too, under the type `other`.
 - A writer with raw SQL can post-date `recorded_at` on inspection evidence (v274 does not set it),
   and so make old evidence look newer than the action. The inspection routes never write it.
 - The parent-cycle check relies on READ COMMITTED, which the service uses. Two writers under

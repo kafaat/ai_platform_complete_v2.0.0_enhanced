@@ -550,7 +550,8 @@ async def run_season_learning_refresh(jobs_pool: Any) -> int:
 
 # ─── Corrective findings that passed their due date (ADR-0057) ───────────────────────────────
 # field-management-service owns the findings; here they are only read. The alert's id names the
-# finding and the revision it was overdue at, so a deadline is told once however often this runs.
+# finding and the revision it was overdue at, so a deadline is told once however often this runs, and
+# a date that was set and passed between two runs is still known to be another date.
 _LATEST_FINDINGS = """
 WITH latest AS (
     SELECT DISTINCT ON (finding_id) finding_id, field_id, revision, state, due_at,
@@ -562,10 +563,12 @@ WITH latest AS (
 _SETTLE_FINDING_ALERTS_SQL = (
     _LATEST_FINDINGS
     + """
-UPDATE alerts a SET status = 'resolved' FROM latest l
+UPDATE alerts a SET status = 'resolved'
+  FROM latest l JOIN corrective_finding_events e
+    ON e.tenant_id = $1::uuid AND e.finding_id = l.finding_id
  WHERE a.tenant_id = $1::uuid AND a.status <> 'resolved'
-   AND starts_with(a.alert_id, 'alr_cf_') AND substr(a.alert_id, 8, 32) = l.hex
-   AND (l.state = 'closed' OR l.due_at >= $2::timestamptz)
+   AND a.alert_id = 'alr_cf_' || l.hex || '_' || e.revision
+   AND (l.state = 'closed' OR l.due_at <> e.due_at)
 """
 )
 _ALERT_OVERDUE_FINDINGS_SQL = (
@@ -577,16 +580,19 @@ SELECT 'alr_cf_' || l.hex || '_' || l.revision, $1::uuid, l.field_id, 'other',
        'مخالفة تجاوزت موعد معالجتها',
        'المخالفة «' || f.title || '» في الحقل ' || l.field_id || ' كان موعد معالجتها '
            || to_char(l.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI')
-           || ' (UTC) ولم تُغلَق بعد. عالِجها ثمّ وثّق الإغلاق، أو حدّد لها موعداً جديداً.',
+           || ' (UTC) ولم تُغلَق بعد. ' || CASE l.state WHEN 'action_done'
+               THEN 'سُجّلت معالجتها، وتنتظر مراجعاً يتحقّق منها ويغلقها.'
+               ELSE 'عالِجها ثمّ وثّق الإغلاق، أو حدّد لها موعداً جديداً.' END,
        'active'
   FROM latest l
   JOIN corrective_findings f
     ON f.tenant_id = $1::uuid AND f.field_id = l.field_id AND f.finding_id = l.finding_id
  WHERE l.state <> 'closed' AND l.due_at < $2::timestamptz
    AND NOT EXISTS (
-       SELECT 1 FROM alerts a
-        WHERE a.tenant_id = $1::uuid AND a.status <> 'resolved'
-          AND starts_with(a.alert_id, 'alr_cf_') AND substr(a.alert_id, 8, 32) = l.hex)
+       SELECT 1 FROM corrective_finding_events e JOIN alerts a
+           ON a.alert_id = 'alr_cf_' || l.hex || '_' || e.revision
+        WHERE e.tenant_id = $1::uuid AND e.finding_id = l.finding_id
+          AND a.tenant_id = $1::uuid AND a.status <> 'resolved')
 ON CONFLICT (alert_id) DO NOTHING
 RETURNING alert_id, field_id, severity
 """
@@ -596,8 +602,9 @@ RETURNING alert_id, field_id, severity
 async def alert_overdue_findings(jobs_pool: Any, *, now: datetime | None = None) -> int:
     """Tell the people of a field, once, of a finding whose due date has passed.
 
-    The alert is settled when the finding is closed or gets a later date; if it is overdue again
-    after that, it is told again. One tenant that fails does not hold back the others.
+    The alert is settled when the finding is closed or gets another date; if it is overdue again
+    after that, it is told again. An alert is kept only with its event. One tenant that fails does
+    not hold back the others.
     """
     from core.canonical_schemas import UserRole, UserSchema
 
@@ -622,13 +629,14 @@ async def alert_overdue_findings(jobs_pool: Any, *, now: datetime | None = None)
         asked = (user.tenant_id, now or datetime.now(UTC))
         try:
             async with tenant_connection(user) as conn:
-                await conn.execute(_SETTLE_FINDING_ALERTS_SQL, *asked)
+                await conn.execute(_SETTLE_FINDING_ALERTS_SQL, user.tenant_id)
                 alerts = await conn.fetch(_ALERT_OVERDUE_FINDINGS_SQL, *asked)
                 for alert in alerts:
                     what = {"alert_type": "other", "field_id": alert["field_id"]}
                     what["severity"] = alert["severity"]
+                    # Critical: an alert kept without its event would never be told.
                     await _emit_domain_event(
-                        conn, user, "ALERT_CREATED", "alert", alert["alert_id"], what
+                        conn, user, "ALERT_CREATED", "alert", alert["alert_id"], what, critical=True
                     )
             told += len(alerts)
         except Exception as exc:  # noqa: BLE001 — its transaction rolled back; the rest go on
