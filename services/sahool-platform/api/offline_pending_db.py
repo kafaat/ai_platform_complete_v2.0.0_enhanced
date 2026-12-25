@@ -23,6 +23,7 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - نوعيّ فقط
@@ -67,6 +68,51 @@ def _default_max_attempts() -> int:
 
 MAX_ATTEMPTS = _default_max_attempts()
 FIELD_UPDATE_CONFLICT_CODE = "field_update_conflict"
+
+_STORED_SQL = """
+SELECT op_id::text AS op_id, user_id, op_kind AS kind, payload, false AS synced
+  FROM offline_pending_ops WHERE op_id = ANY($1::uuid[])
+UNION ALL
+SELECT op_id::text, user_id, kind, payload, true
+  FROM offline_synced_operations WHERE op_id = ANY($1::uuid[])
+ORDER BY synced
+"""
+
+
+def _by_value(content: str) -> object:
+    def number(text: str) -> tuple:
+        return "number", Decimal(text)
+
+    return json.loads(content, parse_int=number, parse_float=number, parse_constant=str)
+
+
+def same_operation(one: tuple, other: tuple) -> bool:
+    """Whether two ``(author, kind, payload)`` are the one operation that an id stands for.
+
+    None of the three is ever updated once stored, so the answer stays true. Numbers are compared
+    by value, as jsonb keeps them: it gives 1e23 back as an integer, which no float equals. And 1 is
+    not ``true``. That reading is slow for a large payload, and the same text needs none.
+    """
+    if (str(one[0]), _kind_value(one[1])) != (str(other[0]), _kind_value(other[1])):
+        return False
+    texts = [json.dumps(made[2] or {}, default=str, sort_keys=True) for made in (one, other)]
+    return texts[0] == texts[1] or _by_value(texts[0]) == _by_value(texts[1])
+
+
+async def stored_operations(conn: asyncpg.Connection, op_ids: list[str]) -> dict[str, dict]:
+    """``{op_id: {"operation": …, "synced": bool}}`` for the ids this tenant has already used.
+
+    Another tenant's id is absent (RLS), although the primary key covers every tenant.
+    """
+    stored: dict[str, dict] = {}
+    for row in await conn.fetch(_STORED_SQL, op_ids):
+        payload = row["payload"]
+        payload = json.loads(payload) if isinstance(payload, str) else payload
+        stored[row["op_id"]] = {
+            "operation": (row["user_id"], row["kind"], payload),
+            "synced": row["synced"],
+        }
+    return stored
 
 
 def should_fail(attempts: int, max_attempts: int = MAX_ATTEMPTS) -> bool:
