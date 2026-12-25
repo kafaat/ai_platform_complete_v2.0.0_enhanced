@@ -198,9 +198,41 @@ def test_the_flag_is_declared_off_wherever_the_platform_is_deployed():
 ACTUATOR = ROOT / "services" / "actuator-service"
 #: Refusals a person has looked at and decided that they do not prove it: the water stays held.
 #: ``existing_``: the command has a row of its own already, and that row says what became of it.
-NOT_A_PROOF = {"publish_outcome_unknown", "command_id_conflict", "existing_"}
+#: ``previous_dispatch`` just labels a receipt that reports the existing row.
+NOT_A_PROOF = {
+    "publish_outcome_unknown",
+    "command_id_conflict",
+    "existing_",
+    "previous_dispatch",
+    "prepublication_safety_unavailable",
+    "publish_window_elapsed",
+}
+#: Water refusals use the stricter proof: this process secured a new queue row and did not publish.
+WATER_PROOF_REASONS = {
+    "automatic_well_reservation_required",
+    "automatic_well_reservation_settled",
+    "automatic_well_reservation_not_live",
+    "automatic_well_reservation_not_for_this_opening",
+    "automatic_well_reservation_source_changed",
+    "automatic_well_reservation_outside_window",
+    "water_source_binding_unresolved",
+    "water_source_assignment_changes_in_horizon",
+    "water_salinity_gate_blocked",
+    "water_quality_evidence_required",
+    "water_quality_sample_required",
+}
 #: Values passed on from another place that is read here itself.
-PASSED_ON = {"str(existing)", "queue.reason", "plan[0]", "refusal", "reason", "None"}
+#: The unavailable sentinel pauses the request before any terminal receipt is written.
+PASSED_ON = {
+    "str(existing)",
+    "queue.reason",
+    "plan[0]",
+    "refusal",
+    "reason",
+    "None",
+    "blocker",
+    "_WATER_UNAVAILABLE",
+}
 
 
 def _command_delivery():
@@ -219,6 +251,8 @@ def _command_delivery():
 def _reason_heads(node) -> set[str]:
     if isinstance(node, ast.IfExp):
         return _reason_heads(node.body) | _reason_heads(node.orelse)
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        return set().union(*(_reason_heads(value) for value in node.values))
     if isinstance(node, ast.JoinedStr):
         node = node.values[0]
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -232,15 +266,39 @@ def _reason_heads(node) -> set[str]:
 
 def _refusal_reasons(source: str) -> set[str]:
     """Every reason actuator-service can put in the ``failed`` receipt of a claimed command."""
+    module = ast.parse(source)
     functions = {
         node.name: node
-        for node in ast.parse(source).body
+        for node in module.body
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
     }
-    found: set[str] = set()
+    (water_reasons,) = [
+        ast.literal_eval(node.value)
+        for node in module.body
+        if isinstance(node, ast.Assign)
+        and [ast.unparse(target) for target in node.targets] == ["_WATER_REFUSAL_REASONS"]
+    ]
+    found: set[str] = set(water_reasons)
+    # Inspect the values passed back by each phase of the broker-boundary checks.
+    for node in ast.walk(functions["_recheck_dispatch_claim"]):
+        if isinstance(node, ast.Return):
+            assert isinstance(node.value, ast.Tuple)
+            found |= _reason_heads(node.value.elts[0])
+    for node in ast.walk(functions["_dispatch_governed_open"]):
+        if isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple):
+            found |= _reason_heads(node.value.elts[2])
+        elif isinstance(node, ast.Assign):
+            target = ast.unparse(node.targets[0])
+            if target == "blocker" and ast.unparse(node.value) != "await water_check()":
+                found |= _reason_heads(node.value)
+            elif target.startswith("(blocker,"):
+                assert ast.unparse(node.value) == "await claim_recheck()"
     for returned in ast.walk(functions["_plan_dispatch_execution"]):
         if isinstance(returned, ast.Return):
             found |= _reason_heads(returned.value.elts[0]) - {"send"}
+    for returned in ast.walk(functions["_existing_command_reason"]):
+        if isinstance(returned, ast.Return):
+            found |= _reason_heads(returned.value)
     for name in ("_device_dispatch_gate", "_validate_dispatch_device"):
         for node in ast.walk(functions[name]):
             if isinstance(node, ast.Tuple) and ast.unparse(node.elts[0]) == "False":
@@ -278,8 +336,9 @@ def test_every_refusal_reason_of_the_actuator_is_classified():
     """A new reason must be looked at before it can return water, or be named as no proof."""
     source = (ACTUATOR / "actuator_runtime.py").read_text(encoding="utf-8")
     proofs = _command_delivery().NOTHING_SENT_REASONS
-    assert not proofs & NOT_A_PROOF and not [r for r in proofs if r.startswith("existing_")]
-    assert _refusal_reasons(source) == proofs | NOT_A_PROOF
+    assert not proofs & (NOT_A_PROOF | WATER_PROOF_REASONS)
+    assert not [r for r in proofs if r.startswith("existing_")]
+    assert _refusal_reasons(source) == proofs | WATER_PROOF_REASONS | NOT_A_PROOF
 
 
 @pytest.mark.parametrize(
@@ -293,6 +352,27 @@ def test_every_refusal_reason_of_the_actuator_is_classified():
         ('False, "command_queue_unavailable")', 'False, "disk_full")', "disk_full"),
         ('f"killswitch:{scoped_reason}"', 'f"frost:{scoped_reason}"', "frost"),
         ('f"refused_risk:{plan[1]}"', 'f"night:{plan[1]}"', "night"),
+        ('return f"existing_{', 'return f"earlier_{', "earlier_"),
+        (
+            'device_reason = "previous_dispatch"',
+            'device_reason = "recovered_dispatch"',
+            "recovered_dispatch",
+        ),
+        (
+            'blocker = "publish_window_elapsed"',
+            'blocker = "wire_window_changed"',
+            "wire_window_changed",
+        ),
+        (
+            'return "superseded_by_close", None',
+            'return "unconfirmed_close", None',
+            "unconfirmed_close",
+        ),
+        (
+            '"water_quality_sample_required",',
+            '"water_quality_unclassified",',
+            "water_quality_unclassified",
+        ),
     ],
 )
 def test_the_classification_notices_a_new_reason(old, new, seen):
@@ -312,7 +392,8 @@ def test_an_open_is_never_sent_so_late_that_its_water_may_be_back():
         for node in ast.parse(source).body
         if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "OPEN_CLAIM_MAX_AGE_SEC"
     ]
-    assert 35 <= limit <= _RECEIPT_SETTLED_SECONDS - 15  # and longer than a slow, healthy pass
+    assert limit == 45
+    assert limit + 15 <= _RECEIPT_SETTLED_SECONDS
 
 
 def test_only_a_listed_reason_proves_that_nothing_was_sent():
@@ -321,11 +402,13 @@ def test_only_a_listed_reason_proves_that_nothing_was_sent():
     assert proves({"device_validation": "killswitch:pipe burst"})
     assert proves({"reason": "target_mismatch:a:b"})
     assert proves({"device_validation": "ok", "reason": "superseded_by_close"})
+    assert not any(proves({"device_validation": reason}) for reason in WATER_PROOF_REASONS)
     for payload in (
         {},
         {"device_validation": "ok"},
         {"device_validation": "device_not_online", "reason": "publish_outcome_unknown"},
-        {"reason": "existing_published"},
+        {"device_validation": "previous_dispatch"},
+        {"device_validation": "previous_dispatch", "reason": "existing_published"},
         {"reason": "command_id_conflict"},
         {"reason": "device_not_online_any_more"},
         {"reason": "something_new"},

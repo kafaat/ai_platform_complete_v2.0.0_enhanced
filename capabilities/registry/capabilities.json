@@ -3539,8 +3539,8 @@
       ],
       "apis": [
         "GET /api/v1/commands/{command_id} @ services/sahool-platform/api/routers/commands.py:27",
-        "GET /health @ services/actuator-service/routers/health.py:21",
-        "GET /healthz @ services/actuator-service/routers/health.py:21",
+        "GET /health @ services/actuator-service/routers/health.py:20",
+        "GET /healthz @ services/actuator-service/routers/health.py:20",
         "GET /metrics @ services/actuator-service/routers/metrics.py:35",
         "GET /readyz @ services/actuator-service/routers/health.py:33",
         "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:273",

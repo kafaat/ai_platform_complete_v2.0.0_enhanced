@@ -151,6 +151,7 @@ async def aquifer_allocation_blocker(
     start: datetime,
     end: datetime,
     season_id: str | None = None,
+    raise_on_read_error: bool = False,
 ) -> str | None:
     """Block unresolved well allocation, including a current-season persisted well graph."""
     import asyncpg
@@ -191,6 +192,8 @@ async def aquifer_allocation_blocker(
                 season_id,
             )
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        if raise_on_read_error:
+            raise
         return "water_source_binding_unresolved"
     if has_well is None:
         return "water_source_binding_unresolved"
@@ -204,10 +207,13 @@ async def source_assignment_transition_blocker(
     tenant_id: str,
     start: datetime,
     end: datetime,
+    expected_source_ids: set[str] | None = None,
+    raise_on_read_error: bool = False,
 ) -> str | None:
     """A single source proof cannot authorize a window spanning an assignment change.
 
-    The interval is half-open. A boundary at its end does not affect the plan.
+    The interval is half-open. A boundary at its end does not affect the plan. If the
+    caller supplied the sources from a prior quality read, also reject a changed binding.
     This is a conservative planning guard, not a reservation or a forecast of quality.
     """
     import asyncpg
@@ -226,14 +232,26 @@ async def source_assignment_transition_blocker(
                       (a.valid_from > $2 AND a.valid_from < $3)
                       OR (a.valid_to > $2 AND a.valid_to < $3)
                   )
+            ) OR (
+                $5::text[] IS NOT NULL AND ARRAY(
+                    SELECT DISTINCT a.water_source_id::text
+                    FROM field_irrigation_source_assignments a
+                    WHERE a.tenant_id = ($4::text)::uuid AND a.field_id = $1
+                      AND a.status = 'active' AND a.valid_from <= $2
+                      AND (a.valid_to IS NULL OR a.valid_to > $2)
+                    ORDER BY a.water_source_id::text
+                ) <> $5::text[]
             ) END
             """,
             field_id,
             start,
             end,
             str(tenant_id),
+            None if expected_source_ids is None else sorted(expected_source_ids),
         )
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        if raise_on_read_error:
+            raise
         return "water_source_binding_unresolved"
     if changed is True:
         return "water_source_assignment_changes_in_horizon"

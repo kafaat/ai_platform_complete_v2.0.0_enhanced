@@ -12,7 +12,7 @@ from typing import Annotated
 from core.authorization import Permission
 from core.canonical_field_state import compose_canonical_field_state
 from core.canonical_schemas import UserRole, UserSchema
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from api import api_models, platform_runtime, soil_hydraulic_client
 from api.connection_lease import TenantConnectionLease, released
@@ -22,7 +22,11 @@ from api.farm_scope import (
     require_server_farm_scope,
 )
 from api.persisted_canonical_repositories import log_contradicting_schedules
-from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
+from api.service_token_auth import (
+    _require_service_token,
+    verify_actuator_water_preopen,
+    verify_platform_internal_tenant,
+)
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 router = APIRouter()
@@ -78,9 +82,22 @@ async def _check_field_access(conn, actor: UserSchema, field_id: str) -> None:
 # here duplicated ownership and exceeded the platform route budget.
 
 
+def _require_field_state_service(
+    request: Request,
+    tenant_id: str = Query(...),
+    water_preopen: bool = Query(False),
+    x_agent_token: str | None = Header(None, alias="X-Agent-Token"),
+) -> None:
+    if water_preopen:
+        verify_actuator_water_preopen(request, tenant_id)
+    else:
+        _require_service_token(x_agent_token)
+
+
 @router.get("/internal/fields/{field_id}/state")
 async def internal_field_state(
     field_id: str,
+    response: Response,
     tenant_id: str = Query(..., description="معرّف المستأجِر الصريح (خدمة-لخدمة)"),
     canonical: bool = Query(
         False,
@@ -103,7 +120,12 @@ async def internal_field_state(
         description="F8: stored owner-engine proposals only, for specialist review (read-only).",
     ),
     request: Request = None,
-    _: None = Depends(_require_service_token),
+    _: None = Depends(_require_field_state_service),
+    water_preopen: bool = False,
+    device_id: str | None = Query(None, min_length=1, max_length=128),
+    duration_ms: int | None = Query(None, gt=0, le=1_800_000),
+    execution_request_id: str | None = Query(None, min_length=1, max_length=128),
+    dispatch_authorization_id: str | None = Query(None, min_length=1, max_length=128),
     replay_authorization: bool = False,
     projection_read_only: bool = False,
     advice_receipt_id: str | None = None,
@@ -126,6 +148,22 @@ async def internal_field_state(
     المنصّة لا تعيد حساب أي حقيقة طقس: تقبل فقط view يحمل ``canonical_state_id`` ونسخة الحالة
     و``source_snapshot_id``؛ غياب أيٍّ منها يُعامل كغياب صريح ويُبقي الحالة fail-closed.
     """
+    if water_preopen:
+        if not (field_id and device_id and duration_ms) or len(field_id) > 128:
+            raise HTTPException(422, "invalid_water_preopen_parameters")
+        from api.irrigation_runtime_orchestrator import automatic_irrigation_preopen
+
+        verdict = await automatic_irrigation_preopen(
+            actor=_service_user(tenant_id, "service:actuator-water"),
+            field_id=field_id,
+            device_id=device_id,
+            duration_ms=duration_ms,
+            execution_request_id=execution_request_id,
+            dispatch_authorization_id=dispatch_authorization_id,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return verdict
+
     from api.field_state_projection import recompute_field_state
 
     # W0-05 (fields-5): the shared token says "a service"; the assertion says which tenant.

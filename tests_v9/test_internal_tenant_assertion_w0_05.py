@@ -128,6 +128,58 @@ def test_valid_assertion_reaches_the_tenant_scope(client):
     assert _reached_db(r), f"a valid assertion must get past the gate to the DB: {r.text}"
 
 
+@pytest.mark.parametrize(
+    ("tenant_id", "extra_query", "detail"),
+    [
+        ("not-a-uuid", "", "invalid_water_preopen_tenant"),
+        ("AAAAAAAA-AAAA-4AAA-AAAA-AAAAAAAAAAAA", "", "invalid_water_preopen_tenant"),
+        (TENANT_A, "&duration_ms=61000", "invalid_water_preopen_parameters"),
+        (TENANT_A, "&canonical=true", "invalid_water_preopen_parameters"),
+    ],
+)
+def test_water_preopen_rejects_invalid_scope_before_checking_the_assertion(
+    client, tenant_id, extra_query, detail
+):
+    target = (
+        f"{STATE_PATH}?tenant_id={tenant_id}&water_preopen=1"
+        f"&device_id=valve-1&duration_ms=60000{extra_query}"
+    )
+
+    response = client.get(target, headers={"X-Agent-Token": TOKEN})
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == detail
+
+
+def test_unsigned_water_preopen_with_valid_parameters_is_401(client, monkeypatch):
+    from secrets import token_urlsafe
+
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", token_urlsafe(32))
+    target = (
+        f"{STATE_PATH}?tenant_id={TENANT_A}&water_preopen=1"
+        "&device_id=valve-1&duration_ms=60000&dispatch_authorization_id=dispatch-test"
+    )
+
+    response = client.get(target, headers={"X-Agent-Token": TOKEN})
+
+    assert response.status_code == 401, response.text
+
+
+def test_signed_water_preopen_requires_a_device_binding(client, monkeypatch):
+    from secrets import token_urlsafe
+
+    key = token_urlsafe(32)
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", key)
+    monkeypatch.delenv("ACTUATOR_WATER_ASSERTION_ALLOWED_CALLERS", raising=False)
+    target = f"{STATE_PATH}?tenant_id={TENANT_A}&water_preopen=1&duration_ms=60000"
+    headers = _signed(TENANT_A, target, "GET", service="actuator-service", key=key)
+
+    response = client.get(target, headers=headers)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "invalid_water_preopen_parameters"
+
+
 def test_ai_advice_without_assertion_is_401_and_wrong_tenant_403(client):
     body = {"tenant_id": TENANT_A, "field_id": "fld_1", "question": "q"}
     r = client.post(ADVICE_PATH, json=body, headers={"X-Agent-Token": TOKEN})

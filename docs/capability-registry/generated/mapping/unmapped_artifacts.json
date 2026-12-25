@@ -7080,10 +7080,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/irrigation_state_guard.py",
     "kind": "backend"
   },

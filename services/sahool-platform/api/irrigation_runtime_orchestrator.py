@@ -7,9 +7,11 @@ MPC schedule.  No agronomic or engineering truth is accepted from the client.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import asyncpg
@@ -31,6 +33,10 @@ from api.canonical_well_capability import (
 from api.connection_lease import TenantConnectionLease, released
 from api.field_context import _field_weather_context
 from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+from api.irrigation_automatic_reservation import (
+    automatic_reservation_blocker,
+    automatic_reservation_enabled,
+)
 from api.irrigation_source_binding import (
     AquiferPlanBudget,
     approved_aquifer_plan_budget,
@@ -559,7 +565,9 @@ async def _domain_changed_since_snapshot(
     return changed
 
 
-async def _current_salinity_proof(conn, *, field_id: str, now: datetime) -> dict[str, Any] | None:
+async def _current_salinity_proof(
+    conn, *, field_id: str, now: datetime, raise_on_read_error: bool = False
+) -> dict[str, Any] | None:
     """Apply the existing H5 gate to the current tenant-scoped owner bindings.
 
     A read failure is not an unbound field. The selected sample identity and verdict
@@ -604,14 +612,11 @@ async def _current_salinity_proof(conn, *, field_id: str, now: datetime) -> dict
             "source_verdicts": verdicts,
             "blend_water_quality": summarize_blend_water_quality(bindings),
         }
-    except (
-        asyncpg.PostgresError,
-        asyncpg.InterfaceError,
-        OSError,
-        TimeoutError,
-        ValueError,
-        OverflowError,
-    ):
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        if raise_on_read_error:
+            raise
+        return None
+    except (ValueError, OverflowError):
         return None
 
 
@@ -621,6 +626,66 @@ def _salinity_blocker(proof: dict[str, Any] | None) -> str | None:
     if any(item["status"] == "blocked" for item in proof.get("source_verdicts", [])):
         return "water_salinity_gate_blocked"
     return None
+
+
+# Leave time for the signed HTTP round trip inside the actuator's two-second budget.
+_AUTOMATIC_PREOPEN_TIMEOUT_SECONDS = 1.5
+
+
+async def automatic_irrigation_preopen(
+    *,
+    actor: UserSchema,
+    field_id: str,
+    device_id: str,
+    duration_ms: int,
+    execution_request_id: str | None,
+    dispatch_authorization_id: str | None = None,
+) -> dict[str, Any]:
+    """One read-only owner verdict for a signed, automatic valve-opening request."""
+
+    tenant = str(actor.tenant_id)
+    try:
+        # The quality gate must see a writer's commit after it waits for the source lock.
+        async with (
+            asyncio.timeout(_AUTOMATIC_PREOPEN_TIMEOUT_SECONDS),
+            tenant_connection(actor, read_only=True) as conn,
+        ):
+            bound = await conn.fetchval(
+                """SELECT EXISTS (
+                       SELECT 1 FROM iot_devices
+                       WHERE tenant_id=$1::uuid AND device_id=$2 AND field_id=$3
+                         AND type='actuator'
+                   )""",
+                tenant,
+                device_id,
+                field_id,
+            )
+            if bound is not True:
+                raise HTTPException(404, "actuator_field_binding_unavailable")
+            reason = await water_quality_action_blocker(
+                conn,
+                tenant_id=tenant,
+                field_id=field_id,
+                opening_duration_ms=duration_ms,
+                opening_device_id=device_id,
+                dispatch_authorization_id=dispatch_authorization_id,
+            )
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
+        raise HTTPException(503, "water_preopen_unavailable") from exc
+    return {
+        "tenant_id": tenant,
+        "field_id": field_id,
+        "device_id": device_id,
+        "duration_ms": duration_ms,
+        "execution_request_id": execution_request_id,
+        **(
+            {"dispatch_authorization_id": dispatch_authorization_id}
+            if dispatch_authorization_id is not None
+            else {}
+        ),
+        "allowed": reason is None,
+        "reason": reason,
+    }
 
 
 # A block for these alone says there is no usable measurement: take a sample. Any other reason
@@ -637,7 +702,14 @@ _SAMPLE_EVIDENCE_REASONS = frozenset(
 
 
 async def water_quality_action_blocker(
-    conn, *, tenant_id: str, field_id: str, wait_for_writers: bool = True
+    conn,
+    *,
+    tenant_id: str,
+    field_id: str,
+    wait_for_writers: bool = True,
+    opening_duration_ms: int | None = None,
+    opening_device_id: str | None = None,
+    dispatch_authorization_id: str | None = None,
 ) -> str | None:
     """The planning salinity gate, read again at the moment water is about to be drawn.
 
@@ -650,7 +722,11 @@ async def water_quality_action_blocker(
     stop, complete or settle: those must not wait for water evidence. A reservation only plans
     the water (``wait_for_writers=False``, no lock); the start reads again.
     ``water_quality_sample_required`` names a block for missing or unusable evidence alone.
+    Automatic starts require a source, sample and EC limit. Check the opening window after
+    waiting for writers. For a well, verify the existing hold under the signed dispatch
+    authorization. Read errors propagate so a transient owner failure can be retried.
     """
+    automatic = opening_duration_ms is not None
     try:
         sources = await conn.fetch(
             "SELECT DISTINCT water_source_id FROM field_irrigation_source_assignments "
@@ -658,19 +734,78 @@ async def water_quality_action_blocker(
             str(tenant_id),
             field_id,
         )
-        keys = {water_quality_lock_key(str(tenant_id), str(s["water_source_id"])) for s in sources}
+        locked_sources = {str(s["water_source_id"]) for s in sources}
+        keys = {water_quality_lock_key(str(tenant_id), source) for source in locked_sources}
         for key in sorted(keys) if wait_for_writers else ():
             await conn.execute("SELECT pg_advisory_xact_lock($1)", key)
         # The later of both clocks: a hazard dated by either is never "in the future" here.
         now = max(datetime.now(UTC), await conn.fetchval("SELECT clock_timestamp()"))
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        if automatic:
+            raise
         return "water_source_binding_unresolved"
-    proof = await _current_salinity_proof(conn, field_id=field_id, now=now)
+    proof = await _current_salinity_proof(
+        conn, field_id=field_id, now=now, raise_on_read_error=automatic
+    )
     blocker = _salinity_blocker(proof)
     if blocker == "water_salinity_gate_blocked":
-        reasons = {r for v in proof["source_verdicts"] for r in v["blocking_reasons"]}
+        reasons = {
+            reason for source in proof["source_verdicts"] for reason in source["blocking_reasons"]
+        }
         if reasons <= _SAMPLE_EVIDENCE_REASONS:
-            return "water_quality_sample_required"
+            blocker = "water_quality_sample_required"
+    if opening_duration_ms is not None:
+        verdicts = proof.get("source_verdicts", []) if proof else []
+        source_ids = {source["water_source_id"] for source in verdicts}
+        if not source_ids <= locked_sources:
+            return "water_source_assignment_changes_in_horizon"
+        end = now + timedelta(milliseconds=opening_duration_ms)
+        well_reason = await aquifer_allocation_blocker(
+            conn, field_id, tenant_id=tenant_id, start=now, end=end, raise_on_read_error=True
+        )
+        check_source_transition = partial(
+            source_assignment_transition_blocker,
+            conn,
+            field_id,
+            tenant_id=tenant_id,
+            start=now,
+            end=end,
+            expected_source_ids=source_ids if proof is not None else None,
+            raise_on_read_error=True,
+        )
+        if reason := await check_source_transition():
+            return reason
+        is_well = well_reason == AQUIFER_ALLOCATION_UNVERIFIED
+        if well_reason and not is_well:
+            return well_reason
+        if is_well and (
+            not dispatch_authorization_id
+            or not opening_device_id
+            or not automatic_reservation_enabled()
+        ):
+            return "automatic_well_reservation_required"
+        if blocker:
+            return blocker
+        if not verdicts:
+            return "water_source_binding_unresolved"
+        if any(
+            not source["water_quality_sample_id"] or source["maximum_allowed_ec_ds_m"] is None
+            for source in verdicts
+        ):
+            return "water_quality_evidence_required"
+        if is_well:
+            reason = await automatic_reservation_blocker(
+                conn,
+                tenant_id=tenant_id,
+                dispatch_authorization_id=dispatch_authorization_id,
+                field_id=field_id,
+                device_id=opening_device_id,
+                duration_ms=opening_duration_ms,
+                now=now,
+            )
+            # The reservation query can see a newer snapshot under READ COMMITTED.
+            # A newly assigned source cannot borrow this opening's earlier salinity proof.
+            return reason or await check_source_transition()
     return blocker
 
 

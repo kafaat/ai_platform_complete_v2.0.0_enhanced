@@ -39,6 +39,7 @@ from test_manual_irrigation_reservation_live_pg import (
     _confirm,
     _execution,
     _install,
+    _record,
     _transition,
     _until_waiting,
     _user,
@@ -2178,6 +2179,117 @@ async def test_the_preopen_proof_is_for_this_opening_only(auto):
     stranger = _user({"tenant": uuid4()})
     assert await _preopen(ctx, authorization, user=stranger) is not None  # RLS, whatever is named
     assert await _states(ctx, authorization) == ["reserved", "reserved"]  # it changed nothing
+
+
+@pytest.mark.parametrize("assignment_change", ["validity_boundary", "source_id"])
+async def test_governed_preopen_requires_held_water_and_current_quality(
+    auto, monkeypatch, assignment_change
+):
+    from api import irrigation_runtime_orchestrator as orchestrator
+
+    ctx = auto
+    device = f"cert-well-valve-{uuid4().hex}"
+    await ctx["admin"].execute(
+        "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id) "
+        "VALUES ($1, $2, 'cert-valve', 'actuator', $3)",
+        device,
+        ctx["tenant"],
+        ctx["f1"],
+    )
+    await ctx["admin"].execute(
+        "UPDATE irrigation_water_sources SET maximum_allowed_ec_ds_m = 3 WHERE id = $1",
+        ctx["source"],
+    )
+    await _record(ctx, "1.2", certified=True, age=timedelta(days=1))
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"], required_resources=[{"target_id": device}])
+    await _execute(
+        ctx,
+        authorization,
+        target_id=device,
+        command_payload={
+            "device_id": device,
+            "command": "open_valve",
+            "payload": {
+                "duration_sec": 900,
+                "execution_plan_id": ctx["owner"].plans[authorization]["execution_plan_id"],
+            },
+        },
+    )
+
+    async def verdict(authorization_id):
+        return await orchestrator.automatic_irrigation_preopen(
+            actor=_user(ctx),
+            field_id=ctx["f1"],
+            device_id=device,
+            duration_ms=900_000,
+            execution_request_id=ctx["owner"].requests[authorization]["id"],
+            dispatch_authorization_id=authorization_id,
+        )
+
+    approved = await verdict(authorization)
+    assert (approved["allowed"], approved["reason"]) == (True, None)
+    assert approved["dispatch_authorization_id"] == authorization
+    for authorization_id in (None, ctx["owner"].authorize(ctx["f1"])):
+        refused = await verdict(authorization_id)
+        assert (refused["allowed"], refused["reason"]) == (
+            False,
+            "automatic_well_reservation_required",
+        )
+
+    monkeypatch.setenv(FLAG, "false")
+    disabled = await verdict(authorization)
+    assert (disabled["allowed"], disabled["reason"]) == (
+        False,
+        "automatic_well_reservation_required",
+    )
+    monkeypatch.setenv(FLAG, "true")
+    read_reservation = orchestrator.automatic_reservation_blocker
+
+    async def change_assignment_after_reservation(*args, **kwargs):
+        reason = await read_reservation(*args, **kwargs)
+        assert reason is None
+        if assignment_change == "source_id":
+            # Keep the validity interval unchanged so only the source identity check can refuse.
+            await ctx["admin"].execute(
+                "UPDATE field_irrigation_source_assignments SET water_source_id = $3 "
+                "WHERE tenant_id = $1 AND field_id = $2",
+                ctx["tenant"],
+                ctx["f1"],
+                ctx["other_source"],
+            )
+        else:
+            await ctx["admin"].execute(
+                "UPDATE field_irrigation_source_assignments SET valid_to = now() + interval '1 minute' "
+                "WHERE tenant_id = $1 AND field_id = $2",
+                ctx["tenant"],
+                ctx["f1"],
+            )
+        return reason
+
+    with monkeypatch.context() as during_reservation:
+        during_reservation.setattr(
+            orchestrator, "automatic_reservation_blocker", change_assignment_after_reservation
+        )
+        changed = await verdict(authorization)
+    assert (changed["allowed"], changed["reason"]) == (
+        False,
+        "water_source_assignment_changes_in_horizon",
+    )
+    await ctx["admin"].execute(
+        "UPDATE field_irrigation_source_assignments SET water_source_id = $3, valid_to = NULL "
+        "WHERE tenant_id = $1 AND field_id = $2",
+        ctx["tenant"],
+        ctx["f1"],
+        ctx["source"],
+    )
+    await _record(ctx, "9", certified=True)
+    unsafe_water = await verdict(authorization)
+    assert (unsafe_water["allowed"], unsafe_water["reason"]) == (
+        False,
+        "water_salinity_gate_blocked",
+    )
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
 
 
 async def test_the_preopen_proof_ends_with_the_reservation(auto):

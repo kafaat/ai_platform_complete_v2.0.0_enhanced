@@ -3,7 +3,8 @@
 The chain is written by its owners' own code: a real decision-service process (its own migrated
 database) records the candidate, review, plan, authorization and execution request; the actuator's
 ``run_dispatch_consumer_once`` claims the request, records and publishes the command (only the MQTT
-broker is replaced); ``handle_device_ack`` accepts the device's signed v2 ack. Then the platform
+broker and upstream water verdict are supplied by the fixture); ``handle_device_ack`` accepts
+the device's signed v2 ack. Then the platform
 scheduler's registered task runs, and nothing in this file calls the producer: the as-applied
 record, the settlement and the ledger millimetres are what the sweep made of those rows.
 
@@ -250,6 +251,13 @@ class World(Live):
         spec.loader.exec_module(mod)
         self.mp.setattr(mod, "_pool", self.app_pool)
         self.mp.setattr(mod, "MQTTClient", _Broker)
+
+        # The live aquifer suite exercises owner admission. This fixture follows settlement
+        # after the owner has allowed the identified opening.
+        async def water_allowed(*args, **kwargs):
+            return None
+
+        self.mp.setattr(mod, "_water_preopen_blocker", water_allowed)
         return mod
 
     # ── decision → authorization → execution request (decision-service's own API) ──

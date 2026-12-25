@@ -117,8 +117,18 @@ def _transaction_body() -> list[ast.stmt]:
         "tenant_connection catches nothing: a failed grant read must escape before the yield"
     )
     acquire = next(s for s in _body(fn) if isinstance(s, ast.AsyncWith))
-    (transaction,) = [s for s in acquire.body if isinstance(s, ast.AsyncWith)]
-    assert ast.unparse(transaction.items[0].context_expr) == "conn.transaction()"
+    options, transaction = acquire.body
+    assert isinstance(transaction, ast.AsyncWith)
+    assert ast.unparse(transaction.items[0].context_expr) == "conn.transaction(**options)"
+
+    assert isinstance(options, ast.Assign)
+    assert [ast.unparse(target) for target in options.targets] == ["options"]
+    assert isinstance(options.value, ast.IfExp)
+    assert ast.unparse(options.value.test) == "read_only"
+    assert ast.literal_eval(options.value.body) == {"isolation": "read_committed", "readonly": True}
+    assert ast.literal_eval(options.value.orelse) == {}
+    defaults = dict(zip((arg.arg for arg in fn.args.kwonlyargs), fn.args.kw_defaults, strict=True))
+    assert ast.literal_eval(defaults["read_only"]) is False
     return transaction.body
 
 

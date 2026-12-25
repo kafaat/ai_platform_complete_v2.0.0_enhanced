@@ -38,7 +38,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/health.py",
-    "line": 21,
+    "line": 20,
     "method": "GET",
     "path": "/healthz",
     "handler": "health",
@@ -47,7 +47,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/health.py",
-    "line": 21,
+    "line": 20,
     "method": "GET",
     "path": "/health",
     "handler": "health",
@@ -6761,7 +6761,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 82,
+    "line": 98,
     "method": "GET",
     "path": "/internal/fields/{field_id}/state",
     "handler": "internal_field_state",
@@ -6770,7 +6770,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 265,
+    "line": 303,
     "method": "POST",
     "path": "/internal/events/ai-advice",
     "handler": "internal_ai_advice_event",

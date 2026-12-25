@@ -14,6 +14,7 @@ from __future__ import annotations
 import hmac
 import os
 from collections.abc import Callable, Mapping
+from uuid import UUID
 
 from fastapi import Header, HTTPException, Request
 
@@ -61,6 +62,13 @@ PLATFORM_INTERNAL = AssertionChannel(
     key_env="PLATFORM_TENANT_ASSERTION_KEY",
     allowed_env="PLATFORM_INTERNAL_ALLOWED_CALLERS",
     default_allowed=("ai_agronomist", "supervisor-agent", "notification-agent", "market-mcp"),
+)
+
+ACTUATOR_WATER = AssertionChannel(
+    name="actuator-water",
+    key_env="ACTUATOR_WATER_ASSERTION_KEY",
+    allowed_env="ACTUATOR_WATER_ASSERTION_ALLOWED_CALLERS",
+    default_allowed=("actuator-service",),
 )
 
 EDGE_SYNC = AssertionChannel(
@@ -113,3 +121,32 @@ def verify_channel_tenant(channel: AssertionChannel, request: Request, tenant_id
 def verify_platform_internal_tenant(request: Request, tenant_id: str) -> str:
     """The check for ``/internal/fields/{id}/state`` and ``/internal/events/ai-advice``."""
     return verify_channel_tenant(PLATFORM_INTERNAL, request, tenant_id)
+
+
+def verify_actuator_water_preopen(request: Request, tenant_id: str) -> None:
+    """Require the scoped actuator assertion over the exact opening request."""
+    try:
+        if str(UUID(tenant_id)) != tenant_id:
+            raise ValueError("noncanonical tenant")
+    except ValueError as exc:
+        raise HTTPException(422, "invalid_water_preopen_tenant") from exc
+    keys = [name for name, _ in request.query_params.multi_items()]
+    allowed = {
+        "tenant_id",
+        "water_preopen",
+        "device_id",
+        "duration_ms",
+        "execution_request_id",
+        "dispatch_authorization_id",
+    }
+    if len(keys) != len(set(keys)) or not set(keys) <= allowed:
+        raise HTTPException(422, "invalid_water_preopen_parameters")
+    # The internal action is selected by query. Bind exact device, window and request to it.
+    raw_query = request.scope["query_string"].decode("latin-1")
+    verify_request_tenant(
+        ACTUATOR_WATER,
+        method=request.method,
+        path=f"{request_path(request)}?{raw_query}",
+        tenant_id=tenant_id,
+        headers=request.headers,
+    )
