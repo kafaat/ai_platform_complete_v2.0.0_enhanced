@@ -1095,11 +1095,11 @@ soil-service,services/soil-service/routers/p3_products.py,88,POST,/v1/fields/{fi
 soil-service,services/soil-service/routers/p3_products.py,114,POST,/v1/fields/{field_id}/soil/drainage-assessment,drainage
 soil-service,services/soil-service/routers/p3_products.py,134,POST,/v1/fields/{field_id}/soil/reclamation-assessment,reclamation
 soil-service,services/soil-service/routers/p3_products.py,226,POST,/v1/fields/{field_id}/soil/reclamation-economics,economics
-soil-service,services/soil-service/routers/p3_products.py,351,GET,/v1/fields/{field_id}/soil/mobile-images/latest,get_mobile
-soil-service,services/soil-service/routers/p3_products.py,358,GET,/v1/fields/{field_id}/soil/analog-estimate,get_analog
-soil-service,services/soil-service/routers/p3_products.py,365,GET,/v1/fields/{field_id}/soil/drainage-assessment,get_drainage
-soil-service,services/soil-service/routers/p3_products.py,372,GET,/v1/fields/{field_id}/soil/reclamation-assessment,get_reclamation
-soil-service,services/soil-service/routers/p3_products.py,435,GET,/v1/fields/{field_id}/soil/reclamation-economics,get_economics
+soil-service,services/soil-service/routers/p3_products.py,359,GET,/v1/fields/{field_id}/soil/mobile-images/latest,get_mobile
+soil-service,services/soil-service/routers/p3_products.py,366,GET,/v1/fields/{field_id}/soil/analog-estimate,get_analog
+soil-service,services/soil-service/routers/p3_products.py,373,GET,/v1/fields/{field_id}/soil/drainage-assessment,get_drainage
+soil-service,services/soil-service/routers/p3_products.py,380,GET,/v1/fields/{field_id}/soil/reclamation-assessment,get_reclamation
+soil-service,services/soil-service/routers/p3_products.py,443,GET,/v1/fields/{field_id}/soil/reclamation-economics,get_economics
 soil-service,services/soil-service/routers/p4_workflow.py,38,GET,/v1/soil/action-policies,policies
 soil-service,services/soil-service/routers/p4_workflow.py,44,POST,/v1/fields/{field_id}/soil/actions/{action_type}/evaluate,evaluate
 soil-service,services/soil-service/routers/p4_workflow.py,75,POST,/v1/fields/{field_id}/soil/executions,create_execution
