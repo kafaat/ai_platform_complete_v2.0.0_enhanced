@@ -703,6 +703,7 @@ def plan_catch_up(rows, runs) -> tuple[list[dict], list[tuple]]:
         applied_water_status,
         is_persons_total,
         ledger_notes_from_decision,
+        stated_confidence,
     )
     from api.water_ledger_inputs import SAME_BALANCE_MM, _gone
 
@@ -742,6 +743,11 @@ def plan_catch_up(rows, runs) -> tuple[list[dict], list[tuple]]:
             continue
         says = set(ledger_notes_from_decision(again["decision"]))
         flagged = (says ^ set(notes)) & {*unknown, STALE_CHAIN_NOTE, *_ESTIMATED_WATER}
+        # A capped day stored before the cap lowered the confidence says more than it knows.
+        flagged = flagged or (
+            "depletion_capped_at_taw" in says
+            and (stated_confidence(stored.get("confidence")) or 0.0) > again["confidence"]
+        )
         by = again["depletion_mm"] - float(stored["depletion_mm"])
         if abs(by) <= SAME_BALANCE_MM and not changes and not flagged:
             before, moved, known = stored, 0.0, water_known(stored)

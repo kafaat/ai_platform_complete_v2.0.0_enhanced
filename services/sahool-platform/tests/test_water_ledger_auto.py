@@ -87,6 +87,8 @@ def test_depletion_clamps_at_zero_and_taw_with_declared_flags():
     assert dry["depletion_mm"] == 120.0
     assert "depletion_capped_at_taw" in dry["notes"]
     assert dry["deficit_mm"] == 60.0
+    # طلبٌ فوق الماء الباقي: الرقمُ حدٌّ لا ميزانٌ مُغلَق، فلا يحمل ثقةَ يومٍ كامل.
+    assert dry["confidence"] == CONFIDENCE_BOOTSTRAP
 
 
 def test_out_of_range_previous_entry_is_clamped_and_declared():
@@ -302,6 +304,7 @@ def test_confidence_is_derived_from_the_notes_not_from_a_second_list():
         "missing_days_irrigation_volume_untracked",
         # emitted through ``calibrated_sensor_notes`` (water_ledger_inputs)
         "calibrated_day_rain_unknown",
+        "depletion_capped_at_taw",
     }, "علَمٌ في المجموعة لا تُصدِره الدالّة — حراسةٌ على لا شيء"
 
 
@@ -1716,3 +1719,17 @@ def test_every_name_that_holds_a_field_by_day_has_words_for_a_person():
     found = set(re.findall(r'f"\{?(\w+)\}?:\{(?:day|row\[.ledger_date.\])\}"', source))
     names = {getattr(auto, name, name) for name in found}
     assert len(names) >= 4 and names <= set(auto._HOLD_REASON_AR)
+
+
+def test_a_capped_day_stored_with_a_full_confidence_is_graded_again():
+    from api.water_ledger_compute import plan_catch_up
+
+    persons = _past_day(1, 98.0, by="person")
+    capped = _past_day(2, 100.0, "depletion_capped_at_taw", etc=10.0, mm=1.0, reporter="person")
+    capped["deficit_mm"] = 50.0
+    updates, unreached = plan_catch_up([persons, capped], {})
+    assert unreached == [] and [u["ledger_date"] for u in updates] == [capped["ledger_date"]]
+    assert updates[0]["confidence"] == CONFIDENCE_BOOTSTRAP
+    assert (updates[0]["depletion_mm"], updates[0]["deficit_mm"]) == (100.0, 50.0)
+    graded = {**capped, "confidence": CONFIDENCE_BOOTSTRAP}
+    assert plan_catch_up([persons, graded], {}) == ([], []), "the same day is written every pass"

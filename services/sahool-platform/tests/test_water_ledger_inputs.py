@@ -537,7 +537,17 @@ def test_reconciliation_drops_the_assumed_zero_flag_and_recaps():
     assert fixed["depletion_mm"] == 120.0 and "depletion_capped_at_taw" in fixed["decision"], (
         "استنزافٌ فوق TAW يُقَصّ ويُعلَن"
     )
-    assert fixed["confidence"] == CONFIDENCE_AUTO, "الثقة لم تُشتقَّ من الأعلام الباقية"
+    assert fixed["confidence"] == CONFIDENCE_BOOTSTRAP, "المقصوصُ حدٌّ لا ميزانٌ مُغلَق"
+    below = wli.reconcile_forecast_rain(
+        prev,
+        start_depletion_mm=50.0,
+        observed_rain_mm=0.0,
+        taw_mm=120.0,
+        raw_mm=60.0,
+        rain_source="reanalysis",
+        rain_provenance=_era5_rain(_day(1), 0.0)[_day(1)].provenance,
+    )
+    assert below["confidence"] == CONFIDENCE_AUTO, "الثقة لم تُشتقَّ من الأعلام الباقية"
 
 
 def test_a_bootstrap_day_restarts_at_field_capacity_and_a_lost_start_is_not_invented():

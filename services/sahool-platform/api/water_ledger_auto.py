@@ -77,6 +77,9 @@ _BIASING_ASSUMPTIONS = frozenset(
         # The probe read on a day whose rain is not recorded: rain after the reading would make
         # the measured start too dry (water_ledger_inputs, the calibrated anchor).
         "calibrated_day_rain_unknown",
+        # The demand computed was more than the water left. ETc here is not reduced by stress, so
+        # the cap hides either that or water nobody recorded: the figure is a bound, not a closure.
+        "depletion_capped_at_taw",
     }
 )
 
@@ -426,7 +429,7 @@ _LEDGER_ROWS_SQL = (
     "SELECT ledger_date, depletion_mm, decision, created_by, created_at, updated_at,"
     " irrigation_reported_by,"
     " irrigation_source, etc_mm, rain_mm, rain_source, rain_provenance, irrigation_mm, taw_mm,"
-    " raw_mm"
+    " raw_mm, confidence"
     " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2"
 )
 
