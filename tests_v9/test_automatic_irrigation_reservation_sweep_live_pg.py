@@ -1208,6 +1208,111 @@ async def test_water_flowing_only_beside_the_window_is_another_irrigations(well)
     assert (await _states_it(well, run))["water_reservation"]["status"] == "released_as_stated"
 
 
+async def _record_of_a_run(well, authorization, plan, *states):
+    """A run on record with these receipts, written as its owner would."""
+    async with well.admin.transaction():
+        await well.admin.execute("SET LOCAL session_replication_role = replica")
+        run = await well.admin.fetchval(
+            "INSERT INTO as_applied_irrigation_runs (tenant_id, field_id, season_id, machine_id,"
+            " controller_id, decision_id, authorization_id, execution_plan_id, plan_digest,"
+            " planned_depth_mm, planned_volume_m3, planned_area_ha, irrigation_capability_digest,"
+            " commissioning_certification_digest, decision_content_digest)"
+            " VALUES ($1::uuid, 'another-field', 's', gen_random_uuid(), gen_random_uuid(), 'd',"
+            " $2, $3, $4, 5, 50, 1, $4, $4, $4) RETURNING id",
+            well.tenant,
+            authorization,
+            plan,
+            "a" * 64,
+        )
+        for number, state in enumerate(states):
+            await well.admin.execute(
+                "INSERT INTO as_applied_irrigation_receipts (tenant_id, run_id, controller_id,"
+                " receipt_id, state, sequence_number, observed_at, controller_command_digest,"
+                " payload_digest, receipt_digest) SELECT tenant_id, id, controller_id, $2, $2, $3,"
+                " now() - interval '1 hour', $4, $4, $5 FROM as_applied_irrigation_runs WHERE id = $1",
+                run,
+                state,
+                number,
+                "a" * 64,
+                uuid.uuid4().hex * 2,
+            )
+
+
+async def _another_run_opened(well, run):
+    await _record_of_a_run(well, "another-authorization", "another-plan", "running")
+
+
+async def _its_own_run_ended_without_an_opening(well, run):
+    await _record_of_a_run(well, run["authorization_id"], run["plan_id"], "completed")
+
+
+async def _another_plan_opened_its_valve(well, run):
+    await well.raw_command("open", _ago(60), "device_acked", _ago(60), "another-valve")
+    async with well.admin.transaction():
+        await well.admin.execute("SET LOCAL session_replication_role = replica")
+        await well.admin.execute(
+            'UPDATE device_commands_log SET payload = payload || \'{"execution_plan_id": "another"}\''
+            " WHERE tenant_id = $1::uuid AND device_id = 'another-valve'",
+            well.tenant,
+        )
+
+
+async def _its_meter_now_stands_in_another_field(well, run):
+    starts = (await _window(well, run))["a"]
+    await well.reading("water_meter_total", 1000.0, "m3", starts + 1 * MIN)
+    await well.reading("water_meter_total", 1080.0, "m3", starts + 5 * MIN)
+    assert await _opened_on_record(well, run) == "METER_RAN_IN_THE_RESERVED_WINDOW"
+    other = f"f-{uuid.uuid4().hex}"
+    await well.admin.execute(
+        "INSERT INTO fields (field_id, tenant_id, name) VALUES ($1, $2::uuid, 'x')",
+        other,
+        well.tenant,
+    )
+    await well.admin.execute(
+        "UPDATE iot_devices SET field_id = $2 WHERE device_id = $1", well.meter, other
+    )
+
+
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        _another_run_opened,
+        _its_own_run_ended_without_an_opening,
+        _another_plan_opened_its_valve,
+        _its_meter_now_stands_in_another_field,
+    ],
+)
+async def test_what_does_not_say_that_this_valve_opened_blocks_no_statement(well, elsewhere):
+    run = await _unanswered(well)
+    await _agronomist(well)
+    await elsewhere(well, run)
+    assert await _opened_on_record(well, run) is None
+    assert (await _states_it(well, run))["water_reservation"]["status"] == "released_as_stated"
+
+
+async def test_a_person_s_statement_about_a_run_is_no_other_dose_of_that_run(well):
+    from api.irrigation_automatic_reservation import (
+        AutomaticReservationRefused,
+        _refuse_a_second_dose,
+    )
+
+    run = await _unanswered(well)
+    await _agronomist(well)
+    await _states_it(well, run, **METERED)
+    asked = {
+        "tenant_id": well.tenant,
+        "dispatch_authorization_id": "next-opening",
+        "field_id": well.field_id,
+        "decided_at": _ago(300),
+        "now": dt.datetime.now(dt.UTC),
+    }
+    async with well.admin.transaction():
+        await _refuse_a_second_dose(well.admin, **asked, own_plan_id=run["plan_id"])
+        with pytest.raises(AutomaticReservationRefused) as refused:
+            await _refuse_a_second_dose(well.admin, **asked, own_plan_id="another-plan")
+    assert refused.value.detail["code"] == "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED"
+
+
 async def test_a_confirmed_opening_is_a_record_before_any_sweep_read_it(well):
     await _budget(well.ctx, "1000")
     run, _ = await well.irrigate(_ago(60))
@@ -2896,6 +3001,11 @@ async def _decided_again(well, run, state="approved", at=None, **other):
         )
 
 
+async def _rained_and_decided_again(well, run):
+    await _gauge_rained(well, run)
+    await _decided_again(well, run)
+
+
 RAIN_OR_A_DECISION_SINCE = [
     (_gauge_rained, "field_rained_since"),
     (_gauge_rained_in_showers, "field_rained_since"),
@@ -3188,7 +3298,13 @@ async def _withdrawn(well, run):
 
 
 @pytest.mark.parametrize(
-    "happens,reason", [*SINCE_THE_DECISION, (_withdrawn, "approval_not_standing")]
+    "happens,reason",
+    [
+        *SINCE_THE_DECISION,
+        (_withdrawn, "approval_not_standing"),
+        # Both at once: the person is told of the decision, which is what to follow now.
+        (_rained_and_decided_again, "newer_decision_for_field"),
+    ],
 )
 async def test_what_the_decision_did_not_know_of_ends_the_run(sealed_run, well, happens, reason):
     run = sealed_run
