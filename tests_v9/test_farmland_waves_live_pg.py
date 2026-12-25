@@ -506,12 +506,15 @@ async def test_a_mark_on_the_edge_belongs_to_the_field_within_its_accuracy(farm,
 
 
 @pytest.mark.parametrize(
-    "mark", [(499950, 1700000), (501080, 1700500), (500000, 1700560)], ids=["west", "east", "north"]
+    "mark",
+    [(499950, 1700000), (501080, 1700000), (501080, 1700500), (500000, 1699940), (500000, 1700560)],
+    ids=["west", "east", "north-east", "south", "north"],
 )
 async def test_a_mark_in_line_with_an_edge_but_past_its_corner_is_outside(farm, mark):
     """The distance is to the edge as far as it goes, not to the line it lies on."""
     field = await farm.add_field(await farm.boundary())
     body = design(field)
+    assert (await farm.post(farm.owner, body)).status_code == 200, "every other mark is inside"
     body["levelling_design"]["survey_csv"] += (
         f"PAST,{mark[0]},{mark[1]},101,EPSG:32638,"
         "rtk_fixed,0.01,0.015,2026-11-20T08:00:00+03:00,1.8,BASE-A,EGM2008\n"

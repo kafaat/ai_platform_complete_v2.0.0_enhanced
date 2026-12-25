@@ -422,7 +422,7 @@ def test_a_pack_the_evidence_would_overfill_goes_without_it():
 
     kept, _, _ = apply_final_context_budget(pack(1000))
     assert kept["reclamation_evidence"] == {"x": "y" * 1500}
-    for note in (34_000, 34_500, 35_000):
+    for note in (_CONTEXT_MAX_BYTES - less for less in (2000, 1500, 1000)):
         assert len(str(pack(note))) > _CONTEXT_MAX_BYTES - 500
         full, _, _ = apply_final_context_budget(pack(note))
         assert "reclamation_evidence" not in full

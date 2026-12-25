@@ -1637,6 +1637,15 @@ def test_what_was_measured_is_compared_with_the_design_the_platform_stored(monke
             first = await platform.design(line["asset_id"], s.field)
             assert first["quantities"] == {"flow_lps": 27, "length_m": 412.5}
             assert first["newer_design_exists"] is False
+            from api.farm_scope import person_uuid
+
+            level, author = await s.admin.fetchrow(
+                "SELECT specification ->> 'evidence_level', created_by::text"
+                " FROM irrigation_system_specifications WHERE specification_id = $1",
+                first["specification_id"],
+            )
+            assert level == "user_declared", "a drawing is what somebody says, not a measurement"
+            assert author == person_uuid(s.tenant, s.uid("manager"))
             assert await platform.design(line["asset_id"], s.field) == first, "sent again"
             (shown,) = (await s.get("reviewer", path))["designs"]
             assert shown["design"] == {
@@ -1727,6 +1736,70 @@ def test_only_the_designs_of_the_asset_are_listed_or_make_one_older(monkeypatch)
     run(target())
 
 
+def test_a_newer_plan_of_a_field_makes_the_plan_an_as_built_names_older():
+    """What was built from a plan of the field, before the asset had a design of its own."""
+
+    async def target():
+        async with Live() as s:
+            line = (await register(s, "Main line", "main_line"))["asset_id"]
+            path = f"/farms/{s.farm}/assets/{line}"
+            plan = await design(s, s.field)
+            task, version = await s.inspection()
+            await s.post("reviewer", f"{path}/as-built", as_built(s, task, version, plan, FLOW))
+            assert (await s.get("reviewer", path))["as_built"][0]["newer_design_exists"] is False
+            await s.admin.execute(
+                "INSERT INTO irrigation_system_specifications (specification_id, tenant_id,"
+                " field_id, system_id, specification, content_digest, created_at)"
+                " SELECT 'later-' || specification_id, tenant_id, field_id, system_id,"
+                " specification, md5(content_digest) || md5(system_id), created_at + interval '1 s'"
+                " FROM irrigation_system_specifications WHERE specification_id = $1",
+                plan["specification_id"],
+            )
+            assert (await s.get("reviewer", path))["as_built"][0]["newer_design_exists"] is True
+
+    run(target())
+
+
+def test_an_asset_answers_with_its_latest_designs_and_says_when_there_are_more(monkeypatch):
+    async def target():
+        async with Live() as s, Platform(s, monkeypatch) as platform:
+            line = (await register(s, "Main line", "main_line"))["asset_id"]
+            path = f"/farms/{s.farm}/assets/{line}"
+            first = await platform.design(line, s.field)
+            assert (await s.get("reviewer", path))["designs_truncated"] is False
+            # All of one moment: their order is still the same at every reading.
+            await s.admin.execute(
+                "INSERT INTO irrigation_system_specifications (specification_id, tenant_id,"
+                " field_id, system_id, specification, content_digest, created_at)"
+                " SELECT 'd' || lpad(((n * 37) % 131)::text, 3, '0') || '-' || field_id, tenant_id,"
+                " field_id, system_id, specification, md5(n::text) || md5(system_id),"
+                " created_at + interval '1 s'"
+                " FROM irrigation_system_specifications, generate_series(1, 130) n"
+                " WHERE specification_id = $1",
+                first["specification_id"],
+            )
+            asset = await s.get("reviewer", path)
+            assert asset["designs_truncated"] is True
+            shown = [d["design"]["specification_id"] for d in asset["designs"]]
+            assert shown == [f"d{n:03d}-{s.field}" for n in range(100, 0, -1)]
+
+    run(target())
+
+
+def test_a_design_before_v320_is_refused_by_name(monkeypatch):
+    async def target():
+        async with Live() as s, Platform(s, monkeypatch) as platform:
+            tank = (await register(s, "Tank", "tank"))["asset_id"]
+            await s.admin.execute("ALTER TABLE farm_assets RENAME TO farm_assets_away")
+            try:
+                await platform.refused("asset_register_not_migrated", 503, tank, s.field)
+            finally:
+                await s.admin.execute("ALTER TABLE farm_assets_away RENAME TO farm_assets")
+            await platform.design(tank, s.field)
+
+    run(target())
+
+
 def test_the_same_design_from_several_people_at_once_is_one_design(monkeypatch):
     async def target():
         async with Live() as s, Platform(s, monkeypatch) as platform:
@@ -1767,8 +1840,23 @@ def test_a_design_is_stored_only_for_an_asset_it_can_be_of(monkeypatch):
             valve = (await register(s, "Valve", "valve", reference=of_field))["asset_id"]
             road = (await register(s, "Road", "road"))["asset_id"]
             tank = await register(s, "Tank", "tank")
+            well_row = await s.admin.fetchval(
+                "WITH p AS (INSERT INTO irrigation_projects (tenant_id, field_id, name)"
+                " VALUES ($1::uuid, $2, 'p') RETURNING tenant_id, id),"
+                " w AS (INSERT INTO irrigation_water_sources (tenant_id, project_id, source_type,"
+                " name) SELECT tenant_id, id, 'well', 'w' FROM p RETURNING tenant_id, id)"
+                " INSERT INTO irrigation_wells (tenant_id, water_source_id, name)"
+                " SELECT tenant_id, id, 'w' FROM w RETURNING id::text",
+                s.tenant,
+                s.field,
+            )
+            of_well = {"type": "well", "id": well_row}
+            well = (await register(s, "Well", "well", reference=of_well))["asset_id"]
+            shed = (await register(s, "Shed", "building"))["asset_id"]
             await platform.refused("design_not_for_asset", 422, valve, other)
-            await platform.refused("design_not_for_asset", 422, road, s.field)
+            await platform.refused("design_not_for_asset", 422, well, other)
+            for unbuilt in (road, shed):
+                await platform.refused("design_not_for_asset", 422, unbuilt, s.field)
             await platform.refused("asset_not_found", 404, valve, s.field2)
             await platform.refused("asset_not_found", 404, uuid.uuid4(), s.field)
             await platform.refused("asset_not_found", 404, valve, s.fieldx, tenant=s.other)

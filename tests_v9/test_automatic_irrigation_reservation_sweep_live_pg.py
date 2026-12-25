@@ -2714,11 +2714,19 @@ async def test_a_run_its_window_ended_is_not_called_completed(sealed_run, well):
 async def test_openings_of_an_earlier_approval_are_not_the_plans_run(sealed_run, well, monkeypatch):
     run = sealed_run
     await _booked_but_untold(run, well)
-    current = well.rt._Pass()
-    state = {**await run.state(), "dispatch_authorization_id": "a-later-approval"}
-    monkeypatch.setattr(well.rt, "_plan_state_in_pass", _answers(state))
-    await well.rt._report_finished_runs(well._user(), current=current, now=dt.datetime.now(dt.UTC))
-    assert await _completions(run) == []
+    state, asked = await run.state(), []
+
+    async def emit(_conn, *, plan_id, **_):
+        asked.append(plan_id)
+
+    monkeypatch.setattr(well.rt, "_emit_run_completion", emit)
+    for authorization, reported in (("a-later-approval", []), (run.authorization, [run.plan_id])):
+        answer = {**state, "dispatch_authorization_id": authorization}
+        monkeypatch.setattr(well.rt, "_plan_state_in_pass", _answers(answer))
+        await well.rt._report_finished_runs(
+            well._user(), current=well.rt._Pass(), now=dt.datetime.now(dt.UTC)
+        )
+        assert asked == reported
 
 
 async def test_a_run_that_cannot_be_reported_does_not_stop_the_next(sealed_run, well, monkeypatch):
