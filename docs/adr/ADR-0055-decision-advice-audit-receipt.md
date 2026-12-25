@@ -216,8 +216,24 @@ Measured on `main` (c7701008):
 - The decision-service check trusts a stamp sent under the shared decision-service token. A
   caller holding that token could forge a stamp; the platform cannot.
 
-  A signed attestation (HMAC over the stamp) belongs to the Permissions Carrier, alongside
-  #2016's signed assertions. Gap `ADVICE-RECEIPT-STAMP-UNSIGNED-01`.
+  Gap `ADVICE-RECEIPT-STAMP-UNSIGNED-01`. **The code for a signature is there and off:** the
+  platform signs the nine fields of the stamp with Ed25519 (`owner_signature`), and
+  decision-service and the advisor check it with the public key alone. Ed25519 rather than HMAC,
+  so that no reader can sign. The gap stays open until the keys are set.
+  - `ADVICE_RECEIPT_SIGNING_PRIVATE_KEY` (platform only), `ADVICE_RECEIPT_VERIFY_PUBLIC_KEY` (all
+    three) and `ADVICE_RECEIPT_SIGNATURE_REQUIRED`. A reader that has the public key refuses an
+    unsigned stamp even with the flag at 0; one that gets a signed stamp without the key answers
+    503. Decisions that cite no advice are not affected.
+  - **All three change together, while nobody records a decision that cites advice.** In between,
+    a platform that keeps the decisions itself (`platform_sor`) stores the decision and answers
+    200, and decision-service refuses the copy sent to it: 422 when only the readers have the key,
+    503 when only the platform signs. The copy is then missing there. A platform that has the
+    public key without the private one refuses before it stores anything.
+  - The signature covers the receipt, not the decision that cites it or its age: the same receipt
+    can still be cited by a second decision on the same field. One public key at a time: rotation
+    has the same gap in service as switching on.
+  - A keyed decision retried across the switch carries another stamp than its first attempt, so
+    the retry is answered 409.
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
   evidence and output, produce one event and one receipt. This is intended.
 - Downstream of a decision (review, execution plan, dispatch authorization, execution request)

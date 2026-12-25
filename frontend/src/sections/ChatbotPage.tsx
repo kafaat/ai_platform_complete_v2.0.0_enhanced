@@ -209,6 +209,7 @@ interface Msg {
   confidenceCalibrated?: boolean;
   confidenceNotMeasured?: string | null;
   auditNotPersisted?: string | null;
+  approvalsWithheld?: string | null;
   reclamationNote?: string;
   approvalsWithheld?: string | null;
 }
@@ -691,6 +692,7 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
         confidenceCalibrated: data.confidence_calibrated === true,
         confidenceNotMeasured: confidenceNotMeasuredText(data.confidence, data.confidence_unscored),
         auditNotPersisted: auditNotPersistedText(data.audit_event),
+        approvalsWithheld: approvalsWithheldText(data.approvals_withheld),
         reclamationNote: reclamationNote(data, tenantId, turn.body.field_id),
         approvalsWithheld: approvalsWithheldText(data.approvals_withheld),
         readinessWarnings: Array.isArray(data.ai_context_pack_readiness?.warnings)

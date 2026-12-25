@@ -256,3 +256,219 @@ def test_dispatch_command_citing_advice_needs_the_receipt(client):
     assert http.post("/v1/dispatch/decisions", headers=_headers(), json=body).status_code == 200
     plain = {**body, "command": None}
     assert http.post("/v1/dispatch/decisions", headers=_headers(), json=plain).status_code == 200
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+@pytest.mark.parametrize(
+    "case", ["missing", "wrong_tenant", "wrong_field", "undeclared", "advisor"]
+)
+@pytest.mark.parametrize("typed", [True, False])
+def test_direct_persistence_refuses_unverified_advice_before_connection(
+    monkeypatch, kind, case, typed
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    import main
+    import persistence
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    body = {"field_id": FIELD, carrier_key: {"advice_receipt_id": RECEIPT}}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    if case == "wrong_tenant":
+        body[carrier_key]["advice_audit_receipt"] = _stamp(tenant_id=OTHER)
+    elif case == "wrong_field":
+        body[carrier_key]["advice_audit_receipt"] = _stamp(field_id="other")
+    elif case == "undeclared":
+        body[carrier_key] = {}
+        body["extra_input"] = {"advice_receipt_id": RECEIPT}
+    elif case == "advisor":
+        body[carrier_key] = {}
+        body["created_by"] = "service:ai_agronomist"
+
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    payload = model(**body) if typed else SimpleNamespace(**{**model(**body).model_dump(), **body})
+    # Nothing listens there: reaching for the database would raise OSError, not the refusal.
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(AdviceReceiptRefused):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+@pytest.mark.parametrize("verified", [True, False])
+def test_direct_persistence_keeps_verified_and_non_advice_paths(monkeypatch, kind, verified):
+    import asyncio
+
+    import main
+    import persistence
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    body = {"field_id": FIELD, carrier_key: {}}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    if verified:
+        body[carrier_key] = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp()}
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(OSError):  # past the receipt check, at the database that is not there
+        asyncio.run(write(tenant_id=TENANT, payload=model(**body), decision_id="test-id"))
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+def test_signature_policy_enforced_at_http_boundary(client, monkeypatch, kind):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from shared.ai.advice_audit_receipt import sign_configured_stamp
+
+    owner = Ed25519PrivateKey.generate()
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "1")
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", owner.private_bytes_raw().hex())
+    monkeypatch.setenv(
+        "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", owner.public_key().public_bytes_raw().hex()
+    )
+    signed = sign_configured_stamp(_stamp())
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+
+    http, record, dispatch = client
+    if kind == "record":
+        path, key, write = "/v1/decisions/record", "decision_value", record
+        body = {"field_id": FIELD, "decision_type": "irrigation"}
+    else:
+        path, key, write = "/v1/dispatch/decisions", "command", dispatch
+        body = {"field_id": FIELD, "recommendation_id": "rec-1", "action_type": "irrigation"}
+    for invalid in [_stamp(), {**signed, "payload_hash": "b" * 64}]:
+        body[key] = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": invalid}
+        assert http.post(path, headers=_headers(), json=body).status_code == 422
+        write.assert_not_awaited()
+    body[key] = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": signed}
+    assert http.post(path, headers=_headers(), json=body).status_code == 200
+    write.assert_awaited_once()
+    monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+    assert http.post(path, headers=_headers(), json=body).status_code == 503
+    write.assert_awaited_once()
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+@pytest.mark.parametrize(
+    ("original", "updated"),
+    [("manual", "ai_agronomist"), ("ai_agronomist", "manual")],
+)
+def test_direct_persistence_copied_model_checks_both_creators(monkeypatch, kind, original, updated):
+    import asyncio
+
+    import main
+    import persistence
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    body = {"field_id": FIELD, carrier_key: {}, "created_by": original}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    payload = model(**body).model_copy(update={"created_by": updated})
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(AdviceReceiptRefused):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+def test_direct_persistence_checks_pydantic_extra_advice(monkeypatch, kind):
+    import asyncio
+
+    import main
+    import persistence
+    from pydantic import BaseModel, ConfigDict
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    body = {"field_id": FIELD, carrier_key: {}}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    values = model(**body).model_dump()
+
+    class ExtraRecord(BaseModel):
+        model_config = ConfigDict(extra="allow")
+
+    payload = ExtraRecord(**values, extra_input={"advice_receipt_id": RECEIPT})
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(AdviceReceiptRefused):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+@pytest.mark.parametrize("include_stamp", [False, True])
+def test_direct_persistence_copied_carrier_cannot_erase_advice(monkeypatch, kind, include_stamp):
+    import asyncio
+
+    import main
+    import persistence
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    carrier = {"advice_receipt_id": RECEIPT}
+    if include_stamp:
+        carrier["advice_audit_receipt"] = _stamp()
+    body = {"field_id": FIELD, carrier_key: carrier}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    payload = model(**body).model_copy(update={carrier_key: {}})
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(AdviceReceiptRefused):
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+
+
+@pytest.mark.parametrize("kind", ["record", "dispatch"])
+def test_direct_persistence_copied_carrier_preserves_same_valid_stamp(monkeypatch, kind):
+    import asyncio
+
+    import main
+    import persistence
+
+    carrier_key = "decision_value" if kind == "record" else "command"
+    carrier = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp()}
+    body = {"field_id": FIELD, carrier_key: carrier}
+    if kind == "dispatch":
+        body.update(recommendation_id="rec-1", action_type="irrigation")
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    payload = model(**body).model_copy(update={carrier_key: {**carrier, "note": "normalized"}})
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    write = (
+        persistence.persist_decision_record
+        if kind == "record"
+        else persistence.persist_dispatch_decision
+    )
+    with pytest.raises(OSError):  # past the receipt check, at the database that is not there
+        asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))

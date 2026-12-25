@@ -13150,3 +13150,11 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 
 - `plan_catch_up` في `services/sahool-platform/api/water_ledger_compute.py`. التفصيل في `A9-R6-ROUNDING-PROBE-DEPTH-AND-HARVEST-COST-01`. لا دمج ولا نشر.
 - 2026-12-26: المراجعة الثالثة لفرع الميزان المائيّ PASS_WITH_NOTES؛ أُضيف اختبارا وقت القيد والرصيد السالب، وصُحّح نصّ سبب غياب كلفة الطنّ (`A9-R6-ROUNDING-PROBE-DEPTH-AND-HARVEST-COST-01`).
+
+## 2026-12-25 — متابعة الثقة: إيصالُ النصيحة عند الكتابة
+
+- الحالة والدليل وما بقي في `sahool-brain/gaps/registry.md` (`TRUST-RECEIPT-AT-THE-STORE-01`). لا دمج ولا نشر.
+
+## 2026-12-26 — جزء الإيصال من حزمة المراجعة A9 السادسة (R6)
+
+- فحصُ إيصال المشورة قبل الحفظ يقرأ ما سيُحفَظ وما أُرسل معاً. التفصيل في `sahool-brain/gaps/registry.md` (`TRUST-RECEIPT-AT-THE-STORE-01`). لا دمج ولا نشر.
