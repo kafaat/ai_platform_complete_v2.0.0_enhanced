@@ -227,7 +227,7 @@ Measured on `main` (c7701008):
   - **All three change together, while nobody records a decision that cites advice.** In between,
     a platform that keeps the decisions itself (`platform_sor`) stores the decision and answers
     200, and decision-service refuses the copy sent to it: 422 when only the readers have the key,
-    503 when only the platform signs. The copy is then missing there. Only a platform that has the
+    503 when only the platform signs. The copy is then missing there. A platform that has the
     public key without the private one refuses before it stores anything.
   - The signature covers the receipt, not the decision that cites it or its age: the same receipt
     can still be cited by a second decision on the same field. One public key at a time: rotation

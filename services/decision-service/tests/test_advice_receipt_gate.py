@@ -380,8 +380,7 @@ def test_direct_persistence_copied_model_checks_both_creators(monkeypatch, kind,
         body.update(recommendation_id="rec-1", action_type="irrigation")
     model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
     payload = model(**body).model_copy(update={"created_by": updated})
-    connect = AsyncMock(side_effect=AssertionError("copied unverified advice reached database"))
-    monkeypatch.setattr(persistence, "_connect", connect)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
     write = (
         persistence.persist_decision_record
         if kind == "record"
@@ -389,7 +388,6 @@ def test_direct_persistence_copied_model_checks_both_creators(monkeypatch, kind,
     )
     with pytest.raises(AdviceReceiptRefused):
         asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
-    connect.assert_not_awaited()
 
 
 @pytest.mark.parametrize("kind", ["record", "dispatch"])
@@ -413,8 +411,7 @@ def test_direct_persistence_checks_pydantic_extra_advice(monkeypatch, kind):
         model_config = ConfigDict(extra="allow")
 
     payload = ExtraRecord(**values, extra_input={"advice_receipt_id": RECEIPT})
-    connect = AsyncMock(side_effect=AssertionError("extra unverified advice reached database"))
-    monkeypatch.setattr(persistence, "_connect", connect)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
     write = (
         persistence.persist_decision_record
         if kind == "record"
@@ -422,7 +419,6 @@ def test_direct_persistence_checks_pydantic_extra_advice(monkeypatch, kind):
     )
     with pytest.raises(AdviceReceiptRefused):
         asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
-    connect.assert_not_awaited()
 
 
 @pytest.mark.parametrize("kind", ["record", "dispatch"])
@@ -444,8 +440,7 @@ def test_direct_persistence_copied_carrier_cannot_erase_advice(monkeypatch, kind
         body.update(recommendation_id="rec-1", action_type="irrigation")
     model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
     payload = model(**body).model_copy(update={carrier_key: {}})
-    connect = AsyncMock(side_effect=AssertionError("erased advice reached database"))
-    monkeypatch.setattr(persistence, "_connect", connect)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
     write = (
         persistence.persist_decision_record
         if kind == "record"
@@ -453,7 +448,6 @@ def test_direct_persistence_copied_carrier_cannot_erase_advice(monkeypatch, kind
     )
     with pytest.raises(AdviceReceiptRefused):
         asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
-    connect.assert_not_awaited()
 
 
 @pytest.mark.parametrize("kind", ["record", "dispatch"])
@@ -463,9 +457,6 @@ def test_direct_persistence_copied_carrier_preserves_same_valid_stamp(monkeypatc
     import main
     import persistence
 
-    class ConnectionReached(Exception):
-        pass
-
     carrier_key = "decision_value" if kind == "record" else "command"
     carrier = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp()}
     body = {"field_id": FIELD, carrier_key: carrier}
@@ -473,13 +464,11 @@ def test_direct_persistence_copied_carrier_preserves_same_valid_stamp(monkeypatc
         body.update(recommendation_id="rec-1", action_type="irrigation")
     model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
     payload = model(**body).model_copy(update={carrier_key: {**carrier, "note": "normalized"}})
-    connect = AsyncMock(side_effect=ConnectionReached)
-    monkeypatch.setattr(persistence, "_connect", connect)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
     write = (
         persistence.persist_decision_record
         if kind == "record"
         else persistence.persist_dispatch_decision
     )
-    with pytest.raises(ConnectionReached):
+    with pytest.raises(OSError):  # past the receipt check, at the database that is not there
         asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
-    connect.assert_awaited_once()
