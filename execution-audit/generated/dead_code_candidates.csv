@@ -5,7 +5,7 @@ high,raster-service,function,_bbox_from_geom,services/raster-service/raster_main
 high,raster-service,function,_evict_field_layers,services/raster-service/raster_main_runtime.py,46,0,review_before_delete,False,False,False
 high,raster-service,function,_require_layer_tenant,services/raster-service/raster_main_runtime.py,89,0,review_before_delete,False,False,False
 high,raster-service,function,_require_layer_tenant_authorized,services/raster-service/raster_main_runtime.py,93,0,review_before_delete,False,False,False
-high,sahool-platform,function,_require_field_in_caller_tenant,services/sahool-platform/api/routers/automation.py,53,0,review_before_delete,False,False,False
+high,sahool-platform,function,_require_field_in_caller_tenant,services/sahool-platform/api/routers/automation.py,54,0,review_before_delete,False,False,False
 high,sahool-platform,function,_min_conf,services/sahool-platform/core/crop_inference.py,42,0,review_before_delete,False,False,False
 high,sahool-platform,class,_Day,services/sahool-platform/tests/test_season_spatial_provenance.py,95,0,review_before_delete,False,False,False
 low,agriai-engine,function,_request_validation_error,services/agriai-engine/main.py,125,0,review_before_delete,False,True,False
@@ -142,7 +142,7 @@ medium,sahool-platform,function,grid_from_survey_points,services/sahool-platform
 medium,sahool-platform,class,EventReplay,services/sahool-platform/api/event_replay.py,613,0,review_before_delete,False,False,False
 medium,sahool-platform,function,ndvi_evidence_entry,services/sahool-platform/api/evidence_policy.py,101,0,review_before_delete,False,False,False
 medium,sahool-platform,function,highest_severity,services/sahool-platform/api/failure_modes.py,355,0,review_before_delete,False,False,False
-medium,sahool-platform,function,insert_tenant_grants,services/sahool-platform/api/farm_scope.py,247,0,review_before_delete,False,False,False
+medium,sahool-platform,function,insert_tenant_grants,services/sahool-platform/api/farm_scope.py,248,0,review_before_delete,False,False,False
 medium,sahool-platform,function,monitoring_summary,services/sahool-platform/api/field_cameras.py,144,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_elevation_or_none,services/sahool-platform/api/field_context.py,623,0,review_before_delete,False,False,False
 medium,sahool-platform,class,FieldLifecycleEngine,services/sahool-platform/api/field_lifecycle.py,95,0,review_before_delete,False,False,False
@@ -177,7 +177,7 @@ medium,sahool-platform,function,compensate_dispatch_failure,services/sahool-plat
 medium,sahool-platform,function,revoke_aquifer_budget,services/sahool-platform/api/irrigation_source_binding.py,1108,0,review_before_delete,False,False,False
 medium,sahool-platform,function,live_water_sets,services/sahool-platform/api/lab_store.py,526,0,review_before_delete,False,False,False
 medium,sahool-platform,function,append_water_analysis_revision,services/sahool-platform/api/lab_store.py,537,0,review_before_delete,False,False,False
-medium,sahool-platform,function,server_outcome_labels,services/sahool-platform/api/learning_feedback.py,1103,0,review_before_delete,False,False,False
+medium,sahool-platform,function,server_outcome_labels,services/sahool-platform/api/learning_feedback.py,1114,0,review_before_delete,False,False,False
 medium,sahool-platform,function,plan_and_maybe_emit,services/sahool-platform/api/lexicographic_mpc_bridge.py,123,0,review_before_delete,False,False,False
 medium,sahool-platform,function,should_fail,services/sahool-platform/api/offline_pending_db.py,72,0,review_before_delete,False,False,False
 medium,sahool-platform,function,clear_processed,services/sahool-platform/api/offline_pending_db.py,305,0,review_before_delete,False,False,False
@@ -192,9 +192,9 @@ medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/r
 medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,862,0,review_before_delete,False,False,False
 medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,542,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/reports.py,237,0,review_before_delete,False,False,False
-medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,742,0,review_before_delete,False,False,False
-medium,sahool-platform,function,field_imagery_timeline,services/sahool-platform/api/routers/fields.py,778,0,review_before_delete,False,False,False
-medium,sahool-platform,function,field_irrigation_advice,services/sahool-platform/api/routers/fields.py,2408,0,review_before_delete,False,False,False
+medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,743,0,review_before_delete,False,False,False
+medium,sahool-platform,function,field_imagery_timeline,services/sahool-platform/api/routers/fields.py,779,0,review_before_delete,False,False,False
+medium,sahool-platform,function,field_irrigation_advice,services/sahool-platform/api/routers/fields.py,2409,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_unified_timeline,services/sahool-platform/api/routers/fields.py,3500,0,review_before_delete,False,False,False
 medium,sahool-platform,function,send_to_subscriber,services/sahool-platform/api/routers/notifications.py,560,0,review_before_delete,False,False,False
 medium,sahool-platform,function,revoke_specialty,services/sahool-platform/api/routers/rbac.py,185,0,review_before_delete,False,False,False

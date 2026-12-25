@@ -24,9 +24,11 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.farm_scope import ON_VISIBLE_ALERT, ON_VISIBLE_DEVICE
 from api.operations_summary import shape_operations_summary
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.routers.decision_record import ON_VISIBLE_DECISION
+from api.routers.irrigation import ON_VISIBLE_SCHEDULE, ON_VISIBLE_VALVE
 
 router = APIRouter()
 
@@ -56,7 +58,7 @@ async def _alerts_by_severity(conn) -> dict[str, int] | None:
     try:
         rows = await conn.fetch(
             "SELECT severity, COUNT(*) AS count FROM alerts "
-            "WHERE status = 'active' GROUP BY severity"
+            f"WHERE status = 'active' AND {ON_VISIBLE_ALERT} GROUP BY severity"
         )
     except Exception:  # noqa: BLE001 — جدول غائب/هجرة غير مطبّقة ⇒ None
         return None
@@ -71,7 +73,7 @@ async def _last_activity(conn) -> str | None:
     """
     candidates: list = []
     for sql in (
-        "SELECT MAX(created_at) FROM alerts",
+        f"SELECT MAX(created_at) FROM alerts WHERE {ON_VISIBLE_ALERT}",
         f"SELECT MAX(created_at) FROM decision_record WHERE {ON_VISIBLE_DECISION}",
     ):
         try:
@@ -107,13 +109,17 @@ async def operations_summary_endpoint(
                 "fields": await _scalar(conn, "SELECT COUNT(*) FROM fields"),
                 "alerts_active": await _alerts_by_severity(conn),
                 "equipment": await _scalar(conn, "SELECT COUNT(*) FROM equipment"),
-                "iot_devices": await _scalar(conn, "SELECT COUNT(*) FROM iot_devices"),
+                "iot_devices": await _scalar(
+                    conn, f"SELECT COUNT(*) FROM iot_devices WHERE {ON_VISIBLE_DEVICE}"
+                ),
                 "decision_records": await _scalar(
                     conn, f"SELECT COUNT(*) FROM decision_record WHERE {ON_VISIBLE_DECISION}"
                 ),
-                "irrigation_valves": await _scalar(conn, "SELECT COUNT(*) FROM irrigation_valves"),
+                "irrigation_valves": await _scalar(
+                    conn, f"SELECT COUNT(*) FROM irrigation_valves WHERE {ON_VISIBLE_VALVE}"
+                ),
                 "irrigation_schedules": await _scalar(
-                    conn, "SELECT COUNT(*) FROM irrigation_schedules"
+                    conn, f"SELECT COUNT(*) FROM irrigation_schedules WHERE {ON_VISIBLE_SCHEDULE}"
                 ),
                 "last_activity_at": await _last_activity(conn),
             }

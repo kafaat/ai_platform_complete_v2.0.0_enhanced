@@ -274,7 +274,7 @@ raster_registry,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True
 recommendation_feedback,v_ai_recommendation_runtime.sql,111,True,True,True,True,True,,1,1,1,True,False,0,0
 recommendation_outcomes,v49_zone_key_recommendation_outcomes.sql,53,True,True,True,True,True,,1,2,2,True,False,10,7
 recommendation_reviews,v_ai_recommendation_runtime.sql,111,True,True,True,True,True,,1,1,1,True,False,0,0
-recommendations,v77_recommendations.sql,82,True,True,True,True,True,,1,1,1,True,False,6,2
+recommendations,v77_recommendations.sql,82,True,True,True,True,True,,1,1,1,True,False,7,2
 retraining_jobs,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
 review_decisions,v_ai_recommendation_runtime.sql,111,False,True,True,True,False,v183_decision_lineage_integrity_hardening.sql,1,1,1,True,False,0,0
 runtime_event_outbox,v106_phase9_10_runtime_strengthening.sql,112,True,True,True,True,True,,2,2,2,True,False,0,1

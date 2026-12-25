@@ -22,6 +22,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.farm_scope import ON_VISIBLE_DEVICE
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.sensor_confidence import shape_device_twin
 
@@ -91,7 +92,7 @@ async def device_twin_endpoint(
             rows = await conn.fetch(
                 "SELECT device_id, name, type, field_id, status, last_seen_at, "
                 "       firmware_version, metadata "
-                f"FROM iot_devices ORDER BY device_id LIMIT {_MAX_DEVICES}"
+                f"FROM iot_devices WHERE {ON_VISIBLE_DEVICE} ORDER BY device_id LIMIT {_MAX_DEVICES}"
             )
             battery = await _latest_battery(conn)
     except Exception as e:  # noqa: BLE001 — تعذّر فتح اتّصال المستأجِر ⇒ 503 موثَّق

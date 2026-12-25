@@ -21222,6 +21222,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/learning_feedback.py",

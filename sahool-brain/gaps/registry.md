@@ -11438,6 +11438,14 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** إعادة مراجعة `e0541d7b2` (متابعة [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038))، والنصّ في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md).
 - **شرطٌ قبل تشغيل المفتاح:** إغلاق `services/remote-sensing-workspace-bff/main.py` وقوائم الأحداث الفاشلة ومسارات إعادتها في `services/sahool-platform/api/routers/admin.py`.
 - **شرطٌ مستقلّ عن المفتاح:** لا يُستهلَك طلب تنفيذ من نوع `task` حتى يأخذ المستهلِك الحقلَ من القرار؛ `decision-service` لا يقارن حقلَه بحقل القرار كما يفعل لـ`equipment`. ولا مستهلِك له اليوم.
+
+## F180-N06 — تحديث رابع 2026-12-24: قُرّاء بلا مزرعة، وما بقي قبل المفتاح
+
+- **الحالة:** open — مُنفَّذ في الشيفرة على فرع غير مدموج، والمفتاح مطفأ، ولم يُقَس في الإنتاج.
+- **المصدر:** قائمة «Not covered» في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md) (متابعة [#2042](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2042)).
+- **أُغلق مع المفتاح مشغَّلاً:** قوائم الأحداث الفاشلة ومسارات إعادتها للمالك وحده بالاسم (`dead_letter_owner_only`)؛ ومساحة عمل الاستشعار تسأل المنصّة عن الحقل أوّلاً وتُغلَق إن لم تُجِب؛ والتوصيات المخزَّنة ونتائجها وأعداد التعلّم المشتقّة منها.
+- **الأخطر الباقي:** `services/sahool-platform/api/routers/irrigation.py` — مدير مزرعة أ يغيّر حالة صمّام مزرعة ب ويحذف جدولها. اختباراتها فشلٌ متوقَّع صارم في `tests_v9/test_farm_scope_remaining_live_pg.py`.
+- **وُجد أثناء العمل:** `POST /api/v1/irrigation/valves` لا يفحص الحقل، فيُسجَّل صمّام على حقل مستأجِر آخر والمفتاح مطفأ أيضاً؛ و`POST /api/v1/sync` مع المفتاح يُغلق تعديلاً مشروعاً لمستخدم آخر كـ`conflict` فيضيع؛ و`/api/vegetation/` و`/api/raster/` تفحصان المستأجِر وحده.
 ## ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01 — مكانٌ في مجمّع الاتصالات يضيع حين تصمت القاعدة أثناء الإعادة (تحديث 2026-12-24 بالإلحاق)
 
 - **الحالة:** أُصلح في الفرع `claude/actuator-pool-place-20261224`، ولم يُدمَج بعد. لا نشر.
@@ -11451,6 +11459,22 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **عيب أُصلح:** مع تشغيل `SAHOOL_FARM_SCOPE_ENFORCE` كان مدير مزرعةٍ يسجّل معدّةً مسجَّلةً أصلاً في مزرعة لا يراها، لأنّ حارس التكرار يقرأ بصلاحيّة المستدعي. صار الحارس وحده يقرأ مزارع المستأجر كلّها (`migrations/v320_corrective_findings_assets_as_built.sql`).
 - **الشاهد:** `test_a_row_registered_at_a_farm_the_caller_cannot_see_is_still_taken` في `tests_v9/test_corrective_findings_assets_live_pg.py`: كان الجواب 200 وصار 409.
 
+## F180-N06 — تحديث خامس 2026-12-24: الصمّامات والجداول وسجلّات التشغيل التجريبيّ
+
+- **أُغلق في الكود (خلف `SAHOOL_FARM_SCOPE_ENFORCE`):** قراءة الصمّامات والجداول وكتابتها في `services/sahool-platform/api/routers/irrigation.py`، وعدّها في `services/sahool-platform/api/routers/operations.py`، وسجلّات اختبار التدفّق والنقع وشهادات المنظومة (ADR-0060) في `services/sahool-platform/api/irrigation_commissioning_runtime.py`، تتبع مزرعة الحقل، والإعادة بالمفتاح نفسه تُسأل من جديد.
+- **أُغلق بلا مفتاح:** `POST /api/v1/irrigation/valves` كان يقبل حقل مستأجِر آخر (201 مقيسة) ويعيد 500 لحقل غير موجود؛ صار 404 للاثنين.
+- **مفتوح:** المسار نفسه لا يفحص `device_id`: يقبل جهاز مستأجِر آخر (201 مقيسة). خدمة المشغّل ترفض أمر جهازٍ لحقل أو مستأجِر آخر، فلا يُفتح به صمّام.
+- **شرط قبل أيّ شاشة:** قائمتا `GET /v1/openings/unconfirmed-closes` و`GET /v1/commands` في actuator-service على المستأجِر كلّه، ولا قارئ لهما في المستودع اليوم (ADR-0053، الشرط 7).
+- **الدليل:** `tests_v9/test_farm_scope_remaining_live_pg.py`: 39 حالة على PostgreSQL حيّ، 19 منها تفشل على الكود السابق. الأخطر الباقي قبل المفتاح: `POST /api/v1/sync`.
+
+## F180-N06 — تحديث سادس 2026-12-24: ما يحمله الحقل من سجلّات، وتصحيح
+
+- **تصحيح التحديث الخامس:** العدد الصحيح على الرأس `86ce93bb5` هو 40 حالة، 30 منها تفشل على `ad95c49cc`، لا 39 و19.
+- **سببه مراجعة مستقلّة رسبت:** مع المفتاح كان مدير المزرعة «أ» يرى تنبيهات «ب» وأجهزتها ويُقرّ تنبيهاً منها، ويعدّها `GET /api/v1/operations/summary`. وقول «القائمة الكاملة في ADR-0053» لم يكن صحيحاً.
+- **أُغلق في الكود (خلف `SAHOOL_FARM_SCOPE_ENFORCE`):** التنبيهات والأجهزة وقراءاتها، والوثائق، ودفعات الحصاد، وسلاسل Kc، والدورات، والحدود، ورسوم الأدلّة، ومشاهد الراستر، والرسومات، وإجابات التهيئة، وعمليّات دفتر المزرعة، وكلّ عدٍّ يُحسب منها. المسارات بأسمائها في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md).
+- **قاعدة:** صفٌّ لا يذكر حقلاً هو للمالك وحده: لا يظهر لغيره ولا يُعدّ له، فلا يُستدلّ به على مزرعةٍ لم تُمنَح.
+- **المفتوح بالاسم:** قائمة «Not covered» في ADR-0053 صارت من مسحٍ للكود (631 مساراً، 222 منها تمسّ جدولاً فيه `field_id` أو `farm_id`)، وحدودُ المسح مكتوبة تحتها. أبرزه: `POST /api/v1/sync`، ومفاتيح المشاركة، وأرقام الموسم الماليّة بـ`season_id`، وإغلاقُ صمّامٍ يحتاج جواب القاعدة (قرار المالك).
+- **الدليل:** `tests_v9/test_farm_scope_remaining_live_pg.py`: 87 حالة على PostgreSQL حيّ، 22 منها تفشل على `86ce93bb5`، وحالات المفتاح المطفأ تنجح على الكودين.
 ## VRA-LAB-VALUE-NOT-READ-01 — وصفة VRA كانت تقرأ وجود نتيجة المختبر لا قيمتها (2026-12-24)
 
 - **الحالة:** أُصلح في الفرع `claude/prescription-lab-evidence-20261224`، ولم يُدمَج بعد. لا نشر.

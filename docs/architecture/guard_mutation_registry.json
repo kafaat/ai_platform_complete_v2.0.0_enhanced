@@ -2579,8 +2579,8 @@
         },
         {
           "expect": "test_registry_tile_route_authorizes_before_contacting_backend",
-          "find": "        async with tenant_connection(user) as conn:\n            row = await conn.fetchrow(\n                \"SELECT cog_url, index_type FROM raster_registry WHERE id::text = $1\", raster_id",
-          "replace": "        async with tenant_connection(None) as conn:  # mutated: اتّصالٌ غيرُ مُنسَب\n            row = await conn.fetchrow(\n                \"SELECT cog_url, index_type FROM raster_registry WHERE id::text = $1\", raster_id",
+          "find": "    \"\"\"Resolve the COG under tenant RLS before contacting the internal tile service.\"\"\"\n    try:\n        async with tenant_connection(user) as conn:\n            row = await conn.fetchrow(f\"{_RASTERS} AND id::text = $1\", raster_id)",
+          "replace": "    \"\"\"Resolve the COG under tenant RLS before contacting the internal tile service.\"\"\"\n    try:\n        async with tenant_connection(None) as conn:  # mutated: اتّصالٌ غيرُ مُنسَب\n            row = await conn.fetchrow(f\"{_RASTERS} AND id::text = $1\", raster_id)",
           "test": "tests_v9/test_connectivity_tile_transport.py",
           "why": "العزلُ هنا ليس في جملة SQL — لا `tenant_id` فيها — بل في **نَسَب الاتّصال** إلى المستخدم المُصادَق؛ فنزعُ الهُويّة من `tenant_connection` ينزع RLS كلَّه. الشاهدُ يشترط 404 لمستأجِرٍ آخر و`transport == []`، أي أنّ بلاطةً لا تُطلَب لسجلٍّ لا يُقرأ."
         }

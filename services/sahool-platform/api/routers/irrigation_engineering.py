@@ -147,7 +147,7 @@ async def issue_commissioning_certificate(
     try:
         async with tenant_connection(user) as conn:
             await persist_commissioning_certificate(
-                conn, str(user.tenant_id), certificate, req.specification_version
+                conn, user, certificate, req.specification_version
             )
     except Exception as exc:
         # Preserve conflict semantics for duplicate version/digest; do not claim persistence.

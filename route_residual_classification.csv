@@ -148,7 +148,7 @@ raster-tiler-service,services/raster-tiler-service/main.py,11,GET,/runtime-ident
 raster-tiler-service,services/raster-tiler-service/main.py,16,GET,/metrics,metrics,metrics
 remote-sensing-workspace-bff,services/remote-sensing-workspace-bff/main.py,49,GET,/healthz,healthz,health
 remote-sensing-workspace-bff,services/remote-sensing-workspace-bff/main.py,54,GET,/readyz,readyz,readiness
-remote-sensing-workspace-bff,services/remote-sensing-workspace-bff/main.py,193,GET,/v1/fields/{field_id}/remote-sensing-workspace,workspace,business_endpoint
+remote-sensing-workspace-bff,services/remote-sensing-workspace-bff/main.py,222,GET,/v1/fields/{field_id}/remote-sensing-workspace,workspace,business_endpoint
 sam2-inference,services/sam2-inference/main.py,48,POST,/v1/predict,predict,business_endpoint
 sam2-inference,services/sam2-inference/main.py,130,GET,/healthz,healthz,health
 sam2-inference,services/sam2-inference/main.py,135,GET,/health,legacy_health,health

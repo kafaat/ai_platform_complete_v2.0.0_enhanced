@@ -2220,6 +2220,14 @@ jobs:
           FARM_SCOPE_DECISIONS_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_scope_decisions_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # F180-N06: with SAHOOL_FARM_SCOPE_ENFORCE on, the failed events are the owner's, and the remote-sensing workspace, stored recommendations and their outcomes, irrigation valves, schedules and commissioning records follow the caller's farm grants (real platform app, BFF and decision-service). The flag turns any skip into a failure.
+      - name: Failed events, the workspace and recommendations follow the farm grants (F180-N06, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          FARM_SCOPE_DECISIONS_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_farm_scope_remaining_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W0-11: the yield estimate refuses another tenant's field. The flag turns any skip into a failure (lab receipt on 0f746db).
       - name: Yield estimate is tenant-checked (W0-11, restricted role)
         env:

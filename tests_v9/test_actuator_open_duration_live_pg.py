@@ -729,6 +729,49 @@ async def test_an_open_claimed_too_long_ago_is_not_sent(
     assert _wire() == ["CLOSE"] and closed.receipts[0]["receipt_status"] == "accepted"
 
 
+@pytest.mark.parametrize("already_sent", [False, True])
+async def test_a_water_refusal_never_denies_what_another_worker_already_sent(
+    runtime, world, dispatch, monkeypatch, already_sent
+):
+    """The refusal returns the well's water, so it must not call an opening unsent that a second
+    worker handed to the broker while this one was still asking about the water."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    item = _item(device, "open", {"duration_sec": 60})
+    await dispatch(tenant, item)
+    assert _wire() == ["OPEN"]
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        [row] = await admin.fetch(
+            "DELETE FROM device_commands_log WHERE tenant_id = $1::uuid RETURNING *", tenant
+        )
+        assert row["delivery_state"] == "published"
+        row = dict(row) | {"ack_deadline": row["published_at"]}  # and the device never answered
+        _Broker.published.clear()
+
+        async def refused(*_args, **_kw):
+            if already_sent:
+                names = list(row)
+                await admin.execute(
+                    f"INSERT INTO device_commands_log ({', '.join(names)})"
+                    f" VALUES ({', '.join(f'${n}' for n in range(1, len(names) + 1))})",
+                    *row.values(),
+                )
+            return "water_salinity_gate_blocked"
+
+        monkeypatch.setattr(runtime, "_water_preopen_blocker", refused)
+        [receipt] = (await dispatch(tenant, item)).receipts
+    finally:
+        await admin.close()
+    said = receipt["receipt_payload"]
+    assert _Broker.published == [] and receipt["receipt_status"] == "failed"
+    if already_sent:
+        assert "nothing_sent" not in said and said["reason"] == "existing_expired"
+    else:
+        assert said["nothing_sent"] is True
+        assert said["device_validation"] == "water_salinity_gate_blocked"
+
+
 async def test_an_open_claimed_in_time_is_sent(runtime, world, dispatch, monkeypatch):
     tenant, _field, device = world
     await _seen(tenant, device)

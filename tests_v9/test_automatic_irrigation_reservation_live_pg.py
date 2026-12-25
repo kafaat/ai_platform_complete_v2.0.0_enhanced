@@ -771,6 +771,92 @@ async def test_after_its_window_a_signed_run_returns_its_water_whatever_changed(
     assert ctx["owner"].requests == {}
 
 
+def _platform_reads(monkeypatch, first) -> list[datetime]:
+    """Freeze the reservation's clock at the last time in the returned list."""
+    from api import irrigation_automatic_reservation as mod
+
+    reads = [first]
+
+    class IsDatetime(type(datetime)):
+        def __instancecheck__(cls, value):
+            return isinstance(value, datetime)
+
+    class Clock(datetime, metaclass=IsDatetime):
+        @classmethod
+        def now(cls, tz=None):
+            return reads[-1]
+
+    monkeypatch.setattr(mod, "datetime", Clock)
+    return reads
+
+
+@pytest.mark.parametrize("change", ["area", "well"])
+async def test_a_retry_is_checked_while_a_slow_owner_clock_is_inside_the_window(
+    auto, monkeypatch, change
+):
+    """The platform reads 0 to 60 s past the end; the owner, 60 s behind, would still accept."""
+    ctx = auto
+    await _areas(ctx, 50, "f1")
+    await _budget(ctx, "1100")
+    if change == "area":
+        authorization = _sign(ctx, "f1", target=0.05, planned=0.05)
+        plan = ctx["owner"].plans[authorization]
+        ends = datetime.fromisoformat(plan["planned_end"])
+        refusal = "AQUIFER_SIGNED_AREA_MISMATCH"
+    else:
+        ends = datetime.now(UTC) + timedelta(minutes=10)
+        authorization = ctx["owner"].authorize(ctx["f1"], mm=0.05, planned_end=ends.isoformat())
+        refusal = "AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION"
+    await _owner_says(ctx, 503, "decision-service timeout")
+    assert (await _refused(ctx, authorization))[0] == 503
+    if change == "area":
+        await _areas(ctx, 40, "f1")
+    else:
+        await _reassign(ctx, datetime.now(UTC))
+    asked = len(ctx["owner"].asked)
+    reads = _platform_reads(monkeypatch, ends)
+    for late in (-1, 0, 0.000001, 1, 59, 60):
+        reads.append(ends + timedelta(seconds=late))
+        assert await _refused(ctx, authorization) == (409, refusal), late
+    assert len(ctx["owner"].asked) == asked
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    # One moment later no clock is inside the window: the owner is asked and the water returns.
+    reads.append(ends + timedelta(seconds=60, microseconds=1))
+    await _owner_says(ctx, 409, {"detail": "plan_expired"})
+    assert await _refused(ctx, authorization) == (409, "plan_expired")
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
+    assert ctx["owner"].requests == {}
+
+
+@pytest.mark.parametrize("change", ["moved", "second_well", "closed"])
+async def test_a_retry_sees_a_well_changed_just_after_the_window(auto, monkeypatch, change):
+    """An opening the slow owner still accepts would draw on the well of this moment."""
+    ctx = auto
+    await _budget(ctx, "1100")
+    ends = datetime.now(UTC) + timedelta(minutes=10)
+    authorization = ctx["owner"].authorize(ctx["f1"], mm=0.05, planned_end=ends.isoformat())
+    await _owner_says(ctx, 503, "decision-service timeout")
+    assert (await _refused(ctx, authorization))[0] == 503
+    changed = ends + timedelta(seconds=20)
+    if change == "moved":
+        await _reassign(ctx, changed)
+    elif change == "closed":
+        await ctx["admin"].execute(
+            "UPDATE field_irrigation_source_assignments SET valid_to = $3"
+            " WHERE tenant_id = $1 AND field_id = $2",
+            ctx["tenant"],
+            ctx["f1"],
+            changed,
+        )
+    else:
+        await _assign(ctx, "f1", ctx["other_source"], since=datetime.now(UTC) - changed)
+    reads = _platform_reads(monkeypatch, ends + timedelta(seconds=10))
+    assert (await _refused(ctx, authorization))[0] == 503  # still on its own well: the owner's word
+    reads.append(ends + timedelta(seconds=40))
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION")
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
 async def test_an_exhausted_budget_refuses_and_the_owner_is_never_asked(auto):
     ctx = auto
     await _budget(ctx, "599")
@@ -2271,10 +2357,11 @@ async def test_a_late_refusal_keeps_the_water_when_the_owner_holds_a_request(aut
     assert await _states(ctx, authorization) == ["reserved", "reserved"]
 
 
-async def test_a_half_released_reservation_is_never_reused(auto):
+async def test_a_half_released_reservation_is_never_reused(auto, monkeypatch):
     ctx = auto
     await _budget(ctx, "2500")
-    authorization = ctx["owner"].authorize(ctx["f1"])
+    ends = datetime.now(UTC) + 6 * HOUR
+    authorization = ctx["owner"].authorize(ctx["f1"], planned_end=ends.isoformat())
     await _owner_says(ctx, 503, "lost")
     await _refused(ctx, authorization)
     ctx["owner"].before, asked = None, len(ctx["owner"].asked)
@@ -2287,6 +2374,13 @@ async def test_a_half_released_reservation_is_never_reused(auto):
     )
     assert await _refused(ctx, authorization) == (409, "AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
     assert len(ctx["owner"].asked) == asked
+    # The rest is not held for ever: once no clock is inside the window it comes back.
+    reads = _platform_reads(monkeypatch, ends + timedelta(seconds=60))
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
+    reads.append(ends + timedelta(seconds=60, microseconds=1))
+    await _owner_says(ctx, 409, {"detail": "plan_expired"})
+    assert await _refused(ctx, authorization) == (409, "plan_expired")
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
 
 
 # ── the proof the last check before a publish asks for ───────────────────────────────────────
@@ -2332,13 +2426,8 @@ async def test_the_preopen_proof_is_for_this_opening_only(auto):
     assert await _states(ctx, authorization) == ["reserved", "reserved"]  # it changed nothing
 
 
-@pytest.mark.parametrize("assignment_change", ["validity_boundary", "source_id"])
-async def test_governed_preopen_requires_held_water_and_current_quality(
-    auto, monkeypatch, assignment_change
-):
-    from api import irrigation_runtime_orchestrator as orchestrator
-
-    ctx = auto
+async def _governed_valve(ctx) -> str:
+    """A registered valve on f1, whose well has a fresh good sample and an EC limit."""
     device = f"cert-well-valve-{uuid4().hex}"
     await ctx["admin"].execute(
         "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id) "
@@ -2352,9 +2441,11 @@ async def test_governed_preopen_requires_held_water_and_current_quality(
         ctx["source"],
     )
     await _record(ctx, "1.2", certified=True, age=timedelta(days=1))
-    await _budget(ctx, "2500")
-    authorization = ctx["owner"].authorize(ctx["f1"], required_resources=[{"target_id": device}])
-    await _execute(
+    return device
+
+
+async def _open_on(ctx, authorization, device):
+    return await _execute(
         ctx,
         authorization,
         target_id=device,
@@ -2367,6 +2458,53 @@ async def test_governed_preopen_requires_held_water_and_current_quality(
             },
         },
     )
+
+
+async def test_a_signed_run_opens_on_its_own_hold_until_its_water_is_bad(auto):
+    """The approved volume of a sealed run (ADR-0060) through the last check before a publish."""
+    from api import irrigation_runtime_orchestrator as orchestrator
+
+    ctx = auto
+    device = await _governed_valve(ctx)
+    await _areas(ctx, 50, "f1")
+    await _budget(ctx, "1100")
+    authorization = _sign(ctx, "f1", target=500, planned=499.2, actuator_device_id=device)
+    ctx["owner"].plans[authorization]["required_resources"] = [{"target_id": device}]
+    await _open_on(ctx, authorization, device)
+    held = await _held_m3(ctx, authorization)
+    assert len(held) == 2 and all(500 <= m3 < Decimal("500.01") for m3 in held)
+
+    async def verdict(duration_ms=900_000):
+        answer = await orchestrator.automatic_irrigation_preopen(
+            actor=_user(ctx),
+            field_id=ctx["f1"],
+            device_id=device,
+            duration_ms=duration_ms,
+            execution_request_id=ctx["owner"].requests[authorization]["id"],
+            dispatch_authorization_id=authorization,
+        )
+        return answer["allowed"], answer["reason"]
+
+    assert await verdict() == (True, None)
+    longer_than_its_window = await verdict(23 * 3_600_000)
+    assert longer_than_its_window == (False, "automatic_well_reservation_outside_window")
+    await _record(ctx, "9.9", certified=True)
+    assert await verdict() == (False, "water_salinity_gate_blocked")
+    assert await _held_m3(ctx, authorization) == held  # asking changes nothing
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+@pytest.mark.parametrize("assignment_change", ["validity_boundary", "source_id"])
+async def test_governed_preopen_requires_held_water_and_current_quality(
+    auto, monkeypatch, assignment_change
+):
+    from api import irrigation_runtime_orchestrator as orchestrator
+
+    ctx = auto
+    device = await _governed_valve(ctx)
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"], required_resources=[{"target_id": device}])
+    await _open_on(ctx, authorization, device)
 
     async def verdict(authorization_id):
         return await orchestrator.automatic_irrigation_preopen(
