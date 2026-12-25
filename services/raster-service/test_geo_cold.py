@@ -609,10 +609,10 @@ def test_a_hanging_volume_is_waited_for_once(tmp_path, monkeypatch):
     _, _, store = _prepared_field(tmp_path, monkeypatch, tenant)
     back, started, real = threading.Event(), [], files._read
 
-    def hanging(path, maximum):
+    def hanging(path, maximum, **where):
         started.append(path)
         back.wait(20)
-        return real(path, maximum)
+        return real(path, maximum, **where)
 
     async def timed(name):
         token = REQ_TENANT.set(name)
@@ -754,7 +754,7 @@ def test_a_publication_that_fails_leaves_the_last_snapshot_whole(tmp_path, monke
         for step in ("fsync", "replace"):
             with monkeypatch.context() as mp:
 
-                def full(*a):
+                def full(*a, **k):
                     raise OSError(28, "no space left")
 
                 mp.setattr(os, step, full)
