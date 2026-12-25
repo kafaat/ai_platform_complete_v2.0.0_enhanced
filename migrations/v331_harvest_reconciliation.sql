@@ -208,11 +208,19 @@ BEGIN
               AND r.field_id=NEW.field_id AND r.season_id=NEW.season_id
               AND r.custody_event_id IS NOT NULL AND r.currency=cur
               AND r.harvest_receipt_line=NEW.distinct_from_receipt_line
-              -- Beside a sale of the same amount, that sale is the one to be told apart.
+              -- A reversed sale can be named only when none of this currency still stands.
+              AND (r.harvest_reversal_ref IS NULL
+                   OR NOT EXISTS (SELECT 1 FROM farm_revenue_records e
+                     WHERE e.tenant_id=NEW.tenant_id AND e.season_id=NEW.season_id
+                       AND e.custody_event_id IS NOT NULL AND e.harvest_reversal_ref IS NULL
+                       AND e.currency=cur))
+              -- Beside a sale of the same amount, that sale is the one to be told apart. A
+              -- reversed sale asks for this only when the named one is reversed too.
               AND (COALESCE(r.harvest_reversed_amount,r.amount)::numeric=NEW.amount::numeric
                    OR NOT EXISTS (SELECT 1 FROM farm_revenue_records e
                      WHERE e.tenant_id=NEW.tenant_id AND e.season_id=NEW.season_id
                        AND e.custody_event_id IS NOT NULL AND e.currency=cur
+                       AND (e.harvest_reversal_ref IS NULL)=(r.harvest_reversal_ref IS NULL)
                        AND COALESCE(e.harvest_reversed_amount,e.amount)::numeric=NEW.amount::numeric))
            ) THEN
             RAISE EXCEPTION 'possible_harvest_revenue_requires_review' USING ERRCODE = '55000';
