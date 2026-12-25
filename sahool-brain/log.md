@@ -13061,3 +13061,7 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 2. خدمة القرار والمنصّة قبل خدمة الصمّامات؛ وعامل التعلّم مع المنصّة أو قبلها، وبعد v330.
 3. مفاتيح ناقصة في إعدادات Railway المقروءة: `JWT_PUBLIC_KEY` لخدمة القرار في البيئتين (بدونه تُرفض المراجعات في وضع الإنتاج)، ومفتاح `RAG_RETRIEVAL_TENANT_ASSERTION_KEY` للمستشار والاسترجاع في التجهيز، و`ACTUATOR_WATER_ASSERTION_KEY` نفسه في المنصّة وخدمة الصمّامات.
 4. `FEATURE_DISPATCH_ACTUATOR` مطفأ قبل النشر في كلّ بيئة.
+
+## 2026-12-25 — تنبيهٌ واحد لكلّ مخالفة تجاوزت موعدها
+
+- مهمّة ساعيّة في `services/sahool-platform/api/scheduler.py` تقرأ مخالفات `field-management-service` ولا تكتبها، وتُسوّي التنبيه عند الإغلاق أو عند موعد جديد. القرار 8 في `docs/adr/ADR-0057-corrective-findings-assets-as-built.md`، والحالة في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`، البند 5). لا ترحيل ولا مسار جديد ولا نشر.

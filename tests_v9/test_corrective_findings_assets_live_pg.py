@@ -1703,3 +1703,178 @@ def test_v320_applied_twice_changes_nothing_and_keeps_the_rows():
             assert (await s.planned(finding))["state"] == "action_planned"
 
     run(target())
+
+
+# ── a due date that passes ──────────────────────────────────────────────────
+#
+# The platform's hourly job reads these findings and tells the people of the field. "Later" is
+# given to it: neither the service nor the table takes a due date that is already past.
+
+
+class Overdue:
+    """The platform's job on the same database: its discovery pool as the owner, the rest as RLS."""
+
+    def __init__(self, live, patch):
+        self.live, self.patch = live, patch
+
+    async def __aenter__(self):
+        self.patch.syspath_prepend(str(ROOT / "services" / "sahool-platform"))
+        from api import main, platform_runtime, scheduler
+
+        self.scheduler = scheduler
+        self.jobs = await asyncpg.create_pool(ADMIN_DSN, min_size=1, max_size=2)
+        self.app = await asyncpg.create_pool(DSN, min_size=1, max_size=4)
+        for module in (main, platform_runtime):
+            self.patch.setattr(module, "_DB_POOL", self.app, raising=False)
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.live.admin.execute(
+            "DELETE FROM alerts WHERE tenant_id = ANY($1::uuid[])",
+            [self.live.tenant, self.live.other],
+        )
+        await self.jobs.close()
+        await self.app.close()
+
+    async def pass_(self, days):
+        await self.scheduler.alert_overdue_findings(
+            self.jobs, now=datetime.now(UTC) + timedelta(days=days)
+        )
+
+    async def alerts(self):
+        rows = await self.live.admin.fetch(
+            "SELECT status, severity, alert_type, field_id, title_ar, message_ar, alert_id"
+            " FROM alerts WHERE tenant_id = ANY($1::uuid[]) ORDER BY created_at",
+            [self.live.tenant, self.live.other],
+        )
+        return [dict(r) for r in rows]
+
+    async def told(self):
+        return await self.live.admin.fetch(
+            "SELECT e.entity_id, e.payload FROM events e JOIN event_outbox o USING (event_id)"
+            " WHERE e.tenant_id = $1::uuid AND e.event_type = 'alert.created'",
+            self.live.tenant,
+        )
+
+
+def overdue_case(monkeypatch, case):
+    async def target():
+        async with Live() as s, Overdue(s, monkeypatch) as job:
+            await case(s, job)
+
+    run(target())
+
+
+@pytest.mark.parametrize(
+    "severity,shown", [("critical", "critical"), ("major", "warning"), ("minor", "info")]
+)
+def test_an_overdue_finding_is_told_once(monkeypatch, severity, shown):
+    async def case(s, job):
+        finding = await s.finding(severity=severity)
+        await job.pass_(days=2)
+        assert await job.alerts() == [], "its date has not passed"
+        await asyncio.gather(job.pass_(days=4), job.pass_(days=4))
+        await job.pass_(days=5)
+        (alert,) = await job.alerts()
+        assert (alert["status"], alert["severity"], alert["alert_type"]) == (
+            "active",
+            shown,
+            "other",
+        )
+        assert alert["field_id"] == s.field and finding["title"] in alert["message_ar"]
+        assert datetime.fromisoformat(finding["due_at"]).strftime("%Y-%m-%d") in alert["message_ar"]
+        ((name, payload),) = await job.told()
+        assert name == alert["alert_id"]
+        assert json.loads(payload) == {
+            "alert_type": "other",
+            "field_id": s.field,
+            "severity": shown,
+        }
+        # Work on it does not repeat the alert, and neither does a person who has seen it.
+        await s.admin.execute(
+            "UPDATE alerts SET status = 'acknowledged' WHERE alert_id = $1", alert["alert_id"]
+        )
+        await s.act("worker", await s.planned(finding), "complete")
+        await job.pass_(days=5)
+        assert [a["status"] for a in await job.alerts()] == ["acknowledged"]
+        # Resolved by a person: that delay is not told again until the finding changes.
+        planned = await s.finding(severity=severity)
+        await job.pass_(days=4)
+        await s.admin.execute(
+            "UPDATE alerts SET status = 'resolved' WHERE tenant_id = $1::uuid", s.tenant
+        )
+        await job.pass_(days=5)
+        assert sum(a["status"] == "active" for a in await job.alerts()) == 1
+        await s.planned(planned)
+        await job.pass_(days=5)
+        assert sum(a["status"] == "active" for a in await job.alerts()) == 2
+
+    overdue_case(monkeypatch, case)
+
+
+def test_a_new_date_settles_the_alert_and_a_second_delay_is_told_again(monkeypatch):
+    async def case(s, job):
+        finding = await s.finding()
+        await job.pass_(days=4)
+        planned = await s.act(
+            "manager",
+            finding,
+            "plan",
+            owner_user_id=int(s.uid("worker")),
+            due_at=due(9),
+        )
+        await job.pass_(days=5)
+        assert [a["status"] for a in await job.alerts()] == ["resolved"]
+        await job.pass_(days=10)
+        assert [a["status"] for a in await job.alerts()] == ["resolved", "active"]
+        assert len(await job.told()) == 2
+        assert planned["revision"] == 2
+
+    overdue_case(monkeypatch, case)
+
+
+def test_closing_a_finding_settles_its_alert_and_only_its_own(monkeypatch):
+    async def case(s, job):
+        first, second = await s.finding(title="First"), await s.finding(title="Second")
+        await job.pass_(days=4)
+        done = await s.act("worker", await s.planned(first), "complete")
+        task, version = await s.inspection()
+        closed = await s.act(
+            "reviewer2", done, "close", evidence_task_id=task, evidence_version=version
+        )
+        assert closed["state"] == "closed"
+        await job.pass_(days=5)
+        assert {
+            a["message_ar"].split("«")[1].split("»")[0]: a["status"] for a in await job.alerts()
+        } == {"First": "resolved", "Second": "active"}
+        assert second["state"] == "open"
+        # Reopened with the date it had: overdue again.
+        await s.act("reviewer", closed, "reopen")
+        await job.pass_(days=5)
+        assert sorted(a["status"] for a in await job.alerts()) == ["active", "active", "resolved"]
+
+    overdue_case(monkeypatch, case)
+
+
+def test_a_tenant_that_fails_does_not_hold_back_the_others(monkeypatch):
+    async def case(s, job):
+        from api import platform_runtime
+
+        await s.finding()
+        real = platform_runtime._emit_domain_event
+        failing = {s.tenant}
+
+        async def emit(conn, user, *args):
+            if user.tenant_id in failing:
+                raise ConnectionError("the database is away for a moment")
+            return await real(conn, user, *args)
+
+        monkeypatch.setattr(platform_runtime, "_emit_domain_event", emit)
+        with pytest.raises(RuntimeError, match="not read for 1 tenant"):
+            await job.pass_(days=4)
+        assert await job.alerts() == [], "an alert nobody was told of is not kept"
+        failing.clear()
+        await job.pass_(days=4)
+        assert len(await job.alerts()) == 1 == len(await job.told())
+
+    overdue_case(monkeypatch, case)

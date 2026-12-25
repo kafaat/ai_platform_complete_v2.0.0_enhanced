@@ -11501,3 +11501,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الدليل:** `tests_v9/test_ledger_season_currency_governance_live_pg.py`، `tests_v9/test_harvest_reconciliation.py`، `tests_v9/test_harvest_outcome_link.py`، `tests_v9/test_season_learning_refresh_live_pg.py`، وسلسلة الترحيلات كاملةً مرّتين على PostgreSQL 16 نظيف.
 - **شرط قبل النشر:** حالُ المنح. تسجيلُ النتيجة وقراءةُ التوصية وتقريرا الربحيّة تسأل منحَ المستخدم على مزرعة الحقل وإن كان `SAHOOL_FARM_SCOPE_ENFORCE` مطفأً، فمستخدمٌ غير المالك بلا منحٍ يُرفَض 403. وعاملُ التعلّم لا يبدأ قبل تطبيق v330.
 - **ما بقي:** المحرّك الأساسيّ لا يختم غلّةً متوقَّعة، فتُحسَب نتائجه ناقصةَ التوقّع (`YIELD-PREDICTION-CALIBRATION-NOT-APPLIED-TO-LIVE-PREDICTIONS-01`). ولا شاشةَ لإدخال الدفعات والبيع. وختمُ الحصاد لا يُصحَّح بعد وقوعه. وجمعُ الدفترين يحتاج قراراً: أيُّهما مصدر الموسم، وكيف يُكشَف التكرار.
+
+## FARMLAND-WAVE5-REMAINING-01 — تحديث 2026-12-25: البند (5) إشعار تأخّر المخالفة
+
+- **الحالة:** البند (5) مُنفَّذ على فرع غير مدموج، ولا نشر. والبنود (1) إلى (4) باقية كما كُتبت.
+- **المصدر:** `alert_overdue_findings` في `services/sahool-platform/api/scheduler.py`، والقرار 8 في [ADR-0057](../../docs/adr/ADR-0057-corrective-findings-assets-as-built.md).
+- **ما صار:** مهمّة كلّ ساعة تقرأ المخالفات وتكتب تنبيهاً واحداً لكلّ تأخّر مع حدث `alert.created` في المعاملة نفسها، وتُسوّيه عند الإغلاق أو عند موعد جديد. مُقاس بـ`tests_v9/test_corrective_findings_assets_live_pg.py` على PostgreSQL 16 بصلاحيات الدور المقيَّد.
+- **ما يبقى منه:** لا يُخاطَب صاحب المخالفة باسمه؛ يصل الإشعار لمن في تفضيلاته `alert.created`. ولا يعمل قبل تطبيق v320.

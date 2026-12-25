@@ -60,6 +60,13 @@ What it did not hold:
    under the existing `/api/v1/field-tasks/` gateway location, so nginx and the platform's route
    budget are unchanged. No permission is added. A caller who is not an owner needs an active
    `farm_access_grants` row for the farm (ADR-0053), whatever `SAHOOL_FARM_SCOPE_ENFORCE` says.
+8. **A due date that passes is told once.** Added on 2026-12-25. The platform's scheduler reads the
+   findings every hour and never writes them. An overdue finding becomes one row in `alerts` and one
+   `alert.created` event in the same transaction; the finding's severity sets the alert's
+   (`critical`, then `warning` for major, `info` for minor). Work on the finding does not repeat it.
+   Closing the finding or giving it a later date resolves the alert, and a second delay is told
+   again. A person who resolves the alert while the finding is still overdue at the same revision is
+   not told again until the finding changes.
 
 ## Alternatives
 
@@ -76,8 +83,14 @@ What it did not hold:
   route. The clause is stored as declared and every answer says `declared_not_checked`.
 - **A reference to `irrigation_mainlines`.** Left out: no code writes that table.
 
+- **An event from field-management-service itself.** Refused: nothing is written when a date passes,
+  and that service has no scheduler and no alerts. The platform has both.
+
 ## Limits
 
+- The message goes out through the notification agent, to people whose notification preferences
+  list `alert.created`. The finding's named owner is not addressed in person: without that
+  preference they see the alert only in the platform. A pass can be up to an hour late.
 - A writer with raw SQL can post-date `recorded_at` on inspection evidence (v274 does not set it),
   and so make old evidence look newer than the action. The inspection routes never write it.
 - The parent-cycle check relies on READ COMMITTED, which the service uses. Two writers under

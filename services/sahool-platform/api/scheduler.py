@@ -413,6 +413,15 @@ def register_default_tasks(
         cluster_singleton(refresh, task_name="season_learning_refresh", pool_getter=jobs_pool),
     )
 
+    async def overdue() -> None:
+        await alert_overdue_findings(jobs_pool())
+
+    scheduler.register(
+        "overdue_corrective_findings",
+        3600,
+        cluster_singleton(overdue, task_name="overdue_corrective_findings", pool_getter=jobs_pool),
+    )
+
 
 # ─── سرد المستأجرين لمسوح المُجدوِل الدوريّة (التنبيهات/النضارة) — عبر مسبح المهامّ ──
 # العطل (R1): المسحان كانا يسردان ``SELECT DISTINCT tenant_id FROM fields`` على مسبح
@@ -537,3 +546,94 @@ async def run_season_learning_refresh(jobs_pool: Any) -> int:
     if failed:
         raise _SeasonRefreshDeferred(f"season learning refresh deferred for {failed} attempt(s)")
     return processed
+
+
+# ─── Corrective findings that passed their due date (ADR-0057) ───────────────────────────────
+# field-management-service owns the findings; here they are only read. The alert's id names the
+# finding and the revision it was overdue at, so a deadline is told once however often this runs.
+_LATEST_FINDINGS = """
+WITH latest AS (
+    SELECT DISTINCT ON (finding_id) finding_id, field_id, revision, state, due_at,
+           replace(finding_id::text, '-', '') AS hex
+      FROM corrective_finding_events
+     WHERE tenant_id = $1::uuid
+     ORDER BY finding_id, revision DESC)
+"""
+_SETTLE_FINDING_ALERTS_SQL = (
+    _LATEST_FINDINGS
+    + """
+UPDATE alerts a SET status = 'resolved' FROM latest l
+ WHERE a.tenant_id = $1::uuid AND a.status <> 'resolved'
+   AND starts_with(a.alert_id, 'alr_cf_') AND substr(a.alert_id, 8, 32) = l.hex
+   AND (l.state = 'closed' OR l.due_at >= $2::timestamptz)
+"""
+)
+_ALERT_OVERDUE_FINDINGS_SQL = (
+    _LATEST_FINDINGS
+    + """
+INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity, title_ar, message_ar, status)
+SELECT 'alr_cf_' || l.hex || '_' || l.revision, $1::uuid, l.field_id, 'other',
+       CASE f.severity WHEN 'critical' THEN 'critical' WHEN 'major' THEN 'warning' ELSE 'info' END,
+       'مخالفة تجاوزت موعد معالجتها',
+       'المخالفة «' || f.title || '» في الحقل ' || l.field_id || ' كان موعد معالجتها '
+           || to_char(l.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI')
+           || ' (UTC) ولم تُغلَق بعد. عالِجها ثمّ وثّق الإغلاق، أو حدّد لها موعداً جديداً.',
+       'active'
+  FROM latest l
+  JOIN corrective_findings f
+    ON f.tenant_id = $1::uuid AND f.field_id = l.field_id AND f.finding_id = l.finding_id
+ WHERE l.state <> 'closed' AND l.due_at < $2::timestamptz
+   AND NOT EXISTS (
+       SELECT 1 FROM alerts a
+        WHERE a.tenant_id = $1::uuid AND a.status <> 'resolved'
+          AND starts_with(a.alert_id, 'alr_cf_') AND substr(a.alert_id, 8, 32) = l.hex)
+ON CONFLICT (alert_id) DO NOTHING
+RETURNING alert_id, field_id, severity
+"""
+)
+
+
+async def alert_overdue_findings(jobs_pool: Any, *, now: datetime | None = None) -> int:
+    """Tell the people of a field, once, of a finding whose due date has passed.
+
+    The alert is settled when the finding is closed or gets a later date; if it is overdue again
+    after that, it is told again. One tenant that fails does not hold back the others.
+    """
+    from core.canonical_schemas import UserRole, UserSchema
+
+    from api.platform_runtime import _emit_domain_event, tenant_connection
+
+    if jobs_pool is None:
+        return 0
+    async with jobs_pool.acquire() as discovery:
+        if await discovery.fetchval("SELECT to_regclass('public.corrective_findings')") is None:
+            return 0  # v320 is not applied here
+        tenants = await discovery.fetch("SELECT DISTINCT tenant_id FROM corrective_findings")
+        if not tenants:
+            await _probe_restricted_role_zero(discovery, "overdue_corrective_findings")
+    told, failed = 0, 0
+    for tenant in tenants:
+        user = UserSchema(
+            user_id="system-scheduler",
+            tenant_id=str(tenant["tenant_id"]),
+            role=UserRole.OWNER,
+            name_ar="نظام الجدولة",
+        )
+        asked = (user.tenant_id, now or datetime.now(UTC))
+        try:
+            async with tenant_connection(user) as conn:
+                await conn.execute(_SETTLE_FINDING_ALERTS_SQL, *asked)
+                alerts = await conn.fetch(_ALERT_OVERDUE_FINDINGS_SQL, *asked)
+                for alert in alerts:
+                    what = {"alert_type": "other", "field_id": alert["field_id"]}
+                    what["severity"] = alert["severity"]
+                    await _emit_domain_event(
+                        conn, user, "ALERT_CREATED", "alert", alert["alert_id"], what
+                    )
+            told += len(alerts)
+        except Exception as exc:  # noqa: BLE001 — its transaction rolled back; the rest go on
+            failed += 1
+            logger.warning("overdue findings of %s: %s", user.tenant_id, type(exc).__name__)
+    if failed:
+        raise RuntimeError(f"overdue findings not read for {failed} tenant(s)")
+    return told
