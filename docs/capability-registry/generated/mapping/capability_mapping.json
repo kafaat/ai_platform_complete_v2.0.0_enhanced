@@ -13754,19 +13754,19 @@
           "score": 26
         },
         {
-          "value": "canonical_execution_learning_worker.py @ tests_v9/test_nats_least_privilege.py:67",
+          "value": "canonical_execution_learning_worker.py @ tests_v9/test_nats_least_privilege.py:68",
           "score": 24
         },
         {
-          "value": "irrigation_dispatch_relay_worker.py @ tests_v9/test_nats_least_privilege.py:74",
+          "value": "irrigation_dispatch_relay_worker.py @ tests_v9/test_nats_least_privilege.py:75",
           "score": 24
         },
         {
-          "value": "phase9.execution_plan.created @ tests_v9/test_nats_least_privilege.py:619",
+          "value": "phase9.execution_plan.created @ tests_v9/test_nats_least_privilege.py:620",
           "score": 24
         },
         {
-          "value": "phase9.execution_plan.created @ tests_v9/test_nats_least_privilege.py:663",
+          "value": "phase9.execution_plan.created @ tests_v9/test_nats_least_privilege.py:664",
           "score": 24
         },
         {
@@ -13774,67 +13774,67 @@
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1210",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1214",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1246",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1250",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1323",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1327",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1410",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1414",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1501",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1505",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1582",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1586",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1630",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1634",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1641",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1645",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1670",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1674",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1702",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1706",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1848",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1852",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:285",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:286",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:702",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:703",
           "score": 24
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ tests_v9/test_nats_least_privilege.py:1677",
+          "value": "sahool.actuator.dispatch.requested @ tests_v9/test_nats_least_privilege.py:1681",
           "score": 24
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ tests_v9/test_nats_least_privilege.py:701",
+          "value": "sahool.actuator.dispatch.requested @ tests_v9/test_nats_least_privilege.py:702",
           "score": 24
         },
         {
-          "value": "sahool.anything @ tests_v9/test_nats_least_privilege.py:1169",
+          "value": "sahool.anything @ tests_v9/test_nats_least_privilege.py:1173",
           "score": 24
         },
         {
@@ -13846,83 +13846,79 @@
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1210",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1214",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1705",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1709",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1774",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1778",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1808",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1812",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:464",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:465",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:633",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:634",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:703",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:704",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:802",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:803",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:831",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:832",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:855",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:856",
           "score": 24
         },
         {
-          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1168",
+          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1172",
           "score": 24
         },
         {
-          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1679",
+          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1683",
           "score": 24
         },
         {
-          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1680",
+          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1684",
           "score": 24
         },
         {
-          "value": "sahool.events.irrigation.execution.completed @ tests_v9/test_nats_least_privilege.py:1269",
+          "value": "sahool.events.irrigation.execution.completed @ tests_v9/test_nats_least_privilege.py:1273",
           "score": 24
         },
         {
-          "value": "sahool.events.irrigation.execution.completed @ tests_v9/test_nats_least_privilege.py:1272",
+          "value": "sahool.events.irrigation.execution.completed @ tests_v9/test_nats_least_privilege.py:1276",
           "score": 24
         },
         {
-          "value": "sahool.events.season.closed @ tests_v9/test_nats_least_privilege.py:1812",
+          "value": "sahool.events.season.closed @ tests_v9/test_nats_least_privilege.py:1816",
           "score": 24
         },
         {
-          "value": "sahool.events.task.assigned @ tests_v9/test_nats_least_privilege.py:1872",
+          "value": "sahool.events.task.assigned @ tests_v9/test_nats_least_privilege.py:1876",
           "score": 24
         },
         {
-          "value": "sahool.notification.dead_letter @ tests_v9/test_nats_least_privilege.py:1276",
+          "value": "sahool.notification.dead_letter @ tests_v9/test_nats_least_privilege.py:1280",
           "score": 24
         },
         {
-          "value": "sahool.notification.dead_letter @ tests_v9/test_nats_least_privilege.py:611",
-          "score": 24
-        },
-        {
-          "value": "sahool.notification.dead_letter @ tests_v9/test_nats_least_privilege.py:780",
+          "value": "sahool.notification.dead_letter @ tests_v9/test_nats_least_privilege.py:612",
           "score": 24
         },
         {
@@ -13930,23 +13926,27 @@
           "score": 24
         },
         {
-          "value": "sahool.notification.dead_letter @ tests_v9/test_nats_least_privilege.py:880",
+          "value": "sahool.notification.dead_letter @ tests_v9/test_nats_least_privilege.py:782",
           "score": 24
         },
         {
-          "value": "sahool.tenant.*.satellite.*.computed @ tests_v9/test_nats_least_privilege.py:795",
+          "value": "sahool.notification.dead_letter @ tests_v9/test_nats_least_privilege.py:881",
           "score": 24
         },
         {
-          "value": "sahool.tenant.*.satellite.*.computed @ tests_v9/test_nats_least_privilege.py:882",
+          "value": "sahool.tenant.*.satellite.*.computed @ tests_v9/test_nats_least_privilege.py:796",
           "score": 24
         },
         {
-          "value": "sahool.tenant.t1.satellite.f1.computed @ tests_v9/test_nats_least_privilege.py:1285",
+          "value": "sahool.tenant.*.satellite.*.computed @ tests_v9/test_nats_least_privilege.py:883",
           "score": 24
         },
         {
-          "value": "workers.canonical_execution_learning_worker @ tests_v9/test_nats_least_privilege.py:183",
+          "value": "sahool.tenant.t1.satellite.f1.computed @ tests_v9/test_nats_least_privilege.py:1289",
+          "score": 24
+        },
+        {
+          "value": "workers.canonical_execution_learning_worker @ tests_v9/test_nats_least_privilege.py:184",
           "score": 24
         },
         {
@@ -107561,57 +107561,57 @@
         {
           "source": "agents/notification/agent.py",
           "kind": "loader",
-          "line": 583
+          "line": 584
         },
         {
           "source": "agents/notification/agent.py",
           "kind": "source_read",
-          "line": 584
+          "line": 585
         },
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "source_read",
-          "line": 710
+          "line": 711
         },
         {
           "source": "services/vegetation-analysis-service/vegetation_runtime.py",
           "kind": "source_read",
-          "line": 68
+          "line": 69
         },
         {
           "source": "shared/__init__.py",
           "kind": "import",
-          "line": 202
+          "line": 203
         },
         {
           "source": "shared/broker_url.py",
           "kind": "import",
-          "line": 1232
+          "line": 1236
         },
         {
           "source": "shared/marketplace_ecosystem_phase12.py",
           "kind": "import",
-          "line": 376
+          "line": 377
         },
         {
           "source": "shared/nats_stream_contract.py",
           "kind": "import",
-          "line": 809
+          "line": 810
         },
         {
           "source": "shared/notification_consumers.py",
           "kind": "import",
-          "line": 202
+          "line": 203
         },
         {
           "source": "shared/runtime_worker_contracts.py",
           "kind": "import",
-          "line": 377
+          "line": 378
         }
       ],
       "unresolved": [
         {
-          "line": 179,
+          "line": 180,
           "call": "import_module"
         }
       ]
