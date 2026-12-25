@@ -4039,7 +4039,12 @@ async def list_live_automatic_runs(*, tenant_id: str, limit: int = 50) -> dict[s
 
 
 async def end_automatic_run(
-    *, tenant_id: str, dispatch_authorization_id: str, reason: str, ended_by: str
+    *,
+    tenant_id: str,
+    dispatch_authorization_id: str,
+    reason: str,
+    ended_by: str,
+    last_opening: int | None = None,
 ) -> dict[str, Any]:
     """End a run, once: no opening of it is accepted or handed out afterwards.
 
@@ -4060,6 +4065,13 @@ async def end_automatic_run(
                 return {"status": "not_found"}
             replay = run["ended_at"] is not None
             if not replay:
+                if last_opening is not None and last_opening != await conn.fetchval(
+                    """SELECT max(run_opening) FROM decision_execution_requests
+                        WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2""",
+                    tenant_id,
+                    dispatch_authorization_id,
+                ):
+                    return {"status": "conflict", "reason": "automatic_run_has_moved_on"}
                 if reason == automatic_run.RUN_COMPLETED:
                     accepted = await conn.fetchval(
                         """SELECT count(*) FROM decision_execution_requests

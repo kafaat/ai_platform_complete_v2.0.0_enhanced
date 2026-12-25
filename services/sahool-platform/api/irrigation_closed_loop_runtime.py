@@ -12,12 +12,13 @@ import json
 import logging
 import math
 import os
+import re
 import time
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from itertools import count
-from typing import Any
-from uuid import UUID
+from typing import Any, NamedTuple
+from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from api.canonical_as_applied_irrigation import (
@@ -2854,11 +2855,428 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
     return counts
 
 
-def register_settlement_task(scheduler, cluster_singleton, *, pool_getter=None) -> bool:
-    """Register the sweep with the platform scheduler; False (nothing registered) while off."""
-    if not settlement_enabled():
-        return False
+# ── the runner of a sealed run (ADR-0060) ───────────────────────────────────────────────────
+RUNNER_TASK_NAME = "automatic_irrigation_runner"
+RUNNER_PASS_SECONDS = 25.0  # a pass ends before the next one of this process is due
+# No window is longer than a day (ADR-0060): a run still live after it, that no pass could advance,
+# is ended rather than left to block its field.
+RUN_GIVEN_UP_SEC = 25 * 3600
+_FIRST_RUN_TENANT = 0  # as ``_FIRST_TENANT``, for the runner
+_NEXT_RUN: dict[str, str] = {}  # per tenant, the first run its last pass had no time for
+# decision-service's refusals of an opening that a later pass may ask for again.
+_OPENING_NOT_YET = frozenset(
+    {"automatic_run_soak_not_over", "automatic_run_opening_before_not_confirmed"}
+)
+_OPENING_COMMAND_SQL = """
+SELECT l.command_id, l.device_id, l.device_acked_at,
+       l.payload ->> 'execution_plan_id' AS execution_plan_id, l.payload ->> 'field_id' AS field_id,
+       l.payload ->> 'run_opening' AS run_opening, r.id::text AS run_id
+  FROM device_commands_log l
+  LEFT JOIN as_applied_irrigation_runs r
+    ON r.tenant_id = l.tenant_id AND r.execution_plan_id = l.payload ->> 'execution_plan_id'
+   AND to_jsonb(r) ->> 'run_opening' = l.payload ->> 'run_opening'
+ WHERE l.device_id = $1 AND l.payload ->> 'execution_plan_id' = $2
+   AND l.payload ->> 'run_opening' = $3::text AND lower(btrim(l.command)) = ANY($4::text[])
+   AND l.triggered_by = $5 AND l.delivery_state = 'device_acked' AND l.device_acked_at IS NOT NULL
+ ORDER BY l.log_id DESC LIMIT 1
+"""
+# Its verified volume. 'persisted' is verified too: the field's balance could not take it, because a
+# person had stated that day's.
+_OPENING_MEASURED_SQL = """
+SELECT w.applied_volume_m3::float8
+  FROM as_applied_irrigation_runs r
+  JOIN irrigation_water_ledger_reconciliations w
+    ON w.tenant_id = r.tenant_id AND w.run_id = r.id AND w.status IN ('reconciled', 'persisted')
+ WHERE r.execution_plan_id = $1 AND to_jsonb(r) ->> 'run_opening' = $2::text
+"""
 
+
+class RunStep(NamedTuple):
+    """What one pass does with a live run: ``wait``, ``measure``, ``open`` or ``end``."""
+
+    do: str
+    #: Why it ends, or the number of the opening to ask for.
+    what: Any = None
+    #: The valve may still be open: ask it to close before the run ends.
+    close: bool = False
+
+
+def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -> RunStep:
+    """Pure: the next step of a live run, from its owner's record and the platform's own.
+
+    ``run``: decision-service's record. ``seen``: ``stopped``, ``window_end``, ``bound``,
+    ``share_m3``, ``opened_at`` (the device's confirmation), ``closing`` (``closing_command``),
+    ``booked_m3`` and ``measured`` (a measurement was tried).
+
+    The next opening is asked for only after the one before it was confirmed open, confirmed closed
+    and measured near what was signed, and the soil has soaked. Anything else ends the run, by
+    name: a run that was stopped is never resumed, the rest of its water needs a new decision.
+    """
+    last = run["openings"][-1]
+    duration = timedelta(seconds=run["opening_duration_sec"])
+    end = seen["window_end"]
+    if seen["stopped"]:
+        return RunStep("end", "emergency_stop", True)
+    receipt = last.get("receipt") or {}
+    if last["state"] == "failed":
+        reason = str(receipt.get("reason") or "")
+        named = reason if re.fullmatch(r"[a-z][a-z0-9_]{2,63}", reason) else "opening_refused"
+        return RunStep("end", named, receipt.get("nothing_sent") is not True)
+    opened = seen["opened_at"]
+    if opened is None:
+        if last["claimed_at"] is None:
+            return RunStep("end", "window_over") if now >= end else RunStep("wait")
+        if last["claim_age_s"] > automatic_run.OPENING_ANSWER_GRACE_SEC:
+            return RunStep("end", "opening_not_confirmed", True)
+        return RunStep("wait")
+    closing = seen["closing"] or {}
+    grace = timedelta(seconds=automatic_run.CLOSE_CONFIRMATION_GRACE_SEC)
+    if not closing.get("command_id"):
+        if closing.get("reason") == "ANOTHER_OPEN_BEFORE_CLOSE":
+            return RunStep("end", "field_valve_opened_by_another_command", True)
+        if now > opened + duration + grace:
+            return RunStep("end", "close_unconfirmed", True)
+        return RunStep("wait")
+    closed = closing["at"]
+    slack = max(duration * DEVICE_TIMER_OVERSHOOT_FRACTION, timedelta(seconds=10))
+    if closed < opened + duration - slack:
+        # Somebody, or the valve itself, ended it: whoever did may not want the next one either.
+        return RunStep("end", "opening_cut_short")
+    if closed > opened + duration + grace:
+        return RunStep("end", "closed_late")
+    booked = seen["booked_m3"]
+    if booked is None:
+        if now < closed + timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES):
+            return RunStep("wait")
+        return RunStep("end", "opening_not_measured") if seen["measured"] else RunStep("measure")
+    share = seen["share_m3"]
+    if abs(booked - share) > automatic_run.OPENING_VOLUME_TOLERANCE * share:
+        return RunStep("end", "opening_volume_not_as_signed")
+    if last["run_opening"] >= run["opening_count"]:
+        # Its receipt may still be on its way; the owner calls a run complete only with all of them.
+        if last["state"] == "accepted":
+            return RunStep("end", automatic_run.RUN_COMPLETED)
+        return RunStep("end", "opening_not_confirmed") if now >= end else RunStep("wait")
+    if not seen["bound"]:
+        return RunStep("end", "approval_not_standing")
+    soaked = closed + timedelta(seconds=run["soak_sec"])
+    if max(now, soaked) + duration > end:
+        return RunStep("end", "window_over")
+    if now < soaked or last["state"] != "accepted":
+        return RunStep("wait")
+    return RunStep("open", last["run_opening"] + 1)
+
+
+def _run_request(
+    run: dict[str, Any], verb: str, *, key: str, number: int | None = None
+) -> dict[str, Any]:
+    """The command of one opening, or the run's one CLOSE, on the valve and zone it started with."""
+    first = run["openings"][0]["command_payload"]
+    inner = first.get("payload") if isinstance(first.get("payload"), dict) else {}
+    zone = first.get("zone_id") or inner.get("zone_id")
+    body: dict[str, Any] = {"execution_plan_id": run["execution_plan_id"]}
+    if number is not None:
+        body["duration_sec"] = run["opening_duration_sec"]
+        body[automatic_run.OPENING_KEY] = number
+    return {
+        "dispatch_authorization_id": run["dispatch_authorization_id"],
+        "execution_plan_id": run["execution_plan_id"],
+        "decision_id": run["decision_id"],
+        "target_type": "equipment",
+        "target_id": run["actuator_device_id"],
+        "operation_type": automatic_run.OPERATION,
+        "command_payload": {
+            "command": verb,
+            "device_id": run["actuator_device_id"],
+            "field_id": run["field_id"],
+            **({"zone_id": zone} if zone else {}),
+            "payload": body,
+        },
+        "idempotency_key": f"run:{run['dispatch_authorization_id']}:{key}",
+    }
+
+
+async def _see_run(user, run: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+    """What the platform's records say of the run's last opening, and whether it was stopped."""
+    from api.platform_runtime import tenant_connection
+    from shared.actuation_killswitch import FAIL_CLOSED_REASON, is_actuation_halted
+
+    last, device = run["openings"][-1], run["actuator_device_id"]
+    signed = _signed_opening(state.get("constraints"), opening=last)
+    seen: dict[str, Any] = {
+        "window_end": _timestamp(state["planned_end"]),
+        "bound": state.get("bound") is True,
+        "share_m3": signed["planned_volume_m3"],
+        "opened_at": None,
+        "closing": None,
+        "booked_m3": None,
+        "measured": False,
+    }
+    async with tenant_connection(user) as conn:
+        # Since the run started, not since this opening: a stop that was released in between has
+        # stopped the run all the same.
+        halted, why = await is_actuation_halted(
+            conn,
+            str(user.tenant_id),
+            field_id=run["field_id"],
+            valve_id=device,
+            since=_timestamp(run["started_at"]) - timedelta(seconds=60),  # two clocks
+        )
+        if halted and why == FAIL_CLOSED_REASON:
+            raise _Unsettleable("EMERGENCY_STOP_UNREADABLE")  # not a stop: look again
+        seen["stopped"] = halted
+        seen["command"] = await conn.fetchrow(
+            _OPENING_COMMAND_SQL,
+            device,
+            run["execution_plan_id"],
+            str(last["run_opening"]),
+            sorted(OPEN_COMMANDS),
+            _DISPATCH_TRIGGERED_BY,
+        )
+        if seen["command"] is not None:
+            seen["opened_at"] = seen["command"]["device_acked_at"]
+            seen["closing"] = await closing_command(conn, seen["command"]["command_id"])
+            seen["booked_m3"] = await conn.fetchval(
+                _OPENING_MEASURED_SQL, run["execution_plan_id"], str(last["run_opening"])
+            )
+    return seen
+
+
+def _run_alert(run: dict[str, Any], why: str, *, close: bool) -> tuple[str, str, str]:
+    """Severity, title and message for the people of the field — pure."""
+    number, count_ = run["openings"][-1]["run_opening"], run["opening_count"]
+    message = (
+        f"توقّف الريّ الآليّ للحقل {run['field_id']} عند الفتحة {number} من {count_}، والسبب: {why}. "
+        "لن يُستأنف: ما بقي من الماء يحتاج قراراً جديداً."
+    )
+    if not close:
+        return "warning", "توقّف ريّ آليّ قبل اكتماله", message
+    return (
+        "critical",
+        "تحقّق من إغلاق صمّام الريّ",
+        f"{message} لم يتأكّد إغلاق الصمّام {run['actuator_device_id']}: تحقّق منه في الحقل الآن.",
+    )
+
+
+async def _alert_run_stopped(user, run: dict[str, Any], step: RunStep) -> None:
+    from api.platform_runtime import _emit_domain_event, tenant_connection
+
+    severity, title, message = _run_alert(run, step.what, close=step.close)
+    # One alert per run: a pass that is repeated, or a second replica, finds it there. A valve that
+    # may still be open is said even when a milder alert was written before.
+    what = "open" if step.close else "stopped"
+    name = uuid5(NAMESPACE_URL, f"{user.tenant_id}:{run['dispatch_authorization_id']}:{what}")
+    alert_id = f"alr_{name.hex}"
+    async with tenant_connection(user) as conn:
+        added = await conn.fetchval(
+            "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity, title_ar,"
+            " message_ar, status) VALUES ($1, $2::uuid, $3, 'other', $4, $5, $6, 'active')"
+            " ON CONFLICT (alert_id) DO NOTHING RETURNING alert_id",
+            alert_id,
+            str(user.tenant_id),
+            run["field_id"],
+            severity,
+            title,
+            message,
+        )
+        if added:
+            await _emit_domain_event(
+                conn,
+                user,
+                "ALERT_CREATED",
+                "alert",
+                alert_id,
+                {"severity": severity, "alert_type": "other", "field_id": run["field_id"]},
+            )
+
+
+async def _end_run(user, run: dict[str, Any], step: RunStep) -> dict[str, Any]:
+    """Close the valve if it may be open, tell people, then end the run, in that order.
+
+    The run stays on the owner's list until the last step, so a pass that fails in between is
+    simply repeated: the CLOSE and the alert are keyed by the run.
+    """
+    from fastapi import HTTPException
+
+    from api.decision_service_client import end_automatic_run
+    from api.irrigation_automatic_reservation import ask_to_close_a_run, refusal_reason
+
+    tenant_id, authorization = str(user.tenant_id), run["dispatch_authorization_id"]
+    out: dict[str, Any] = {"outcome": "ended", "reason": step.what}
+    unasked: HTTPException | None = None
+    if step.close:
+        try:
+            await ask_to_close_a_run(_run_request(run, "close", key="close"), run=run, user=user)
+            out["close"] = "asked"
+        except HTTPException as exc:
+            # A 4xx is final: the window is over, or a CLOSE was asked for already.
+            out["close"] = f"refused:{refusal_reason(exc.detail) or exc.status_code}"
+            if exc.status_code >= 500 or exc.status_code in (408, 425, 429):
+                unasked = exc
+    if step.what != automatic_run.RUN_COMPLETED:
+        await _alert_run_stopped(user, run, step)
+    if unasked is not None:
+        raise unasked
+    # Refused when another pass asked for one more opening since ``run`` was read: look again.
+    await end_automatic_run(
+        authorization,
+        step.what,
+        tenant_id=tenant_id,
+        ended_by=user.user_id,
+        last_opening=run["openings"][-1]["run_opening"],
+    )
+    return out
+
+
+async def advance_automatic_run(
+    user, run: dict[str, Any], *, now: datetime | None = None
+) -> dict[str, Any]:
+    """Take one live run one step further; what was done, by name."""
+    from fastapi import HTTPException
+
+    from api.irrigation_automatic_reservation import (
+        AutomaticReservationRefused,
+        ask_for_next_opening,
+        refusal_reason,
+    )
+
+    now = now or datetime.now(UTC)
+    tenant_id = str(user.tenant_id)
+    state = await _read_plan_state(run["execution_plan_id"], tenant_id=tenant_id)
+    run = state.get("automatic_run") or run  # the list was read once, before the runs ahead of it
+    if run.get("ended_at"):
+        return {"outcome": "waiting"}
+    seen = await _see_run(user, run, state)
+    step = next_run_step(run, seen, now=now)
+    if step.do == "measure":
+        try:
+            async with asyncio.timeout(SETTLEMENT_RUN_SECONDS):
+                await settle_dispatched_command(user, dict(seen["command"]), state=state, now=now)
+        except _Unsettleable as exc:  # its own records refuse it, now and at the next pass
+            _logger.warning("opening %s not measured: %s", seen["command"]["command_id"], exc)
+        seen = {**await _see_run(user, run, state), "measured": True}
+        step = next_run_step(run, seen, now=now)
+    if step.do == "wait":
+        return {"outcome": "waiting"}
+    if step.do == "end":
+        return await _end_run(user, run, step)
+    try:
+        await ask_for_next_opening(
+            _run_request(run, "open", key=str(step.what), number=step.what),
+            run=run,
+            plan=state,
+            user=user,
+            now=now,
+        )
+    except AutomaticReservationRefused as exc:
+        if exc.status_code >= 500:
+            raise
+        return await _end_run(user, run, RunStep("end", str(exc).lower()))
+    except HTTPException as exc:
+        reason = refusal_reason(exc.detail)
+        if exc.status_code != 409 or reason in _OPENING_NOT_YET:
+            raise
+        return await _end_run(user, run, RunStep("end", reason))
+    return {"outcome": "opening_asked", "run_opening": step.what}
+
+
+async def run_live_automatic_runs(jobs_pool, *, now: datetime | None = None) -> dict[str, int]:
+    """One bounded pass over the tenants' live runs; a run that fails waits for the next pass."""
+    global _FIRST_RUN_TENANT
+    from core.canonical_schemas import UserRole, UserSchema
+
+    from api.decision_service_client import list_live_automatic_runs
+    from api.scheduler import list_sweep_tenant_ids
+
+    counts = {"waiting": 0, "opening_asked": 0, "ended": 0, "failed": 0, "deferred": 0}
+    deadline = time.monotonic() + RUNNER_PASS_SECONDS
+    tenants = sorted(await list_sweep_tenant_ids(jobs_pool, sweep=RUNNER_TASK_NAME))
+    start = _FIRST_RUN_TENANT % len(tenants) if tenants else 0
+    _FIRST_RUN_TENANT = start + 1
+    tenants = tenants[start:] + tenants[:start]
+    for position, tenant_id in enumerate(tenants):
+        if time.monotonic() >= deadline:
+            counts["deferred"] += len(tenants) - position
+            _FIRST_RUN_TENANT = start + position
+            break
+        user = UserSchema(
+            user_id="system-scheduler",
+            tenant_id=tenant_id,
+            role=UserRole.OWNER,
+            name_ar="نظام الجدولة",
+        )
+        try:
+            async with asyncio.timeout(PLAN_STATE_SECONDS):
+                runs = await list_live_automatic_runs(tenant_id=tenant_id)
+        except Exception as exc:  # noqa: BLE001 — one tenant never stops the others
+            counts["failed"] += 1
+            _logger.warning("automatic runs of %s not read: %s", tenant_id, type(exc).__name__)
+            continue
+        first = _NEXT_RUN.pop(tenant_id, None)
+        names = [run["dispatch_authorization_id"] for run in runs]
+        turn = names.index(first) if first in names else 0
+        runs = runs[turn:] + runs[:turn]
+        for number, run in enumerate(runs):
+            if time.monotonic() >= deadline:
+                # Its next pass begins here, after the other tenants had their turn.
+                _NEXT_RUN[tenant_id] = run["dispatch_authorization_id"]
+                counts["deferred"] += len(runs) - number
+                break
+            try:
+                try:
+                    done = await advance_automatic_run(user, run, now=now)
+                except Exception:
+                    if run["age_s"] < RUN_GIVEN_UP_SEC:
+                        raise
+                    done = await _end_run(user, run, RunStep("end", "run_not_followed", True))
+            except Exception as exc:  # noqa: BLE001 — it stays live; the next pass looks again
+                counts["failed"] += 1
+                _logger.warning(
+                    "automatic run %s of %s not advanced: %s %s",
+                    run["dispatch_authorization_id"],
+                    tenant_id,
+                    type(exc).__name__,
+                    exc,
+                )
+                continue
+            counts[done["outcome"]] += 1
+            if done["outcome"] != "waiting":
+                _logger.log(
+                    logging.INFO
+                    if done.get("reason", automatic_run.RUN_COMPLETED)
+                    == automatic_run.RUN_COMPLETED
+                    else logging.WARNING,
+                    "automatic run: tenant=%s field=%s authorization=%s %s",
+                    tenant_id,
+                    run["field_id"],
+                    run["dispatch_authorization_id"],
+                    done,
+                )
+    return counts
+
+
+def register_runner_task(scheduler, cluster_singleton, *, pool_getter=None) -> bool:
+    """Register the runner; False (nothing registered) while it is off."""
+    if not automatic_run.automatic_runner_enabled():
+        return False
+    if not settlement_enabled():
+        # Without it an ended run would keep the well's water for ever.
+        _logger.error(
+            "the automatic irrigation runner needs AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED"
+        )
+        return False
+    _register_sweep(
+        scheduler,
+        cluster_singleton,
+        name=RUNNER_TASK_NAME,
+        interval=float(automatic_run.RUNNER_PERIOD_SEC),
+        sweep=run_live_automatic_runs,
+        pool_getter=pool_getter,
+    )
+    return True
+
+
+def _register_sweep(scheduler, cluster_singleton, *, name, interval, sweep, pool_getter) -> None:
     def _jobs_pool():
         from api import main as platform_main
 
@@ -2869,23 +3287,37 @@ def register_settlement_task(scheduler, cluster_singleton, *, pool_getter=None) 
     # The scheduler's cluster lock keeps a jobs connection and the admission lock every scheduled
     # job of this pool shares, for as long as its function runs. So it covers only the claim of
     # this period; the pass, which asks decision-service over HTTP, runs after both are released.
-    # Two replicas may then overlap, which costs work and nothing else: every write is keyed.
+    # Two passes may then overlap. Every write is keyed, and a run is ended only at the opening the
+    # pass saw (``_end_run``).
     claimed: list[bool] = []
 
     async def _claim() -> None:
         claimed.append(True)
 
-    claim = cluster_singleton(_claim, task_name=SETTLEMENT_TASK_NAME, pool_getter=getter)
+    claim = cluster_singleton(_claim, task_name=name, pool_getter=getter)
 
-    async def _sweep() -> None:
+    async def _run() -> None:
         claimed.clear()
         await claim()
         pool = getter()
         if claimed and pool is not None:
-            await run_settlement_sweep(pool)
+            await sweep(pool)
 
     if hasattr(claim, "bind_period"):
-        _sweep.bind_period = claim.bind_period  # type: ignore[attr-defined]
-    interval = float(os.getenv("AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS", "300"))
-    scheduler.register(SETTLEMENT_TASK_NAME, interval, _sweep)
+        _run.bind_period = claim.bind_period  # type: ignore[attr-defined]
+    scheduler.register(name, interval, _run)
+
+
+def register_settlement_task(scheduler, cluster_singleton, *, pool_getter=None) -> bool:
+    """Register the sweep with the platform scheduler; False (nothing registered) while off."""
+    if not settlement_enabled():
+        return False
+    _register_sweep(
+        scheduler,
+        cluster_singleton,
+        name=SETTLEMENT_TASK_NAME,
+        interval=float(os.getenv("AUTOMATIC_IRRIGATION_SETTLEMENT_SECONDS", "300")),
+        sweep=run_settlement_sweep,
+        pool_getter=pool_getter,
+    )
     return True

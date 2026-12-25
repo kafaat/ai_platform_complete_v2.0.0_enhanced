@@ -155,9 +155,13 @@ class World:
                 float(ago),
             )
 
-    async def end(self, run, reason="emergency_stop", *, tenant=TENANT):
+    async def end(self, run, reason="emergency_stop", *, tenant=TENANT, last=None):
         return await persistence.end_automatic_run(
-            tenant_id=tenant, dispatch_authorization_id=run.auth, reason=reason, ended_by="u-1"
+            tenant_id=tenant,
+            dispatch_authorization_id=run.auth,
+            reason=reason,
+            ended_by="u-1",
+            last_opening=last,
         )
 
     async def state(self, run, *, tenant=TENANT):
@@ -269,6 +273,18 @@ async def test_an_ended_run_never_opens_again(world):
     # Its valve may still be closed under the same authorization, after an opening too.
     closing = await world.ask(run, command="close")
     assert closing["status"] == "ok" and (await world.claim(closing))["status"] == "ok"
+
+
+async def test_a_run_is_not_ended_at_an_opening_it_has_left_behind(world):
+    """Two passes of the runner overlap: the slow one knows nothing of the opening asked since."""
+    run = await world.plan()
+    await world.delivered(await world.ask(run, 1))
+    assert (await world.ask(run, 2))["status"] == "ok"
+    assert await world.end(run, last=1) == refused("automatic_run_has_moved_on")
+    assert (await world.state(run))["automatic_run"]["ended_at"] is None
+    ended = await world.end(run, last=2)
+    assert (ended["status"], ended["replay"]) == ("ok", False)
+    assert (await world.end(run, last=1))["replay"] is True, "ended is ended"
 
 
 async def test_an_opening_claimed_before_the_run_ended_is_answered_with_no_time_left(world):
@@ -555,3 +571,54 @@ async def test_041_can_be_applied_again_and_hands_on_the_runtime_roles_rights(wo
         database.role,
     )
     assert {row[0] for row in rights} == {"SELECT", "INSERT", "UPDATE"}
+
+
+async def test_a_close_is_not_an_opening_of_the_run(world):
+    """Two of three openings and an accepted CLOSE are not a complete run of three."""
+    run = await world.plan()
+    for number in (1, 2):
+        await world.delivered(await world.ask(run, number))
+    closing = await world.ask(run, command="close")
+    await world.delivered(closing)
+    openings = (await world.state(run))["automatic_run"]["openings"]
+    assert [o["run_opening"] for o in openings] == [1, 2]
+    assert closing["execution_request_id"] not in {o["execution_request_id"] for o in openings}
+    assert await world.end(run, "completed") == refused("automatic_run_not_complete")
+
+
+async def test_a_close_of_an_earlier_day_does_not_stop_todays_run(world):
+    earlier, today = await world.plan(field="f-9"), await world.plan()
+    closing = await world.ask(earlier, command="close")
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        await world.admin.execute(
+            "UPDATE decision_execution_requests SET requested_at = now() - interval '1 day'"
+            " WHERE execution_request_id = $1",
+            closing["execution_request_id"],
+        )
+    await world.delivered(await world.ask(today, 1))
+    assert (await world.ask(today, 2))["status"] == "ok"
+
+
+async def test_the_live_runs_are_told_oldest_first(world):
+    runs = [await world.plan(field=f"f-{n}", device=f"act-{n}") for n in (1, 2, 3)]
+    for run, hours in zip(runs, (2, 3, 1), strict=True):
+        assert (await world.ask(run, 1))["status"] == "ok"
+        async with world.admin.transaction():
+            await world.admin.execute("SET LOCAL session_replication_role = replica")
+            await world.admin.execute(
+                "UPDATE decision_automatic_irrigation_runs"
+                " SET started_at = now() - $2 * interval '1 hour'"
+                " WHERE dispatch_authorization_id = $1",
+                run.auth,
+                float(hours),
+            )
+    assert await world.live() == [runs[1].auth, runs[0].auth, runs[2].auth]
+
+
+async def test_the_table_too_has_room_for_one_request_without_a_number(world):
+    """An ordinary plan's only request, or the one CLOSE of a run."""
+    plan = await world.plan(operation="irrigation")
+    await _write_close(world.admin, plan, plan.device)
+    with pytest.raises(asyncpg.UniqueViolationError):
+        await _write_close(world.admin, plan, plan.device)

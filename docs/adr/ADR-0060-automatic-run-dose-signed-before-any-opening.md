@@ -89,8 +89,8 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
    decision type is refused a source, and its net-depth plan is refused on a decision that has one.
    The approval is also refused when the evidence has gone since (next section, 7).
 7. **It opens nothing.** An execution request that opens water under such a plan is refused
-   (`automatic_run_has_no_runner`) until the runner exists: `AUTOMATIC_IRRIGATION_RUNNER_ENABLED` is
-   off by default and nothing sets it yet. A close stays free.
+   (`automatic_run_has_no_runner`) until the runner is switched on: `AUTOMATIC_IRRIGATION_RUNNER_ENABLED`
+   is off by default and nothing sets it, because the owner has not accepted the runner's rules yet. A close stays free.
 
 ## One opening at a time (decision-service migration 041, platform migration v335)
 
@@ -102,7 +102,8 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
   opening admitted while that close was being written is refused when it is claimed.
 - **An authorization has one close.** Asked for before the run started, it stops the start: the run
   needs a new approval, and would have no close left to stop it with. Being written while the run
-  starts, it ends the run all the same, whichever of the two has the earlier time.
+  starts, it stops the run all the same, whichever of the two has the earlier time: no opening of it is
+  handed out. The run counts as live, and holds its water, until somebody ends it.
 - **A run holds its water until it is over**, also when the valve refused an opening. An opening that
   only flow samples call empty keeps the whole hold (`OPENING_ZERO_NOT_PROVEN`), as for a run of one.
   decision-service does not see the confirmed close or the evidence below: the runner must.
@@ -111,13 +112,70 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
   receipt its water would stay held for ever.
 - **An emergency stop is final for a run's opening.** The actuator refuses it with a receipt instead of
   keeping it queued, or it would open when the switch is released. A switch nobody can read is not an
-  engaged one: that opening waits. A stop that covers one field or valve already refused by receipt.
+  engaged one: at the first look that opening waits, and at the two later ones it is refused for good.
+  A stop that covers one field or valve already refused by receipt.
   A stop engaged after the opening was asked for refuses it even if it was released, or ran out,
   before the actuator looked; so does one that was on at that moment and ran out since. One released
   before the opening was asked for does not, nor one that was on then and was released by hand before
   the actuator looked, because the row does not say when: whoever asks for the next opening must end
   the run when a stop is engaged.
 - **What each opening used is recorded by itself** (v335), so the balance knows the water at once.
+
+## The runner (PROPOSED: the owner has not accepted these rules)
+
+A person starts a run with one execution request, which is always its first opening. From there the
+platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs`) and does one thing:
+
+| It sees | It does |
+|---|---|
+| an opening on its way, still open, soaking, or waiting for the meter's last reading (10 min) | waits |
+| the last opening confirmed open, confirmed closed after its signed length, measured within 15 % of its share, and soaked | asks for the next one |
+| the same for the last opening of the run | ends the run, `completed` |
+| anything else | ends the run by name; the rest of the dose needs a new decision and approval |
+
+- **What ends it early:** an emergency stop engaged at any time since the run started, also one released
+  since (`emergency_stop`); an opening the device had not confirmed when a pass looked more than 120 s
+  after it was handed out, or refused; a close not confirmed within 120 s of the signed length
+  (`close_unconfirmed`), or confirmed later than that (`closed_late`); an opening that was cut short, not
+  measured, or not what was signed; an approval that no longer stands; a window with no room for one more
+  opening; and water the decision did not know of: a manual irrigation, a run of the valve route, another
+  command that opened the valve, a farm-ledger water record, or a balance or a day's irrigation a person
+  stated, all since the decision was made (less 60 s, since two clocks are compared). A farm-ledger record
+  counts when it was last changed, whatever changed. The same water also refuses the start. It is asked for every field, with or without a well. A reservation that
+  was released or settled between two openings ends the run too (`run_water_no_longer_held`).
+- **Measured is not booked.** On a day whose balance a person stated, the field's ledger cannot take a
+  verified volume. The run goes on with it all the same, and the well is settled with it. The field then
+  waits for a person's balance before its next automatic dose, as after any other run.
+- **Ending it early**, in this order: ask the valve to close, when it may be open; tell people, with one
+  alert per run, critical when the close is in doubt and naming the valve to go and look at (a critical one
+  is also written after a milder one); then end the run. A pass that fails in between is repeated and
+  writes nothing twice.
+- **Two passes may overlap** (two replicas, or a pass longer than 30 s). Each reads the run again before it
+  acts, and decision-service ends a run only at the last opening the pass knew of
+  (`automatic_run_has_moved_on`), so a slow pass cannot end a run whose next opening it never saw.
+- **What it cannot read, it waits for**: decision-service, the database, or the emergency stop. The valve
+  closes by its own timer meanwhile. A run that no pass could advance for 25 hours is ended.
+- **Values:** 15 % (`OPENING_VOLUME_TOLERANCE`), 120 s twice, 30 s. All in the same file as the others.
+
+Limits, stated so that nobody relies on more:
+
+- The window check at sealing does not count the 10 minutes in which each opening is measured. A run
+  with a tight window ends as `window_over` with some of its dose not given.
+- The actuator must send a CLOSE at the end of each opening (`FEATURE_ACTUATOR_END_CLOSE`, off by
+  default). Without it every run ends after its first opening, as `close_unconfirmed`.
+- Rain since the decision does not end a run. That waits for the owner.
+- Every pass asks decision-service once for each tenant that has a field: about 60 ms each on the test
+  machine. After 25 s a pass starts no further run; the next one begins with the tenants, and in the
+  tenant it stopped at with the run, that were left out. One run may take 15 s more. A tenant's 200 oldest
+  live runs are followed.
+- After the window has closed, or once the approval no longer stands, decision-service refuses the runner's
+  CLOSE too. The alert is what is left.
+- Somebody else's command that opens the valve while the soil soaks ends the run with a warning and no
+  CLOSE: it may be a person's own irrigation.
+- Switching the runner off in the middle of a run leaves the run live and tells nobody. The valve closes by
+  its own timer, and the hold on the well is settled once the window is over.
+- An alert is one row and one event. Whether it reaches a phone at night is the notification agent's work.
+- No device was run.
 
 ## Where the evidence is recorded (migration v321)
 
@@ -231,8 +289,8 @@ therefore the first proof a valve can get.
   same day: record a new flow test, which replaces every older proof once a specialist approves it,
   or register the new valve as a new row, which starts without proof. Until the new test is
   approved the old proof still counts, so withdraw the old test, if there is one, first.
-- The window check counts openings and soaks, not the time to confirm each close. The runner (S5)
-  must stop at the window's end.
+- The window check counts openings and soaks, not the time to confirm and measure each opening. The
+  runner stops at the window's end.
 - The flow is the average of one run. Pressure that changes during a longer run is not modelled; the
   meter at settlement is what says how much was delivered.
 - The meter wins over flow x time when they disagree (ADR-0049), and is accepted as proof here too.
@@ -267,8 +325,8 @@ therefore the first proof a valve can get.
   off the execution request is refused with `automatic_run_has_no_runner`. A definitive refusal
   releases the reservation and does not book any water.
 - Two runs for one field and deficit may both be approved and planned. The reservation's
-  second-dose check still applies to well fields. A future runner must also cover fields
-  without an aquifer reservation and must verify today's balance before it opens a valve.
+  second-dose check applies to well fields when the reservation is on, and to every field before
+  each opening of a sealed run once the runner is.
 - **Settlement of several openings (S4).** Each opening is recorded and booked in the water balance by
   itself (v335), with an equal share of the signed volume. The well's hold is one and stays whole while
   the run is live, because the next opening relies on it. It is settled once, with the sum, when
@@ -306,8 +364,8 @@ therefore the first proof a valve can get.
   gets no answer at all, so an older actuator cannot open a run unchecked. Switch it on at the
   platform before decision-service. The new actuator needs the new platform: an older one refuses the
   two new names in the request, and every automatic opening waits.
-  Item 7 is only half covered: the water source is read again, the field's water state and what was
-  already delivered are not. They wait for the owner's rules on what stops a run.
+  Of item 7 the water source is read again there too. The field's water, and what was already
+  delivered, are read by the runner before it asks ("The runner").
 - **Rolling v321 back is refused** while a flow test or soak exists, or once any valve has changed its
   actuator, field or name: that time is kept nowhere else, and after a later re-apply an old proof would
   count again. The older code runs with v321 in place, so roll back the code and leave the schema.

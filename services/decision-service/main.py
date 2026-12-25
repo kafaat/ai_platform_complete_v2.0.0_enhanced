@@ -1800,6 +1800,8 @@ async def execute_authorized_dispatch(
 
 class AutomaticRunEndIn(BaseModel):
     reason: str = Field(pattern=r"^[a-z][a-z0-9_]{2,63}$")
+    #: The last opening the caller knows of: a run that has gone on since is not ended.
+    last_opening: int | None = Field(default=None, ge=1, strict=True)
 
 
 @app.post("/v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end")
@@ -1824,6 +1826,7 @@ async def end_automatic_irrigation_run(
         dispatch_authorization_id=dispatch_authorization_id,
         reason=payload.reason,
         ended_by=ended_by,
+        last_opening=payload.last_opening,
     )
     if result.get("status") == "not_found":
         raise HTTPException(status_code=404, detail="automatic run not found")
