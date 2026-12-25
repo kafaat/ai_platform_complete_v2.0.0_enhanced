@@ -1311,6 +1311,7 @@ async def test_a_report_may_not_take_measured_water_out_of_the_balance(farm):
             assert detail["error"] == "irrigation_below_measured_water"
             assert detail["booked_mm"] == pytest.approx(stored, abs=0.006)
             assert await farm.ledger(key, day) == row
+        await report(key, day, 409, irrigation_mm=0, depletion_mm=None)  # states no balance
         await report(key, day, irrigation_mm=stored)
         await report(key, day, irrigation_mm=stored + 3)
         assert (await farm.ledger(key, day))["irrigation_mm"] == pytest.approx(stored + 3)
@@ -1322,8 +1323,8 @@ async def test_a_report_may_not_take_measured_water_out_of_the_balance(farm):
 
 # ── the owner's layout: two pivots of 50 ha of wheat, 80 ha of other fields ──────────────────
 class PivotFarm(Farm):
-    """A and C are the pivots, on two wells of one source. Their sand holds 50 mm in a metre and
-    the young wheat roots 0.3 m deep: 15 mm, of which 7.5 may be used before it is stressed.
+    """A and C are the pivots, on two wells of one source, in young wheat on sand that holds 30 mm
+    in a metre: a small dose, often.
 
     7.5 mm depleted, 80 % of it refilled: 6 mm net, 7.5 gross, 3750 m3 on 50 ha. At the 240 m3/h
     each valve was measured to pass that is 56 250 s: 32 openings of 1757 s, 300 s apart.

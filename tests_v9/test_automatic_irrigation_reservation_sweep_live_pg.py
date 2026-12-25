@@ -2182,6 +2182,11 @@ async def test_an_opening_that_seems_empty_is_not_hidden_in_the_sum(well, monkey
     run.end()
     item = await run.sweep()
     assert (item["outcome"], item["reasons"]) == ("held", ["OPENING_ZERO_NOT_PROVEN#2"])
+    assert not await well.admin.fetchval(
+        "SELECT count(*) FROM events WHERE tenant_id = $1::uuid"
+        " AND event_type = 'irrigation.execution.completed'",
+        well.tenant,
+    ), "nor is it told to the learning loop as a run that delivered less"
     assert await well.states(run.req) == ["reserved", "reserved"]
     assert (await _balance(well.ctx))[0] == 0
 
@@ -2573,6 +2578,8 @@ async def test_a_finished_run_is_learned_from_once_and_as_a_whole(sealed_run, we
     run = sealed_run
     await run.start()
     await run.opens(_ago(60), m3=41)
+    await well.sweep()
+    assert await _completions(run) == [], "nothing is missing, but the run is not over"
     assert await run.passes() == {"opening_asked": 1}
     await well.sweep()
     assert await _completions(run) == [], "one opening is not the irrigation"
@@ -2685,6 +2692,46 @@ async def test_the_completion_of_a_run_only_points_to_its_bookings(sealed_run, w
         )
     assert alone == {"status": "blocked", "reason": "SEALED_RUN_IS_CLOSED_AS_A_WHOLE"}
     assert (await _learned(run, event))[0] == ["completed"]
+
+
+async def test_two_passes_at_once_report_a_run_once(sealed_run, well):
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(well.rt, "_report_finished_runs", _nothing)
+        await well.sweep()  # books the opening
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+
+    async def report():
+        async with tenant_connection(well._user()) as conn:
+            return await well.rt._emit_run_completion(conn, **said)
+
+    async with tenant_connection(well._user()) as conn:
+        assert await well.rt._emit_run_completion(conn, **said) is True
+        first = await conn.fetchval("SELECT pg_backend_pid()")
+        second = asyncio.create_task(report())
+        for _ in range(100):
+            if await well.admin.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted"
+                " AND $1 = ANY(pg_blocking_pids(l.pid)))",
+                first,
+            ):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("the second pass did not wait for the first")
+    assert await second is False
+    assert len(await _completions(run)) == 1
+
+
+async def _nothing(*_a, **_k):
+    return None
 
 
 async def test_a_run_waits_for_decision_service_and_is_then_reported(sealed_run, well, monkeypatch):

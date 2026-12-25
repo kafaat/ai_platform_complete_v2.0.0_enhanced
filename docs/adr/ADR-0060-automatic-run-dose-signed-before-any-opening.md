@@ -212,8 +212,27 @@ platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs
 - **Values:** 15 % (`OPENING_VOLUME_TOLERANCE`), 120 s twice, 30 s and 0.2 of ET0
   (`EFFECTIVE_RAIN_ET0_SHARE`). All in the same file as the others.
 
+**What follows a run that is over.** The settlement pass (`AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED`) tells the
+learning loop of the run once, as a whole: one `irrigation.execution.completed` for the plan, when the run is
+over and every opening that may have run is booked in the field's ledger. One opening is not the irrigation, so
+it says nothing by itself and cannot be closed by itself. The event only points: the learning worker reads
+the bookings again, checks each opening as it checks a run of one, and keeps one closure with their sum.
+A run that was stopped carries `RUN_ENDED_EARLY:<reason>`, so that the water it was not allowed to give is not
+read as water the valve could not give. An opening with no booking keeps the whole run untold; the
+pass asks again for 7 days after its last opening was recorded. A run that opened nothing is told to nobody.
+
+**A person's report cannot take a run out of the balance.** The day's reported water is its total, and
+the daily "no irrigation today" used to replace what the meter had booked that day. Water below the sum
+booked for that day, by automatic runs and verified manual ones, is now refused (409,
+`irrigation_below_measured_water`) with the booked depth. Who knows the meter is wrong states the day's
+depletion instead, and is believed. A report sent before the run is booked is added to, as before.
+
 Limits, stated so that nobody relies on more:
 
+- The well's reservation holds a run's volume spread evenly over its window, not the flow of its valve: two
+  valves of 240 m3/h with 187.5 m3/h reserved each may open together on a pump that gives 400
+  (`FARM180-SEALED-RUN-RESERVES-ITS-AVERAGE-FLOW-01`). Until that is checked, do not let two runs share a pump
+  that cannot feed both valves at once.
 - The window check at sealing does not count the 10 minutes in which each opening is measured. A run
   with a tight window ends as `window_over` with some of its dose not given.
 - The actuator must send a CLOSE at the end of each opening (`FEATURE_ACTUATOR_END_CLOSE`, off by

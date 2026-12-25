@@ -90,7 +90,7 @@ async def _refuse_less_than_booked(conn, user, field_id: str, norm: dict, column
     depletion, which carries no such doubt. Asked after the row is written and so locked: a run
     booked meanwhile is seen.
     """
-    if "irrigation_mm" not in columns or "depletion_mm" in columns:
+    if "irrigation_mm" not in columns or norm["depletion_mm"] is not None:
         return
     booked = await conn.fetchval(
         BOOKED_WATER_OF_DAY_SQL, str(user.tenant_id), field_id, norm["ledger_date"]
@@ -177,7 +177,7 @@ async def upsert_water_ledger(
                 conn, field_id=field_id, entry=norm, columns=columns, before=before
             )
     except HTTPException:
-        raise  # 404 (حقل خارج المستأجِر) يصعد كما هو
+        raise  # 404 (حقل خارج المستأجِر) و409 (أقلّ من المقيس) يصعدان كما هما
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق (لا ادّعاء حفظ)
         raise _db_unavailable("حفظ قيد الدفتر", e) from e
     return {

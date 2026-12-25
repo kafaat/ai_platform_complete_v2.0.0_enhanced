@@ -715,13 +715,14 @@ def test_automatic_delivery_retains_measured_depth_and_unknown_response():
     assert "NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT" in evidence.reason_codes
 
 
-def _opening(number, m3, **booking):
+def _opening(number, m3, observations=None, **booking):
     """The delivery of one opening of a sealed run."""
     from dataclasses import replace
 
     plan, booked = _delivery()
     plan = replace(plan, run_opening=number, plan_digest=f"{number:064x}")
-    truth = _truth(observations=_meter(1000, 1000 + m3), plan=plan)
+    metered = _meter(1000, 1000 + m3) if observations is None else observations
+    truth = _truth(observations=metered, plan=plan)
     event = aa.as_applied_truth_to_water_ledger_event(truth)
     return plan, {
         **booked,
@@ -760,6 +761,11 @@ def test_a_sealed_run_is_the_sum_of_its_openings():
         openings[::-1], signed_openings=2, end_reason="completed"
     )
     assert turned.source_digests != done.source_digests
+    flows = [_obs("flow", minute, 50.0, 40 + minute) for minute in (5, 10, 20, 25)]
+    mixed, booking = build_automatic_run_evidence(
+        [openings[0], _opening(2, None, flows)], signed_openings=2, end_reason="completed"
+    )
+    assert mixed.volume_quality == booking["volume_quality"] == "derived_flow_time"
 
 
 @pytest.mark.parametrize(
