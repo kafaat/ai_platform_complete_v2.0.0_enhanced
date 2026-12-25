@@ -52,6 +52,7 @@ from api.water_ledger_compute import (
     parse_ledger_date,
     row_to_ledger_entry,
 )
+from api.water_ledger_inputs import BOOKED_WATER_OF_DAY_SQL
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,34 @@ class WaterLedgerUpsertRequest(BaseModel):
     stage: str | None = None
     decision: str | None = None
     confidence: float | None = None
+
+
+async def _refuse_less_than_booked(conn, user, field_id: str, norm: dict, columns) -> None:
+    """A day's reported water is its total, so it may not be less than what was measured on it.
+
+    The daily «no irrigation today» would otherwise take a metered run out of the balance, and the
+    next advice would irrigate for it again. Whoever knows better than the meter states the day's
+    depletion, which carries no such doubt. Asked after the row is written and so locked: a run
+    booked meanwhile is seen.
+    """
+    if "irrigation_mm" not in columns or "depletion_mm" in columns:
+        return
+    booked = await conn.fetchval(
+        BOOKED_WATER_OF_DAY_SQL, str(user.tenant_id), field_id, norm["ledger_date"]
+    )
+    if (norm["irrigation_mm"] or 0) + 1e-3 < booked:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "irrigation_below_measured_water",
+                "booked_mm": round(booked, 2),
+                "message_ar": (
+                    f"سُجِّل لهذا اليوم ريٌّ مقيس قدره {booked:.1f} مم، ولا يُستبدَل برقمٍ أقلّ. "
+                    "إن رُوي الحقل زيادةً عليه فأدخِل مجموع اليوم كلّه، وإن كان القياس خطأً فأدخِل "
+                    "استنزاف اليوم المقيس."
+                ),
+            },
+        )
 
 
 @router.post("/api/v1/fields/{field_id}/water-ledger")
@@ -143,6 +172,7 @@ async def upsert_water_ledger(
                 AUTO_CREATED_BY,
                 user.user_id,
             )
+            await _refuse_less_than_booked(conn, user, field_id, norm, columns)
             chain = await carry_entry(
                 conn, field_id=field_id, entry=norm, columns=columns, before=before
             )

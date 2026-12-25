@@ -37,6 +37,7 @@ import time
 import uuid
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -61,6 +62,7 @@ from test_manual_irrigation_reservation_live_pg import (  # noqa: E402
     manual_live,  # noqa: F401 — fixture
 )
 
+from shared import automatic_irrigation_run as automatic_run  # noqa: E402
 from tests_v9.test_automatic_as_applied_producer_live_pg import _TZ, _local_noon  # noqa: E402
 from tests_v9.test_automatic_irrigation_reservation_sweep_live_pg import WellWorld  # noqa: E402
 from tests_v9.test_automatic_settlement_sweep_live_pg import (  # noqa: E402
@@ -74,6 +76,7 @@ UTC = dt.UTC
 HOUR = 60 * MIN
 MANUAL = "/api/v1/irrigation/engineering"
 JWT_SECRET = "farm180-journey-" + uuid.uuid4().hex
+RUN_FLAGS = (automatic_run.FLAG, automatic_run.RUNNER_FLAG)
 
 # ── the hand calculation ────────────────────────────────────────────────────────────────────
 # 1 mm over 1 ha is 10 m3. A field stores what infiltrates: gross mm x its efficiency (0.80).
@@ -139,6 +142,8 @@ def signed_identities():
         mp.setenv("JWT_SECRET", JWT_SECRET)
         mp.setenv("DECISION_REQUIRE_SIGNED_APPROVER", "true")
         mp.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "true")  # production's default
+        for flag in RUN_FLAGS:  # read by the decision-service process when it starts
+            mp.setenv(flag, "true")
         yield JWT_SECRET
 
 
@@ -379,8 +384,9 @@ class Farm(WellWorld):
         assert response.status_code == expect, (path, response.status_code, response.text[:600])
         return response.json()
 
-    async def measured_soil(self):
+    async def measured_soil(self, *, capacity=0.27, wilting=0.12):
         """The farm gets what the product prefers: a measured soil profile and a root policy."""
+        self.soil = {"field_capacity": capacity, "wilting_point": wilting, "infiltration": 20}
         from api import canonical_root_zone_profile, canonical_water_state
 
         self.mp.setattr(canonical_water_state, "get_weather_forecast", self._forecast)
@@ -404,9 +410,7 @@ class Farm(WellWorld):
                 {
                     "depth_from_cm": 0,
                     "depth_to_cm": 150,
-                    "field_capacity": {"value": 0.27, **measured},
-                    "wilting_point": {"value": 0.12, **measured},
-                    "infiltration": {"value": 20, **measured},
+                    **{name: {"value": value, **measured} for name, value in self.soil.items()},
                 }
             ],
         }
@@ -442,7 +446,7 @@ class Farm(WellWorld):
         return {**done, "body": body, "path": path}
 
     async def authorize(
-        self, key, decision_id, review, *, mm=None, start, end, zones=None, evidence="w1"
+        self, key, decision_id, review, *, mm=None, start, end, zones=None, evidence="w1", plan=None
     ) -> dict:
         """The plan of an approved decision and the authorization to dispatch it."""
         lineage = review["candidate_lineage_id"]
@@ -456,6 +460,7 @@ class Farm(WellWorld):
             "required_resources": [{"type": "irrigation_device", "target_id": self.valves[key]}],
             "constraints": {"max_irrigation_mm": mm} if mm else {},
             "idempotency_key": f"p-{decision_id}",
+            **(plan or {}),
         }
         plan_path = f"/api/v1/decisions/{decision_id}/execution-plan"
         plan = await self.call("approver", "POST", plan_path, plan_body)
@@ -476,6 +481,7 @@ class Farm(WellWorld):
             "decision_id": decision_id,
             "plan_id": plan["execution_plan_id"],
             "authorization_id": done["dispatch_authorization_id"],
+            "operation": plan_body["operation_type"],
             "steps": [(plan_path, plan_body, "approver"), (path, body, "authorizer")],
         }
 
@@ -495,7 +501,7 @@ class Farm(WellWorld):
             "decision_id": req["decision_id"],
             "target_type": "equipment",
             "target_id": req["device"],
-            "operation_type": "irrigation",
+            "operation_type": req["operation"],
             "command_payload": command | ({"zone_id": zone} if zone else {}),
             "idempotency_key": f"x-{req['decision_id']}-{verb}",
         }
@@ -715,13 +721,14 @@ class Farm(WellWorld):
 
         assert await run_water_ledger_once(self.jobs_pool) >= len(self.fields)
 
-    async def report_no_other_water(self, key):
+    async def report_no_other_water(self, key, expect=200):
         self.carried.append("no_other_water_today")
-        await self.call(
+        return await self.call(
             "operator",
             "POST",
             f"/api/v1/fields/{self.fields[key]}/water-ledger",
             {"ledger_date": _today().isoformat(), "irrigation_mm": 0},
+            expect=expect,
         )
 
     async def completions(self, plan_id) -> list:
@@ -731,6 +738,18 @@ class Farm(WellWorld):
             " AND $2 IN (entity_id, payload ->> 'execution_plan_id')",
             self.ctx["tenant"],
             plan_id,
+        )
+
+    async def envelope(self, event) -> dict:
+        """The event as the outbox hands it to the learning worker."""
+        from api.event_bus import outbox_envelope
+
+        return outbox_envelope(
+            await self.admin.fetchrow(
+                "SELECT e.*, o.nats_subject FROM events e JOIN event_outbox o USING (event_id)"
+                " WHERE e.event_id::text = $1",
+                event["event_id"],
+            )
         )
 
     async def decision_row(self, req) -> dict:
@@ -1253,7 +1272,6 @@ async def test_a_successful_automatic_run_cannot_be_recorded_as_a_success(farm):
 
 
 async def test_a_settled_automatic_run_tells_the_learning_worker(farm):
-    from api.event_bus import outbox_envelope
     from workers.canonical_execution_learning_worker import handle_envelope
 
     await farm.budget(SHARE_M3)
@@ -1261,16 +1279,333 @@ async def test_a_settled_automatic_run_tells_the_learning_worker(farm):
     await farm.tick()
     assert len(await farm.booked(run)) == 1
     (event,) = await farm.completions(run["plan_id"])
-    envelope = outbox_envelope(
-        await farm.admin.fetchrow(
-            "SELECT e.*, o.nats_subject FROM events e JOIN event_outbox o USING (event_id)"
-            " WHERE e.event_id::text = $1",
-            event["event_id"],
-        )
-    )
+    envelope = await farm.envelope(event)
     assert envelope["payload"]["source"] == "automatic"
     answers = [await handle_envelope(farm.app_pool, envelope) for _ in range(2)]
     assert [a["status"] for a in answers] == ["completed", "replayed"]
+
+
+async def test_a_report_may_not_take_measured_water_out_of_the_balance(farm):
+    """A's valve run of yesterday and B's manual irrigation of today are booked. Who says the day
+    had less is told so; who says it had more, or states the depletion itself, is believed."""
+    await farm.budget(SHARE_M3)
+    await _irrigate_a(farm)
+    await farm.tick()
+    execution = await farm.manual_plan()
+    await farm.manual(execution, "approved")
+    await farm.run_by_hand(execution, B_M3)
+
+    async def report(key, days_ago, expect=200, **figures):
+        day = (_today() - dt.timedelta(days=days_ago)).isoformat()
+        path = f"/api/v1/fields/{farm.fields[key]}/water-ledger"
+        return await farm.call(
+            "operator", "POST", path, {"ledger_date": day, **figures}, expect=expect
+        )
+
+    booked = {"A": (await farm.ledger("A", 1), 1), "B": (await farm.ledger("B", 0), 0)}
+    for key, (row, day) in booked.items():
+        stored = row["irrigation_mm"]
+        assert stored > 0.5
+        for less in (0, None, stored - 0.01):
+            detail = (await report(key, day, 409, irrigation_mm=less, stage="mid"))["detail"]
+            assert detail["error"] == "irrigation_below_measured_water"
+            assert detail["booked_mm"] == pytest.approx(stored, abs=0.006)
+            assert await farm.ledger(key, day) == row
+        await report(key, day, irrigation_mm=stored)
+        await report(key, day, irrigation_mm=stored + 3)
+        assert (await farm.ledger(key, day))["irrigation_mm"] == pytest.approx(stored + 3)
+    await report("A", 1, irrigation_mm=0, depletion_mm=61)
+    assert (await farm.ledger("A", 1))["depletion_mm"] == 61
+    await report("A", 0, irrigation_mm=0)  # another day of the same field
+    await report("C", 1, irrigation_mm=0)  # the same day of another field
+
+
+# ── the owner's layout: two pivots of 50 ha of wheat, 80 ha of other fields ──────────────────
+class PivotFarm(Farm):
+    """A and C are the pivots, on two wells of one source. Their sand holds 50 mm in a metre and
+    the young wheat roots 0.3 m deep: 15 mm, of which 7.5 may be used before it is stressed.
+
+    7.5 mm depleted, 80 % of it refilled: 6 mm net, 7.5 gross, 3750 m3 on 50 ha. At the 240 m3/h
+    each valve was measured to pass that is 56 250 s: 32 openings of 1757 s, 300 s apart.
+    """
+
+    AREAS = {"A": 50.0, "C": 50.0, "B": 40.0, "D": 20.0, "E": 20.0}
+    PEOPLE = {**Farm.PEOPLE, "technician": "manager"}
+    PIVOT_M3, OPENINGS, OPENING_SEC, SOAK_SEC = 3750.0, 32, 1757, 300
+
+    async def commission(self, key):
+        """What a valve needs before its first automatic run: its flow, measured by one person
+        and approved by another, and the soak an agronomist sets."""
+        from api.platform_runtime import tenant_connection
+        from api.routers import rbac
+        from core.canonical_schemas import UserRole, UserSchema
+
+        now, path = dt.datetime.now(UTC), f"{MANUAL}/commissioning/certificates"
+        owner = UserSchema(
+            user_id=_id("owner"), tenant_id=self.tenant, role=UserRole.OWNER, name_ar="u"
+        )
+        async with tenant_connection(owner) as conn:
+            await rbac.grant_specialty(
+                conn, owner, _id("agronomist"), "irrigation", reason="farm180 agronomist"
+            )
+        await self._planted(  # a valve that stood there before its flow was measured
+            "INSERT INTO irrigation_valves (valve_id, tenant_id, name, field_id, device_id,"
+            " created_at) VALUES ($1, $2::uuid, $1, $3, $1, now() - interval '1 year')",
+            self.valves[key],
+            self.tenant,
+            self.fields[key],
+        )
+
+        async def record(person, name, **body):
+            self.platform.headers["Idempotency-Key"] = str(uuid.uuid4())
+            try:
+                return await self.call(person, "POST", path, {"record": name, **body})
+            finally:
+                del self.platform.headers["Idempotency-Key"]
+
+        test = await record(
+            "technician",
+            "valve_flow_test",
+            valve_id=self.valves[key],
+            measured_volume_m3=60.0,
+            duration_sec=900,
+            instrument="portable ultrasonic meter",
+            tested_at=(now - MIN / 60).isoformat(),
+        )
+        await record(
+            "agronomist",
+            "valve_flow_approval",
+            record_id=test["record_id"],
+            content_digest=test["content_digest"],
+        )
+        await record(
+            "agronomist",
+            "field_soak",
+            field_id=self.fields[key],
+            soak_sec=self.SOAK_SEC,
+            reason="sand, no runoff",
+        )
+
+    async def _moved(self, *changes):
+        """Times in decision-service's own rows, moved into the past instead of waited for."""
+        conn = await asyncpg.connect(self.decision_dsn)
+        try:
+            async with conn.transaction():
+                await conn.execute("SET LOCAL session_replication_role = replica")
+                for sql, *args in changes:
+                    await conn.execute(sql, *args)
+        finally:
+            await conn.close()
+
+    async def a_night_ago(self, req):
+        """The run needs 18 hours: what was approved just now is moved 19 hours back."""
+        back = dt.timedelta(hours=19)
+        await self._moved(
+            (
+                "UPDATE decision_execution_plans SET planned_start = planned_start - $2::interval,"
+                " planned_end = planned_end - $2::interval, constraints = constraints ||"
+                " jsonb_build_object('valid_from', planned_start - $2::interval,"
+                " 'valid_until', planned_end - $2::interval) WHERE execution_plan_id = $1",
+                req["plan_id"],
+                back,
+            ),
+            (
+                "UPDATE decision_record SET created_at = created_at - $2::interval"
+                " WHERE decision_id = $1",
+                req["decision_id"],
+                back,
+            ),
+            (
+                "UPDATE decision_reviews SET reviewed_at = reviewed_at - $2::interval"
+                " WHERE decision_id = $1",
+                req["decision_id"],
+                back,
+            ),
+        )
+
+    async def opening(self, key, req, number, at, m3):
+        """One opening of a pivot: confirmed by its valve at ``at``, closed, metered."""
+        state = await self.rt._read_plan_state(req["plan_id"], tenant_id=self.tenant)
+        asked = state["automatic_run"]["openings"][-1]
+        assert asked["run_opening"] == number
+        command = {
+            "tenant": self.tenant,
+            "device": self.valves[key],
+            "command_id": asked["execution_request_id"],
+        }
+        await self.device_ack(command, at)
+        await self._moved(
+            (
+                "UPDATE decision_execution_delivery_attempts SET claimed_at = $2"
+                " WHERE execution_request_id = $1",
+                asked["execution_request_id"],
+                at - MIN / 30,
+            )
+        )
+        closed = at + dt.timedelta(seconds=self.OPENING_SEC)
+        closing = SimpleNamespace(
+            tenant_id=self.tenant, execution_plan_id=req["plan_id"], run_opening=None
+        )
+        await self.command(closing, "close", closed, device=self.valves[key])
+        for when, total in ((at - MIN, number - 1), (closed + MIN, number)):
+            await self.reading(
+                "water_meter_total", 1000.0 + total * m3, "m3", when, device=self.meters[key]
+            )
+
+    async def runner(self) -> dict[str, int]:
+        counts = await self.rt.run_live_automatic_runs(self.jobs_pool)
+        return {name: number for name, number in counts.items() if number}
+
+    async def sealed(self, key, hours=20) -> tuple[dict, dict]:
+        """Advice sealed as a run of openings, approved, planned and authorized by its people."""
+        now = dt.datetime.now(UTC)
+        window = {
+            "season_id": self.seasons[key],
+            "valid_from": now.isoformat(),
+            "valid_until": (now + hours * HOUR).isoformat(),
+        }
+        advice = await self.advice(key, submit=True, automatic_execution=window)
+        assert advice.get("approval_state") == "pending_approval", advice
+        value = json.loads((await self.queued(advice["decision_id"]))["decision_value"])
+        source = value["automatic_execution_source"]
+        review = await self.review(advice["decision_id"])
+        bodies = ("flow_evidence", "soak_evidence", "water_truth")
+        req = await self.authorize(
+            key,
+            advice["decision_id"],
+            review,
+            start=dt.datetime.fromisoformat(source["valid_from"]),
+            end=dt.datetime.fromisoformat(source["valid_until"]),
+            plan={
+                "operation_type": automatic_run.OPERATION,
+                "target_zone_ids": [],
+                "constraints": {k: v for k, v in source.items() if k not in bodies},
+                "required_resources": [{"device_id": source["actuator_device_id"]}],
+            },
+        )
+        return source, req
+
+
+@pytest.fixture
+async def pivots(monkeypatch, signed_identities, decision_service, weather_service, manual_live):  # noqa: F811
+    from api import scheduler
+
+    for flag in ("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", *RUN_FLAGS):
+        monkeypatch.setenv(flag, "true")
+    async with PivotFarm(monkeypatch, decision_service, weather_service, manual_live) as live:
+        await live.measured_soil(capacity=0.08, wilting=0.05)
+        await live.admin.execute(
+            "UPDATE seasons SET sowing_date = $2 WHERE tenant_id = $1",
+            live.ctx["tenant"],
+            _today() - dt.timedelta(days=10),
+        )
+        await live.admin.execute(
+            "UPDATE water_ledger SET depletion_mm = 7.5 - 1.5 * ($2::date - ledger_date),"
+            " deficit_mm = 7.5 - 1.5 * ($2::date - ledger_date), etc_mm = 1.5, taw_mm = 15,"
+            " raw_mm = 7.5, created_at = now() - interval '2 days', updated_at = now()"
+            " - interval '2 days' WHERE field_id = ANY($1::text[])",
+            [live.fields["A"], live.fields["C"]],
+            min(_today(), dt.datetime.now(UTC).date()) - dt.timedelta(days=1),
+        )
+        live.meters = {"A": live.meter, "C": f"{live.meter}-c"}
+        await live.add_device(
+            live.meters["C"], "water_meter", live.tenant, live.fields["C"], live.valves["C"]
+        )
+        live.first_opening = dt.datetime.now(UTC) - 18.9 * HOUR
+        named = scheduler.list_sweep_tenant_ids
+
+        async def ours(pool, *, sweep):  # a shared database keeps other tests' tenants
+            return sorted({live.tenant} & set(await named(pool, sweep=sweep)))
+
+        monkeypatch.setattr(scheduler, "list_sweep_tenant_ids", ours)
+        for key in ("A", "C"):
+            await live.commission(key)
+        yield live
+
+
+async def test_two_pivots_are_irrigated_by_one_approval_each_until_the_next_advice(pivots):
+    """The whole loop of a large field: one approval, 32 openings the product asks for by itself,
+    each measured by the pivot's own meter, one settlement, and an advice that knows the water."""
+    from workers.canonical_execution_learning_worker import handle_envelope
+
+    farm, used = pivots, {"A": 116.0, "C": 118.0}
+    await farm.budget(2 * farm.PIVOT_M3 + 10)
+    runs = {}
+    for key in ("A", "C"):
+        source, req = await farm.sealed(key)
+        assert (source["net_depth_mm"], source["target_volume_m3"]) == (6.0, farm.PIVOT_M3)
+        assert (source["opening_count"], source["opening_duration_sec"], source["soak_sec"]) == (
+            farm.OPENINGS,
+            farm.OPENING_SEC,
+            farm.SOAK_SEC,
+        )
+        await farm.execute(key, req, duration=farm.OPENING_SEC)
+        await farm.a_night_ago(req)
+        runs[key] = req
+    settled, held, _, left = await farm.aquifer()
+    assert settled == 0 and abs(held - 2 * 3750) < ROUNDING and abs(left - 10) < ROUNDING
+
+    for number in range(1, farm.OPENINGS + 1):
+        at = farm.first_opening + (number - 1) * dt.timedelta(
+            seconds=farm.OPENING_SEC + farm.SOAK_SEC
+        )
+        assert await farm.dispatch() == 2, number
+        for key in ("A", "C"):
+            await farm.opening(key, runs[key], number, at, used[key])
+        last = number == farm.OPENINGS
+        assert await farm.runner() == {"ended" if last else "opening_asked": 2}, number
+    for key in ("A", "C"):
+        run = (await farm.rt._read_plan_state(runs[key]["plan_id"], tenant_id=farm.tenant))[
+            "automatic_run"
+        ]
+        assert (run["end_reason"], len(run["openings"])) == ("completed", farm.OPENINGS)
+    assert await farm.runner() == {}
+    await farm.tick()
+    total = {key: farm.OPENINGS * m3 for key, m3 in used.items()}  # 3712 and 3776 m3
+    assert await farm.aquifer() == (sum(total.values()), 0, 0, 7510 - sum(total.values()))
+    for key in ("A", "C"):
+        assert await farm.states(runs[key]) == ["released", "released"]
+        assert sum(b["m3"] for b in await farm.booked(runs[key])) == total[key]
+
+    # The next advice knows every m3, on the two days the night spans, and nobody reported it.
+    await farm.next_morning()
+    for key in ("A", "C"):
+        days = [await farm.ledger(key, back) for back in (1, 0)]
+        stored = total[key] / 500 * 0.8  # 500 m3 is 1 mm on 50 ha; 80 % of it stays
+        assert sum(day["irrigation_mm"] for day in days) == pytest.approx(stored)
+        advice = await farm.advice(key)
+        assert (advice["status"], advice["inputs"]["applied_water_status"]) == (
+            "recommendation_ready",
+            "recorded",
+        )
+        assert advice["inputs"]["depletion_mm"] == pytest.approx(
+            7.5 + days[1]["etc_mm"] - stored, abs=0.02
+        )
+        assert advice["recommendation"]["should_irrigate"] is False
+
+    # The report every other morning needs may not take measured water out of the balance.
+    if days[1]["irrigation_mm"]:  # the night may have ended before midnight
+        answer = await farm.report_no_other_water("C", expect=409)
+        assert answer["detail"]["error"] == "irrigation_below_measured_water"
+        assert await farm.ledger("C", 0) == days[1]
+
+    # The learning loop hears of each run once, as a whole.
+    for key in ("A", "C"):
+        (event,) = await farm.completions(runs[key]["plan_id"])
+        envelope = await farm.envelope(event)
+        assert (
+            envelope["payload"].items()
+            >= {
+                "source": "automatic_run",
+                "openings": farm.OPENINGS,
+                "signed_openings": farm.OPENINGS,
+                "end_reason": "completed",
+            }.items()
+        )
+        answers = [await handle_envelope(farm.app_pool, envelope) for _ in range(2)]
+        assert [a["status"] for a in answers] == ["completed", "replayed"]
+        assert answers[0]["applied_depth_mm"] == pytest.approx(total[key] / 500)
+        assert answers[0]["applied_volume_quality"] == "measured_meter"
 
 
 # ── what the farm's size does to the loop ───────────────────────────────────────────────────

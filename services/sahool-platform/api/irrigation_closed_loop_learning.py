@@ -15,6 +15,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from shared.automatic_irrigation_run import RUN_COMPLETED
+
 SCHEMA_VERSION = "irrigation_closed_loop_learning.v1"
 PRODUCT_VERSION = "irrigation-closed-loop/1.0.0"
 REQUIRED_LINEAGE_DIGESTS = {
@@ -195,6 +197,78 @@ def build_automatic_delivery_evidence(
         applied_volume_m3=volume,
     )
     return AutomaticDeliveryEvidence(**payload, outcome_evidence_digest=_digest(payload))
+
+
+def openings_digest(ledger_event_digests: list[str]) -> str:
+    """One name for the booked water of a sealed run: its openings' own, in the order they ran."""
+    return _digest(ledger_event_digests)
+
+
+def build_automatic_run_evidence(
+    openings: list[tuple[Any, dict[str, Any]]], *, signed_openings: int, end_reason: str
+) -> tuple[AutomaticDeliveryEvidence, dict[str, Any]]:
+    """What a sealed run (ADR-0060) delivered: each opening is proved by itself, then added up.
+
+    ``openings``: the authorized plan and the booking of every opening that ran, in order. The
+    second answer is their sum as one booking. A run that was stopped says why, so that what it did
+    not deliver is not read as what the valve could not deliver.
+    """
+    proved = [
+        build_automatic_delivery_evidence(plan=plan, reconciliation=booking)
+        for plan, booking in openings
+    ]
+    plan, first, last = openings[0][0], proved[0], proved[-1]
+    if (
+        type(signed_openings) is not int
+        or not 0 < len(proved) <= signed_openings
+        or len({p.run_opening for p, _ in openings} - {None}) != len(proved)
+        or len({e.source_digests["decision_content_digest"] for e in proved}) != 1
+        or len({(p.execution_plan_id, p.authorization_id) for p, _ in openings}) != 1
+    ):
+        raise ValueError("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
+    digests = {
+        name: openings_digest([e.source_digests[name] for e in proved])
+        for name in first.source_digests
+    } | {"decision_content_digest": plan.decision_content_digest}
+    depth = math.fsum(e.actual_depth_mm for e in proved)
+    volume = math.fsum(e.applied_volume_m3 for e in proved)
+    # Not metered throughout: the sum is only as good as its weakest part.
+    quality = next(
+        (e.volume_quality for e in proved if e.volume_quality != "measured_meter"),
+        first.volume_quality,
+    )
+    reasons = ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
+    if depth == 0:
+        reasons.append("NO_MEASURED_WATER_APPLIED")
+    if end_reason != RUN_COMPLETED:
+        reasons.append(f"RUN_ENDED_EARLY:{end_reason}")
+    payload = {
+        key: value for key, value in last.to_dict().items() if key != "outcome_evidence_digest"
+    } | {
+        "planned_depth_mm": plan.planned_depth_mm * signed_openings,
+        "actual_depth_mm": depth,
+        "depletion_before_mm": first.depletion_before_mm,
+        "applied_volume_m3": volume,
+        "volume_quality": quality,
+        "source_digests": digests,
+        "reason_codes": reasons,
+    }
+    evidence = AutomaticDeliveryEvidence(**payload, outcome_evidence_digest=_digest(payload))
+    booking = {
+        "truth": {
+            "status": "verified",
+            "water_ledger_eligible": True,
+            "as_applied_digest": digests["as_applied_digest"],
+            "source_lineage": {"decision_content_digest": digests["decision_content_digest"]},
+        },
+        "authorization_digest": digests["authorization_digest"],
+        "execution_plan_digest": digests["execution_plan_digest"],
+        "water_ledger_event_digest": digests["water_ledger_event_digest"],
+        "applied_depth_mm": depth,
+        "applied_volume_m3": volume,
+        "volume_quality": quality,
+    }
+    return evidence, booking
 
 
 @dataclass(frozen=True)

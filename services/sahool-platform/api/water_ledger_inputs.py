@@ -1345,6 +1345,19 @@ SELECT u.run, u.reporter, u.booked, u.corrected, u.stopped_at,
     OR (u.started_at < day.ends AND (u.stopped_at IS NULL OR u.stopped_at >= day.starts))
 """
 
+#: What verified irrigations booked on one day of the field (mm into the soil): the automatic runs and
+#: the manual executions. ``0`` when there are none.
+BOOKED_WATER_OF_DAY_SQL = """
+SELECT COALESCE(sum((b.payload ->> 'infiltrated_depth_mm')::float8), 0)
+  FROM (SELECT w.payload FROM irrigation_water_ledger_reconciliations w
+         WHERE w.tenant_id = $1::uuid AND w.field_id = $2 AND w.ledger_date = $3::date
+           AND w.status = 'reconciled'
+        UNION ALL
+        SELECT m.payload FROM irrigation_manual_ledger_reconciliations m
+         WHERE m.tenant_id = $1::uuid AND m.field_id = $2 AND m.ledger_date = $3::date) b
+ WHERE jsonb_typeof(b.payload -> 'infiltrated_depth_mm') = 'number'
+"""
+
 #: Yesterday's ledger row: the water it booked, who owns it, who reported it and where the figure
 #: came from, its rain.
 YESTERDAY_BOOKED_WATER_SQL = (

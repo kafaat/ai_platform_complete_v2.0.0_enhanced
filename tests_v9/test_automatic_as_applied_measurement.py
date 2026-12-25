@@ -715,6 +715,76 @@ def test_automatic_delivery_retains_measured_depth_and_unknown_response():
     assert "NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT" in evidence.reason_codes
 
 
+def _opening(number, m3, **booking):
+    """The delivery of one opening of a sealed run."""
+    from dataclasses import replace
+
+    plan, booked = _delivery()
+    plan = replace(plan, run_opening=number, plan_digest=f"{number:064x}")
+    truth = _truth(observations=_meter(1000, 1000 + m3), plan=plan)
+    event = aa.as_applied_truth_to_water_ledger_event(truth)
+    return plan, {
+        **booked,
+        **event,
+        "status": "reconciled",
+        "water_ledger_event_digest": event["ledger_event_digest"],
+        "execution_plan_digest": plan.plan_digest,
+        "authorization_digest": plan.plan_digest,
+        "truth": truth.to_dict(),
+        **booking,
+    }
+
+
+def test_a_sealed_run_is_the_sum_of_its_openings():
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence
+
+    openings = [
+        _opening(1, 90, depletion_before_mm=20.0, applied_balance_depletion_mm=16.4),
+        _opening(3, 60, depletion_before_mm=16.4, applied_balance_depletion_mm=14.0),
+    ]
+    whole, booking = build_automatic_run_evidence(
+        openings, signed_openings=4, end_reason="field_rained_since"
+    )
+    assert (whole.applied_volume_m3, whole.planned_depth_mm) == (150, 20)
+    assert whole.actual_depth_mm == pytest.approx(7.5) == booking["applied_depth_mm"]
+    assert (whole.depletion_before_mm, whole.depletion_after_mm) == (20.0, 14.0)
+    assert whole.expected_depletion_after_mm is None
+    assert whole.reason_codes == [
+        "NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT",
+        "RUN_ENDED_EARLY:field_rained_since",
+    ]
+    done, _ = build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
+    assert done.reason_codes == ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
+    assert done.outcome_evidence_digest != whole.outcome_evidence_digest
+    turned, _ = build_automatic_run_evidence(
+        openings[::-1], signed_openings=2, end_reason="completed"
+    )
+    assert turned.source_digests != done.source_digests
+
+
+@pytest.mark.parametrize(
+    "openings,signed",
+    [
+        ([(1, 90, {}), (1, 60, {})], 4),
+        ([(1, 90, {}), (None, 60, {})], 4),
+        ([(1, 90, {}), (2, 60, {})], 1),
+        ([(1, 90, {})], True),
+        ([(1, 90, {}), (2, 60, {"status": "persisted"})], 2),
+    ],
+    ids=["one-twice", "not-an-opening", "more-than-signed", "not-a-number", "one-not-booked"],
+)
+def test_a_sealed_run_that_does_not_add_up_is_refused(openings, signed):
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence
+
+    made = [_opening(number or 0, m3, **booking) for number, m3, booking in openings]
+    if openings[-1][0] is None:
+        from dataclasses import replace
+
+        made[-1] = (replace(made[-1][0], run_opening=None), made[-1][1])
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        build_automatic_run_evidence(made, signed_openings=signed, end_reason="completed")
+
+
 @pytest.mark.parametrize(
     "change",
     [

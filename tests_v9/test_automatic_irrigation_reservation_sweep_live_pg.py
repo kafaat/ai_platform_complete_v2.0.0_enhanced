@@ -2545,6 +2545,166 @@ async def test_the_runner_takes_a_run_from_its_first_opening_to_its_settlement(s
     assert await _balance(well.ctx) == (79, 0, 921)
 
 
+async def _completions(run) -> list[dict]:
+    from api.event_bus import outbox_envelope
+
+    rows = await run.well.admin.fetch(
+        "SELECT e.*, o.nats_subject FROM events e JOIN event_outbox o USING (event_id)"
+        " WHERE e.tenant_id = $1::uuid AND e.event_type = 'irrigation.execution.completed'"
+        " AND e.entity_id = $2",
+        run.well.tenant,
+        run.plan_id,
+    )
+    return [outbox_envelope(row) for row in rows]
+
+
+async def _learned(run, *envelopes) -> list[dict]:
+    """The worker's answers, and then what it kept."""
+    from workers.canonical_execution_learning_worker import handle_envelope
+
+    answers = [await handle_envelope(run.well.app_pool, envelope) for envelope in envelopes]
+    kept = await run.well.admin.fetch(
+        "SELECT payload FROM irrigation_outcome_evidence WHERE execution_plan_id = $1", run.plan_id
+    )
+    return [a["status"] for a in answers], [json.loads(row["payload"]) for row in kept]
+
+
+async def test_a_finished_run_is_learned_from_once_and_as_a_whole(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=41)
+    assert await run.passes() == {"opening_asked": 1}
+    await well.sweep()
+    assert await _completions(run) == [], "one opening is not the irrigation"
+    await run.opens(_ago(30), m3=38)
+    assert await run.passes() == {"ended": 1}
+    await asyncio.gather(*(well.sweep() for _ in range(2)))
+    await well.sweep()
+    (event,) = await _completions(run)
+    assert {k: v for k, v in event["payload"].items() if k != "ledger_event_digest"} == {
+        "source": "automatic_run",
+        "openings": 2,
+        "signed_openings": 2,
+        "end_reason": "completed",
+    }
+    assert event["entity_type"] == "irrigation_execution_plan"
+    statuses, (kept,) = await _learned(run, event, event)
+    assert statuses == ["completed", "replayed"]
+    assert (kept["applied_volume_m3"], kept["volume_quality"]) == (79.0, "measured_meter")
+    assert kept["planned_depth_mm"] == pytest.approx(4)  # 80 m3 on 2 ha
+    assert kept["actual_depth_mm"] == pytest.approx(3.95)
+    assert kept["reason_codes"] == ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
+    closed = await well.admin.fetch(
+        "SELECT verified, learning_eligible FROM irrigation_closed_loop_records"
+        " WHERE execution_plan_id = $1",
+        run.plan_id,
+    )
+    assert [tuple(row) for row in closed] == [(True, False)]
+
+
+async def test_what_a_stopped_run_did_not_deliver_is_not_blamed_on_the_valve(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    (event,) = await _completions(run)
+    assert (event["payload"]["openings"], event["payload"]["signed_openings"]) == (1, 2)
+    statuses, (kept,) = await _learned(run, event)
+    assert statuses == ["completed"]
+    assert (kept["planned_depth_mm"], kept["actual_depth_mm"]) == (4.0, 2.0)
+    assert "RUN_ENDED_EARLY:field_rained_since" in kept["reason_codes"]
+
+
+async def test_a_run_is_not_learned_from_until_all_its_water_is_measured(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=41)
+    assert await run.passes() == {"opening_asked": 1}
+    second = _ago(30)
+    await run.opens(second)
+    assert await run.passes() == {"ended": 1}
+    assert (await run.ended())[0] == "opening_not_measured"
+    await well.sweep()
+    assert await _completions(run) == []
+    await well.metered(second - 2 * MIN, second + 15 * MIN, 39)  # the meter was off the network
+    for _ in range(2):
+        await well.sweep()
+    (event,) = await _completions(run)
+    assert event["payload"]["openings"] == 2
+    _, (kept,) = await _learned(run, event)
+    assert kept["applied_volume_m3"] == 80.0
+    assert "RUN_ENDED_EARLY:opening_not_measured" in kept["reason_codes"]
+
+
+async def test_a_run_that_opened_nothing_teaches_nothing(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    assert await _completions(run) == []
+
+
+async def test_the_completion_of_a_run_only_points_to_its_bookings(sealed_run, well):
+    from workers.canonical_execution_learning_worker import handle_envelope
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    (event,) = await _completions(run)
+    for change in (
+        {"openings": 2},
+        {"signed_openings": 9},
+        {"end_reason": "completed"},
+        {"ledger_event_digest": "0" * 64},
+        {"applied_volume_m3": 500},
+    ):
+        forged = {**event, "payload": event["payload"] | change}
+        with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_POINTER"):
+            await handle_envelope(well.app_pool, forged)
+    unseen = await handle_envelope(well.app_pool, {**event, "event_id": str(uuid.uuid4())})
+    assert unseen == {"status": "blocked", "reason": "AUTOMATIC_COMPLETION_NOT_VISIBLE"}
+    # Nor may one opening be closed as if it were the run.
+    opening = await well.admin.fetchval(
+        "SELECT id::text FROM as_applied_irrigation_runs WHERE execution_plan_id = $1", run.plan_id
+    )
+    from api.platform_runtime import tenant_connection
+
+    async with tenant_connection(well._user()) as conn:
+        alone = await well.rt.finalize_irrigation_closed_loop(
+            conn,
+            run_id=opening,
+            measured_at=dt.datetime.now(dt.UTC),
+            expected_depletion_after_mm=None,
+            source_digests={},
+        )
+    assert alone == {"status": "blocked", "reason": "SEALED_RUN_IS_CLOSED_AS_A_WHOLE"}
+    assert (await _learned(run, event))[0] == ["completed"]
+
+
+async def test_a_run_waits_for_decision_service_and_is_then_reported(sealed_run, well, monkeypatch):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    with monkeypatch.context() as patch:
+
+        async def down(*_a, **_k):
+            raise well.rt._Unsettleable("DECISION_SERVICE_UNAVAILABLE:503")
+
+        patch.setattr(well.rt, "_read_plan_state", down)
+        await well.sweep()
+    assert await _completions(run) == []
+    await well.sweep()
+    assert len(await _completions(run)) == 1
+
+
 @pytest.mark.parametrize("scope", ["field", "valve"])
 async def test_an_emergency_stop_ends_the_whole_run_and_closes_its_valve(sealed_run, well, scope):
     """Released again before the runner looked: the run stays stopped (ADR-0060)."""
