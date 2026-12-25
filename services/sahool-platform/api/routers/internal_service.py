@@ -127,6 +127,7 @@ async def internal_field_state(
     execution_request_id: str | None = Query(None, min_length=1, max_length=128),
     dispatch_authorization_id: str | None = Query(None, min_length=1, max_length=128),
     replay_authorization: bool = False,
+    reclamation_replay: bool = False,
     projection_read_only: bool = False,
     advice_receipt_id: str | None = None,
     agriai_farm_id: Annotated[str | None, Query(min_length=1, max_length=50)] = None,
@@ -184,8 +185,11 @@ async def internal_field_state(
     if engine_proposals and not (replay_authorization or projection_read_only):
         return {"engine_proposals": await _stored_engine_proposals(actor, field_id)}
     try:
-        # The recomputed projection commits before the canonical state is composed: composing
-        # waits on other services and must not hold the pooled connection (PERF-09).
+        # Recheck farm grants and P3 before acquiring the projection lease (PERF-09).
+        if replay_authorization and reclamation_replay:
+            context = await soil_hydraulic_client.read_reclamation_context(actor, field_id)
+            if not context:
+                raise HTTPException(409, "advisor_soil_snapshot_unavailable")
         async with TenantConnectionLease(lambda: platform_runtime.tenant_connection(actor)) as conn:
             await _check_field_access(conn, actor, field_id)
             if replay_authorization:
@@ -197,6 +201,8 @@ async def internal_field_state(
                     "tenant_id": tenant_id,
                     "user_id": actor.user_id,
                 }
+                if reclamation_replay:
+                    scope["reclamation_digest"] = context[1]["evidence_digest"]
                 if ai_context is True:
                     from core.ai_policy_envelope import (
                         build_ai_policy_envelope,

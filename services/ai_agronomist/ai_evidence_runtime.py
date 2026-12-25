@@ -1578,6 +1578,7 @@ async def authorize_advisor_replay(
     field_id: str,
     voice_read_only: bool,
     actor_headers: dict[str, str] | None = None,
+    reclamation_digest: str | None = None,
 ) -> None:
     """Check current field access without recomputing the owner's projection."""
     path = _FIELD_STATE_PATH.format(field_id=quote(field_id, safe=""))
@@ -1591,6 +1592,7 @@ async def authorize_advisor_replay(
                 params={
                     "tenant_id": tenant_id,
                     "replay_authorization": True,
+                    **({"reclamation_replay": True} if reclamation_digest is not None else {}),
                     # Older owners ignore replay_authorization but honor this read-only branch.
                     "engine_proposals": True,
                     "ai_context": voice_read_only,
@@ -1602,6 +1604,8 @@ async def authorize_advisor_replay(
                 raise HTTPException(404, "field_not_found")
             if response.status_code in (401, 403):
                 raise HTTPException(response.status_code, "advisor_field_access_not_authorized")
+            if response.status_code == 409 and reclamation_digest is not None:
+                raise HTTPException(409, "advisor_soil_snapshot_unavailable")
             response.raise_for_status()
             replay_scope = response.json()
     except (TimeoutError, httpx.HTTPError, ValueError) as exc:
@@ -1614,6 +1618,11 @@ async def authorize_advisor_replay(
         or replay_scope.get("tenant_id") != tenant_id
     ):
         raise HTTPException(503, "advisor_replay_authorization_unavailable")
+    if (
+        reclamation_digest is not None
+        and replay_scope.get("reclamation_digest") != reclamation_digest
+    ):
+        raise HTTPException(409, "advisor_soil_snapshot_unavailable")
     if voice_read_only:
         _require_voice_policy(replay_scope, tenant_id)
 
