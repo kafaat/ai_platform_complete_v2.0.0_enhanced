@@ -999,7 +999,8 @@ async def _until_ready(b: _Broker) -> None:
     """Wait for the server. Between choosing a port and binding it another process can take it:
     that one failure starts the server again on a new port; any other fails with its log."""
     restarts = 0
-    for _ in range(200):
+    # A minute, not seconds: a slow runner needed more than four to start the server at all.
+    for _ in range(3000):
         if b.proc.poll() is not None:
             if "address already in use" in b.log_text() and restarts < 3:
                 restarts += 1
