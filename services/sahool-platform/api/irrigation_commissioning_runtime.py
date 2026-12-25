@@ -186,7 +186,10 @@ class CommissioningCertificateInput(BaseModel):
         )
         if valid_until <= tested_at:
             raise ValueError("COMMISSIONING_VALIDITY_WINDOW_INVALID")
-        if self.issued_by == self.reviewed_by:
+        # As the columns hold them: an account's number and the uuid made of it are one person.
+        if person_uuid(self.tenant_id, self.issued_by) == person_uuid(
+            self.tenant_id, self.reviewed_by
+        ):
             raise ValueError("INDEPENDENT_REVIEW_REQUIRED")
         return self
 

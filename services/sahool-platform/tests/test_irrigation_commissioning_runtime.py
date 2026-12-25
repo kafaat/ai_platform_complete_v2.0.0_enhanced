@@ -2,6 +2,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from api.farm_scope import person_uuid
 from api.irrigation_commissioning_runtime import (
     CommissioningCertificateInput,
     CommissioningState,
@@ -332,6 +333,9 @@ def _accepted(body) -> bool:
     return True
 
 
+TENANT = _payload().tenant_id
+
+
 @pytest.mark.parametrize(
     "issuer, reviewer",
     [
@@ -342,8 +346,10 @@ def _accepted(body) -> bool:
         ("17", "17\n"),
         ("17", "+17"),
         ("17", "١٧"),
+        ("18", "1٧"),
         ("Ahmed", "ahmed"),
         ("17", "17"),
+        ("17", person_uuid(TENANT, "17")),
         ("22222222-2222-2222-2222-22222222222a", "22222222-2222-2222-2222-22222222222A"),
         ("22222222-2222-2222-2222-22222222222a", "2222222222222222222222222222222a"),
         ("22222222-2222-2222-2222-22222222222a", "{22222222-2222-2222-2222-22222222222a}"),
@@ -353,7 +359,10 @@ def test_a_certificate_names_two_people_and_each_in_one_spelling(issuer, reviewe
     from pydantic import ValidationError
 
     body = _payload().model_dump(mode="json")
-    CommissioningCertificateInput.model_validate(body | {"issued_by": "17", "reviewed_by": "18"})
+    for people in (("17", "18"), ("17", "1234567890"), ("17", person_uuid("other", "17"))):
+        CommissioningCertificateInput.model_validate(
+            body | dict(zip(("issued_by", "reviewed_by"), people, strict=True))
+        )
     for people in ((issuer, reviewer), (reviewer, issuer)):
         with pytest.raises(ValidationError):
             CommissioningCertificateInput.model_validate(
