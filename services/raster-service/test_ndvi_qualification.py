@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import db_persist
+import field_series
 import layer_lookup
 import ndvi_batch
 import pytest
@@ -14,7 +15,7 @@ import test_cache_qualification as files
 from fastapi import HTTPException
 from raster_indicator_product import from_grid_response
 from raster_validated_product import ProvenanceRecord
-from routers import fields
+from routers import fields, observation_feed
 
 pytestmark = pytest.mark.unit
 TENANT = "3b54dd2d-d4b2-45a9-ae38-11b58786b52b"
@@ -43,12 +44,12 @@ def test_ndvi_point_requires_consistent_real_nonfuture_observation(bad):
         raw["indicator_product"]["valid_pixel_ratio"] = 0.5
     elif bad != "future":
         raw[bad] = True
-    assert fields._validated_ndvi_point(raw, "f", day) is None
+    assert field_series.validated_ndvi_point(raw, "f", day) is None
 
 
 @pytest.fixture
 def local(monkeypatch):
-    async def allow(fid):
+    async def allow(fid, **owner):
         assert fid == "f"
 
     monkeypatch.setattr(db_persist, "DATABASE_URL", "")
@@ -127,7 +128,7 @@ async def test_corrupt_file_never_claims_no_imagery(local, monkeypatch, tmp_path
     monkeypatch.setattr(ndvi_batch, "select_candidates", lookup)
     if batch:  # One bad file is told of its own field; the others keep their answers.
         asked = ndvi_batch.CurrentFields(field_ids=["f", "g", "h"])
-        answer = await fields.current_ndvi_batch(asked, "service")
+        answer = await observation_feed.current_ndvi_batch(asked, "service")
         f, g, h = answer["observations"]
         assert f == {"field_id": "f", "point": None, "reason": "raster_image_unreadable"}
         assert set(g) == {"field_id", "point"} and g["point"]["mean"] == 0.25
@@ -170,6 +171,36 @@ async def test_archived_day_without_a_measurement_is_not_a_field_without_images(
     assert found["reason"] == "NO_VALIDATED_NDVI_ASSET"
     # A day the caller named may never have been imaged.
     assert "reason" not in await fields.field_timeseries("f", dates="2026-01-03", **ask)
+
+
+@pytest.mark.asyncio
+async def test_a_validated_series_asks_the_store_for_the_owner_and_the_days(local, monkeypatch):
+    asked = []
+
+    async def allow(fid, *, owner_lookup=None):
+        asked.append(owner_lookup)
+
+    async def days(fid, index, *, tenant_id, required):
+        asked.append((tenant_id, required))
+        return ["2026-01-02"]
+
+    async def render(field_id, index, day, size, **kwargs):
+        return observation(day)
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    monkeypatch.setattr(db_persist, "list_asset_dates", days)
+    monkeypatch.setattr(fields, "_real_field_grid", render)
+    strangers = layer(acquisition_date="2026-01-05", tenant_id="other")
+    monkeypatch.setitem(fields._layers, "mine", layer())
+    monkeypatch.setitem(fields._layers, "strangers", strangers)
+    monkeypatch.setitem(fields._field_layers, "f", ["mine", "strangers", "evicted"])
+    ask = dict(index="ndvi", dates="", grid=16)
+    proven = await fields.field_timeseries("f", validated_ndvi=True, **ask)
+    archive = await fields.field_timeseries("f", **ask)
+    assert [p["datetime"] for p in proven["points"]] == ["2026-01-02"]
+    assert [p["datetime"][:10] for p in archive["points"]] == ["2026-01-02", "2026-01-03"]
+    assert asked == [db_persist.field_owner_tenant, (TENANT, True), None, (TENANT, False)]
 
 
 @pytest.mark.parametrize("bad", [-50, 180, True])

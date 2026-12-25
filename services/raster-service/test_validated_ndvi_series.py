@@ -196,6 +196,7 @@ async def test_a_store_that_does_not_answer_is_not_a_field_without_imagery(monke
 async def test_a_batch_whose_predecessor_lookup_fails_is_not_an_older_day(monkeypatch, tmp_path):
     """The newest signed image is gone and the store no longer answers what preceded it."""
     import db_persist
+    import field_series
     import ndvi_batch
     import ndvi_revision
 
@@ -216,7 +217,7 @@ async def test_a_batch_whose_predecessor_lookup_fails_is_not_an_older_day(monkey
     monkeypatch.setattr(ndvi_batch, "select_candidates", candidates)
     with pytest.raises(HTTPException) as e:
         await ndvi_batch.observe(
-            ["f"], "t", raster_field_runtime.read_resolved_grid, fields._validated_ndvi_point
+            ["f"], "t", raster_field_runtime.read_resolved_grid, field_series.validated_ndvi_point
         )
     assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
 
@@ -304,6 +305,7 @@ async def test_a_single_series_whose_predecessor_lookup_fails_is_not_an_older_da
 
 @pytest.mark.asyncio
 async def test_a_fault_of_the_program_is_not_told_as_a_failed_lookup(monkeypatch):
+    import field_series
     import ndvi_batch
 
     async def candidates(ids, tenant):
@@ -314,5 +316,5 @@ async def test_a_fault_of_the_program_is_not_told_as_a_failed_lookup(monkeypatch
 
     monkeypatch.setattr(ndvi_batch, "select_candidates", candidates)
     with pytest.raises(ExceptionGroup) as e:
-        await ndvi_batch.observe(["f"], "t", broken, fields._validated_ndvi_point)
+        await ndvi_batch.observe(["f"], "t", broken, field_series.validated_ndvi_point)
     assert e.value.subgroup(TypeError)

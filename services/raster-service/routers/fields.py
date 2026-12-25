@@ -15,20 +15,14 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import backfill_admission_policy as scan_policy
-import layer_lookup
-import ndvi_batch
+import field_series
 import raster_http_policy as rhp
 import raster_security_context
 from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 from fastapi.responses import Response
 from radiometry_containment import single_scene_detail as _radiometry_single_scene_detail
-from raster_available_dates import (
-    create_date_accumulator,
-    select_available_dates,
-    timeline_cutoff,
-    utc_day,
-)
+from raster_available_dates import create_date_accumulator, select_available_dates, timeline_cutoff
 from raster_backfill_admission import (
     OPTICAL_BACKFILL_INDICES,
     admit_historical_backfill,
@@ -91,7 +85,6 @@ from raster_field_runtime import (
     _stac_search,
     _stac_search_landsat_unique,
     _tile_cache_key,
-    _timeseries_point,
     _upload_dir,
     _write_tile_cache,
     logger,
@@ -1212,68 +1205,6 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
     return result
 
 
-def _validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:
-    """Reject before selecting the newest N points or aggregating a trend."""
-    product = eligible_observation_product(real)
-    if (
-        not product
-        or product.get("source") != "raster-service"
-        or product.get("estimated") is not False
-        or real.get("synthetic", False) is not False
-        or real.get("degraded", False) is not False
-        or real.get("quality_gate_passed", True) is not True
-        or not isinstance(product.get("provenance"), dict)
-        or day > datetime.now(UTC).date().isoformat()
-    ):
-        return None
-    for row in (real, product):
-        if row.get("field_id") != field_id or row.get("index") != "ndvi":
-            return None
-        try:
-            if utc_day(row.get("date")) != day:
-                return None
-        except (OverflowError, ValueError):
-            return None
-    scene = product["provenance"].get("scene_id")
-    if not isinstance(scene, str) or not scene.strip():
-        return None
-    stats = real.get("stats")
-    mean = stats.get("mean") if isinstance(stats, dict) else None
-    if type(mean) not in (int, float) or not -1 <= mean <= 1:
-        return None
-    ratio = real.get("valid_pixel_ratio")
-    if type(ratio) not in (int, float) or not 0 < ratio <= 1:
-        return None
-    if product.get("valid_pixel_ratio") != ratio:
-        return None
-    coverage, clouds = real.get("coverage_ratio"), real.get("cloud_pct")
-    if coverage is not None and (type(coverage) not in (int, float) or not 0 < coverage <= 1):
-        return None
-    if clouds is not None and (type(clouds) not in (int, float) or not 0 <= clouds <= 100):
-        return None
-    return {**_timeseries_point(real, day), "datetime": day, "quality_gate_passed": True}
-
-
-@router.post("/internal/v1/ndvi/current-batch")
-async def current_ndvi_batch(
-    request: ndvi_batch.CurrentFields, x_agent_token: str | None = Header(None)
-):
-    """Service-only, bounded current observations. Never return storage locations."""
-    if os.getenv("RASTER_NDVI_BATCH_READ") != "1":
-        raise HTTPException(404, "batch_read_disabled")
-    raster_security_context.require_service_token(x_agent_token)
-    tenant = _REQ_TENANT.get()
-    try:
-        tenant = str(uuid.UUID(tenant)) if tenant else None
-    except (ValueError, TypeError, AttributeError):
-        tenant = None
-    if not tenant:
-        raise HTTPException(403, "tenant_required")
-    return await ndvi_batch.observe(
-        request.field_ids, tenant, read_resolved_grid, _validated_ndvi_point
-    )
-
-
 @router.get("/v1/fields/{field_id}/timeseries")
 async def field_timeseries(
     field_id: str,
@@ -1301,16 +1232,8 @@ async def field_timeseries(
     import db_persist
 
     durable = validated_ndvi and bool(db_persist.DATABASE_URL)
-    if durable:
-        await raster_security_context.require_field_tenant(
-            field_id,
-            layers=_layers,
-            field_layers=_field_layers,
-            logger=logger,
-            owner_lookup=db_persist.field_owner_tenant,
-        )
-    else:
-        await _require_field_tenant(field_id)
+    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable else {}
+    await _require_field_tenant(field_id, **owner)  # تفويض: ملكيّة الحقل
     out_index = _display_index(index)
     index = _normalize_index(index)
     if validated_ndvi and index != "ndvi":
@@ -1318,69 +1241,23 @@ async def field_timeseries(
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
     dates_list, window = requested_dates(dates), None
     if not dates_list:
-        # كلّ تواريخ الطبقات الحقيقيّة المتاحة للحقل+المؤشّر. نبدأ بالذاكرة، ثم
-        # نقرأ raster_assets عند إعادة التشغيل/worker آخر؛ وإلّا يصبح الـtimeline
-        # فارغاً رغم وجود COGs مخزّنة. لا نُنشئ نقاطاً، فقط نكتشف التواريخ.
-        seen: set[str] = set()
-        for lid in () if durable else _field_layers.get(field_id, []):
-            lyr = _layers.get(lid)
-            if not layer_serves_timeseries(lyr, index, _REQ_TENANT.get()):
-                continue
-            d = utc_day(lyr.get("acquisition_date"))
-            if d:
-                seen.add(d)
-        # A cached historical day does not exhaust the durable date index: a
-        # different worker can publish a later acquisition between two requests.
-        if not seen or index == "ndvi":
-            try:
-                seen.update(
-                    await db_persist.list_asset_dates(
-                        field_id, index, tenant_id=_REQ_TENANT.get(), required=durable
-                    )
-                )
-            except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
-                if durable:
-                    # "No imagery" would advise a backfill for a store that did not answer.
-                    raise HTTPException(503, "raster_lookup_failed") from e
-                logger.warning("raster_assets dates rehydrate skipped (%s): %s", field_id, e)
+        cached = [_layers.get(lid) for lid in _field_layers.get(field_id, [])]
+        seen = await field_series.archived_days(
+            field_id,
+            index,
+            _REQ_TENANT.get(),
+            cached,
+            db_persist.list_asset_dates,
+            required=durable,
+        )
         dates_list, window = rhp.discovered_window(seen, since, before)
 
-    rejected = 0
-
-    async def _point(date: str):  # S4-a asset identity + RS-4 quality
-        nonlocal rejected
-        demand = {"required": True} if validated_ndvi else {}
-        try:
-            real = await _real_field_grid(field_id, index, date, grid, **demand)
-        except (ConnectionError, layer_lookup.CogReadFailure) as e:
-            if not validated_ndvi:
-                raise
-            # Skipping this day would present an older one as the current observation.
-            unread = isinstance(e, layer_lookup.CogReadFailure)
-            raise HTTPException(
-                503, ndvi_batch.UNREADABLE if unread else "raster_lookup_failed"
-            ) from e
-        if real is None:
-            if validated_ndvi and not dates:
-                rejected += 1  # The archive holds this day; its image holds no measurement.
-            return None
-        if not validated_ndvi:
-            return _timeseries_point(real, date)
-        point = _validated_ndvi_point(real, field_id, date)
-        if point is None:
-            rejected += 1
-        return point
-
-    points = await rhp.latest_points(dates_list, _point, latest)
+    points, rejected = await field_series.read_points(
+        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, not dates
+    )
     if not points:
         archived = window["archived_dates"] if window else 0
-        response = rhp.no_series(field_id, out_index, dates_list, archived)
-        if rejected:
-            response.update(
-                reason="NO_VALIDATED_NDVI_ASSET",
-                note="لم يجتز أي رصد متاح شروط الجودة ونسب المشهد",
-            )
-        return response
+        return rhp.no_series(field_id, out_index, dates_list, archived, rejected)
 
     import time_series as ts
 
@@ -1683,7 +1560,6 @@ async def field_tilejson(
         tilejson_asset_version, layer, date, v
     )
     bounds = None
-    # A missing local asset can still have bounds in the in-memory layer registry.
     if resolved_version and layer is not None and layer.get("bounds_4326"):
         b = layer["bounds_4326"]
         if b and len(b) == 4 and any(v != 0.0 for v in b):

@@ -17,7 +17,7 @@ import raster_settings
 import rasterio
 from fastapi import HTTPException
 from rasterio.transform import from_origin
-from routers import fields
+from routers import fields, observation_feed
 
 DSN = os.getenv("RASTER_TEST_DATABASE_URL")
 
@@ -34,7 +34,7 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
 
     async def batch(*ids):
         request = ndvi_batch.CurrentFields(field_ids=list(ids))
-        return await fields.current_ndvi_batch(request, "test-batch")
+        return await observation_feed.current_ndvi_batch(request, "test-batch")
 
     async def compare(scene, expected, age=2):
         result = await batch(empty, fid)

@@ -94,9 +94,11 @@ def _require_service_token(x_agent_token: str | None = Header(None)) -> None:
     raster_security_context.require_service_token(x_agent_token, token)
 
 
-async def _require_field_tenant(field_id: str, *, hide_existence: bool = False) -> None:
-    main_mod = sys.modules.get("main")
-    owner_lookup = getattr(main_mod, "_field_owner", None)
+async def _require_field_tenant(
+    field_id: str, *, hide_existence: bool = False, owner_lookup=None
+) -> None:
+    if owner_lookup is None:
+        owner_lookup = getattr(sys.modules.get("main"), "_field_owner", None)
     await raster_security_context.require_field_tenant(
         field_id,
         hide_existence=hide_existence,

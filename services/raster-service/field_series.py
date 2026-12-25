@@ -1,0 +1,134 @@
+"""A field's index series: which days exist, their points, and what a current NDVI must prove."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+import layer_lookup
+import raster_field_runtime
+import raster_http_policy as rhp
+import raster_security_context
+from fastapi import HTTPException
+from raster_available_dates import utc_day
+from raster_backfill_admission import layer_serves_timeseries
+from raster_indicator_product import eligible_observation_product
+
+# Said of a field whose newest image exists and cannot be read: neither its figure nor "none".
+UNREADABLE = "raster_image_unreadable"
+
+
+def asserted_tenant() -> str:
+    """The tenant of a call between services, whose token the route has checked."""
+    tenant = raster_security_context.REQ_TENANT.get()
+    try:
+        tenant = str(uuid.UUID(tenant)) if tenant else None
+    except (ValueError, TypeError, AttributeError):
+        tenant = None
+    if not tenant:
+        raise HTTPException(403, "tenant_required")
+    return tenant
+
+
+async def archived_days(
+    field_id, index, tenant, cached_layers, list_asset_dates, *, required
+) -> set[str]:
+    """كلّ تواريخ الصور الحقيقيّة المتاحة للحقل والمؤشّر: من طبقات هذا العامل ثمّ ``raster_assets``.
+
+    بلا القاعدة يصبح الخطّ الزمنيّ فارغاً بعد إعادة التشغيل رغم وجود الصور. لا تُنشأ نقاط هنا.
+
+    With ``required`` the store alone answers, and a store that does not answer is said so:
+    "no imagery" would advise a backfill. Otherwise the series goes on with what is cached.
+    """
+    seen: set[str] = set()
+    for layer in () if required else cached_layers:
+        if layer_serves_timeseries(layer, index, tenant):
+            day = utc_day(layer.get("acquisition_date"))
+            if day:
+                seen.add(day)
+    # A cached historical day does not exhaust the durable date index: a
+    # different worker can publish a later acquisition between two requests.
+    if not seen or index == "ndvi":
+        try:
+            seen.update(
+                await list_asset_dates(field_id, index, tenant_id=tenant, required=required)
+            )
+        except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
+            if required:
+                raise HTTPException(503, "raster_lookup_failed") from e
+            raster_field_runtime.logger.warning(
+                "raster_assets dates rehydrate skipped (%s): %s", field_id, e
+            )
+    return seen
+
+
+async def read_points(field_id, index, days, grid, latest, read, validated, discovered):
+    """The points of ``days`` and how many days were read and refused as a current NDVI."""
+    rejected = 0
+
+    async def point_of(day: str):  # S4-a asset identity + RS-4 quality
+        nonlocal rejected
+        if not validated:
+            real = await read(field_id, index, day, grid)
+            return None if real is None else raster_field_runtime._timeseries_point(real, day)
+        try:
+            real = await read(field_id, index, day, grid, required=True)
+        except (ConnectionError, layer_lookup.CogReadFailure) as e:
+            # Skipping this day would present an older one as the current observation.
+            unread = isinstance(e, layer_lookup.CogReadFailure)
+            raise HTTPException(503, UNREADABLE if unread else "raster_lookup_failed") from e
+        if real is None:
+            # The archive holds a discovered day; its image holds no measurement.
+            rejected += discovered
+            return None
+        point = validated_ndvi_point(real, field_id, day)
+        rejected += point is None
+        return point
+
+    return await rhp.latest_points(days, point_of, latest), rejected
+
+
+def validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:
+    """Reject before selecting the newest N points or aggregating a trend."""
+    product = eligible_observation_product(real)
+    if (
+        not product
+        or product.get("source") != "raster-service"
+        or product.get("estimated") is not False
+        or real.get("synthetic", False) is not False
+        or real.get("degraded", False) is not False
+        or real.get("quality_gate_passed", True) is not True
+        or not isinstance(product.get("provenance"), dict)
+        or day > datetime.now(UTC).date().isoformat()
+    ):
+        return None
+    for row in (real, product):
+        if row.get("field_id") != field_id or row.get("index") != "ndvi":
+            return None
+        try:
+            if utc_day(row.get("date")) != day:
+                return None
+        except (OverflowError, ValueError):
+            return None
+    scene = product["provenance"].get("scene_id")
+    if not isinstance(scene, str) or not scene.strip():
+        return None
+    stats = real.get("stats")
+    mean = stats.get("mean") if isinstance(stats, dict) else None
+    if type(mean) not in (int, float) or not -1 <= mean <= 1:
+        return None
+    ratio = real.get("valid_pixel_ratio")
+    if type(ratio) not in (int, float) or not 0 < ratio <= 1:
+        return None
+    if product.get("valid_pixel_ratio") != ratio:
+        return None
+    coverage, clouds = real.get("coverage_ratio"), real.get("cloud_pct")
+    if coverage is not None and (type(coverage) not in (int, float) or not 0 < coverage <= 1):
+        return None
+    if clouds is not None and (type(clouds) not in (int, float) or not 0 <= clouds <= 100):
+        return None
+    return {
+        **raster_field_runtime._timeseries_point(real, day),
+        "datetime": day,
+        "quality_gate_passed": True,
+    }

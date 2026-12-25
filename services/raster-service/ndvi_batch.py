@@ -9,6 +9,7 @@ from threading import Lock
 from typing import Annotated
 
 import db_persist
+import field_series
 import ndvi_revision
 import object_store
 import raster_read_pool
@@ -16,10 +17,6 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 FieldKey = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-zA-Z0-9_-]{1,50}$")]
-
-
-# Said of a field whose newest image exists and cannot be read: neither its figure nor "none".
-UNREADABLE = "raster_image_unreadable"
 
 
 class CurrentFields(BaseModel):
@@ -195,7 +192,7 @@ async def observe(ids, tenant, read_resolved, validate):
                 except layer_lookup.CogReadFailure:
                     # An older day must not pass for the current one, and one bad file must
                     # not take the answer from the other fields.
-                    return {"point": None, "reason": UNREADABLE}
+                    return {"point": None, "reason": field_series.UNREADABLE}
                 if (
                     measured is None
                     or source.get("tenant_id") != tenant

@@ -2,6 +2,7 @@
 
 import os
 
+import field_series
 import ndvi_batch
 import numpy as np
 import pytest
@@ -11,7 +12,7 @@ import rasterio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from rasterio.transform import from_origin
-from routers import fields
+from routers import fields, observation_feed
 
 pytestmark = pytest.mark.unit
 
@@ -44,7 +45,7 @@ def api(monkeypatch):
         finally:
             security.REQ_TENANT.reset(token)
 
-    app.include_router(fields.router)
+    app.include_router(observation_feed.router)
     with TestClient(app) as client:
         yield client, seen
 
@@ -176,7 +177,7 @@ def test_mask_and_nodata_both_excluded_and_zero_stays_valid(tmp_path, layer):
         src.write_mask(np.array([[255, 255], [0, 255]], dtype="uint8"))
     data = _read(layer)
     assert data["stats"] == {"min": -0.25, "max": 0.25, "mean": 0.0}
-    assert fields._validated_ndvi_point(data, "one", DAY)["mean"] == 0.0
+    assert field_series.validated_ndvi_point(data, "one", DAY)["mean"] == 0.0
 
 
 def test_local_stats_cache_follows_overwrites_and_external_mask(tmp_path, layer, monkeypatch):
