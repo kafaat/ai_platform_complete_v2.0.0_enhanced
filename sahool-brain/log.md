@@ -13083,3 +13083,5 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-25 — شاشة ويب للمخالفات والإجراءات التصحيحيّة
 
 - `frontend/src/sections/CorrectiveFindings.tsx` في صفحة المهام. الحالة وما بقي في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`). لا نشر.
+
+**2026-12-25 — قَبِل المالك ADR-0058 كاملاً مع §12.** وثائق فقط: حالة ADR-0058 وسطره في `docs/adr/README.md` والقرار في `sahool-brain/decisions/ledger.md`. لا مفتاح شُغِّل ولا نشر ولا هجرة.
