@@ -68,14 +68,14 @@ class World:
         user.farm_scope_loaded, user.farm_ids_access = True, list(farms)
         return user
 
-    async def advice(self, *, issued=140, season="_", farm="_", yield_t_ha=4.0):
+    async def advice(self, *, issued=140, season="_", farm="_", yield_t_ha=4.0, delivered=True):
         rec = f"rec_{uuid4().hex}"
         season = self.season if season == "_" else season
         sealed = {"input_snapshot": {"canonical_agronomic_context": {"season_id": season}}}
         await self.db.execute(
             """INSERT INTO recommendations(rec_id,tenant_id,farm_id,field_id,crop,delivered,
                                            recommendation,provenance,issued_at)
-               VALUES($1,$2::uuid,$3,$4,'wheat',true,$5::jsonb,$6::jsonb,$7)""",
+               VALUES($1,$2::uuid,$3,$4,'wheat',$8,$5::jsonb,$6::jsonb,$7)""",
             rec,
             self.tenant,
             self.farm if farm == "_" else farm,
@@ -83,6 +83,7 @@ class World:
             json.dumps({"predicted_yield_t_ha": yield_t_ha}),
             json.dumps(sealed if season else {}),
             _at(issued),
+            delivered,
         )
         return rec
 
@@ -637,6 +638,50 @@ async def test_a_lost_delivery_waits_longer_each_time_and_is_confirmed_once(worl
     )
     assert await harvest_models.dispatch_harvest(pool, AsyncMock(return_value=receipt)) == 1
     assert (await state())["outcome_id"] == 77
+
+
+@pytest.mark.parametrize("late", ["receipt", "refusal"])
+async def test_the_late_answer_of_an_older_attempt_changes_nothing(world, monkeypatch, late):
+    from api import harvest_models
+    from fastapi import HTTPException
+
+    rec = await world.advice()
+    remote = SimpleNamespace(strict_decision_service_required=True)
+    monkeypatch.setattr(harvest_models, "get_platform_decision_sor_mode", lambda: remote)
+    assert (await world.seal(await world.lot()))["outcomes"]["pending"] == 1
+
+    async def slow(_payload, **_kw):
+        # While this answer is on its way the job is due again and a second attempt is made.
+        await world.db.execute("UPDATE harvest_outcome_links SET next_attempt_at=now()")
+        assert await harvest_models.dispatch_harvest(world.db, AsyncMock(return_value={})) == 0
+        if late == "refusal":
+            raise HTTPException(422, "refused")
+        return dict(
+            authoritative=True,
+            persisted=True,
+            tenant_id=world.tenant,
+            recommendation_id=rec,
+            outcome_id=77,
+        )
+
+    await world.db.execute("UPDATE harvest_outcome_links SET next_attempt_at=now()")
+    assert await harvest_models.dispatch_harvest(world.db, slow) == 0
+    link = await world.db.fetchrow(
+        """SELECT attempts, outcome_id, refused_status FROM harvest_outcome_links
+            WHERE recommendation_id=$1""",
+        rec,
+    )
+    assert tuple(link) == (2, None, None)
+
+
+async def test_a_harvest_grades_only_advice_that_was_delivered_for_this_farm(world):
+    mine = await world.advice()
+    unsent = await world.advice(delivered=False)
+    elsewhere = await world.advice(farm="another-farm")
+    result = await world.seal(await world.lot())
+    assert result["outcomes"]["recorded"] == 1 and result["outcomes"]["ineligible"] == 0
+    assert len(await world.stored(mine)) == 1
+    assert await world.stored(unsent) == [] == await world.stored(elsewhere)
 
 
 async def test_one_failing_season_is_reported_and_does_not_hold_the_others(world, monkeypatch):

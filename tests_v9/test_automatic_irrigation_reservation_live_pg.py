@@ -771,13 +771,30 @@ async def test_after_its_window_a_signed_run_returns_its_water_whatever_changed(
     assert ctx["owner"].requests == {}
 
 
+def _platform_reads(monkeypatch, first) -> list[datetime]:
+    """Freeze the reservation's clock at the last time in the returned list."""
+    from api import irrigation_automatic_reservation as mod
+
+    reads = [first]
+
+    class IsDatetime(type(datetime)):
+        def __instancecheck__(cls, value):
+            return isinstance(value, datetime)
+
+    class Clock(datetime, metaclass=IsDatetime):
+        @classmethod
+        def now(cls, tz=None):
+            return reads[-1]
+
+    monkeypatch.setattr(mod, "datetime", Clock)
+    return reads
+
+
 @pytest.mark.parametrize("change", ["area", "well"])
 async def test_a_retry_is_checked_while_a_slow_owner_clock_is_inside_the_window(
     auto, monkeypatch, change
 ):
     """The platform reads 0 to 60 s past the end; the owner, 60 s behind, would still accept."""
-    from api import irrigation_automatic_reservation as mod
-
     ctx = auto
     await _areas(ctx, 50, "f1")
     await _budget(ctx, "1100")
@@ -797,18 +814,7 @@ async def test_a_retry_is_checked_while_a_slow_owner_clock_is_inside_the_window(
     else:
         await _reassign(ctx, datetime.now(UTC))
     asked = len(ctx["owner"].asked)
-    reads = [ends]
-
-    class IsDatetime(type(datetime)):
-        def __instancecheck__(cls, value):
-            return isinstance(value, datetime)
-
-    class Clock(datetime, metaclass=IsDatetime):
-        @classmethod
-        def now(cls, tz=None):
-            return reads[-1]
-
-    monkeypatch.setattr(mod, "datetime", Clock)
+    reads = _platform_reads(monkeypatch, ends)
     for late in (-1, 0, 0.000001, 1, 59, 60):
         reads.append(ends + timedelta(seconds=late))
         assert await _refused(ctx, authorization) == (409, refusal), late
@@ -820,6 +826,35 @@ async def test_a_retry_is_checked_while_a_slow_owner_clock_is_inside_the_window(
     assert await _refused(ctx, authorization) == (409, "plan_expired")
     assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
     assert ctx["owner"].requests == {}
+
+
+@pytest.mark.parametrize("change", ["moved", "second_well", "closed"])
+async def test_a_retry_sees_a_well_changed_just_after_the_window(auto, monkeypatch, change):
+    """An opening the slow owner still accepts would draw on the well of this moment."""
+    ctx = auto
+    await _budget(ctx, "1100")
+    ends = datetime.now(UTC) + timedelta(minutes=10)
+    authorization = ctx["owner"].authorize(ctx["f1"], mm=0.05, planned_end=ends.isoformat())
+    await _owner_says(ctx, 503, "decision-service timeout")
+    assert (await _refused(ctx, authorization))[0] == 503
+    changed = ends + timedelta(seconds=20)
+    if change == "moved":
+        await _reassign(ctx, changed)
+    elif change == "closed":
+        await ctx["admin"].execute(
+            "UPDATE field_irrigation_source_assignments SET valid_to = $3"
+            " WHERE tenant_id = $1 AND field_id = $2",
+            ctx["tenant"],
+            ctx["f1"],
+            changed,
+        )
+    else:
+        await _assign(ctx, "f1", ctx["other_source"], since=datetime.now(UTC) - changed)
+    reads = _platform_reads(monkeypatch, ends + timedelta(seconds=10))
+    assert (await _refused(ctx, authorization))[0] == 503  # still on its own well: the owner's word
+    reads.append(ends + timedelta(seconds=40))
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION")
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
 
 
 async def test_an_exhausted_budget_refuses_and_the_owner_is_never_asked(auto):
@@ -2322,10 +2357,11 @@ async def test_a_late_refusal_keeps_the_water_when_the_owner_holds_a_request(aut
     assert await _states(ctx, authorization) == ["reserved", "reserved"]
 
 
-async def test_a_half_released_reservation_is_never_reused(auto):
+async def test_a_half_released_reservation_is_never_reused(auto, monkeypatch):
     ctx = auto
     await _budget(ctx, "2500")
-    authorization = ctx["owner"].authorize(ctx["f1"])
+    ends = datetime.now(UTC) + 6 * HOUR
+    authorization = ctx["owner"].authorize(ctx["f1"], planned_end=ends.isoformat())
     await _owner_says(ctx, 503, "lost")
     await _refused(ctx, authorization)
     ctx["owner"].before, asked = None, len(ctx["owner"].asked)
@@ -2338,6 +2374,13 @@ async def test_a_half_released_reservation_is_never_reused(auto):
     )
     assert await _refused(ctx, authorization) == (409, "AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
     assert len(ctx["owner"].asked) == asked
+    # The rest is not held for ever: once no clock is inside the window it comes back.
+    reads = _platform_reads(monkeypatch, ends + timedelta(seconds=60))
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
+    reads.append(ends + timedelta(seconds=60, microseconds=1))
+    await _owner_says(ctx, 409, {"detail": "plan_expired"})
+    assert await _refused(ctx, authorization) == (409, "plan_expired")
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
 
 
 # ── the proof the last check before a publish asks for ───────────────────────────────────────

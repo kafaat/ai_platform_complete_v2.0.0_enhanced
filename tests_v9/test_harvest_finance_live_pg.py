@@ -1297,7 +1297,9 @@ async def test_named_lot_failure_is_atomic(farm, case, reason):
     )
 
 
-@pytest.mark.parametrize("change", ["crop", "farm", "area", "missing", "stale", "assigned"])
+@pytest.mark.parametrize(
+    "change", ["crop", "farm", "area", "season", "missing", "stale", "assigned"]
+)
 async def test_named_lot_rejects_stale_review_before_sealing(farm, change):
     # With no assigned crop there is no other row to catch a changed season.
     await farm.db.execute("DELETE FROM harvest_lots WHERE harvest_lot_id=$1", farm.lot)
@@ -1313,6 +1315,8 @@ async def test_named_lot_rejects_stale_review_before_sealing(farm, change):
         )
     if change == "area":
         await farm.db.execute("UPDATE fields SET area_ha=3 WHERE field_id=$1", farm.field)
+    if change == "season":  # a column the review does not name one by one
+        await farm.db.execute("UPDATE seasons SET cultivar='x' WHERE season_id=$1", farm.season)
     if change == "farm":
         new_farm = uuid4().hex
         await farm.db.execute(

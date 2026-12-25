@@ -852,9 +852,8 @@ async def _hold_water(
         if may_open and any(row["state"] != "reserved" for row in rows):
             raise AutomaticReservationRefused("AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
         if may_open:
-            wells = await _field_wells(
-                conn, tenant_id, charged, fields[0], start=now, end=charged["ends_at"]
-            )
+            until = max(now, charged["ends_at"])
+            wells = await _field_wells(conn, tenant_id, charged, fields[0], start=now, end=until)
             if [well["charged"] for well in wells] != [True]:
                 raise AutomaticReservationRefused("AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION")
         evidence = {
