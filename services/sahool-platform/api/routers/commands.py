@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 # CommandStore تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main يستورده).
 from api.command_store import CommandStore
+from api.farm_scope import command_known
 from api.platform_runtime import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
@@ -32,6 +33,7 @@ async def get_command(
     async with tenant_connection(user) as conn:
         store = CommandStore(get_pool(), conn=conn)
         cmd = await store.get(command_id)
-    if cmd is None:
+        known = cmd is not None and await command_known(conn, user, command_id)
+    if not known:
         raise HTTPException(status_code=404, detail="الأمر غير موجود")
     return {"command_id": command_id, "found": True}

@@ -21,10 +21,14 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.command_store import CommandStore
 from api.document_models import DocumentRequest
+from api.farm_scope import on_visible_field, refuse_ungranted_field
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.platform_runtime import get_pool, require_permission, tenant_connection
 
 router = APIRouter()
+
+# Farm scope (ADR-0053): a document that names no field is the owner's.
+_ON_VISIBLE_DOCUMENT = on_visible_field("documents.field_id")
 
 
 @router.post("/api/v1/documents", status_code=201)
@@ -44,6 +48,7 @@ async def register_document(
 
     doc_id = "doc_" + _uuid.uuid4().hex[:12]
     async with tenant_connection(user) as conn:
+        await refuse_ungranted_field(conn, user, req.field_id)
 
         async def _work():
             await conn.execute(
@@ -87,7 +92,7 @@ async def list_documents(
     user: UserSchema = Depends(require_permission(Permission.DOCUMENT_VIEW)),
 ):
     """سجلّ المستندات (مُرشَّح اختياريّاً بالفئة و/أو الحقل) — معزول بالمستأجر."""
-    clauses: list[str] = []
+    clauses = [_ON_VISIBLE_DOCUMENT]
     params: list = []
     if category:
         params.append(category)
@@ -95,12 +100,12 @@ async def list_documents(
     if field_id:
         params.append(field_id)
         clauses.append(f"field_id = ${len(params)}")
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    where = " AND ".join(clauses)
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
             "SELECT doc_id, category, field_id, title, storage_ref, content_type, "
             "size_bytes, version, uploaded_by, created_at "
-            f"FROM documents{where} ORDER BY created_at DESC",
+            f"FROM documents WHERE {where} ORDER BY created_at DESC",
             *params,
         )
     return [
@@ -129,7 +134,7 @@ async def get_document(
         r = await conn.fetchrow(
             "SELECT doc_id, category, field_id, title, storage_ref, content_type, "
             "size_bytes, version, uploaded_by, created_at "
-            "FROM documents WHERE doc_id = $1",
+            f"FROM documents WHERE doc_id = $1 AND {_ON_VISIBLE_DOCUMENT}",
             doc_id,
         )
     if r is None:

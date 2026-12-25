@@ -19,6 +19,7 @@ from core.canonical_schemas import UserSchema
 from core.policy_learning import derive_threshold_adjustments
 from fastapi import APIRouter, Depends
 
+from api.farm_scope import ON_VISIBLE_ALERT
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
@@ -44,7 +45,7 @@ async def threshold_suggestions(
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
                 "SELECT alert_type, status FROM alerts "
-                "WHERE tenant_id = $1::uuid "
+                f"WHERE tenant_id = $1::uuid AND {ON_VISIBLE_ALERT} "
                 "ORDER BY created_at DESC LIMIT $2",
                 str(getattr(user, "tenant_id", "")),
                 _MAX_OUTCOMES,

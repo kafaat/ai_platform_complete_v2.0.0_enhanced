@@ -277,12 +277,20 @@ candidate whose builder was only declared: the two could be one person.
      follow-up that puts them under the scope, and the switch stays off until that follow-up is deployed;
   5. the six preconditions of #1579 hold (legacy farm-less rows, no automatic grants, backfill as the
      migration owner, colliding grant keys, the non-composite foreign key, the owner-only bypass);
-  6. two readers that still show other farms to a manager are closed: `remote-sensing-workspace-bff`
-     (`GET /v1/fields/{id}/remote-sensing-workspace`, a field's decisions and outcomes) and the
-     dead-letter lists with their requeue routes (`/api/v1/admin/events/dead-letter`,
-     `/api/v1/admin/outbox/dead-letter`). These two are examples, not the whole list: every
-     item under "Not covered, open before the switch goes on" below must be closed or accepted by the
-     owner first. The valve routes and `DELETE` of a schedule can change another farm's data.
+  6. every item under "Not covered, open before the switch goes on" below is closed or accepted by the
+     owner. The most serious one left: a sync drops another user's edit that was waiting. Three that were
+     named here are closed in the code: the valve and schedule routes ("Valves, schedules and commissioning"
+     below), the remote-sensing workspace and the dead-letter routes ("The readers without a farm of their
+     own" below). `remote-sensing-workspace-bff` and sahool-platform are deployed together before the switch
+     goes on: when either is older, the workspace shows every field of the tenant, as before, and says
+     nothing about it;
+  7. nothing shows a user the answers of actuator-service as they come. `GET /v1/openings/unconfirmed-closes`,
+     `GET /v1/commands` and `GET /v1/commands/{command_id}` take a user's token and answer for the whole tenant:
+     that service knows no farm. Nothing in this repository calls them today, neither the platform nor a
+     screen, so there is no reader to filter yet. `/api/actuator/` is not in `nginx.v9.conf`; the light and
+     unified files open it to private addresses only. The first reader is a platform route that leaves out
+     the rows the caller may not see (`visible_rows`): an unconfirmed close names its `field_id`; a command
+     names only its `device_id`, so its field is read from `iot_devices`, or the service adds it.
 
   A condition of its own, with the switch on or off: **nothing may consume `task` execution requests until
   the consumer takes the field from the decision.** decision-service compares the field of an `equipment`
@@ -337,8 +345,9 @@ One rule, asked of the row's field in `api/farm_scope.py` with the checks this A
 The decision tables are moving to decision-service, and the platform's reads of them are frozen
 (S5-EXEC-01: 25 reads, 6 writes). The scope adds no reader: the question about `decision_record` and
 `outcome_record` is asked in `api/routers/decision_record.py`, the one about `dispatch_decisions` in
-`api/routers/decision_dispatch.py`, which read those tables before it, and `api/farm_scope.py` and the
-other routers use what they ask. When a table moves, its question changes in one place.
+`api/routers/decision_dispatch.py`, the one about `recommendation_outcomes` in
+`api/learning_feedback.py`, which read those tables before it, and `api/farm_scope.py` and the other
+routers use what they ask. When a table moves, its question changes in one place.
 
 | Route | With the switch on |
 |---|---|
@@ -364,6 +373,26 @@ other routers use what they ask. When a table moves, its question changes in one
 | `POST /api/v1/outcome/measure` | only runs that are visible are evidence |
 | `POST /api/v1/fields/{id}/irrigation-recommendation`, `/irrigation/mpc/recommendation`, `POST /api/v1/crop-twin/decision-candidate` | write, when they submit a decision |
 | `POST /api/v1/weather/recommendations/from-operation-plan` | write |
+| `GET /api/v1/recommendations/{rec_id}` | one row, by the recommendation's field; then the server's grant on the field's farm and on the farm it was issued for, **with the flag off too** (403 `recommendation_farm_unavailable`). One whose field was deleted is the owner's |
+| `GET /api/v1/commands/{id}` | found for its sender, and by the `field_id` in its payload; one that names none is the sender's and the owner's |
+| `POST /api/v1/recommendations/outcomes` (both stores, first call and replay) | write, on the field the outcome names; the stored recommendation it names, and the outcome already kept for that recommendation, are visible, else 404 `recommendation not found`. The server's grant on the field is asked **with the flag off too** (403) |
+| `GET /api/v1/learning/activation-status`, `/learning/prediction-calibration` | list; totals from the rows left (with a region, cultivar, model and cutoff: already through `fields`) |
+| `GET /api/v1/irrigation/valves`, `/irrigation/schedules`, and their counts in `/operations/summary` | list; a valve's `flow_test`, `flow_test_waiting` and `field_soak` each by its own field |
+| `POST /api/v1/irrigation/valves`, `/valves/{id}/state`, `POST /api/v1/irrigation/schedules`, `DELETE .../schedules/{id}` (first call and replay) | write, on the valve's or schedule's field; a schedule that names a valve is on the valve's |
+| `POST /api/v1/irrigation/engineering/commissioning/certificates`: a flow test, a soak, an approval, a withdrawal (first call and replay) | write; before anything about the valve or the record is told |
+| the same route with a system's certificate; `GET .../commissioning/systems/{id}/current`, `POST .../commissioning/authorize` | write, also on the fields of the system's older certificates, which a new one retires (409, as for a version that is taken); one row, and no older certificate in place of a hidden one |
+| `GET /api/v1/alerts`, `/indicators/dashboard`, `/reports/farm-summary`, `/policy-learning/threshold-suggestions`, and the alerts, devices and last activity in `/operations/summary` | list; counts from the rows left |
+| `PATCH /api/v1/alerts/{id}/acknowledge`, `POST /api/v1/alerts`, `POST /api/v1/weather/alerts/notify` | write |
+| `GET /api/v1/devices`, `/devices/fleet-health`, `/devices/twin`, `/devices/{id}/telemetry`; `POST /api/v1/devices`, `/devices/{id}/telemetry` | list; write, on the device's field |
+| `GET /api/v1/documents`, `/documents/{id}`, `POST /api/v1/documents`; `GET /api/v1/onboarding/responses`, `POST` the same | list, one row, write; an answer that names no field is also its author's |
+| `GET /api/v1/harvest-lots`, `/{id}/traceability`; `POST /api/v1/harvest-lots`, `/{id}/custody-events`, `POST /api/v1/fields/{id}/seasons/{id}/harvest-reconciliation` | list, one row, write, by the server's grants **with the flag off too** (404 for a lot, 403 `harvest_farm_not_authorized` for a field or a season). On, another farm's field or season is a 404 too, and a lot of a field that is on no farm is the owner's |
+| `GET /api/v1/farm-ledger/operations`, `/farm-ledger/summary` | list; an operation that names no field follows its `farm_id`, and with neither it is the owner's |
+| `GET /api/v1/agro/kc-timeseries/{field_id}`, `/compare`, `POST /api/v1/agro/kc-timeseries`, `GET /api/v1/fields/{id}/rotations` | list, write |
+| `PATCH /api/v1/fields/{id}/boundary/review`, `POST .../boundary/score`, `.../boundary/clean`; `GET /api/v1/fields/{id}/boundary-graph` | write; a neighbour on another farm is left out |
+| `GET /api/v1/fields/{id}/evidence-graph/latest`, `/timeline`, `/nodes`, `GET /api/v1/evidence-graph/analytics`, `POST /api/v1/field-intelligence/analyze` | list; write, asked before the analysis |
+| `PATCH` and `DELETE /api/v1/drawing-features/{id}`, `POST /api/v1/drawing-features` | write; a drawing that names no field is its author's and the owner's; without a field, the overlap check counts visible zones only |
+| under `/api/v1/gis/cloud-native`: the raster reads (`/stac/search`, collections, `/mosaicjson`, `/scene-ranking`, the plans, `/rasters/{id}/...`); `POST /locks`, `/editing-sessions`, `/editing-sessions/undo-redo` | list, one row; write |
+| `POST /api/v1/automation/imagery/register-field` | already a write; its `total_tracked` counts visible fields |
 | `GET /api/v1/fields/{id}/unified-timeline`, `/evidence/map`, `/fields/{id}/twin`, `/fields/{id}/input-traceability`, `/fields/{id}/seasons/{id}/state` | already through `fields` or `seasons` (v287) |
 
 **Nothing is held while decision-service answers.** An earlier version kept the field's row locked, with its
@@ -379,7 +408,58 @@ itself: a move during that call leaves a queued request that a worker can claim 
 written. One case leaves a half: a manual plan stored by the service while its field moves is refused as a
 source of a manual run (404); the same request repeated by someone who may write the field completes it.
 
+### The readers without a farm of their own
+
+- **Failed events are the owner's.** `GET /api/v1/admin/events/dead-letter`,
+  `GET /api/v1/admin/outbox/dead-letter` and their three requeue routes answer 403
+  `dead_letter_owner_only` to everyone else while the switch is on. An event cannot always be tied to a farm:
+  some name no field (equipment, inventory), some name it one level down. Showing a manager the events that
+  can be tied would call the rest absent, and requeue-all would act on them all. So a manager is refused also
+  for an event of his own farm, and is told why. `platform_admin`, who reads these lists today to watch the
+  queue, is refused too: that role has no farm. Accepting that, or giving it a list without ids, is the owner's
+  choice.
+- **The remote-sensing workspace asks the platform.** `remote-sensing-workspace-bff` has no database and no
+  switch of its own. `GET /api/v1/auth/me`, which it already asks who the caller is, says
+  `farm_scope_enforced: true` when the caller's farms limit what they may see (switch on, not the owner). The
+  service then reads `GET /api/v1/fields/{field_id}` with the caller's own token, before any other service.
+  200 with that very field: it goes on. 404: `workspace_field_not_found`, the same for another farm's field and
+  one that does not exist. 401 or 403: refused. Anything else (an error, no answer in time, an answer that is not
+  that field): 503 `workspace_field_scope_unavailable`, and nothing is shown. With the switch off the key is
+  absent and nothing more is asked. The alternative, the same environment switch in this service, was not
+  taken: two values that differ would show other farms and say nothing.
+
+### A row that names no field
+
+An alert, a device, a document, a raster scene or a ledger operation may have a `field_id` of NULL. With the
+switch on such a row **is the owner's**: nobody else sees it, it is in nobody else's counts, and adding one or
+changing one is refused (403 `farm_access_denied` for a new row, 404 for a stored one). Nothing says which farm it
+is about, so showing it could tell of a farm the caller was not given, and a count that no list explains would do
+the same. Three rows say more than their field does, and that is used: a ledger operation its `farm_id`, a
+schedule its valve, a drawing or an onboarding answer its author. This is not the rule for a **field** with no
+farm (condition 3): such a field, and what is on it, is seen by every manager and written by the owner.
+
+### Valves, schedules and commissioning
+
+A valve and a schedule are on their field's farm; a schedule without a field is on its valve's, and what
+names no field is the owner's. The commissioning records of ADR-0060 let water flow without a person, so
+they follow the same rule: the irrigation specialty is given for the tenant, and does not open another farm.
+A valve's newest test may date from a field the valve has left. When the caller may not see that field, the
+list shows no test: an older one does not take its place, as after a withdrawal. The same move can leave a
+schedule on the farm the valve came from. The two still clash, so the 409 stays, without the id of a schedule
+the caller may not see; and a schedule whose valve is now on such a farm is listed with `valve_id: null`.
+
+A flow test takes the field's row before the valve's, the order in which deleting a field takes them (its
+foreign key clears the valve's). The other way round the two waited for each other and the recorder got a 500.
+
+**With the switch on or off**, `POST /api/v1/irrigation/valves` now refuses a field that is not the tenant's
+(404, as a schedule does). Before, the foreign key accepted a field of another tenant (measured), and a field that
+does not exist was a 500.
+
 **Not covered, open before the switch goes on:**
+
+- `POST /api/v1/irrigation/valves` does not look up the `device_id` it is given: the foreign key accepts a
+  device of another farm or, whatever the switch says, of another tenant (measured). actuator-service refuses
+  a command for a device of another field or tenant, so this does not open that valve;
 
 - history routes hide an entity by its row or by the `field_id` in its events; an entity whose events name no
   field (equipment, inventory, an irrigation valve's state changes when its creation is not recorded) is
@@ -387,35 +467,87 @@ source of a manual run (404); the same request repeated by someone who may write
   not looked for;
 - a plan and a request are asked for `field_id` only, in the body and its nested `payload`. A field named
   elsewhere (`target_id`, `target_zone_ids`, a note) is stored as written;
-- `GET /api/v1/admin/events/dead-letter` and `/admin/outbox/dead-letter` list the ids of failed events of the
-  whole tenant to a manager, and their requeue routes act on them;
-- `GET /api/v1/commands/{id}` tells that a command id exists, and nothing about it;
-- `GET /v1/fields/{id}/remote-sensing-workspace` of `remote-sensing-workspace-bff` shows a field's decisions and
-  outcomes to any user of the tenant: that service checks the tenant only and has no database to ask;
+- `/api/vegetation/` and `/api/raster/` at the edge pass a field's anomalies, imagery and time series from services
+  that check the tenant only: a user who knows a field's id reads them without the workspace;
 - a 409 of decision-service that comes before it compares decisions (`authorization_not_executable`,
   `execution_plan_not_planned`, `execution_request_not_terminal`, a reused idempotency key) still tells a
   caller who knows another farm's plan, authorization or request id that it exists. So does an outcome that
   names a stored decision of another farm (404) beside one that is not stored (accepted). When the platform is
   the store, a decision that only decision-service holds counts as not stored: an outcome that names one of
   another farm is accepted (200), on the field the outcome itself names, which the caller may write;
-- `GET /api/v1/irrigation/schedules` without a field, `DELETE` of a schedule, the valve routes, and the
-  schedule and valve counts of the operations summary: tenant-wide. `GET /api/v1/irrigation/valves` also
-  shows other farms' flow tests and soaks (ADR-0060): who recorded them, the reason and the digest. Recording,
-  approving or withdrawing one does follow the grants;
-- `GET /v1/openings/unconfirmed-closes` and `GET /v1/commands` of actuator-service: tenant-wide, internal
-  addresses only;
-- `recommendations` and `recommendation_outcomes` in `routers/recommendations.py` and `routers/learning.py`,
-  regional calibration evidence (`routers/calibration.py`) and the offline journal `POST /api/v1/sync`: tenant-wide;
+- regional calibration evidence (`routers/calibration.py`): tenant-wide. One override per tenant and region is
+  computed from it, so a part of the evidence would give each manager another value for everyone. Who may read
+  and apply it is the owner's to decide;
+- the offline journal `POST /api/v1/sync`: an operation is stored whatever field it names. And a batch drains
+  what other users of the tenant left in the queue, under the scope of whoever sent it: a manager's own edit of
+  his field, waiting there while the database was away, is closed as a `conflict` and lost when a manager of
+  another farm syncs first (measured). Switching on needs this fixed, not only accepted. `POST /api/v1/observations`
+  (the older form) writes to the same journal and stores any field it is given; `GET /api/v1/sync/status` counts the
+  whole tenant's waiting operations;
+- irrigation learning proposals (`GET /api/v1/learning/governed-proposals` and their review) name a field and are
+  tenant-wide;
+- an outcome of a recommendation that is stored on another farm is 404, beside one that is not stored
+  (accepted). The `farm_id` an outcome states is stored as written;
+- `GET /v1/openings/unconfirmed-closes`, `GET /v1/commands` and `GET /v1/commands/{command_id}` of
+  actuator-service: tenant-wide, internal addresses only (condition 7 above);
 - the review queue is cut by decision-service at 200 decisions of the tenant, before the farm is asked: with
   more than 200 pending on other farms a manager may not see all of his own, and the answer says `truncated`.
   The same holds for the records read from decision-service. The calibration dataset is cut at the caller's
   limit and does not say so;
 - in strict mode the learning summary leaves an outcome that names no field to the owner;
-- `POST /api/v1/irrigation-plan` names no field: its decision is stored and only the owner sees it.
+- `POST /api/v1/irrigation-plan` names no field: its decision is stored and only the owner sees it;
+- **sharing keys** (`GET` and `POST /api/v1/sharing/keys`, `POST /api/v1/sharing/keys/{key_id}/revoke`):
+  tenant-wide. A key may name the fields it is for, and those are neither checked nor filtered: any user lists
+  the keys of another farm's fields, and who may invite users issues and revokes them;
+- **a season's money**, by a `season_id` that is not looked up: `POST /api/v1/farm-ledger/budgets` when it names a
+  season project (another farm's season is a 404), `GET /api/v1/farm-ledger/budgets/{season_id}`, `/variance/{season_id}`, `/erp-projection/{season_id}`,
+  `/inventory-projection/{season_id}` (`/profitability/{season_id}` and `/economic-state/{season_id}` ask the
+  season's farm, with the flag off too). And
+  `POST /api/v1/farm-ledger/operations` and `/revenues`, when they name only a production unit or a season
+  project: a named field or farm is checked, those are not. Closing them needs a season's farm and what a budget of a
+  season on two farms means;
+- `POST /api/v1/pest-escalation/run` answers with the recorded economics, area and water of the field it is
+  given, and does not ask its farm;
+- `GET /api/v1/automation/imagery/status`: every tracked field of the tenant, with its id, its bounds and its last
+  index. It is read from memory, not from a table;
+- `POST /api/v1/fields/boundary-graph/rebuild` rebuilds the neighbours of the whole tenant and returns how many;
+- `DELETE /api/v1/gis/cloud-native/locks/{field_id}` removes only the caller's own lock, and does not ask the farm;
+  `POST /api/v1/gis/cloud-native/cog-registry` registers a scene through raster-service, which checks the
+  tenant only;
+- the calibration routes above are, by name: `GET /api/v1/calibration/overrides/all`,
+  `GET /api/v1/calibration/{region}/evidence/persisted`,
+  `POST .../evidence/review`, `/adapt-from-evidence` and `/adapt-from-evidence/apply`;
+- **equipment** (`/api/v1/equipment` and its count in `/operations/summary`): the table has no field, so it is the
+  tenant's. The same holds for equipment maintenance, `/inventory/items` and `/inventory/expiring`,
+  `/analytics/costs`, `/farm-book/parties` (names and telephone numbers), `/erp/reconciliations` and
+  `/admin/security/denials` (user ids);
+- **records on a field with no farm.** The field's own row is the owner's to write, but these ask only whether
+  the field is visible, so any manager writes on it: seasons, activities, scouting pins, rotations, alert
+  evaluation (one field, and `POST /api/v1/automation/alerts/run`), yield estimates and yield maps, prescriptions,
+  diagnoses, lab samples and results, weather history, the water ledger, the farm ledger, season
+  simulation and the edge sync. No farm is told to anyone by it. Condition 3 closes it: give the field a farm;
+- **closing a valve needs the grants to answer.** `create_authorized_execution_request`
+  (`POST /api/v1/dispatch-authorizations/{id}/execute`) asks for the farm of a close as of an opening. When the platform's
+  database is down, a non-owner's close is refused with 503. Letting a close pass without the question is the
+  owner's to decide (noted by the lab on #2053; it came with #2042).
+
+**How this list was made, and what it cannot show.** The tables are those with a `field_id` or `farm_id` column
+in the migrated schema (about 200). The routes and the statements they reach were read from the code: about 630
+routes, 222 of which touch such a table. 110 of them call none of the farm helpers; all but 24 of those go through `fields`,
+which has a farm policy. Those 24, and every statement without a filter in the other 112, were read one by one.
+A table that is tied to a field only through another id (a season, a device, a task), a value kept in memory, and
+what a route passes on from another service are outside that method: the ones known are named here, others may exist.
 
 **Tenant-wide on purpose:** model evaluation, promotion, activation and rollback (one model per tenant).
-**Service-to-service, no user named:** `GET /internal/fields/{id}/state`, the outbox relay and
+`GET /learning/activation-status` is not one of them, in spite of its name: it returns counts of recorded
+outcomes, which change when another farm records one, so they are cut. It is shown, and nothing in the code acts on it.
+**Service-to-service, no user named:** `GET /internal/fields/{id}/state`, `POST /internal/market/sales-listings`,
+the routes under `/v1/phase9`, `/v1/phase10` and `/v1/phase11` (a service token), the outbox relay and
 the phase workers, the reservation lifecycle worker, and decision-service's own routes behind the service key.
+So is the sweep that settles automatic irrigation (`run_settlement_sweep` in
+`api/irrigation_closed_loop_runtime.py`, off by default): it goes through `tenant_connection` as
+`system-scheduler` with the role of the tenant's owner, so the switch does not limit it, and it must not. It
+books the water of every farm of the tenant.
 
 **Deploy decision-service with the platform.** An outcome's farm is asked through a new optional filter,
 `GET /v1/decisions?outcome_id=`, which names the filter back. A decision-service without it is not believed:

@@ -31,6 +31,7 @@ from api.analytics_shapers import (
     _shape_farm_summary,
 )
 from api.api_models import OperationReportRequest
+from api.farm_scope import ON_VISIBLE_ALERT, on_visible_field
 from api.platform_runtime import (
     _db_unavailable,
     get_current_user,
@@ -40,6 +41,8 @@ from api.platform_runtime import (
 from api.reports import FieldReport, OperationReport, operation_to_csv
 
 router = APIRouter()
+
+_ON_VISIBLE_ACTIVITY = on_visible_field("activities.field_id")
 
 
 @router.get("/api/v1/reports/farm-summary")
@@ -70,11 +73,12 @@ async def report_farm_summary(
             )
             activity_rows = await conn.fetch(
                 "SELECT status, COUNT(*) AS count FROM activities "
-                "WHERE tenant_id = $1::uuid GROUP BY status",
+                f"WHERE tenant_id = $1::uuid AND {_ON_VISIBLE_ACTIVITY} GROUP BY status",
                 tid,
             )
             open_alerts = await conn.fetchval(
-                "SELECT COUNT(*) FROM alerts WHERE tenant_id = $1::uuid AND status = 'active'",
+                "SELECT COUNT(*) FROM alerts "
+                f"WHERE tenant_id = $1::uuid AND status = 'active' AND {ON_VISIBLE_ALERT}",
                 tid,
             )
             crop_rows = await conn.fetch(

@@ -30,6 +30,7 @@ from pydantic import (
     model_validator,
 )
 
+from api.farm_scope import enforcement_requested, on_visible_field, refuse_ungranted_field
 from shared import automatic_irrigation_run as automatic_run
 from shared.security.specialty_authority import (
     AuthorityRefused,
@@ -409,16 +410,23 @@ def authorize_execution(
 # stays under its size ratchet.
 
 # The newest version per system, and only if it is operational and unexpired: an older pass is
-# never a fallback for a newer fail, revocation or expiry.
-CURRENT_CERTIFICATE_SQL = """SELECT snapshot
+# never a fallback for a newer fail, revocation or expiry. A newest one on a farm the caller may not
+# see is not found either (farm scope, ADR-0053), and no older one takes its place.
+CURRENT_CERTIFICATE_SQL = f"""SELECT snapshot
    FROM (
-       SELECT snapshot, status, valid_until
+       SELECT snapshot, status, valid_until, field_id
        FROM irrigation_commissioning_certificates_v2
        WHERE tenant_id = $1::uuid AND system_id = $2
        ORDER BY commissioning_version DESC, created_at DESC
        LIMIT 1
    ) AS latest
-   WHERE status IN ('pass','degraded') AND valid_until > NOW()"""
+   WHERE status IN ('pass','degraded') AND valid_until > NOW()
+     AND {on_visible_field("latest.field_id")}"""
+
+# A certificate retires the older ones of its system, so they must be the caller's to write too.
+_SYSTEM_OF_ANOTHER_FARM_SQL = """SELECT EXISTS (
+     SELECT 1 FROM irrigation_commissioning_certificates_v2 c
+      WHERE c.tenant_id = $1::uuid AND c.system_id = $2 AND NOT public.sc_field_writable(c.field_id))"""
 
 _RETIRE_OLDER_OPERATIONAL_SQL = """UPDATE irrigation_commissioning_certificates_v2
       SET status = 'superseded'
@@ -444,9 +452,19 @@ _INSERT_SQL = """INSERT INTO irrigation_commissioning_certificates_v2 (
 
 
 async def persist_commissioning_certificate(
-    conn, tenant_id: str, certificate: CommissioningCertificate, specification_version: str
+    conn, user, certificate: CommissioningCertificate, specification_version: str
 ) -> None:
     """Write one certificate on the caller's tenant connection and transaction."""
+    tenant_id = str(user.tenant_id)
+    await refuse_ungranted_field(conn, user, certificate.field_id)
+    if (
+        enforcement_requested()
+        and user.farm_scope_loaded
+        and not user.farm_access_all
+        and await conn.fetchval(_SYSTEM_OF_ANOTHER_FARM_SQL, tenant_id, certificate.system_id)
+    ):
+        # As for a version that is taken: it says no more than that the system has a certificate.
+        raise HTTPException(409, "commissioning certificate conflict")
     if certificate.status.value in ("pass", "degraded"):
         # uq_irrigation_commissioning_one_current (v186) holds one pass/degraded row per system.
         # The current read takes the newest version only, so an older operational row is history:
@@ -660,9 +678,11 @@ SELECT t.test_id, t.test_type, t.field_id, t.valve_id, t.actuator_device_id,
 """
 _ONE_RECORD_SQL = _RECORDS_SQL + " AND t.test_id = $2"
 # The newest of each kind per valve or field: approved flow tests, flow tests still waiting, soaks.
-# A withdrawn one keeps its place, so that nothing older takes it.
+# A withdrawn one keeps its place, so that nothing older takes it. So does one of a field on a farm
+# the caller may not see (a valve that was moved): it is left out last (farm scope, ADR-0053).
 _NEWEST_RECORDS_SQL = f"""
 WITH records AS ({_RECORDS_SQL} AND ($2::text IS NULL OR t.field_id = $2))
+SELECT * FROM (
 (SELECT DISTINCT ON (valve_id) 'flow' AS role, r.* FROM records r
   WHERE test_type = 'valve_flow' AND approved_by IS NOT NULL
   ORDER BY valve_id, tested_at DESC, record_seq DESC)
@@ -673,6 +693,7 @@ UNION ALL
 UNION ALL
 (SELECT DISTINCT ON (field_id) 'soak', r.* FROM records r
   WHERE test_type = 'field_soak' ORDER BY field_id, record_seq DESC)
+) newest WHERE {on_visible_field("newest.field_id")}
 """
 _INSERT_RECORD_SQL = """
 INSERT INTO irrigation_commissioning_tests_v2
@@ -783,6 +804,16 @@ async def _write_event(conn, user, *, kind, event, field_id, subject, refers_to=
 async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
     if tested_flow_m3_h(req.measured_volume_m3, req.duration_sec) is None:
         raise _refused(422, "valve_flow_test_implausible")
+    if enforcement_requested() and user.farm_scope_loaded:
+        # The field before the valve, the order in which deleting a field takes them (its foreign key
+        # clears the valve's): the other way round the two wait for each other. A valve that moves
+        # between this read and the lock was changed since the test, which is refused below.
+        field_id = await conn.fetchval(
+            "SELECT field_id FROM irrigation_valves WHERE valve_id = $1 AND tenant_id = $2::uuid",
+            req.valve_id,
+            str(user.tenant_id),
+        )
+        await _refuse_ungranted_farm(conn, user, field_id, "valve_not_found")
     # The database's clock, which its own check uses too: this server's may run ahead of it.
     valve = await conn.fetchrow(
         "SELECT field_id, device_id, created_at, clock_timestamp() AS now,"
@@ -795,7 +826,6 @@ async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
         raise _refused(404, "valve_not_found")
     if valve["field_id"] is None:
         raise _refused(409, "valve_has_no_field")
-    await _refuse_ungranted_farm(conn, user, valve["field_id"], "valve_not_found")
     if valve["device_id"] is None:
         raise _refused(409, "valve_has_no_actuator")
     await _assert_field_visible(conn, valve["field_id"])
@@ -830,11 +860,11 @@ async def _assert_field_visible(conn, field_id: str) -> None:
     await _assert_field_in_tenant(conn, field_id)
 
 
-async def _refuse_ungranted_farm(conn, user, field_id: str, missing: str | None = None) -> None:
+async def _refuse_ungranted_farm(
+    conn, user, field_id: str | None, missing: str | None = None
+) -> None:
     """A record is a write: farm scope on (ADR-0053), a field with no farm is the owner's to write,
     and one of an ungranted farm answers as ``missing`` does. Nothing is asked with it off."""
-    from api.farm_scope import refuse_ungranted_field
-
     await refuse_ungranted_field(conn, user, field_id, missing and {"error": missing})
 
 
@@ -859,6 +889,12 @@ async def _read_record(conn, user, record_id: str) -> CommissioningRecord:
     if row is None:
         raise _refused(404, "commissioning_record_not_found")
     return _presented(row)
+
+
+async def _require_own_record(conn, user, record: CommissioningRecord) -> None:
+    """A record on a farm the caller was not given answers like one that does not exist."""
+    await _refuse_ungranted_farm(conn, user, record.field_id, "commissioning_record_not_found")
+    await _assert_field_visible(conn, record.field_id)
 
 
 async def _close_record(conn, user, req, record: CommissioningRecord) -> None:
@@ -911,15 +947,13 @@ async def store_commissioning_record(user, req, idempotency_key: str | None) -> 
             else:
                 record_id = req.record_id
                 record = await _read_record(conn, user, record_id)
-                missing = "commissioning_record_not_found"
-                await _refuse_ungranted_farm(conn, user, record.field_id, missing)
-                await _assert_field_visible(conn, record.field_id)
+                await _require_own_record(conn, user, record)
                 await _close_record(conn, user, req, record)
             return (await _read_record(conn, user, record_id)).model_dump(mode="json")
 
         async def as_it_is_now(stored: dict) -> dict:
             record = await _read_record(conn, user, stored["record_id"])
-            await _assert_field_visible(conn, record.field_id)
+            await _require_own_record(conn, user, record)
             return record.model_dump(mode="json")
 
         stored = await _idempotent(

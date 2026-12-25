@@ -5,6 +5,7 @@
 سلوك محفوظ بالكامل: مسارات/أذونات/مخرجات/مخطّط OpenAPI مطابقة تماماً لما كان
 في ``main.py`` — نُقلت الدوالّ الثلاث حرفيّاً مع تغيير ``@app`` إلى ``@router``.
 العزل بالمستأجِر (RLS على events) ومنطق requeue لم يُمسّا.
+مع ``SAHOOL_FARM_SCOPE_ENFORCE`` المسارات الخمسة للمالك وحده (ADR-0053): حدثٌ لا يُربَط دائماً بمزرعة.
 
 الاعتماديّات المشتركة (التبعيات/الأذونات/الاتّصال/المساعِدات) تبقى مُعرَّفة في
 ``api.main`` وتُستورَد من هنا تفادياً لكسر ``_rebuild_pydantic_models`` واستيرادات
@@ -18,6 +19,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.event_bus import dead_letter_summary
+from api.farm_scope import refuse_dead_letter
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
@@ -39,6 +41,7 @@ async def admin_events_dead_letter(
     rows: list = []
     try:
         async with tenant_connection(user) as conn:
+            refuse_dead_letter(user)
             recs = await conn.fetch(
                 """SELECT outbox_id, event_id::text, nats_subject, retry_count,
                           last_error, last_attempt_at, created_at,
@@ -83,6 +86,7 @@ async def admin_requeue_dead_letter(
     """يعيد جدولة حدث ميّت واحد → pending (بعد إصلاح السبب). فوق requeue_dead_letter (v48)."""
     try:
         async with tenant_connection(user) as conn:
+            refuse_dead_letter(user)
             requeued = await conn.fetchval("SELECT requeue_dead_letter($1)", outbox_id)
     except HTTPException:
         raise
@@ -100,6 +104,7 @@ async def admin_requeue_all_dead_letter(
     """يعيد جدولة كلّ الأحداث الميّتة (تشغيل ops بعد إصلاح NATS). فوق requeue_all_dead_letter."""
     try:
         async with tenant_connection(user) as conn:
+            refuse_dead_letter(user)
             count = await conn.fetchval("SELECT requeue_all_dead_letter()")
     except HTTPException:
         raise
@@ -126,6 +131,7 @@ async def admin_outbox_dead_letter(
     summary: dict = dead_letter_summary([])
     try:
         async with tenant_connection(user) as conn:
+            refuse_dead_letter(user)
             recs = await conn.fetch(
                 """SELECT o.outbox_id, o.event_id, o.nats_subject, o.retry_count,
                           o.last_error, o.last_attempt_at
@@ -163,6 +169,7 @@ async def admin_outbox_requeue_dead_letter(
     """
     try:
         async with tenant_connection(user) as conn:
+            refuse_dead_letter(user)
             if outbox_id is not None:
                 status = await conn.execute(
                     """UPDATE event_outbox o

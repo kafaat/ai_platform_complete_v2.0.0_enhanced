@@ -30,12 +30,13 @@ Before ``SAHOOL_FARM_SCOPE_ENFORCE`` is ever switched on (owner decisions, not c
   ``api/imagery_automation.py`` (also the scheduler); operator: ``api/routers/break_glass.py``;
   service-to-service: ``api/routers/internal_service.py``; worker:
   ``api/phase_runtime_workers.py``. Each either moves to ``tenant_connection`` or is declared
-  tenant-wide on purpose;
+  tenant-wide on purpose, as ``run_settlement_sweep`` is (``api/irrigation_closed_loop_runtime.py``):
+  it does go through ``tenant_connection``, as ``system-scheduler`` with the owner's role;
 * going through ``tenant_connection`` is not enough where the table has no farm policy, and does
-  nothing where decision-service answers. With the flag on, a manager granted farm A alone could
-  still act on farm B (measured 2026-12-24) through all manual irrigation routes, and record,
-  review and approve decisions and see their review queue. The follow-up that puts these under
-  the scope holds the full list; the flag stays off until it is deployed;
+  nothing where decision-service answers: those routes ask with the helpers below. What still does
+  not ask is listed by name in ADR-0053, "Not covered, open before the switch goes on";
+* a row that names no field (an alert, a device, a document) is the owner's: neither shown nor
+  counted for anyone else;
 * under enforcement a non-owner cannot write a ``farm_ledger_entries`` row with ``farm_id`` NULL
   (the restrictive write policies require a writable farm);
 * field-management-service writes the tasks and reads the same switch for its public routes
@@ -303,8 +304,24 @@ def on_visible_field(row_field: str, more: str = "") -> str:
     )
 
 
+def on_visible_operation(row: str) -> str:
+    """:func:`on_visible_field` for a farm ledger operation: one that names no field may name its
+    farm. One that names neither (a production unit alone) is the owner's."""
+    return (
+        f"({on_visible_field(f'{row}.field_id')} OR ({row}.field_id IS NULL AND EXISTS "
+        f"(SELECT 1 FROM farms g WHERE g.farm_id = {row}.farm_id)))"
+    )
+
+
+# A row that names no field (an alert, a device) is the owner's: showing it, or counting it, to a
+# manager would tell him of a row whose farm nobody can say.
+ON_VISIBLE_ALERT = on_visible_field("alerts.field_id")
+ON_VISIBLE_DEVICE = on_visible_field("iot_devices.field_id")
+ON_VISIBLE_RASTER = on_visible_field("raster_registry.field_id")
+ON_VISIBLE_ROTATION = on_visible_field("crop_rotations.field_id")
 ON_VISIBLE_LEDGER = on_visible_field("execution_ledger.field_id")
 ON_VISIBLE_MANUAL = on_visible_field("irrigation_manual_executions.field_id")
+ON_VISIBLE_RECOMMENDATION = on_visible_field("recommendations.field_id")
 _ON_VISIBLE_RUN = on_visible_field("as_applied_irrigation_runs.field_id")
 
 
@@ -329,6 +346,15 @@ async def refuse_ungranted_field(conn, user, field_id: str | None, missing=None)
     await refuse_unwritable_field(conn, user, field_id)
 
 
+async def refuse_ungranted_row(conn, user, field_sql: str, row_id: str, missing) -> None:
+    """:func:`refuse_ungranted_field` for a stored row: ``field_sql`` reads its field by its id
+    (``$1``), and ``missing`` is the route's own 404. Asked before anything is replayed, compared or
+    written. Nothing is asked with the switch off."""
+    if enforcement_requested() and user.farm_scope_loaded:
+        field_id = await conn.fetchval(field_sql, row_id)
+        await refuse_ungranted_field(conn, user, field_id, missing)
+
+
 async def decision_of_outcome(conn, user, decision_id: str | None, field_id: str | None):
     """The stored decision a new outcome names (None: it names none), after both farms were
     asked: the decision's, and the field the outcome itself names. An advisory decision is not
@@ -344,6 +370,25 @@ async def decision_of_outcome(conn, user, decision_id: str | None, field_id: str
     if field_id or not decision_id:
         await refuse_ungranted_field(conn, user, field_id)
     return stored
+
+
+async def refuse_ungranted_recommendation_outcome(conn, user, req) -> None:
+    """Before the outcome of a recommendation is compared, repeated or stored. With the switch on,
+    the field it names is written (:func:`refuse_ungranted_field`), and the recommendation it
+    names, with the outcome already kept for that recommendation, is one the caller may see: 404
+    otherwise. The server's grant on the field's farm is asked whatever the switch says."""
+    from api.learning_feedback import HIDDEN_RECOMMENDATION_OUTCOME, require_outcome_farm
+
+    if _limited(user) and user.farm_scope_loaded:
+        await refuse_ungranted_field(conn, user, req.field_id)
+        if req.recommendation_id and await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM recommendations "
+            f"WHERE rec_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION}) "
+            f"OR {HIDDEN_RECOMMENDATION_OUTCOME}",
+            req.recommendation_id,
+        ):
+            raise HTTPException(404, "recommendation not found")
+    await require_outcome_farm(conn, user, req.field_id)
 
 
 async def store_manual_source(conn, user, source_args: tuple) -> None:
@@ -400,6 +445,22 @@ async def locked_manual_execution(conn, user, execution_id: str):
 def _limited(user) -> bool:
     """Whether a decision-service answer must be cut to the caller's farms."""
     return enforcement_requested() and getattr(user.role, "value", user.role) != "owner"
+
+
+def refuse_dead_letter(user) -> None:
+    """403 ``dead_letter_owner_only`` for anyone but the owner. A failed event cannot always be tied
+    to a farm (some name no field, some name it where it is not looked for), so none is shown or
+    requeued on a guess, not even one on the caller's own farm. Asked inside
+    ``tenant_connection``; off ``SAHOOL_FARM_SCOPE_ENFORCE`` nothing is refused."""
+    if _limited(user) and user.farm_scope_loaded:
+        raise HTTPException(
+            403,
+            {
+                "reason_code": "dead_letter_owner_only",
+                "message_ar": "الأحداث الفاشلة وإعادة جدولتها لمالك المستأجِر وحده "
+                "عند تفعيل نطاق المزارع.",
+            },
+        )
 
 
 async def visible_fields(user, field_ids) -> set[str] | None:
@@ -494,6 +555,18 @@ async def history_visible(user, entity_type: str, entity_id: str, commands: bool
 
 
 _ON_VISIBLE_COMMAND = on_visible_field("(commands.payload->>'field_id')")
+_KNOWN_COMMAND = (
+    "SELECT EXISTS (SELECT 1 FROM commands WHERE command_id = $1::uuid "
+    f"AND (actor_id = $2 OR {_ON_VISIBLE_COMMAND}))"
+)
+
+
+async def command_known(conn, user, command_id: str) -> bool:
+    """Whether the caller may know that a stored command exists: its sender, the owner, and who may
+    see the field its payload names. Many name none; those stay with the sender and the owner."""
+    if not _limited(user) or not user.farm_scope_loaded:
+        return True
+    return await conn.fetchval(_KNOWN_COMMAND, command_id, str(user.user_id))
 
 
 @cache

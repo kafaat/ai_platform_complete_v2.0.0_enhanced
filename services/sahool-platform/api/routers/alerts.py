@@ -31,6 +31,7 @@ from api.alert_models import (
 
 # CommandStore تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main يستورده).
 from api.command_store import CommandStore
+from api.farm_scope import ON_VISIBLE_ALERT, refuse_ungranted_field, refuse_ungranted_row
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.platform_runtime import (
     _assert_field_in_tenant,
@@ -44,6 +45,9 @@ from api.platform_runtime import (
 )
 
 router = APIRouter()
+
+_ALERT_FIELD = "SELECT field_id FROM alerts WHERE alert_id = $1"
+_NO_ALERT = "التنبيه غير موجود ضمن هذا المستأجِر"
 
 
 @router.get("/api/v1/alerts", response_model=list[AlertSummary])
@@ -64,7 +68,7 @@ async def list_alerts(
     if severity is not None and severity not in _ALERT_SEVERITIES:
         raise HTTPException(status_code=422, detail="درجة خطورة غير معروفة")
     lim, off = _clamp_list_window(limit, offset)
-    conds = ["tenant_id = $1::uuid"]
+    conds = ["tenant_id = $1::uuid", ON_VISIBLE_ALERT]
     args: list = [str(user.tenant_id)]
     if status is not None:
         args.append(status)
@@ -114,6 +118,8 @@ async def create_alert(
     alert_id = "alr_" + _uuid.uuid4().hex[:12]
     try:
         async with tenant_connection(user) as conn:
+            missing = req.field_id and "الحقل غير موجود ضمن هذا المستأجِر"
+            await refuse_ungranted_field(conn, user, req.field_id, missing)
 
             async def _work():
                 if req.field_id is not None:
@@ -212,6 +218,7 @@ async def acknowledge_alert(
     """
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_row(conn, user, _ALERT_FIELD, alert_id, _NO_ALERT)
             row = await conn.fetchrow(
                 "WITH prev AS (SELECT status FROM alerts WHERE alert_id = $1 FOR UPDATE) "
                 "UPDATE alerts a SET status = 'acknowledged' FROM prev WHERE a.alert_id = $1 "
@@ -238,5 +245,5 @@ async def acknowledge_alert(
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("إقرار التنبيه", e) from e
     if row is None:
-        raise HTTPException(status_code=404, detail="التنبيه غير موجود ضمن هذا المستأجِر")
+        raise HTTPException(status_code=404, detail=_NO_ALERT)
     return _row_to_alert(row)
