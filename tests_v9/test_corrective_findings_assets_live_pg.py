@@ -2218,14 +2218,14 @@ def test_the_alerts_of_this_job_say_nothing_about_thresholds(monkeypatch):
         assert sorted(a["status"] for a in await job.alerts()) == ["active", "resolved"]
         await s.admin.execute(
             "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity, status)"
-            " VALUES ('alr_' || left(md5(random()::text), 20), $1::uuid, $2, 'other', 'info',"
-            " 'acknowledged')",
+            " SELECT start || left(md5(random()::text), 15), $1::uuid, $2, 'other', 'info',"
+            " 'acknowledged' FROM unnest(ARRAY['alr_', 'alr_cf']) start",
             s.tenant,
             s.field,
         )
         said = await policy_learning.threshold_suggestions(user=owner)
-        assert said["outcomes_considered"] == 1
-        assert said["per_type"]["other"]["useful"] == 1
+        assert said["outcomes_considered"] == 2
+        assert said["per_type"]["other"]["useful"] == 2
 
     overdue_case(monkeypatch, case)
 
