@@ -213,6 +213,8 @@ def build_automatic_run_evidence(
     second answer is their sum as one booking. A run that was stopped says why, so that what it did
     not deliver is not read as what the valve could not deliver.
     """
+    if not openings:
+        raise ValueError("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
     proved = [
         build_automatic_delivery_evidence(plan=plan, reconciliation=booking)
         for plan, booking in openings
@@ -223,7 +225,14 @@ def build_automatic_run_evidence(
         or not 0 < len(proved) <= signed_openings
         or len({p.run_opening for p, _ in openings} - {None}) != len(proved)
         or len({e.source_digests["decision_content_digest"] for e in proved}) != 1
-        or len({(p.execution_plan_id, p.authorization_id) for p, _ in openings}) != 1
+        or len(
+            {
+                (p.execution_plan_id, p.authorization_id)
+                + (p.tenant_id, p.field_id, p.season_id, p.decision_id)
+                for p, _ in openings
+            }
+        )
+        != 1
     ):
         raise ValueError("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
     digests = {

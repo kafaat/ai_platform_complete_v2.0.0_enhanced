@@ -414,7 +414,12 @@ async def _emit_run_completion(
     )
     ran = [number for number, why in openings.items() if why != NEVER_OPENED]
     booked = await conn.fetch(_BOOKED_OPENINGS_SQL, tenant_id, plan_id)
-    if not over or len(booked) != len(ran) or any(openings[n] != OPENING_BOOKED for n in ran):
+    if (
+        not over
+        or not ran
+        or sorted(int(row["run_opening"]) for row in booked) != sorted(map(int, ran))
+        or any(openings[n] != OPENING_BOOKED for n in ran)
+    ):
         return False
     run = state["automatic_run"]
     event_id = await conn.fetchval(

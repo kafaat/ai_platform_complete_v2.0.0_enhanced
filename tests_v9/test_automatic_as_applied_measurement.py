@@ -813,6 +813,36 @@ def test_a_sealed_run_that_does_not_add_up_is_refused(openings, signed):
         build_automatic_run_evidence(made, signed_openings=signed, end_reason="completed")
 
 
+@pytest.mark.parametrize("who", ["tenant_id", "field_id", "season_id", "decision_id"])
+def test_openings_of_two_subjects_are_not_one_run(who, monkeypatch):
+    """Each proved by itself, one plan and one authorization: only the subject differs."""
+    from dataclasses import replace
+
+    import api.irrigation_closed_loop_learning as learning
+
+    openings = [_opening(1, 90), _opening(2, 60)]
+    proofs = {
+        p.run_opening: learning.build_automatic_delivery_evidence(plan=p, reconciliation=b)
+        for p, b in openings
+    }
+    monkeypatch.setattr(
+        learning,
+        "build_automatic_delivery_evidence",
+        lambda *, plan, reconciliation: proofs[plan.run_opening],
+    )
+    learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
+    openings[1] = (replace(openings[1][0], **{who: "another"}), openings[1][1])
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        learning.build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
+
+
+def test_a_run_without_openings_has_no_evidence():
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence
+
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        build_automatic_run_evidence([], signed_openings=2, end_reason="completed")
+
+
 @pytest.mark.parametrize(
     "change",
     [

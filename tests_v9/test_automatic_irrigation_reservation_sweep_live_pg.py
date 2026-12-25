@@ -2747,6 +2747,36 @@ async def test_the_completion_of_a_run_only_points_to_its_bookings(sealed_run, w
     assert (await _learned(run, event))[0] == ["completed"]
 
 
+async def test_a_run_is_reported_only_with_the_bookings_of_its_own_openings(sealed_run, well):
+    """As many bookings as openings that ran is not enough: they must be the same ones."""
+    import api.irrigation_automatic_reservation as reservation
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(well.rt, "_report_finished_runs", _nothing)
+        await well.sweep()  # books the opening
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+    async with tenant_connection(well._user()) as conn:
+        _, known, _ = await reservation.openings_of_run(conn, **said)
+        ((number, booked),) = [
+            item for item in known.items() if item[1] == reservation.OPENING_BOOKED
+        ]
+        never = reservation.NEVER_OPENED
+        for wrong in ({number: never, type(number)(9): booked}, {number: never}):
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(reservation, "openings_of_run", _answers((True, wrong, [])))
+                assert await well.rt._emit_run_completion(conn, **said) is False
+    assert await _completions(run) == []
+    await well.sweep()
+    assert len(await _completions(run)) == 1
+
+
 async def test_two_passes_at_once_report_a_run_once(sealed_run, well):
     from api.platform_runtime import tenant_connection
 
@@ -2781,6 +2811,13 @@ async def test_two_passes_at_once_report_a_run_once(sealed_run, well):
             pytest.fail("the second pass did not wait for the first")
     assert await second is False
     assert len(await _completions(run)) == 1
+
+
+def _answers(what):
+    async def answer(*_args, **_kwargs):
+        return what
+
+    return answer
 
 
 async def _nothing(*_a, **_k):
