@@ -469,7 +469,7 @@
     },
     {
       "kind": "router",
-      "line": 101,
+      "line": 102,
       "module": "services.raster-service.routers.fields",
       "node_id": "services.raster-service.routers.fields:router",
       "route_count": 18,
@@ -523,10 +523,10 @@
     },
     {
       "kind": "router",
-      "line": 41,
+      "line": 47,
       "module": "services.raster-service.routers.observation_feed",
       "node_id": "services.raster-service.routers.observation_feed:router",
-      "route_count": 3,
+      "route_count": 4,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -2458,7 +2458,7 @@
     },
     {
       "kind": "router",
-      "line": 18,
+      "line": 19,
       "module": "services.vegetation-analysis-service.routers.analysis",
       "node_id": "services.vegetation-analysis-service.routers.analysis:router",
       "route_count": 6,
@@ -2565,7 +2565,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 101,
+  "include_edge_count": 102,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2755,6 +2755,15 @@
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
       "target": null
+    },
+    {
+      "expression": "observation_feed.router",
+      "line": 49,
+      "module": "services/raster-service/test_ndvi_batch.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_ndvi_batch:<dynamic-source>",
+      "target": "services.raster-service.routers.observation_feed:router"
     },
     {
       "expression": "module.router",
@@ -3442,7 +3451,7 @@
     },
     {
       "expression": "analysis.router",
-      "line": 49,
+      "line": 55,
       "module": "services/vegetation-analysis-service/test_last_recorded_ndvi.py",
       "prefix": null,
       "resolved": false,
@@ -3477,7 +3486,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ca811ba3216d471772980b73c1b4fa1101acdad212472143d13cb4209dc1c5e8",
+  "inventory_sha256": "2db2ce1c4c6f1243189c7061e8d45cf09fc405aa517a7860086b1ce579082929",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -3693,7 +3702,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 101,
+      "line": 102,
       "module": "services.raster-service.routers.fields",
       "node_id": "services.raster-service.routers.fields:router",
       "route_count": 18,
@@ -3753,10 +3762,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 41,
+      "line": 47,
       "module": "services.raster-service.routers.observation_feed",
       "node_id": "services.raster-service.routers.observation_feed:router",
-      "route_count": 3,
+      "route_count": 4,
       "safe_to_delete": false,
       "symbol": "router"
     },
@@ -5783,7 +5792,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 18,
+      "line": 19,
       "module": "services.vegetation-analysis-service.routers.analysis",
       "node_id": "services.vegetation-analysis-service.routers.analysis:router",
       "route_count": 6,
@@ -5888,7 +5897,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 90,
+  "unresolved_include_count": 91,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5993,6 +6002,14 @@
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_ndvi_batch.py",
+      "line": 49,
+      "module": "services.raster-service.test_ndvi_batch",
+      "source": null,
+      "target_expression": "observation_feed.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6581,7 +6598,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/vegetation-analysis-service/test_last_recorded_ndvi.py",
-      "line": 49,
+      "line": 55,
       "module": "services.vegetation-analysis-service.test_last_recorded_ndvi",
       "source": null,
       "target_expression": "analysis.router"
