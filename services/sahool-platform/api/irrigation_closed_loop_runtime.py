@@ -2892,13 +2892,15 @@ SELECT w.applied_volume_m3::float8
 
 
 class RunStep(NamedTuple):
-    """What one pass does with a live run: ``wait``, ``measure``, ``open`` or ``end``."""
+    """What one pass does: ``wait``, ``close`` and wait, ``measure``, ``open`` or ``end``."""
 
     do: str
     #: Why it ends, or the number of the opening to ask for.
     what: Any = None
-    #: The valve may still be open: ask it to close before the run ends.
+    #: Ask the valve to close before the run ends.
     close: bool = False
+    #: It may be open, so somebody has to go and look at it.
+    look: bool = True
 
 
 def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -> RunStep:
@@ -2906,7 +2908,11 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
 
     ``run``: decision-service's record. ``seen``: ``stopped``, ``window_end``, ``bound``,
     ``share_m3``, ``opened_at`` (the device's confirmation), ``closing`` (``closing_command``),
-    ``booked_m3`` and ``measured`` (a measurement was tried).
+    ``booked_m3``, ``measured`` (a measurement was tried) and ``changed``: rain or a newer decision,
+    by name.
+
+    With ``changed`` an opening that may still be open is closed first and measured, and only then
+    does the run end. The last opening counts as it was signed when it was over before that.
 
     The next opening is asked for only after the one before it was confirmed open, confirmed closed
     and measured near what was signed, and the soil has soaked. Anything else ends the run, by
@@ -2914,7 +2920,7 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
     """
     last = run["openings"][-1]
     duration = timedelta(seconds=run["opening_duration_sec"])
-    end = seen["window_end"]
+    end, changed = seen["window_end"], seen["changed"]
     if seen["stopped"]:
         return RunStep("end", "emergency_stop", True)
     receipt = last.get("receipt") or {}
@@ -2925,10 +2931,13 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
     opened = seen["opened_at"]
     if opened is None:
         if last["claimed_at"] is None:
-            return RunStep("end", "window_over") if now >= end else RunStep("wait")
+            if now >= end:
+                return RunStep("end", "window_over")
+            # Not handed out when this was read. The CLOSE is for one handed out meanwhile.
+            return RunStep("end", changed, True, False) if changed else RunStep("wait")
         if last["claim_age_s"] > automatic_run.OPENING_ANSWER_GRACE_SEC:
             return RunStep("end", "opening_not_confirmed", True)
-        return RunStep("wait")
+        return RunStep("close" if changed else "wait")
     closing = seen["closing"] or {}
     grace = timedelta(seconds=automatic_run.CLOSE_CONFIRMATION_GRACE_SEC)
     if not closing.get("command_id"):
@@ -2936,24 +2945,30 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
             return RunStep("end", "field_valve_opened_by_another_command", True)
         if now > opened + duration + grace:
             return RunStep("end", "close_unconfirmed", True)
-        return RunStep("wait")
+        return RunStep("close" if changed else "wait")
     closed = closing["at"]
     slack = max(duration * DEVICE_TIMER_OVERSHOOT_FRACTION, timedelta(seconds=10))
-    if closed < opened + duration - slack:
+    cut_short = closed < opened + duration - slack
+    if cut_short and not changed:
         # Somebody, or the valve itself, ended it: whoever did may not want the next one either.
         return RunStep("end", "opening_cut_short")
-    if closed > opened + duration + grace and last["run_opening"] < run["opening_count"]:
+    more = last["run_opening"] < run["opening_count"]
+    if closed > opened + duration + grace and more:
         # The last opening is judged by its volume alone: no water is left to withhold.
         return RunStep("end", "closed_late")
     booked = seen["booked_m3"]
     if booked is None:
         if now < closed + timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES):
             return RunStep("wait")
-        return RunStep("end", "opening_not_measured") if seen["measured"] else RunStep("measure")
+        if not seen["measured"]:
+            return RunStep("measure")
+        return RunStep("end", changed or "opening_not_measured")
+    if changed and (cut_short or more):
+        return RunStep("end", changed)
     share = seen["share_m3"]
     if abs(booked - share) > automatic_run.OPENING_VOLUME_TOLERANCE * share:
         return RunStep("end", "opening_volume_not_as_signed")
-    if last["run_opening"] >= run["opening_count"]:
+    if not more:
         # Its receipt may still be on its way; the owner calls a run complete only with all of them.
         if last["state"] == "accepted":
             return RunStep("end", automatic_run.RUN_COMPLETED)
@@ -2999,6 +3014,7 @@ def _run_request(
 
 async def _see_run(user, run: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
     """What the platform's records say of the run's last opening, and whether it was stopped."""
+    from api.irrigation_automatic_reservation import effective_rain_since
     from api.platform_runtime import tenant_connection
     from shared.actuation_killswitch import FAIL_CLOSED_REASON, is_actuation_halted
 
@@ -3007,6 +3023,7 @@ async def _see_run(user, run: dict[str, Any], state: dict[str, Any]) -> dict[str
     seen: dict[str, Any] = {
         "window_end": _timestamp(state["planned_end"]),
         "bound": state.get("bound") is True,
+        "changed": automatic_run.NEWER_DECISION if state.get("newer_decision_id") else None,
         "share_m3": signed["planned_volume_m3"],
         "opened_at": None,
         "closing": None,
@@ -3026,6 +3043,13 @@ async def _see_run(user, run: dict[str, Any], state: dict[str, Any]) -> dict[str
         if halted and why == FAIL_CLOSED_REASON:
             raise _Unsettleable("EMERGENCY_STOP_UNREADABLE")  # not a stop: look again
         seen["stopped"] = halted
+        if not seen["changed"] and await effective_rain_since(
+            conn,
+            tenant_id=str(user.tenant_id),
+            field_id=run["field_id"],
+            decided_at=state["decided_at"],
+        ):
+            seen["changed"] = automatic_run.RAINED_SINCE
         seen["command"] = await conn.fetchrow(
             _OPENING_COMMAND_SQL,
             device,
@@ -3043,14 +3067,14 @@ async def _see_run(user, run: dict[str, Any], state: dict[str, Any]) -> dict[str
     return seen
 
 
-def _run_alert(run: dict[str, Any], why: str, *, close: bool) -> tuple[str, str, str]:
+def _run_alert(run: dict[str, Any], why: str, *, look: bool) -> tuple[str, str, str]:
     """Severity, title and message for the people of the field — pure."""
     number, count_ = run["openings"][-1]["run_opening"], run["opening_count"]
     message = (
         f"توقّف الريّ الآليّ للحقل {run['field_id']} عند الفتحة {number} من {count_}، والسبب: {why}. "
-        "لن يُستأنف: ما بقي من الماء يحتاج قراراً جديداً."
+        "لن يُستأنف: ما بقي من الماء يحتاج قراراً جديداً، فاطلب توصية جديدة بعد حجز الماء المستعمل."
     )
-    if not close:
+    if not look:
         return "warning", "توقّف ريّ آليّ قبل اكتماله", message
     return (
         "critical",
@@ -3062,10 +3086,11 @@ def _run_alert(run: dict[str, Any], why: str, *, close: bool) -> tuple[str, str,
 async def _alert_run_stopped(user, run: dict[str, Any], step: RunStep) -> None:
     from api.platform_runtime import _emit_domain_event, tenant_connection
 
-    severity, title, message = _run_alert(run, step.what, close=step.close)
+    look = step.close and step.look
+    severity, title, message = _run_alert(run, step.what, look=look)
     # One alert per run: a pass that is repeated, or a second replica, finds it there. A valve that
     # may still be open is said even when a milder alert was written before.
-    what = "open" if step.close else "stopped"
+    what = "open" if look else "stopped"
     name = uuid5(NAMESPACE_URL, f"{user.tenant_id}:{run['dispatch_authorization_id']}:{what}")
     alert_id = f"alr_{name.hex}"
     async with tenant_connection(user) as conn:
@@ -3091,29 +3116,34 @@ async def _alert_run_stopped(user, run: dict[str, Any], step: RunStep) -> None:
             )
 
 
+async def _ask_the_valve_to_close(user, run: dict[str, Any]) -> tuple[str, Exception | None]:
+    """What became of the run's one CLOSE, and the error of one that has to be asked for again."""
+    from fastapi import HTTPException
+
+    from api.irrigation_automatic_reservation import ask_to_close_a_run, refusal_reason
+
+    try:
+        await ask_to_close_a_run(_run_request(run, "close", key="close"), run=run, user=user)
+    except HTTPException as exc:
+        # A 4xx is final: the window is over, or a CLOSE was asked for already.
+        again = exc.status_code >= 500 or exc.status_code in (408, 425, 429)
+        return f"refused:{refusal_reason(exc.detail) or exc.status_code}", exc if again else None
+    return "asked", None
+
+
 async def _end_run(user, run: dict[str, Any], step: RunStep) -> dict[str, Any]:
     """Close the valve if it may be open, tell people, then end the run, in that order.
 
     The run stays on the owner's list until the last step, so a pass that fails in between is
     simply repeated: the CLOSE and the alert are keyed by the run.
     """
-    from fastapi import HTTPException
-
     from api.decision_service_client import end_automatic_run
-    from api.irrigation_automatic_reservation import ask_to_close_a_run, refusal_reason
 
     tenant_id, authorization = str(user.tenant_id), run["dispatch_authorization_id"]
     out: dict[str, Any] = {"outcome": "ended", "reason": step.what}
-    unasked: HTTPException | None = None
+    unasked = None
     if step.close:
-        try:
-            await ask_to_close_a_run(_run_request(run, "close", key="close"), run=run, user=user)
-            out["close"] = "asked"
-        except HTTPException as exc:
-            # A 4xx is final: the window is over, or a CLOSE was asked for already.
-            out["close"] = f"refused:{refusal_reason(exc.detail) or exc.status_code}"
-            if exc.status_code >= 500 or exc.status_code in (408, 425, 429):
-                unasked = exc
+        out["close"], unasked = await _ask_the_valve_to_close(user, run)
     if step.what != automatic_run.RUN_COMPLETED:
         await _alert_run_stopped(user, run, step)
     if unasked is not None:
@@ -3157,6 +3187,12 @@ async def advance_automatic_run(
             _logger.warning("opening %s not measured: %s", seen["command"]["command_id"], exc)
         seen = {**await _see_run(user, run, state), "measured": True}
         step = next_run_step(run, seen, now=now)
+    if step.do == "close":
+        # Keyed by the run: asked again at every pass until the valve has confirmed it.
+        close, unasked = await _ask_the_valve_to_close(user, run)
+        if unasked is not None:
+            raise unasked
+        return {"outcome": "waiting", "close": close}
     if step.do == "wait":
         return {"outcome": "waiting"}
     if step.do == "end":

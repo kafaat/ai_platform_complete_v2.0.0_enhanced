@@ -57,6 +57,7 @@ def seen(**over) -> dict:
         "stopped": False,
         "window_end": NOW + 60 * MIN,
         "bound": True,
+        "changed": None,
         "share_m3": SHARE,
         "opened_at": opened,
         "closing": {"command_id": "c", "at": closed} if closed else {"reason": "NO_CLOSE"},
@@ -71,9 +72,9 @@ def not_open(**over) -> dict:
 
 
 def test_the_next_opening_is_asked_once_the_last_was_measured_and_has_soaked(rt):
-    assert rt.next_run_step(run(1), seen(), now=NOW) == ("open", 2, False)
-    assert rt.next_run_step(run(2), seen(), now=NOW) == ("open", 3, False)
-    assert rt.next_run_step(run(3), seen(), now=NOW) == ("end", "completed", False)
+    assert rt.next_run_step(run(1), seen(), now=NOW)[:3] == ("open", 2, False)
+    assert rt.next_run_step(run(2), seen(), now=NOW)[:3] == ("open", 3, False)
+    assert rt.next_run_step(run(3), seen(), now=NOW)[:3] == ("end", "completed", False)
 
 
 GRACE = rules.CLOSE_CONFIRMATION_GRACE_SEC
@@ -93,14 +94,14 @@ STILL_OPEN = {"closed": None, "booked_m3": None}
     ],
 )
 def test_it_waits_for_what_is_still_on_its_way(rt, why, the_run, what):
-    assert rt.next_run_step(the_run, what, now=NOW) == ("wait", None, False), why
+    assert rt.next_run_step(the_run, what, now=NOW)[:3] == ("wait", None, False), why
 
 
 def test_an_opening_is_measured_before_it_is_judged(rt):
     unmeasured = seen(closed=NOW - 10 * MIN, booked_m3=None)
     assert rt.next_run_step(run(), unmeasured, now=NOW).do == "measure"
     tried = {**unmeasured, "measured": True}
-    assert rt.next_run_step(run(), tried, now=NOW) == ("end", "opening_not_measured", False)
+    assert rt.next_run_step(run(), tried, now=NOW)[:3] == ("end", "opening_not_measured", False)
 
 
 @pytest.mark.parametrize(
@@ -161,7 +162,7 @@ def test_an_opening_is_measured_before_it_is_judged(rt):
     ],
 )
 def test_anything_else_ends_the_run_by_name(rt, the_run, what, reason, close):
-    assert rt.next_run_step(the_run, what, now=NOW) == ("end", reason, close)
+    assert rt.next_run_step(the_run, what, now=NOW)[:3] == ("end", reason, close)
 
 
 LATE = {"opened": NOW - (SOAK + DURATION + GRACE + 1) * SEC, "closed": NOW - SOAK * SEC}
@@ -169,7 +170,7 @@ LATE = {"opened": NOW - (SOAK + DURATION + GRACE + 1) * SEC, "closed": NOW - SOA
 
 def test_a_late_close_ends_the_run_before_its_volume_is_known(rt):
     step = rt.next_run_step(run(1), seen(**LATE, booked_m3=None), now=NOW)
-    assert step == ("end", "closed_late", False)
+    assert step[:3] == ("end", "closed_late", False)
 
 
 @pytest.mark.parametrize(
@@ -181,7 +182,49 @@ def test_a_late_close_ends_the_run_before_its_volume_is_known(rt):
     ],
 )
 def test_the_last_opening_is_judged_by_its_volume_however_late_it_closed(rt, m3, step):
-    assert rt.next_run_step(run(3), seen(**LATE, booked_m3=m3), now=NOW) == step
+    assert rt.next_run_step(run(3), seen(**LATE, booked_m3=m3), now=NOW)[:3] == step
+
+
+RAIN = {"changed": "field_rained_since"}
+OPEN_NOW = {**STILL_OPEN, "opened": NOW - 5 * MIN, **RAIN}
+EARLY = {"closed": NOW - 20 * MIN, "opened": NOW - 24 * MIN, **RAIN}
+
+
+@pytest.mark.parametrize(
+    "why,the_run,what,step",
+    [
+        ("queued", run(state="queued", claim_age=None), not_open(**RAIN), "cancelled"),
+        ("handed out", run(state="delivering", claim_age=119), not_open(**RAIN), "close"),
+        ("open", run(), seen(**OPEN_NOW), "close"),
+        ("the last one, open", run(3), seen(**OPEN_NOW), "close"),
+        ("closed by it, not yet metered", run(), seen(**EARLY, booked_m3=None), "measure"),
+        ("closed by it", run(), seen(**EARLY, booked_m3=16.0), "end"),
+        ("the last one, closed by it", run(3), seen(**EARLY, booked_m3=16.0), "end"),
+        ("closed by it, no meter", run(), seen(**EARLY, booked_m3=None, measured=True), "end"),
+        ("soaking", run(), seen(closed=NOW - 11 * MIN, **RAIN), "end"),
+        ("over before it", run(3), seen(**RAIN), "completed"),
+    ],
+)
+def test_rain_or_a_newer_decision_stops_what_is_left(rt, why, the_run, what, step):
+    """What may be open is closed and measured first; a dose that was all given stays complete."""
+    expected = {
+        "cancelled": ("end", "field_rained_since", True, False),
+        "close": ("close", None, False, True),
+        "measure": ("measure", None, False, True),
+        "end": ("end", "field_rained_since", False, True),
+        "completed": ("end", "completed", False, True),
+    }[step]
+    assert rt.next_run_step(the_run, what, now=NOW) == expected, why
+
+
+def test_rain_does_not_hide_a_worse_reason(rt):
+    late = seen(**STILL_OPEN, **RAIN, opened=NOW - (DURATION + GRACE + 1) * SEC)
+    assert rt.next_run_step(run(), late, now=NOW)[:3] == ("end", "close_unconfirmed", True)
+    unanswered = run(state="delivering", claim_age=121)
+    step = rt.next_run_step(unanswered, not_open(**RAIN), now=NOW)
+    assert step == ("end", "opening_not_confirmed", True, True)
+    stopped = rt.next_run_step(run(), seen(stopped=True, **RAIN), now=NOW)
+    assert stopped == ("end", "emergency_stop", True, True)
 
 
 async def test_the_owner_is_asked_for_two_hundred_live_runs(monkeypatch):
@@ -244,9 +287,9 @@ def test_it_is_registered_only_when_its_runs_can_be_settled(
 
 def test_the_warning_says_whether_to_go_and_look_at_the_valve(rt):
     said = {**run(2), "field_id": "f-7", "actuator_device_id": "act-9"}
-    level, _, text = rt._run_alert(said, "opening_not_measured", close=False)
+    level, _, text = rt._run_alert(said, "opening_not_measured", look=False)
     assert level == "warning" and "act-9" not in text and "f-7" in text
-    level, _, text = rt._run_alert(said, "close_unconfirmed", close=True)
+    level, _, text = rt._run_alert(said, "close_unconfirmed", look=True)
     assert level == "critical" and "act-9" in text and "close_unconfirmed" in text
 
 

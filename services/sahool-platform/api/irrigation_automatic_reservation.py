@@ -267,6 +267,27 @@ SELECT CASE
                   AND GREATEST(f.created_at, o.updated_at) >= $3)
        THEN 'field_water_stated_since' END
 """
+# Rain on the field since the decision ($3), more than ``$4`` of the day's ET0. Only rain that fell:
+# what a person reported since, or what a gauge on the field measured. A forecast is not counted, and
+# the decision had it. A gauge's readings are added up: one that sends its running total instead is
+# counted more than once, which stops the run sooner.
+_EFFECTIVE_RAIN_SINCE_SQL = f"""
+SELECT EXISTS (
+         SELECT 1 FROM water_ledger w
+          WHERE w.field_id = $2 AND w.rain_source IS NULL
+            AND w.rain_mm > $4::float8 * COALESCE(w.et0_mm, 0)
+            AND w.ledger_date >= ($3::timestamptz)::date - {LEDGER_CHAIN_WINDOW}
+            AND (w.rain_provenance ->> 'stated_at')::timestamptz >= $3::timestamptz)
+    OR COALESCE((SELECT sum(t.value) FROM iot_devices d
+                   JOIN device_telemetry t
+                     ON t.tenant_id = d.tenant_id AND t.device_id = d.device_id
+                  WHERE d.tenant_id = $1 AND d.field_id = $2 AND t.sensor_type = 'rainfall'
+                    AND t.value > 0 AND t.recorded_at >= $3::timestamptz), 0)
+       > $4::float8 * COALESCE((SELECT l.et0_mm FROM water_ledger l
+                                 WHERE l.field_id = $2 AND l.et0_mm IS NOT NULL
+                                   AND l.ledger_date >= ($3::timestamptz)::date - 1
+                                 ORDER BY l.ledger_date DESC LIMIT 1), 0)
+"""
 # The field's opened runs whose volume no balance has booked.
 _UNBOOKED_RUNS_SQL = """
 SELECT r.execution_plan_id AS plan_id, COALESCE(o.closed, r.planned_end_at) AS ended,
@@ -1288,6 +1309,19 @@ async def _reserve_for_execute(
 
 
 # ── a sealed run (ADR-0060) ─────────────────────────────────────────────────────────────────
+async def effective_rain_since(
+    conn: Any, *, tenant_id: str, field_id: str, decided_at: Any
+) -> bool:
+    """Whether it rained on the field, enough to count, since the decision was made."""
+    return await conn.fetchval(
+        _EFFECTIVE_RAIN_SINCE_SQL,
+        UUID(tenant_id),
+        field_id,
+        _instant(decided_at) - _PLAN_CLOCK_SKEW,  # decision-service's clock
+        automatic_run.EFFECTIVE_RAIN_ET0_SHARE,
+    )
+
+
 async def refuse_changed_field_water(
     conn: Any,
     *,
@@ -1328,6 +1362,10 @@ async def refuse_changed_field_water(
     )
     if since:
         raise AutomaticReservationRefused(since)
+    if await effective_rain_since(
+        conn, tenant_id=tenant_id, field_id=plan["field_id"], decided_at=plan["decided_at"]
+    ):
+        raise AutomaticReservationRefused(automatic_run.RAINED_SINCE)
 
 
 async def _begin_run(

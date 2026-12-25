@@ -2493,7 +2493,115 @@ async def _another_open_published_since(well, run):
     )
 
 
+async def _gauge(well, at, mm, *, field=None, sensor="rainfall"):
+    """A weather station of the field and what it measured."""
+    station = f"wx-{uuid.uuid4().hex[:8]}"
+    await well.admin.execute(
+        "INSERT INTO iot_devices (device_id, tenant_id, field_id, name, type)"
+        " VALUES ($1, $2::uuid, $3, $1, 'weather_station')",
+        station,
+        well.tenant,
+        field or well.field_id,
+    )
+    await well.admin.execute(
+        "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit, recorded_at)"
+        " VALUES ($1::uuid, $2, $3, $4, 'mm', $5)",
+        well.tenant,
+        station,
+        sensor,
+        mm,
+        at,
+    )
+
+
+async def _worker_day(well, et0=6.0):
+    """The worker's row of today as it stood before the decision: 30 mm of rain, all forecast."""
+    await well.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, et0_mm, rain_mm, rain_source,"
+        " rain_provenance, created_by, created_at, updated_at) VALUES ($1::uuid, $2, $3, $4, 30,"
+        " 'forecast', '{\"source\": \"open-meteo\"}', 'water-balance-auto', $5, $5)",
+        well.tenant,
+        well.field_id,
+        _today(),
+        et0,
+        _ago(180),
+    )
+
+
+async def _gauge_rained(well, run):
+    await _gauge(well, _ago(10), 1)
+
+
+async def _gauge_rained_in_showers(well, run):
+    await _worker_day(well)
+    await _gauge(well, _ago(100), 0.7)
+    await _gauge(well, _ago(10), 0.6)
+
+
+async def _rain_reported(well, run):
+    await _worker_day(well)
+    await _person_posts(well, _today(), rain_mm=1.3)
+
+
+async def _rain_reported_of_yesterday(well, run):
+    await _person_posts(well, _today() - dt.timedelta(days=1), rain_mm=9)
+
+
+async def _rain_known(well, mm):
+    """Rain a person had reported for today an hour before the decision."""
+    await _person_posts(well, _today(), rain_mm=mm)
+    await well.admin.execute(
+        "UPDATE water_ledger SET rain_provenance = jsonb_build_object('stated_at', $2::timestamptz)"
+        " WHERE field_id = $1 AND rain_source IS NULL",
+        well.field_id,
+        _ago(180),
+    )
+
+
+async def _known_rain_raised(well, run):
+    await _worker_day(well)
+    await _rain_known(well, 1.0)
+    await _person_posts(well, _today(), rain_mm=1.3)
+
+
+async def _decided_again(well, run, state="approved", at=None, **other):
+    """Another irrigation decision of the field, reviewed at ``at``."""
+    tag = f"n-{uuid.uuid4().hex}"
+    said = {"tenant": well.tenant, "field": well.field_id, "kind": "irrigation_mpc", **other}
+    await run.decision(
+        "INSERT INTO decision_record (decision_id, tenant_id, decision_type, stage, field_id,"
+        " decision_value, review_state, candidate_lineage_id) VALUES ($1, $2::uuid, $4,"
+        " 'candidate', $3, '{}', $5, $1)",
+        tag,
+        said["tenant"],
+        said["field"],
+        said["kind"],
+        state,
+    )
+    if state != "pending_approval":
+        await run.decision(
+            "INSERT INTO decision_reviews (review_id, decision_id, tenant_id, action,"
+            " previous_state, new_state, reason, reviewed_by, candidate_lineage_id,"
+            " idempotency_key, request_hash, policy_version, reviewed_at) VALUES ($1, $1,"
+            " $2::uuid, $4, 'pending_approval', $3, 'ok', 'r', $1, $1, $1, 'p1', $5)",
+            tag,
+            said["tenant"],
+            state,
+            {"approved": "approve", "rejected": "reject"}[state],
+            at or dt.datetime.now(dt.UTC),
+        )
+
+
+RAIN_OR_A_DECISION_SINCE = [
+    (_gauge_rained, "field_rained_since"),
+    (_gauge_rained_in_showers, "field_rained_since"),
+    (_rain_reported, "field_rained_since"),
+    (_rain_reported_of_yesterday, "field_rained_since"),
+    (_known_rain_raised, "field_rained_since"),
+    (_decided_again, "newer_decision_for_field"),
+]
 SINCE_THE_DECISION = [
+    *RAIN_OR_A_DECISION_SINCE,
     (_farm_water_unmeasured, "field_water_stated_since"),
     (_farm_water_of_yesterday, "field_water_stated_since"),
     (_farm_water_amended, "field_water_stated_since"),
@@ -2578,6 +2686,124 @@ async def test_what_the_decision_knew_or_was_no_water_does_not_stop_the_run(
     assert await run.passes() == {"opening_asked": 1}
 
 
+async def _known_rain(well, run):
+    """Forecast, of before the decision, too little, sent again, of another field, not rain."""
+    await _worker_day(well)
+    await _gauge(well, _ago(125), 40)
+    await _gauge(well, _ago(10), 1.1)
+    await _gauge(well, _ago(10), 40, sensor="soil_moisture")
+    another = f"f-{uuid.uuid4().hex[:8]}"
+    await well.admin.execute(
+        "INSERT INTO fields (field_id, tenant_id, name) VALUES ($1, $2::uuid, 'x')",
+        another,
+        well.tenant,
+    )
+    await _gauge(well, _ago(10), 40, field=another)
+
+
+async def _rain_the_decision_knew(well, run):
+    await _worker_day(well)
+    await _rain_known(well, 20)
+    await _person_posts(well, _today(), rain_mm=20)  # sent again, or sent with something else
+
+
+async def _one_small_shower_reported_twice(well, run):
+    """0.7 and then 0.8 of 6 mm ET0: the second replaces the first, and 1.2 counts."""
+    await _worker_day(well)
+    await _person_posts(well, _today(), rain_mm=0.7)
+    await _person_posts(well, _today(), rain_mm=0.8)
+    await _gauge(well, _ago(10), 0.8)
+
+
+async def _rain_corrected_to_none(well, run):
+    await _worker_day(well)
+    await _person_posts(well, _today(), rain_mm=20)
+    await _person_posts(well, _today(), rain_mm=0)
+    yesterday = _today() - dt.timedelta(days=1)  # and no ET0 is known of this one
+    await _person_posts(well, yesterday, rain_mm=20)
+    await _person_posts(well, yesterday, rain_mm=None)
+
+
+async def _no_newer_decision(well, run):
+    await _decided_again(well, run, "pending_approval")
+    await _decided_again(well, run, "rejected")
+    await _decided_again(well, run, at=_ago(121))
+    await _decided_again(well, run, tenant=well.other)
+    await _decided_again(well, run, field="another-field")
+    await _decided_again(well, run, kind="fertilization")
+
+
+@pytest.mark.parametrize(
+    "known",
+    [
+        _known_rain,
+        _rain_the_decision_knew,
+        _one_small_shower_reported_twice,
+        _rain_corrected_to_none,
+        _no_newer_decision,
+    ],
+)
+async def test_rain_and_decisions_that_change_nothing_do_not_stop_the_run(sealed_run, well, known):
+    run = sealed_run
+    await known(well, run)
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    assert await run.passes() == {"opening_asked": 1}
+
+
+@pytest.mark.parametrize("happens,reason", RAIN_OR_A_DECISION_SINCE)
+async def test_an_open_valve_is_closed_and_metered_before_the_run_ends(
+    sealed_run, well, happens, reason
+):
+    """The owner's rule: stop what is left, close safely, count what was used, ask again."""
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(5), minutes=None)
+    await happens(well, run)
+    assert await run.passes() == {"waiting": 1}
+    assert await run.passes() == {"waiting": 1}, "one CLOSE, however often it is asked for"
+    assert await run.closes() == ["system-scheduler"]
+    assert (await run.ended(), await run.alerts()) == ((None, None), [])
+    assert await well.states(run.req) == ["reserved", "reserved"], "until the water is counted"
+
+    assert await well.dispatch() == 1, "the runner's own CLOSE goes to the valve"
+    closing = await run.decision(
+        "SELECT execution_request_id FROM decision_execution_requests"
+        " WHERE run_opening IS NULL AND dispatch_authorization_id = $1",
+        run.authorization,
+        fetch="fetchval",
+    )
+    ack = {"tenant": well.tenant, "device": well.actuator, "command_id": closing}
+    await well.device_ack(ack, _ago(4))
+    await well.reading("water_meter_total", 1000, "m3", _ago(7))
+    await well.reading("water_meter_total", 1005, "m3", _ago(1))
+    later = dt.datetime.now(dt.UTC) + 20 * MIN
+    assert await run.passes(now=later) == {"ended": 1}
+    assert await run.ended() == (reason, "system-scheduler")
+    assert await run.booked() == [5.0]
+    ((severity, text, _),) = await run.alerts()
+    assert severity == "warning" and reason in text
+    assert len(await run.openings()) == 1
+    await run.start()  # the same request sent again gets its old answer, and no new opening
+    assert (await run.passes(now=later), len(await run.openings())) == ({}, 1)
+    assert await well.dispatch() == 0
+    await well.sweep()
+    assert await _balance(well.ctx) == (5, 0, 995)
+
+
+@pytest.mark.parametrize("happens,reason", RAIN_OR_A_DECISION_SINCE)
+async def test_an_opening_nobody_took_yet_is_never_handed_out(sealed_run, well, happens, reason):
+    run = sealed_run
+    await run.start()
+    await happens(well, run)
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == (reason, "system-scheduler")
+    assert (await run.closes(), await well.dispatch()) == (["system-scheduler"], 1), "the CLOSE"
+    assert [o["state"] for o in await run.openings()] == ["queued"]
+    ((severity, text, _),) = await run.alerts()
+    assert severity == "warning" and well.actuator not in text
+
+
 @pytest.mark.parametrize("seconds,stops", [(30, True), (90, False)])
 async def test_a_stop_released_just_before_the_start_counts(sealed_run, well, seconds, stops):
     """Two clocks are compared, so the last minute before the start is asked about too."""
@@ -2623,8 +2849,13 @@ async def test_a_run_does_not_start_on_water_the_decision_did_not_know_of(
     await happens(well, run)
     with pytest.raises(HTTPException) as refused:
         await run.start()
-    assert (refused.value.status_code, refused.value.detail) == (409, reason)
-    assert (await run.openings(), await well.states(run.req)) == ([], [])
+    from api.irrigation_automatic_reservation import refusal_reason
+
+    assert (refused.value.status_code, refusal_reason(refused.value.detail)) == (409, reason)
+    assert await run.openings() == []
+    assert set(await well.states(run.req)) <= {"released", "cancelled"}, (
+        "no water stays held for it"
+    )
 
 
 async def test_a_run_waits_for_the_last_ones_volume_on_a_field_without_a_reservation_too(

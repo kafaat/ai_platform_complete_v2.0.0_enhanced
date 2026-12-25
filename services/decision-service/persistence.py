@@ -3076,6 +3076,13 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                 if row is not None and row["dispatch_authorization_id"]
                 else None
             )
+            newer = (
+                await _newer_irrigation_decision(
+                    conn, tenant_id=tenant_id, decision_id=row["decision_id"]
+                )
+                if run is not None
+                else None
+            )
     finally:
         await conn.close()
     if row is None:
@@ -3136,6 +3143,8 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
         ),
         # The openings of a sealed run that was started (ADR-0060); None for every other plan.
         "automatic_run": run,
+        # Of a started run only: the approved irrigation decision that has replaced this one.
+        "newer_decision_id": newer,
     }
 
 
@@ -3914,6 +3923,29 @@ async def _automatic_run_state(
     }
 
 
+# Another irrigation decision for the same field that a person approved after this one ($2). When
+# the approval was given is what counts, not when the proposal was written; a proposal nobody has
+# approved, or one that was refused, is not a decision.
+_NEWER_DECISION_SQL = """
+SELECT o.decision_id
+  FROM decision_record d
+  JOIN decision_record o
+    ON o.tenant_id=d.tenant_id AND o.field_id=d.field_id AND o.decision_id<>d.decision_id
+   AND o.decision_type LIKE 'irrigation%' AND o.review_state='approved'
+  JOIN decision_reviews n
+    ON n.tenant_id=o.tenant_id AND n.decision_id=o.decision_id AND n.action='approve'
+ WHERE d.tenant_id=$1::uuid AND d.decision_id=$2
+   AND n.reviewed_at > COALESCE((SELECT max(m.reviewed_at) FROM decision_reviews m
+                                  WHERE m.tenant_id=d.tenant_id AND m.decision_id=d.decision_id
+                                    AND m.action='approve'), d.created_at)
+ ORDER BY n.reviewed_at DESC LIMIT 1
+"""
+
+
+async def _newer_irrigation_decision(conn: Any, *, tenant_id: str, decision_id: str) -> str | None:
+    return await conn.fetchval(_NEWER_DECISION_SQL, tenant_id, decision_id)
+
+
 async def _admit_automatic_opening(
     conn: Any, *, tenant_id: str, auth: Any, number: int, requested_by: str
 ) -> str | None:
@@ -3931,6 +3963,8 @@ async def _admit_automatic_opening(
     )
     if run is not None and run["ended_at"] is not None:
         return "automatic_run_ended"
+    if await _newer_irrigation_decision(conn, tenant_id=tenant_id, decision_id=auth["decision_id"]):
+        return automatic_run.NEWER_DECISION
     if number == 1:
         if run is not None:
             return "automatic_run_opening_already_requested"
@@ -4432,7 +4466,7 @@ async def _automatic_opening_not_claimable(conn: Any, request: Any) -> str | Non
         return automatic_run.NO_RUNNER
     standing = await conn.fetchrow(
         """SELECT u.ended_at, u.started_at, u.actuator_device_id, u.dispatch_authorization_id,
-                  a.status AS authorization_state, p.status AS plan_state, d.review_state
+                  u.decision_id, a.status AS authorization_state, p.status AS plan_state, d.review_state
              FROM decision_automatic_irrigation_runs u
              JOIN decision_dispatch_authorizations a
                ON a.tenant_id=u.tenant_id
@@ -4453,6 +4487,10 @@ async def _automatic_opening_not_claimable(conn: Any, request: Any) -> str | Non
         "approved",
     ):
         return "authorization_not_executable"
+    if await _newer_irrigation_decision(
+        conn, tenant_id=str(request["tenant_id"]), decision_id=standing["decision_id"]
+    ):
+        return automatic_run.NEWER_DECISION
     # Asked again here: a CLOSE that was being written while this opening was admitted was not seen
     # then, and carries the earlier time, so the adapter would not count it either.
     if await _run_was_closed(conn, str(request["tenant_id"]), standing):

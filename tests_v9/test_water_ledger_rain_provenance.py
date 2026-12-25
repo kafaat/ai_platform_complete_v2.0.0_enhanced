@@ -387,14 +387,14 @@ def test_legacy_number_only_callers_cannot_establish_a_weather_model():
     assert fixed is None
 
 
-def test_manual_rain_replacement_clears_identity_but_other_partial_writes_keep_it():
+def test_a_persons_rain_replaces_the_identity_and_other_partial_writes_keep_it():
     from api.water_ledger_compute import LEDGER_SELECT_COLS, LEDGER_UPSERT_SQL
 
     # SQL boundary contract; PostgreSQL execution is separately exercised by the optional PG suite.
     assert "rain_source, rain_provenance" in LEDGER_SELECT_COLS
     assert (
-        "rain_provenance = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.rain_provenance END"
-        in LEDGER_UPSERT_SQL
+        "rain_provenance = CASE WHEN NOT 'rain_mm' = ANY($17::text[]) OR" in LEDGER_UPSERT_SQL
+        and "ELSE jsonb_build_object('stated_at', now()) END" in LEDGER_UPSERT_SQL
     )
 
 

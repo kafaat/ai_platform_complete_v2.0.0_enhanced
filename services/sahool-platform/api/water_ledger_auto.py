@@ -1223,3 +1223,14 @@ def reported_irrigation(existing: Mapping | None) -> float | None:
         return None
     value = existing.get("irrigation_mm")
     return None if value is None else float(value)
+
+
+def reported_rain(existing: Mapping | None) -> float | None:
+    """The day's rain as a person reported it, or ``None``: the forecast never replaces it."""
+    from api.water_ledger_inputs import stored_rain_provenance
+
+    if not existing or existing.get("rain_mm") is None or existing.get("rain_source") is not None:
+        return None
+    if "stated_at" not in (stored_rain_provenance(existing) or {}):
+        return None
+    return float(existing["rain_mm"])

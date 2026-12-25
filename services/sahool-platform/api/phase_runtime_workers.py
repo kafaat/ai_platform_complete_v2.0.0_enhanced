@@ -627,6 +627,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
         gap_irrigation_by_day,
         manual_entry_takes_precedence,
         reported_irrigation,
+        reported_rain,
         resolve_applied_water_status,
     )
     from api.water_ledger_compute import catch_up_past_days, lock_field_ledger
@@ -718,7 +719,8 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                     async with conn.transaction():
                         await _set_tenant(conn, row["tenant_id"])
                         existing = await conn.fetchrow(
-                            "SELECT created_by, irrigation_mm, irrigation_reported_by"
+                            "SELECT created_by, irrigation_mm, irrigation_reported_by, rain_mm,"
+                            " rain_source, rain_provenance"
                             " FROM water_ledger WHERE field_id=$1 AND ledger_date=$2",
                             field_id,
                             today,
@@ -728,6 +730,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         # W0-13: a person reported today's applied water (v280) ⇒ that figure is
                         # the day's irrigation; the balance is recomputed around it, not over it.
                         reported_irrigation_mm = reported_irrigation(existing)
+                        reported_rain_mm = reported_rain(existing)  # the same, for the day's rain
                         # W1-13: a report or the farm-ledger projection can open a row the worker
                         # never computes (an earlier day, or a today the worker skipped). It holds
                         # the day's water and no balance; read as the prior day it would restart
@@ -913,6 +916,8 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                     _precip = day0.get("precipitation_mm")
                     rain_assumed_zero = _precip is None
                     rain_mm = float(_precip or 0.0)
+                    if reported_rain_mm is not None:
+                        rain_mm, rain_assumed_zero = reported_rain_mm, False
                     if t_max is None or t_min is None:
                         continue
                     # الرطوبة ومتوسّط الريح (محوَّلاً إلى 2م، FAO-56 Eq. 47) — لا قصوى اليوم.
@@ -1084,7 +1089,8 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                     $13, $14, $15, $16, $17, $18, $19, $20, $21::jsonb, now(), now())
                             ON CONFLICT (field_id, ledger_date) DO UPDATE SET
                               et0_mm = EXCLUDED.et0_mm, kc = EXCLUDED.kc, etc_mm = EXCLUDED.etc_mm,
-                              rain_mm = EXCLUDED.rain_mm,
+                              rain_mm = CASE WHEN water_ledger.rain_provenance ? 'stated_at'
+                                THEN water_ledger.rain_mm ELSE EXCLUDED.rain_mm END,
                               irrigation_mm = CASE
                                 WHEN water_ledger.irrigation_reported_by IS NOT NULL
                                 THEN water_ledger.irrigation_mm
@@ -1095,8 +1101,11 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                               taw_mm = EXCLUDED.taw_mm, raw_mm = EXCLUDED.raw_mm,
                               et0_quality = EXCLUDED.et0_quality,
                               weather_snapshot_id = EXCLUDED.weather_snapshot_id,
-                              rain_source = EXCLUDED.rain_source,
-                              rain_provenance = EXCLUDED.rain_provenance, updated_at = now()
+                              rain_source = CASE WHEN water_ledger.rain_provenance ? 'stated_at'
+                                THEN NULL ELSE EXCLUDED.rain_source END,
+                              rain_provenance = CASE WHEN water_ledger.rain_provenance ? 'stated_at'
+                                THEN water_ledger.rain_provenance ELSE EXCLUDED.rain_provenance END,
+                              updated_at = now()
                             WHERE water_ledger.created_by = EXCLUDED.created_by
                             RETURNING 1
                             """,

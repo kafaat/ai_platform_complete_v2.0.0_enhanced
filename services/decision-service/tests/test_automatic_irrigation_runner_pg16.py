@@ -373,8 +373,8 @@ async def test_a_close_written_while_an_opening_was_admitted_still_stops_it(
     world, database, claimed
 ):
     """It has the earlier time and was not visible yet: the opening itself does not follow it."""
-    run = await world.plan()
     other = await world.plan(operation="irrigation")
+    run = await world.plan()
     await world.delivered(await world.ask(run, 1))
     closing = await database.app_connection()
     try:
@@ -399,6 +399,15 @@ async def test_one_live_run_per_field_and_per_valve_controller(world, same):
     first = await world.plan()
     second = await world.plan(**{"field": "f-2", "device": "act-2", **same})
     apart = await world.plan(field="f-3", device="act-3")
+    if "field" in same:  # started before the other was approved
+        await world.admin.execute("SET session_replication_role = replica")
+        await world.admin.execute(
+            "UPDATE decision_reviews SET reviewed_at = (SELECT reviewed_at FROM decision_reviews"
+            " WHERE decision_id = $2) WHERE decision_id = $1",
+            first.decision,
+            second.decision,
+        )
+        await world.admin.execute("SET session_replication_role = origin")
     assert (await world.ask(first, 1))["status"] == "ok"
     assert await world.ask(second, 1) == refused("another_automatic_run_is_live")
     assert (await world.ask(apart, 1))["status"] == "ok"
@@ -463,6 +472,97 @@ async def test_an_approval_that_no_longer_stands_is_not_handed_out(world):
             "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1", run.decision
         )
     assert await world.claim(waiting) == refused("authorization_not_executable")
+
+
+async def decided_again(conn, *, field="f-1", tenant=TENANT, kind="irrigation", state="approved"):
+    """Another decision of the field, reviewed now."""
+    tag = f"n-{uuid4().hex}"
+    await conn.execute(
+        "INSERT INTO decision_record(decision_id,tenant_id,decision_type,stage,field_id,"
+        "decision_value,review_state,candidate_lineage_id)"
+        " VALUES($1,$2::uuid,$3,'candidate',$4,'{}',$5,$1)",
+        tag,
+        tenant,
+        kind,
+        field,
+        state,
+    )
+    if state != "pending_approval":
+        await conn.execute(
+            "INSERT INTO decision_reviews(review_id,decision_id,tenant_id,action,previous_state,"
+            "new_state,reason,reviewed_by,candidate_lineage_id,idempotency_key,request_hash,"
+            "policy_version) VALUES($1,$1,$2::uuid,$3,'pending_approval',$4,'ok','r',$1,$1,$1,"
+            "'p1')",
+            tag,
+            tenant,
+            "approve" if state == "approved" else "reject",
+            state,
+        )
+    return tag
+
+
+NEWER = "newer_decision_for_field"
+
+
+async def test_a_newer_decision_for_the_field_stops_every_later_step_of_the_run(world):
+    """Not started, waiting to be handed out, or waiting for the next opening."""
+    unstarted = await world.plan()
+    waiting = await world.plan(device="act-2")
+    opened = await world.plan(device="act-3")
+    last = opened  # the newest of the three: none of them replaces it
+    first = await world.ask(last, 1)
+    await world.delivered(first)
+    assert (await world.state(last))["newer_decision_id"] is None
+    # The two older runs of the field were already replaced by it.
+    assert await world.ask(unstarted, 1) == refused(NEWER)
+    assert await world.ask(waiting, 1) == refused(NEWER)
+    assert (await world.state(unstarted))["newer_decision_id"] is None, "said of a started run"
+
+    newer = await decided_again(world.admin, kind="irrigation_mpc")
+    assert await world.ask(last, 2) == refused(NEWER)
+    assert (await world.state(last))["newer_decision_id"] == newer
+    closing = await world.ask(last, None, "close")
+    assert closing["status"] == "ok", "a valve can always be closed"
+    assert (await world.claim(closing))["status"] == "ok"
+
+
+async def test_an_opening_that_waits_is_not_handed_out_after_a_newer_decision(world):
+    run = await world.plan()
+    waiting = await world.ask(run, 1)
+    await decided_again(world.admin)
+    assert await world.claim(waiting) == refused(NEWER)
+
+
+async def test_what_is_not_a_newer_decision_of_the_field_changes_nothing(world):
+    old = await decided_again(world.admin)
+    run = await world.plan()
+    waiting = await world.ask(run, 1)
+    for other in (
+        {"state": "pending_approval"},
+        {"state": "rejected"},
+        {"field": "f-2"},
+        {"tenant": OTHER},
+        {"kind": "fertilization"},
+    ):
+        await decided_again(world.admin, **other)
+    # Approved after this one, and taken back since: it stands for nothing.
+    withdrawn = await decided_again(world.admin)
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        await world.admin.execute(
+            "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1", withdrawn
+        )
+    assert old and (await world.state(run))["newer_decision_id"] is None
+    assert (await world.claim(waiting))["status"] == "ok"
+
+
+async def test_a_person_waters_by_hand_under_an_older_decision(world):
+    """The rule is about a run nobody watches; a person's own irrigation is theirs to judge."""
+    by_hand = await world.plan(operation="irrigation")
+    before = await world.state(by_hand)
+    await decided_again(world.admin)
+    after = await world.state(by_hand)
+    assert after == before and after["newer_decision_id"] is None
 
 
 async def test_two_endings_at_once_keep_the_first(world, database):
