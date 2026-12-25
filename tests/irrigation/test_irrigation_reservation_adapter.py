@@ -183,8 +183,8 @@ def test_locks_acquired_in_canonical_order_before_any_evaluation():
 
 def test_overcommit_raises_and_writes_no_reservation_or_dispatch():
     # Existing 250 on the node; shared cap 300; request 180 -> peak 430 > 300.
-    overlap = [{"starts_at": START, "ends_at": END, "reserved_flow_m3h": Decimal("250")}]
-    conn, port = FakeConn(overlap_rows=overlap), FakePort()
+    held = {"starts_at": START, "ends_at": END, "reserved_flow_m3h": Decimal("250")}
+    conn, port = FakeConn(overlap_rows=[held | {"opening_flow_m3h": None}]), FakePort()
     try:
         _run(
             reserve_and_request_dispatch_db(

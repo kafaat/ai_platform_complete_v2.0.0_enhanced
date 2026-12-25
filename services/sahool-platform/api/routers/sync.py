@@ -295,6 +295,7 @@ async def sync(
     #     المقبولة سلفاً كي لا يتجمّد الطابور الممتلئ بلا مخرج.
     #     وبنطاق المزارع ينتظر تعديلُ الحقل صاحبَه (``farm_scope.syncs_with``).
     waiting = _OFFLINE_QUEUE.peek_pending(tenant_id, limit=_OFFLINE_QUEUE.max_per_tenant)
+    waiting = [op for op in farm_scope.own_first(user, waiting) if op.op_id not in forbidden_status]
     batch = [op for op in waiting if farm_scope.syncs_with(user, op)][: max(len(incoming_ops), 1)]
 
     # ٤) نُثبّت كلّ عمليّة في الدفعة بمتانة ضمن سياق RLS. الناجح ⇒ SYNCED؛ الفاشل

@@ -165,6 +165,13 @@ class TestDetectSupersededPure:
         ]
         assert detect_superseded(ops) == []
 
+    def test_the_same_reading_of_another_field_is_not_superseded(self):
+        ops = [
+            _op("o1", payload={"field_id": "f1", "observable_id": "ndvi"}),
+            _op("o2", payload={"field_id": "f2", "observable_id": "ndvi"}),
+        ]
+        assert detect_superseded(ops) == []
+
     def test_different_kind_not_superseded(self):
         # نفس field/entity لكن نوع مختلف → لا تضارب
         ops = [

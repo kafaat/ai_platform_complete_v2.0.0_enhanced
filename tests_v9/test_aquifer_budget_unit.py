@@ -58,6 +58,57 @@ def test_shared_budget_charges_the_shared_set_and_keeps_peak_on_the_node() -> No
     assert alone.eligible
 
 
+def _load(existing, flow, *, opening=None, capacity="400", available="100000"):
+    return kernel.evaluate_admission(
+        policy=kernel.ResourcePolicy.SHARED_CAPACITY,
+        existing=existing,
+        requested_start=START,
+        requested_end=START + 20 * HOUR,
+        requested_flow_m3h=Decimal(flow),
+        derated_capacity_m3h=Decimal(capacity),
+        period_volume_budget=_period(available, shared=None),
+        opening_flow_m3h=None if opening is None else Decimal(opening),
+    )
+
+
+def test_the_load_is_the_open_valve_and_the_volume_is_the_average() -> None:
+    """3750 m3 over 20 hours: 187.5 m3/h held, 240 through each open valve, a pump of 400."""
+    run = kernel.ReservationWindow(START, START + 20 * HOUR, Decimal("187.5"), Decimal("240"))
+    refused = _load([run], "187.5", opening="240")
+    assert (refused.blocking_code, refused.peak_with_request_m3h) == (
+        "CONCURRENT_LOAD_EXCEEDED",
+        480,
+    )
+    assert _load([run], "187.5", opening="240", capacity="480").eligible
+    # The other side alone is enough to see it: the run that is held, or the run that asks.
+    assert _load([run], "160.1").blocking_code == "CONCURRENT_LOAD_EXCEEDED"
+    assert _load([], "187.5", opening="400.1").blocking_code == "CONCURRENT_LOAD_EXCEEDED"
+    # The quota counts the volumes: two runs are 7500 m3, not 9600.
+    assert _load([run], "187.5", opening="240", capacity="480", available="7500").eligible
+    short = _load([run], "187.5", opening="240", capacity="480", available="7499")
+    assert short.blocking_code == "PERIOD_VOLUME_EXCEEDED"
+    # A signed flow below the average never lowers the load, held or asked for.
+    slow = kernel.ReservationWindow(START, START + 20 * HOUR, Decimal("187.5"), Decimal("1"))
+    assert _load([slow], "1", capacity="188").blocking_code == "CONCURRENT_LOAD_EXCEEDED"
+    assert (
+        _load([], "187.5", opening="1", capacity="187").blocking_code == "CONCURRENT_LOAD_EXCEEDED"
+    )
+
+
+def test_an_exclusive_node_takes_one_run_whatever_its_flow() -> None:
+    held = kernel.ReservationWindow(START, START + HOUR, Decimal("1"), Decimal("1"))
+    said = kernel.evaluate_admission(
+        policy=kernel.ResourcePolicy.EXCLUSIVE,
+        existing=[held],
+        requested_start=START,
+        requested_end=START + HOUR,
+        requested_flow_m3h=Decimal("1"),
+        derated_capacity_m3h=Decimal("1000"),
+        opening_flow_m3h=Decimal("1"),
+    )
+    assert not said.eligible
+
+
 @pytest.mark.parametrize("shared", ["", "   ", 7])
 def test_shared_resource_identity_must_be_named(shared) -> None:
     with pytest.raises(ValueError, match="^PERIOD_VOLUME_SHARED_RESOURCE_INVALID$"):

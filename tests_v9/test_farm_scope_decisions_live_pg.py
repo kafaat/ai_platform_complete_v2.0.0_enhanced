@@ -2165,8 +2165,14 @@ def test_a_field_that_moves_while_the_queue_is_read_keeps_its_dispatch(monkeypat
                 "UPDATE fields SET farm_id = $2 WHERE field_id = $1", w.field["a"], w.farm["b"]
             )
             taken = asyncio.create_task(w.ask("a", "POST", "/api/v1/decision/dispatch/consume"))
-            await asyncio.sleep(0.8)
-            assert not taken.done(), "the reader did not wait for the field"
+            waits = (
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+            )
+            async with asyncio.timeout(10):
+                while not await w.admin.fetchval(waits):
+                    assert not taken.done(), "the reader did not wait for the field"
+                    await asyncio.sleep(0.02)
         assert _code(await taken) == NO_FIELD
         state = "SELECT exec_status FROM dispatch_decisions WHERE decision_id = $1"
         assert await w.admin.fetchval(state, row) == "queued"
