@@ -52,8 +52,13 @@ def test_overlapping_requests_keep_tenant_connections_separate(monkeypatch):
         point = {"datetime": datetime.now(UTC).date().isoformat(), "mean": 0.3, "scene_id": "s"}
         return httpx.Response(
             200,
-            json={"field_id": field, "index": "ndvi", "available": True,
-                  "real_data": True, "points": [point]},
+            json={
+                "field_id": field,
+                "index": "ndvi",
+                "available": True,
+                "real_data": True,
+                "points": [point],
+            },
         )
 
     clients = _wire(monkeypatch, get)

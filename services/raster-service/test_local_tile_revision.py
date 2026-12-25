@@ -30,12 +30,21 @@ def _versions(layer, path, client_version=None):
 def test_local_png_versions_follow_actual_pixels_and_mask(tmp_path, as_uri):
     path = tmp_path / "field.tif"
     layer = dict(
-        index="ndvi", algorithm_version="test", created_at=DAY,
+        index="ndvi",
+        algorithm_version="test",
+        created_at=DAY,
         cog_url=path.as_uri() if as_uri else str(path),
     )
     with rasterio.open(
-        path, "w", driver="GTiff", width=16, height=16, count=1, dtype="float32",
-        crs="EPSG:32638", transform=from_origin(417000, 1551000, 10, 10),
+        path,
+        "w",
+        driver="GTiff",
+        width=16,
+        height=16,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32638",
+        transform=from_origin(417000, 1551000, 10, 10),
     ) as dst:
         dst.write(np.full(dst.shape, 0.25, dtype="float32"), 1)
     lon, lat = transform("EPSG:32638", "EPSG:4326", [417080], [1550920])

@@ -429,8 +429,10 @@ def _field_revision_identity(layer: dict) -> tuple:
     grid = layer.get("grid_identity")
     grid = grid if isinstance(grid, dict) else {}
     return (
-        layer.get("geometry_revision"), layer.get("field_geometry_hash"),
-        grid.get("geometry_revision"), grid.get("field_geometry_hash"),
+        layer.get("geometry_revision"),
+        layer.get("field_geometry_hash"),
+        grid.get("geometry_revision"),
+        grid.get("field_geometry_hash"),
         layer.get("qa_mask_version"),
     )
 
@@ -494,7 +496,11 @@ def tile_asset_revision(
         v = None
     identity = json.dumps(
         [
-            layer["cog_url"], resolved_date, *revision, layer.get("algorithm_version"), v,
+            layer["cog_url"],
+            resolved_date,
+            *revision,
+            layer.get("algorithm_version"),
+            v,
             *_field_revision_identity(layer),
         ],
         default=str,

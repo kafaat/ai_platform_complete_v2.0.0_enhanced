@@ -400,14 +400,31 @@ def test_local_ndvi_grid_reuse_binds_pixels_tenant_and_metadata(monkeypatch, tmp
     path = tmp_path / "source.tif"
 
     def write(value):
-        with rasterio.open(path, "w", driver="GTiff", width=16, height=16, count=1,
-                           dtype="float32", nodata=-9999, crs="EPSG:32638",
-                           transform=from_origin(417000, 1551000, 10, 10)) as dst:
+        with rasterio.open(
+            path,
+            "w",
+            driver="GTiff",
+            width=16,
+            height=16,
+            count=1,
+            dtype="float32",
+            nodata=-9999,
+            crs="EPSG:32638",
+            transform=from_origin(417000, 1551000, 10, 10),
+        ) as dst:
             dst.write(np.full((16, 16), value, dtype="float32"), 1)
 
-    layer = dict(index="ndvi", tenant_id="one", field_id="f", asset_status="ready",
-                 acquisition_date=D, scene_id="obs", geometry_revision=1,
-                 algorithm_version="test", cog_url=path.as_uri())
+    layer = dict(
+        index="ndvi",
+        tenant_id="one",
+        field_id="f",
+        asset_status="ready",
+        acquisition_date=D,
+        scene_id="obs",
+        geometry_revision=1,
+        algorithm_version="test",
+        cog_url=path.as_uri(),
+    )
     original = rasterio.open
     reads = []
 

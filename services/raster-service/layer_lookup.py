@@ -161,11 +161,18 @@ def _local_cache_key(layer, index, date, grid, tenant):
 
     uri = layer.get("cog_url", "")
     if not (
-        tenant and tenant == layer.get("tenant_id") and layer.get("field_id")
-        and index == layer.get("index") == "ndvi" and grid <= 16
-        and layer.get("asset_status") == "ready" and layer.get("scene_id")
-        and layer.get("algorithm_version") and type(layer.get("geometry_revision")) is int
-        and isinstance(uri, str) and uri.startswith("file:///") and uri.endswith(".tif")
+        tenant
+        and tenant == layer.get("tenant_id")
+        and layer.get("field_id")
+        and index == layer.get("index") == "ndvi"
+        and grid <= 16
+        and layer.get("asset_status") == "ready"
+        and layer.get("scene_id")
+        and layer.get("algorithm_version")
+        and type(layer.get("geometry_revision")) is int
+        and isinstance(uri, str)
+        and uri.startswith("file:///")
+        and uri.endswith(".tif")
     ):
         return None
     path = uri[7:]
@@ -177,8 +184,15 @@ def _local_cache_key(layer, index, date, grid, tenant):
             return None
         # A newly created sidecar invalidates a prior self-contained TIFF.
         parent = os.stat(os.path.dirname(path))
-        fingerprint = (parent.st_dev, parent.st_ino, parent.st_mtime_ns,
-                       meta.st_dev, meta.st_ino, meta.st_ctime_ns, meta.st_mtime_ns)
+        fingerprint = (
+            parent.st_dev,
+            parent.st_ino,
+            parent.st_mtime_ns,
+            meta.st_dev,
+            meta.st_ino,
+            meta.st_ctime_ns,
+            meta.st_mtime_ns,
+        )
         descriptor = json.dumps([layer, date, grid, fingerprint], sort_keys=True, allow_nan=False)
         with open(path, "rb") as stream:
             payload = stream.read(meta.st_size + 1)

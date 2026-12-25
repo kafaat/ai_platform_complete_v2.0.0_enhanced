@@ -129,13 +129,14 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         if not sc.get("path"):
             out[i]["excluded_reason"] = "source_asset_unknown"
             continue
-        if (
-            geometry is not None
-            and type(revision) is int
-            and (type(scene_revision) is not int or scene_revision != revision)
-        ):
-            out[i]["excluded_reason"] = "geometry_revision_mismatch"
-            continue
+        if geometry is not None and type(revision) is int:
+            # A scene that does not say which boundary it was cut with may be cut with another.
+            if type(scene_revision) is not int:
+                out[i]["excluded_reason"] = "geometry_revision_unknown"
+                continue
+            if scene_revision != revision:
+                out[i]["excluded_reason"] = "geometry_revision_mismatch"
+                continue
         try:
             with rasterio.open(sc["path"]) as src:
                 if src.crs is None:

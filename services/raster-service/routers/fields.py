@@ -17,10 +17,16 @@ from typing import Annotated
 import backfill_admission_policy as scan_policy
 import raster_http_policy as rhp
 import raster_security_context
+from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 from fastapi.responses import Response
 from radiometry_containment import single_scene_detail as _radiometry_single_scene_detail
-from raster_available_dates import create_date_accumulator, select_available_dates, timeline_cutoff, utc_day
+from raster_available_dates import (
+    create_date_accumulator,
+    select_available_dates,
+    timeline_cutoff,
+    utc_day,
+)
 from raster_backfill_admission import (
     OPTICAL_BACKFILL_INDICES,
     admit_historical_backfill,
@@ -1374,7 +1380,9 @@ async def field_tile(
             import tile_render
 
             cog_path = object_store.to_gdal_path(layer["cog_url"])
-            resolved_date, version, cacheable = await run_raster_io(
+            # A few ``stat`` calls, off the loop but not in the raster I/O queue: a cached
+            # tile must not wait for slow COG reads.
+            resolved_date, version, cacheable = await to_thread.run_sync(
                 tile_asset_revision, layer, cog_path, date, v
             )
             key = _tile_cache_key(field_id, index, resolved_date, z, x, y, tenant, v=version)
@@ -1622,7 +1630,9 @@ async def field_tilejson(
     index = _normalize_index(index)
     _obs_inc("tilejson_requests_total", index)
     layer = await _resolve_field_layer(field_id, index, date)
-    resolved_date, resolved_version = await run_raster_io(tilejson_asset_version, layer, date, v)
+    resolved_date, resolved_version = await to_thread.run_sync(
+        tilejson_asset_version, layer, date, v
+    )
     bounds = None
     # A missing local asset can still have bounds in the in-memory layer registry.
     if resolved_version and layer is not None and layer.get("bounds_4326"):

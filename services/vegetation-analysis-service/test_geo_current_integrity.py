@@ -30,9 +30,7 @@ def _read(monkeypatch, changes, patch, *, series=False):
     client = httpx.AsyncClient
     transport = httpx.MockTransport(lambda req: httpx.Response(200, json=payload))
     with monkeypatch.context() as scoped:
-        scoped.setattr(
-            runtime.httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw)
-        )
+        scoped.setattr(runtime.httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
         if series:
             return asyncio.run(runtime._real_timeseries_from_raster("f1", "ndvi", 45, "t1"))
         return asyncio.run(runtime._current_ndvi_from_raster("f1", tenant_id="t1"))
@@ -102,6 +100,7 @@ def test_unrounded_ratio_cannot_cross_the_eligibility_threshold(monkeypatch, pct
     value, code = _read(monkeypatch, {}, patch)
     assert code == "OK"
     assert 59.99 < value["valid_pixel_pct"] < 60
+
 
 @pytest.mark.parametrize(
     "change",

@@ -15,10 +15,13 @@ def valid_samples(red, nir, scl):
     import numpy as np
 
     return (
-        np.isfinite(red) & np.isfinite(nir)
+        np.isfinite(red)
+        & np.isfinite(nir)
         & np.isin(scl, [2, 4, 5, 6, 7])
-        & (red >= 0) & (nir >= 0)
-        & (red <= 1.2) & (nir <= 1.2)
+        & (red >= 0)
+        & (nir >= 0)
+        & (red <= 1.2)
+        & (nir <= 1.2)
         & ((red + nir) > 0)
     )
 

@@ -1266,7 +1266,10 @@ async def raster_batch(tenant_id: str):
 
 def _validated_ndvi_point(point: dict, now: datetime) -> tuple[datetime, float | None] | None:
     """Validate measurements once per series, using the raster owner's units and UTC clock."""
-    if point.get("degraded", False) is not False or point.get("quality_gate_passed", True) is not True:
+    if (
+        point.get("degraded", False) is not False
+        or point.get("quality_gate_passed", True) is not True
+    ):
         return None
     value = point.get("mean")
     if type(value) not in (int, float) or not -1 <= value <= 1:
@@ -1408,7 +1411,13 @@ async def _real_timeseries_from_raster(
         # Scenes exist but none inside the window: the same answer the local filter gave.
         if data.get("points"):
             return None, "RASTER_RESPONSE_INVALID"
-        return {"field_id": field_id, "index": index, "available": True, "real_data": True, "points": []}, "OK"
+        return {
+            "field_id": field_id,
+            "index": index,
+            "available": True,
+            "real_data": True,
+            "points": [],
+        }, "OK"
     if not data.get("available") or not data.get("real_data"):
         if index == "ndvi" and data.get("reason") == "NO_VALIDATED_NDVI_ASSET":
             return None, "NO_VALIDATED_NDVI_ASSET"

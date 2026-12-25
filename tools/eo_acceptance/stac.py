@@ -128,9 +128,24 @@ def compare(old, new):
         except ValueError:
             return value
 
-    grid = ("proj:code", "proj:epsg", "proj:shape", "proj:transform", "proj:wkt2",
-            "proj:projjson", "bands", "gsd", "nodata", "scale", "offset", "data_type",
-            "raster:scale", "raster:offset", "raster:data_type", "raster:nodata")
+    grid = (
+        "proj:code",
+        "proj:epsg",
+        "proj:shape",
+        "proj:transform",
+        "proj:wkt2",
+        "proj:projjson",
+        "bands",
+        "gsd",
+        "nodata",
+        "scale",
+        "offset",
+        "data_type",
+        "raster:scale",
+        "raster:offset",
+        "raster:data_type",
+        "raster:nodata",
+    )
 
     def fingerprint(item):
         return {
@@ -138,8 +153,10 @@ def compare(old, new):
             "bbox": item.get("bbox"),
             "cloud_cover": item.get("properties", {}).get("eo:cloud_cover"),
             "datetime": normalized_datetime(item.get("properties", {}).get("datetime")),
-            "grid": {key: item.get("properties", {}).get(key) for key in
-                     (*grid, "earthsearch:boa_offset_applied", "s2:processing_baseline")},
+            "grid": {
+                key: item.get("properties", {}).get(key)
+                for key in (*grid, "earthsearch:boa_offset_applied", "s2:processing_baseline")
+            },
             "assets": {
                 k: {
                     p: sorted(a[p]) if p == "roles" and isinstance(a.get(p), list) else a.get(p)

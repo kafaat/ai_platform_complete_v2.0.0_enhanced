@@ -149,7 +149,9 @@ def test_release_error_does_not_replace_owner_failure_or_cancellation():
     asyncio.run(run())
 
 
-@pytest.mark.skipif(not os.getenv("RASTER_TEST_DATABASE_URL"), reason="restricted PostgreSQL required")
+@pytest.mark.skipif(
+    not os.getenv("RASTER_TEST_DATABASE_URL"), reason="restricted PostgreSQL required"
+)
 def test_date_discovery_reuses_lease_without_leaking_tenant(monkeypatch):
     import asyncpg
     import db_persist
@@ -172,14 +174,17 @@ def test_date_discovery_reuses_lease_without_leaking_tenant(monkeypatch):
                 "insert into raster_assets(field_id,tenant_id,index_name,acquisition_date,"
                 "asset_status,cog_uri,product_identity_key,scene_id) "
                 "values($1::text,$2,'ndvi','2026-10-08','ready','file:///fixture',$1,$1)",
-                fid, first,
+                fid,
+                first,
             )
             async with reader.serve(dsn):
                 assert await db_persist.list_asset_dates(fid, "ndvi", first) == ["2026-10-08"]
                 assert await db_persist.list_asset_dates(fid, "ndvi", other) == []
                 lease = await reader.connect(dsn, direct)
                 try:
-                    assert not await lease.fetchval("select current_setting('app.current_tenant',true)")
+                    assert not await lease.fetchval(
+                        "select current_setting('app.current_tenant',true)"
+                    )
                 finally:
                     await lease.close()
         finally:

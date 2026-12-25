@@ -1,14 +1,22 @@
 """Verify QA is applied before selection and aggregation, not after latest=1."""
 
+import numpy as np
 import pytest
+import raster_field_runtime
+import rasterio
 from fastapi import HTTPException
 from raster_indicator_product import from_grid_response
 from raster_validated_product import ProvenanceRecord
+from rasterio.transform import from_origin
 from routers import fields
+
+TENANT = "00000000-0000-0000-0000-000000000001"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["gate", "missing_pixels", "scene", "mean", "coverage", "identity", "cloud"])
+@pytest.mark.parametrize(
+    "failure", ["gate", "missing_pixels", "scene", "mean", "coverage", "identity", "cloud"]
+)
 async def test_validation_can_continue_to_older_observation(monkeypatch, failure):
     seen = []
 
@@ -17,8 +25,15 @@ async def test_validation_can_continue_to_older_observation(monkeypatch, failure
 
     async def grid(field, index, day, size):
         seen.append(day)
-        row = dict(field_id=field, index=index, date=day, real_data=True,
-                   stats={"mean": 0.0}, valid_pixel_ratio=0.8, coverage_ratio=1.0)
+        row = dict(
+            field_id=field,
+            index=index,
+            date=day,
+            real_data=True,
+            stats={"mean": 0.0},
+            valid_pixel_ratio=0.8,
+            coverage_ratio=1.0,
+        )
         scene = "S2_" + day
         if day == "2026-01-03":
             if failure == "gate":
@@ -37,20 +52,23 @@ async def test_validation_can_continue_to_older_observation(monkeypatch, failure
                 row["field_id"] = "other"
         if day == "2026-01-02":
             row["date"] = "2026-01-03T01:00:00+03:00"
-        row["indicator_product"] = from_grid_response(row, provenance=ProvenanceRecord(scene_id=scene))
+        row["indicator_product"] = from_grid_response(
+            row, provenance=ProvenanceRecord(scene_id=scene)
+        )
         return row
 
     monkeypatch.setattr(fields, "_require_field_tenant", allow)
     monkeypatch.setattr(fields, "_real_field_grid", grid)
 
     async def get(dates, **kw):
-        return await fields.field_timeseries("f", index="ndvi", dates=dates, grid=16,
-                                             validated_ndvi=True, **kw)
+        return await fields.field_timeseries(
+            "f", index="ndvi", dates=dates, grid=16, validated_ndvi=True, **kw
+        )
 
     days = "2026-01-01,2026-01-02,2026-01-03"
     latest = await get(days, latest=1)
     assert seen == ["2026-01-03", "2026-01-02"]
-    point, = latest["points"]
+    (point,) = latest["points"]
     assert point["datetime"] == "2026-01-02" and point["mean"] == 0
     assert point["quality_gate_passed"] is True
     series = await get(days)
@@ -67,6 +85,64 @@ async def test_validation_only_for_ndvi(monkeypatch):
 
     monkeypatch.setattr(fields, "_require_field_tenant", allow)
     with pytest.raises(HTTPException) as e:
-        await fields.field_timeseries("f", index="ndmi", dates="2026-01-03", grid=16,
-                                      validated_ndvi=True)
+        await fields.field_timeseries(
+            "f", index="ndmi", dates="2026-01-03", grid=16, validated_ndvi=True
+        )
     assert e.value.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", [None, "valid_pixel_ratio", "scene_id"])
+async def test_a_stored_image_without_its_measurements_is_not_validated(
+    monkeypatch, tmp_path, missing
+):
+    """A real file through the real reader. The archive still shows it; the validated series, which
+    a decision may use, needs the share of valid pixels and the scene it was measured on."""
+    path = tmp_path / "ndvi.tif"
+    values = np.full((16, 16), 0.4, dtype="float32")
+    values[:4] = np.nan
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=16,
+        height=16,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32638",
+        transform=from_origin(500000, 1660000, 10, 10),
+        nodata=np.nan,
+    ) as target:
+        target.write(values, 1)
+    layer = {
+        "cog_url": f"file://{path}",
+        "acquisition_date": "2026-12-01",
+        "index": "ndvi",
+        "field_id": "f",
+        "tenant_id": TENANT,
+        "asset_status": "ready",
+        "geometry_revision": 1,
+        "scene_id": "S2A_x",
+        "valid_pixel_ratio": 0.75,
+    }
+    if missing:
+        layer[missing] = None
+
+    async def allow(field):
+        pass
+
+    async def resolve(*args):
+        return dict(layer)
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    monkeypatch.setattr(raster_field_runtime, "_resolve_field_layer", resolve)
+
+    async def points(validated):
+        answer = await fields.field_timeseries(
+            "f", index="ndvi", dates="2026-12-01", grid=16, validated_ndvi=validated
+        )
+        return [(p["mean"], p["valid_pixel_ratio"], p["scene_id"]) for p in answer["points"]]
+
+    stored = (0.4, layer["valid_pixel_ratio"], layer["scene_id"])
+    assert await points(False) == [stored]
+    assert await points(True) == ([] if missing else [stored])
