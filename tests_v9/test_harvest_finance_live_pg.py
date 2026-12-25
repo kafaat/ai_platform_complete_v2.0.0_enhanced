@@ -478,7 +478,9 @@ async def test_revenue_is_stored_with_a_plain_currency_code(farm, typed):
     assert stored == "USD"
 
 
-@pytest.mark.parametrize("currency", ["", " ", "US", "USDT", "U SD", "USD\u200b", "123", "ريال"])
+@pytest.mark.parametrize(
+    "currency", ["", " ", "US", "USDT", "U SD", "USD\u200b", "123", "ريال", "ЕВР"]
+)
 async def test_revenue_without_a_currency_code_is_refused(farm, currency):
     with pytest.raises(ValueError, match="currency_code_required"):
         await farm.manual(currency=currency)
@@ -565,6 +567,65 @@ async def test_a_reversed_sale_cannot_be_named_in_a_declaration(farm):
     with pytest.raises(asyncpg.PostgresError, match="harvest_revenue_immutable"):
         await _declare_in_sql(farm, typed)
     await farm.reconcile(typed_income=[own_receipt(typed, sale="invoice-B")])
+
+
+async def _reverse(farm, *lines):
+    for line in lines:
+        eid = await farm.db.fetchval(
+            "SELECT custody_event_id FROM farm_revenue_records WHERE harvest_receipt_line=$1", line
+        )
+        await farm.reconcile(
+            reversals=[dict(custody_event_id=eid, receipt_line=f"void-{line}", reason="returned")]
+        )
+
+
+@pytest.mark.parametrize("amount", [1200, 700])
+async def test_new_income_beside_a_standing_sale_cannot_name_a_reversed_one(farm, amount):
+    """Naming the reversed sale says nothing about the one that still stands."""
+    await farm.event(False)
+    await _two_priced_sales(farm)
+    await _reverse(farm, "invoice-A")
+    entry = {"amount": amount, "distinct_receipt_line": "straw-1"}
+    with pytest.raises(HTTPException) as refused:
+        await farm.manual(**entry, distinct_from_receipt_line="invoice-A")
+    assert refused.value.status_code == 409
+    assert (await farm.report())["profitability"]["gross_margin"] == 900
+    await farm.manual(**entry, distinct_from_receipt_line="invoice-B")
+    assert (await farm.report())["profitability"]["gross_margin"] == 900 + amount
+
+
+async def test_a_reversed_sale_of_the_same_amount_does_not_hold_back_new_income(farm):
+    """Beside a standing sale of 1200, the reversed sale of 500 asks for nothing."""
+    small, large = await _unequal_sales(farm)
+    await farm.reconcile(sales=[small, large])
+    await _reverse(farm, "invoice-A")
+    await farm.manual(
+        amount=500, distinct_receipt_line="straw-1", distinct_from_receipt_line="invoice-B"
+    )
+    assert (await farm.report())["profitability"]["gross_margin"] == 1400
+
+
+async def test_new_income_can_name_a_reversed_sale_once_none_stands(farm):
+    small, large = await _unequal_sales(farm)
+    await farm.reconcile(sales=[small, large])
+    await _reverse(farm, "invoice-A", "invoice-B")
+    entry = {"amount": 1200, "distinct_receipt_line": "straw-1"}
+    with pytest.raises(HTTPException):
+        await farm.manual(**entry, distinct_from_receipt_line="invoice-A")
+    await farm.manual(**entry, distinct_from_receipt_line="invoice-B")
+    assert (await farm.report())["profitability"]["gross_margin"] == 900
+
+
+async def test_a_reversed_sale_is_no_overlap_in_the_facts_or_the_review(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.manual(amount=500, currency="USD")
+    await farm.reconcile(sales=[{**receipt(eid), "currency": "USD"}])
+    assert (await _facts(farm))[1] == [None, None]
+    assert len((await farm.review())["typed_income"]) == 1
+    await _reverse(farm, "invoice-A")
+    assert (await _facts(farm))[1] == [500, 500]
+    assert (await farm.review())["typed_income"] == []
 
 
 async def _other_season(farm):
