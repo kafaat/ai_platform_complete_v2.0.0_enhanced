@@ -42,17 +42,19 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-pytestmark = [pytest.mark.integration]
-
 _CERTIFICATION_REQUIRED = os.getenv("FARM180_JOURNEY_CERTIFICATION_REQUIRED") == "1"
+pytestmark = [
+    pytest.mark.integration,
+    # On the tests, not on the module: a module skipped at collection is a skip in the unit job too.
+    pytest.mark.skipif(
+        not _CERTIFICATION_REQUIRED
+        and not (os.getenv("TEST_DATABASE_ADMIN_URL") and os.getenv("TEST_DATABASE_URL")),
+        reason="needs TEST_DATABASE_ADMIN_URL and TEST_DATABASE_URL (live DB, restricted role)",
+    ),
+]
 if _CERTIFICATION_REQUIRED:  # the imported fixtures read their own switches at import
     os.environ.setdefault("AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED", "1")
     os.environ.setdefault("AQUIFER_BUDGET_CERTIFICATION_REQUIRED", "1")
-elif not (os.getenv("TEST_DATABASE_ADMIN_URL") and os.getenv("TEST_DATABASE_URL")):
-    pytest.skip(
-        "needs TEST_DATABASE_ADMIN_URL and TEST_DATABASE_URL (live DB, restricted role)",
-        allow_module_level=True,
-    )
 
 import asyncpg  # noqa: E402
 import httpx  # noqa: E402
