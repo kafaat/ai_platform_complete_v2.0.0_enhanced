@@ -229,10 +229,17 @@ therefore the first proof a valve can get.
   digest, so a run made to look later, or another valve's, would count as proof. This is older than
   this decision, and nothing in production records such runs per valve yet.
 - There is no screen for recording, approving or withdrawing yet.
-- The reservation reads `max_irrigation_mm`. This source has `target_depth_mm` (gross) and
-  `target_volume_m3` instead, and refuses that key in a plan: S4 and S5 must read the signed volume.
-- **For S4 and S5.** Two sealed runs for the same field and the same deficit can both be approved and
-  planned; the reservation must stop the second dose.
+- For a well with reservation enabled (ADR-0058), the approved gross `target_volume_m3` is
+  held for the run. The signed plan cannot carry a second depth limit. The current owner
+  refuses the execution request with `automatic_run_has_no_runner`. A definitive refusal
+  releases the reservation and does not book any water.
+- Two runs for one field and deficit may both be approved and planned. The reservation's
+  second-dose check still applies to well fields. A future runner must also cover fields
+  without an aquifer reservation and must verify today's balance before it opens a valve.
+- **Settlement of several openings (S4).** Today the settlement sweep refuses a sealed
+  run (`PLAN_IS_NOT_IRRIGATION`, then `PLAN_APPROVES_NO_DEPTH`): nothing is booked and the hold stays.
+  The producer, called directly, settles the whole hold with the first booked opening and frees the
+  rest. The settlement of a sealed run must accept its signed volume and wait for the last opening.
 - **What must be closed before a runner opens a valve (S5):** metered runs append-only, or their
   digest recomputed by the reader.
 - **What must be read again before EVERY opening, not once per run (S5).** The run stops, with a name,
