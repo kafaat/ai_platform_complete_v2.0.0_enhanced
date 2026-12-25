@@ -683,13 +683,11 @@ async def test_one_failing_season_is_reported_and_does_not_hold_the_others(world
 
 
 async def test_the_learning_worker_does_not_start_without_the_refresh_tables(monkeypatch):
-    import re
-
     import asyncpg
     from workers import canonical_execution_learning_worker as worker
 
-    async def absent(sql):
-        return [{"name": name} for name in re.findall(r"\('(\w+)'\)", sql)]
+    async def absent(sql, tables):
+        return [{"name": name} for name in tables]
 
     monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
     monkeypatch.setattr(

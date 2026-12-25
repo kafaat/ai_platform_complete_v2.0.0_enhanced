@@ -61,8 +61,8 @@ async def test_worker_preflight_requires_each_refresh_relation(monkeypatch, tabl
     monkeypatch.syspath_prepend(PLATFORM)
     from workers import canonical_execution_learning_worker as worker
 
-    async def missing(sql):
-        assert f"('{table}')" in sql
+    async def missing(sql, tables):
+        assert table in tables
         return [{"name": table}]
 
     conn = SimpleNamespace(fetch=missing, close=AsyncMock())
