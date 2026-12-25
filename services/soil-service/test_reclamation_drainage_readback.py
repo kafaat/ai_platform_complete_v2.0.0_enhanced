@@ -20,7 +20,11 @@ from fastapi.testclient import TestClient
         ("foreign_field", "unproven"),
         ("bad_digest", "unproven"),
         ("wrong_geometry", "unproven"),
-        ("caller_asserted", None),
+        ("asserted_none_stored", "missing"),
+        ("asserted_since_stored", "changed"),
+        ("asserted_foreign_tenant", "unproven"),
+        ("asserted_foreign_field", "unproven"),
+        ("other_source", None),
         ("unauthorized_field", None),
     ],
 )
@@ -55,16 +59,20 @@ def test_reclamation_http_drainage_readback(monkeypatch, kind, expected):
         source["drainage_need"] = "combined"
     elif kind == "missing":
         source = None
-    elif kind == "foreign_tenant":
+    elif kind.endswith("foreign_tenant"):
         source["tenant_id"] = "tenant-b"
-    elif kind == "foreign_field":
+    elif kind.endswith("foreign_field"):
         source["field_id"] = "pivot-b"
     elif kind == "bad_digest":
         stored["provenance"]["drainage_assessment_snapshot_digest"] = "not-a-digest"
     elif kind == "wrong_geometry":
         stored["geometry_hash"] = "geometry-b"
-    elif kind == "caller_asserted":
+    elif kind == "other_source":
+        stored["provenance"] = {"drainage_need_source": "another"}
+    if kind.startswith("asserted"):
         stored["provenance"] = {"drainage_need_source": "caller_asserted"}
+    if kind == "asserted_none_stored":
+        source = None
     original = deepcopy(stored)
     pool = object()
     latest = AsyncMock(side_effect=[stored, source])
@@ -98,7 +106,7 @@ def test_reclamation_http_drainage_readback(monkeypatch, kind, expected):
     expected_calls = [
         call(pool, table="soil_reclamation_assessments", tenant_id="tenant-a", field_id="pivot-a")
     ]
-    if kind not in {"bad_digest", "caller_asserted"}:
+    if kind not in {"bad_digest", "other_source"}:
         expected_calls.append(
             call(pool, table="soil_drainage_assessments", tenant_id="tenant-a", field_id="pivot-a")
         )

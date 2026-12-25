@@ -238,6 +238,8 @@ def _reclamation(builders, *, complete=True, lab=True):
         )
     ).model_dump(mode="json")
     product["provenance"]["drainage_need_source"] = "caller_asserted"
+    # As its owner reads it back: no drainage assessment is stored for the field.
+    product["provenance"]["owner_source_readback"] = {"drainage_assessment_source": "missing"}
     return product
 
 
@@ -299,6 +301,8 @@ def test_reclamation_annotation_is_scoped_and_never_changes_a_decision(
         "unscoped",
         "withdrawn",
         "drainage",
+        "drainage_stored_since",
+        "drainage_not_read_back",
         "rate_true",
         "negative",
         "missing_factor",
@@ -338,6 +342,10 @@ def test_unfit_reclamation_never_reaches_a_caller(owner_builders, failure):
             drainage_assessment_snapshot_digest="f" * 64,
             owner_source_readback={"drainage_assessment_source": "changed"},
         )
+    elif failure == "drainage_stored_since":
+        prov["owner_source_readback"]["drainage_assessment_source"] = "changed"
+    elif failure == "drainage_not_read_back":
+        del prov["owner_source_readback"]
     elif failure in ("rate_true", "negative"):
         prov["gypsum_scenario"]["estimate"]["gypsum_t_per_ha"] = (
             True if failure == "rate_true" else -1

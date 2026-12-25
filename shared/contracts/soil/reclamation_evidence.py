@@ -145,7 +145,11 @@ def project_reclamation(
                 or not re.fullmatch("[a-f0-9]{64}", prov["drainage_assessment_snapshot_digest"])
             ):
                 return None
-        elif drainage != "caller_asserted" or "drainage_assessment_product_id" in prov:
+        elif (
+            drainage != "caller_asserted"
+            or "drainage_assessment_product_id" in prov
+            or prov["owner_source_readback"]["drainage_assessment_source"] != "missing"
+        ):
             return None
         gypsum, land = prov.get("gypsum_scenario"), prov.get("land_capability_scenario")
         blocked = product["blocked_actions"]
