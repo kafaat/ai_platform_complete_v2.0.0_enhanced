@@ -98,6 +98,20 @@ def test_several_results_for_one_product_are_ambiguous_on_either_side():
     report = stac.reconcile(catalogue(item(NAME), cog(NAME)), catalogue(item(NAME)))
     assert {r["status"] for r in report["products"]} == {"AMBIGUOUS"}
     assert report["all_matched"] is False
+    # Two processings of one capture, and an answer that does not say which of them it is.
+    report = stac.reconcile(catalogue(item(NAME), item(SPLIT)), catalogue(cog()))
+    assert {(r["status"], r["reason"]) for r in report["products"]} == {
+        ("AMBIGUOUS", "SEVERAL_CANDIDATES")
+    }
+    assert report["all_matched"] is False
+    # The unnamed one is not enough when its own counterpart answers by name.
+    report = stac.reconcile(catalogue(item(NAME), cog()), catalogue(item(NAME)))
+    assert {r["status"] for r in report["products"]} == {"AMBIGUOUS"}
+
+
+def test_unnamed_items_of_neighbouring_orbits_are_different_products():
+    assert only(cog(), cog())[0] == "MATCHED"
+    assert only(cog(), cog(**{"sat:relative_orbit": 106})) == ("ABSENT", "NO_SUCH_PRODUCT")
 
 
 def test_neighbours_in_space_time_orbit_or_satellite_are_not_candidates():
@@ -156,6 +170,19 @@ def test_the_comparison_reports_products_and_refuses_an_ambiguous_one():
     report = stac.compare(twice, copy.deepcopy(twice))
     assert report["products"]["counts"] == {"AMBIGUOUS": 2}
     assert not report["correctness_pass"]
+
+
+@pytest.mark.parametrize("status", ["UNRESOLVED", "ABSENT", "AMBIGUOUS"])
+def test_a_product_without_its_match_never_passes(monkeypatch, status):
+    """The same keys and the same metadata on both sides, and still not known to be the same."""
+    one = catalogue(item(NAME))
+    if status == "UNRESOLVED":
+        one[("c", "nameless")] = {**item("nameless"), "id": "nameless", "properties": {}}
+        assert stac.reconcile(one, one)["counts"] == {"MATCHED": 1, "UNRESOLVED": 1}
+    else:
+        verdict = {"products": [], "counts": {status: 1}, "all_matched": False}
+        monkeypatch.setattr(stac, "reconcile", lambda old, new: verdict)
+    assert not stac.compare(one, copy.deepcopy(one))["correctness_pass"]
 
 
 FOLDER = "/eodata/Sentinel-2/MSI/L2A/2026/10/08/" + NAME + ".SAFE"

@@ -271,10 +271,13 @@ def reconcile(old, new):
         if not complete(identity):
             return "UNRESOLVED", "IDENTITY_INCOMPLETE", []
         found = [k for k, i in known.items() if is_product(identity, i)]
-        twins = [
-            i for i, odd in ours.values() if complete(i) and not odd and is_product(identity, i)
+        # One candidate answers for one product: how many of ours could it be?
+        claims = [
+            i
+            for i, odd in ours.values()
+            if found and complete(i) and not odd and is_product(i, known[found[0]])
         ]
-        if len(found) > 1 or (found and len(twins) > 1):
+        if len(found) > 1 or len(claims) > 1:
             return "AMBIGUOUS", "SEVERAL_CANDIDATES", found
         if found:
             if not agree(identity, known[found[0]], "uuid", "absolute", "instant"):
@@ -374,5 +377,5 @@ def compare(old, new):
         "correctness_pass": bool(common)
         and old.keys() == new.keys()
         and not changed
-        and not products["counts"].get("AMBIGUOUS"),
+        and products["all_matched"],
     }

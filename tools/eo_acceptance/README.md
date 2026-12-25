@@ -46,8 +46,9 @@ a single candidate), `AMBIGUOUS` (several candidates, or only another processing
 `ABSENT`. The addresses of the files (folder, granule, band file, OData id) and the processing version
 and time must agree with the name; where both catalogues state the OData id, the absolute orbit or the
 start below the second, these must be equal too. `stac.odata_item(record)` turns a record of the
-Copernicus file catalogue into an item that `stac.reconcile` accepts. Captures at the same time are never matched for that alone. An ambiguous product fails the
-comparison; read `all_matched` before adopting a catalogue whose items are named differently.
+Copernicus file catalogue into an item that `stac.reconcile` accepts. Captures at the same time are never matched for that alone. `correctness_pass` needs
+every product `MATCHED`, so a catalogue whose items do not say which Sentinel-2 product they are does
+not pass.
 
 Review metadata differences and paired acquisition timing before
 attributing changes to a provider. Do not switch production from this report alone.
