@@ -280,6 +280,7 @@ SELECT DISTINCT l.command_id, l.device_id, l.device_acked_at,
   JOIN device_commands_log l
     ON l.tenant_id = r.tenant_id AND l.device_id = r.actuator_device_id
    AND l.payload ->> 'execution_plan_id' = r.execution_plan_id
+   AND l.payload ->> 'run_opening' IS NOT DISTINCT FROM to_jsonb(r) ->> 'run_opening'
  WHERE q.tenant_id = $1 AND q.execution_ref_type = 'execution_request'
    AND q.state IN ('reserved', 'active')
    AND l.triggered_by = 'decision_dispatch' AND l.delivery_state = 'device_acked'

@@ -99,6 +99,7 @@ def _plan_from_row(r: dict[str, Any]):
         commissioning_certification_digest=str(r["commissioning_certification_digest"]),
         decision_content_digest=str(r["decision_content_digest"]),
         application_profile=str(r.get("application_profile") or PROFILE_SWEPT_CONTROLLER),
+        run_opening=r.get("run_opening"),
     )
 
 
@@ -326,6 +327,8 @@ async def _emit_automatic_completion(conn, plan, reconciliation: dict[str, Any])
     """One event in the booking transaction, on insert or on the successful persisted retry."""
     if plan.application_profile != PROFILE_FIXED_BLOCK_VALVE or not reconciliation["ledger_booked"]:
         return
+    if plan.run_opening is not None:
+        return  # One opening is not the irrigation: a sealed run completes once, when it ends.
     # v318 has no dedup without a commands row. The locked reconciliation transition
     # owns idempotency. A run UUID must never be passed as a synthetic command_id.
     event_id = await conn.fetchval(
@@ -1000,6 +1003,7 @@ async def record_automatic_execution_outcome(conn, envelope: dict[str, Any]) -> 
              AND e.event_type='irrigation.execution.completed'
              AND e.entity_type='irrigation_execution_plan' AND e.source='system'
              AND r.application_profile='fixed_block_valve'
+             AND to_jsonb(r) ->> 'run_opening' IS NULL
              AND w.status='reconciled' AND w.reconciled_at IS NOT NULL
              AND t.status='verified' AND t.verification_status='verified' AND t.water_ledger_eligible
              AND t.snapshot=w.payload->'truth' AND t.actual_end_at=e.occurred_at""",
@@ -1342,9 +1346,16 @@ INSERT INTO as_applied_irrigation_runs (
 ) ON CONFLICT DO NOTHING
 RETURNING id
 """
+# One opening of a sealed run (v335). ``to_jsonb(r)`` reads the column where a database may not
+# have it yet: there every run is the whole plan.
+_INSERT_RUN_OPENING_SQL = _UPSERT_AUTOMATIC_RUN_SQL.replace(
+    "actuator_device_id\n)", "actuator_device_id, run_opening\n)"
+).replace("$18\n)", "$18, $19\n)")
+_V335_READY_SQL = _V316_READY_SQL.replace("application_profile", "run_opening")
 _EXISTING_RUN_SQL = (
     "SELECT id, plan_digest, application_profile, actuator_device_id"
-    " FROM as_applied_irrigation_runs WHERE execution_plan_id = $1"
+    " FROM as_applied_irrigation_runs r WHERE execution_plan_id = $1"
+    " AND (to_jsonb(r) ->> 'run_opening')::int IS NOT DISTINCT FROM $2::int"
 )
 _COMMAND_SQL = (
     "SELECT log_id, device_id, command, payload, delivery_state, device_acked_at"
@@ -1375,8 +1386,7 @@ SELECT t.telemetry_id, t.device_id, t.sensor_type, t.value, t.unit, t.recorded_a
  ORDER BY t.recorded_at, t.telemetry_id
 """
 _RECEIPT_OWNER_SQL = (
-    "SELECT r.execution_plan_id FROM as_applied_irrigation_receipts c"
-    " JOIN as_applied_irrigation_runs r ON r.id = c.run_id AND r.tenant_id = c.tenant_id"
+    "SELECT c.run_id::text FROM as_applied_irrigation_receipts c"
     " WHERE c.controller_id = $1::uuid AND c.receipt_id = $2"
 )
 # The confirmed (or, without a close, the planned) intervals of the actuator's OTHER runs: a
@@ -1424,7 +1434,8 @@ async def _other_run_intervals(conn, run_id: str) -> list[tuple[datetime, dateti
 # and absorbed its water. The actuator's own acked commands are the order-free record of when
 # its valve was open: every OPEN ack (of another plan, or of no plan: a manual or rule command)
 # starts an interval that the next CLOSE ack ends, or its signed duration, or the device's
-# fail-safe maximum. The run's own plan's commands are skipped.
+# fail-safe maximum. The run's own commands are skipped: its plan's, and of a sealed run only those
+# of its own opening, because the plan's other openings are other water.
 ACTUATOR_MAX_OPEN_SECONDS = 1800  # the firmware's VALVE_MAX_OPEN_MS fail-safe
 _COMMAND_SCAN_MARGIN_MINUTES = 120
 _ACTUATOR_COMMANDS_SQL = """
@@ -1440,15 +1451,19 @@ SELECT l.command, l.payload, l.device_acked_at
 
 
 def command_open_intervals(
-    commands: list[dict[str, Any]], *, own_plan_id: str
+    commands: list[dict[str, Any]], *, own_plan_id: str, own_opening: int | None = None
 ) -> list[tuple[datetime, datetime]]:
-    """Open intervals of an actuator from its acked commands, excluding one plan's — pure."""
+    """Open intervals of an actuator from its acked commands, excluding one run's — pure."""
     out: list[tuple[datetime, datetime]] = []
     opened: datetime | None = None
     limit: datetime | None = None
     for cmd in commands:
         payload = decode_jsonb(cmd.get("payload"), {}) or {}
-        if isinstance(payload, dict) and payload.get("execution_plan_id") == own_plan_id:
+        if (
+            isinstance(payload, dict)
+            and payload.get("execution_plan_id") == own_plan_id
+            and (own_opening is None or payload.get("run_opening") == own_opening)
+        ):
             continue
         at, verb = cmd["device_acked_at"], _command_verb(cmd.get("command"))
         if opened is not None and at >= limit:  # it closed on its own timer before this
@@ -1473,13 +1488,17 @@ def command_open_intervals(
 
 async def _actuator_command_intervals(conn, run_id: str) -> list[tuple[datetime, datetime]]:
     row = await conn.fetchrow(
-        "SELECT execution_plan_id FROM as_applied_irrigation_runs WHERE id=$1::uuid", run_id
+        "SELECT execution_plan_id, (to_jsonb(r) ->> 'run_opening')::int AS run_opening"
+        " FROM as_applied_irrigation_runs r WHERE id=$1::uuid",
+        run_id,
     )
     if row is None:
         return []
     commands = await conn.fetch(_ACTUATOR_COMMANDS_SQL, run_id, _COMMAND_SCAN_MARGIN_MINUTES)
     return command_open_intervals(
-        [dict(c) for c in commands], own_plan_id=str(row["execution_plan_id"])
+        [dict(c) for c in commands],
+        own_plan_id=str(row["execution_plan_id"]),
+        own_opening=row["run_opening"],
     )
 
 
@@ -1625,13 +1644,13 @@ def actuator_controller_uuid(tenant_id: str, device_id: str) -> str:
     return str(uuid5(NAMESPACE_URL, f"sahool:actuator:{tenant_id}:{device_id}"))
 
 
-def _sequence(source_id: int, execution_plan_id: str, code: int) -> int:
+def _sequence(source_id: int, evidence_key: str, code: int) -> int:
     """A per-controller unique, replay-stable sequence: source row id, run salt, evidence kind.
 
     v178 keys receipts and observations UNIQUE per (controller, sequence). One meter reading can
     bound two consecutive runs (the end of one, the start of the next), so the run is salted in.
     """
-    salt = int(_sha(execution_plan_id)[:6], 16)  # 24 bits
+    salt = int(_sha(evidence_key)[:6], 16)  # 24 bits
     return (int(source_id) << 28) | (salt << 4) | (code & 0xF)
 
 
@@ -1783,6 +1802,8 @@ async def _record_command_receipt(
         # The dispatch must name the plan it executes; a command of another (or no) plan does
         # not bound this run's interval.
         return {"confirmed": False, "reason": "COMMAND_NOT_BOUND_TO_PLAN"}
+    if not ends_run and payload.get("run_opening") != plan.run_opening:
+        return {"confirmed": False, "reason": "COMMAND_IS_ANOTHER_OPENING"}
     acked_at = row["device_acked_at"]
     margin = timedelta(minutes=COMMAND_WINDOW_TOLERANCE_MINUTES)
     if not ends_run and not (
@@ -1804,9 +1825,7 @@ async def _record_command_receipt(
         # Keyed by the command alone: one command confirms one run of this actuator, ever.
         receipt_id=f"cmd:{command_id}",
         state=state,
-        sequence_number=_sequence(
-            row["log_id"], plan.execution_plan_id, 0 if state == "running" else 1
-        ),
+        sequence_number=_sequence(row["log_id"], plan.evidence_key, 0 if state == "running" else 1),
         observed_at=acked_at,
         controller_command_digest=command_digest,
         payload_digest=payload_digest,
@@ -1825,7 +1844,7 @@ async def _record_command_receipt(
     )
     if inserted is None:
         owner = await conn.fetchval(_RECEIPT_OWNER_SQL, plan.controller_id, receipt.receipt_id)
-        if owner is not None and owner != plan.execution_plan_id:
+        if owner is not None and owner != run_id:
             return {"confirmed": False, "reason": "COMMAND_ALREADY_USED_BY_ANOTHER_RUN"}
     return {"confirmed": True, "at": acked_at, "inserted": inserted is not None}
 
@@ -1877,7 +1896,7 @@ async def _record_meter_observations(
         # reading posted twice is one reading. A different value at the same instant is kept as
         # a separate (conflicting) reading so the builder can name the conflict.
         source = (
-            f"{plan.execution_plan_id}|{row['device_id']}|{row['sensor_type']}|"
+            f"{plan.evidence_key}|{row['device_id']}|{row['sensor_type']}|"
             f"{row['recorded_at'].isoformat()}|{value!r}"
         )
         if source in seen:
@@ -1891,7 +1910,7 @@ async def _record_meter_observations(
             execution_plan_id=plan.execution_plan_id,
             observation_type=kind,
             sequence_number=_sequence(
-                row["telemetry_id"], plan.execution_plan_id, 2 if kind == "flow" else 3
+                row["telemetry_id"], plan.evidence_key, 2 if kind == "flow" else 3
             ),
             observed_at=row["recorded_at"],
             value=value,
@@ -1950,8 +1969,11 @@ async def record_automatic_irrigation_as_applied(
         return {"status": "blocked", "reason": "AS_APPLIED_PLAN_PROFILE_NOT_VALVE"}
     if plan.controller_id != actuator_controller_uuid(plan.tenant_id, actuator_device_id):
         return {"status": "blocked", "reason": "AS_APPLIED_CONTROLLER_NOT_ACTUATOR"}
+    numbered = plan.run_opening is not None
+    if numbered and not await conn.fetchval(_V335_READY_SQL):
+        return {"status": "blocked", "reason": "AS_APPLIED_RUN_OPENING_MIGRATION_V335_REQUIRED"}
     run_id = await conn.fetchval(
-        _UPSERT_AUTOMATIC_RUN_SQL,
+        _INSERT_RUN_OPENING_SQL if numbered else _UPSERT_AUTOMATIC_RUN_SQL,
         plan.field_id,
         plan.season_id,
         plan.machine_id,
@@ -1970,9 +1992,10 @@ async def record_automatic_irrigation_as_applied(
         _timestamp(plan.planned_end_at),
         PROFILE_FIXED_BLOCK_VALVE,
         actuator_device_id,
+        *([plan.run_opening] if numbered else []),
     )
     if run_id is None:
-        existing = await conn.fetchrow(_EXISTING_RUN_SQL, plan.execution_plan_id)
+        existing = await conn.fetchrow(_EXISTING_RUN_SQL, plan.execution_plan_id, plan.run_opening)
         if existing is None:
             return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
         if (
@@ -2043,6 +2066,9 @@ async def record_automatic_irrigation_as_applied(
         "producer": account,
         "reconciliation": reconciliation,
     }
+    if numbered:
+        # The hold is for the whole run, and is settled once, when the run has ended.
+        return result
     # ADR-0058: the record just written settles the water this dispatch reserved, in this
     # transaction. ``None`` (no reservation, none needed) leaves the answer as it was.
     from api.irrigation_automatic_reservation import settle_automatic_irrigation
@@ -2160,6 +2186,7 @@ WITH l AS (
       JOIN device_commands_log x
         ON x.tenant_id = q.tenant_id AND x.device_id = q.actuator_device_id
        AND x.payload ->> 'execution_plan_id' = q.execution_plan_id
+       AND x.payload ->> 'run_opening' IS NOT DISTINCT FROM to_jsonb(q) ->> 'run_opening'
      WHERE p.status = 'persisted' AND x.sent_at < $3::timestamptz - interval '1 day'
 )
 SELECT l.command_id, l.device_id, l.device_acked_at,
@@ -2168,6 +2195,7 @@ SELECT l.command_id, l.device_id, l.device_acked_at,
   FROM l
   LEFT JOIN as_applied_irrigation_runs r
     ON r.tenant_id = l.tenant_id AND r.execution_plan_id = l.payload ->> 'execution_plan_id'
+   AND to_jsonb(r) ->> 'run_opening' IS NOT DISTINCT FROM l.payload ->> 'run_opening'
   LEFT JOIN irrigation_water_ledger_reconciliations w
     ON w.tenant_id = r.tenant_id AND w.run_id = r.id
  WHERE l.triggered_by = $1 AND l.delivery_state = 'device_acked'

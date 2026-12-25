@@ -156,6 +156,16 @@ class AuthorizedIrrigationPlan:
     # How the run's as-applied truth is built (v316). The swept-controller default keeps every
     # M2.11 plan digest unchanged; another profile is digest-bound.
     application_profile: str = PROFILE_SWEPT_CONTROLLER
+    # Which opening of a sealed run (v335), from 1; the planned volume is then this opening's own.
+    # None: the whole plan. Digest-bound when given.
+    run_opening: int | None = None
+
+    @property
+    def evidence_key(self) -> str:
+        """What this run's readings and sequences are keyed by: two openings of a plan never share."""
+        if self.run_opening is None:
+            return self.execution_plan_id
+        return f"{self.execution_plan_id}#{self.run_opening}"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -268,6 +278,7 @@ def build_authorized_irrigation_plan(
     commissioning_certification_digest: str,
     decision_content_digest: str,
     application_profile: str = PROFILE_SWEPT_CONTROLLER,
+    run_opening: int | None = None,
 ) -> AuthorizedIrrigationPlan:
     start, end = _utc(planned_start_at), _utc(planned_end_at)
     if end <= start:
@@ -307,8 +318,17 @@ def build_authorized_irrigation_plan(
         if application_profile == PROFILE_SWEPT_CONTROLLER
         else {**payload, "application_profile": application_profile}
     )
+    if run_opening is not None:
+        if application_profile != PROFILE_FIXED_BLOCK_VALVE:
+            raise ValueError("RUN_OPENING_NEEDS_A_VALVE")
+        if type(run_opening) is not int or run_opening < 1:
+            raise ValueError("RUN_OPENING_INVALID")
+        digested = {**digested, "run_opening": run_opening}
     return AuthorizedIrrigationPlan(
-        **payload, plan_digest=_digest(digested), application_profile=application_profile
+        **payload,
+        plan_digest=_digest(digested),
+        application_profile=application_profile,
+        run_opening=run_opening,
     )
 
 
