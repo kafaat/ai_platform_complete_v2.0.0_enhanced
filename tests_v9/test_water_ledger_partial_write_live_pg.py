@@ -1278,16 +1278,20 @@ async def test_grading_a_capped_day_again_does_not_hold_the_field(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("stored", "status"), [(100.01, "recorded"), (130.0, "inherited_unknown")])
+@pytest.mark.parametrize(
+    ("stored", "explained", "status"),
+    [(100.01, True, "recorded"), (130.0, True, "recorded"), (130.0, False, "inherited_unknown")],
+)
 async def test_a_stored_balance_beyond_the_soil_is_put_right_or_holds_the_field(
-    monkeypatch, stored, status
+    monkeypatch, stored, explained, status
 ):
-    """Rounding is put right from the day before; what no day explains is not built upon."""
+    """What the day before explains is put right; what no day explains is not built upon. The row
+    says that it was changed only when its balance moved by more than rounding."""
     from api.water_ledger_auto import applied_water_facts
 
     noon = _dt.time(12, tzinfo=_dt.UTC)
     days = [(3, 98.0, "a-person"), (2, stored, "water-balance-auto")]
-    days = days if stored < 101 else days[1:]
+    days = days if explained else days[1:]
     async with Live(monkeypatch) as live:
         await live.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", live.field_id)
         for ago, dr, author in [*days, (1, 100.0, "water-balance-auto")]:
@@ -1310,11 +1314,13 @@ async def test_a_stored_balance_beyond_the_soil_is_put_right_or_holds_the_field(
             )
         await live.report(0.0)
         await live.worker()
-        kept = await live.admin.fetchval(
-            "SELECT depletion_mm FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        kept, changed = await live.admin.fetchrow(
+            "SELECT depletion_mm, updated_at::date FROM water_ledger"
+            " WHERE field_id = $1 AND ledger_date = $2",
             live.field_id,
             _today() - _dt.timedelta(days=2),
         )
-        assert kept == (100.006 if stored < 101 else stored)
+        assert kept == (100.006 if explained else stored)
+        assert (changed == _today() - _dt.timedelta(days=2)) == (stored < 101)
         facts = await applied_water_facts(live.admin, live.field_id)
         assert facts["applied_water_status"] == status

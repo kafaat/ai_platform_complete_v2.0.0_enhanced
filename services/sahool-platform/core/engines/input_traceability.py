@@ -171,7 +171,9 @@ def build_input_ledger(
     if not has_seed:
         gaps.append("لا عمليّة بذر مسجّلة — النَسَب يبدأ ناقصاً")
     if not has_harvest:
-        gaps.append("لا حصاد موزون مُصالَح لهذا الموسم — كلفة/طنّ غير متاحة")
+        gaps.append(
+            "لا حصاد موزون مُصالَح متاح لك لهذا الموسم في مزرعة الحقل الحاليّة — كلفة/طنّ غير متاحة"
+        )
     if area_ha is None or area_ha <= 0:
         gaps.append("مساحة الحقل مجهولة — كلفة/هكتار غير متاحة")
     if cost_coverage < 1.0:

@@ -1784,11 +1784,12 @@ def test_a_stored_day_drier_than_its_soil_is_put_right_however_little_it_is():
 
 
 @pytest.mark.unit
-def test_an_impossible_balance_that_cannot_be_rebuilt_starts_nothing():
+@pytest.mark.parametrize("depletion", [130.0, -30.0])
+def test_an_impossible_balance_that_cannot_be_rebuilt_starts_nothing(depletion):
     from api.water_ledger_auto import DIRECTION_UNKNOWN_NOTE
     from api.water_ledger_compute import plan_catch_up
 
-    impossible = _past_day(1, 130.0)
+    impossible = _past_day(1, depletion)
     rows = [impossible, _past_day(2, 100.0), _past_day(3, 10.0, by="person"), _past_day(4, 15.0)]
     assert plan_catch_up(rows, {}) == ([], [(impossible["ledger_date"], DIRECTION_UNKNOWN_NOTE)])
     impossible["decision"] = f"auto:{DIRECTION_UNKNOWN_NOTE}"

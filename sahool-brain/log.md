@@ -13114,3 +13114,4 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-26 — تصحيحُ الأيّام المحفوظة فوق سعة التربة (الجولة الثانية من «المسارات الأربعة»)
 
 - `plan_catch_up` في `services/sahool-platform/api/water_ledger_compute.py`. التفصيل في `A9-R6-ROUNDING-PROBE-DEPTH-AND-HARVEST-COST-01`. لا دمج ولا نشر.
+- 2026-12-26: المراجعة الثالثة لفرع الميزان المائيّ PASS_WITH_NOTES؛ أُضيف اختبارا وقت القيد والرصيد السالب، وصُحّح نصّ سبب غياب كلفة الطنّ (`A9-R6-ROUNDING-PROBE-DEPTH-AND-HARVEST-COST-01`).
