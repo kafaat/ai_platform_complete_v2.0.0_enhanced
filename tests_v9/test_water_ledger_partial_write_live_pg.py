@@ -813,7 +813,7 @@ async def _farm_recorded_yesterday(live, mm: float) -> str:
     return f"farm_operation:{operation}"
 
 
-async def _booked_yesterday(live, *, hour: int, mm: float) -> None:
+async def _booked_yesterday(live, *, hour: int, mm: float) -> dict:
     from api.irrigation_closed_loop_runtime import book_verified_irrigation
 
     at = _dt.datetime.combine(_today() - _dt.timedelta(days=1), _dt.time(hour), ZoneInfo(_TZ))
@@ -827,6 +827,7 @@ async def _booked_yesterday(live, *, hour: int, mm: float) -> None:
             reporter=f"as_applied:{hour}",
         )
     assert booked["ledger_booked"], booked
+    return booked
 
 
 async def _remark_on_yesterday(live, **body) -> None:
@@ -904,6 +905,30 @@ async def test_a_remark_does_not_turn_a_booking_into_the_days_whole_water(monkey
             held = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
             assert held == [run]
             assert facts["applied_water_status"] != "recorded", facts
+        finally:
+            await _remove_water(live)
+
+
+@pytest.mark.parametrize("remark", _REMARKS, ids=lambda body: next(iter(body)))
+async def test_a_day_with_a_remark_is_still_one_the_worker_never_computed(monkeypatch, remark):
+    """For a booking that reaches it later, and for a person who then states the day's water."""
+    async with Live(monkeypatch) as live:
+        try:
+            await _balance_two_days_ago(live)
+            first = await _booked_yesterday(live, hour=7, mm=4.0)
+            await _remark_on_yesterday(live, **remark)
+            second = await _booked_yesterday(live, hour=11, mm=9.0)
+            chain = ("ledger_chain_stale_from", "ledger_recomputed_dates", "ledger_limitations")
+            assert [second.get(key) for key in chain] == [first.get(key) for key in chain]
+
+            await _remark_on_yesterday(live, irrigation_mm=20.0, stage="tillering")
+            row = await live.admin.fetchrow(
+                "SELECT created_by, irrigation_mm, irrigation_reported_by FROM water_ledger"
+                " WHERE field_id = $1 AND ledger_date = $2",
+                live.field_id,
+                _today() - _dt.timedelta(days=1),
+            )
+            assert tuple(row) == (live.farmer, 20.0, None)
         finally:
             await _remove_water(live)
 
