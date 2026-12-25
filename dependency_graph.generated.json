@@ -1,5 +1,5 @@
 {
-  "edge_count": 1516,
+  "edge_count": 1517,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -6929,6 +6929,16 @@
       "relation": "READS",
       "resource": "db://offline_pending_ops",
       "to": "db://offline_pending_ops",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/offline_pending_db.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://offline_synced_operations",
+      "to": "db://offline_synced_operations",
       "to_kind": "resource"
     },
     {
@@ -15180,7 +15190,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 879,
+    "READS": 880,
     "ROUTES_TO": 86,
     "WRITES": 476
   },
@@ -15197,8 +15207,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1357,
-      "resolved": 1355,
+      "observed": 1358,
+      "resolved": 1356,
       "unresolved_component_paths": 0
     }
   }

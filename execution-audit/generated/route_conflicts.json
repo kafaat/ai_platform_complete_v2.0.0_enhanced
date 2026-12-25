@@ -1223,7 +1223,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1191,
-  "route_inventory_sha256": "479a722fae50a79ca0ee91ef9b1692e6147f9c5b36c5bbc3e45a3bdf6a735093",
+  "route_inventory_sha256": "0528b2885fba40f35091ec493cf273f19e2f7e11bb9b4269300749f7fc53c507",
   "runtime_verified": false,
   "schema_version": 1
 }

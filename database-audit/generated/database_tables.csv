@@ -251,7 +251,7 @@ odoo_sync_log,v9_odoo_bridge.sql,8,False,False,False,False,False,,0,0,0,False,Fa
 odoo_sync_state,v9_odoo_bridge.sql,8,False,False,False,False,False,,0,0,0,False,False,1,1
 offline_dataset_versions_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,0,1
 offline_pending_ops,v92_offline_pending_ops.sql,97,True,True,True,True,True,,1,1,1,True,False,2,2
-offline_synced_operations,v15_offline_synced_operations.sql,19,True,True,False,False,True,,0,0,0,False,True,2,2
+offline_synced_operations,v15_offline_synced_operations.sql,19,True,True,False,False,True,,0,0,0,False,True,3,2
 ogc_conformance_runs,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
 onboarding_responses,v9_onboarding.sql,4,True,True,True,True,True,,1,1,1,False,False,1,1
 online_feature_values,v106_phase9_10_runtime_strengthening.sql,112,True,True,True,True,True,,1,1,1,True,False,0,1

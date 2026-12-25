@@ -5775,7 +5775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3906a2695e97038a6d439204e4664f80f0c76b08ec882650212535ed2cf3baad"
+          "content": "fa787b11aaae2b6eba031ec4c4ba5abd202ba93fa91c4e9bda7f5335be9f02b0"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -29795,7 +29795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc6887bef0c4280cf5091ac73b0f7aeb88257533707927ef08f89911463c0898"
+          "content": "02fde1ba2cae22141abeb4e86b80a5d59edb44ffe058ab4160298cb3f97da4c0"
         }
       ],
       "name": "services/sahool-platform/api/offline_pending_db.py",
@@ -29815,7 +29815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73757c4de27658916c85f05221365ed6050a168cfc9bc23148ae311e065743ff"
+          "content": "ec28547a3c06cf303f5af8a9af0ec848158008ff4f6d92337e4ac612a6013f2a"
         }
       ],
       "name": "services/sahool-platform/api/offline_sync_db.py",
@@ -31615,7 +31615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c8541a69dafde3dd71d761f59e5881e24419c6fe35d9b9b3180b8a104eefa83e"
+          "content": "5381e8e08dd6d2588b5b63dd9074c02abed5468c8dfb777317c31504bd17ae8c"
         }
       ],
       "name": "services/sahool-platform/api/routers/sync.py",
@@ -34945,7 +34945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a28bb93e45f95b1b5ed45c7eaffb632e05a97d03470fa1b6ee6ab6387c01bbad"
+          "content": "b0d68fabac4f2b3118be29ce869ba0c2d3d862dd9ff7b46a8666e7c6a20b3525"
         }
       ],
       "name": "services/sahool-platform/core/offline_first.py",

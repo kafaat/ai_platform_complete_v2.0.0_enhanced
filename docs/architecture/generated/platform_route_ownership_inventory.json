@@ -5,9 +5,9 @@
     "mapped_routes": 631,
     "surface_routes": 631
   },
-  "inventory_sha256": "0259e81574e231a63c962b30229b1cc9069cf8f903c9cfe4aeae94cc57264011",
+  "inventory_sha256": "b2203c64e7898b724aada6c750cd0576a672402a30c274c776e2998b24b3e3fa",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "0dae9645bfc7748dfe0d7739f27b613dafd7a7b89ecf3f9a8c02efb67f74984a",
+  "map_sha256": "c56a3c52c75f40ef778684ad70559623986df9a60299ab5f63efc968e07ab387",
   "routes": [
     {
       "classification": null,
@@ -3837,7 +3837,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/sync.py",
       "function": "sync_manifest",
-      "line": 95,
+      "line": 100,
       "method": "GET",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -3851,7 +3851,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/sync.py",
       "function": "sync_status",
-      "line": 105,
+      "line": 110,
       "method": "GET",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -7589,7 +7589,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/sync.py",
       "function": "sync",
-      "line": 129,
+      "line": 134,
       "method": "POST",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",

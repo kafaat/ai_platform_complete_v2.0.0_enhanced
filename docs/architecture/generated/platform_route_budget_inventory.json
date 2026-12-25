@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "b81a2eaa883d058d4e1c0b92d7f7cdec8afb4be2368845c185344ff1b107fbcb",
+  "inventory_sha256": "e6ab4f9f166dfcfab266773a356da224ac106db024e6b418c942f7c65f8e465d",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "0dae9645bfc7748dfe0d7739f27b613dafd7a7b89ecf3f9a8c02efb67f74984a"
+    "policy_sha256": "c56a3c52c75f40ef778684ad70559623986df9a60299ab5f63efc968e07ab387"
   },
   "routes": [
     {
@@ -2194,7 +2194,7 @@
     {
       "classification": "domain",
       "function": "sync_manifest",
-      "line": 95,
+      "line": 100,
       "method": "GET",
       "path": "/api/v1/sync/manifest",
       "source": "api/routers/sync.py"
@@ -2202,7 +2202,7 @@
     {
       "classification": "domain",
       "function": "sync_status",
-      "line": 105,
+      "line": 110,
       "method": "GET",
       "path": "/api/v1/sync/status",
       "source": "api/routers/sync.py"
@@ -4330,7 +4330,7 @@
     {
       "classification": "domain",
       "function": "sync",
-      "line": 129,
+      "line": 134,
       "method": "POST",
       "path": "/api/v1/sync",
       "source": "api/routers/sync.py"

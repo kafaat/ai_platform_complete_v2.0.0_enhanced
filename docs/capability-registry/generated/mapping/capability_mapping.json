@@ -32,7 +32,7 @@
       "raw": 3752
     },
     "test_dependency_files": 2408,
-    "test_dependency_edges": 8023,
+    "test_dependency_edges": 8026,
     "test_dependency_bounded_files": 1378,
     "test_dependency_unresolved_relations": 26
   },
@@ -4650,6 +4650,10 @@
           "score": 20
         },
         {
+          "value": "field.update @ tests_v9/test_farm_scope_remaining_live_pg.py:2233",
+          "score": 20
+        },
+        {
           "value": "iot_devices.field_id @ services/sahool-platform/api/farm_scope.py:319",
           "score": 20
         },
@@ -6499,7 +6503,7 @@
         "backend": 48,
         "routes": 59,
         "database": 100,
-        "events": 54,
+        "events": 55,
         "web": 22,
         "mobile": 36,
         "tests": 100,
@@ -29429,7 +29433,7 @@
           "score": 9
         },
         {
-          "value": "field.update @ services/sahool-platform/api/offline_pending_db.py:212",
+          "value": "field.update @ services/sahool-platform/api/offline_pending_db.py:258",
           "score": 9
         },
         {
@@ -99390,6 +99394,11 @@
           "line": 56
         },
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 2360
+        },
+        {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
           "line": 1012
@@ -99398,6 +99407,11 @@
           "source": "services/sahool-platform/api/irrigation_commissioning_runtime.py",
           "kind": "import",
           "line": 1165
+        },
+        {
+          "source": "services/sahool-platform/api/offline_pending_db.py",
+          "kind": "import",
+          "line": 2360
         },
         {
           "source": "services/sahool-platform/api/offline_sync_db.py",
@@ -99428,6 +99442,11 @@
           "source": "services/sahool-platform/api/routers/rbac.py",
           "kind": "import",
           "line": 858
+        },
+        {
+          "source": "services/sahool-platform/api/routers/sync.py",
+          "kind": "import",
+          "line": 2416
         },
         {
           "source": "services/sahool-platform/api/routers/weather.py",

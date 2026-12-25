@@ -179,11 +179,11 @@ medium,sahool-platform,function,live_water_sets,services/sahool-platform/api/lab
 medium,sahool-platform,function,append_water_analysis_revision,services/sahool-platform/api/lab_store.py,537,0,review_before_delete,False,False,False
 medium,sahool-platform,function,server_outcome_labels,services/sahool-platform/api/learning_feedback.py,1114,0,review_before_delete,False,False,False
 medium,sahool-platform,function,plan_and_maybe_emit,services/sahool-platform/api/lexicographic_mpc_bridge.py,123,0,review_before_delete,False,False,False
-medium,sahool-platform,function,should_fail,services/sahool-platform/api/offline_pending_db.py,72,0,review_before_delete,False,False,False
-medium,sahool-platform,function,clear_processed,services/sahool-platform/api/offline_pending_db.py,305,0,review_before_delete,False,False,False
+medium,sahool-platform,function,should_fail,services/sahool-platform/api/offline_pending_db.py,118,0,review_before_delete,False,False,False
+medium,sahool-platform,function,clear_processed,services/sahool-platform/api/offline_pending_db.py,351,0,review_before_delete,False,False,False
 medium,sahool-platform,class,SyncContractIssue,services/sahool-platform/api/offline_sync_contracts.py,30,0,review_before_delete,False,False,False
 medium,sahool-platform,function,validate_sync_batch,services/sahool-platform/api/offline_sync_contracts.py,119,0,review_before_delete,False,False,False
-medium,sahool-platform,function,fetch_synced_operations,services/sahool-platform/api/offline_sync_db.py,185,0,review_before_delete,False,False,False
+medium,sahool-platform,function,fetch_synced_operations,services/sahool-platform/api/offline_sync_db.py,196,0,review_before_delete,False,False,False
 medium,sahool-platform,function,validate_response,services/sahool-platform/api/onboarding.py,244,0,review_before_delete,False,False,False
 medium,sahool-platform,function,run_field_bootstrap_once,services/sahool-platform/api/onboarding.py,490,0,review_before_delete,False,False,False
 medium,sahool-platform,function,derive_success,services/sahool-platform/api/outcome_measurement.py,428,0,review_before_delete,False,False,False
@@ -233,7 +233,7 @@ medium,sahool-platform,class,JsonModelRegistry,services/sahool-platform/core/mlo
 medium,sahool-platform,function,should_promote,services/sahool-platform/core/mlops_runtime.py,86,0,review_before_delete,False,False,False
 medium,sahool-platform,function,detect_metric_drift,services/sahool-platform/core/mlops_runtime.py,102,0,review_before_delete,False,False,False
 medium,sahool-platform,function,multi_season_summary,services/sahool-platform/core/multi_season_analytics.py,275,0,review_before_delete,False,False,False
-medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,392,0,review_before_delete,False,False,False
+medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,399,0,review_before_delete,False,False,False
 medium,sahool-platform,function,propagate_add,services/sahool-platform/core/provenance.py,124,0,review_before_delete,False,False,False
 medium,sahool-platform,class,ReferenceProvenance,services/sahool-platform/core/rag/production_qdrant.py,266,0,review_before_delete,False,False,False
 medium,sahool-platform,class,HttpEmbeddingProvider,services/sahool-platform/core/rag/production_qdrant.py,809,0,review_before_delete,False,False,False
