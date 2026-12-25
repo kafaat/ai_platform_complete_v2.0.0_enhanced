@@ -444,7 +444,7 @@ async def sync(
     duration_ms = round((datetime.now(UTC) - started).total_seconds() * 1000, 2)
     if not batch and not forbidden and not queue_full and replayed_status:
         if all(v == "synced" for v in replayed_status.values()):
-            reason = "✅ عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
+            reason = f"{'⚠️' if taken else '✅'} عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
         else:
             replayed_failed = sum(1 for v in replayed_status.values() if v == "failed")
             replayed_synced = sum(1 for v in replayed_status.values() if v == "synced")

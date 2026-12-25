@@ -2250,6 +2250,20 @@ def test_what_was_carried_out_counts_over_its_unfinished_queue_row(monkeypatch, 
     _run(monkeypatch, None, case)
 
 
+def test_a_repeat_beside_a_refused_id_is_not_told_as_a_plain_success(monkeypatch):
+    async def case(w):
+        done, used = _seen_there(w.field["a"]), _seen_there(w.field["a"])
+        await w.ok("a", "POST", SYNC, {"operations": [done, used]})
+        other = {**used, "payload": {**used["payload"], "value": 2}}
+        answer = await w.ok("a", "POST", SYNC, {"operations": [done, other]})
+        assert answer["op_status"] == {done["op_id"]: "synced", used["op_id"]: "op_id_taken"}
+        assert answer["reason_ar"].startswith("⚠️")
+        answer = await w.ok("a", "POST", SYNC, {"operations": [done]})
+        assert answer["reason_ar"].startswith("✅")
+
+    _run(monkeypatch, None, case)
+
+
 def test_the_same_large_payload_is_not_read_number_by_number(monkeypatch):
     async def case(w):
         from api import offline_pending_db

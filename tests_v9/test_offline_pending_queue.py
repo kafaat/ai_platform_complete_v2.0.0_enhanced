@@ -260,3 +260,24 @@ class TestOperationKindExpansion:
         )
         assert op.kind is OperationKind.HARVEST_LOT_CREATE
         assert q.total_pending("t-1") == 1
+
+
+def test_a_refused_operation_leaves_the_queue_and_the_owner_of_its_id_stays():
+    """The owner may have queued theirs, under the same id, since the refused one came in."""
+    queue = OfflineQueue(max_per_tenant=5)
+    refused, owners, other = (
+        PendingOperation(
+            op_id=op_id,
+            tenant_id="t",
+            user_id=who,
+            kind=OperationKind.OBSERVATION_CREATE,
+            payload={},
+            created_at="2026-12-25T00:00:00Z",
+        )
+        for op_id, who in (("same", "one"), ("same", "two"), ("another", "one"))
+    )
+    for op in (refused, owners, other):
+        assert queue.enqueue(op)
+    queue.discard("t", refused)
+    assert [op.user_id for op in queue.operations("t")] == ["two", "one"]
+    assert queue.find_operation("t", "same") is owners
