@@ -1880,7 +1880,11 @@ class SealedRun:
                 "operation_type": "automatic_irrigation",
                 "constraints": run.terms,
                 "execution_request": run.openings[0] if run.openings else None,
-                "automatic_run": {"ended_at": run.ended, "openings": run.openings},
+                "automatic_run": {
+                    "ended_at": run.ended,
+                    "openings": run.openings,
+                    "opening_count": run.count,
+                },
             }
 
         monkeypatch.setattr(well.rt, "_read_plan_state", owner_says)
@@ -2182,6 +2186,11 @@ async def test_an_opening_that_seems_empty_is_not_hidden_in_the_sum(well, monkey
     run.end()
     item = await run.sweep()
     assert (item["outcome"], item["reasons"]) == ("held", ["OPENING_ZERO_NOT_PROVEN#2"])
+    assert not await well.admin.fetchval(
+        "SELECT count(*) FROM events WHERE tenant_id = $1::uuid"
+        " AND event_type = 'irrigation.execution.completed'",
+        well.tenant,
+    ), "nor is it told to the learning loop as a run that delivered less"
     assert await well.states(run.req) == ["reserved", "reserved"]
     assert (await _balance(well.ctx))[0] == 0
 
@@ -2543,6 +2552,257 @@ async def test_the_runner_takes_a_run_from_its_first_opening_to_its_settlement(s
     await well.sweep()
     assert await well.states(run.req) == ["released", "released"]
     assert await _balance(well.ctx) == (79, 0, 921)
+
+
+async def _completions(run) -> list[dict]:
+    from api.event_bus import outbox_envelope
+
+    rows = await run.well.admin.fetch(
+        "SELECT e.*, o.nats_subject FROM events e JOIN event_outbox o USING (event_id)"
+        " WHERE e.tenant_id = $1::uuid AND e.event_type = 'irrigation.execution.completed'"
+        " AND e.entity_id = $2",
+        run.well.tenant,
+        run.plan_id,
+    )
+    return [outbox_envelope(row) for row in rows]
+
+
+async def _learned(run, *envelopes) -> list[dict]:
+    """The worker's answers, and then what it kept."""
+    from workers.canonical_execution_learning_worker import handle_envelope
+
+    answers = [await handle_envelope(run.well.app_pool, envelope) for envelope in envelopes]
+    kept = await run.well.admin.fetch(
+        "SELECT payload FROM irrigation_outcome_evidence WHERE execution_plan_id = $1", run.plan_id
+    )
+    return [a["status"] for a in answers], [json.loads(row["payload"]) for row in kept]
+
+
+async def test_a_finished_run_is_learned_from_once_and_as_a_whole(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=41)
+    await well.sweep()
+    assert await _completions(run) == [], "nothing is missing, but the run is not over"
+    assert await run.passes() == {"opening_asked": 1}
+    await well.sweep()
+    assert await _completions(run) == [], "one opening is not the irrigation"
+    await run.opens(_ago(30), m3=38)
+    assert await run.passes() == {"ended": 1}
+    await asyncio.gather(*(well.sweep() for _ in range(2)))
+    await well.sweep()
+    (event,) = await _completions(run)
+    assert {k: v for k, v in event["payload"].items() if k != "ledger_event_digest"} == {
+        "source": "automatic_run",
+        "openings": 2,
+        "signed_openings": 2,
+        "end_reason": "completed",
+    }
+    assert event["entity_type"] == "irrigation_execution_plan"
+    statuses, (kept,) = await _learned(run, event, event)
+    assert statuses == ["completed", "replayed"]
+    assert (kept["applied_volume_m3"], kept["volume_quality"]) == (79.0, "measured_meter")
+    assert kept["planned_depth_mm"] == pytest.approx(4)  # 80 m3 on 2 ha
+    assert kept["actual_depth_mm"] == pytest.approx(3.95)
+    assert kept["reason_codes"] == ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
+    closed = await well.admin.fetch(
+        "SELECT verified, learning_eligible FROM irrigation_closed_loop_records"
+        " WHERE execution_plan_id = $1",
+        run.plan_id,
+    )
+    assert [tuple(row) for row in closed] == [(True, False)]
+
+
+async def _balance_before(well, depletion_mm) -> None:
+    """The daily worker's own row of the day before, so that a booking has a balance to change."""
+    from api.water_ledger_auto import AUTO_CREATED_BY
+
+    await well.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", well.field_id)
+    await well.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, created_by,"
+        " decision, created_at) VALUES ($1::uuid, $2, $3, $4, $5, 'auto:daily_balance',"
+        " now() - interval '1 day')",
+        well.tenant,
+        well.field_id,
+        _today() - dt.timedelta(days=2),
+        depletion_mm,
+        AUTO_CREATED_BY,
+    )
+
+
+async def _booked_mm(well) -> list[float]:
+    rows = await well.admin.fetch(
+        "SELECT (payload ->> 'infiltrated_depth_mm')::float8 AS mm"
+        " FROM irrigation_water_ledger_reconciliations"
+        " WHERE field_id = $1 AND status = 'reconciled'",
+        well.field_id,
+    )
+    return [row["mm"] for row in rows]
+
+
+async def test_the_balance_after_a_run_holds_the_water_of_every_opening(sealed_run, well):
+    run = sealed_run
+    await _balance_before(well, 20.0)
+    await run.start()
+    await run.opens(_ago(60), m3=41)
+    assert await run.passes() == {"opening_asked": 1}
+    await run.opens(_ago(30), m3=38)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    (event,) = await _completions(run)
+    _, (kept,) = await _learned(run, event)
+    first, second = await _booked_mm(well)
+    assert min(first, second) > 1
+    assert kept["depletion_before_mm"] == pytest.approx(20.0)
+    assert kept["depletion_after_mm"] == pytest.approx(20.0 - first - second)
+
+
+async def test_what_a_stopped_run_did_not_deliver_is_not_blamed_on_the_valve(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    (event,) = await _completions(run)
+    assert (event["payload"]["openings"], event["payload"]["signed_openings"]) == (1, 2)
+    statuses, (kept,) = await _learned(run, event)
+    assert statuses == ["completed"]
+    assert (kept["planned_depth_mm"], kept["actual_depth_mm"]) == (4.0, 2.0)
+    assert "RUN_ENDED_EARLY:field_rained_since" in kept["reason_codes"]
+
+
+async def test_a_run_is_not_learned_from_until_all_its_water_is_measured(sealed_run, well):
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=41)
+    assert await run.passes() == {"opening_asked": 1}
+    second = _ago(30)
+    await run.opens(second)
+    assert await run.passes() == {"ended": 1}
+    assert (await run.ended())[0] == "opening_not_measured"
+    await well.sweep()
+    assert await _completions(run) == []
+    async with tenant_connection(well._user()) as conn:  # nor by whoever asks for it by name
+        said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+        assert not await well.rt._emit_run_completion(conn, **said, now=dt.datetime.now(dt.UTC))
+    await well.metered(second - 2 * MIN, second + 15 * MIN, 39)  # the meter was off the network
+    for _ in range(2):
+        await well.sweep()
+    (event,) = await _completions(run)
+    assert event["payload"]["openings"] == 2
+    _, (kept,) = await _learned(run, event)
+    assert kept["applied_volume_m3"] == 80.0
+    assert "RUN_ENDED_EARLY:opening_not_measured" in kept["reason_codes"]
+
+
+async def test_a_run_that_opened_nothing_teaches_nothing(sealed_run, well):
+    run = sealed_run
+    await run.start()
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    assert await _completions(run) == []
+
+
+async def test_the_completion_of_a_run_only_points_to_its_bookings(sealed_run, well):
+    from workers.canonical_execution_learning_worker import handle_envelope
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    (event,) = await _completions(run)
+    for change in (
+        {"openings": 2},
+        {"signed_openings": 9},
+        {"end_reason": "completed"},
+        {"ledger_event_digest": "0" * 64},
+        {"applied_volume_m3": 500},
+    ):
+        forged = {**event, "payload": event["payload"] | change}
+        with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_POINTER"):
+            await handle_envelope(well.app_pool, forged)
+    unseen = await handle_envelope(well.app_pool, {**event, "event_id": str(uuid.uuid4())})
+    assert unseen == {"status": "blocked", "reason": "AUTOMATIC_COMPLETION_NOT_VISIBLE"}
+    # Nor may one opening be closed as if it were the run.
+    opening = await well.admin.fetchval(
+        "SELECT id::text FROM as_applied_irrigation_runs WHERE execution_plan_id = $1", run.plan_id
+    )
+    from api.platform_runtime import tenant_connection
+
+    async with tenant_connection(well._user()) as conn:
+        alone = await well.rt.finalize_irrigation_closed_loop(
+            conn,
+            run_id=opening,
+            measured_at=dt.datetime.now(dt.UTC),
+            expected_depletion_after_mm=None,
+            source_digests={},
+        )
+    assert alone == {"status": "blocked", "reason": "SEALED_RUN_IS_CLOSED_AS_A_WHOLE"}
+    assert (await _learned(run, event))[0] == ["completed"]
+
+
+async def test_two_passes_at_once_report_a_run_once(sealed_run, well):
+    from api.platform_runtime import tenant_connection
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(well.rt, "_report_finished_runs", _nothing)
+        await well.sweep()  # books the opening
+    said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+    said["now"] = dt.datetime.now(dt.UTC)
+
+    async def report():
+        async with tenant_connection(well._user()) as conn:
+            return await well.rt._emit_run_completion(conn, **said)
+
+    async with tenant_connection(well._user()) as conn:
+        assert await well.rt._emit_run_completion(conn, **said) is True
+        first = await conn.fetchval("SELECT pg_backend_pid()")
+        second = asyncio.create_task(report())
+        for _ in range(100):
+            if await well.admin.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted"
+                " AND $1 = ANY(pg_blocking_pids(l.pid)))",
+                first,
+            ):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("the second pass did not wait for the first")
+    assert await second is False
+    assert len(await _completions(run)) == 1
+
+
+async def _nothing(*_a, **_k):
+    return None
+
+
+async def test_a_run_waits_for_decision_service_and_is_then_reported(sealed_run, well, monkeypatch):
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    await _gauge_rained(well, run)
+    assert await run.passes() == {"ended": 1}
+    with monkeypatch.context() as patch:
+
+        async def down(*_a, **_k):
+            raise well.rt._Unsettleable("DECISION_SERVICE_UNAVAILABLE:503")
+
+        patch.setattr(well.rt, "_read_plan_state", down)
+        await well.sweep()
+    assert await _completions(run) == []
+    await well.sweep()
+    assert len(await _completions(run)) == 1
 
 
 @pytest.mark.parametrize("scope", ["field", "valve"])
@@ -3256,6 +3516,8 @@ async def test_water_the_balance_cannot_take_was_measured_all_the_same(sealed_ru
     await well.sweep()
     assert await _balance(well.ctx) == (80, 0, 920), "the well knows what flowed"
     assert (await _refused_request(well))[1] == "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED"
+    assert await _completions(run) == [], "nor is a run learned from that no balance holds"
+    await _person_posts(well, _today(), irrigation_mm=0)  # the day never held that water
 
 
 async def test_a_pass_that_read_the_run_before_its_next_opening_does_not_end_it_open(

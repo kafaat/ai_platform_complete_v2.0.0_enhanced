@@ -715,6 +715,104 @@ def test_automatic_delivery_retains_measured_depth_and_unknown_response():
     assert "NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT" in evidence.reason_codes
 
 
+def _opening(number, m3, observations=None, **booking):
+    """The delivery of one opening of a sealed run."""
+    from dataclasses import replace
+
+    plan, booked = _delivery()
+    plan = replace(plan, run_opening=number, plan_digest=f"{number:064x}")
+    metered = _meter(1000, 1000 + m3) if observations is None else observations
+    truth = _truth(observations=metered, plan=plan)
+    event = aa.as_applied_truth_to_water_ledger_event(truth)
+    return plan, {
+        **booked,
+        **event,
+        "status": "reconciled",
+        "water_ledger_event_digest": event["ledger_event_digest"],
+        "execution_plan_digest": plan.plan_digest,
+        "authorization_digest": plan.plan_digest,
+        "truth": truth.to_dict(),
+        **booking,
+    }
+
+
+def test_a_sealed_run_is_the_sum_of_its_openings():
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence
+
+    openings = [
+        _opening(1, 90, depletion_before_mm=20.0, applied_balance_depletion_mm=16.4),
+        # As the ledger books it: on the same day each opening finds the same balance.
+        _opening(3, 60, depletion_before_mm=20.0, applied_balance_depletion_mm=17.6),
+    ]
+    whole, booking = build_automatic_run_evidence(
+        openings, signed_openings=4, end_reason="field_rained_since"
+    )
+    assert (whole.applied_volume_m3, whole.planned_depth_mm) == (150, 20)
+    assert whole.actual_depth_mm == pytest.approx(7.5) == booking["applied_depth_mm"]
+    assert (whole.depletion_before_mm, whole.depletion_after_mm) == (20.0, pytest.approx(14.0))
+    assert whole.expected_depletion_after_mm is None
+    assert whole.reason_codes == [
+        "NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT",
+        "RUN_ENDED_EARLY:field_rained_since",
+    ]
+    # Over midnight: the second day found the first day's water and the crop's use in its balance.
+    night = [
+        _opening(
+            1, 90, depletion_before_mm=before, applied_balance_depletion_mm=after, ledger_date=day
+        )
+        for before, after, day in [(6.0, 4.0, "2026-12-24")]
+    ] + [
+        _opening(
+            n, 60, depletion_before_mm=5.5, applied_balance_depletion_mm=after, ledger_date=day
+        )
+        for n, after, day in [(2, 4.5, "2026-12-25"), (3, 4.0, "2026-12-25")]
+    ]
+    whole, _ = build_automatic_run_evidence(night, signed_openings=3, end_reason="completed")
+    assert (whole.depletion_before_mm, whole.depletion_after_mm) == (6.0, pytest.approx(3.0))
+    full = [
+        _opening(n, 60, depletion_before_mm=5.0, applied_balance_depletion_mm=1.0) for n in (1, 2)
+    ]
+    whole, _ = build_automatic_run_evidence(full, signed_openings=2, end_reason="completed")
+    assert whole.depletion_after_mm == 0, "more water than the soil lacked is not a negative lack"
+    done, _ = build_automatic_run_evidence(openings, signed_openings=2, end_reason="completed")
+    assert done.reason_codes == ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
+    assert done.outcome_evidence_digest != whole.outcome_evidence_digest
+    turned, _ = build_automatic_run_evidence(
+        openings[::-1], signed_openings=2, end_reason="completed"
+    )
+    assert turned.source_digests != done.source_digests
+    flows = [_obs("flow", minute, 50.0, 40 + minute) for minute in (5, 10, 20, 25)]
+    mixed, booking = build_automatic_run_evidence(
+        [openings[0], _opening(2, None, flows)], signed_openings=2, end_reason="completed"
+    )
+    assert mixed.volume_quality == booking["volume_quality"] == "derived_flow_time"
+    # One opening without a balance: the run's is unknown, not the one the others give.
+    assert mixed.depletion_after_mm is None
+
+
+@pytest.mark.parametrize(
+    "openings,signed",
+    [
+        ([(1, 90, {}), (1, 60, {})], 4),
+        ([(1, 90, {}), (None, 60, {})], 4),
+        ([(1, 90, {}), (2, 60, {})], 1),
+        ([(1, 90, {})], True),
+        ([(1, 90, {}), (2, 60, {"status": "persisted"})], 2),
+    ],
+    ids=["one-twice", "not-an-opening", "more-than-signed", "not-a-number", "one-not-booked"],
+)
+def test_a_sealed_run_that_does_not_add_up_is_refused(openings, signed):
+    from api.irrigation_closed_loop_learning import build_automatic_run_evidence
+
+    made = [_opening(number or 0, m3, **booking) for number, m3, booking in openings]
+    if openings[-1][0] is None:
+        from dataclasses import replace
+
+        made[-1] = (replace(made[-1][0], run_opening=None), made[-1][1])
+    with pytest.raises(ValueError, match="AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH"):
+        build_automatic_run_evidence(made, signed_openings=signed, end_reason="completed")
+
+
 @pytest.mark.parametrize(
     "change",
     [

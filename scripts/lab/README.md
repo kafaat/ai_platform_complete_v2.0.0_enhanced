@@ -133,9 +133,10 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 69. Owner-bound irrigation graph publication (real-PG, restricted role)
 70. Aquifer budget allocation (restricted role)
 71. Stored hourly schedule readers (real-PG, restricted role)
-72. Recommendation policy read rolls back to a savepoint (restricted role)
-73. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
-74. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
+72. Farm irrigation journey, end to end (restricted role)
+73. Recommendation policy read rolls back to a savepoint (restricted role)
+74. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+75. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path
