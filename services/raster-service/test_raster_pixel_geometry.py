@@ -213,3 +213,59 @@ def test_unknown_ground_spacing_fails_closed(tmp_path, monkeypatch):
     assert out["slope_risk_pct"] is None
     assert out["fabricated_topographic_mask"] is False
     assert "raster_grid_ground_spacing_unknown" in out["warnings"]
+
+
+@pytest.mark.parametrize("crs", ["EPSG:3857", "EPSG:3395"])
+@pytest.mark.parametrize(
+    "lat,zone", [(15.0, "EPSG:32638"), (45.0, "EPSG:32638"), (-30.0, "EPSG:32738")]
+)
+def test_a_mercator_pixel_is_measured_on_the_ground(crs, lat, zone):
+    """Its own metres are stretched with latitude; a metre grid of the place says the length."""
+    from raster_pixel_processing import _ground_pixel_size_m
+    from rasterio.warp import transform
+
+    xs, ys = transform("EPSG:4326", crs, [45.0], [lat])
+    size = _ground_pixel_size_m(crs, from_origin(xs[0] - 1000, ys[0] + 500, 100.0, 50.0), (20, 20))
+    east, north = transform(crs, zone, [xs[0], xs[0] + 100, xs[0]], [ys[0], ys[0], ys[0] - 50])
+    # 45 E is the zone's central meridian: its metres are 0.9996 of the ground's.
+    across = math.hypot(east[1] - east[0], north[1] - north[0]) / 0.9996
+    down = math.hypot(east[2] - east[0], north[2] - north[0]) / 0.9996
+    assert size == pytest.approx((across, down), rel=1e-4)
+    assert size[0] < 100 * math.cos(math.radians(lat)) * 1.01
+
+
+def test_a_field_on_a_mercator_grid_publishes_its_ground_resolution(tmp_path):
+    from rasterio.warp import transform
+
+    xs, ys = transform("EPSG:4326", "EPSG:3857", [44.0], [15.0])
+    grid = from_origin(xs[0], ys[0], 10.0, 10.0)
+    _stats, _bounds, res_m, _meta = _process(tmp_path, crs="EPSG:3857", transform=grid, clip=None)
+    assert res_m == pytest.approx(9.66, abs=0.05)
+
+
+@pytest.mark.parametrize("crs", ["EPSG:3857", "EPSG:3832"])  # 3832 is made for the Pacific
+@pytest.mark.parametrize("turned", [0, 30, 90])
+@pytest.mark.parametrize("lon,lat,zone", [(180.0, -16.8, 32701), (45.0, 45.0, 32638)])
+def test_a_mercator_grid_is_measured_across_the_date_line_and_when_turned(
+    crs, turned, lon, lat, zone
+):
+    from affine import Affine
+    from raster_pixel_processing import _ground_pixel_size_m
+    from rasterio.warp import transform
+
+    xs, ys = transform("EPSG:4326", crs, [lon - 0.00003], [lat])  # 3 m west of the meridian
+    grid = Affine.translation(xs[0], ys[0]) * Affine.rotation(turned) * Affine.scale(10.0, -500.0)
+    size = _ground_pixel_size_m(crs, grid * Affine.translation(-10, -10), (20, 20))
+    points = [grid * (0, 0), grid * (1, 0), grid * (0, 1)]
+    east, north = transform(crs, f"EPSG:{zone}", [p[0] for p in points], [p[1] for p in points])
+    across = math.hypot(east[1] - east[0], north[1] - north[0])
+    down = math.hypot(east[2] - east[0], north[2] - north[0])
+    # The zone's own metres are at most 0.1 % off at its edge.
+    assert size == pytest.approx((across, down), rel=1.2e-3)
+
+
+def test_a_grid_in_feet_is_measured_in_metres():
+    from raster_pixel_processing import _ground_pixel_size_m
+
+    size = _ground_pixel_size_m("EPSG:2264", from_origin(1e6, 5e5, 100.0, 50.0), (20, 20))
+    assert size == pytest.approx((30.48006, 15.24003))
