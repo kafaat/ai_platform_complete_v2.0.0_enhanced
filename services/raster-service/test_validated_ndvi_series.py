@@ -1,5 +1,7 @@
 """Verify QA is applied before selection and aggregation, not after latest=1."""
 
+from datetime import UTC, datetime, timedelta
+
 import numpy as np
 import pytest
 import raster_field_runtime
@@ -376,7 +378,10 @@ async def test_a_past_slice_names_its_newest_unreadable_day(monkeypatch):
         assert (failed.value.status_code, failed.value.detail) == (503, "raster_image_unreadable")
     # What stands for the present is still refused, with a window or without one.
     broken.add("2026-10-20")
-    for asked in ({}, {"latest": 1}, {"since": "2026-10-02"}):
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    # The last recorded value is asked for as "before tomorrow, latest one".
+    current = ({}, {"latest": 1}, {"since": "2026-10-02"}, {"before": tomorrow, "latest": 1})
+    for asked in current:
         with pytest.raises(HTTPException) as failed:
             await get(**asked)
         assert failed.value.status_code == 503

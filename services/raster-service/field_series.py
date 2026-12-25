@@ -68,9 +68,10 @@ async def read_points(field_id, index, days, grid, latest, read, validated, date
 
     An unreadable image refuses the answer only while no newer point stands: the days are read
     newest first. Behind a newer point it is a gap in the past, and named as one. So it is in an
-    answer about the time ``before`` a day, which does not stand for the present.
+    answer about the time ``before`` a day gone by, which does not stand for the present.
     """
     rejected, newest, unreadable = 0, "", []
+    past = "" < before <= datetime.now(UTC).date().isoformat()
 
     async def point_of(day: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected, newest
@@ -95,7 +96,7 @@ async def read_points(field_id, index, days, grid, latest, read, validated, date
         return point
 
     def refuse(day, cause):
-        if day > newest and not before:
+        if day > newest and not past:
             # Skipping this day would present an older one as the current observation.
             raise HTTPException(503, UNREADABLE) from cause
         raster_field_runtime.logger.warning("image of %s on %s cannot be read", field_id, day)
