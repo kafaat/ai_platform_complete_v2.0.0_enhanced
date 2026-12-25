@@ -33,7 +33,9 @@ from api.feasibility_models import (
     NETWORK_PLAN_SOURCE,
     DesignSpecification,
     EarthworksCostScenario,
+    EarthworksSurvey,
     FertilizerCostScenario,
+    LevellingDesign,
     LifecycleScenario,
     QuantityItem,
     WaterCostScenario,
@@ -248,6 +250,98 @@ def estimate_fertilizer_cost(scenario: FertilizerCostScenario, area_ha: float) -
     return result
 
 
+def _earthworks_inputs(scenario: EarthworksSurvey, boundary):
+    """Apply the same HTTP work limits to both uses of the RTK engine."""
+    import csv
+
+    from api.earthworks import TargetPlane
+    from shared.precision_agriculture.rtk_survey import import_survey_file
+
+    if len(scenario.survey_csv.splitlines()) > 5002:
+        raise ValueError("survey exceeds quote row limit")
+    plane = TargetPlane(**scenario.plane.model_dump())
+    xs, ys = zip(*boundary.outer, strict=True)
+    extent = (min(xs), min(ys), max(xs), max(ys))
+    # Conservative bound including grid alignment cells. The engine's own grid
+    # and lattice limits remain in force; this is a smaller HTTP work limit.
+    cols = math.ceil((extent[2] - extent[0]) / scenario.cell_size_m) + 2
+    rows = math.ceil((extent[3] - extent[1]) / scenario.cell_size_m) + 2
+    cells = rows * cols
+    if cells > 10_000:
+        raise ValueError("design exceeds quote grid limit")
+    try:
+        survey = import_survey_file(scenario.survey_csv, "csv")
+    except csv.Error as exc:
+        raise ValueError("malformed survey") from exc
+    if not survey.ok:
+        raise ValueError("survey intake refused")
+    if cells * len(survey.accepted) > 5_000_000:
+        raise ValueError("design exceeds quote interpolation work limit")
+    return survey, plane, extent
+
+
+def design_field_levelling(
+    scenario: LevellingDesign, *, tenant_id: str, geometry_version: int, polygon: dict
+) -> dict:
+    """Preview a caller's survey against a server-resolved, projected field polygon."""
+    import hashlib
+
+    from api.earthworks import FieldBoundary, compute_earthworks_from_rtk
+
+    rings = polygon.get("coordinates")
+    if (
+        polygon.get("type") != "Polygon"
+        or not rings
+        or len(rings) > 17
+        or sum(map(len, rings)) > 512
+    ):
+        raise ValueError("a bounded field polygon is required")
+    boundary = FieldBoundary(rings[0], scenario.plane.crs, rings[1:])
+    survey, plane, extent = _earthworks_inputs(scenario, boundary)
+    # A rejected fix or a nearby survey must not silently become field evidence.
+    if survey.rejected or any(not boundary.covers_mark(p.x, p.y) for p in survey.accepted):
+        raise ValueError("survey contains invalid or off-field points")
+    design = compute_earthworks_from_rtk(
+        survey,
+        boundary,
+        plane,
+        extent=extent,
+        cell_size_m=scenario.cell_size_m,
+        search_radius_m=scenario.search_radius_m,
+        min_points_per_cell=scenario.min_points_per_cell,
+        exclude_flagged_outliers=scenario.exclude_flagged_outliers,
+        on_grade_tolerance_m=scenario.on_grade_tolerance_m,
+        swell_pct=scenario.swell_pct,
+        shrink_pct=scenario.shrink_pct,
+        topsoil_strip_depth_m=scenario.topsoil_strip_depth_m,
+        topsoil_scope=scenario.topsoil_scope,
+        section=scenario.section.model_dump() if scenario.section else None,
+    )
+    if design["coverage"]["measured_area_m2"] <= 0:
+        raise ValueError("the survey supports no cells in this field")
+    inputs = scenario.model_dump(mode="json", exclude={"survey_csv", "expected_geometry_version"})
+    inputs["survey_csv_sha256"] = hashlib.sha256(scenario.survey_csv.encode()).hexdigest()
+    result = {
+        "schema": "field_levelling.v1",
+        "field_id": scenario.field_id,
+        "geometry_version": geometry_version,
+        "boundary_source": "fields.geometry",
+        "survey_ref": scenario.survey_ref,
+        "input_basis": scenario.input_basis,
+        "plane": scenario.plane.model_dump(),
+        "status": design["status"],
+        "design": design,
+        "review_only": True,
+        "execution_authorized": False,
+        "survey_accuracy_verified": False,
+        "local_compliance_evaluated": False,
+    }
+    result["design_digest"] = canonical_digest(
+        {"tenant": tenant_id, "inputs": inputs, "result": result}
+    )
+    return result
+
+
 def estimate_earthworks_cost(scenario: EarthworksCostScenario) -> dict:
     """Connect RTK intake -> earthworks -> existing BOQ pricing, without booking costs.
 
@@ -259,31 +353,13 @@ def estimate_earthworks_cost(scenario: EarthworksCostScenario) -> dict:
     from api.earthworks import (
         QUANTITY_UNIT,
         FieldBoundary,
-        TargetPlane,
         compute_earthworks_from_rtk,
     )
-    from shared.precision_agriculture.rtk_survey import import_survey_file
 
-    if len(scenario.survey_csv.splitlines()) > 5002:
-        raise ValueError("survey exceeds quote row limit")
     if len(scenario.outer) + sum(map(len, scenario.holes)) > 512:
         raise ValueError("boundary exceeds quote vertex limit")
     boundary = FieldBoundary(scenario.outer, scenario.boundary_crs, scenario.holes)
-    plane = TargetPlane(**scenario.plane.model_dump())
-    xs, ys = zip(*boundary.outer, strict=True)
-    extent = (min(xs), min(ys), max(xs), max(ys))
-    # Conservative bound including grid alignment cells. The engine's own grid
-    # and lattice limits remain in force; this is a smaller HTTP work limit.
-    cols = math.ceil((extent[2] - extent[0]) / scenario.cell_size_m) + 2
-    rows = math.ceil((extent[3] - extent[1]) / scenario.cell_size_m) + 2
-    cells = rows * cols
-    if cells > 10_000:
-        raise ValueError("design exceeds quote grid limit")
-    survey = import_survey_file(scenario.survey_csv, "csv")
-    if not survey.ok:
-        raise ValueError("survey intake refused")
-    if cells * len(survey.accepted) > 5_000_000:
-        raise ValueError("design exceeds quote interpolation work limit")
+    survey, plane, extent = _earthworks_inputs(scenario, boundary)
     result = compute_earthworks_from_rtk(
         survey,
         boundary,

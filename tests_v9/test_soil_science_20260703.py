@@ -393,3 +393,16 @@ def test_suitability_refuses_other_ec_quantities_or_metadata(monkeypatch, extra)
         headers={"X-Agent-Token": "test-token"},
     )
     assert r.status_code == 422, r.text
+
+
+def test_soil_suitability_rejects_booleans_before_float_coercion(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    client = TestClient(_load_soil_main(monkeypatch).app)
+    for key in ("ec", "ph", "sand", "clay", "silt"):
+        response = client.post(
+            "/v1/soil/suitability",
+            json={key: False},
+            headers={"X-Agent-Token": "test-token"},
+        )
+        assert response.status_code == 422

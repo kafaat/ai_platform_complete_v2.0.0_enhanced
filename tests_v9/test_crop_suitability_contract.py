@@ -560,3 +560,167 @@ def test_impact_rows_show_the_sorghum_meaning_gap():
     at68 = rows[("sorghum", 6.8)]
     assert at68.yr == 100.0 and at68.cells["platform"].unsuitable
     assert "current≠current" in at68.flips
+
+
+@pytest.mark.parametrize("bad", [-1.0, False, float("inf"), float("nan")])
+def test_bad_ece_cannot_earn_a_score_in_any_consumer(bad):
+    from core.variety_suitability import salinity_suitability
+
+    with pytest.raises(ValueError):
+        soil_science.crop_suitability(crop="wheat", ph=6.5, ec=bad)
+    with pytest.raises(ValueError):
+        crop_suitability.rank_crops(crop_suitability.FieldConditions(6.5, bad), ["wheat"])
+    assert not crop_introduction.check_field_fit("mango", 6.5, bad)["scored"]
+    assert salinity_suitability("common_bean_yemen_1", bad)["class"] is None
+
+
+def test_weighted_ranking_requires_actual_ph_and_ece():
+    for ph, ec in ((None, 2.0), (7.0, None), (float("nan"), 2.0), (False, 2.0)):
+        with pytest.raises(ValueError):
+            crop_suitability.rank_crops(crop_suitability.FieldConditions(ph, ec), ["wheat"])
+    # Partial observations remain valid only for the soil service's limiting-factor policy.
+    assert soil_science.crop_suitability(crop="wheat", ph=6.5)["factors"] == {"ph": 1.0}
+    assert soil_science.crop_suitability(crop="wheat")["score"] is None
+
+
+def test_no_yield_curve_or_water_reading_can_enter_a_zero_score_policy(records):
+    from shared.agronomy.suitability import salinity_score
+
+    policy = crop_suitability.SUITABILITY_POLICY
+    ece = SalinityReading(4.5, Quantity.SOIL_ECE)
+    ecw = SalinityReading(4.5, Quantity.IRRIGATION_WATER_ECW)
+    limit = _by_source(records, crop_suitability.SALINITY_SOURCE.source_id, ZeroScoreLimit)["wheat"]
+    assert salinity_score(policy, ece, limit) == 0.5
+    with pytest.raises(SalinityQuantityMismatch):
+        salinity_score(policy, ecw, limit)
+    with pytest.raises(SalinityQuantityMismatch):
+        salinity_score(policy, ece, dataclasses.replace(limit, quantity=ecw.quantity))
+    with pytest.raises(TypeError):
+        salinity_score(policy, ece, _curve(records, "wheat"))
+    with pytest.raises(ValueError):
+        salinity_score(SuitabilityPolicy.EXPECTED_RELATIVE_YIELD_MAAS_HOFFMAN, ece, limit)
+
+
+def test_same_soil_response_distinct_policy_and_unit():
+    from core.engines.fuzzy import TrapezoidParams
+    from core.engines.suitability import GoverningFactor, ModifyingFactor, evaluate_suitability
+
+    soil = soil_science.crop_suitability(crop="wheat", ph=5.75, ec=4.5)
+    assert soil["factors"] == {"ph": 0.5, "salinity": 0.5}
+    assert soil["score"] == 0.5
+    ranked = crop_suitability.rank_crops(crop_suitability.FieldConditions(5.75, 4.5), ["wheat"])
+    assert ranked["ranked"][0]["score"] == 0.7
+    # The offline evaluator uses the same pH shoulders, on its historical 0..100 scale.
+    ph = ModifyingFactor("ph", "pH", 5.75, TrapezoidParams(5.5, 6, 7.5, 8.5), 2, 0.05, "lab")
+    assert evaluate_suitability("wheat", [], [ph]).score == 50
+    gate = GoverningFactor("ec", "ECe", 9, 0, 7, 0.02, "lab")
+    failed = evaluate_suitability("wheat", [gate], [ph])
+    assert failed.score == 0 and failed.failed_governing == ["ECe"]
+
+
+def test_suitability_endpoints_share_the_ec_boundary_and_keep_field_permissions():
+    from api.platform_runtime import get_current_user
+    from api.routers import crop_cards, introduction
+    from api.routers import crop_suitability as ranking
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    for module in (crop_cards, introduction, ranking):
+        app.include_router(module.router)
+    client = TestClient(app)
+    url = "/api/v1/crop-cards/variety/common_bean_yemen_1/salinity-suitability"
+    assert client.get(url, params={"ece": 2}).status_code == 401
+    user = UserSchema(
+        user_id="u",
+        tenant_id="00000000-0000-0000-0000-000000000001",
+        role=UserRole.MANAGER,
+        name_ar="مدير",
+    )
+    app.dependency_overrides[get_current_user] = lambda: user
+    assert client.get(url, params={"ece": 2}).json()["expected_yield_loss_pct"] == 19
+    assert client.get(url, params={"ece": 2, "ec_quantity": "soil_ece"}).status_code == 200
+    invalid = [{"ec_quantity": "irrigation_water_ecw"}, {"ec_method": "soil_water_1_5"}]
+    for extra in [*invalid, {"ece": -1}, {"ece": "NaN"}]:
+        assert client.get(url, params={"ece": 2, **extra}).status_code == 422
+    for route, crop in [
+        ("/api/v1/crop-suitability", {"crops": ["wheat"]}),
+        ("/api/v1/introduction/field-fit", {"crop": "mango"}),
+    ]:
+        body = {"ph": 6.5, "ec_dsm": 1.0, **crop}
+        legacy = client.post(route, json=body)
+        assert legacy.status_code == 200
+        assert legacy.json() == client.post(route, json={**body, "ec_quantity": "soil_ece"}).json()
+        for extra in [*invalid, {"ec_dsm": False}, {"ph": 16}, {"season_rain_mm": -2}]:
+            assert client.post(route, json={**body, **extra}).status_code == 422
+
+
+def test_mixed_or_invalid_factors_cannot_bypass_a_policy():
+    from shared.agronomy.suitability import aggregate_score, weighted_mean
+
+    for bad in (False, float("nan"), -0.5, 1.1):
+        with pytest.raises(ValueError):
+            aggregate_score(soil_science.SUITABILITY_POLICY, {"ph": 0.8, "texture": bad})
+        with pytest.raises(ValueError):
+            weighted_mean([(1.0, 0.2), (bad, 0.8)])
+    with pytest.raises(ValueError):
+        aggregate_score(crop_suitability.SUITABILITY_POLICY, {"ph": 1.0, "texture": 1.0})
+    with pytest.raises(ValueError):
+        aggregate_score(soil_science.SUITABILITY_POLICY, {"ph": 1.0, "rain": 1.0})
+    assert weighted_mean([(0.25, 3.0), (1.0, 1.0)]) == 0.4375
+
+
+def test_water_method_cannot_masquerade_as_soil_ece(records):
+    from shared.agronomy.suitability import salinity_score
+
+    wrong = SalinityReading(1.0, Quantity.SOIL_ECE, MeasurementMethod.WATER_SAMPLE_25C)
+    limit = _by_source(records, soil_science.SALINITY_SOURCE.source_id, ZeroScoreLimit)["wheat"]
+    with pytest.raises(SalinityQuantityMismatch):
+        salinity_score(soil_science.SUITABILITY_POLICY, wrong, limit)
+    with pytest.raises(SalinityQuantityMismatch):
+        expected_relative_yield_maas_hoffman(wrong, _curve(records, "wheat"))
+
+
+@pytest.mark.parametrize("method", ["ECw", "soil_water_1_5", None])
+def test_unrecognised_methods_cannot_be_silently_compared_to_ece(records, method):
+    from shared.agronomy.suitability import salinity_score
+
+    reading = SalinityReading(1.0, Quantity.SOIL_ECE)
+    limit = _by_source(records, soil_science.SALINITY_SOURCE.source_id, ZeroScoreLimit)["wheat"]
+    curve = _curve(records, "wheat")
+    wrong = dataclasses.replace(reading, method=method)
+    with pytest.raises(SalinityQuantityMismatch):
+        salinity_score(soil_science.SUITABILITY_POLICY, wrong, limit)
+    with pytest.raises(SalinityQuantityMismatch):
+        salinity_score(
+            soil_science.SUITABILITY_POLICY, reading, dataclasses.replace(limit, method=method)
+        )
+    with pytest.raises(SalinityQuantityMismatch):
+        expected_relative_yield_maas_hoffman(wrong, curve)
+    with pytest.raises(SalinityQuantityMismatch):
+        expected_relative_yield_maas_hoffman(reading, dataclasses.replace(curve, method=method))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"value": False},
+        {"value": True},
+        {"value": float("nan")},
+        {"measurement_error": -0.5},
+        {"measurement_error": float("inf")},
+        {"min_acceptable": float("nan")},
+    ],
+)
+def test_governing_factor_requires_real_measurements_before_classification(change):
+    from core.engines.fuzzy import TrapezoidParams
+    from core.engines.suitability import GoverningFactor, ModifyingFactor, evaluate_suitability
+
+    gate = GoverningFactor("ec", "ECe", 2, 0, 7, 0.02, "lab")
+    ph = ModifyingFactor("ph", "pH", 6, TrapezoidParams(5.5, 6, 7.5, 8.5), 1, 0.05, "lab")
+    with pytest.raises(ValueError):
+        evaluate_suitability("wheat", [dataclasses.replace(gate, **change)], [ph])
+    if "measurement_error" in change:
+        with pytest.raises(ValueError):
+            evaluate_suitability("wheat", [gate], [dataclasses.replace(ph, **change)])

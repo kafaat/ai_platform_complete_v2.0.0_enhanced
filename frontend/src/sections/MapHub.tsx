@@ -44,6 +44,7 @@ import FieldViewInsightStrip from '../components/fieldview/FieldViewInsightStrip
 import FieldHealthReportCard from '../components/fieldview/FieldHealthReportCard';
 import ZoneVraEntryCard from '../components/fieldview/ZoneVraEntryCard';
 import FieldEconomicsCard from '../components/fieldview/FieldEconomicsCard';
+import LevellingDesignCard from '../components/fieldview/LevellingDesignCard';
 import { seasonWaterPeriod, seasonIrrigationMm } from '../lib/seasonWaterEvidence';
 import { seasonPrescriptionCount, seasonCompletedOperations } from '../lib/fieldTraceability';
 import PumpingCostScenarioCard from '../components/fieldview/PumpingCostScenarioCard';
@@ -2933,6 +2934,14 @@ function MapHubCore() {
           equipment={equipmentQ.data ?? []}
           alerts={Array.isArray(alertsQ.data) ? alertsQ.data : []}
           onOpenAlerts={() => setShowAlerts(true)}
+        />
+      )}
+
+      {selected && fieldMode === 'expert' && drawingOwnerScope && (
+        <LevellingDesignCard
+          key={JSON.stringify([drawingOwnerScope, selected.id, selected.geometry])}
+          fieldId={selected.id}
+          authScope={drawingOwnerScope}
         />
       )}
 

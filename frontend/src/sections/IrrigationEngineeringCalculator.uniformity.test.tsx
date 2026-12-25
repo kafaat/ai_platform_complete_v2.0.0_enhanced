@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ calculateInteractiveIrrigation: vi.fn() }));
 vi.mock('../services/api/irrigationEngineeringCalculator', () => api);
-vi.mock('../hooks/useAuth', () => ({ useTenantId: () => 'tenant-a' }));
+vi.mock('../hooks/useAuth', () => ({ useTenantId: () => 'tenant-a', useAuthQueryIdentity: () => ['tenant-a', 'user-a', 'owner'] }));
 
 import IrrigationEngineeringCalculator from './IrrigationEngineeringCalculator';
 

@@ -17,6 +17,14 @@ from __future__ import annotations
 import datetime
 
 from core.crop_cards.loader import load_crop_card, load_variety_card
+from shared.agronomy.crop_salinity import (
+    MeasurementMethod,
+    Quantity,
+    YieldDeclineCurve,
+    crop_card_source,
+    yield_loss_pct,
+)
+from shared.agronomy.suitability import soil_ece
 
 # عتبات تصنيف الملاءمة الملحيّة (موثّقة هنا، لا تُخزَّن في البطاقة):
 #   - القياس عند/تحت العتبة            ⇒ "suitable"   (0% فقدان)
@@ -59,27 +67,39 @@ def salinity_suitability(variety_id: str, measured_ece_ds_m: float) -> dict:
     """
     threshold = variety_salinity_threshold(variety_id)
     variety = load_variety_card(variety_id)
-    crop = load_crop_card(variety["parent_crop_id"]) if variety else None
+    parent_id = variety.get("parent_crop_id") if variety else None
+    crop = load_crop_card(parent_id) if parent_id else None
     slope = crop.get("salinity", {}).get("slope_pct_per_ds_m") if crop else None
 
-    if threshold is None or slope is None or measured_ece_ds_m is None:
+    try:
+        reading = soil_ece(measured_ece_ds_m)
+    except ValueError:
+        reading = None
+    if threshold is None or slope is None or reading is None:
         return {
             "variety_id": variety_id,
             "threshold_ece_ds_m": threshold,
-            "measured_ece_ds_m": measured_ece_ds_m,
+            "measured_ece_ds_m": reading.value_ds_m if reading else None,
             "class": None,
             "expected_yield_loss_pct": None,
             "note_ar": "بيانات غير كافية",
         }
 
-    measured = float(measured_ece_ds_m)
+    measured = reading.value_ds_m
+    curve = YieldDeclineCurve(
+        parent_id,
+        threshold,
+        slope,
+        Quantity.SOIL_ECE,
+        MeasurementMethod.SATURATION_EXTRACT_25C,
+        crop_card_source(crop, f"services/sahool-platform/core/crop_cards/{parent_id}.yaml"),
+        note=f"threshold adjusted for variety {variety_id}",
+    )
+    loss = yield_loss_pct(reading, curve)
     if measured <= threshold:
-        loss = 0.0
         klass = "suitable"
         note = "ECe عند/تحت عتبة الصنف — لا فقدان إنتاج متوقَّع من الملوحة"
     else:
-        loss = float(slope) * (measured - threshold)
-        loss = max(0.0, min(100.0, loss))
         if loss <= _MARGINAL_MAX_LOSS_PCT:
             klass = "marginal"
             note = "ECe فوق العتبة — فقدان إنتاج محدود متوقَّع؛ يُنصح بمتابعة الإدارة الملحيّة"

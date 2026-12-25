@@ -29,6 +29,7 @@ from shared.ai.structured_advisory import (
 from shared.ai.structured_advisory import (
     digest as advisory_digest,
 )
+from shared.contracts.soil.reclamation_evidence import verified_reclamation
 from shared.security.tenant_assertion_headers import (
     TenantAssertionError,
     tenant_assertion_headers,
@@ -1617,6 +1618,24 @@ async def authorize_advisor_replay(
         _require_voice_policy(replay_scope, tenant_id)
 
 
+def _reclamation_line(block: dict) -> str:
+    """Render only typed, server-projected facts. Source text stays out of prompts."""
+    parts = []
+    gypsum, land = block["gypsum"], block["land_capability"]
+    if gypsum:
+        rate = gypsum["gypsum_t_per_ha"]
+        parts.append(f"تقدير الجبس {rate:g} طن/هكتار" if rate is not None else "تعذّر تقدير الجبس")
+    if land:
+        label = land["capability_class"]
+        parts.append(f"صنف قدرة الأرض الإرشادي {label}" if label else "تصنيف الأرض غير مكتمل")
+    basis = (
+        "افتراضية"
+        if any(v and v["input_basis"] == "synthetic" for v in (land, gypsum))
+        else "مدخلة يدويًا"
+    )
+    return " " + "، ".join(parts) + f". بيانات {basis} غير متحققة للتخطيط فقط، ولا تجيز التنفيذ."
+
+
 async def build_evidence_response(
     req: Any,
     *,
@@ -1677,6 +1696,26 @@ async def build_evidence_response(
                     "policy": "field-specific advice fails closed when field context is unavailable",
                 },
             )
+
+        # Only the owner's live response may supply P3 planning facts. Remove the
+        # whole block before tool use, retrieval, generation and raw annotations.
+        reclamation = None
+        pack = _extract_ai_context_pack(field_state)
+        if pack and "reclamation_evidence" in pack:
+            stripped = dict(pack)
+            block = stripped.pop("reclamation_evidence")
+            field_state = (
+                stripped if pack is field_state else {**field_state, "ai_context_pack": stripped}
+            )
+            if (
+                req.current_field_state is None
+                and not voice_read_only
+                and not req.selected_imagery_date
+                and pack.get("tenant_id") == tenant_id
+                and pack.get("field_id") == req.field_id
+                and verified_reclamation(block, tenant_id=tenant_id, field_id=req.field_id)
+            ):
+                reclamation = block
 
         # Check the current owner-fetched policy BEFORE KG/RAG or generation.
         # Voice's local-only boundary is independent of a tenant's tool grants.
@@ -1869,6 +1908,12 @@ async def build_evidence_response(
         evidence_ids.append(f"field-memory:{req.field_id}:imagery-date:{day}")
     # The event owner accepts this same public evidence budget and persists the whole list.
     evidence_ids = list(dict.fromkeys(evidence_ids))[:MAX_ADVICE_EVIDENCE_IDS]
+    if reclamation:
+        receipt = f"soil-service:reclamation:{reclamation['evidence_digest']}"
+        if len(evidence_ids) >= MAX_ADVICE_EVIDENCE_IDS:
+            reclamation = None
+        elif receipt not in evidence_ids:
+            evidence_ids.append(receipt)
     history = _outcome_history(ai_pack, tenant_id, req.field_id, evidence_ids)
     none_recorded = _no_outcomes_recorded(ai_pack, tenant_id, req.field_id)
     # Keep one evidence boundary for output, inference, audit and public annotations.
@@ -1900,6 +1945,16 @@ async def build_evidence_response(
         knowledge_graph_available=kg_available,
         knowledge_graph_queried=bool(retrieval_crop),
     )
+    if reclamation:
+        evidence_sources.append(
+            {
+                "key": "reclamation",
+                "label_ar": "تقييم استصلاح الأرض للتخطيط",
+                "available": True,
+                "count": 1,
+                "evidence_id": receipt,
+            }
+        )
     confidence, confidence_unscored = _confidence_assessment(field_state)
     available_sources = [s["label_ar"] for s in evidence_sources if s.get("available")]
     answer_ar = (
@@ -1930,6 +1985,8 @@ async def build_evidence_response(
             answer_ar += " لا توجد نتائج مسجّلة لتوصيات سابقة لهذا الحقل."
         elif ai_pack and "outcomes_context" in ai_pack:
             answer_ar += " تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل."
+    if reclamation and endpoint_mode == "chat":
+        answer_ar += _reclamation_line(reclamation)
     answer_ar += " أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز."
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
@@ -2206,6 +2263,7 @@ async def build_evidence_response(
         "selected_imagery_measurements_available": selection is not None if day else None,
         "selected_model": req.model,
         **({"field_outcome_history": history} if history and not generation_surfaced else {}),
+        **({"reclamation_evidence": reclamation} if reclamation else {}),
         # النسبةُ للجواب الظاهر فقط؛ المحاولةُ تبقى مقيسةً في ``generation_attempted_*``.
         "generation_surfaced": generation_surfaced,
         "generation_model": generation_attempted_model if generation_surfaced else None,

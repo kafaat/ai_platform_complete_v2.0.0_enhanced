@@ -31,6 +31,7 @@ from api.raster_service_client import (
     zoning_grid_metadata,
 )
 from api.routers.field_workspace_weather import read_operation_windows
+from api.soil_hydraulic_client import read_reclamation_context
 from api.weather_service_client import summarize_weather_history
 
 router = APIRouter(tags=["field-ai-context"])
@@ -57,6 +58,7 @@ class FieldAiContextPack(BaseModel):
     # CLOSED-LOOP: reconciled outcomes of this field's past decisions, read from decision-service
     # (the outcome authority). Historical evidence only: no causal claim, no automatic adjustment.
     outcomes_context: dict[str, Any] = Field(default_factory=dict)
+    reclamation_evidence: dict[str, Any] | None = None
     ai_context_summary_ar: str
     readiness: dict[str, Any] = Field(default_factory=dict)
     # V52 — trusted, tenant-scoped AI policy envelope (platform is the policy authority).
@@ -649,15 +651,18 @@ async def field_ai_context_pack(
         harvest, _ = await read_harvest_context(conn, user, field_id)
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
-    imagery, weather, operation_windows, outcomes = await _owner_reads(
-        field_id,
-        str(user.tenant_id),
-        days,
-        centroid,
-        field_profile,
-        warnings,
-        include_imagery=include_imagery,
-        include_weather=include_weather,
+    (imagery, weather, operation_windows, outcomes), reclamation = await asyncio.gather(
+        _owner_reads(
+            field_id,
+            str(user.tenant_id),
+            days,
+            centroid,
+            field_profile,
+            warnings,
+            include_imagery=include_imagery,
+            include_weather=include_weather,
+        ),
+        read_reclamation_context(user, field_id),
     )
 
     evidence_provenance: list[dict[str, Any]] = []
@@ -682,6 +687,7 @@ async def field_ai_context_pack(
         "alerts_context": alerts,
         "recommendations_context": recommendations,
         "outcomes_context": outcomes,
+        "reclamation_evidence": reclamation[1] if reclamation else None,
         "approved_soil_lab": approved_soil_lab,
         "readiness": {
             "complete": not warnings,

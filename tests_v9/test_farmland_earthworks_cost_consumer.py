@@ -248,3 +248,206 @@ def test_viewer_cannot_request_design_quote(client):
     )
     app.dependency_overrides[main.get_current_user] = lambda: user
     assert http.post(URL, json=_payload()).status_code == 403
+
+
+def _design(partial=False):
+    survey = _payload(partial=partial)["earthworks_cost_scenario"]
+    for key in ("outer", "boundary_crs", "currency", "unit_rates"):
+        del survey[key]
+    return {"levelling_design": {**survey, "field_id": "pivot-a"}}
+
+
+@pytest.fixture
+def field_snapshot(client, monkeypatch):
+    """The database boundary is a stub. The HTTP handler and both engines are real."""
+    import json
+    from contextlib import asynccontextmanager
+
+    polygon = _payload()["earthworks_cost_scenario"]["outer"]
+    row = {
+        "farm_id": "farm-a",
+        "geometry_version": 7,
+        "projected": json.dumps({"type": "Polygon", "coordinates": [polygon + [polygon[0]]]}),
+    }
+    reads = []
+
+    @asynccontextmanager
+    async def scoped(user, *, read_only):
+        assert read_only
+
+        class Connection:
+            async def fetchval(self, sql):
+                return True
+
+            async def fetch(self, sql, tenant_id, user_id):
+                assert "farm_access_grants" in sql and tenant_id == str(user.tenant_id)
+                assert user_id == str(user.user_id)
+                return [{"farm_id": "farm-a"}]
+
+            async def fetchrow(self, sql, tenant_id, field_id, srid, all_farms, granted):
+                assert tenant_id == str(user.tenant_id)
+                assert "tenant_id = $1::uuid" in sql and "field_id = $2" in sql
+                assert "farm_id = ANY($5::text[])" in sql
+                assert all_farms == (user.role == main.UserRole.OWNER)
+                if not all_farms:
+                    assert granted == ["farm-a"]
+                assert "ST_Transform" in sql and "ST_GeomFromGeoJSON" in sql
+                assert srid == 32638
+                reads.append(field_id)
+                # Deliberately return ungranted rows to exercise the application check.
+                return row if field_id == "pivot-a" else None
+
+        yield Connection()
+
+    monkeypatch.setattr(economics.platform_runtime, "tenant_connection", scoped)
+    monkeypatch.setattr(economics.farm_scope, "_present", False)
+    return row, reads
+
+
+@pytest.mark.parametrize("farm_id,expected", [("farm-a", 200), ("other", 404), (None, 404)])
+def test_levelling_requires_actual_grant_even_before_switch(
+    client, field_snapshot, monkeypatch, farm_id, expected
+):
+    http, app = client
+    row, _ = field_snapshot
+    row["farm_id"] = farm_id
+    monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
+    user = main.UserSchema(
+        user_id=str(uuid4()), tenant_id=str(uuid4()), role=main.UserRole.MANAGER, name_ar="manager"
+    )
+    app.dependency_overrides[main.get_current_user] = lambda: user
+    response = http.post(URL, json=_design())
+    assert response.status_code == expected, response.text
+
+
+def test_levelling_uses_current_field_without_prices_or_fake_yield(client, field_snapshot):
+    http, _ = client
+    row, reads = field_snapshot
+    p = _design()
+    design = p["levelling_design"]
+    design.update(
+        topsoil_strip_depth_m=0.1,
+        topsoil_scope="worked_cells",
+        swell_pct=10,
+        shrink_pct=20,
+        section={
+            "start": [500050, 1700050],
+            "end": [500950, 1700050],
+            "interval_m": 100,
+            "half_width_m": 100,
+        },
+    )
+    response = http.post(URL, json=p)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert reads == ["pivot-a"]
+    assert result["field_id"] == "pivot-a" and result["geometry_version"] == 7
+    assert result["review_only"] is True and result["execution_authorized"] is False
+    assert result["survey_accuracy_verified"] is False and result["input_basis"] == "synthetic"
+    assert "survey_csv" not in response.text and "quoted_cost" not in result
+    assert result["status"] == "complete"
+    q = result["design"]
+    assert q["coverage"]["measured_area_m2"] == 500000
+    assert q["cut"]["volume_m3"] == q["fill"]["volume_m3"] == 250000
+    assert q["topsoil"]["strip_volume_m3"] == q["topsoil"]["respread_volume_m3"] == 50000
+    assert q["cut_loose_volume_m3"] == pytest.approx(275000)
+    assert q["fill_bank_volume_required_m3"] == pytest.approx(312500)
+    assert len(q["costing_quantity_items"]) == 4
+    section = q["sections"]
+    assert section["longitudinal"][0]["existing_m"] == 101
+    assert section["longitudinal"][-1]["existing_m"] == 99
+    assert len(section["transverse"]) == 10
+    assert section["transverse"][0]["samples"][0]["inside_boundary"] is False
+    assert result["design_digest"] == http.post(URL, json=p).json()["design_digest"]
+    row["geometry_version"] += 1
+    assert result["design_digest"] != http.post(URL, json=p).json()["design_digest"]
+    design["expected_geometry_version"] = 7
+    assert http.post(URL, json=p).status_code == 409
+
+
+def test_levelling_partial_survey_is_never_an_export(client, field_snapshot):
+    http, _ = client
+    response = http.post(URL, json=_design(partial=True))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "partial_coverage"
+    assert result["design"]["coverage"]["unmeasured_area_m2"] == 10000
+    assert "quantities" not in result["design"]
+    assert "costing_quantity_items" not in result["design"]
+
+
+def test_levelling_no_supported_cells_is_not_a_zero_volume(client, field_snapshot):
+    http, _ = client
+    p = _design()
+    p["levelling_design"]["min_points_per_cell"] = 2
+    response = http.post(URL, json=p)
+    assert response.status_code == 422
+    assert "volume_m3" not in response.text
+
+
+def test_levelling_no_field_or_missing_boundary_fails_closed(client, field_snapshot):
+    http, _ = client
+    row, _ = field_snapshot
+    p = _design()
+    p["levelling_design"]["field_id"] = "elsewhere"
+    assert http.post(URL, json=p).status_code == 404
+    row["projected"] = None
+    assert http.post(URL, json=_design()).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "outer",
+        "tenant_id",
+        "partial_override",
+        "mixed",
+        "degrees",
+        "datum",
+        "off_field",
+        "excess",
+        "topsoil",
+        "csv",
+    ],
+)
+def test_levelling_rejects_bad_design_without_echoing_survey(client, field_snapshot, bad):
+    http, _ = client
+    p = _design()
+    design = p["levelling_design"]
+    if bad == "partial_override":
+        design["accept_partial_coverage"] = True
+    elif bad == "mixed":
+        p.update(area_ha=50, yield_t_per_ha=4, price_per_t=300)
+    elif bad == "degrees":
+        design["plane"]["crs"] = "EPSG:4326"
+    elif bad == "datum":
+        design["plane"]["vertical_datum"] = "unrelated"
+    elif bad == "off_field":
+        design["survey_csv"] = _payload("B")["earthworks_cost_scenario"]["survey_csv"]
+    elif bad == "excess":
+        design["section"] = {
+            "start": [500050, 1700050],
+            "end": [500950, 1700050],
+            "interval_m": 0.1,
+            "half_width_m": 200,
+        }
+    elif bad == "topsoil":
+        design["topsoil_strip_depth_m"] = 0.1
+    elif bad == "csv":
+        design["survey_csv"] += "invalid\n"
+    else:
+        design[bad] = "untrusted"
+    response = http.post(URL, json=p)
+    assert response.status_code == 422
+    assert "BASE-A" not in response.text
+
+
+def test_levelling_permission_before_geometry_read(client, field_snapshot):
+    http, app = client
+    _, reads = field_snapshot
+    user = main.UserSchema(
+        user_id=str(uuid4()), tenant_id=str(uuid4()), role=main.UserRole.VIEWER, name_ar="viewer"
+    )
+    app.dependency_overrides[main.get_current_user] = lambda: user
+    assert http.post(URL, json=_design()).status_code == 403
+    assert not reads

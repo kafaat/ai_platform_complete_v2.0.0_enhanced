@@ -141,6 +141,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from copy import deepcopy
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
@@ -1246,24 +1247,75 @@ EarthworksVertex = Annotated[list[float], Field(min_length=2, max_length=2)]
 EarthworksRing = Annotated[list[EarthworksVertex], Field(min_length=3, max_length=256)]
 
 
-class EarthworksCostScenario(BaseModel):
-    """Caller-supplied RTK design quote; neither a field record nor an approval."""
+class EarthworksSurvey(BaseModel):
+    """Explicit survey and design inputs shared by a manual quote and a field preview."""
 
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     input_basis: Literal["synthetic", "caller_supplied"]
     survey_ref: Description
     survey_csv: str = Field(min_length=1, max_length=500_000)
-    boundary_crs: str = Field(min_length=1, max_length=64)
-    outer: EarthworksRing
-    holes: list[EarthworksRing] = Field(default_factory=list, max_length=16)
     plane: EarthworksDesignPlane
     cell_size_m: float = Field(ge=0.01, le=10_000)
     search_radius_m: float = Field(ge=0.01, le=10_000)
     min_points_per_cell: int = Field(ge=1, le=5000)
     exclude_flagged_outliers: bool
     on_grade_tolerance_m: float | None = Field(default=None, ge=0)
+
+
+class EarthworksCostScenario(EarthworksSurvey):
+    """Caller-supplied RTK design quote; neither a field record nor an approval."""
+
+    boundary_crs: str = Field(min_length=1, max_length=64)
+    outer: EarthworksRing
+    holes: list[EarthworksRing] = Field(default_factory=list, max_length=16)
     currency: str = Field(pattern="^[A-Z]{3}$")
     unit_rates: list[UnitRate] = Field(max_length=2)
+
+
+class SectionLine(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    start: EarthworksVertex
+    end: EarthworksVertex
+    interval_m: float = Field(gt=0)
+    half_width_m: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def bounded_profile(self):
+        length = math.dist(self.start, self.end)
+        if (
+            not length
+            or (2 + length / self.interval_m) * (3 + 2 * self.half_width_m / self.interval_m) > 5000
+        ):
+            raise ValueError("invalid or excessive section request")
+        return self
+
+
+class LevellingDesign(EarthworksSurvey):
+    """Field boundary comes exclusively from the caller's visible field row."""
+
+    field_id: str = Field(min_length=1, max_length=128, pattern=r"^\S+$")
+    expected_geometry_version: int | None = Field(default=None, ge=1)
+    swell_pct: float | None = Field(default=None, ge=0)
+    shrink_pct: float | None = Field(default=None, ge=0, lt=100)
+    topsoil_strip_depth_m: float | None = Field(default=None, gt=0)
+    topsoil_scope: Literal["worked_cells", "measured_boundary"] | None = None
+    section: SectionLine | None = None
+
+    @model_validator(mode="after")
+    def validate_design(self):
+        if (self.topsoil_strip_depth_m is None) != (self.topsoil_scope is None):
+            raise ValueError("topsoil strip depth and scope must be supplied together")
+        if not re.fullmatch(r"EPSG:32[67](0[1-9]|[1-5][0-9]|60)", self.plane.crs):
+            raise ValueError("the field design requires a WGS84 UTM zone in metres")
+        return self
+
+
+class FieldLevellingRequest(BaseModel):
+    """Mutually exclusive with a crop budget. No fabricated yield or prices."""
+
+    model_config = ConfigDict(extra="forbid")
+    levelling_design: LevellingDesign
 
 
 def resolve_budget(costs: dict[str, float] | None, total_cost: float | None) -> float | None:
@@ -1327,6 +1379,15 @@ class FeasibilityRequest(BaseModel):
     nutrient_scope: NutrientScope | None = None
     fertilizer_cost_scenario: FertilizerCostScenario | None = None
     earthworks_cost_scenario: EarthworksCostScenario | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_mixed_design(cls, data):
+        # This legacy model ignores unknown keys. Never fall back to a budget
+        # when validation of a field-bound survey failed.
+        if isinstance(data, dict) and "levelling_design" in data:
+            raise ValueError("field levelling and budget are separate requests")
+        return data
 
     @model_validator(mode="after")
     def require_comparable_inputs(self):

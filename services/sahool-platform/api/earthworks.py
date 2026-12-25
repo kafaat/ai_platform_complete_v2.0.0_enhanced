@@ -421,6 +421,12 @@ class FieldBoundary:
     def rings(self) -> tuple[Ring, ...]:
         return (self.outer, *self.holes)
 
+    def covers_mark(self, x: float, y: float) -> bool:
+        """Survey marks may lie on the exterior, never inside an exclusion."""
+        return _inside_or_on((x, y), self.outer) and not any(
+            _inside_or_on((x, y), hole) for hole in self.holes
+        )
+
 
 @dataclass(frozen=True)
 class TargetPlane:
@@ -1180,6 +1186,11 @@ def compute_earthworks_from_rtk(
     min_points_per_cell: int = 1,
     on_grade_tolerance_m: float | None = None,
     check_survey: SurveyIntakeResult | None = None,
+    swell_pct: float | None = None,
+    shrink_pct: float | None = None,
+    topsoil_strip_depth_m: float | None = None,
+    topsoil_scope: str | None = None,
+    section: dict | None = None,
 ) -> dict:
     """Consume the validated RTK intake directly in the earthworks engine.
 
@@ -1227,7 +1238,27 @@ def compute_earthworks_from_rtk(
         horizontal_unit="m",
         vertical_unit="m",
     )
-    result = compute_earthworks(surface, boundary, plane, on_grade_tolerance_m=on_grade_tolerance_m)
+    result = compute_earthworks(
+        surface,
+        boundary,
+        plane,
+        on_grade_tolerance_m=on_grade_tolerance_m,
+        swell_pct=swell_pct,
+        shrink_pct=shrink_pct,
+        topsoil_strip_depth_m=topsoil_strip_depth_m,
+        topsoil_scope=topsoil_scope,
+    )
+    if section is not None:
+        from shared.farmland_gis import section_report
+
+        result["sections"] = section_report(
+            revision=result["source_digest"],
+            surface=surface,
+            plane=plane,
+            boundary=boundary,
+            cross_section=cross_section,
+            **section,
+        )
     if check_survey is not None:
         # Distinct point IDs and locations do not prove independent field acquisition.
         # Report sample errors separately; never change volumes or assert accuracy.

@@ -370,7 +370,7 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
               <label htmlFor="sc-ph" className="font-bold" style={{ color: T.ink }}>الحموضة pH:</label>
               <input id="sc-ph" type="number" step="0.1" value={phInput} onChange={(e) => setPhInput(e.target.value)} placeholder="من قياس" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
-              <label htmlFor="sc-ec" className="font-bold" style={{ color: T.ink }}>الملوحة EC (dS/m):</label>
+              <label htmlFor="sc-ec" className="font-bold" style={{ color: T.ink }}>ملوحة التربة ECe (dS/m)</label>
               <input id="sc-ec" type="number" step="0.1" value={ecInput} onChange={(e) => setEcInput(e.target.value)} placeholder="من قياس" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
               <label htmlFor="sc-rain" className="font-bold" style={{ color: T.ink }}>المطر الموسمي (مم، اختياري):</label>
               <input id="sc-rain" type="number" step="1" value={rainInput} onChange={(e) => setRainInput(e.target.value)} placeholder="—" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
@@ -384,7 +384,7 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
               </button>
             </div>
             {fitReq == null ? (
-              <div className="text-[10px]" style={{ color: T.faint }}>أدخِل المحصول + الحموضة + الملوحة (من قياس) — الحكم من محرّك الخادم لا الواجهة.</div>
+              <div className="text-[10px]" style={{ color: T.faint }}>أدخل اسم المحصول والحموضة وملوحة مستخلص عجينة التربة المشبعة عند 25°م. لا تستخدم ملوحة مياه الري.</div>
             ) : fitQ.isLoading ? (
               <div className="text-[11px]" style={{ color: T.faint }}>جارٍ فحص الملاءمة…</div>
             ) : fitQ.isError ? (

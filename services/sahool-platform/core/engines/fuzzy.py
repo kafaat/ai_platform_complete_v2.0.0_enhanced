@@ -23,6 +23,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from shared.agronomy.suitability import range_score
+
 
 @dataclass
 class TrapezoidParams:
@@ -41,17 +43,7 @@ class TrapezoidParams:
 
 def trapezoidal_score(value: float, p: TrapezoidParams) -> float:
     """Return membership score in [0, 1]. Hard 0 outside acceptable range."""
-    if value < p.min_acceptable or value > p.max_acceptable:
-        return 0.0  # DEAD ZONE — crop fails here
-    if p.optimal_min <= value <= p.optimal_max:
-        return 1.0  # optimal plateau
-    if value < p.optimal_min:
-        # rising shoulder
-        span = p.optimal_min - p.min_acceptable
-        return (value - p.min_acceptable) / span if span > 0 else 1.0
-    # falling shoulder (value > optimal_max)
-    span = p.max_acceptable - p.optimal_max
-    return (p.max_acceptable - value) / span if span > 0 else 1.0
+    return range_score(value, (p.optimal_min, p.optimal_max), (p.min_acceptable, p.max_acceptable))
 
 
 # ── one-sided trapezoids (e.g. salinity: lower is always better) ─────

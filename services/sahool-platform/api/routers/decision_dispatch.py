@@ -53,6 +53,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
+from api.soil_hydraulic_client import read_reclamation_context
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -150,7 +151,7 @@ class UnifiedDecisionRequest(BaseModel):
 
 
 @router.post("/api/v1/decision/unified")
-def unified_decision_endpoint(
+async def unified_decision_endpoint(
     req: UnifiedDecisionRequest,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ) -> dict:
@@ -196,6 +197,10 @@ def unified_decision_endpoint(
                 action["optimization"] = opt.to_dict()
                 break
 
+    # Attach a read-only annotation after reconciliation. No new signal or command.
+    read = await read_reclamation_context(user, req.field_id)
+    if read:
+        out["reclamation_evidence"] = read[1]
     out["reconciled_by"] = str(user.user_id)  # أثر: من طلب المصالحة
     out["dry_run"] = True  # معاينة فقط — لم يُنفَّذ شيء
     return out
