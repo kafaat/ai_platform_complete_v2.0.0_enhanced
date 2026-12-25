@@ -139,7 +139,8 @@ platform's scheduler looks at every live run each 30 s (`run_live_automatic_runs
   measured, or not what was signed; an approval that no longer stands; a window with no room for one more
   opening; and water the decision did not know of: a manual irrigation, another command that opened the
   valve, or a balance or a day's irrigation a person stated, all since the decision was made. The same
-  water also refuses the start. It is asked for every field, with or without a well.
+  water also refuses the start. It is asked for every field, with or without a well. A reservation that
+  was released or settled between two openings ends the run too (`run_water_no_longer_held`).
 - **Ending it early**, in this order: ask the valve to close, when it may be open; tell people, with one
   alert per run, critical when the close is in doubt and naming the valve to go and look at; then end the
   run. A pass that fails in between is repeated and writes nothing twice.

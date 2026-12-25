@@ -1306,6 +1306,49 @@ async def _begin_run(
     return request
 
 
+async def ask_for_next_opening(
+    request: dict[str, Any], *, run: dict[str, Any], plan: dict[str, Any], user: Any, now: datetime
+) -> dict[str, Any]:
+    """A later opening of a live run, once its dose still stands and its water is still held."""
+    from api.decision_service_client import create_execution_request
+    from api.platform_runtime import tenant_connection
+
+    tenant_id, authorization = str(user.tenant_id), run["dispatch_authorization_id"]
+    async with tenant_connection(user) as conn:
+        await refuse_changed_field_water(
+            conn,
+            tenant_id=tenant_id,
+            dispatch_authorization_id=authorization,
+            plan=plan,
+            device_id=run["actuator_device_id"],
+            now=now,
+        )
+        # The first opening reserved the whole run. Released or settled since, it covers no other.
+        groups = await _groups(conn, tenant_id, authorization)
+        current = _current_group(groups)
+        if groups and (current is None or current[1]["state"] != "reserved"):
+            raise AutomaticReservationRefused("run_water_no_longer_held")
+    return await create_execution_request(
+        authorization, request, tenant_id=tenant_id, requested_by=user.user_id
+    )
+
+
+async def ask_to_close_a_run(
+    request: dict[str, Any], *, run: dict[str, Any], user: Any
+) -> dict[str, Any]:
+    """The runner's CLOSE. It reserves nothing, so it may not carry a command that opens."""
+    from api.decision_service_client import create_execution_request
+
+    if may_open_water(request["command_payload"]):
+        raise ValueError("a run is closed with a command that cannot open water")
+    return await create_execution_request(
+        run["dispatch_authorization_id"],
+        request,
+        tenant_id=str(user.tenant_id),
+        requested_by=user.user_id,
+    )
+
+
 # ── after the owner answered ────────────────────────────────────────────────────────────────
 def refusal_reason(detail: Any) -> str:
     while isinstance(detail, dict):

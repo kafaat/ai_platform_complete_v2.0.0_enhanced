@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -205,3 +207,22 @@ def test_the_warning_says_whether_to_go_and_look_at_the_valve(rt):
     assert level == "warning" and "act-9" not in text and "f-7" in text
     level, _, text = rt._run_alert(said, "close_unconfirmed", close=True)
     assert level == "critical" and "act-9" in text and "close_unconfirmed" in text
+
+
+async def test_the_runners_close_cannot_carry_a_command_that_opens(monkeypatch):
+    from api import decision_service_client, irrigation_automatic_reservation
+
+    asked = []
+
+    async def owner(*args, **_kw):
+        asked.append(args)
+        return {}
+
+    monkeypatch.setattr(decision_service_client, "create_execution_request", owner)
+    run = {"dispatch_authorization_id": "auth-1"}
+    user = SimpleNamespace(tenant_id="t", user_id="u")
+    for command, sent in (("open", 0), ("close", 1)):
+        request = {"command_payload": {"command": command, "payload": {}}}
+        with contextlib.suppress(ValueError):
+            await irrigation_automatic_reservation.ask_to_close_a_run(request, run=run, user=user)
+        assert len(asked) == sent

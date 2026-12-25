@@ -3091,20 +3091,15 @@ async def _end_run(user, run: dict[str, Any], step: RunStep) -> dict[str, Any]:
     """
     from fastapi import HTTPException
 
-    from api.decision_service_client import create_execution_request, end_automatic_run
-    from api.irrigation_automatic_reservation import refusal_reason
+    from api.decision_service_client import end_automatic_run
+    from api.irrigation_automatic_reservation import ask_to_close_a_run, refusal_reason
 
     tenant_id, authorization = str(user.tenant_id), run["dispatch_authorization_id"]
     out: dict[str, Any] = {"outcome": "ended", "reason": step.what}
     unasked: HTTPException | None = None
     if step.close:
         try:
-            await create_execution_request(
-                authorization,
-                _run_request(run, "close", key="close"),
-                tenant_id=tenant_id,
-                requested_by=user.user_id,
-            )
+            await ask_to_close_a_run(_run_request(run, "close", key="close"), run=run, user=user)
             out["close"] = "asked"
         except HTTPException as exc:
             # A 4xx is final: the window is over, or a CLOSE was asked for already.
@@ -3125,13 +3120,11 @@ async def advance_automatic_run(
     """Take one live run one step further; what was done, by name."""
     from fastapi import HTTPException
 
-    from api.decision_service_client import create_execution_request
     from api.irrigation_automatic_reservation import (
         AutomaticReservationRefused,
+        ask_for_next_opening,
         refusal_reason,
-        refuse_changed_field_water,
     )
-    from api.platform_runtime import tenant_connection
 
     now = now or datetime.now(UTC)
     tenant_id = str(user.tenant_id)
@@ -3151,26 +3144,17 @@ async def advance_automatic_run(
     if step.do == "end":
         return await _end_run(user, run, step)
     try:
-        async with tenant_connection(user) as conn:
-            await refuse_changed_field_water(
-                conn,
-                tenant_id=tenant_id,
-                dispatch_authorization_id=run["dispatch_authorization_id"],
-                plan=state,
-                device_id=run["actuator_device_id"],
-                now=now,
-            )
+        await ask_for_next_opening(
+            _run_request(run, "open", key=str(step.what), number=step.what),
+            run=run,
+            plan=state,
+            user=user,
+            now=now,
+        )
     except AutomaticReservationRefused as exc:
         if exc.status_code >= 500:
             raise
         return await _end_run(user, run, RunStep("end", str(exc).lower()))
-    try:
-        await create_execution_request(
-            run["dispatch_authorization_id"],
-            _run_request(run, "open", key=str(step.what), number=step.what),
-            tenant_id=tenant_id,
-            requested_by=user.user_id,
-        )
     except HTTPException as exc:
         reason = refusal_reason(exc.detail)
         if exc.status_code != 409 or reason in _OPENING_NOT_YET:

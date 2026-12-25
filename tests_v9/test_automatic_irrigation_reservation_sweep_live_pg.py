@@ -1803,6 +1803,24 @@ async def test_a_run_does_not_start_on_water_the_decision_did_not_know_of(
     assert (await run.openings(), await well.states(run.req)) == ([], [])
 
 
+async def test_no_further_opening_once_the_runs_water_was_given_back(sealed_run, well):
+    from api import irrigation_automatic_reservation as reservation
+
+    run = sealed_run
+    await run.start()
+    await run.opens(_ago(60), m3=40)
+    async with well.admin.transaction():
+        await reservation._cancel_group(
+            well.admin,
+            tenant_id=well.tenant,
+            dispatch_authorization_id=run.authorization,
+            reason="given_back",
+        )
+    assert await run.passes() == {"ended": 1}
+    assert await run.ended() == ("run_water_no_longer_held", "system-scheduler")
+    assert len(await run.openings()) == 1
+
+
 async def test_a_person_starts_a_run_with_its_first_opening_only(sealed_run):
     with pytest.raises(HTTPException) as refused:
         await sealed_run.start(run_opening=2)
