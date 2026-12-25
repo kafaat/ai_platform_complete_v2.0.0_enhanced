@@ -1,0 +1,137 @@
+"""Cross-check durable current observations with the actual RLS role and GeoTIFFs."""
+
+import asyncio
+import os
+import time
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import asyncpg
+import db_persist
+import ndvi_batch
+import ndvi_revision
+import numpy as np
+import pytest
+import raster_security_context as security
+import raster_settings
+import rasterio
+from fastapi import HTTPException
+from rasterio.transform import from_origin
+from routers import fields
+
+DSN = os.getenv("RASTER_TEST_DATABASE_URL")
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(db_persist, "DATABASE_URL", DSN)
+    monkeypatch.setattr(raster_settings, "AGENT_TOKEN", "test-batch")
+    monkeypatch.setenv("RASTER_NDVI_BATCH_READ", "1")
+    tenant, other = str(uuid4()), str(uuid4())
+    fid, empty, foreign = [uuid4().hex for _ in range(3)]
+    today = datetime.now(UTC).date()
+    since = (today - timedelta(days=45)).isoformat()
+
+    async def batch(*ids):
+        request = ndvi_batch.CurrentFields(field_ids=list(ids))
+        return await fields.current_ndvi_batch(request, "test-batch")
+
+    async def compare(scene, expected, age=2):
+        result = await batch(empty, fid)
+        assert result["tenant_id"] == tenant
+        missing, row = result["observations"]
+        assert missing == {"field_id": empty, "point": None}
+        assert row["field_id"] == fid and "file://" not in str(result)
+        single = await fields.field_timeseries(
+            fid, index="ndvi", dates="", grid=16, since=since, latest=1, validated_ndvi=True
+        )
+        if scene is None:
+            assert single["available"] is False and row["point"] is None
+            return
+        assert single["available"] is True
+        for point in (single["points"][0], row["point"]):
+            assert point["scene_id"] == scene
+            assert point["datetime"] == (today - timedelta(days=age)).isoformat()
+            assert point["mean"] == expected
+            assert point["quality_gate_passed"] is True
+
+    async def run():
+        conn = await asyncpg.connect(DSN)
+        scope = security.REQ_TENANT.set(tenant)
+
+        async def use(owner):
+            await conn.execute("SELECT set_config('app.current_tenant',$1,false)", owner)
+
+        async def insert(scene, value, age=2, quality=80, algorithm="test-v1"):
+            uri = tmp_path / (scene + ".tif")
+            with rasterio.open(
+                uri, "w", driver="GTiff", width=16, height=16, count=1, dtype="float32",
+                crs="EPSG:32638", transform=from_origin(410000, 1550000, 10, 10), nodata=-9999,
+            ) as ds:
+                a = np.full((16, 16), value, dtype="float32")
+                a[0] = -9999
+                ds.write(a, 1)
+            await conn.execute(
+                """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
+                  index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
+                  quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash,
+                  processing_job_id)
+                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,'{}','ready',$7::text,$8,0.9375,1,1,$1,$7)""",
+                fid, tenant, scene, today - timedelta(days=age), uri.as_uri(), algorithm,
+                uuid4().hex, quality,
+            )
+            return uri.as_uri()
+
+        try:
+            assert await conn.fetchval("SELECT row_security_active('raster_assets')")
+            for field, owner in ((foreign, other), (empty, tenant), (fid, tenant)):
+                await use(owner)
+                await conn.execute("INSERT INTO fields(field_id,tenant_id) VALUES($1,$2::uuid)", field, owner)
+            with pytest.raises(HTTPException) as err:
+                await batch(fid, foreign)
+            assert err.value.status_code == 403
+            await insert("outside", 0.6, age=46)
+            await insert("future", 0.6, age=-1)
+            await insert("unverified", 0.8, age=0, algorithm=ndvi_revision.SIGNED_NATIVE)
+            await insert("cloud", -9999, age=1)
+            await compare(None, None)
+            await insert("boundary", -0.25, age=45)
+            await compare("boundary", -0.25, age=45)
+            uri = await insert("zero", 0)
+            await compare("zero", 0.0)
+            # A different worker publishes a better asset while both caches still have zero.
+            lid = "previous_" + fid
+            monkeypatch.setitem(fields._field_layers, fid, [lid])
+            monkeypatch.setitem(fields._layers, lid, dict(
+                field_id=fid, tenant_id=tenant, cog_url=uri, index="ndvi", scene_id="zero",
+                acquisition_date=(today - timedelta(days=2)).isoformat(), asset_status="ready",
+                algorithm_version="test-v1", valid_pixel_ratio=0.9375, coverage_ratio=1.0,
+            ))
+            await insert("replacement", 0.625, quality=95)
+            await compare("replacement", 0.625)
+            await conn.execute("UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", fid)
+            await compare(None, None)
+            monkeypatch.setitem(security._field_owner_cache, fid, (tenant, time.monotonic() + 300))
+            await conn.execute("DELETE FROM fields WHERE field_id=$1", fid)
+            await use(other)
+            await conn.execute("INSERT INTO fields(field_id,tenant_id) VALUES($1,$2::uuid)", fid, other)
+            with pytest.raises(HTTPException) as err:
+                await fields.field_timeseries(fid, index="ndvi", dates="", grid=16, validated_ndvi=True)
+            assert err.value.status_code == 403
+            with pytest.raises(HTTPException) as err:
+                await batch(fid)
+            assert err.value.status_code == 403
+        finally:
+            security.REQ_TENANT.reset(scope)
+            try:
+                for owner in (tenant, other):
+                    await use(owner)
+                    await conn.execute("DELETE FROM raster_assets WHERE field_id=$1 AND tenant_id=$2::uuid", fid, owner)
+                    await conn.execute(
+                        "DELETE FROM fields WHERE field_id=ANY($1::text[]) AND tenant_id=$2::uuid",
+                        [fid, empty, foreign], owner,
+                    )
+            finally:
+                await conn.close()
+
+    asyncio.run(run())

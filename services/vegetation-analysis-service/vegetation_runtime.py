@@ -88,6 +88,7 @@ _PUBLISHED_AS = {
 }
 
 RASTER_SERVICE_TOKEN = os.getenv("SAHOOL_AGENT_TOKEN", "")
+VEGETATION_NDVI_BATCH_READ = os.getenv("VEGETATION_NDVI_BATCH_READ", "0") == "1"
 FIELD_SERVICE_TENANT_ASSERTION_KEY = os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "")
 FIELD_SERVICE_TENANT_ASSERTION_KEY_ID = os.getenv(
     "FIELD_SERVICE_TENANT_ASSERTION_KEY_ID", "current"
@@ -425,6 +426,37 @@ async def list_fields_from_platform(tenant_id: str) -> list[dict]:
         raise HTTPException(502, "field_owner_auth_contract")
     if response.status_code != 200:
         raise HTTPException(503, "field_owner_unavailable")
+    if VEGETATION_NDVI_BATCH_READ:
+        # A corrupt or partial catalog must never look like an empty tenant
+        # or reduce the number of fields submitted to the raster owner.
+        try:
+            items = response.json()
+        except (ValueError, RecursionError):
+            raise HTTPException(502, "invalid_field_catalog") from None
+        if isinstance(items, dict):
+            envelope = items
+            keys = [key for key in ("fields", "items", "data") if key in envelope]
+            if (
+                len(keys) != 1
+                or envelope.get("tenant_id", tenant_id) != tenant_id
+                or envelope.get("success", True) is not True
+                or envelope.get("partial", False) is not False
+                or envelope.get("has_more", False) is not False
+                or envelope.get("next_cursor")
+                or envelope.get("error")
+            ):
+                raise HTTPException(502, "invalid_field_catalog")
+            items = envelope[keys[0]]
+            for key in ("count", "total"):
+                if key in envelope and (
+                    type(envelope[key]) is not int
+                    or not isinstance(items, list)
+                    or envelope[key] != len(items)
+                ):
+                    raise HTTPException(502, "invalid_field_catalog")
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise HTTPException(502, "invalid_field_catalog")
+        return items
     payload = response.json()
     if isinstance(payload, dict):
         items = payload.get("fields") or payload.get("items") or payload.get("data") or []
@@ -1325,6 +1357,96 @@ def _validated_ndvi_point(point: dict, now: datetime) -> tuple[datetime, float |
             pct = min(valid_pixel_pct, pct)
         valid_pixel_pct = pct
     return captured, valid_pixel_pct
+
+
+def _batch_observations(data: dict, tenant: str, requested: list[str]) -> dict:
+    """Validate all identities and points before any part of the batch is returned."""
+    invalid = HTTPException(502, "invalid_raster_batch")
+
+    def trusted(row):
+        return (
+            isinstance(row, dict)
+            and row.get("tenant_id", tenant) == tenant
+            and row.get("index", "ndvi") == "ndvi"
+            and row.get("degraded", False) is False
+            and row.get("synthetic", False) is False
+            and row.get("estimated", False) is False
+            and row.get("available", True) is True
+            and row.get("quality_gate_passed", True) is True
+            and row.get("real_data", True) is True
+        )
+
+    if not trusted(data) or data.get("tenant_id") != tenant or data.get("index") != "ndvi":
+        raise invalid
+    rows = data.get("observations")
+    if not isinstance(rows, list) or len(rows) != len(requested):
+        raise invalid
+    pending = set(requested)
+    now = datetime.now(UTC)
+    cutoff = now.date() - timedelta(days=45)
+    observations = {}
+    for row in rows:
+        if not trusted(row) or "point" not in row:
+            raise invalid
+        fid = row.get("field_id")
+        if not isinstance(fid, str) or fid not in pending:
+            raise invalid
+        pending.remove(fid)
+        point = row["point"]
+        if point is None:
+            observations[fid] = None
+            continue
+        if (
+            not trusted(point)
+            or point.get("field_id", fid) != fid
+            or point.get("quality_gate_passed") is not True
+            or point.get("real_data") is not True
+            or point.get("valid_pixel_ratio") is None
+            or not point.get("scene_id")
+            or not isinstance(point.get("datetime"), str)
+            or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", point["datetime"])
+        ):
+            raise invalid
+        checked = _validated_ndvi_point(point, now)
+        if checked is None or checked[0].date() < cutoff:
+            raise invalid
+        observations[fid] = {
+            "value": float(point["mean"]),
+            "observed_at": point["datetime"],
+            "scene_id": point["scene_id"],
+        }
+    return observations
+
+
+async def current_ndvi_batch(field_ids: list[str], tenant: str) -> list[dict | None]:
+    """Issue a bounded read per 100 distinct fields; never retry as a per-field fanout."""
+    if not field_ids:
+        return []
+    if not tenant or not RASTER_SERVICE_TOKEN.strip():
+        raise HTTPException(503, "raster_batch_not_configured")
+    if any(not isinstance(fid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", fid)
+           for fid in field_ids):
+        raise HTTPException(502, "invalid_catalog_field")
+    unique = list(dict.fromkeys(field_ids))
+    headers = {"X-Agent-Token": RASTER_SERVICE_TOKEN, "X-Tenant-Id": tenant}
+    observations = {}
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+            for start in range(0, len(unique), 100):
+                requested = unique[start:start + 100]
+                response = await client.post(
+                    f"{RASTER_SERVICE_URL}/internal/v1/ndvi/current-batch",
+                    headers=headers,
+                    json={"field_ids": requested},
+                )
+                if response.status_code != 200:
+                    raise HTTPException(503, "raster_batch_unavailable")
+                observations.update(_batch_observations(response.json(), tenant, requested))
+    except httpx.HTTPError:
+        raise HTTPException(503, "raster_batch_unavailable") from None
+    except (ValueError, RecursionError):
+        raise HTTPException(502, "invalid_raster_batch") from None
+    return [observations[fid] for fid in field_ids]
 
 
 async def _real_timeseries_from_raster(

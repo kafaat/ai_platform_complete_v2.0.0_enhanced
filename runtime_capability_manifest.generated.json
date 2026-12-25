@@ -295,7 +295,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 81,
+      "capability_count": 82,
       "component_id": "raster-service",
       "domain": "remote-sensing-truth",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "fabaeb2ac5c64fa4c258bfc3831e4909745b75d1676be24ef39ebf00fe59491a",
+  "fingerprint": "4f15a0101f2657852a689b4f69e47a4cec53c87244560b432e75a8fa6a487e74",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

@@ -1208,7 +1208,7 @@ async def fetch_latest_asset(
             ORDER BY acquisition_date DESC NULLS LAST,
                      quality_score DESC NULLS LAST,
                      cloud_pct ASC NULLS LAST,
-                     created_at DESC
+                     created_at DESC, id DESC
             LIMIT 1
         ) s
     """.replace(

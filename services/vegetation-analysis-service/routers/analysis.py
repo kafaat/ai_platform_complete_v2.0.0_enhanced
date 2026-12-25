@@ -162,11 +162,20 @@ async def all_fields(token: str = Depends(main.security)):
     # كلّ حقل يستدعي raster-service (HTTP، مهلة 15s)؛ الحلقة التسلسليّة تعني N جولات
     # متتابعة (أسوأ حالة N×15s). نُجريها بتزامن محدود (Semaphore=8) — نفس النتائج، زمن
     # جدار = أبطأ سلسلة لا مجموعها. الترتيب محفوظ عبر zip مع القائمة المُصفّاة.
-    valid = [
-        (fid, item)
-        for item in catalog
-        if (fid := str(item.get("id") or item.get("field_id") or "").strip())
-    ]
+    valid = []
+    for item in catalog:
+        primary, alternate = item.get("id"), item.get("field_id")
+        if item.get("tenant_id", tenant_id) != tenant_id or (
+            primary is not None and alternate is not None and primary != alternate
+        ):
+            raise HTTPException(502, "field_catalog_identity_mismatch")
+        raw = primary if primary is not None else alternate
+        if vegetation_runtime.VEGETATION_NDVI_BATCH_READ and (
+            not isinstance(raw, str) or not raw or raw != raw.strip()
+        ):
+            raise HTTPException(502, "invalid_catalog_field")
+        if fid := str(raw or "").strip():
+            valid.append((fid, item))
     _sem = asyncio.Semaphore(8)
 
     async def _observe(fid: str):
@@ -174,11 +183,16 @@ async def all_fields(token: str = Depends(main.security)):
             observed, _reason = await main._current_ndvi_from_raster(fid, tenant_id=tenant_id)
             return observed
 
-    async with vegetation_runtime.raster_batch(tenant_id):
-        # Wait for the children, including cancellations, before closing the pool.
-        async with asyncio.TaskGroup() as group:
-            tasks = [group.create_task(_observe(fid)) for fid, _ in valid]
-        observed_all = [task.result() for task in tasks]
+    if vegetation_runtime.VEGETATION_NDVI_BATCH_READ:
+        observed_all = await vegetation_runtime.current_ndvi_batch(
+            [fid for fid, _ in valid], tenant_id
+        )
+    else:
+        async with vegetation_runtime.raster_batch(tenant_id):
+            # Wait for the children, including cancellations, before closing the pool.
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(_observe(fid)) for fid, _ in valid]
+            observed_all = [task.result() for task in tasks]
     fields_out = []
     for (fid, item), observed in zip(valid, observed_all, strict=True):
         value = observed.get("value") if observed else None

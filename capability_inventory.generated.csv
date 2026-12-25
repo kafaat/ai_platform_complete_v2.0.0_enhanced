@@ -207,6 +207,7 @@ raster-service.imagery.timeseries.analyze,command,raster-service,POST /v1/imager
 raster-service.imagery.timeseries.parallel,command,raster-service,POST /v1/imagery/timeseries/parallel,frontend,route,False
 raster-service.indices,query,raster-service,GET /v1/indices,frontend,route,False
 raster-service.info.layer_id,query,raster-service,GET /v1/info/{layer_id},frontend,route,False
+raster-service.internal.ndvi.current-batch,command,raster-service,POST /internal/v1/ndvi/current-batch,frontend,route,False
 raster-service.internal.observation-outbox,query,raster-service,GET /internal/v1/observation-outbox,frontend,route,False
 raster-service.internal.observation-outbox.acknowledgements,command,raster-service,POST /internal/v1/observation-outbox/acknowledgements,frontend,route,False
 raster-service.internal.observation-outbox.requeue,command,raster-service,POST /internal/v1/observation-outbox/requeue,frontend,route,False

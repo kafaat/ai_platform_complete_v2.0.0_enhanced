@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import backfill_admission_policy as scan_policy
+import ndvi_batch
 import raster_http_policy as rhp
 import raster_security_context
 from anyio import to_thread
@@ -1252,6 +1253,26 @@ def _validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:
     return {**_timeseries_point(real, day), "datetime": day, "quality_gate_passed": True}
 
 
+@router.post("/internal/v1/ndvi/current-batch")
+async def current_ndvi_batch(
+    request: ndvi_batch.CurrentFields, x_agent_token: str | None = Header(None)
+):
+    """Service-only, bounded current observations. Never return storage locations."""
+    if os.getenv("RASTER_NDVI_BATCH_READ") != "1":
+        raise HTTPException(404, "batch_read_disabled")
+    raster_security_context.require_service_token(x_agent_token)
+    tenant = _REQ_TENANT.get()
+    try:
+        tenant = str(uuid.UUID(tenant)) if tenant else None
+    except (ValueError, TypeError, AttributeError):
+        tenant = None
+    if not tenant:
+        raise HTTPException(403, "tenant_required")
+    return await ndvi_batch.observe(
+        request.field_ids, tenant, read_resolved_grid, _validated_ndvi_point
+    )
+
+
 @router.get("/v1/fields/{field_id}/timeseries")
 async def field_timeseries(
     field_id: str,
@@ -1276,7 +1297,16 @@ async def field_timeseries(
 
     أُزيل x_agent_token (كان مُعلَناً بلا فرض — مسار متصفّح). التفويض عبر ملكيّة الحقل.
     """
-    await _require_field_tenant(field_id)  # تفويض: ملكيّة الحقل (DB مصدر الحقيقة + ذاكرة)
+    import db_persist
+
+    durable = validated_ndvi and bool(db_persist.DATABASE_URL)
+    if durable:
+        await raster_security_context.require_field_tenant(
+            field_id, layers=_layers, field_layers=_field_layers, logger=logger,
+            owner_lookup=db_persist.field_owner_tenant,
+        )
+    else:
+        await _require_field_tenant(field_id)
     out_index = _display_index(index)
     index = _normalize_index(index)
     if validated_ndvi and index != "ndvi":
@@ -1288,7 +1318,7 @@ async def field_timeseries(
         # نقرأ raster_assets عند إعادة التشغيل/worker آخر؛ وإلّا يصبح الـtimeline
         # فارغاً رغم وجود COGs مخزّنة. لا نُنشئ نقاطاً، فقط نكتشف التواريخ.
         seen: set[str] = set()
-        for lid in _field_layers.get(field_id, []):
+        for lid in (() if durable else _field_layers.get(field_id, [])):
             lyr = _layers.get(lid)
             if not layer_serves_timeseries(lyr, index, _REQ_TENANT.get()):
                 continue
@@ -1299,8 +1329,6 @@ async def field_timeseries(
         # different worker can publish a later acquisition between two requests.
         if not seen or index == "ndvi":
             try:
-                import db_persist
-
                 seen.update(
                     await db_persist.list_asset_dates(field_id, index, tenant_id=_REQ_TENANT.get())
                 )
@@ -1312,7 +1340,10 @@ async def field_timeseries(
 
     async def _point(date: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected
-        real = await _real_field_grid(field_id, index, date, grid)
+        if durable:
+            real = await _real_field_grid(field_id, index, date, grid, durable_only=True)
+        else:
+            real = await _real_field_grid(field_id, index, date, grid)
         if real is None:
             return None
         if not validated_ndvi:

@@ -148,7 +148,7 @@ def _finite_stats(values) -> dict:
     }
 
 
-def source_pixel_stats(src, band: int = 1) -> dict:
+def source_pixel_stats(src, band: int = 1, *, coalesce_small: bool = False) -> dict:
     """إحصاء الحقل العلميّ من بكسلات المصدر **الأصليّة** الصالحة لـdataset rasterio مفتوح.
 
     يُقرأ كتلةً كتلةً (block_windows) فيبقى استهلاك الذاكرة محدوداً، ويحترم nodata
@@ -157,10 +157,18 @@ def source_pixel_stats(src, band: int = 1) -> dict:
     """
     import numpy as np
 
+    # One native-resolution read for small field chips only. Keep the same
+    # block iteration and summation order, including partial edge blocks.
+    chip = None
+    if coalesce_small and 0 < src.height * src.width <= 65536:
+        chip = src.read(band, masked=True).astype("float64").filled(np.nan)
     total, count = 0.0, 0
     lo, hi = float("inf"), float("-inf")
     for _, window in src.block_windows(band):
-        block = src.read(band, window=window, masked=True).astype("float64").filled(np.nan)
+        if chip is None:
+            block = src.read(band, window=window, masked=True).astype("float64").filled(np.nan)
+        else:
+            block = chip[window.toslices()]
         if src.nodata is not None:
             block = np.where(block == src.nodata, np.nan, block)
         finite = block[np.isfinite(block)]
