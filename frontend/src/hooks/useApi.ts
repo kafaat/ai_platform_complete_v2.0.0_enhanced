@@ -316,7 +316,7 @@ export function useCurrentNDVI(fieldId: string, lastKnown = false) {
 }
 
 export function useVegetationTimeseries(fieldId: string, days = 30) {
-  return useQuery<{ timeseries: TimeseriesPoint[]; count: number }>({
+  return useQuery<{ timeseries: TimeseriesPoint[]; count: number; unreadable_dates?: string[] }>({
     queryKey: QK.timeseries(fieldId, days),
     queryFn:  () => vegetationApi
       .get(`/v1/timeseries/${fieldId}`, { params: { days } })

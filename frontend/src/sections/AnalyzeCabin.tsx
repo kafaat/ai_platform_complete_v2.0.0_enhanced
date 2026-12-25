@@ -28,6 +28,7 @@ import {
 } from '../components/ds';
 import type { Tone } from '../components/ds';
 import { OpenMeteoAttribution } from '../components/OpenMeteoAttribution';
+import UnreadableImages from '../components/UnreadableImages';
 
 // نقطة الرسم الموحّدة: تاريخ (للمحور) + قيمة المؤشّر [0..1 عادةً].
 interface ChartPoint { date: string; value: number }
@@ -265,6 +266,7 @@ export default function AnalyzeCabin() {
             )}
           </>
         )}
+        <UnreadableImages dates={vegTsQ.data?.unreadable_dates} />
       </Card>
 
       {/* ── مخاطر الأمراض المناخيّة ── */}
