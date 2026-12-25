@@ -618,10 +618,14 @@ def test_a_run_used_the_sum_of_its_openings_and_is_only_as_good_as_the_weakest()
         assert (quality, late) == ("derived_flow_time", None)
 
 
-@pytest.mark.parametrize("rows", [[], [_booked("1", "40", 0), _booked("2", None, 30)]])
-def test_a_run_with_an_opening_nobody_measured_has_no_sum(rows):
+@pytest.mark.parametrize(
+    "rows,at_least", [([], None), ([_booked("1", "40", 0), _booked("2", None, 30)], "40")]
+)
+def test_a_run_with_an_opening_nobody_measured_has_no_sum(rows, at_least):
+    """What its other openings used is known all the same: the run used at least that."""
     measured, quality, late = mod._run_measured(rows)
-    assert (measured["status"], quality, late) == ("unmeasured", None, None)
+    assert (measured["status"], quality) == ("unmeasured", None)
+    assert (late and (late["later_volume_m3"], late["at_least"])) == (at_least and (at_least, True))
 
 
 def test_a_later_figure_of_one_opening_is_added_to_the_others():
