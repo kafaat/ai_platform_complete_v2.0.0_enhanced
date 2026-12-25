@@ -48,6 +48,7 @@ from fastapi import HTTPException
 
 from api.canonical_as_applied_irrigation import (
     LEDGER_ELIGIBLE_VOLUME_QUALITIES,
+    METER_BRACKET_TOLERANCE_MINUTES,
     WATER_SOURCE_NOT_ON_RECORD,
 )
 from api.irrigation_authoritative_reservation import (
@@ -221,7 +222,8 @@ SELECT 2, s.other, s.plan_id, CASE WHEN s.known_at IS NULL THEN 'unbooked' ELSE 
             ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
            AND e.event_type = 'reserved' AND e.payload ->> 'attempt_state' = 'stated_by_person'
          WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request'
-           AND e.payload ->> 'field_id' = $2 AND (e.payload ->> 'used_m3')::numeric > 0
+           AND e.payload ->> 'field_id' = $2
+           AND ((e.payload ->> 'used_m3')::numeric > 0 OR e.payload ? 'against_record')
            AND e.payload ->> 'execution_plan_id' IS DISTINCT FROM $6) s
  WHERE s.known_at IS NULL OR s.known_at > $3
  ORDER BY 1, 4 DESC, 6 DESC, 2 LIMIT 1
@@ -2144,13 +2146,29 @@ SELECT e.event_id, e.payload FROM irrigation_resource_reservation_events e
 """
 # Why "it never opened" cannot be true of this plan, or null. The actuator records a signed answer that
 # came after its deadline as 'ack_after_expiry' and settles nothing by it: the command was received.
-# A meter counts as in ADR-0049: bound to the very device that was told to open.
+# A meter counts as in ADR-0049: bound to the very device that was told to open, and with the same
+# allowance ($10) around the window. Two readings in a row tell of the water between them, so the rise
+# counts when the window lies between them, wholly or in part.
 _OPENED_ON_RECORD_SQL = """
 WITH l AS MATERIALIZED (
   SELECT x.device_id, x.delivery_state, x.delivery_reason FROM device_commands_log x
    WHERE x.tenant_id = $1 AND x.payload ->> 'execution_plan_id' = $2
      AND lower(btrim(x.command)) = ANY($4::text[]))
 SELECT CASE
+  WHEN EXISTS (SELECT 1 FROM (
+         SELECT t.sensor_type, t.value, t.recorded_at,
+                lag(t.value) OVER w AS value_before, lag(t.recorded_at) OVER w AS read_before
+           FROM iot_devices d
+           JOIN device_telemetry t ON t.tenant_id = d.tenant_id AND t.device_id = d.device_id
+          WHERE d.field_id = $5 AND d.type = 'water_meter'
+            AND d.metadata ->> 'measures_actuator' IN (SELECT l.device_id FROM l)
+            AND t.recorded_at >= $6::timestamptz - $10::interval
+            AND t.recorded_at <= $7::timestamptz + $10::interval
+         WINDOW w AS (PARTITION BY t.device_id, t.sensor_type ORDER BY t.recorded_at)) m
+        WHERE (m.sensor_type = $8 AND m.value <> m.value_before
+               AND m.recorded_at > $6 AND m.read_before < $7)
+           OR (m.sensor_type = $9 AND m.value > 0 AND m.recorded_at BETWEEN $6 AND $7))
+       THEN 'METER_RAN_IN_THE_RESERVED_WINDOW'
   WHEN EXISTS (SELECT 1 FROM l WHERE l.delivery_state = 'device_acked')
     OR EXISTS (SELECT 1 FROM as_applied_irrigation_runs r
                  JOIN as_applied_irrigation_receipts c
@@ -2158,16 +2176,7 @@ SELECT CASE
                 WHERE r.tenant_id = $1 AND r.authorization_id = $3)
        THEN 'DEVICE_CONFIRMED_THE_OPENING'
   WHEN EXISTS (SELECT 1 FROM l WHERE l.delivery_reason = 'ack_after_expiry')
-       THEN 'DEVICE_ANSWERED_AFTER_THE_DEADLINE'
-  WHEN EXISTS (SELECT 1 FROM iot_devices d
-                 JOIN device_telemetry t ON t.tenant_id = d.tenant_id AND t.device_id = d.device_id
-                WHERE d.field_id = $5 AND d.type = 'water_meter'
-                  AND d.metadata ->> 'measures_actuator' IN (SELECT l.device_id FROM l)
-                  AND t.recorded_at >= $6 AND t.recorded_at <= $7
-                GROUP BY t.device_id, t.sensor_type
-               HAVING (t.sensor_type = $8 AND max(t.value) > min(t.value))
-                   OR (t.sensor_type = $9 AND max(t.value) > 0))
-       THEN 'METER_RAN_IN_THE_RESERVED_WINDOW' END
+       THEN 'DEVICE_ANSWERED_AFTER_THE_DEADLINE' END
 """
 
 
@@ -2272,7 +2281,8 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
     if now <= charged["ends_at"] + _PLAN_CLOCK_SKEW:
         # The command may still be handed out, or its answer may still come.
         raise AutomaticReservationRefused("RESERVED_WINDOW_NOT_OVER")
-    if not said.opened:
+    against = []
+    if not said.used_m3:  # "never opened", or that nothing flowed
         opened = await conn.fetchval(
             _OPENED_ON_RECORD_SQL,
             UUID(tenant_id),
@@ -2284,9 +2294,14 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
             charged["ends_at"] + _PLAN_CLOCK_SKEW,
             WATER_METER_TOTAL_SENSOR,
             WATER_FLOW_RATE_SENSOR,
+            timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES),
         )
-        if opened:
+        if opened and not said.opened:
             raise AutomaticReservationRefused(opened)
+        if opened == "METER_RAN_IN_THE_RESERVED_WINDOW":
+            # Nothing flowed, says a person, and the valve's own meter moved. The person was there,
+            # so the well gets its water back; the field waits for a balance, and both are on record.
+            against = [opened]
     correlation = _authorization_correlation(tenant_id, authorization)
     event, last = await _last_statement(conn, tenant_id, charged["reservation_id"])
     if not statement.items() <= last.items():
@@ -2305,6 +2320,7 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
                     "execution_plan_id": plan_id,
                     "field_id": field_id,
                     **statement,
+                    **({"against_record": against} if against else {}),
                 }
             ),
         )
@@ -2344,7 +2360,7 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
         quality="measured_meter",  # its own word for a proven volume, an empty one included
         statement=event,
     )
-    water = {**water, "quality": f"{_STATED}:{said.basis}"}
+    water = {**water, "quality": f"{_STATED}:{said.basis}", "flags": [*water["flags"], *against]}
     return {**answer, "water_reservation": water}
 
 

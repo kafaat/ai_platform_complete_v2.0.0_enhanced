@@ -628,6 +628,12 @@ def test_a_run_with_an_opening_nobody_measured_has_no_sum(rows, at_least):
     assert (late and (late["later_volume_m3"], late["at_least"])) == (at_least and (at_least, True))
 
 
+def test_a_larger_later_figure_counts_while_another_opening_is_unmeasured():
+    raised = {"later_m3": Decimal("60"), "later_quality": "measured_meter", "later_refused": "[]"}
+    _, _, late = mod._run_measured([_booked("1", "40", 0, **raised), _booked("2", None, 30)])
+    assert (late["later_volume_m3"], late["at_least"]) == ("60", True)
+
+
 def test_a_later_figure_of_one_opening_is_added_to_the_others():
     corrected = {
         "later_m3": Decimal("60"),

@@ -197,11 +197,21 @@ whether that is a meter's figure or an estimate, and a note.
 - **When:** only once the reserved window is over: before that the command may still be sent or answered.
   And only with `AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED` on (`AUTOMATIC_IRRIGATION_SETTLEMENT_OFF`),
   because without it nothing reads what a device or a meter says afterwards.
-- **Never against a record:** "never opened" is refused when the device confirmed the opening
+- **"Never opened" is refused against a record:** when the device confirmed the opening
   (`DEVICE_CONFIRMED_THE_OPENING`), when its signed answer came after the deadline
   (`DEVICE_ANSWERED_AFTER_THE_DEADLINE`: any answer means the command arrived), and when the meter bound to
-  that device ran in the reserved window (`METER_RAN_IN_THE_RESERVED_WINDOW`). The person then states that it
-  opened, with the meter's figure, which may be zero. A volume below what was booked is refused
+  that device ran in the reserved window (`METER_RAN_IN_THE_RESERVED_WINDOW`). The meter is read as ADR-0049
+  reads it, up to 10 minutes before the window and after it: a rise between two readings in a row counts
+  when any part of the window lies between them. A meter whose readings are further apart than that proves
+  nothing here, as it measures nothing there.
+- **What the record of a late answer does not cover.** The actuator keeps a late signed answer only while
+  the command was still open in its log. When a list of the commands was read in between, the command was
+  closed as `no_device_ack_before_deadline`, and the answer is then refused by the actuator and not
+  stored. "Never opened" is accepted after that, on the word of the person who looked at the valve.
+- **It opened, and nothing flowed.** A meter's figure may be zero: the rise may be another irrigation's.
+  When the valve's meter did run in the window the statement is still taken, because the person was there,
+  but it is flagged `METER_RAN_IN_THE_RESERVED_WINDOW`, that stays on the reservation's log, and the field
+  waits for a balance as after any other use. A volume below what was booked is refused
   (`STATED_LESS_THAN_WAS_MEASURED`).
 - **Settled once.** Repeating the statement that settled the water answers the same; anything else is refused
   (`AQUIFER_SETTLEMENT_WRITTEN_ONCE`). While the water is still held, a figure above the share for example,
@@ -212,7 +222,8 @@ whether that is a meter's figure or an estimate, and a note.
   again**: an answer or a reading that reaches the platform after the statement changes nothing by itself.
 - **The field still waits for its balance.** Nothing booked this water on the field, so the next automatic
   opening is refused until a person states the depletion after the statement, and until a decision is made
-  after that. "Never opened" does not ask for it.
+  after that. "Never opened" does not ask for it. A mistyped figure that was stated first does, whatever
+  is stated after it.
 - **For a sealed run (ADR-0060)** the statement covers all its openings together.
 
 Not `verify-outcome`: it needs a receipt, which an opening lost with its actuator never has, and it
