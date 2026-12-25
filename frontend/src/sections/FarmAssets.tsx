@@ -5,12 +5,12 @@ import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { inspectionScope, inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
 import { normalizeRole } from '../lib/permissions';
 import {
-  BUTTON, FIELD, KIND, STATUS, farmPath, point, refusal, refused, shown, when,
+  BUTTON, FIELD, KIND, STATUS, farmPath, issued, point, refusal, shown, unread, when,
   type Asset, type Detail, type Geometry, type Kind, type Revision, type State, type Status,
 } from '../lib/farmAssets';
-import { refusalCode, sessionGet, sessionPost } from '../lib/sessionRequests';
+import { sessionGet, sessionPost } from '../lib/sessionRequests';
 import type { Equipment } from '../services/api';
-import { AsBuiltVersion, Quantity } from './AsBuiltVersion';
+import { AsBuiltVersion, Quantity, ReadFailed } from './AsBuiltVersion';
 import { AssetDesignEntry } from './AssetDesignEntry';
 
 type Change = State & { reason: string };
@@ -82,34 +82,41 @@ function AssetDetail({ context, farmId, assetId, assets, writer }: Place & { ass
     queryFn: ({ signal }) => sessionGet<Detail>(context, path, signal),
   });
   const [draft, setDraft] = useState<Draft | null>(null);
+  // What the draft was filled from: a change goes out on this revision, not on one read since.
+  const [opened, setOpened] = useState<Detail | null>(null);
+  const [saved, setSaved] = useState(false);
+  const close = () => { setDraft(null); setSaved(true); };
   const revise = useMutation({
     mutationFn: (request: { change: Change; expected_revision: number }) =>
       sessionPost<Detail>(context, path + '/revisions', { ...request.change, expected_revision: request.expected_revision }),
-    onSuccess: () => { if (inspectionSessionMatches(context)) setDraft(null); },
+    onSuccess: asset => { if (inspectionSessionMatches(context)) { cache.setQueryData(key, asset); close(); } },
     // Read again whatever the answer was: a change whose answer was lost may have been stored.
     onSettled: async (_data, error, request) => {
       if (!inspectionSessionMatches(context)) return;
       await Promise.all([cache.invalidateQueries({ queryKey: key }),
         cache.invalidateQueries({ queryKey: ['farm-assets', context.scope, farmId] })]);
-      const stored = error && refusalCode(error) === undefined && isStored(
+      // Also after a refusal: sent again, a change stored the first time is refused as already changed.
+      const stored = error && isStored(
         cache.getQueryData<Detail>(key)?.revisions.find(r => r.revision === request.expected_revision + 1),
         request.change, String(context.session[1]));
-      if (stored && inspectionSessionMatches(context)) { setDraft(null); revise.reset(); }
+      if (stored && inspectionSessionMatches(context)) { close(); revise.reset(); }
     },
   });
-  if (query.isError) return <p role="alert">{refused(query.error) ?? 'تعذّر جلب الأصل'}</p>;
+  if (query.isError && unread(query)) return <ReadFailed query={query}>تعذّر جلب الأصل</ReadFailed>;
   const asset = query.data;
   if (!asset) return <p>جارٍ جلب الأصل…</p>;
   const parent = assets.find(a => a.asset_id === asset.parent_asset_id);
   const latest = asset.as_built[asset.as_built.length - 1];
-  const change = draft && changeOf(draft, asset.geometry);
+  const change = draft && changeOf(draft, opened?.geometry ?? null);
+  const moved = !!draft && !revise.isPending && asset.revision !== opened?.revision;
   return <div className="my-2 space-y-2 border-r-2 pr-3">
+    {query.isError && <ReadFailed query={query}>تعذّر تحديث بيانات الأصل. المعروض آخر ما جُلب.</ReadFailed>}
     <p>الموقع: {location(asset.geometry)}{asset.parent_asset_id && <> · يتبع {parent?.name ?? asset.parent_asset_id}</>}</p>
     {asset.reference && <p>مرتبط بـ{REFERENCE[asset.reference.type] ?? asset.reference.type}: {asset.reference.current
       ? shown(asset.reference.current.name ?? asset.reference.current.asset_ref ?? asset.reference.id) : 'سجل لم يعد موجودًا'}</p>}
     <h4 className="font-semibold">التصميم</h4>
     {asset.designs.length === 0 && <p>لا تصميم محفوظًا لهذا الأصل.</p>}
-    <ul>{asset.designs.map((d, i) => <li key={d.design.specification_id}>{d.source_reference} · {when(d.observed_at)}
+    <ul>{asset.designs.map((d, i) => <li key={d.design.specification_id}>{d.source_reference} · {issued(d.observed_at)}
       {i === asset.designs.length - 1 && ' · الأحدث تسجيلًا'}: {Object.entries(d.quantities).map(([name, value], n) =>
         <span key={name}>{n > 0 && '؛'} <Quantity name={name} /> <span dir="ltr">{shown(value)}</span></span>)}</li>)}</ul>
     {asset.designs_truncated && <p role="status">تظهر أحدث مئة تصميم فقط.</p>}
@@ -123,12 +130,14 @@ function AssetDetail({ context, farmId, assetId, assets, writer }: Place & { ass
       {r.revision} · {r.name} · {STATUS[r.status]} · {r.reason} · {r.recorded_by} · {when(r.recorded_at)}</li>)}</ol>
       {asset.revisions_truncated && <p role="status">تظهر أحدث مئة تعديل فقط.</p>}</details>
     {writer && asset.status !== 'retired' && <button type="button" className={BUTTON} aria-expanded={!!draft} disabled={revise.isPending}
-      onClick={() => { revise.reset(); setDraft(draft ? null : draftOf(asset)); }}>تعديل بيانات الأصل</button>}
+      onClick={() => { revise.reset(); setSaved(false); setOpened(asset); setDraft(draft ? null : draftOf(asset)); }}>تعديل بيانات الأصل</button>}
+    {saved && <p role="status">حُفظ التعديل.</p>}
     {draft && <form aria-label="تعديل الأصل" onSubmit={e => { e.preventDefault();
-      if (change) revise.mutate({ change, expected_revision: asset.revision }); }}>
+      if (change && opened && !moved) revise.mutate({ change, expected_revision: opened.revision }); }}>
       <fieldset disabled={revise.isPending} className="flex flex-col gap-2">
-        <StateFields kind={asset.kind} draft={draft} kept={asset.geometry} assets={assets} self={asset.asset_id} onChange={setDraft} />
-        <button type="submit" className={BUTTON} disabled={!change || query.isFetching}>حفظ التعديل</button>
+        <StateFields kind={asset.kind} draft={draft} kept={opened?.geometry ?? null} assets={assets} self={asset.asset_id} onChange={setDraft} />
+        {moved && <p role="alert">تغيّر الأصل منذ فتح هذا التعديل. أغلقه وافتحه من جديد لتبدأ من حالته الآن.</p>}
+        <button type="submit" className={BUTTON} disabled={!change || moved}>حفظ التعديل</button>
       </fieldset></form>}
     {revise.isError && <p role="alert">{refusal(revise.error)}</p>}
   </div>;
@@ -142,8 +151,12 @@ const REFERENCES_OF: Record<Kind, string[]> = {
 // One id per request as written, for as long as the card is on the page: a registration whose answer
 // was lost is the same one when it is written again.
 type Requests = Map<string, string>;
-function RegisterAsset({ context, farmId, assets, equipment, requests, onDone }: Place & {
-  assets: Asset[]; equipment: Equipment[]; requests: Requests; onDone: (asset: Detail) => void;
+// The ids of the irrigation register; an equipment id is chosen from the list.
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+// Undefined until the equipment was read: that is not a farm without equipment.
+type EquipmentRead = { equipment?: Equipment[]; equipmentFailed?: boolean };
+function RegisterAsset({ context, farmId, assets, equipment, equipmentFailed, requests, onDone }: Place & EquipmentRead & {
+  assets: Asset[]; requests: Requests; onDone: (asset: Detail) => void;
 }) {
   const cache = useQueryClient();
   const [kind, setKind] = useState<Kind>('pump');
@@ -151,7 +164,7 @@ function RegisterAsset({ context, farmId, assets, equipment, requests, onDone }:
   const [type, setType] = useState('');
   const [id, setId] = useState('');
   const change = changeOf(kind === 'main_line' || kind === 'road' ? { ...draft, lon: '', lat: '' } : draft, null);
-  const linked = !type || /^[A-Za-z0-9_-]{1,50}$/.test(id);
+  const linked = !type || (type === 'equipment' ? !!id : UUID.test(id));
   const register = useMutation({
     mutationFn: async (state: Change) => {
       const body = { ...state, kind, reference: type ? { type, id } : null };
@@ -178,29 +191,33 @@ function RegisterAsset({ context, farmId, assets, equipment, requests, onDone }:
           {REFERENCES_OF[kind].map(r => <option key={r} value={r}>{REFERENCE[r]}</option>)}</select></label>
         <p>لا يُضاف هذا الربط ولا يُغيَّر بعد التسجيل.</p></>}
       {type === 'equipment' && <label className="block">المعدّة <select className={FIELD} value={id} onChange={e => setId(e.target.value)}>
-        <option value="">{equipment.length ? 'اختر المعدّة' : 'لا معدّات مسجلة'}</option>
-        {equipment.map(q => <option key={q.equipment_id} value={q.equipment_id}>{q.name}</option>)}</select></label>}
+        <option value="">{equipment ? equipment.length ? 'اختر المعدّة' : 'لا معدّات مسجلة'
+          : equipmentFailed ? 'تعذّر جلب المعدّات' : 'جارٍ جلب المعدّات…'}</option>
+        {(equipment ?? []).map(q => <option key={q.equipment_id} value={q.equipment_id}>{q.name}</option>)}</select></label>}
       {type && type !== 'equipment' && <label className="block">معرّف السجل <input className={FIELD} dir="ltr" value={id} maxLength={50}
-        onChange={e => setId(e.target.value.trim())} /></label>}
+        onChange={e => setId(e.target.value.trim())} />
+        {id && !linked && <span role="alert">المعرّف ليس بصيغة سجل الري: 8-4-4-4-12 خانة، أرقام وحروف من a إلى f.</span>}</label>}
       <button type="submit" className={BUTTON} disabled={!change || !linked}>تسجيل الأصل</button>
     </fieldset>
     {register.isError && <p role="alert">{refusal(register.error)}</p>}
   </form>;
 }
 
-function FarmRegister({ context, farmId, equipment, requests }: Place & { equipment: Equipment[]; requests: Requests }) {
+function FarmRegister({ context, farmId, requests, ...equipment }: Place & EquipmentRead & { requests: Requests }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
   const list = useQuery({
     queryKey: ['farm-assets', context.scope, farmId, ...context.session.slice(1)],
     enabled: inspectionSessionMatches(context), retry: false, gcTime: 0,
     queryFn: ({ signal }) => sessionGet<{ assets: Asset[]; truncated: boolean }>(context, farmPath(farmId) + '?limit=500', signal),
   });
   const writer = ['owner', 'manager'].includes(normalizeRole(context.session[2]));
-  if (list.isError) return <p role="alert">{refused(list.error) ?? 'تعذّر جلب أصول المزرعة'}</p>;
+  if (list.isError && unread(list)) return <ReadFailed query={list}>تعذّر جلب أصول المزرعة</ReadFailed>;
   if (!list.data) return <p>جارٍ جلب أصول المزرعة…</p>;
   const { assets, truncated } = list.data;
   return <div className="space-y-2">
+    {list.isError && <ReadFailed query={list}>تعذّر تحديث قائمة الأصول. المعروض آخر ما جُلب.</ReadFailed>}
     {assets.length === 0 && <p>لا أصول مسجلة لهذه المزرعة.</p>}
     <ul className="space-y-2">{assets.map(a => <li key={a.asset_id}>
       <button type="button" className="underline" aria-expanded={selected === a.asset_id}
@@ -209,16 +226,17 @@ function FarmRegister({ context, farmId, equipment, requests }: Place & { equipm
       {selected === a.asset_id && <AssetDetail key={a.asset_id} context={context} farmId={farmId} assetId={a.asset_id} assets={assets} writer={writer} />}
     </li>)}</ul>
     {truncated && <p role="status">تظهر أول 500 أصل فقط.</p>}
-    {writer && <button type="button" className={BUTTON} aria-expanded={adding} onClick={() => setAdding(!adding)}>أصل جديد</button>}
-    {writer && adding && <RegisterAsset context={context} farmId={farmId} assets={assets} equipment={equipment} requests={requests}
-      onDone={asset => { setAdding(false); setSelected(asset.asset_id); }} />}
+    {writer && <button type="button" className={BUTTON} aria-expanded={adding} onClick={() => { setAdded(null); setAdding(!adding); }}>أصل جديد</button>}
+    {added !== null && <p role="status">سُجّل الأصل: {added}.</p>}
+    {writer && adding && <RegisterAsset context={context} farmId={farmId} assets={assets} {...equipment} requests={requests}
+      onDone={asset => { setAdding(false); setAdded(asset.name); setSelected(asset.asset_id); }} />}
   </div>;
 }
 
-function Farms({ context, equipment, requests }: { context: InspectionScope; equipment: Equipment[]; requests: Requests }) {
+function Farms({ context, requests, ...equipment }: EquipmentRead & { context: InspectionScope; requests: Requests }) {
   const farms = useFarms();
   const [chosen, setChosen] = useState('');
-  if (farms.isError) return <p role="alert">تعذّر جلب المزارع</p>;
+  if (farms.isError && !farms.data) return <p role="alert">تعذّر جلب المزارع</p>;
   if (!farms.data) return <p>جارٍ جلب المزارع…</p>;
   if (farms.data.length === 0) return <p>لا مزارع مسجلة.</p>;
   const farmId = chosen || (farms.data.length === 1 ? farms.data[0].farm_id : '');
@@ -226,13 +244,13 @@ function Farms({ context, equipment, requests }: { context: InspectionScope; equ
     <label className="block">المزرعة <select className={FIELD} value={farmId} onChange={e => setChosen(e.target.value)}>
       <option value="">اختر المزرعة</option>
       {farms.data.map(f => <option key={f.farm_id} value={f.farm_id}>{f.name}</option>)}</select></label>
-    {farmId && <FarmRegister key={farmId} context={context} farmId={farmId} equipment={equipment} requests={requests} />}
+    {farmId && <FarmRegister key={farmId} context={context} farmId={farmId} {...equipment} requests={requests} />}
   </>;
 }
 
 /** The farm's infrastructure (ADR-0057): what each asset is, what was designed for it and what an
  *  approved inspection measured as installed. */
-export function FarmAssets({ equipment }: { equipment: Equipment[] }) {
+export function FarmAssets(equipment: EquipmentRead) {
   const session = useAuthSessionQueryIdentity();
   const token = useAuthStore(s => s.token);
   const [open, setOpen] = useState(false);
@@ -242,7 +260,7 @@ export function FarmAssets({ equipment }: { equipment: Equipment[] }) {
   return <section aria-label="أصول المزرعة" className="space-y-2 text-sm">
     <button type="button" className="underline" aria-expanded={open} onClick={() => setOpen(!open)}>
       أصول المزرعة: الآبار والمضخات والرشاشات والخطوط والمباني</button>
-    {open && <Farms key={JSON.stringify(context.session)} context={context} equipment={equipment} requests={requests.current} />}
+    {open && <Farms key={JSON.stringify(context.session)} context={context} {...equipment} requests={requests.current} />}
   </section>;
 }
 

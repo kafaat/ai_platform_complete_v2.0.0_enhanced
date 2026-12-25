@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
@@ -50,14 +50,18 @@ const refuse = (status: number, body: unknown) => Object.assign(new Error('refus
 /** Opens the card and chooses the farm; `stored.one` is what the service holds for the asset. */
 async function open({ role = 'agronomist', handoff = approved as unknown, assets = [pump] as unknown[], one = detail as unknown } = {}) {
   signIn(role);
-  const stored = { one };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const stored = { one, handoff, truncated: false, unreachable: [] as string[], reread: () => act(() => client.invalidateQueries()) };
   const get = vi.spyOn(kongApi, 'get').mockImplementation(async url => {
-    if (url === task) return { data: handoff };
-    if (url === list + '?limit=500') return { data: { assets, truncated: false } };
+    if (stored.unreachable.includes(url)) throw new Error('network');
+    if (url === task) return { data: stored.handoff };
+    if (url === list + '?limit=500') return { data: { assets, truncated: stored.truncated } };
+    if (url === list + '/a-2') return { data: { ...detail, asset_id: 'a-2', designs: [design(5, { depth_m: 90 })] } };
+    if (url === list.replace('north', 'south') + '?limit=500') return { data: { assets: [{ ...pump, asset_id: 's-1', name: 'بئر الجنوب' }], truncated: false } };
     if (url === list + '/a-1') return { data: stored.one };
     throw new Error('unexpected ' + url);
   });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  render(<QueryClientProvider client={client}>
     <AsBuiltEntry fieldId="wheat" taskId="t1" /></QueryClientProvider>);
   expect(get).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'تسجيل ما رُكّب من هذا التفتيش' }));
@@ -101,7 +105,7 @@ it('sends only what was measured, against the newest design, and shows the compa
   write(/سبب الاختلاف/, ' مضخة بديلة ');
   fireEvent.click(save());
   expect(await screen.findByText('سُجّل ما رُكّب.')).toBeInTheDocument();
-  expect(screen.getByText('كل ما قيس مطابق للتصميم.')).toBeInTheDocument();
+  expect(screen.getByText('كل الكميات المقيسة مطابقة للتصميم.')).toBeInTheDocument();
   expect(post).toHaveBeenCalledExactlyOnceWith(list + '/a-1/as-built', {
     design: { specification_id: 'd-2', digest: digest(2) }, expected_version: 0, evidence, difference_reason: 'مضخة بديلة',
     // The design fixes the unit of what it names, also where it leaves the value open.
@@ -148,7 +152,7 @@ it('names what differs and asks for the reason, and names a value the service do
     .mockRejectedValueOnce(refuse(422, [{ loc: ['body'], msg: 'x' }]));
   await choose();
   write(/^التدفق/, '17');
-  for (const said of ['يختلف عن التصميم: التدفق، الموقع. اكتب سبب الاختلاف.', 'وحدة القياس لا تطابق التصميم: الضغط.', 'لم يُسجَّل: في النموذج قيمة لا يقبلها السجل.']) {
+  for (const said of ['يختلف عن التصميم: التدفق، الموقع. اكتب سبب الاختلاف.', 'وحدة القياس لا تطابق التصميم: الضغط.', 'لم يُحفظ: في النموذج قيمة لا يقبلها السجل.']) {
     await waitFor(() => expect(save()).toBeEnabled());
     fireEvent.click(save());
     expect(await screen.findByText(said)).toBeInTheDocument();
@@ -157,7 +161,7 @@ it('names what differs and asks for the reason, and names a value the service do
   expect(post).toHaveBeenCalledTimes(3);
 });
 
-it('sends a record whose answer was lost again as the same request, and a changed one as a new version', async () => {
+it('sends a record whose answer was lost again as the same request, and a changed one only after the first was seen', async () => {
   const stored = await open();
   const post = vi.spyOn(kongApi, 'post').mockImplementation(async () => {
     stored.one = { ...detail, as_built: [version(1)] };  // stored, and the answer never came
@@ -170,14 +174,18 @@ it('sends a record whose answer was lost again as the same request, and a change
   expect(await screen.findByText(/آخر نسخة مسجلة: 1/)).toBeInTheDocument();
   await waitFor(() => expect(save()).toBeEnabled());
   write(/^التدفق/, '21');
+  post.mockRejectedValueOnce(refuse(409, 'as_built_version_conflict'));
   fireEvent.click(save());
-  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText(/سُجّلت نسخة أخرى منذ فتح الأصل/)).toBeInTheDocument();
+  await waitFor(() => expect(save()).toBeEnabled());
+  fireEvent.click(save());
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
   await waitFor(() => expect(save()).toBeEnabled());
   write(/^التدفق/, '20');
   post.mockImplementation(async () => ({ data: stored.one }));
   fireEvent.click(save());
   expect(await screen.findByText('سُجّل ما رُكّب.')).toBeInTheDocument();
-  expect(post.mock.calls.map(call => (call[1] as { expected_version: number }).expected_version)).toEqual([0, 1, 0]);
+  expect(post.mock.calls.map(call => (call[1] as { expected_version: number }).expected_version)).toEqual([0, 0, 1, 0]);
 });
 
 it('after a refusal by name the same record is sent on the version seen now', async () => {
@@ -195,6 +203,14 @@ it('after a refusal by name the same record is sent on the version seen now', as
   fireEvent.click(save());
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
   expect(post.mock.calls[1][1]).toMatchObject({ expected_version: 1, measurements: { flow_lps: { value: 0 } } });
+  // Refused for its own content, the next one is still about the version that was seen.
+  post.mockRejectedValueOnce(refuse(422, [{ msg: 'x' }]));
+  await waitFor(() => expect(save()).toBeEnabled());
+  fireEvent.click(save());
+  expect(await screen.findByText(/قيمة لا يقبلها السجل/)).toBeInTheDocument();
+  fireEvent.click(save());
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(4));
+  expect((post.mock.calls[3][1] as { expected_version: number }).expected_version).toBe(1);
   await waitFor(() => expect(save()).toBeEnabled());
 });
 
@@ -208,4 +224,146 @@ it('a farm without assets says where they are registered', async () => {
   await open({ assets: [] });
   write('مزرعة الأصل', 'north');
   expect(await screen.findByText(/تُسجَّل الأصول من صفحة المعدّات/)).toBeInTheDocument();
+});
+
+it('a 503 may have stored the record: it is sent again as the same request', async () => {
+  const stored = await open();
+  const post = vi.spyOn(kongApi, 'post').mockImplementationOnce(async () => {
+    stored.one = { ...detail, as_built: [version(1)] };
+    throw refuse(503, 'field_management_store_unavailable');
+  }).mockImplementation(async () => ({ data: stored.one }));
+  await choose();
+  write(/^التدفق/, '20');
+  fireEvent.click(save());
+  expect(await screen.findByText(/تعذّر تأكيد الحفظ/)).toBeInTheDocument();
+  await screen.findByText(/آخر نسخة مسجلة: 1/);
+  await waitFor(() => expect(save()).toBeEnabled());
+  fireEvent.click(save());
+  expect(await screen.findByText('سُجّل ما رُكّب.')).toBeInTheDocument();
+  expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+});
+
+it('keeps saying what was stored when nothing can be read after it', async () => {
+  const stored = await open();
+  vi.spyOn(kongApi, 'post').mockImplementation(async () => {
+    stored.unreachable = [list + '/a-1', list + '?limit=500'];
+    return { data: { ...detail, as_built: [version(1)] } };
+  });
+  await choose();
+  write(/^التدفق/, '20');
+  fireEvent.click(save());
+  expect(await screen.findByText('سُجّل ما رُكّب.')).toBeInTheDocument();
+  expect(await screen.findByText(/تعذّر تحديث قائمة الأصول/)).toBeInTheDocument();
+  expect(screen.getByText('كل الكميات المقيسة مطابقة للتصميم.')).toBeInTheDocument();
+});
+
+it('keeps the form and its warning when both the answer and the next read are lost', async () => {
+  const stored = await open();
+  vi.spyOn(kongApi, 'post').mockImplementation(async () => {
+    stored.unreachable = [task, list + '/a-1', list + '?limit=500'];
+    throw new Error('network');
+  });
+  await choose();
+  write(/^التدفق/, '20');
+  fireEvent.click(save());
+  expect(await screen.findByText(/تعذّر تأكيد الحفظ/)).toBeInTheDocument();
+  await stored.reread();
+  expect(screen.getByLabelText(/^التدفق/)).toHaveValue('20');
+  const failed = await screen.findByText(/تعذّر تحديث بيانات الأصل/);
+  stored.unreachable.splice(0);
+  fireEvent.click(within(failed).getByRole('button', { name: 'إعادة الجلب' }));
+  await waitFor(() => expect(screen.queryByText(/تعذّر تحديث بيانات الأصل/)).not.toBeInTheDocument());
+  expect(screen.getByLabelText(/^التدفق/)).toHaveValue('20');
+});
+
+it('what is read while the form is open does not change what the typed values are about', async () => {
+  const stored = await open({ one: { ...detail, as_built: [version(1), version(2)] } });
+  const post = vi.spyOn(kongApi, 'post').mockRejectedValue(refuse(422, [{ msg: 'x' }]));
+  await choose();
+  write(/^التدفق/, '20');
+  stored.one = { ...detail, designs: [...detail.designs, design(3, { flow_lps: 25 })], as_built: [1, 2, 3].map(n => version(n)) };
+  stored.handoff = { evidence_approved: true, approved_evidence: { version: 4 } };
+  await stored.reread();
+  expect(await screen.findByText(/سُجّل تصميم أحدث منذ فتح النموذج/)).toBeInTheDocument();
+  await waitFor(() => expect(save()).toBeEnabled());
+  fireEvent.click(save());
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(post.mock.calls[0][1]).toMatchObject({ design: { specification_id: 'd-2' }, expected_version: 2, evidence });
+  await waitFor(() => expect(save()).toBeEnabled());
+  write('التصميم الذي يُقارَن به', 'd-3');
+  // The list is cut at a hundred: a design chosen stays chosen when it is no longer in it.
+  stored.one = { ...detail, designs_truncated: true };
+  await stored.reread();
+  expect(await screen.findByText(/أحدث مئة تصميم/)).toBeInTheDocument();
+  expect(screen.getByLabelText('التصميم الذي يُقارَن به')).toHaveValue('d-3');
+});
+
+it('sends once while the answer is awaited', async () => {
+  await open();
+  let answer: (value: unknown) => void = () => {};
+  const post = vi.spyOn(kongApi, 'post').mockImplementation(() => new Promise(resolve => { answer = resolve as typeof answer; }));
+  await choose();
+  write(/^التدفق/, '20');
+  fireEvent.click(save());
+  await waitFor(() => expect(save()).toBeDisabled());
+  fireEvent.click(save());
+  await act(async () => { answer({ data: { ...detail, as_built: [version(1)] } }); });
+  expect(post).toHaveBeenCalledOnce();
+  expect(await screen.findByText('سُجّل ما رُكّب.')).toBeInTheDocument();
+});
+
+it('another asset or farm starts with an empty form of its own', async () => {
+  const stored = await open({ assets: [pump, { ...pump, asset_id: 'a-2', name: 'بئر ٢', kind: 'well' }] });
+  stored.truncated = true;
+  await choose();
+  expect(screen.getByText('تظهر أول 500 أصل فقط.')).toBeInTheDocument();
+  write(/^التدفق/, '20');
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { ...detail, as_built: [version(1)] } });
+  fireEvent.click(save());
+  expect(await screen.findByText('سُجّل ما رُكّب.')).toBeInTheDocument();
+  expect(post).toHaveBeenCalledOnce();
+  write('الأصل المفتَّش', 'a-2');
+  // Nothing of the first asset stands under the second while that is read.
+  expect(screen.queryByText('سُجّل ما رُكّب.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('form')).not.toBeInTheDocument();
+  expect(await screen.findByRole('option', { name: /مخطط 5/ })).toBeInTheDocument();
+  expect(screen.getByLabelText(/^التدفق/)).toHaveValue('');
+  write('مزرعة الأصل', 'south');
+  expect(await screen.findByRole('option', { name: /بئر الجنوب/ })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /بئر ٢/ })).not.toBeInTheDocument();
+  expect(vi.mocked(kongApi.get).mock.calls.filter(([url]) => /south.*a-2/.test(url))).toEqual([]);
+  expect(screen.queryByRole('form')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['the inspection', task, 'تعذّر جلب نتيجة التفتيش'], ['the assets', list + '?limit=500', 'تعذّر جلب أصول المزرعة'],
+  ['the asset', list + '/a-1', 'تعذّر جلب الأصل'],
+])('says that %s could not be read, and reads it again', async (_name, failing, text) => {
+  signIn('owner');
+  let reads = 0;
+  vi.spyOn(kongApi, 'get').mockImplementation(async url => {
+    if (url === failing && reads++ === 0) throw new Error('network');
+    return { data: url === task ? approved : url === list + '/a-1' ? detail : { assets: [pump], truncated: false } };
+  });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AsBuiltEntry fieldId="wheat" taskId="t1" /></QueryClientProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'تسجيل ما رُكّب من هذا التفتيش' }));
+  if (failing !== task) fireEvent.change(await screen.findByLabelText('مزرعة الأصل'), { target: { value: 'north' } });
+  if (failing.endsWith('a-1')) fireEvent.change(await screen.findByLabelText('الأصل المفتَّش'), { target: { value: 'a-1' } });
+  expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  expect(screen.queryByText(/معتمدة|لا أصول|جارٍ/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'إعادة الجلب' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+});
+
+it('sends every quantity the design does not name in the unit the service keeps', async () => {
+  await open({ one: { ...detail, designs: [] } });
+  const post = vi.spyOn(kongApi, 'post').mockRejectedValue(new Error('network'));
+  await choose();
+  const labels = [/^التدفق/, /^الضغط/, /^القدرة/, /^الطول/, /^العمق/, /^القطر/, /^الحجم/, /^المساحة/, /^كفاءة/];
+  labels.forEach(label => write(label, '1'));
+  fireEvent.click(save());
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  const { measurements } = post.mock.calls[0][1] as { measurements: Record<string, { unit: string }> };
+  expect(Object.values(measurements).map(m => m.unit)).toEqual(['L/s', 'bar', 'kW', 'm', 'm', 'mm', 'm3', 'ha', 'fraction']);
+  await waitFor(() => expect(save()).toBeEnabled());
 });

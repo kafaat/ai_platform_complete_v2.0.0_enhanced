@@ -1,4 +1,12 @@
-import { COMPARED, QUANTITY, RESULT, shown, when, type AsBuilt } from '../lib/farmAssets';
+import { COMPARED, QUANTITY, RESULT, refused, shown, when, type AsBuilt } from '../lib/farmAssets';
+
+/** A read that failed, and the way to ask again. */
+export function ReadFailed({ query, children }: {
+  query: { error: unknown; isFetching: boolean; refetch: () => unknown }; children: string;
+}) {
+  return <p role="alert">{refused(query.error) ?? children} <button type="button" className="underline"
+    disabled={query.isFetching} onClick={() => void query.refetch()}>إعادة الجلب</button></p>;
+}
 
 export function Quantity({ name, unit }: { name: string; unit?: string | null }) {
   if (name === 'geometry') return <>الموقع</>;

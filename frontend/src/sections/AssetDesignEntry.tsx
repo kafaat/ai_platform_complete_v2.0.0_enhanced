@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BUTTON, FIELD, QUANTITY, amount, refused, type Detail } from '../lib/farmAssets';
+import { BUTTON, FIELD, QUANTITY, amount, refused, unread, type Detail } from '../lib/farmAssets';
 import { inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
 import { normalizeRole } from '../lib/permissions';
-import { refusalCode, sessionGet, sessionPost } from '../lib/sessionRequests';
-import { Quantity } from './AsBuiltVersion';
+import { sessionGet, sessionPost } from '../lib/sessionRequests';
+import { Quantity, ReadFailed } from './AsBuiltVersion';
 
 type FieldRow = { field_id: string; farm_id: string; name_ar: string };
 type AssetDesign = { newer_design_exists: boolean };
@@ -17,14 +17,8 @@ const DESIGN_REFUSAL: Record<string, string> = {
   asset_register_not_migrated: 'سجل الأصول غير مفعّل على الخادم بعد.',
 };
 
-function designRefusal(error: unknown): string {
-  const response = (error as { response?: { status?: number; data?: { detail?: { error?: unknown } } } })?.response;
-  const code = refusalCode(error) ?? response?.data?.detail?.error;
-  if (typeof code === 'string' && DESIGN_REFUSAL[code]) return DESIGN_REFUSAL[code];
-  return refused({ response: { data: { detail: code } } })
-    ?? (response?.status === 422 ? 'لم يُحفظ: في النموذج قيمة لا يقبلها السجل.'
-      : 'تعذّر تأكيد الحفظ. إعادة الإرسال بالبيانات نفسها لا تكرّر التصميم.');
-}
+const designRefusal = (error: unknown) => refused(error, DESIGN_REFUSAL)
+  ?? 'تعذّر تأكيد الحفظ. إعادة الإرسال بالبيانات نفسها لا تكرّر التصميم.';
 
 /** A quantity a drawing can state: above zero, and an efficiency is a part of one. */
 function stated(name: string, text: string): number | null | undefined {
@@ -62,12 +56,12 @@ function DesignForm({ context, farmId, asset, assetKey, onDone }: Props & { onDo
     onSuccess: design => { if (inspectionSessionMatches(context)) onDone(design); },
     onSettled: async () => { if (inspectionSessionMatches(context)) await cache.invalidateQueries({ queryKey: assetKey }); },
   });
-  if (fields.isError) return <p role="alert">تعذّر جلب حقول المزرعة</p>;
+  if (fields.isError && unread(fields)) return <ReadFailed query={fields}>تعذّر جلب حقول المزرعة</ReadFailed>;
   if (!fields.data) return <p>جارٍ جلب حقول المزرعة…</p>;
   if (own.length === 0) return <p>لا حقول في هذه المزرعة. يُحفظ التصميم لحقل يخدمه الأصل.</p>;
   return <form aria-label="إدخال تصميم" onSubmit={e => { e.preventDefault(); if (complete) save.mutate(); }}>
     <fieldset disabled={save.isPending} className="flex flex-col gap-2">
-      <p>اكتب ما يذكره المخطط فقط. الخانة الفارغة تعني أن المخطط لا يذكرها.</p>
+      <p>اكتب ما يذكره المخطط فقط. الخانة الفارغة تعني أن المخطط لا يذكرها. ويُحفظ التصميم كما يُكتب هنا، ولا يراجعه أحد.</p>
       <label className="block">الحقل الذي يخدمه الأصل <select className={FIELD} value={fieldId} onChange={e => setChosen(e.target.value)}>
         <option value="">اختر الحقل</option>
         {own.map(f => <option key={f.field_id} value={f.field_id}>{f.name_ar}</option>)}</select></label>
@@ -97,7 +91,7 @@ export function AssetDesignEntry(props: Props) {
   return <>
     <button type="button" className={BUTTON} aria-expanded={open} onClick={() => { setSaved(null); setOpen(!open); }}>إدخال تصميم</button>
     {saved && <p role="status">{saved.newer_design_exists
-      ? 'هذا التصميم محفوظ من قبل، وسُجّل بعده تصميم أحدث يبقى هو المعتمد في المقارنة.' : 'حُفظ التصميم.'}</p>}
+      ? 'هذا التصميم محفوظ من قبل، وسُجّل بعده تصميم أحدث. يُعرض الأحدث أولًا عند تسجيل ما رُكّب.' : 'حُفظ التصميم.'}</p>}
     {open && <DesignForm {...props} onDone={design => { setSaved(design); setOpen(false); }} />}
   </>;
 }

@@ -112,6 +112,8 @@ it.each([
   ['a named refusal', { status: 422, data: { detail: { error: 'design_not_for_asset' } } }, 'يضع هذا الأصل في حقل آخر'],
   ['a refusal both services use', { status: 409, data: { detail: { error: 'asset_retired' } } }, 'الأصل متقاعد'],
   ['a refusal in plain text', { status: 404, data: { detail: 'field_not_found' } }, 'لم يُعثر على الحقل المختار'],
+  ['a refusal in the service’s own Arabic', { status: 404, data: { detail: 'الحقل غير موجود ضمن هذا المستأجِر' } }, 'الحقل غير موجود ضمن هذا المستأجِر'],
+  ['a failure of the service', { status: 503, data: { detail: 'field_not_found' } }, 'لا تكرّر التصميم'],
   ['a value the record does not take', { status: 422, data: { detail: [{ msg: 'x' }] } }, 'قيمة لا يقبلها السجل'],
   ['a lost answer', undefined, 'لا تكرّر التصميم'],
 ])('names %s and keeps what was typed', async (_name, response, text) => {
@@ -142,4 +144,25 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'إدخال تصميم' }));
   expect(await screen.findByText(new RegExp(text))).toBeInTheDocument();
   expect(screen.queryByLabelText('إدخال تصميم')).not.toBeInTheDocument();
+});
+
+it('sends once while the answer is awaited, and says that nobody reviews a design', async () => {
+  await open();
+  let answer: (value: unknown) => void = () => {};
+  const post = vi.spyOn(kongApi, 'post').mockImplementation(() => new Promise(resolve => { answer = resolve as typeof answer; }));
+  await fill();
+  expect(screen.getByText(/ولا يراجعه أحد/)).toBeInTheDocument();
+  fireEvent.click(save());
+  await waitFor(() => expect(save()).toBeDisabled());
+  fireEvent.click(save());
+  await act(async () => { answer({ data: { newer_design_exists: false } }); });
+  expect(post).toHaveBeenCalledOnce();
+  expect(await screen.findByText('حُفظ التصميم.')).toBeInTheDocument();
+});
+
+it('shows the day a drawing was issued, whatever the reader’s time zone', async () => {
+  const day = (value: string) => new Date(value).toLocaleDateString('ar', { timeZone: 'UTC' });
+  await open({ one: { ...detail, designs: [design] } });
+  const shown = screen.getByText(/مخطط ٧ ·/).textContent ?? '';
+  expect(shown).toContain('· ' + day(design.observed_at) + ' ·');
 });

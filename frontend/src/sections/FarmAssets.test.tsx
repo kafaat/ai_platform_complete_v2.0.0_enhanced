@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
@@ -53,16 +53,19 @@ function signIn(role: string) {
 }
 
 /** Opens the card on the northern farm; `stored` is what the service holds and a test may change it. */
-async function open({ role = 'owner', assets = [pump] as unknown[], one = detail as unknown, truncated = false } = {}) {
+async function open({ role = 'owner', assets = [pump] as unknown[], one = detail as unknown, truncated = false, card = <FarmAssets equipment={equipment} /> } = {}) {
   signIn(role);
-  const stored = { assets, one };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // `unreachable` holds the reads that fail; reread is what a reconnect does.
+  const stored = { assets, one, unreachable: [] as string[], reread: () => act(() => client.invalidateQueries()) };
   const get = vi.spyOn(kongApi, 'get').mockImplementation(async url => {
+    if (stored.unreachable.includes(url)) throw new Error('network');
+    if (url === list.replace('north', 'south') + '?limit=500') return { data: { assets: [{ ...pump, asset_id: 's-1', name: 'بئر الجنوب' }], truncated: false } };
     if (url === list + '?limit=500') return { data: { assets: stored.assets, truncated } };
     if (url === list + '/a-1') return { data: stored.one };
     throw new Error('unexpected ' + url);
   });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <FarmAssets equipment={equipment} /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}>{card}</QueryClientProvider>);
   expect(get).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /أصول المزرعة/ }));
   write('المزرعة', 'north');
@@ -71,7 +74,7 @@ async function open({ role = 'owner', assets = [pump] as unknown[], one = detail
 const write = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const show = async () => fireEvent.click(await screen.findByRole('button', { name: pump.name }));
-const refuse = (code: unknown) => Object.assign(new Error('refused'), { response: { data: { detail: code } } });
+const refuse = (status: number, code: unknown) => Object.assign(new Error('refused'), { response: { status, data: { detail: code } } });
 const edit = async () => {
   await show();
   fireEvent.click(await screen.findByRole('button', { name: 'تعديل بيانات الأصل' }));
@@ -168,14 +171,14 @@ it.each([
     await waitFor(() => expect(screen.queryByLabelText('تعديل الأصل')).not.toBeInTheDocument());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   } else {
-    expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تأكيد الحفظ');
+    expect(await screen.findByText(/تعذّر تأكيد الحفظ/)).toBeInTheDocument();
     expect(screen.getByLabelText('تعديل الأصل')).toBeInTheDocument();
   }
 });
 
 it('names a refusal and keeps what was typed', async () => {
   await open();
-  vi.spyOn(kongApi, 'post').mockRejectedValue(refuse('asset_revision_conflict'));
+  vi.spyOn(kongApi, 'post').mockRejectedValue(refuse(409, 'asset_revision_conflict'));
   await edit();
   write('سبب التسجيل أو التعديل', 'قياس');
   press('حفظ التعديل');
@@ -226,4 +229,210 @@ it.each([
   await screen.findByText('ما رُكّب يختلف عن التصميم.');
   expect(screen.queryByRole('button', { name: 'تعديل بيانات الأصل' })).not.toBeInTheDocument();
   expect(!!screen.queryByRole('button', { name: 'أصل جديد' })).toBe(registers);
+});
+
+it('does not send an edit over a change stored after it was opened', async () => {
+  const stored = await open();
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { ...detail, revision: 3 } });
+  await edit();
+  write('سبب التسجيل أو التعديل', 'اسم أوضح');
+  stored.one = { ...detail, revision: 2, status: 'out_of_service', geometry: { type: 'Point', coordinates: [45, 16] } };
+  await stored.reread();
+  expect(await screen.findByRole('alert')).toHaveTextContent('تغيّر الأصل منذ فتح هذا التعديل');
+  expect(screen.getByRole('button', { name: 'حفظ التعديل' })).toBeDisabled();
+  await act(async () => { fireEvent.submit(screen.getByLabelText('تعديل الأصل')); });
+  expect(post).not.toHaveBeenCalled();
+  press('تعديل بيانات الأصل');
+  press('تعديل بيانات الأصل');
+  expect(screen.getByLabelText('الحالة')).toHaveValue('out_of_service');
+  write('سبب التسجيل أو التعديل', 'اسم أوضح');
+  press('حفظ التعديل');
+  expect(await screen.findByText('حُفظ التعديل.')).toBeInTheDocument();
+  expect(post.mock.calls[0][1]).toMatchObject({ expected_revision: 2, status: 'out_of_service', geometry: { coordinates: [45, 16] } });
+});
+
+it('says a change was stored, and shows it, though the asset cannot be read again', async () => {
+  const stored = await open();
+  vi.spyOn(kongApi, 'post').mockImplementation(async () => {
+    stored.unreachable = [list + '/a-1', list + '?limit=500'];
+    return { data: { ...detail, revision: 2, geometry: { type: 'Point', coordinates: [45, 16] } } };
+  });
+  await edit();
+  write('سبب التسجيل أو التعديل', 'قياس');
+  press('حفظ التعديل');
+  expect(await screen.findByText('حُفظ التعديل.')).toBeInTheDocument();
+  expect(screen.getByText('الموقع: طول 45، عرض 16')).toBeInTheDocument();
+  const failed = screen.getByText(/تعذّر تحديث بيانات الأصل/);
+  expect(screen.getByText(/تعذّر تحديث قائمة الأصول/)).toBeInTheDocument();
+  stored.unreachable = [];
+  fireEvent.click(within(failed).getByRole('button', { name: 'إعادة الجلب' }));
+  await waitFor(() => expect(screen.queryByText(/تعذّر تحديث بيانات الأصل/)).not.toBeInTheDocument());
+});
+
+it('keeps the form when both the answer and the next read are lost, and knows its own change later', async () => {
+  const stored = await open();
+  const post = vi.spyOn(kongApi, 'post').mockImplementation(async () => {
+    stored.unreachable = [list + '/a-1', list + '?limit=500'];
+    throw new Error('network');
+  });
+  await edit();
+  write('سبب التسجيل أو التعديل', 'قياس');
+  press('حفظ التعديل');
+  expect(await screen.findByText(/تعذّر تأكيد الحفظ/)).toBeInTheDocument();
+  expect(screen.getByLabelText('سبب التسجيل أو التعديل')).toHaveValue('قياس');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'حفظ التعديل' })).toBeEnabled());
+  // It had been stored: sent again it is refused, and the register shows it as this person's.
+  stored.unreachable = [];
+  stored.one = { ...detail, revision: 2, revisions: [first, { ...first, revision: 2, reason: 'قياس' }] };
+  post.mockRejectedValue(refuse(409, 'asset_revision_conflict'));
+  press('حفظ التعديل');
+  expect(await screen.findByText('حُفظ التعديل.')).toBeInTheDocument();
+  expect(post.mock.calls.map(([, body]) => (body as { expected_revision: number }).expected_revision)).toEqual([1, 1]);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it.each([
+  [404, 'الحقل غير موجود ضمن هذا المستأجِر', 'الحقل غير موجود ضمن هذا المستأجِر'],
+  [404, 'asset_not_found', 'الأصل غير موجود في هذه المزرعة.'],
+  [409, 'changed_concurrently', 'فلم يُحفظ شيء'],
+  [422, [{ msg: 'x' }], 'قيمة لا يقبلها السجل'],
+  [418, 'something_new', 'رفض الخادم الطلب (418).'],
+  [503, 'field_management_store_unavailable', 'تعذّر تأكيد الحفظ'],
+  [500, undefined, 'تعذّر تأكيد الحفظ'],
+  [408, 'timeout', 'تعذّر تأكيد الحفظ'],
+])('tells an answer of %s (%s) as what it is', async (status, code, text) => {
+  await open();
+  vi.spyOn(kongApi, 'post').mockRejectedValue(refuse(status, code));
+  await edit();
+  write('سبب التسجيل أو التعديل', 'قياس');
+  press('حفظ التعديل');
+  expect(await screen.findByRole('alert')).toHaveTextContent(text);
+});
+
+it.each([['the list', list + '?limit=500', 'تعذّر جلب أصول المزرعة'], ['the asset', list + '/a-1', 'تعذّر جلب الأصل']])(
+  'says that %s could not be read, and reads it again', async (_name, url, text) => {
+    signIn('owner');
+    let reads = 0;
+    vi.spyOn(kongApi, 'get').mockImplementation(async at => {
+      if (at === url && reads++ === 0) throw new Error('network');
+      return { data: at === list + '/a-1' ? detail : { assets: [pump], truncated: false } };
+    });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><FarmAssets equipment={equipment} /></QueryClientProvider>);
+    press('أصول المزرعة: الآبار والمضخات والرشاشات والخطوط والمباني');
+    write('المزرعة', 'north');
+    if (url.endsWith('a-1')) await show();
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(screen.queryByText(/لا أصول مسجلة|جارٍ جلب/)).not.toBeInTheDocument();
+    press('إعادة الجلب');
+    if (!url.endsWith('a-1')) await show();
+    expect(await screen.findByText('ما رُكّب يختلف عن التصميم.')).toBeInTheDocument();
+  });
+
+it('a register the service now refuses is not shown any longer', async () => {
+  const stored = await open();
+  await show();
+  await screen.findByText('ما رُكّب يختلف عن التصميم.');
+  vi.spyOn(kongApi, 'get').mockRejectedValue(refuse(403, 'farm_access_denied'));
+  await stored.reread();
+  expect(await screen.findByRole('alert')).toHaveTextContent('لا صلاحية لك على هذه المزرعة.');
+  expect(screen.queryByRole('button', { name: pump.name })).not.toBeInTheDocument();
+});
+
+it('another farm shows its own assets and none of the form typed for the first', async () => {
+  await open();
+  await screen.findByRole('button', { name: pump.name });
+  press('أصل جديد');
+  write('الاسم', 'للشمال');
+  write('المزرعة', 'south');
+  expect(await screen.findByRole('button', { name: 'بئر الجنوب' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: pump.name })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('تسجيل أصل')).not.toBeInTheDocument();
+});
+
+it('shows the newest record first, keeps the earlier ones and says where a list is cut', async () => {
+  const design = (n: number) => ({ ...detail.designs[0], design: { specification_id: 'd-' + n }, source_reference: 'مخطط ' + n });
+  const same = { ...installed, version: 2, difference_reason: null, design_comparison: { result: 'some_compared_match', measured: 2, compared: 1 },
+    comparison: [{ key: 'flow_lps', status: 'matches', design: 12345678, as_built: 12345679, difference: 0.30000000000000004 }] };
+  await open({ one: { ...detail, designs: [design(1), design(2)], designs_truncated: true, as_built: [installed, same], as_built_truncated: true, revisions_truncated: true } });
+  await show();
+  const newer = await screen.findByText('ما أمكنت مقارنته من الكميات مطابق، وبعض ما قيس لا يذكره التصميم.');
+  const earlier = screen.getByText('ما رُكّب يختلف عن التصميم.');
+  expect(newer.closest('details')).toBeNull();
+  expect(earlier.closest('details')).toHaveTextContent('النسخ السابقة');
+  expect(newer.closest('div')).toHaveTextContent(/12345678.*12345679.*0\.3(?!0)/);
+  expect(screen.getByText(/الأحدث تسجيلًا/)).toHaveTextContent('مخطط 2');
+  for (const said of [/أحدث مئة تصميم/, /أحدث مئة نسخة/, /أحدث مئة تعديل/]) expect(screen.getByText(said)).toBeInTheDocument();
+});
+
+it.each([
+  ['no_design', 'سُجّل بلا تصميم محفوظ، فلم يُقارَن بشيء.'],
+  ['nothing_compared', 'لا شيء مما قيس مذكور في التصميم، فلم تُقارَن أي كمية.'],
+  ['all_compared_match', 'كل الكميات المقيسة مطابقة للتصميم.'],
+  ['a_new_result', 'نتيجة المقارنة غير معروفة.'],
+])('says %s in its own words, and a missing value is a dash', async (result, text) => {
+  await open({ one: { ...detail, as_built: [{ ...installed, design_comparison: { result, measured: 1, compared: 0 },
+    comparison: [{ key: 'flow_lps', status: 'design_unknown', design: null, as_built: 17 }] }] } });
+  await show();
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.getByRole('rowheader', { name: 'التدفق (ل/ث)' }).closest('tr')).toHaveTextContent(/—.*17.*التصميم لا يذكر قيمته/);
+});
+
+it('sends a change and a registration once while the answer is awaited, and warns before retiring', async () => {
+  await open();
+  let answer: (value: unknown) => void = () => {};
+  const post = vi.spyOn(kongApi, 'post').mockImplementation(() => new Promise(resolve => { answer = resolve as typeof answer; }));
+  await edit();
+  expect(screen.queryByText(/لا يعود إلى الخدمة/)).not.toBeInTheDocument();
+  write('الحالة', 'retired');
+  expect(screen.getByText(/لا يعود إلى الخدمة/)).toBeInTheDocument();
+  write('سبب التسجيل أو التعديل', 'تلف');
+  press('حفظ التعديل');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'حفظ التعديل' })).toBeDisabled());
+  press('حفظ التعديل');
+  await act(async () => { answer({ data: { ...detail, revision: 2 } }); });
+  expect(post).toHaveBeenCalledOnce();
+  await waitFor(() => expect(screen.queryByLabelText('تعديل الأصل')).not.toBeInTheDocument());
+  press('أصل جديد');
+  write('الاسم', 'مضخة ٢');
+  write('سبب التسجيل أو التعديل', 'جديدة');
+  press('تسجيل الأصل');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'تسجيل الأصل' })).toBeDisabled());
+  press('تسجيل الأصل');
+  await act(async () => { answer({ data: { ...detail, name: 'مضخة ٢' } }); });
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(await screen.findByText('سُجّل الأصل: مضخة ٢.')).toBeInTheDocument();
+});
+
+it('links a record of the irrigation register only by an id that register can hold', async () => {
+  await open({ assets: [] });
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: detail });
+  await screen.findByText('لا أصول مسجلة لهذه المزرعة.');
+  press('أصل جديد');
+  write('نوع الأصل', 'well');
+  write('الاسم', 'بئر ١');
+  write('سبب التسجيل أو التعديل', 'أول');
+  const kinds = within(screen.getByLabelText('السجل الموجود لهذا الأصل')).getAllByRole('option').map(o => (o as HTMLOptionElement).value);
+  expect(kinds).toEqual(['', 'well', 'hydraulic_node']);
+  write('السجل الموجود لهذا الأصل', 'well');
+  write('معرّف السجل', 'WELL-12');
+  expect(screen.getByText(/ليس بصيغة سجل الري/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'تسجيل الأصل' })).toBeDisabled();
+  const id = '3F2504E0-4f89-41d3-9a0c-0305e82c3301';
+  fireEvent.change(screen.getByLabelText(/^معرّف السجل/), { target: { value: ` ${id} ` } });
+  press('تسجيل الأصل');
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(post.mock.calls[0][1]).toMatchObject({ kind: 'well', reference: { type: 'well', id } });
+  await waitFor(() => expect(screen.queryByLabelText('تسجيل أصل')).not.toBeInTheDocument());
+});
+
+it.each([
+  ['were not read yet', <FarmAssets />, 'جارٍ جلب المعدّات…'],
+  ['could not be read', <FarmAssets equipmentFailed />, 'تعذّر جلب المعدّات'],
+  ['are none', <FarmAssets equipment={[]} />, 'لا معدّات مسجلة'],
+])('says when the equipment records %s', async (_name, card, text) => {
+  await open({ card });
+  await screen.findByRole('button', { name: pump.name });
+  press('أصل جديد');
+  write('السجل الموجود لهذا الأصل', 'equipment');
+  expect(within(screen.getByLabelText('المعدّة')).getAllByRole('option').map(o => o.textContent)).toEqual([text]);
 });

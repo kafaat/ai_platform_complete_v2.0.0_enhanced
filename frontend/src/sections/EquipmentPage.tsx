@@ -413,7 +413,7 @@ function EquipmentSession() {
         </Card>
       )}
 
-      <Card><FarmAssets equipment={equipment} /></Card>
+      <Card><FarmAssets equipment={data} equipmentFailed={isError} /></Card>
     </div>
   );
 }

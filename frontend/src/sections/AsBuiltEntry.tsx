@@ -3,13 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFarms } from '../hooks/useApi';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import {
-  BUTTON, FIELD, KIND, QUANTITY, UNIT, amount, farmPath, point, refusal, refused, shown, when,
+  BUTTON, FIELD, KIND, QUANTITY, UNIT, amount, answered, farmPath, issued, point, refusal, shown, unread, when,
   type AsBuilt, type Asset, type Design, type Detail, type Geometry,
 } from '../lib/farmAssets';
 import { inspectionScope, inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
 import { normalizeRole } from '../lib/permissions';
 import { refusalCode, sessionGet, sessionPost } from '../lib/sessionRequests';
-import { AsBuiltVersion, Quantity } from './AsBuiltVersion';
+import { AsBuiltVersion, Quantity, ReadFailed } from './AsBuiltVersion';
 
 type Evidence = { field_id: string; task_id: string; version: number };
 type Handoff = { evidence_approved?: boolean; approved_evidence?: { version: number | null } | null };
@@ -24,13 +24,12 @@ type Sent = Map<string, number>;
 
 /** A refusal that names quantities, in the words of the form. */
 function named(error: unknown): string | undefined {
-  const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response;
-  const detail = response?.data?.detail as { code?: string; keys?: string[]; differences?: { key: string }[] } | undefined;
+  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail as { code?: string; keys?: string[]; differences?: { key: string }[] } | undefined;
   const names = (keys: string[] = []) => keys.map(key => key === 'geometry' ? 'الموقع' : QUANTITY[key]?.[0] ?? key).join('، ');
   if (detail?.code === 'difference_reason_required')
     return 'يختلف عن التصميم: ' + names(detail.differences?.map(d => d.key)) + '. اكتب سبب الاختلاف.';
   if (detail?.code === 'measurement_unit') return 'وحدة القياس لا تطابق التصميم: ' + names(detail.keys) + '.';
-  return response?.status === 422 && refusalCode(error) === undefined ? 'لم يُسجَّل: في النموذج قيمة لا يقبلها السجل.' : undefined;
+  return undefined;
 }
 
 type Place = { context: InspectionScope; farmId: string; evidence: Evidence; sent: Sent };
@@ -43,10 +42,6 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
     queryKey: key, enabled: inspectionSessionMatches(context), retry: false, gcTime: 0,
     queryFn: ({ signal }) => sessionGet<Detail>(context, path, signal),
   });
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [place, setPlace] = useState({ lon: '', lat: '' });
-  const [reason, setReason] = useState('');
   const record = useMutation({
     mutationFn: async ({ body, version }: { body: AsBuiltRecord; version: number }) => {
       const content = JSON.stringify([context.session, farmId, assetId, body]);
@@ -57,7 +52,7 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
         sent.delete(content);
         return asset.as_built.find(v => v.version === expected_version + 1);
       } catch (error) {
-        if (refusalCode(error) ?? named(error)) sent.delete(content);
+        if (answered(error)) sent.delete(content);
         throw error;
       }
     },
@@ -67,16 +62,31 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
         cache.invalidateQueries({ queryKey: ['farm-assets', context.scope, farmId] })]);
     },
   });
-  if (query.isError) return <p role="alert">{refused(query.error) ?? 'تعذّر جلب الأصل'}</p>;
-  const asset = query.data;
-  if (!asset) return <p>جارٍ جلب الأصل…</p>;
   if (record.isSuccess) return <>
     <p role="status">سُجّل ما رُكّب.</p>
     {record.data && <AsBuiltVersion version={record.data} />}
   </>;
+  if (query.isError && unread(query)) return <ReadFailed query={query}>تعذّر جلب الأصل</ReadFailed>;
+  if (!query.data) return <p>جارٍ جلب الأصل…</p>;
+  return <>
+    {query.isError && <ReadFailed query={query}>تعذّر تحديث بيانات الأصل. المعروض آخر ما جُلب.</ReadFailed>}
+    <EntryFields asset={query.data} evidence={evidence} record={record} />
+  </>;
+}
 
-  const design: Design | undefined = chosen === null
-    ? asset.designs[asset.designs.length - 1] : asset.designs.find(d => d.design.specification_id === chosen);
+type Recording = { isPending: boolean; isError: boolean; error: unknown; mutate: (request: { body: AsBuiltRecord; version: number }) => void };
+const newest = (asset: Detail): Design | undefined => asset.designs[asset.designs.length - 1];
+
+function EntryFields({ asset, evidence, record }: { asset: Detail; evidence: Evidence; record: Recording }) {
+  const latest: AsBuilt | undefined = asset.as_built[asset.as_built.length - 1];
+  // As the form was opened: what is read later must not change what the typed values are said about.
+  const [opened, setOpened] = useState({ evidence, version: latest?.version ?? 0, design: newest(asset) });
+  const [design, setDesign] = useState(opened.design);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [place, setPlace] = useState({ lon: '', lat: '' });
+  const [reason, setReason] = useState('');
+  const known = (d: Design) => d.design.specification_id === design?.design.specification_id;
+  const designs = !design || asset.designs.some(known) ? asset.designs : [design, ...asset.designs];
   const designed = Object.keys(design?.quantities ?? {})
     .filter(name => typeof (design?.quantities[name] ?? 0) === 'number');
   const others = Object.keys(QUANTITY).filter(name => !(name in (design?.quantities ?? {})));
@@ -87,12 +97,14 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
     .map(([name, value]) => [name, { value: value as number, ...(designed.includes(name) ? {} : { unit: UNIT[name] }) }]));
   const complete = geometry !== undefined && typed.every(([, value]) => value !== undefined) &&
     (geometry !== null || Object.keys(measurements).length > 0);
-  const latest: AsBuilt | undefined = asset.as_built[asset.as_built.length - 1];
   const submit = () => {
     if (!complete) return;
-    record.mutate({ version: latest?.version ?? 0, body: {
+    // Another version is followed only once the service has named it and it was read.
+    const version = refusalCode(record.error) === 'as_built_version_conflict' ? latest?.version ?? 0 : opened.version;
+    setOpened({ ...opened, version });
+    record.mutate({ version, body: {
       design: design ? { specification_id: design.design.specification_id, digest: design.design.digest } : null,
-      measurements, geometry, difference_reason: reason.trim() || null, evidence,
+      measurements, geometry, difference_reason: reason.trim() || null, evidence: opened.evidence,
     } });
   };
   const input = (name: string) => <label key={name} className="block"><Quantity name={name} />
@@ -105,10 +117,13 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
     <fieldset disabled={record.isPending} className="flex flex-col gap-2">
       {latest && <p>آخر نسخة مسجلة: {latest.version} · {when(latest.recorded_at)}. يُحفظ هذا القياس نسخة جديدة، وتبقى السابقة.</p>}
       <label className="block">التصميم الذي يُقارَن به <select className={FIELD} value={design?.design.specification_id ?? ''}
-        onChange={e => setChosen(e.target.value)}>
+        onChange={e => setDesign(designs.find(d => d.design.specification_id === e.target.value))}>
         <option value="">لا تصميم معروف</option>
-        {[...asset.designs].reverse().map(d => <option key={d.design.specification_id} value={d.design.specification_id}>
-          {d.source_reference} · {when(d.observed_at)}</option>)}</select></label>
+        {[...designs].reverse().map(d => <option key={d.design.specification_id} value={d.design.specification_id}>
+          {d.source_reference} · {issued(d.observed_at)}</option>)}</select></label>
+      {asset.designs_truncated && <p role="status">تظهر أحدث مئة تصميم فقط.</p>}
+      {newest(asset)?.design.specification_id !== opened.design?.design.specification_id &&
+        <p role="status">سُجّل تصميم أحدث منذ فتح النموذج. اختره إن كان هو المقصود.</p>}
       <p>اكتب ما قيس في هذا التفتيش فقط. الخانة الفارغة تُسجَّل «لم يُقَس»، ولا تُعدّ مطابقة.</p>
       {designed.map(input)}
       <details open={designed.length === 0}><summary>كميات لا يذكرها التصميم</summary>
@@ -123,7 +138,7 @@ function EntryForm({ context, farmId, assetId, evidence, sent }: Place & { asset
         </div>}
       <label className="block">سبب الاختلاف عن التصميم، إن وُجد <textarea className={FIELD} value={reason} maxLength={2000}
         onChange={e => setReason(e.target.value)} /></label>
-      <button type="submit" className={BUTTON} disabled={!complete || query.isFetching}>تسجيل ما رُكّب</button>
+      <button type="submit" className={BUTTON} disabled={!complete}>تسجيل ما رُكّب</button>
     </fieldset>
     {record.isError && <p role="alert">{named(record.error) ?? refusal(record.error)}</p>}
   </form>;
@@ -136,11 +151,12 @@ function Assets({ context, farmId, evidence, sent }: Place) {
     enabled: inspectionSessionMatches(context), retry: false, gcTime: 0,
     queryFn: ({ signal }) => sessionGet<{ assets: Asset[]; truncated: boolean }>(context, farmPath(farmId) + '?limit=500', signal),
   });
-  if (list.isError) return <p role="alert">{refused(list.error) ?? 'تعذّر جلب أصول المزرعة'}</p>;
+  if (list.isError && unread(list)) return <ReadFailed query={list}>تعذّر جلب أصول المزرعة</ReadFailed>;
   if (!list.data) return <p>جارٍ جلب أصول المزرعة…</p>;
   const live = list.data.assets.filter(a => a.status !== 'retired');
   if (live.length === 0) return <p>لا أصول في هذه المزرعة. تُسجَّل الأصول من صفحة المعدّات.</p>;
   return <>
+    {list.isError && <ReadFailed query={list}>تعذّر تحديث قائمة الأصول. المعروض آخر ما جُلب.</ReadFailed>}
     <label className="block">الأصل المفتَّش <select className={FIELD} value={assetId} onChange={e => setAssetId(e.target.value)}>
       <option value="">اختر الأصل</option>
       {live.map(a => <option key={a.asset_id} value={a.asset_id}>{KIND[a.kind]} · {a.name}</option>)}</select></label>
@@ -158,8 +174,8 @@ function Entry({ context, fieldId, taskId, sent }: { context: InspectionScope; f
     queryFn: ({ signal }) => sessionGet<Handoff>(context, '/api/v1/field-tasks/fields/' + encodeURIComponent(fieldId)
       + '/tasks/' + encodeURIComponent(taskId) + '/handoff', signal),
   });
-  if (handoff.isError) return <p role="alert">تعذّر جلب نتيجة التفتيش</p>;
-  if (farms.isError) return <p role="alert">تعذّر جلب المزارع</p>;
+  if (handoff.isError && unread(handoff)) return <ReadFailed query={handoff}>تعذّر جلب نتيجة التفتيش</ReadFailed>;
+  if (farms.isError && !farms.data) return <p role="alert">تعذّر جلب المزارع</p>;
   if (!handoff.data || !farms.data) return <p>جارٍ جلب نتيجة التفتيش…</p>;
   const version = handoff.data.evidence_approved === true ? handoff.data.approved_evidence?.version : null;
   if (!version) return <p>لا يُسجَّل ما رُكّب إلا من نتيجة تفتيش معتمدة.</p>;

@@ -1,4 +1,4 @@
-import { refusalCode, western } from './sessionRequests';
+import { western } from './sessionRequests';
 
 /** What the asset screens share: the register's words, its answers and how a place is typed. */
 export const KIND = {
@@ -47,8 +47,8 @@ export const RESULT: Record<string, string> = {
   no_design: 'سُجّل بلا تصميم محفوظ، فلم يُقارَن بشيء.',
   nothing_compared: 'لا شيء مما قيس مذكور في التصميم، فلم تُقارَن أي كمية.',
   differs: 'ما رُكّب يختلف عن التصميم.',
-  some_compared_match: 'ما أمكنت مقارنته مطابق، وبعض ما قيس لا يذكره التصميم.',
-  all_compared_match: 'كل ما قيس مطابق للتصميم.',
+  some_compared_match: 'ما أمكنت مقارنته من الكميات مطابق، وبعض ما قيس لا يذكره التصميم.',
+  all_compared_match: 'كل الكميات المقيسة مطابقة للتصميم.',
 };
 /** Units of the same quantities as the service stores them for one the design does not name. */
 export const UNIT: Record<string, string> = {
@@ -75,19 +75,54 @@ export const REFUSAL: Record<string, string> = {
   design_not_found: 'لم يُعثر على التصميم في هذه المزرعة.',
   design_reference_mismatch: 'تغيّر التصميم منذ فتحه. أعد فتح الأصل.',
   design_not_for_asset: 'هذا التصميم لأصل آخر.',
+  asset_not_found: 'الأصل غير موجود في هذه المزرعة.',
+  changed_concurrently: 'تغيّرت بيانات مرتبطة أثناء الحفظ، فلم يُحفظ شيء. أعد المحاولة.',
+  value_refused: 'لم يُحفظ: في النموذج قيمة لا يقبلها السجل.',
   permission_denied: 'دورك لا يسمح بهذا الإجراء.',
   account_inactive_or_role_changed: 'حسابك موقوف أو تغيّر دوره. سجّل الدخول من جديد.',
 };
 
-export const refused = (error: unknown): string | undefined => REFUSAL[refusalCode(error) ?? ''];
+const responseOf = (error: unknown) =>
+  (error as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response;
+
+/** Whether the service said no. After any other failure, a 503 too, the change may have been stored. */
+export function answered(error: unknown): boolean {
+  const status = responseOf(error)?.status ?? 0;
+  return status >= 400 && status < 500 && status !== 408;
+}
+
+/** The name a refusal carries: the whole detail, or its `code` or `error`. */
+function codeOf(error: unknown): string {
+  const detail = responseOf(error)?.data?.detail as string | { code?: unknown; error?: unknown } | null | undefined;
+  const code = typeof detail === 'string' ? detail : detail?.code ?? detail?.error;
+  return typeof code === 'string' ? code : '';
+}
+
+/** The refusal in the reader's words, or undefined when the service did not answer. */
+export function refused(error: unknown, words: Record<string, string> = {}): string | undefined {
+  if (!answered(error)) return undefined;
+  const [code, status] = [codeOf(error), responseOf(error)?.status];
+  return words[code] ?? REFUSAL[code] ?? (/[\u0600-\u06ff]/.test(code) ? code
+    : status === 422 ? REFUSAL.value_refused : `رفض الخادم الطلب (${status}).`);
+}
 export const refusal = (error: unknown) => refused(error) ?? 'تعذّر تأكيد الحفظ. راجع السجل قبل المحاولة مجددًا.';
+
+/** A read with nothing to show: none came yet, or the service now refuses it. When only the last read
+ *  was lost, what came before stays on the page, and so does an open form. */
+export const unread = (query: { data?: unknown; error: unknown }) => query.data === undefined || answered(query.error);
 
 export const FIELD = 'mt-1 block w-full max-w-md rounded border bg-white px-2 py-1';
 export const BUTTON = 'self-start rounded border px-3 py-1 disabled:opacity-50';
 export const when = (value: string) => new Date(value).toLocaleString('ar');
 export const farmPath = (farmId: string) => '/api/v1/field-tasks/farms/' + encodeURIComponent(farmId) + '/assets';
+/** The day a drawing was issued is kept as midnight UTC, and is the same day everywhere. */
+export const issued = (value: string) => {
+  const at = new Date(value);
+  return at.getTime() % 86_400_000 === 0 ? at.toLocaleDateString('ar', { timeZone: 'UTC' }) : when(value);
+};
+// Twelve digits: all that a form takes for a usual quantity, without the noise of a subtraction.
 export const shown = (value: unknown) => value === null || value === undefined ? '—'
-  : typeof value === 'number' ? String(Number(value.toPrecision(7))) : String(value);
+  : typeof value === 'number' ? String(Number(value.toPrecision(12))) : String(value);
 
 /** The number as typed, null for an empty box, undefined while it is not a number. */
 export function amount(text: string): number | null | undefined {
