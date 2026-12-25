@@ -243,6 +243,13 @@ paths = ['''^tests_v9/test_redis_password_wiring\.py$''']
 regexes = ['''^_PASSWORD = "5f0c9e1ab3d24c7e8f6a1b2c3d4e5f60"$''']
 
 [[rules.allowlists]]
+description = "Reviewed prefix of a random per-run test key (06fe18f1), only its exact test assignment"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^tests_v9/test_farm180_irrigation_journey_live_pg\.py$''']
+regexes = ['''^JWT_SECRET = "farm180\-journey\-"$''']
+
+[[rules.allowlists]]
 description = "Reviewed consumer token-revocation fixture (2f551db3), only its exact test assignment"
 condition = "AND"
 regexTarget = "match"

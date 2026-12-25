@@ -741,14 +741,15 @@ def test_a_sealed_run_is_the_sum_of_its_openings():
 
     openings = [
         _opening(1, 90, depletion_before_mm=20.0, applied_balance_depletion_mm=16.4),
-        _opening(3, 60, depletion_before_mm=16.4, applied_balance_depletion_mm=14.0),
+        # As the ledger books it: on the same day each opening finds the same balance.
+        _opening(3, 60, depletion_before_mm=20.0, applied_balance_depletion_mm=17.6),
     ]
     whole, booking = build_automatic_run_evidence(
         openings, signed_openings=4, end_reason="field_rained_since"
     )
     assert (whole.applied_volume_m3, whole.planned_depth_mm) == (150, 20)
     assert whole.actual_depth_mm == pytest.approx(7.5) == booking["applied_depth_mm"]
-    assert (whole.depletion_before_mm, whole.depletion_after_mm) == (20.0, 14.0)
+    assert (whole.depletion_before_mm, whole.depletion_after_mm) == (20.0, pytest.approx(14.0))
     assert whole.expected_depletion_after_mm is None
     assert whole.reason_codes == [
         "NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT",

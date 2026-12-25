@@ -225,7 +225,11 @@ pass asks again for 7 days after its last opening was recorded. A run that opene
 the daily "no irrigation today" used to replace what the meter had booked that day. Water below the sum
 booked for that day, by automatic runs and verified manual ones, is now refused (409,
 `irrigation_below_measured_water`) with the booked depth. Who knows the meter is wrong states the day's
-depletion instead, and is believed. A report sent before the run is booked is added to, as before.
+depletion instead, and is believed. 
+**A day a person already reported stays theirs, as before.** Metered water that is measured after that report is
+kept as `persisted` and not booked (`ledger_day_owned_by_another_writer`): the field is held as
+`volume_untracked` until somebody states its depletion, and the learning loop is not told of the run. "No
+irrigation today" is therefore a statement for a day that is over, or on which no run is still to open.
 
 Limits, stated so that nobody relies on more:
 

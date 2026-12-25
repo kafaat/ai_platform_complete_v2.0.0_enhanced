@@ -240,6 +240,12 @@ def build_automatic_run_evidence(
     reasons = ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
     if depth == 0:
         reasons.append("NO_MEASURED_WATER_APPLIED")
+    # Each booking takes its own water from the balance it found, which holds none of the other
+    # openings of that day: the run's balance is the first one's less all of it.
+    after = None
+    if all(None not in (e.depletion_before_mm, e.depletion_after_mm) for e in proved):
+        stored = math.fsum(e.depletion_before_mm - e.depletion_after_mm for e in proved)
+        after = max(0.0, first.depletion_before_mm - stored)
     if end_reason != RUN_COMPLETED:
         reasons.append(f"RUN_ENDED_EARLY:{end_reason}")
     payload = {
@@ -248,6 +254,7 @@ def build_automatic_run_evidence(
         "planned_depth_mm": plan.planned_depth_mm * signed_openings,
         "actual_depth_mm": depth,
         "depletion_before_mm": first.depletion_before_mm,
+        "depletion_after_mm": after,
         "applied_volume_m3": volume,
         "volume_quality": quality,
         "source_digests": digests,

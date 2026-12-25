@@ -1880,7 +1880,11 @@ class SealedRun:
                 "operation_type": "automatic_irrigation",
                 "constraints": run.terms,
                 "execution_request": run.openings[0] if run.openings else None,
-                "automatic_run": {"ended_at": run.ended, "openings": run.openings},
+                "automatic_run": {
+                    "ended_at": run.ended,
+                    "openings": run.openings,
+                    "opening_count": run.count,
+                },
             }
 
         monkeypatch.setattr(well.rt, "_read_plan_state", owner_says)
@@ -2609,6 +2613,50 @@ async def test_a_finished_run_is_learned_from_once_and_as_a_whole(sealed_run, we
     assert [tuple(row) for row in closed] == [(True, False)]
 
 
+async def _balance_before(well, depletion_mm) -> None:
+    """The daily worker's own row of the day before, so that a booking has a balance to change."""
+    from api.water_ledger_auto import AUTO_CREATED_BY
+
+    await well.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", well.field_id)
+    await well.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, created_by,"
+        " decision, created_at) VALUES ($1::uuid, $2, $3, $4, $5, 'auto:daily_balance',"
+        " now() - interval '1 day')",
+        well.tenant,
+        well.field_id,
+        _today() - dt.timedelta(days=2),
+        depletion_mm,
+        AUTO_CREATED_BY,
+    )
+
+
+async def _booked_mm(well) -> list[float]:
+    rows = await well.admin.fetch(
+        "SELECT (payload ->> 'infiltrated_depth_mm')::float8 AS mm"
+        " FROM irrigation_water_ledger_reconciliations"
+        " WHERE field_id = $1 AND status = 'reconciled'",
+        well.field_id,
+    )
+    return [row["mm"] for row in rows]
+
+
+async def test_the_balance_after_a_run_holds_the_water_of_every_opening(sealed_run, well):
+    run = sealed_run
+    await _balance_before(well, 20.0)
+    await run.start()
+    await run.opens(_ago(60), m3=41)
+    assert await run.passes() == {"opening_asked": 1}
+    await run.opens(_ago(30), m3=38)
+    assert await run.passes() == {"ended": 1}
+    await well.sweep()
+    (event,) = await _completions(run)
+    _, (kept,) = await _learned(run, event)
+    first, second = await _booked_mm(well)
+    assert min(first, second) > 1
+    assert kept["depletion_before_mm"] == pytest.approx(20.0)
+    assert kept["depletion_after_mm"] == pytest.approx(20.0 - first - second)
+
+
 async def test_what_a_stopped_run_did_not_deliver_is_not_blamed_on_the_valve(sealed_run, well):
     run = sealed_run
     await run.start()
@@ -2625,6 +2673,8 @@ async def test_what_a_stopped_run_did_not_deliver_is_not_blamed_on_the_valve(sea
 
 
 async def test_a_run_is_not_learned_from_until_all_its_water_is_measured(sealed_run, well):
+    from api.platform_runtime import tenant_connection
+
     run = sealed_run
     await run.start()
     await run.opens(_ago(60), m3=41)
@@ -2635,6 +2685,9 @@ async def test_a_run_is_not_learned_from_until_all_its_water_is_measured(sealed_
     assert (await run.ended())[0] == "opening_not_measured"
     await well.sweep()
     assert await _completions(run) == []
+    async with tenant_connection(well._user()) as conn:  # nor by whoever asks for it by name
+        said = {"plan_id": run.plan_id, "tenant_id": well.tenant, "state": await run.state()}
+        assert not await well.rt._emit_run_completion(conn, **said, now=dt.datetime.now(dt.UTC))
     await well.metered(second - 2 * MIN, second + 15 * MIN, 39)  # the meter was off the network
     for _ in range(2):
         await well.sweep()
@@ -3463,6 +3516,8 @@ async def test_water_the_balance_cannot_take_was_measured_all_the_same(sealed_ru
     await well.sweep()
     assert await _balance(well.ctx) == (80, 0, 920), "the well knows what flowed"
     assert (await _refused_request(well))[1] == "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED"
+    assert await _completions(run) == [], "nor is a run learned from that no balance holds"
+    await _person_posts(well, _today(), irrigation_mm=0)  # the day never held that water
 
 
 async def test_a_pass_that_read_the_run_before_its_next_opening_does_not_end_it_open(

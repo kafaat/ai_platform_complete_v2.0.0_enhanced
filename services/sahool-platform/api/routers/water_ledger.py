@@ -95,14 +95,14 @@ async def _refuse_less_than_booked(conn, user, field_id: str, norm: dict, column
     booked = await conn.fetchval(
         BOOKED_WATER_OF_DAY_SQL, str(user.tenant_id), field_id, norm["ledger_date"]
     )
-    if (norm["irrigation_mm"] or 0) + 1e-3 < booked:
+    if (norm["irrigation_mm"] or 0) + 5e-3 + 1e-9 < booked:  # as told: to the hundredth
         raise HTTPException(
             status_code=409,
             detail={
                 "error": "irrigation_below_measured_water",
                 "booked_mm": round(booked, 2),
                 "message_ar": (
-                    f"سُجِّل لهذا اليوم ريٌّ مقيس قدره {booked:.1f} مم، ولا يُستبدَل برقمٍ أقلّ. "
+                    f"سُجِّل لهذا اليوم ريٌّ مقيس قدره {booked:.2f} مم، ولا يُستبدَل برقمٍ أقلّ. "
                     "إن رُوي الحقل زيادةً عليه فأدخِل مجموع اليوم كلّه، وإن كان القياس خطأً فأدخِل "
                     "استنزاف اليوم المقيس."
                 ),
