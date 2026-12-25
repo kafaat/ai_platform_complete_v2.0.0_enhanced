@@ -1171,7 +1171,7 @@
     },
     {
       "kind": "router",
-      "line": 67,
+      "line": 69,
       "module": "services.sahool-platform.api.routers.farm_operations_ledger",
       "node_id": "services.sahool-platform.api.routers.farm_operations_ledger:router",
       "route_count": 12,
@@ -1360,7 +1360,7 @@
     },
     {
       "kind": "router",
-      "line": 49,
+      "line": 56,
       "module": "services.sahool-platform.api.routers.harvest_traceability",
       "node_id": "services.sahool-platform.api.routers.harvest_traceability:router",
       "route_count": 6,
@@ -1801,7 +1801,7 @@
     },
     {
       "kind": "router",
-      "line": 67,
+      "line": 57,
       "module": "services.sahool-platform.api.routers.recommendations",
       "node_id": "services.sahool-platform.api.routers.recommendations:router",
       "route_count": 8,
@@ -3145,7 +3145,7 @@
     },
     {
       "expression": "nutrients.router",
-      "line": 332,
+      "line": 342,
       "module": "services/sahool-platform/tests/test_nutrient_4r.py",
       "prefix": null,
       "resolved": false,
@@ -3154,7 +3154,7 @@
     },
     {
       "expression": "nutrients.router",
-      "line": 481,
+      "line": 491,
       "module": "services/sahool-platform/tests/test_nutrient_4r.py",
       "prefix": null,
       "resolved": false,
@@ -3468,7 +3468,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "0cb65e7648858f78895fe7529510231a5430c213ef8653989a01a0be107de7c0",
+  "inventory_sha256": "8f11390ecba734a50b1d4cfdaf2fa9661a2d9af99983213f230a476622d106a7",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -4444,7 +4444,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 67,
+      "line": 69,
       "module": "services.sahool-platform.api.routers.farm_operations_ledger",
       "node_id": "services.sahool-platform.api.routers.farm_operations_ledger:router",
       "route_count": 12,
@@ -4654,7 +4654,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 49,
+      "line": 56,
       "module": "services.sahool-platform.api.routers.harvest_traceability",
       "node_id": "services.sahool-platform.api.routers.harvest_traceability:router",
       "route_count": 6,
@@ -5144,7 +5144,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 67,
+      "line": 57,
       "module": "services.sahool-platform.api.routers.recommendations",
       "node_id": "services.sahool-platform.api.routers.recommendations:router",
       "route_count": 8,
@@ -6332,7 +6332,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_nutrient_4r.py",
-      "line": 332,
+      "line": 342,
       "module": "services.sahool-platform.tests.test_nutrient_4r",
       "source": null,
       "target_expression": "nutrients.router"
@@ -6340,7 +6340,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_nutrient_4r.py",
-      "line": 481,
+      "line": 491,
       "module": "services.sahool-platform.tests.test_nutrient_4r",
       "source": null,
       "target_expression": "nutrients.router"

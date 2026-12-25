@@ -14,16 +14,16 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '2443ac3910fe6b82068516d1537da0d139944e8ddd33a6ca5eaaee2aeff02c03';
+export const PLATFORM_CATALOG_FINGERPRINT = '36394afbefa11e4082298c1adcbc6eb15b1f8faaa8607bdb4c4631cff558ad39';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
-  "capabilities": 857,
+  "capabilities": 856,
   "capabilities_approval_gated": 6,
   "capabilities_field_scoped": 101,
-  "capabilities_idempotent": 81,
+  "capabilities_idempotent": 82,
   "capabilities_season_scoped": 10,
-  "capabilities_tenant_scoped": 483,
+  "capabilities_tenant_scoped": 482,
   "components": 37,
   "cross_service_duplicate_method_paths": 12,
   "duplicate_groups_classified": 12,
@@ -270,7 +270,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "consumed"
   },
   {
-    "capabilityCount": 516,
+    "capabilityCount": 515,
     "domain": "platform-core",
     "id": "sahool-platform",
     "tested": true,

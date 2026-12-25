@@ -2,13 +2,13 @@
   "checksums_file": "release/FILE_CHECKSUMS.sha256",
   "components": {
     "component_file_counts": {
-      "frontend": 900,
+      "frontend": 905,
       "grafana": 5,
-      "migrations": 365,
-      "mobile": 671,
+      "migrations": 373,
+      "mobile": 674,
       "prometheus": 3,
       "scripts": 546,
-      "services": 2569,
+      "services": 2570,
       "shared": 223,
       "tests": 188
     }
@@ -35,7 +35,7 @@
     "shared/runtime_worker_contracts.py",
     "scripts/workers/run_phase_runtime_worker.sh"
   ],
-  "file_count": 9315,
+  "file_count": 9351,
   "missing_required_assets": [],
   "release_name": "SAHOOL_PHASE12_PRODUCTION_CANDIDATE_2026.06.26-rc.16",
   "required_files": [
@@ -133,5 +133,5 @@
     "bash scripts/chaos/run_chaos_tests.sh",
     "bash scripts/recovery/recovery_smoke.sh"
   ],
-  "total_size_bytes": 129016205
+  "total_size_bytes": 129988911
 }

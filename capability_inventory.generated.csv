@@ -474,7 +474,7 @@ sahool-platform.fields.field_id.readiness,query,sahool-platform,GET /api/v1/fiel
 sahool-platform.fields.field_id.recommendations,query,sahool-platform,GET /api/v1/fields/{field_id}/recommendations,frontend,route,False
 sahool-platform.fields.field_id.rotations,mixed,sahool-platform,GET /api/v1/fields/{field_id}/rotations|POST /api/v1/fields/{field_id}/rotations,frontend,route,False
 sahool-platform.fields.field_id.season-workspace,query,sahool-platform,GET /api/v1/fields/{field_id}/season-workspace,frontend,route,False
-sahool-platform.fields.field_id.seasons,mixed,sahool-platform,GET /api/v1/fields/{field_id}/seasons|GET /api/v1/fields/{field_id}/seasons/{season_id}/state|PATCH /api/v1/fields/{field_id}/seasons/{season_id}|POST /api/v1/fields/{field_id}/seasons,frontend,route,False
+sahool-platform.fields.field_id.seasons,mixed,sahool-platform,GET /api/v1/fields/{field_id}/seasons|GET /api/v1/fields/{field_id}/seasons/{season_id}/state|PATCH /api/v1/fields/{field_id}/seasons/{season_id}|POST /api/v1/fields/{field_id}/seasons|POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation,frontend,route,False
 sahool-platform.fields.field_id.soil-lab-tests,mixed,sahool-platform,GET /api/v1/fields/{field_id}/soil-lab-tests|PATCH /api/v1/fields/{field_id}/soil-lab-tests/{test_id}|POST /api/v1/fields/{field_id}/soil-lab-tests,frontend,route,False
 sahool-platform.fields.field_id.soil-moisture,query,sahool-platform,GET /api/v1/fields/{field_id}/soil-moisture,frontend,route,False
 sahool-platform.fields.field_id.stage-actions,query,sahool-platform,GET /api/v1/fields/{field_id}/stage-actions,frontend,route,False
@@ -527,7 +527,6 @@ sahool-platform.gis.split,command,sahool-platform,POST /api/v1/gis/split,fronten
 sahool-platform.gis.union,command,sahool-platform,POST /api/v1/gis/union,frontend,route,False
 sahool-platform.gis.validate,command,sahool-platform,POST /api/v1/gis/validate,frontend,route,False
 sahool-platform.harvest-lots,mixed,sahool-platform,GET /api/v1/harvest-lots|POST /api/v1/harvest-lots,frontend,route,False
-sahool-platform.harvest-lots.harvest_lot_id,query,sahool-platform,GET /api/v1/harvest-lots/{harvest_lot_id},frontend,route,False
 sahool-platform.harvest-lots.harvest_lot_id.custody-events,command,sahool-platform,POST /api/v1/harvest-lots/{harvest_lot_id}/custody-events,frontend,route,False
 sahool-platform.harvest-lots.harvest_lot_id.traceability,query,sahool-platform,GET /api/v1/harvest-lots/{harvest_lot_id}/traceability,frontend,route,False
 sahool-platform.high-value-crops.detail,query,sahool-platform,GET /api/v1/high-value-crops/detail,frontend,route,False
