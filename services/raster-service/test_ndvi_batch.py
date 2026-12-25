@@ -1,7 +1,10 @@
 """Current NDVI batch: service boundary, source pixels and local cache coherence."""
 
 import os
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from threading import Event
 
 import field_series
 import layer_lookup
@@ -414,3 +417,71 @@ def test_what_is_not_a_file_is_refused_before_gdal(tmp_path, layer, monkeypatch,
     with pytest.raises(layer_lookup.CogReadFailure):
         runtime._grid_from_cog({**layer, "_report_cog_io_failure": True}, "ndvi", DAY, 16)
     assert not object_store.exists_locally(str(path))
+
+
+@pytest.fixture
+def first_reading(layer, tmp_path, monkeypatch):
+    """Four readers of one unread image; ``opens`` holds the first until ``go`` is set."""
+    _write(tmp_path / "field.tif", [0.25] * 4)
+    monkeypatch.setattr(ndvi_batch, "_summaries", OrderedDict())
+    real, opens, go = rasterio.open, [], Event()
+
+    def opening(*args, **kwargs):
+        opens.append(args[0])
+        if len(opens) == 1:
+            go.wait(20)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(rasterio, "open", opening)
+    pool = ThreadPoolExecutor(4)
+
+    def ask(n):
+        return [pool.submit(copy_context().run, _read, layer) for _ in range(n)]
+
+    try:
+        yield ask, opens, go
+    finally:
+        go.set()
+        pool.shutdown()
+    assert not getattr(ndvi_batch, "_reading", None), "nobody reads, so nothing is held"
+
+
+def _until(true):
+    for _ in range(2000):
+        if true():
+            return
+        Event().wait(0.005)
+    pytest.fail("never happened")
+
+
+def test_an_image_four_requests_need_at_once_is_opened_once(first_reading):
+    ask, opens, go = first_reading
+    answers = ask(4)
+
+    def all_arrived():
+        waiting = sum(users for _, users in getattr(ndvi_batch, "_reading", {}).values())
+        return waiting == 4 or len(opens) == 4
+
+    _until(all_arrived)
+    go.set()
+    assert [a.result(10)["stats"]["mean"] for a in answers] == [0.25] * 4
+    assert len(opens) == 1
+
+
+def test_a_reader_that_hangs_keeps_the_others_only_for_the_set_time(first_reading, monkeypatch):
+    ask, opens, _ = first_reading
+    monkeypatch.setattr(ndvi_batch, "_WAIT_SECONDS", 0.05, raising=False)
+    (stuck,) = ask(1)
+    _until(lambda: opens)
+    assert [a.result(10)["stats"]["mean"] for a in ask(3)] == [0.25] * 3
+    assert not stuck.done()
+
+
+def test_a_reading_that_fails_lets_the_next_one_try(first_reading, tmp_path, layer):
+    ask, _, go = first_reading
+    sound = (tmp_path / "field.tif").read_bytes()
+    (tmp_path / "field.tif").write_bytes(b"no image")
+    go.set()
+    assert ask(1)[0].result(10) is None
+    (tmp_path / "field.tif").write_bytes(sound)
+    assert ask(1)[0].result(10)["stats"]["mean"] == 0.25

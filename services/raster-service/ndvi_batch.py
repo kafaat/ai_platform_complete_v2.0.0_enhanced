@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from threading import Lock
 from typing import Annotated
@@ -105,6 +106,41 @@ _summary_lock = Lock()
 # Prepared figures lie apart from the ones requests read: neither pushes the other out.
 _prepared: OrderedDict[str, tuple[bytes, dict[bytes, dict]]] = OrderedDict()
 _PREPARED_TENANTS = 16
+_reading: dict[bytes, tuple[Lock, int]] = {}  # images being read now, and how many need each
+_WAIT_SECONDS = 1.0
+
+
+@contextmanager
+def _one_reader(key):
+    """Requests that need the same unread image take turns, so that one opens it.
+
+    Nobody waits longer than ``_WAIT_SECONDS``: a reader that hangs on its disk must not hold the
+    few image threads with it. Whoever waited so long reads the image too.
+    """
+    if key is None:
+        yield
+        return
+    with _summary_lock:
+        turn, users = _reading.get(key) or (Lock(), 0)
+        _reading[key] = turn, users + 1
+    held = turn.acquire(timeout=_WAIT_SECONDS)
+    try:
+        yield
+    finally:
+        if held:
+            turn.release()
+        with _summary_lock:
+            turn, users = _reading.pop(key)
+            if users > 1:
+                _reading[key] = turn, users - 1
+
+
+def _live(key):
+    with _summary_lock:
+        if key in _summaries:
+            _summaries.move_to_end(key)
+            return dict(_summaries[key])
+    return None
 
 
 def _file_state(uri):
@@ -154,28 +190,30 @@ def _read_summary(layer, index, day, grid):
         raise OSError("asset unavailable")
     tenant = REQ_TENANT.get()
     key = layer_lookup._local_cache_key(layer, index, day, grid, tenant)
-    if key is not None:
-        with _summary_lock:
-            if key in _summaries:
-                _summaries.move_to_end(key)
-                return dict(_summaries[key])
+    if key is not None and (found := _live(key)):
+        return found
     ready = _prepared.get(tenant)
     if ready:
         found = ready[1].get(key or layer_lookup.stored_object_key(layer, index, day, grid, tenant))
         if found:
             return dict(found)
-    stats, alone = _measure(uri)
-    if not alone:
-        key = None
-    if stats["mean"] is None:
-        return None
-    if key is not None and key == layer_lookup._local_cache_key(layer, index, day, grid, tenant):
-        with _summary_lock:
-            _summaries[key] = tuple(stats.items())
-            _summaries.move_to_end(key)
-            if len(_summaries) > 256:
-                _summaries.popitem(last=False)
-    return stats
+    with _one_reader(key):
+        if key is not None and (found := _live(key)):
+            return found
+        stats, alone = _measure(uri)
+        if stats["mean"] is None:
+            return None
+        if (
+            key is not None
+            and alone
+            and key == layer_lookup._local_cache_key(layer, index, day, grid, tenant)
+        ):
+            with _summary_lock:
+                _summaries[key] = tuple(stats.items())
+                _summaries.move_to_end(key)
+                if len(_summaries) > 256:
+                    _summaries.popitem(last=False)
+        return stats
 
 
 def read_stats(layer, index, day, grid):
