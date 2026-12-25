@@ -241,10 +241,6 @@ irrigation today" is therefore a statement for a day that is over, or on which n
 
 Limits, stated so that nobody relies on more:
 
-- The well's reservation holds a run's volume spread evenly over its window, not the flow of its valve: two
-  valves of 240 m3/h with 187.5 m3/h reserved each may open together on a pump that gives 400
-  (`FARM180-SEALED-RUN-RESERVES-ITS-AVERAGE-FLOW-01`). Until that is checked, do not let two runs share a pump
-  that cannot feed both valves at once.
 - The window check at sealing does not count the 10 minutes in which each opening is measured. A run
   with a tight window ends as `window_over` with some of its dose not given.
 - The actuator must send a CLOSE at the end of each opening (`FEATURE_ACTUATOR_END_CLOSE`, off by
