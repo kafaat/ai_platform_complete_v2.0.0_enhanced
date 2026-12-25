@@ -301,3 +301,14 @@ def test_the_notice_repeats_names_only_and_only_plain_ones(client):
     many = http.post(URL, json=body | {"k" + c + d: 1 for c in "abcdef" for d in "abcdef"})
     told = many.json()["ignored_request_keys"]
     assert len(told) == 21 and told[-1] == "…"
+
+
+@pytest.mark.parametrize(
+    "name", ["\\ud800", "zone\\ud800", "a\\udfff", "a\\u0000b", "a\\nb", "\\u202eabc", ""]
+)
+def test_a_name_that_cannot_be_shown_is_counted_and_not_repeated(client, name):
+    http, _ = client
+    body = '{"area_ha":50,"yield_t_per_ha":4,"price_per_t":300,"مساحة":1,"%s":1}' % name
+    answer = http.post(URL, content=body.encode(), headers={"content-type": "application/json"})
+    assert answer.status_code == 200
+    assert answer.json()["ignored_request_keys"] == ["مساحة", "…"]

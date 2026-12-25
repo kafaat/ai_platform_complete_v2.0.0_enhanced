@@ -74,7 +74,9 @@ async def _name_ignored_keys(result: dict, request: Request | None) -> dict:
     body = await request.json() if request is not None else {}
     unread = [name for name in body if name not in FeasibilityRequest.model_fields]
     if unread:
-        told = sorted(name for name in unread if _repeatable(name, echo=False))[:_TOLD_KEYS]
+        # A lone surrogate cannot be sent back at all, and a control or direction mark should not be.
+        plain = (n for n in unread if n and n.isprintable() and _repeatable(n, echo=False))
+        told = sorted(plain)[:_TOLD_KEYS]
         result["ignored_request_keys"] = told + ["…"] * (len(told) < len(unread))
     return result
 
