@@ -13080,3 +13080,6 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-25 — تنبيهٌ واحد لكلّ مخالفة تجاوزت موعدها
 
 - مهمّة ساعيّة في `services/sahool-platform/api/scheduler.py` تقرأ مخالفات `field-management-service` ولا تكتبها، وتُسوّي التنبيه عند الإغلاق أو عند موعد جديد. القرار 8 في `docs/adr/ADR-0057-corrective-findings-assets-as-built.md`، والحالة في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`، البند 5). لا ترحيل ولا مسار جديد ولا نشر.
+## 2026-12-25 — شاشة ويب للمخالفات والإجراءات التصحيحيّة
+
+- `frontend/src/sections/CorrectiveFindings.tsx` في صفحة المهام. الحالة وما بقي في `sahool-brain/gaps/registry.md` (`FARMLAND-WAVE5-REMAINING-01`). لا نشر.
