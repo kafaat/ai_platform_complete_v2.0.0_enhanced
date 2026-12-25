@@ -159,6 +159,115 @@ async def test_unreadable_signed_image_and_predecessor_are_named(monkeypatch, tm
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("prior", ["nodata", "no scene", "no ratio", "good"])
+async def test_a_predecessor_without_a_measurement_does_not_hide_the_unreadable_successor(
+    local, monkeypatch, tmp_path, prior, batch
+):
+    today = TODAY.isoformat()
+    paths = {name: tmp_path / f"{name}.tif" for name in ("signed", "prior", "older")}
+    paths["signed"].write_bytes(b"not a tiff")
+    files._write(paths["prior"], float("nan") if prior == "nodata" else 0.4)
+    files._write(paths["older"], 0.25)
+    signed = layer(
+        cog_url=paths["signed"].as_uri(), acquisition_date=today, signed_ndvi_verified=True
+    )
+    earlier = layer(cog_url=paths["prior"].as_uri(), acquisition_date=today)
+    if prior.startswith("no "):
+        earlier[{"no scene": "scene_id", "no ratio": "valid_pixel_ratio"}[prior]] = None
+    older = layer(cog_url=paths["older"].as_uri(), acquisition_date="2026-01-01")
+
+    async def predecessor(*args, **kw):
+        return earlier
+
+    async def lookup(ids, tenant):
+        return {"f": [signed, older]}
+
+    monkeypatch.setattr(layer_lookup, "rehydrate_field_layer_from_db", predecessor)
+    monkeypatch.setattr(ndvi_batch, "select_candidates", lookup)
+    monkeypatch.setitem(fields._layers, "signed", signed)
+    monkeypatch.setitem(fields._layers, "older", older)
+    monkeypatch.setitem(fields._field_layers, "f", ["signed", "older"])
+    if batch:
+        asked = ndvi_batch.CurrentFields(field_ids=["f"])
+        (row,) = (await observation_feed.current_ndvi_batch(asked, "service"))["observations"]
+        if prior == "good":
+            assert (row["point"]["datetime"], row["point"]["mean"]) == (today, pytest.approx(0.4))
+        else:
+            assert row == {"field_id": "f", "point": None, "reason": "raster_image_unreadable"}
+        return
+    ask = dict(index="ndvi", dates="", grid=16, latest=1, validated_ndvi=True)
+    if prior == "good":
+        (point,) = (await fields.field_timeseries("f", **ask))["points"]
+        assert (point["datetime"], point["mean"]) == (today, pytest.approx(0.4))
+        assert "successor_unreadable" not in point
+        return
+    with pytest.raises(HTTPException) as exc:
+        await fields.field_timeseries("f", **ask)
+    assert (exc.value.status_code, exc.value.detail) == (503, "raster_image_unreadable")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "trouble", [TimeoutError("slow"), RuntimeError("closed"), TypeError("row"), ConnectionError()]
+)
+async def test_whatever_stops_a_required_lookup_is_not_an_absent_image(monkeypatch, trouble):
+    async def fails(*args, **kw):
+        raise trouble
+
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", fails)
+    ask = dict(
+        layers={},
+        field_layers={},
+        tenant_getter=lambda: TENANT,
+        logger=None,
+        object_store_module=runtime.object_store,
+    )
+    lookup = layer_lookup.rehydrate_field_layer_from_db
+    with pytest.raises(ConnectionError):
+        await lookup("f", "ndvi", "latest", required=True, **ask)
+    assert await lookup("f", "ndvi", "latest", **ask) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("latest", [None, 2])
+@pytest.mark.parametrize("dates", ["", "2026-01-03,2026-01-01,2026-01-02"])
+async def test_an_old_unreadable_image_is_a_named_gap_in_the_series(
+    local, monkeypatch, latest, dates
+):
+    broken, refused = {"2026-01-02"}, set()
+
+    async def render(field_id, index, day, size, **kwargs):
+        if day in broken:
+            raise layer_lookup.CogReadFailure("corrupt")
+        return observation(day) | ({"degraded": True} if day in refused else {})
+
+    days = ["2026-01-01", "2026-01-02", "2026-01-03"]
+    for day in days:
+        monkeypatch.setitem(fields._layers, day, layer(acquisition_date=day))
+    monkeypatch.setitem(fields._field_layers, "f", days)
+    monkeypatch.setattr(fields, "_real_field_grid", render)
+    ask = dict(index="ndvi", dates=dates, grid=16, latest=latest, validated_ndvi=True)
+    series = await fields.field_timeseries("f", **ask)
+    assert [p["datetime"] for p in series["points"]] == ["2026-01-01", "2026-01-03"]
+    assert series["unreadable_dates"] == ["2026-01-02"]
+    broken.clear()
+    assert "unreadable_dates" not in await fields.field_timeseries("f", **ask)
+    # A newer day that was read and refused is no point: it does not stand for the unreadable one.
+    broken.add("2026-01-02")
+    refused.add("2026-01-03")
+    with pytest.raises(HTTPException) as exc:
+        await fields.field_timeseries("f", **ask)
+    assert (exc.value.status_code, exc.value.detail) == (503, "raster_image_unreadable")
+    broken.clear()
+    refused.clear()
+    broken.add("2026-01-03")  # The newest one: nothing older may answer for it.
+    with pytest.raises(HTTPException) as exc:
+        await fields.field_timeseries("f", **ask)
+    assert (exc.value.status_code, exc.value.detail) == (503, "raster_image_unreadable")
+
+
+@pytest.mark.asyncio
 async def test_archived_day_without_a_measurement_is_not_a_field_without_images(local, monkeypatch):
     async def nothing(*args, **kwargs):
         return None
@@ -240,3 +349,19 @@ async def test_real_refused_connection_fails_only_the_required_read(local, monke
         assert (exc.value.status_code, exc.value.detail) == (503, "raster_lookup_failed")
         archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
         assert archive["available"] is False
+
+
+@pytest.mark.parametrize("trouble", [ValueError("bad window"), IndexError("band"), OSError("read")])
+def test_a_grid_that_cannot_be_decoded_is_told_to_who_asked(monkeypatch, tmp_path, trouble):
+    path = tmp_path / "f.tif"
+    files._write(path, 0.4)
+    source = layer(cog_url=path.as_uri())
+
+    def fails(*args, **kw):
+        raise trouble
+
+    monkeypatch.setattr("indicator_grid.source_pixel_stats", fails)
+    read = layer_lookup.grid_from_cog
+    assert read(source, "ndvi", "latest", 16, runtime.object_store) is None
+    with pytest.raises(layer_lookup.CogReadFailure, match=type(trouble).__name__):
+        read(source | {"_report_cog_io_failure": True}, "ndvi", "latest", 16, runtime.object_store)

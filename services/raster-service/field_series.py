@@ -63,29 +63,47 @@ async def archived_days(
 
 
 async def read_points(field_id, index, days, grid, latest, read, validated, discovered):
-    """The points of ``days`` and how many days were read and refused as a current NDVI."""
-    rejected = 0
+    """The points of ``days``, how many days were read and refused as a current NDVI, and which
+    images could not be read.
+
+    An unreadable image refuses the answer only while no newer point stands: the days are read
+    newest first. Behind a newer point it is a gap in the past, and named as one.
+    """
+    rejected, newest, unreadable = 0, "", []
 
     async def point_of(day: str):  # S4-a asset identity + RS-4 quality
-        nonlocal rejected
+        nonlocal rejected, newest
         if not validated:
             real = await read(field_id, index, day, grid)
             return None if real is None else raster_field_runtime._timeseries_point(real, day)
         try:
             real = await read(field_id, index, day, grid, required=True)
-        except (ConnectionError, layer_lookup.CogReadFailure) as e:
-            # Skipping this day would present an older one as the current observation.
-            unread = isinstance(e, layer_lookup.CogReadFailure)
-            raise HTTPException(503, UNREADABLE if unread else "raster_lookup_failed") from e
+        except ConnectionError as e:
+            raise HTTPException(503, "raster_lookup_failed") from e
+        except layer_lookup.CogReadFailure as e:
+            return refuse(day, e)
         if real is None:
             # The archive holds a discovered day; its image holds no measurement.
             rejected += discovered
             return None
         point = validated_ndvi_point(real, field_id, day)
+        if point is None and real.get("successor_unreadable"):
+            return refuse(day, None)
         rejected += point is None
+        newest = max(newest, day) if point else newest
         return point
 
-    return await rhp.latest_points(days, point_of, latest), rejected
+    def refuse(day, cause):
+        if day > newest:
+            # Skipping this day would present an older one as the current observation.
+            raise HTTPException(503, UNREADABLE) from cause
+        raster_field_runtime.logger.warning("image of %s on %s cannot be read", field_id, day)
+        unreadable.append(day)
+
+    if validated:
+        days, latest = sorted(days), latest or len(days)
+    points = await rhp.latest_points(days, point_of, latest)
+    return points, rejected, {"unreadable_dates": unreadable[::-1]} if unreadable else {}
 
 
 def validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:

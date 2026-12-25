@@ -62,7 +62,7 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
         async def use(owner):
             await conn.execute("SELECT set_config('app.current_tenant',$1,false)", owner)
 
-        async def insert(scene, value, age=2, quality=80, algorithm="test-v1"):
+        async def insert(scene, value, age=2, quality=80, algorithm="test-v1", cloud=None):
             uri = tmp_path / (scene + ".tif")
             with rasterio.open(
                 uri,
@@ -83,8 +83,8 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
                   index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
                   quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash,
-                  processing_job_id)
-                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,'{}','ready',$7::text,$8,0.9375,1,1,$1,$7)""",
+                  processing_job_id,cloud_pct)
+                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,'{}','ready',$7::text,$8,0.9375,1,1,$1,$7,$9)""",
                 fid,
                 tenant,
                 scene,
@@ -93,6 +93,7 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 algorithm,
                 uuid4().hex,
                 quality,
+                cloud,
             )
             return uri.as_uri()
 
@@ -138,6 +139,13 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             )
             await insert("replacement", 0.625, quality=95)
             await compare("replacement", 0.625)
+            # A cloud share below nothing is unknown: it does not outrank a measured one, which
+            # would leave this day refused and an older one shown for it.
+            await insert("clean", 0.5, age=1, quality=95, cloud=5)
+            await insert("impossible", 0.9, age=1, quality=95, cloud=-50)
+            await compare("clean", 0.5, age=1)
+            listed = await db_persist.list_available_asset_dates(fid, tenant)
+            assert ("clean", 5) in {(row["scene_id"], row["cloud_pct"]) for row in listed}
             # The store answers the connection and refuses the query: neither "no imagery" nor
             # an older day. Every table is out of reach of this search path.
             lost = DSN + ("&" if "?" in DSN else "?") + "search_path=pg_catalog"

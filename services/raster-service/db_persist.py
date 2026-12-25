@@ -1210,7 +1210,7 @@ async def fetch_latest_asset(
             -- أحدث تاريخ يفوز (دلالة latest)، ثمّ الأفضل جودةً (idx_raster_assets_quality_pick).
             ORDER BY acquisition_date DESC NULLS LAST,
                      quality_score DESC NULLS LAST,
-                     cloud_pct ASC NULLS LAST,
+                     CASE WHEN cloud_pct BETWEEN 0 AND 100 THEN cloud_pct END ASC NULLS LAST,
                      created_at DESC, id DESC
             LIMIT 1
         ) s
@@ -1446,7 +1446,7 @@ async def list_available_asset_dates(
         ORDER BY a.acquisition_date DESC, a.index_name,
                  (a.cog_uri IS NOT NULL AND a.cog_uri <> '') DESC,
                  a.quality_score DESC NULLS LAST,
-                 a.cloud_pct ASC NULLS LAST
+                 CASE WHEN a.cloud_pct BETWEEN 0 AND 100 THEN a.cloud_pct END ASC NULLS LAST
     """.replace("/* applicable_ndvi_revision */", serveable_sql())
     try:
         await conn.execute(

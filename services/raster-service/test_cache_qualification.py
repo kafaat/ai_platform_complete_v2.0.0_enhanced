@@ -114,14 +114,15 @@ def test_replacement_during_read_is_never_cached(layer, reader, monkeypatch, tmp
 
     def swap_after_read(*args, **kwargs):
         result = original(*args, **kwargs)
-        replacement.replace(tmp_path / "field.tif")
+        if replacement.exists():
+            replacement.replace(tmp_path / "field.tif")
         return result
 
     with monkeypatch.context() as scoped:
         scoped.setattr(indicator_grid, "source_pixel_stats", swap_after_read)
         read(layer)
     assert not replacement.exists()
-    assert not cache
+    assert "0.25" not in str(cache)  # The batch reader has read the new file already.
     assert read(layer)["mean"] == 0.75
     assert len(cache) == 1
 

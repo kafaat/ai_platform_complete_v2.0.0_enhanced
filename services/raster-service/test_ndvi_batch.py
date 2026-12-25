@@ -3,6 +3,7 @@
 import os
 
 import field_series
+import layer_lookup
 import ndvi_batch
 import numpy as np
 import pytest
@@ -269,5 +270,50 @@ def test_summary_cache_is_bounded_and_ignores_a_file_changed_while_it_was_read(
     with monkeypatch.context() as scoped:
         scoped.setattr(indicator_grid, "source_pixel_stats", replaced_meanwhile)
         assert _read(layer) is None
+        with pytest.raises(layer_lookup.CogReadFailure):  # Never a day without a measurement.
+            _read({**layer, "_report_cog_io_failure": True})
     assert not ndvi_batch._summaries
     assert _read(layer)["stats"]["mean"] == 0.75
+
+
+def test_a_file_replaced_once_is_read_again(tmp_path, layer, monkeypatch):
+    import indicator_grid
+
+    monkeypatch.setattr(ndvi_batch, "_summaries", type(ndvi_batch._summaries)())
+    path = tmp_path / "field.tif"
+    _write(path, [0.25] * 4)
+    measure, seen = indicator_grid.source_pixel_stats, []
+
+    def replaced_once(src, **kw):
+        seen.append(measure(src, **kw))
+        if len(seen) == 1:
+            _write(path, [0.75] * 4)
+        return seen[-1]
+
+    monkeypatch.setattr(indicator_grid, "source_pixel_stats", replaced_once)
+    assert _read(layer)["stats"]["mean"] == 0.75
+
+
+def test_another_fields_new_file_does_not_hide_a_healthy_image(tmp_path, layer, monkeypatch):
+    """All fields' images lie in one directory, and one is published at any moment."""
+    import indicator_grid
+
+    monkeypatch.setattr(ndvi_batch, "_summaries", type(ndvi_batch._summaries)())
+    _write(tmp_path / "field.tif", [0.25] * 4)
+    measure, seen = indicator_grid.source_pixel_stats, []
+
+    def neighbour_arrives(src, **kw):
+        seen.append(src)
+        (tmp_path / f"neighbour{len(seen)}.tif").write_bytes(b"another field")
+        return measure(src, **kw)
+
+    monkeypatch.setattr(indicator_grid, "source_pixel_stats", neighbour_arrives)
+    asked = {**layer, "_report_cog_io_failure": True}
+    assert _read(asked)["stats"]["mean"] == 0.25
+    assert len(seen) == 1 and not ndvi_batch._summaries
+
+
+def test_an_image_that_lost_its_georeferencing_is_unreadable(tmp_path, layer):
+    _write(tmp_path / "field.tif", [0.5] * 4, crs=None)
+    with pytest.raises(layer_lookup.CogReadFailure):
+        _read({**layer, "_report_cog_io_failure": True})

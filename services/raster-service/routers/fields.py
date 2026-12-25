@@ -1252,7 +1252,7 @@ async def field_timeseries(
         )
         dates_list, window = rhp.discovered_window(seen, since, before)
 
-    points, rejected = await field_series.read_points(
+    points, rejected, gaps = await field_series.read_points(
         field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, not dates
     )
     if not points:
@@ -1270,7 +1270,7 @@ async def field_timeseries(
         "available": True,
         "real_data": True,
         "points": points,
-        **analysis,
+        **(analysis | gaps),
         # Discovered dates only: which slice of the archive the points and the trend cover.
         **({"window": window} if window is not None else {}),
     }

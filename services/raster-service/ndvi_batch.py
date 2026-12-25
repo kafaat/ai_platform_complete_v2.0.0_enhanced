@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
 from threading import Lock
@@ -53,7 +54,7 @@ LEFT JOIN raster_assets a
    AND (a.valid_pixel_ratio IS NULL OR a.valid_pixel_ratio > 0)
    AND /* applicable_ndvi_revision */
 ORDER BY o.fid, a.acquisition_date DESC NULLS LAST, a.quality_score DESC NULLS LAST,
-         a.cloud_pct ASC NULLS LAST, a.created_at DESC, a.id DESC
+         CASE WHEN a.cloud_pct BETWEEN 0 AND 100 THEN a.cloud_pct END ASC NULLS LAST, a.created_at DESC, a.id DESC
 """.replace("/* applicable_ndvi_revision */", ndvi_revision.serveable_sql())
 
 
@@ -98,7 +99,28 @@ _summaries: OrderedDict[bytes, tuple] = OrderedDict()
 _summary_lock = Lock()
 
 
+def _file_state(uri):
+    """What tells one version of a local file from the next; None for a remote one."""
+    if not uri.startswith("file:///"):
+        return None
+    try:
+        seen = os.stat(uri[7:])
+    except OSError:
+        return None
+    return seen.st_ino, seen.st_size, seen.st_mtime_ns, seen.st_ctime_ns
+
+
 def _source_summary(layer, index, day, grid):
+    """One file's figures. Read again if that file, and not a neighbour, was replaced meanwhile."""
+    for _ in range(2):
+        before = _file_state(layer["cog_url"])
+        stats = _read_summary(layer, index, day, grid)
+        if before == _file_state(layer["cog_url"]):
+            return stats
+    raise OSError("asset replaced while it was read")
+
+
+def _read_summary(layer, index, day, grid):
     """Cache only local, self-contained products after ownership and row selection."""
     import indicator_grid
     import layer_lookup
@@ -117,16 +139,17 @@ def _source_summary(layer, index, day, grid):
                 _summaries.move_to_end(key)
                 return dict(_summaries[key])
     with rasterio.open(object_store.to_gdal_path(uri)) as src:
-        if src.crs is None or any(b != ColorInterp.alpha for b in src.colorinterp[1:]):
+        if src.crs is None:
+            raise OSError("asset without georeferencing")
+        if any(b != ColorInterp.alpha for b in src.colorinterp[1:]):
             return None
         stats = indicator_grid.source_pixel_stats(src, coalesce_small=True)
         if src.driver != "GTiff" or len(src.files) != 1:
             key = None
     if stats["mean"] is None:
         return None
-    if key is not None:
-        if key != layer_lookup._local_cache_key(layer, index, day, grid, tenant):
-            return None
+    # The key covers the directory too: another field's new file there forbids only the caching.
+    if key is not None and key == layer_lookup._local_cache_key(layer, index, day, grid, tenant):
         with _summary_lock:
             _summaries[key] = tuple(stats.items())
             _summaries.move_to_end(key)
@@ -144,11 +167,9 @@ def read_stats(layer, index, day, grid):
 
     try:
         stats = _source_summary(layer, index, day, grid)
-    except (OSError, rasterio.errors.RasterioError) as exc:
+    except (OSError, rasterio.errors.RasterioError, ValueError, IndexError, OverflowError) as exc:
         if layer.get("_report_cog_io_failure"):
             raise layer_lookup.CogReadFailure(type(exc).__name__) from exc
-        return None
-    except (ValueError, IndexError, OverflowError):
         return None
     if stats is None:
         return None
@@ -215,6 +236,8 @@ async def observe(ids, tenant, read_resolved, validate):
                         )
                     }
                     return {"point": shown | {"real_data": True}}
+                if measured.get("successor_unreadable"):
+                    return {"point": None, "reason": field_series.UNREADABLE}
         return {"point": None}
 
     try:

@@ -291,11 +291,9 @@ def grid_from_cog(
                 bbox = list(transform_bounds(src.crs, "EPSG:4326", *src.bounds))
             else:
                 bbox = list(src.bounds)
-    except (OSError, rasterio.errors.RasterioError) as exc:
+    except Exception as exc:  # noqa: BLE001
         if layer.get("_report_cog_io_failure"):
             raise CogReadFailure(type(exc).__name__) from exc
-        return None
-    except Exception:  # noqa: BLE001
         return None
 
     if not np.isfinite(arr).any():
@@ -485,8 +483,9 @@ async def rehydrate_field_layer_from_db(
     except ndvi_revision.NoReadyNativeAsset:
         raise
     except Exception as exc:  # noqa: BLE001
-        if required and isinstance(exc, ConnectionError):
-            raise
+        if required:
+            # Whatever stopped it, the store did not say that the day has no image.
+            raise ConnectionError("raster lookup failed") from exc
         if logger:
             logger.warning("DB rehydrate skipped (%s): %s", field_id, exc)
         return None

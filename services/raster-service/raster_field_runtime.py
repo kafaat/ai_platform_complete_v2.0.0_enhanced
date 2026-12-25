@@ -248,7 +248,8 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
 
     ``required``: the caller answers for the measurement. The predecessor's lookup must succeed (as in
     ``rehydrate_field_layer_from_db``), and an image that cannot be read raises ``CogReadFailure``:
-    None would read as a day without a measurement.
+    None would read as a day without a measurement. A predecessor stands in only with a measurement
+    of its own, marked ``successor_unreadable`` for the caller that then refuses it.
     """
     if required:
         layer = {**layer, "_report_cog_io_failure": True}
@@ -259,7 +260,7 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
             reader, {**layer, "_report_cog_io_failure": True}, index, date, grid
         )
         return layer, result  # A successfully decoded NoData raster remains NoData.
-    except layer_lookup.CogReadFailure:
+    except layer_lookup.CogReadFailure as unread:
         prior = await layer_lookup.rehydrate_field_layer_from_db(
             field_id,
             "ndvi",
@@ -278,7 +279,12 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
             return layer, None
         if required:
             prior = {**prior, "_report_cog_io_failure": True}
-        return prior, await run_raster_io(reader, prior, index, date, grid)
+        result = await run_raster_io(reader, prior, index, date, grid)
+        if required:
+            if result is None:
+                raise layer_lookup.CogReadFailure(str(unread)) from unread
+            result = {**result, "successor_unreadable": True}
+        return prior, result
 
 
 async def _real_field_grid(

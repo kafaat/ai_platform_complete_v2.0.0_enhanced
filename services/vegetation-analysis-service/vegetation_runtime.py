@@ -1526,6 +1526,8 @@ async def _real_timeseries_from_raster(
     if r.status_code in (401, 403):
         return None, "RASTER_AUTH_FAILURE"
     if r.status_code != 200:
+        if _UNREADABLE in r.text:
+            logger.warning("NDVI of %s: its newest image cannot be read", field_id)
         return None, "RASTER_DEPENDENCY_UNAVAILABLE"
     try:
         data = r.json()
