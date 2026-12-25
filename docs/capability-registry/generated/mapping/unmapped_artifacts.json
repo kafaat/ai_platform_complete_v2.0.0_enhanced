@@ -1704,6 +1704,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/inspectionSession.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/irrigationDecisionAids.drainage.test.ts",
     "kind": "tests"
   },

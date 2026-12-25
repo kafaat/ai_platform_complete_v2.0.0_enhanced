@@ -12861,13 +12861,15 @@
         "services/sahool-platform/api/routers/policy_learning.py",
         "services/sahool-platform/api/routers/reports.py",
         "services/sahool-platform/api/routers/weather.py",
+        "services/sahool-platform/api/scheduler.py",
         "services/sahool-platform/tests/test_operations_summary_endpoint.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/alerts.py",
-        "services/sahool-platform/api/routers/weather.py"
+        "services/sahool-platform/api/routers/weather.py",
+        "services/sahool-platform/api/scheduler.py"
       ],
       "created_in": "v36_alerts.sql",
       "has_tenant_id": true,
@@ -14010,7 +14012,8 @@
     },
     {
       "code_readers": [
-        "services/field-management-service/fm_corrective_findings.py"
+        "services/field-management-service/fm_corrective_findings.py",
+        "services/sahool-platform/api/scheduler.py"
       ],
       "code_writers": [
         "services/field-management-service/fm_corrective_findings.py"
@@ -14041,7 +14044,8 @@
     },
     {
       "code_readers": [
-        "services/field-management-service/fm_corrective_findings.py"
+        "services/field-management-service/fm_corrective_findings.py",
+        "services/sahool-platform/api/scheduler.py"
       ],
       "code_writers": [
         "services/field-management-service/fm_corrective_findings.py"
@@ -15243,7 +15247,8 @@
     },
     {
       "code_readers": [
-        "services/field-management-service/fm_farm_assets.py"
+        "services/field-management-service/fm_farm_assets.py",
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
       "code_writers": [
         "services/field-management-service/fm_farm_assets.py"
@@ -15275,7 +15280,8 @@
     {
       "code_readers": [
         "services/field-management-service/fm_corrective_findings.py",
-        "services/field-management-service/fm_farm_assets.py"
+        "services/field-management-service/fm_farm_assets.py",
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
       "code_writers": [
         "services/field-management-service/fm_farm_assets.py"
@@ -16688,6 +16694,7 @@
         "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/lab_store.py",
@@ -18792,7 +18799,8 @@
     },
     {
       "code_readers": [
-        "services/field-management-service/fm_farm_assets.py"
+        "services/field-management-service/fm_farm_assets.py",
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/irrigation_state_guard.py",
