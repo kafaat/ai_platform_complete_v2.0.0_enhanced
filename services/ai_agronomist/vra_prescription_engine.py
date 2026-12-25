@@ -313,11 +313,14 @@ _OTHER_FERTILIZER_NAME = re.compile(
 
 
 def _is_weight_range(name: str, found: re.Match[str]) -> bool:
-    """True for two numbers followed by a weight unit, unless "NP" says they are nutrients."""
+    """True for two numbers followed by a weight unit, unless the name says they are nutrients.
+
+    "NP", "N-P" or "compound" anywhere in the name keeps "18-46 kg" a grade.
+    """
     return bool(
         re.fullmatch(r"\d+(?:\.\d+)?-\d+(?:\.\d+)?", found[0])
         and re.match(r"\s*(?:kg|كجم|كغم|كغ|كيلو\w*)\b", name[found.end() :])
-        and not re.search(r"\bnp[ks]?\W*$", name[: found.start()])
+        and not re.search(r"\bn\W?p(?:\W?[ks])?\b|compound|مركب", name)
     )
 
 
