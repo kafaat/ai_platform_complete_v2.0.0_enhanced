@@ -49,9 +49,12 @@ if _CERTIFICATION_REQUIRED:  # the imported fixtures read their own switches at 
     os.environ.setdefault("AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED", "1")
     os.environ.setdefault("AQUIFER_BUDGET_CERTIFICATION_REQUIRED", "1")
 elif not (os.getenv("TEST_DATABASE_ADMIN_URL") and os.getenv("TEST_DATABASE_URL")):
-    pytest.skip(
-        "needs TEST_DATABASE_ADMIN_URL and TEST_DATABASE_URL (live DB, restricted role)",
-        allow_module_level=True,
+    # A mark, not a skip of the module: that would be a skip in the unit job too, which selects
+    # none of these tests.
+    pytestmark.append(
+        pytest.mark.skip(
+            "needs TEST_DATABASE_ADMIN_URL and TEST_DATABASE_URL (live DB, restricted role)"
+        )
     )
 
 import asyncpg  # noqa: E402
