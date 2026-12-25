@@ -298,9 +298,16 @@ def test_the_notice_repeats_names_only_and_only_plain_ones(client):
     assert answer.status_code == 200
     assert answer.json()["ignored_request_keys"] == ["zone", "…"]
     assert "secret value" not in answer.text and "500050" not in answer.text
-    many = http.post(URL, json=body | {"k" + c + d: 1 for c in "abcdef" for d in "abcdef"})
-    told = many.json()["ignored_request_keys"]
-    assert len(told) == 21 and told[-1] == "…"
+    names = ["k" + c + d for c in "abcdef" for d in "abcdef"]
+    many = http.post(URL, json=body | dict.fromkeys(reversed(names), 1))
+    assert many.json()["ignored_request_keys"] == names[:20] + ["…"], "whatever order they came in"
+
+
+@pytest.mark.parametrize("empty", [None, 0, False, "", [], {}])
+def test_an_unread_name_is_told_whatever_it_holds(client, empty):
+    http, _ = client
+    body = {"area_ha": 50, "yield_t_per_ha": 4, "price_per_t": 300, "earthwork_cost": empty}
+    assert http.post(URL, json=body).json()["ignored_request_keys"] == ["earthwork_cost"]
 
 
 @pytest.mark.parametrize(
