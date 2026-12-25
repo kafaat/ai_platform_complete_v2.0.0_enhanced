@@ -1704,7 +1704,7 @@
       "entrypoints": [
         "POST /v1/recommendation-outcomes"
       ],
-      "idempotency_required": false,
+      "idempotency_required": true,
       "kind": "command",
       "owner": "decision-service",
       "producer": "decision-service",
@@ -8478,7 +8478,8 @@
         "GET /api/v1/fields/{field_id}/seasons",
         "GET /api/v1/fields/{field_id}/seasons/{season_id}/state",
         "PATCH /api/v1/fields/{field_id}/seasons/{season_id}",
-        "POST /api/v1/fields/{field_id}/seasons"
+        "POST /api/v1/fields/{field_id}/seasons",
+        "POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation"
       ],
       "idempotency_required": true,
       "kind": "mixed",
@@ -9526,25 +9527,6 @@
       ],
       "idempotency_required": true,
       "kind": "mixed",
-      "owner": "sahool-platform",
-      "producer": "sahool-platform",
-      "required_context": [
-        "tenant"
-      ]
-    },
-    {
-      "approval_required": false,
-      "capability_id": "sahool-platform.harvest-lots.harvest_lot_id",
-      "consumers": [
-        "frontend"
-      ],
-      "curated": false,
-      "derived_from": "route",
-      "entrypoints": [
-        "GET /api/v1/harvest-lots/{harvest_lot_id}"
-      ],
-      "idempotency_required": false,
-      "kind": "query",
       "owner": "sahool-platform",
       "producer": "sahool-platform",
       "required_context": [
@@ -17384,6 +17366,7 @@
           "global_gis_topology",
           "governed_model_promotion_candidates",
           "harvest_lots",
+          "harvest_outcome_links",
           "historical_weather_daily",
           "hourly_energy_envelopes",
           "hourly_irrigation_mpc_actions",
@@ -17483,6 +17466,8 @@
           "runtime_event_outbox",
           "salinity_evidence_observations",
           "scouting_pins",
+          "season_learning_event_aliases",
+          "season_learning_refresh_requests",
           "season_record_links",
           "season_simulation_runs",
           "seasons",
@@ -18149,12 +18134,12 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 857,
+    "capabilities": 856,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 101,
-    "capabilities_idempotent": 81,
+    "capabilities_idempotent": 82,
     "capabilities_season_scoped": 10,
-    "capabilities_tenant_scoped": 483,
+    "capabilities_tenant_scoped": 482,
     "components": 37,
     "cross_service_duplicate_method_paths": 12,
     "duplicate_groups_classified": 12,
@@ -18425,7 +18410,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "2443ac3910fe6b82068516d1537da0d139944e8ddd33a6ca5eaaee2aeff02c03",
+  "fingerprint": "36394afbefa11e4082298c1adcbc6eb15b1f8faaa8607bdb4c4631cff558ad39",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18479,16 +18464,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1477,
+      "edge_count": 1506,
       "failures": [],
       "passed": true,
       "relation_counts": {
-        "CALLS": 69,
+        "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 847,
+        "READS": 871,
         "ROUTES_TO": 86,
-        "WRITES": 468
+        "WRITES": 474
       }
     },
     "u3_wiring_ownership": {

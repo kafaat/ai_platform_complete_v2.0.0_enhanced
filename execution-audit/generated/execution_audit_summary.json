@@ -4,11 +4,11 @@
   "runtime_verified": false,
   "python_files_parsed": 2486,
   "route_handlers": 1123,
-  "call_edges": 150887,
+  "call_edges": 152092,
   "registration_or_dynamic_import_edges": 1208,
-  "unresolved_decorator_edges": 2498,
-  "dead_code_candidates": 707,
-  "duplicate_function_groups": 70,
+  "unresolved_decorator_edges": 2515,
+  "dead_code_candidates": 708,
+  "duplicate_function_groups": 71,
   "route_owners": 27,
   "automatic_deletions": 0
 }

@@ -68,7 +68,7 @@ DEC-007,Outcome recording,0,0,25,0,1,False
 DEC-008,Learning attribution,0,0,3,0,1,False
 DEC-009,Model calibration,0,0,0,0,0,False
 DEC-010,Model lifecycle and activation,0,0,4,0,1,False
-SEC-001,Tenant RLS,0,0,0,0,0,False
+SEC-001,Tenant RLS,0,0,1,0,1,False
 SEC-002,Signed tenant assertion,0,0,0,0,0,False
 SEC-003,Worker identity binding,4,0,0,0,1,False
 SEC-004,MFA,4,0,0,0,1,False

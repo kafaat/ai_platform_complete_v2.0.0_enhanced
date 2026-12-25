@@ -1906,6 +1906,28 @@
     ]
   },
   {
+    "path": "frontend/src/components/fieldview/SeasonProfitabilityCard.test.tsx",
+    "kind": "web",
+    "candidates": [
+      {
+        "capability_id": "FM-006",
+        "score": 14,
+        "signals": [
+          "path:profitability",
+          "content:profitability"
+        ]
+      },
+      {
+        "capability_id": "FM-004",
+        "score": 14,
+        "signals": [
+          "path:season",
+          "content:season"
+        ]
+      }
+    ]
+  },
+  {
     "path": "frontend/src/components/fieldview/SeasonProfitabilityCard.tsx",
     "kind": "web",
     "candidates": [
@@ -2917,6 +2939,29 @@
         "signals": [
           "content:farm",
           "content:farms"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "migrations/v330_season_learning_refresh.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 17,
+        "signals": [
+          "content:rls",
+          "content:row level security",
+          "content:tenant isolation"
+        ]
+      },
+      {
+        "capability_id": "FM-004",
+        "score": 14,
+        "signals": [
+          "path:season",
+          "content:season"
         ]
       }
     ]
@@ -4980,6 +5025,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/harvest_models.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "FM-004",
+        "score": 12,
+        "signals": [
+          "content:crop season",
+          "content:season"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 12,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/irrigation_automatic_reservation.py",
     "kind": "backend",
     "candidates": [
@@ -5454,6 +5521,28 @@
           "content:forecast",
           "content:Weather forecast",
           "dedup:Weather forecast=weather forecast"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/api/scheduler.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:Tenant RLS"
+        ]
+      },
+      {
+        "capability_id": "INT-002",
+        "score": 8,
+        "signals": [
+          "content:event bus",
+          "content:nats"
         ]
       }
     ]
@@ -6531,7 +6620,7 @@
       },
       {
         "capability_id": "SOIL-003",
-        "score": 9,
+        "score": 10,
         "signals": [
           "content:lab result",
           "content:laboratory"
@@ -7228,6 +7317,52 @@
         "signals": [
           "path:field task",
           "content:field task"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_harvest_entry_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-004",
+        "score": 9,
+        "signals": [
+          "content:season",
+          "content:Season lifecycle",
+          "dedup:Season lifecycle=season lifecycle"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_harvest_finance_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 12,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "FM-006",
+        "score": 10,
+        "signals": [
+          "content:Farm economics",
+          "dedup:Farm economics=farm economics",
+          "content:profitability"
         ]
       }
     ]
