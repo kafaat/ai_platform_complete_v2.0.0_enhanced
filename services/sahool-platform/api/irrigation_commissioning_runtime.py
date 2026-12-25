@@ -1012,8 +1012,15 @@ async def _close_record(conn, user, req, record: CommissioningRecord) -> None:
     )
 
 
-async def store_commissioning_record(user, req, idempotency_key: str | None) -> CommissioningRecord:
-    """Write one record or one decision about it, once per ``Idempotency-Key``."""
+async def store_commissioning_record(
+    user, req, idempotency_key: str | None
+) -> CommissioningRecord | AssetDesign:
+    """Write one record or one decision about it, once per ``Idempotency-Key``.
+
+    A design needs no key: its content is its identity.
+    """
+    if isinstance(req, AssetDesignRequest):
+        return await store_asset_design(user, req)
     from api.command_store import CommandStore
     from api.idempotency import _idem_key, _idempotent, model_digest
     from api.platform_runtime import get_pool, tenant_connection

@@ -20,7 +20,6 @@ from api.farm_scope import (
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CURRENT_CERTIFICATE_SQL,
-    AssetDesignRequest,
     CommissioningAnswer,
     CommissioningCertificate,
     CommissioningRequest,
@@ -29,7 +28,6 @@ from api.irrigation_commissioning_runtime import (
     authorize_execution,
     build_commissioning_certificate,
     persist_commissioning_certificate,
-    store_asset_design,
     store_commissioning_record,
 )
 from api.irrigation_engineering_contracts import CapabilityGraphPublicationRequest
@@ -141,8 +139,6 @@ async def issue_commissioning_certificate(
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
     idempotency_key: str | None = Header(None),
 ) -> CommissioningAnswer:
-    if isinstance(req, AssetDesignRequest):
-        return await store_asset_design(user, req)
     if hasattr(req, "record"):  # a valve's flow test or a field's soak (ADR-0060)
         return await store_commissioning_record(user, req, idempotency_key)
     if str(req.tenant_id) != str(user.tenant_id):
