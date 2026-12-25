@@ -50,6 +50,15 @@ def _assessment():
     }
 
 
+def _stored(**tables):
+    """``p3_store.latest`` over the named tables; any other table holds nothing for the field."""
+
+    async def latest(_pool, *, table, tenant_id, field_id):
+        return tables.get(table)
+
+    return AsyncMock(side_effect=latest)
+
+
 def test_uses_owner_quantity_and_preserves_planning_only_semantics():
     req = _request()
     bound, evidence = owner.bind_reclamation_gypsum(req, _assessment())
@@ -119,13 +128,13 @@ def test_owner_route_reads_scoped_assessment_and_costs_exact_quantity(monkeypatc
     pool = object()
     monkeypatch.setattr(routes.main, "_pool", pool)
     monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
-    latest = AsyncMock(return_value=_assessment())
+    latest = _stored(soil_reclamation_assessments=_assessment())
     save = AsyncMock(return_value={"saved": True})
     monkeypatch.setattr(routes.p3_store, "latest", latest)
     monkeypatch.setattr(routes.p3_store, "save", save)
     req = _request(drainage_required=False)
     assert asyncio.run(routes.economics("pivot-a", req, "token")) == {"saved": True}
-    latest.assert_awaited_once_with(
+    latest.assert_any_await(
         pool, table="soil_reclamation_assessments", tenant_id="tenant-a", field_id="pivot-a"
     )
     kwargs = save.await_args.kwargs
@@ -139,7 +148,7 @@ def test_owner_route_reads_scoped_assessment_and_costs_exact_quantity(monkeypatc
     first_identity = kwargs["identity_hash"]
     changed = _assessment()
     changed["provenance"]["gypsum_scenario"]["estimate"]["gypsum_t_per_ha"] = 3
-    latest.return_value = changed
+    monkeypatch.setattr(routes.p3_store, "latest", _stored(soil_reclamation_assessments=changed))
     asyncio.run(routes.economics("pivot-a", req, "token"))
     assert save.await_args.kwargs["identity_hash"] != first_identity
 
@@ -612,7 +621,7 @@ def test_owner_economics_timestamp_refresh_preserves_identity_and_readback(monke
     )
     assessments = {
         "soil_reclamation_assessments": gypsum,
-        "soil_drainage_assessments": drainage,
+        "soil_drainage_assessments": None if kind == "gypsum" else drainage,
     }
 
     async def latest(_pool, *, table, tenant_id, field_id):
@@ -627,7 +636,7 @@ def test_owner_economics_timestamp_refresh_preserves_identity_and_readback(monke
     monkeypatch.setattr(routes.p3_store, "save", save)
     asyncio.run(routes.economics("pivot-a", req, "token"))
     first = deepcopy(save.await_args.kwargs)
-    for assessment in assessments.values():
+    for assessment in (gypsum, drainage):
         assessment["generated_at"] = "2026-12-09T00:00:00Z"
     asyncio.run(routes.economics("pivot-a", req, "token"))
     second = save.await_args.kwargs
@@ -690,7 +699,7 @@ def test_owner_gypsum_requires_explicit_unverified_drainage_assumption(monkeypat
 
     monkeypatch.setattr(routes.main, "_pool", object())
     monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
-    latest = AsyncMock(return_value=_assessment())
+    latest = _stored(soil_reclamation_assessments=_assessment())
     save = AsyncMock()
     calculate = Mock(wraps=owner.build_reclamation_economics)
     monkeypatch.setattr(routes.p3_store, "latest", latest)
@@ -716,4 +725,29 @@ def test_owner_gypsum_requires_explicit_unverified_drainage_assumption(monkeypat
         "local_compliance_evaluated": False,
     }
     assert "drainage_quantity_source" not in product["provenance"]
-    latest.assert_awaited_once()
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_the_callers_word_does_not_price_past_a_stored_drainage_assessment(monkeypatch, required):
+    """The reclamation assessment was made on the caller's word, before the field had a drainage
+    assessment. One is stored now, so the assessment is made again before it is priced."""
+    from fastapi import HTTPException
+    from routers import p3_products as routes
+
+    monkeypatch.setattr(routes.main, "_pool", object())
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    save = AsyncMock()
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    monkeypatch.setattr(
+        routes.p3_store,
+        "latest",
+        _stored(
+            soil_reclamation_assessments=_assessment(),
+            soil_drainage_assessments=_drainage_assessment(),
+        ),
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(routes.economics("pivot-a", _request(drainage_required=required), "token"))
+    assert exc.value.status_code == 409
+    assert "re-run reclamation assessment" in exc.value.detail
+    save.assert_not_awaited()

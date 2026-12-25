@@ -307,6 +307,18 @@ async def economics(
         and "drainage_required" not in payload.model_fields_set
     ):
         raise HTTPException(409, "drainage assessment or explicit planning assumption required")
+    if evidence is not None and drainage_evidence is None:
+        # Nor does the caller's word once the field has a stored assessment: the reclamation
+        # assessment priced here would be made on that one (get_reclamation reads "changed").
+        if (
+            await p3_store.latest(
+                main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
+            )
+            is not None
+        ):
+            raise HTTPException(
+                409, "re-run reclamation assessment against the stored drainage assessment"
+            )
     p = build_reclamation_economics(effective)
     if evidence is not None and drainage_evidence is None:
         p.provenance["drainage_cost_basis"] = {
