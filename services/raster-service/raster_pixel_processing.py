@@ -32,6 +32,8 @@ def _ground_pixel_size_m(crs, transform, shape) -> tuple[float, float] | None:
     axis, so a geographic grid is never read as metres:
 
     - projected CRS: column/row step x the CRS linear unit (metre, US foot, ...);
+    - Mercator (web tiles): its metres are stretched by about 1/cos(lat), so the steps
+      are read back as degrees and measured on the ground like a geographic grid;
     - geographic CRS: column/row step in degrees x the WGS84 meridional and
       prime-vertical radii at the grid-centre latitude (x shrinks with cos(lat));
     - missing CRS, engineering CRS or a degenerate transform: ``None`` — callers
@@ -47,15 +49,23 @@ def _ground_pixel_size_m(crs, transform, shape) -> tuple[float, float] | None:
         # Column step (a, d) and row step (b, e) in CRS units; rotation-safe.
         col_step = (float(transform.a), float(transform.d))
         row_step = (float(transform.b), float(transform.e))
-        if crs_obj.is_projected:
-            _unit, factor = crs_obj.linear_units_factor
-            x_m = math.hypot(*col_step) * float(factor)
-            y_m = math.hypot(*row_step) * float(factor)
+        h, w = int(shape[-2]), int(shape[-1])
+        lat_c, deg_per_unit = None, 1.0
+        if crs_obj.is_projected and crs_obj.to_dict().get("proj") == "merc":
+            from rasterio.warp import transform as reproject
+
+            x_c, y_c = transform * (w / 2.0, h / 2.0)
+            xs = [x_c, x_c + col_step[0], x_c + row_step[0]]
+            ys = [y_c, y_c + col_step[1], y_c + row_step[1]]
+            lon, lat = reproject(crs_obj, "EPSG:4326", xs, ys)[:2]
+            lat_c = lat[0]
+            col_step = (lon[1] - lon[0], lat[1] - lat[0])
+            row_step = (lon[2] - lon[0], lat[2] - lat[0])
         elif crs_obj.is_geographic:
             _unit, radians_per_unit = crs_obj.units_factor
             deg_per_unit = math.degrees(float(radians_per_unit))
-            h, w = int(shape[-2]), int(shape[-1])
             _lon_c, lat_c = transform * (w / 2.0, h / 2.0)
+        if lat_c is not None:
             phi = math.radians(float(lat_c) * deg_per_unit)
             s2 = math.sin(phi) ** 2
             prime_vertical = _WGS84_A_M / math.sqrt(1.0 - _WGS84_E2 * s2)
@@ -70,6 +80,10 @@ def _ground_pixel_size_m(crs, transform, shape) -> tuple[float, float] | None:
                 row_step[0] * deg_per_unit * m_per_deg_lon,
                 row_step[1] * deg_per_unit * m_per_deg_lat,
             )
+        elif crs_obj.is_projected:
+            _unit, factor = crs_obj.linear_units_factor
+            x_m = math.hypot(*col_step) * float(factor)
+            y_m = math.hypot(*row_step) * float(factor)
         else:
             return None
     except Exception:  # noqa: BLE001 — unknown units ⇒ no metric spacing (fail closed)
