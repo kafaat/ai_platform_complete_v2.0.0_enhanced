@@ -1294,7 +1294,7 @@ class SectionLine(BaseModel):
 class LevellingDesign(EarthworksSurvey):
     """Field boundary comes exclusively from the caller's visible field row."""
 
-    field_id: str = Field(min_length=1, max_length=128, pattern=r"^\S+$")
+    field_id: str = Field(min_length=1, max_length=128, pattern=r"^[^\s\x00]+$")
     expected_geometry_version: int | None = Field(default=None, ge=1)
     swell_pct: float | None = Field(default=None, ge=0)
     shrink_pct: float | None = Field(default=None, ge=0, lt=100)

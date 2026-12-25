@@ -300,6 +300,7 @@ async def test_no_supported_cell_is_not_a_zero_volume(farm):
         "excess",
         "topsoil",
         "csv",
+        "nul",
     ],
 )
 async def test_a_bad_design_is_refused_without_echoing_the_survey(farm, bad):
@@ -324,6 +325,8 @@ async def test_a_bad_design_is_refused_without_echoing_the_survey(farm, bad):
         }
     elif bad == "topsoil":
         d["topsoil_strip_depth_m"] = 0.1
+    elif bad == "nul":
+        d["field_id"] += "\x00"
     elif bad == "csv":
         d["survey_csv"] += "invalid\n"
     else:
@@ -452,3 +455,32 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
     rejected = chat()
     assert "reclamation_evidence" not in rejected and ref not in rejected["evidence_ids"]
     assert "other-tenant" not in repr(rejected)
+
+
+async def test_a_few_marks_do_not_pass_for_a_measured_field(farm):
+    """Any cell within the radius the caller chose has a height; the answer says how far from a mark."""
+    field = await farm.add_field(await farm.boundary())
+    full = (await farm.post(farm.owner, design(field))).json()["design"]
+    assert full["rtk_grid_provenance"]["farthest_cell_from_point_m"] == pytest.approx(0, abs=0.01)
+    body = design(field, search_radius_m=10000)
+    survey = body["levelling_design"]["survey_csv"].splitlines()
+    body["levelling_design"]["survey_csv"] = "\n".join(survey[:4]) + "\n"
+    response = await farm.post(farm.owner, body)
+    assert response.status_code == 200, response.text
+    sparse = response.json()["design"]["rtk_grid_provenance"]
+    assert sparse["points_used"] == 3
+    # The three marks are the west column's southern ones; the far cell is the north-east one.
+    assert sparse["farthest_cell_from_point_m"] == pytest.approx((900**2 + 200**2) ** 0.5, abs=0.1)
+
+
+@pytest.mark.parametrize("off_by, status", [(0.0, 200), (0.009, 200), (0.05, 422)])
+async def test_a_mark_on_the_edge_belongs_to_the_field_within_its_accuracy(farm, off_by, status):
+    field = await farm.add_field(await farm.boundary())
+    body = design(field)
+    marks = [(500000 - off_by, 1700123.457), (500333.333, 1700500 + off_by), (500000, 1700000)]
+    body["levelling_design"]["survey_csv"] += "".join(
+        f"EDGE-{i},{x:.3f},{y:.3f},101,EPSG:32638,"
+        "rtk_fixed,0.01,0.015,2026-11-20T08:00:00+03:00,1.8,BASE-A,EGM2008\n"
+        for i, (x, y) in enumerate(marks)
+    )
+    assert (await farm.post(farm.owner, body)).status_code == status

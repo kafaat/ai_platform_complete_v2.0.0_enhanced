@@ -387,6 +387,8 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
               <div className="text-[10px]" style={{ color: T.faint }}>أدخل اسم المحصول والحموضة وملوحة مستخلص عجينة التربة المشبعة عند 25°م. لا تستخدم ملوحة مياه الري.</div>
             ) : fitQ.isLoading ? (
               <div className="text-[11px]" style={{ color: T.faint }}>جارٍ فحص الملاءمة…</div>
+            ) : fitQ.isError && (fitQ.error as { response?: { status?: number } } | null)?.response?.status === 422 ? (
+              <div role="alert" className="text-[11px]" style={{ color: '#fca5a5' }}>راجع القيم المدخلة: الحموضة بين 0 و14، ولا تكون الملوحة أو المطر سالبين.</div>
             ) : fitQ.isError ? (
               <RetryNote q={fitQ} label="فحص الملاءمة" />
             ) : fitQ.data?.disabled ? (

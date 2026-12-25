@@ -299,7 +299,9 @@ def design_field_levelling(
     boundary = FieldBoundary(rings[0], scenario.plane.crs, rings[1:])
     survey, plane, extent = _earthworks_inputs(scenario, boundary)
     # A rejected fix or a nearby survey must not silently become field evidence.
-    if survey.rejected or any(not boundary.covers_mark(p.x, p.y) for p in survey.accepted):
+    if survey.rejected or any(
+        not boundary.covers_mark(p.x, p.y, p.horizontal_accuracy_m) for p in survey.accepted
+    ):
         raise ValueError("survey contains invalid or off-field points")
     design = compute_earthworks_from_rtk(
         survey,
@@ -316,6 +318,7 @@ def design_field_levelling(
         topsoil_strip_depth_m=scenario.topsoil_strip_depth_m,
         topsoil_scope=scenario.topsoil_scope,
         section=scenario.section.model_dump() if scenario.section else None,
+        report_point_distance=True,
     )
     if design["coverage"]["measured_area_m2"] <= 0:
         raise ValueError("the survey supports no cells in this field")

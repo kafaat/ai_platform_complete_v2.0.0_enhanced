@@ -62,6 +62,26 @@ def test_a_budget_error_names_the_budgets_own_field_and_nothing_else(pumping_htt
     assert [error["loc"] for error in response.json()["detail"]] == [["body", "price_per_t"]]
 
 
+def test_an_earthworks_quote_hides_the_survey_not_the_budgets_errors(pumping_http):
+    client, headers = pumping_http
+    survey = {"survey_csv": "secret-mark,1,2"}
+    for body, detail in (
+        (dict(area_ha=1, yield_t_per_ha=2), [["body", "price_per_t"]]),
+        (
+            dict(area_ha=1, yield_t_per_ha=2, price_per_t=1, earthworks_cost_scenario=survey),
+            "invalid_earthworks_cost_scenario",
+        ),
+        (dict(area_ha="x", yield_t_per_ha=2, price_per_t=1, earthworks_cost_scenario=None), None),
+    ):
+        response = client.post("/api/v1/economics/feasibility", json=body, headers=headers)
+        assert response.status_code == 422 and "secret-mark" not in response.text
+        answer = response.json()["detail"]
+        if isinstance(detail, str):
+            assert answer == detail
+        else:
+            assert [e["loc"] for e in answer] == (detail or [["body", "area_ha"]])
+
+
 def test_budget_with_discount_and_matching_total_preserves_http_result(pumping_http):
     client, headers = pumping_http
     url = "/api/v1/economics/feasibility"

@@ -14,6 +14,7 @@ const output = {
   design: {
     status: 'complete', cut: { volume_m3: 50 }, fill: { volume_m3: 40 },
     coverage: { measured_area_m2: 100, unmeasured_area_m2: 0 },
+    rtk_grid_provenance: { points_used: 3, excluded_outlier_ids: ['p9'], farthest_cell_from_point_m: 922 },
   },
 };
 
@@ -53,6 +54,15 @@ describe('field levelling preview', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('says how much of the surface is an estimate between the marks', async () => {
+    post.mockResolvedValue({ data: output });
+    submit();
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('المناسيب بين النقاط مقدَّرة لا مقيسة. النقاط المستخدمة 3 والمستبعدة 1.');
+    expect(status).toHaveTextContent('أبعد خلية عن أقرب نقطة مسح 922 م');
+    expect(status).not.toHaveTextContent('المساحة المقيسة');
+  });
+
   it('marks quantities as measured-only for an incomplete grid', async () => {
     post.mockResolvedValue({ data: { ...output, status: 'partial_coverage', design: {
       ...output.design, status: 'partial_coverage',
@@ -64,6 +74,7 @@ describe('field levelling preview', () => {
 
   it.each([
     { field_id: 'b' }, { execution_authorized: true }, { design: null },
+    { design: { ...output.design, rtk_grid_provenance: undefined } },
     { boundary_source: 'manual' }, { local_compliance_evaluated: true },
     { status: 'partial_coverage', design: { ...output.design, status: 'partial_coverage',
       coverage: { measured_area_m2: 0, unmeasured_area_m2: 100 } } },

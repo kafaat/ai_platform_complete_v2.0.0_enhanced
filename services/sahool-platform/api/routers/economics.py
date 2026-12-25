@@ -80,9 +80,13 @@ class _EconomicsValidationRoute(APIRoute):
                 # budget's input. Never reflect CSV rows in a validation error.
                 if isinstance(exc.body, dict) and "levelling_design" in exc.body:
                     raise HTTPException(422, detail="invalid_levelling_design") from exc
-                if isinstance(exc.body, dict) and "earthworks_cost_scenario" in exc.body:
-                    raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
                 exc = _budget_errors(exc)
+                if isinstance(exc.body, dict) and exc.body.get("earthworks_cost_scenario"):
+                    if any("earthworks_cost_scenario" in error["loc"] for error in exc.errors()):
+                        raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
+                    exc = RequestValidationError(
+                        [{key: e[key] for key in ("type", "loc", "msg")} for e in exc.errors()]
+                    )
                 try:
                     return await request_validation_exception_handler(request, exc)
                 except ValueError:

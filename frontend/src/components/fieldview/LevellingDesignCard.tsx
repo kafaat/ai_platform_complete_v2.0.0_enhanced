@@ -22,6 +22,9 @@ type Preview = {
     fill: { volume_m3: number };
     coverage: { measured_area_m2: number; unmeasured_area_m2: number };
     topsoil?: { strip_volume_m3: number };
+    rtk_grid_provenance: {
+      points_used: number; excluded_outlier_ids: string[]; farthest_cell_from_point_m: number;
+    };
   };
 };
 
@@ -42,6 +45,7 @@ const format = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits:
 function matches(result: Preview, fieldId: string, surveyRef: string, strip: boolean) {
   const d = result?.design;
   const coverage = d?.coverage;
+  const points = d?.rtk_grid_provenance;
   const valid = (n: number) => Number.isFinite(n) && n >= 0;
   return result?.schema === 'field_levelling.v1' && result.field_id === fieldId &&
     result.boundary_source === 'fields.geometry' && result.local_compliance_evaluated === false &&
@@ -52,6 +56,8 @@ function matches(result: Preview, fieldId: string, surveyRef: string, strip: boo
     valid(d?.cut?.volume_m3) && valid(d?.fill?.volume_m3) &&
     valid(coverage?.measured_area_m2) && coverage.measured_area_m2 > 0 &&
     valid(coverage?.unmeasured_area_m2) &&
+    Number.isInteger(points?.points_used) && points.points_used > 0 &&
+    Array.isArray(points.excluded_outlier_ids) && valid(points.farthest_cell_from_point_m) &&
     (strip ? valid(d.topsoil?.strip_volume_m3 ?? NaN) : d.topsoil == null) &&
     d.status === result.status && (coverage.unmeasured_area_m2 > 0
       ? result.status === 'partial_coverage' : result.status === 'complete');
@@ -164,7 +170,7 @@ export default function LevellingDesignCard({ fieldId, authScope }: Props) {
           <label>نطاق الكشط<select name="scope" required defaultValue="" className={inputClass}>
             <option value="" disabled>اختر النطاق</option>
             <option value="worked_cells">مواضع الحفر والردم</option>
-            <option value="measured_boundary">المساحة المقيسة كلها</option>
+            <option value="measured_boundary">المساحة المحسوبة كلها</option>
           </select></label>
         </div>}
         <button type="submit" disabled={busy} className="rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white disabled:opacity-60">
@@ -174,9 +180,15 @@ export default function LevellingDesignCard({ fieldId, authScope }: Props) {
       {error && <p role="alert" className="mt-2 text-amber-300">{error}</p>}
       {result && getAuthScope() === authScope && <div role="status" className="mt-3 space-y-1">
         {result.status === 'partial_coverage' && <p className="text-amber-300">
-          تغطية جزئية. الكميات للمساحة المقيسة فقط. تعذّر قياس {format(result.design.coverage.unmeasured_area_m2)} م².
+          تغطية جزئية. الكميات للمساحة المحسوبة فقط. لا نقاط كافية لحساب {format(result.design.coverage.unmeasured_area_m2)} م².
         </p>}
-        <p>المساحة المقيسة {format(result.design.coverage.measured_area_m2)} م² · إصدار الحدود {result.geometry_version}</p>
+        <p>المساحة المحسوبة {format(result.design.coverage.measured_area_m2)} م² · إصدار الحدود {result.geometry_version}</p>
+        <p className="text-amber-300">
+          المناسيب بين النقاط مقدَّرة لا مقيسة. النقاط المستخدمة {format(result.design.rtk_grid_provenance.points_used)}
+          {result.design.rtk_grid_provenance.excluded_outlier_ids.length > 0 &&
+            <> والمستبعدة {format(result.design.rtk_grid_provenance.excluded_outlier_ids.length)}</>}.
+          أبعد خلية عن أقرب نقطة مسح {format(result.design.rtk_grid_provenance.farthest_cell_from_point_m)} م.
+        </p>
         <p>الحفر {format(result.design.cut.volume_m3)} م³ · الردم {format(result.design.fill.volume_m3)} م³</p>
         {result.design.topsoil && <p>الكشط والإعادة لكل منهما {format(result.design.topsoil.strip_volume_m3)} م³</p>}
         <p className="break-all">بصمة التصميم <bdi>{result.design_digest}</bdi></p>

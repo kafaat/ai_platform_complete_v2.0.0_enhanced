@@ -1,5 +1,6 @@
 """Wave 2. Synthetic scenarios, never an approval or a measured well capacity."""
 
+import json
 import math
 
 import pytest
@@ -291,3 +292,41 @@ def test_boolean_is_not_a_measurement_of_the_water_carrying_nutrients(path):
     parent[field] = True
     with pytest.raises(ValidationError):
         InteractiveIrrigationCalculationRequest.model_validate(body)
+
+
+def _changed(body, path, raw):
+    """The body as JSON text with ``raw`` at ``path``: 1e400 and NaN have no JSON encoder."""
+    parent = body
+    *keys, field = path.split(".")
+    for key in keys:
+        parent = parent[int(key) if key.isdigit() else key]
+    parent[field] = "@raw@"
+    return json.dumps(body).replace('"@raw@"', raw)
+
+
+INTERACTIVE_URL = "/api/v1/irrigation/engineering/interactive-calculate"
+NETWORK_URL = "/api/v1/irrigation/engineering/network-calculate"
+
+
+@pytest.mark.parametrize("raw", ["1e300", "NaN", "Infinity", "1e400"])
+@pytest.mark.parametrize(
+    "url, path",
+    [
+        (INTERACTIVE_URL, "specification.design_flow_lps"),
+        (INTERACTIVE_URL, "specification.mainline_internal_diameter_mm"),
+        (NETWORK_URL, "booster.design_flow_m3_h"),
+        (NETWORK_URL, "segments.0.internal_diameter_mm"),
+    ],
+)
+def test_a_number_no_pipe_can_have_is_refused_not_a_server_error(client, url, path, raw):
+    if url == INTERACTIVE_URL:
+        body = interactive_request().model_dump(mode="json")
+        body["specification"].update(
+            design_flow_lps=5, mainline_internal_diameter_mm=100, mainline_length_m=100
+        )
+    else:
+        body = network_request(PUMP).model_dump(mode="json")
+    answer = client.post(
+        url, content=_changed(body, path, raw), headers={"Content-Type": "application/json"}
+    )
+    assert answer.status_code == 422, answer.text

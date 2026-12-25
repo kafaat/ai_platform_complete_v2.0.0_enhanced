@@ -85,6 +85,23 @@ describe('field irrigation engineering evidence', () => {
     expect(screen.getByLabelText('مرجع مسح الصرف')).toHaveValue('');
   });
 
+  it.each([
+    ['no limit was entered', { exceeds_declared_limit: null }, 'حد الوصفة غير متاح للمقارنة.', 'التركيز ضمن الحد المُدخل.'],
+    ['no water is needed', { status: 'not_evaluated', reason: 'no_water_need' }, /لا احتياج للماء/, /على التنقيط فقط/],
+    ['the system is not drip', { status: 'not_evaluated', reason: 'unsupported_system' }, /على التنقيط فقط/, /لا احتياج للماء/],
+  ])('says what is not known when %s', (_name, changes, shown, hidden) => {
+    const fertigation_scenario = {
+      recipe_ref: 'r', nitrogen_kg: 16, injection_fraction: 0.5, max_concentration_mg_l: null, status: 'estimated',
+      injection_water_m3: 222, concentration_mg_l: 72, whole_irrigation_average_mg_l: 36, execution_authorized: false, ...changes,
+    };
+    render(<DesignReports
+      form={{ systemType: 'drip', 'recipe.source': 'r', 'recipe.nitrogen': '16', 'recipe.fraction': '50' }}
+      result={{ ...basic, water_demand: { fertigation_scenario } } as unknown as Parameters<typeof DesignReports>[0]['result']}
+    />);
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    expect(screen.queryByText(hidden)).toBeNull();
+  });
+
   it('keeps a legacy or mismatched response explicitly unevaluated', async () => {
     api.post.mockResolvedValue({ data: { ...basic, water_demand: { fertigation_scenario: {
       recipe_ref: 'other', status: 'estimated', exceeds_declared_limit: false, execution_authorized: false,
