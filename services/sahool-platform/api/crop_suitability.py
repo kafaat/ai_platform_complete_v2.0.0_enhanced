@@ -22,8 +22,11 @@ from shared.agronomy.crop_salinity import (
     Quantity,
     SourceRef,
     SuitabilityPolicy,
+    ZeroScoreLimit,
     records_from_zero_score_profiles,
 )
+from shared.agronomy.numeric_validation import validate_optional_numbers
+from shared.agronomy.suitability import aggregate_score, salinity_score, soil_ece
 from shared.agronomy.suitability import range_score as _score_range
 
 
@@ -51,10 +54,6 @@ CROP_TOLERANCES: list[CropTolerance] = [
     CropTolerance("onion", "بصل", (6.0, 7.0), (5.5, 7.5), 1.2, 350, (13, 24)),
     CropTolerance("alfalfa", "برسيم", (6.5, 7.5), (6.0, 8.5), 2.0, 600, (15, 28)),
 ]
-
-# أوزان المعايير (مجموعها ١) — شفّافة
-_WEIGHTS = {"ph": 0.25, "ec": 0.35, "rain": 0.20, "temp": 0.20}
-
 
 # ── السياسة المعلنة (عقد shared/agronomy/crop_salinity.py) ─────────────────────
 # السلوك الحاليّ مسمّى صراحةً، لا تحويل: ``ec_max_dsm`` **حدّ الدرجة الصفريّة** (مكوّن
@@ -113,9 +112,14 @@ class SuitabilityScore:
         }
 
 
-def score_crop(cond: FieldConditions, tol: CropTolerance) -> SuitabilityScore:
+def score_crop(
+    cond: FieldConditions, tol: CropTolerance, *, source: SourceRef = SALINITY_SOURCE
+) -> SuitabilityScore:
     """يحسب ملاءمة محصول واحد للظروف."""
     reasons = []
+    validate_optional_numbers(season_rain_mm=cond.season_rain_mm, temp_mean_c=cond.temp_mean_c)
+    if cond.season_rain_mm is not None and cond.season_rain_mm < 0:
+        raise ValueError("season_rain_mm must be non-negative")
 
     # pH
     ph_s = _score_range(cond.ph, tol.ph_optimal, tol.ph_tolerable)
@@ -125,12 +129,11 @@ def score_crop(cond: FieldConditions, tol: CropTolerance) -> SuitabilityScore:
         reasons.append(f"الحموضة ({cond.ph}) خارج تحمّل {tol.name_ar}")
 
     # EC (ملوحة) — معيار حاسم
-    if cond.ec_dsm <= tol.ec_max_dsm * 0.5:
-        ec_s = 1.0
-    elif cond.ec_dsm <= tol.ec_max_dsm:
-        ec_s = 1.0 - (cond.ec_dsm - tol.ec_max_dsm * 0.5) / (tol.ec_max_dsm * 0.5)
-    else:
-        ec_s = 0.0
+    limit = ZeroScoreLimit(
+        tol.crop, tol.ec_max_dsm, Quantity.SOIL_ECE, MeasurementMethod.UNSPECIFIED, source
+    )
+    ec_s = salinity_score(SUITABILITY_POLICY, soil_ece(cond.ec_dsm), limit)
+    if cond.ec_dsm > tol.ec_max_dsm:
         reasons.append(f"الملوحة ({cond.ec_dsm} dS/m) تتجاوز تحمّل {tol.name_ar} ({tol.ec_max_dsm})")
 
     # المطر (يُهمَل لو مرويّ)
@@ -152,18 +155,9 @@ def score_crop(cond: FieldConditions, tol: CropTolerance) -> SuitabilityScore:
         lo, hi = tol.temp_range_c
         temp_s = 1.0 if lo <= cond.temp_mean_c <= hi else 0.3
 
-    score = (
-        ph_s * _WEIGHTS["ph"]
-        + ec_s * _WEIGHTS["ec"]
-        + rain_s * _WEIGHTS["rain"]
-        + temp_s * _WEIGHTS["temp"]
+    score = aggregate_score(
+        SUITABILITY_POLICY, {"ph": ph_s, "salinity": ec_s, "rain": rain_s, "temp": temp_s}
     )
-
-    # قيد حاسم: لو الملوحة تتجاوز التحمّل (ec_s=0)، المحصول غير مناسب مهما
-    # حسُنت بقيّة المعايير — لا تنمو حيث الملح يقتلها.
-    hard_fail = ec_s == 0.0 or ph_s == 0.0
-    if hard_fail:
-        score = min(score, 0.35)
 
     if score >= 0.85:
         rating = "ممتاز"

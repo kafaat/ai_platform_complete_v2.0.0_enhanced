@@ -5,6 +5,8 @@ ai-agronomist,knowledge-graph,code-reference,services/ai_agronomist/ai_evidence_
 ai-agronomist,knowledge-graph,code-reference,services/ai_agronomist/main.py
 ai-agronomist,platform,code-reference,services/ai_agronomist/ai_evidence_runtime.py
 ai-agronomist,platform,code-reference,services/ai_agronomist/approval_receipts.py
+ai-agronomist,soil-service,shared-contract,services/ai_agronomist/advisor_request.py
+ai-agronomist,soil-service,shared-contract,services/ai_agronomist/ai_evidence_runtime.py
 decision-service,soil-service,shared-contract,services/decision-service/agronomic_context/point_in_time.py
 decision-service,soil-service,shared-contract,services/decision-service/main.py
 decision-service,soil-service,shared-contract,services/decision-service/persistence.py
@@ -52,10 +54,12 @@ platform,soil-service,code-reference,services/sahool-platform/api/soil_hydraulic
 platform,soil-service,code-reference,services/sahool-platform/core/field_intelligence_adapters.py
 platform,soil-service,shared-contract,services/sahool-platform/api/agronomic_context_composer.py
 platform,soil-service,shared-contract,services/sahool-platform/api/device_registry.py
+platform,soil-service,shared-contract,services/sahool-platform/api/irrigation_engineering_workspace.py
 platform,soil-service,shared-contract,services/sahool-platform/api/irrigation_recommendation_policy.py
 platform,soil-service,shared-contract,services/sahool-platform/api/irrigation_state_guard.py
 platform,soil-service,shared-contract,services/sahool-platform/api/routers/weather.py
 platform,soil-service,shared-contract,services/sahool-platform/api/soil_telemetry.py
+platform,soil-service,shared-contract,services/sahool-platform/api/unified_decision.py
 platform,soil-service,shared-contract,services/sahool-platform/api/water_twin_seed.py
 platform,weather-service,code-reference,services/sahool-platform/api/weather_service_client.py
 platform,weather-service,code-reference,services/sahool-platform/core/capabilities.py

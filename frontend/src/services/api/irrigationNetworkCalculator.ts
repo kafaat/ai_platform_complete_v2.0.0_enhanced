@@ -9,7 +9,22 @@ export type NetworkIrrigationSystemType =
   | 'drip'
   | 'valve_network';
 
+export interface PumpingTest {
+  source_ref: string;
+  duration_min: number;
+  static_level_m: number;
+  pumping_level_m: number;
+  discharge_m3_h: number;
+}
+
+export type PumpingReports = Record<string, PumpingTest & {
+  drawdown_m: number;
+  specific_capacity_m3_h_per_m: number;
+  sustainable_yield_m3_h: null;
+}>;
+
 export interface HourlyNetworkPlan {
+  pumping_tests?: PumpingReports;
   unmet_m3: number; required_tdh_m: number; constraints: string[]; epanet_duty_inp: string;
   hours: Array<{at: string; pv_kw: number; delivered_m3: number; end_storage_m3: number; spill_m3: number; energy_used_kwh: number}>;
 }
@@ -26,6 +41,7 @@ export interface IrrigationNetworkInput {
   seasonId?: string | null;
   requiredGrossVolumeM3: number;
   wellFlowsM3h: number[];
+  pumpingTests?: Array<PumpingTest | undefined>;
   reservoirCapacityM3: number;
   reservoirCurrentM3: number;
   reservoirMinimumM3: number;
@@ -67,7 +83,7 @@ export interface IrrigationNetworkResult {
   selected_machines: Array<Record<string, unknown>>;
   pivot_mode: 'selected' | 'none';
   selected_pivots: Array<Record<string, unknown>>;
-  reservoir_balance: Record<string, unknown> & {hourly_scenario?: HourlyNetworkPlan};
+  reservoir_balance: Record<string, unknown> & {hourly_scenario?: HourlyNetworkPlan; pumping_tests?: PumpingReports};
   booster: Record<string, number | null>;
   segments: Array<Record<string, unknown>>;
   scenarios: Array<Record<string, unknown>>;
@@ -77,6 +93,9 @@ export interface IrrigationNetworkResult {
 }
 
 export async function calculateReservoirBoosterNetwork(input: IrrigationNetworkInput): Promise<IrrigationNetworkResult> {
+  if (input.pumpingTests && input.pumpingTests.length !== input.wellFlowsM3h.length) {
+    throw new Error('يجب مطابقة كل اختبار ضخ مع البئر الذي قيس فيه.');
+  }
   const machineId = `machine:${input.fieldId}:1`;
   const hasMachine = input.systemType !== 'none';
   const irrigationMachines = hasMachine ? [{
@@ -109,7 +128,9 @@ export async function calculateReservoirBoosterNetwork(input: IrrigationNetworkI
     season_id: input.seasonId ?? null,
     required_gross_volume_m3: input.requiredGrossVolumeM3,
     // Field-scoped calculation slots, not verified asset-registry identifiers.
-    wells: input.wellFlowsM3h.map((flow, i) => ({ well_id: `well:${input.fieldId}:${i + 1}`, available_flow_m3_h: flow, enabled: flow > 0 })),
+    wells: input.wellFlowsM3h.map((flow, i) => ({ well_id: `well:${input.fieldId}:${i + 1}`, available_flow_m3_h: flow, enabled: flow > 0,
+      ...(input.pumpingTests?.[i] && { pumping_test: input.pumpingTests[i] }),
+    })),
     reservoir: {
       reservoir_id: `reservoir:${input.fieldId}`,
       capacity_m3: input.reservoirCapacityM3,

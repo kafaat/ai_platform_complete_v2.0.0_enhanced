@@ -16737,6 +16737,7 @@
         "services/sahool-platform/api/routers/yield_map_ingestion.py",
         "services/sahool-platform/api/scheduler.py",
         "services/sahool-platform/api/scouting_pins.py",
+        "services/sahool-platform/api/soil_hydraulic_client.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/weather_advice.py",

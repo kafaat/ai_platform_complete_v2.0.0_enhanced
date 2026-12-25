@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { WellInputs, WellReports, wellInputs } from './IrrigationDesignSurveys';
 import { emptyHourlyDraft, HourlyInputs, hourlyPayload, HourlySummary } from './HourlyNetworkPlanning';
 import { Network } from 'lucide-react';
 import { useTenantId, useAuthQueryIdentity } from '../hooks/useAuth';
@@ -39,6 +40,7 @@ function ReservoirNetworkForm({ tenantId, fieldId, seasonId }: {tenantId:ReturnT
   const [systemType,setSystemType]=useState<NetworkIrrigationSystemType>('none');
   const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null); const [result,setResult]=useState<IrrigationNetworkResult|null>(null);
   const [resultScope,setResultScope]=useState<string|null>(null);
+  const [tests, setTests] = useState<Record<string, string>>({});
   const [hourly,setHourly]=useState(false);
   const [hourlyValues,setHourlyValues]=useState(emptyHourlyDraft);
   const [f,setF]=useState({volume:'11000',well1:'80',well2:'80',well3:'80',reservoirCapacity:'4000',reservoirCurrent:'3500',reservoirMinimum:'500',reservoirEvaporation:'0',reservoirSeepage:'0',boosterFlow:'230',boosterHead:'70',boosterMotor:'60',boosterPumpEfficiency:'0.78',boosterMotorEfficiency:'0.92',pipeLength:'1000',diameter:'250',c:'140',elevation:'8',minorLoss:'5',safety:'5',systemName:'نظام الري 1',systemFlow:'230',systemPressure:'3.2',radius:'399',arc:'360',machineLength:'400',travelLength:'1000',hoseLength:'400',hoseDiameter:'110',zoneCount:'8',concurrentZones:'2',emitterCount:'12000',emitterFlow:'4',sprinklerCount:'40',sprinklerFlow:'5.75',wettedArea:'50'});
@@ -52,9 +54,13 @@ function ReservoirNetworkForm({ tenantId, fieldId, seasonId }: {tenantId:ReturnT
     if(!tenantId){setError('هوية المستأجر غير متاحة.');return;}
     const scope=getAuthScope();
     setBusy(true);setError(null);setResult(null);setResultScope(null);
+    let pumpingTests;
+    try { pumpingTests = wellInputs(tests); }
+    catch (e) { setError(e instanceof Error ? e.message : 'تعذر قراءة اختبارات الضخ.'); setBusy(false); return; }
     let hourlyScenario;
     try { if(hourly) hourlyScenario=hourlyPayload(hourlyValues,fieldId); } catch(e) {setError(e instanceof Error ? e.message : 'تعذر قراءة الساعات');setBusy(false);return;}
     try{const calculated=await calculateReservoirBoosterNetwork({
+      ...(pumpingTests && { pumpingTests }),
       ...(hourlyScenario && {hourlyScenario}),...(scope && {authScope:scope}),tenantId,fieldId,seasonId,requiredGrossVolumeM3:num(f.volume),wellFlowsM3h:[num(f.well1),num(f.well2),num(f.well3)],
       reservoirCapacityM3:num(f.reservoirCapacity),reservoirCurrentM3:num(f.reservoirCurrent),reservoirMinimumM3:num(f.reservoirMinimum),
       reservoirEvaporationM3h:num(f.reservoirEvaporation),reservoirSeepageM3h:num(f.reservoirSeepage),
@@ -86,9 +92,13 @@ function ReservoirNetworkForm({ tenantId, fieldId, seasonId }: {tenantId:ReturnT
       {systemType==='drip'&&<><F label="عدد النقاطات" value={f.emitterCount} onChange={v=>set('emitterCount',v)}/><F label="تصريف النقاط" value={f.emitterFlow} onChange={v=>set('emitterFlow',v)} unit="لتر/ساعة"/></>}
       {systemType==='sprinkler'&&<><F label="عدد الرشاشات" value={f.sprinklerCount} onChange={v=>set('sprinklerCount',v)}/><F label="تصريف الرشاش" value={f.sprinklerFlow} onChange={v=>set('sprinklerFlow',v)} unit="م³/ساعة"/></>}
       </div></div>}<button disabled={busy} onClick={run} className="w-full rounded-xl bg-cyan-400 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-50">{busy?'جارٍ الحساب…':'احسب الشبكة'}</button>{error&&<p className="rounded-lg border border-rose-800 bg-rose-950/30 p-2 text-xs text-rose-300">{error}</p>}</div>
+      <div className="lg:col-span-4">
+        <WellInputs form={tests} set={(key, value) => { setTests(prev => ({ ...prev, [key]: value })); invalidate(); }} />
+      </div>
       <div className="space-y-2 lg:col-span-4"><label><input type="checkbox" checked={hourly} onChange={e=>{setHourly(e.target.checked);invalidate();}}/> محاكاة البوستر الشمسي ساعة بساعة</label>
         {hourly && <HourlyInputs value={hourlyValues} onChange={v=>{setHourlyValues(v);invalidate();}}/>}</div>
     </fieldset>
+    {result && <WellReports form={tests} fieldId={fieldId} result={result} />}
     {result?.reservoir_balance.hourly_scenario && <HourlySummary plan={result.reservoir_balance.hourly_scenario}/>}
     {result && resultScope && getAuthScope()===resultScope && hasSystem &&
       <NetworkCostBridge key={result.content_digest} result={result} fieldId={fieldId} areaHa={num(f.wettedArea)} authScope={resultScope}/>}

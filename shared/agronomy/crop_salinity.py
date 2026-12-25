@@ -338,12 +338,23 @@ def ensure_same_quantity(actual: Quantity, expected: Quantity, *, context: str =
         )
 
 
+def require_ece_method(method: MeasurementMethod) -> None:
+    """Only legacy unspecified and saturated-paste ECe methods may enter soil scoring."""
+    if (
+        method is not MeasurementMethod.UNSPECIFIED
+        and method is not MeasurementMethod.SATURATION_EXTRACT_25C
+    ):
+        raise SalinityQuantityMismatch("unsupported soil ECe measurement method")
+
+
 def policy_input_value(policy: SuitabilityPolicy, reading: SalinityReading) -> float:
     """يُسلّم الرقم لسياسة **فقط** إن طابقت كمّيّة القراءة كمّيّة السياسة المعلنة."""
     if not isinstance(reading, SalinityReading):
         raise TypeError("a SalinityReading (value + quantity) is required, not a bare number")
     spec = POLICY_SPECS[policy]
     ensure_same_quantity(reading.quantity, spec.input_quantity, context=policy.value)
+    if spec.input_quantity is Quantity.SOIL_ECE:
+        require_ece_method(reading.method)
     return float(reading.value_ds_m)
 
 
@@ -351,14 +362,21 @@ def expected_relative_yield_maas_hoffman(
     reading: SalinityReading, curve: YieldDeclineCurve
 ) -> float:
     """السياسة المرجعيّة: Yr = 100 − b·(ECe − a) لـ ECe > a، مثبّتة في [0, 100]."""
+    return 100.0 - yield_loss_pct(reading, curve)
+
+
+def yield_loss_pct(reading: SalinityReading, curve: YieldDeclineCurve) -> float:
+    """Shared curve arithmetic for the reference and the existing variety loss estimate."""
     if not isinstance(curve, YieldDeclineCurve):
         raise TypeError("curve must be a YieldDeclineCurve (a yield-decline threshold + slope)")
-    value = policy_input_value(SuitabilityPolicy.EXPECTED_RELATIVE_YIELD_MAAS_HOFFMAN, reading)
+    if not isinstance(reading, SalinityReading):
+        raise TypeError("a SalinityReading is required")
+    ensure_same_quantity(reading.quantity, Quantity.SOIL_ECE, context="yield loss")
     ensure_same_quantity(reading.quantity, curve.quantity, context=f"curve {curve.crop}")
-    a, b = curve.threshold_ds_m, curve.slope_pct_per_ds_m
-    if value <= a:
-        return 100.0
-    return max(0.0, min(100.0, 100.0 - b * (value - a)))
+    require_ece_method(reading.method)
+    require_ece_method(curve.method)
+    excess = max(0.0, reading.value_ds_m - curve.threshold_ds_m)
+    return min(100.0, curve.slope_pct_per_ds_m * excess)
 
 
 def maas_hoffman_ece_at_relative_yield(

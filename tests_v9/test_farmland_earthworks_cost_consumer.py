@@ -248,3 +248,10 @@ def test_viewer_cannot_request_design_quote(client):
     )
     app.dependency_overrides[main.get_current_user] = lambda: user
     assert http.post(URL, json=_payload()).status_code == 403
+
+
+def _design(partial=False):
+    survey = _payload(partial=partial)["earthworks_cost_scenario"]
+    for key in ("outer", "boundary_crs", "currency", "unit_rates"):
+        del survey[key]
+    return {"levelling_design": {**survey, "field_id": "pivot-a"}}

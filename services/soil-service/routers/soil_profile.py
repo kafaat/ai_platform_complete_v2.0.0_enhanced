@@ -22,6 +22,8 @@ import soilgrids_client
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import Field
 
+from shared.agronomy.numeric_validation import FiniteNumber
+
 router = APIRouter()
 
 # انتظارُ المستدعي أقصرُ من مهلة المنصّة (``ADAPTER_TIMEOUT`` = 20ث) كي يصلها جوابٌ
@@ -43,11 +45,11 @@ _CACHE = soilgrids_cache.SoilGridsCache(
 class SuitabilityRequest(soil_science.SoilEceInput):
     """خصائص تربة لتقييم القوام + ملاءمة المحصول (كلّها اختياريّة — تُقيَّم المتوفّرة)."""
 
-    clay: float | None = Field(None, ge=0, le=100)
-    sand: float | None = Field(None, ge=0, le=100)
-    silt: float | None = Field(None, ge=0, le=100)
-    ph: float | None = Field(None, ge=0, le=14)
-    ec: float | None = Field(None, ge=0, le=50)
+    clay: FiniteNumber | None = Field(None, ge=0, le=100)
+    sand: FiniteNumber | None = Field(None, ge=0, le=100)
+    silt: FiniteNumber | None = Field(None, ge=0, le=100)
+    ph: FiniteNumber | None = Field(None, ge=0, le=14)
+    ec: FiniteNumber | None = Field(None, ge=0, le=50)
 
 
 def _interpret(clay, sand, silt, ph, ec) -> dict:
