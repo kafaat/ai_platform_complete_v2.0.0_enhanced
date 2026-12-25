@@ -523,9 +523,17 @@ def test_operational_route_carries_source_digests(monkeypatch, canonical_patches
 
     monkeypatch.setattr(route, "tenant_connection", tenant_connection)
     monkeypatch.setattr(route, "resolve_canonical_water_state", observe_resolution)
+    held = {"applied_water_status": "volume_untracked", "applied_water_hold": {"reasons": []}}
+
+    async def applied_water(actor, field_id):
+        assert (actor, field_id) == (user, "fld-1")
+        return held
+
+    monkeypatch.setattr(route, "_applied_water", applied_water)
     request = route.RecommendationRequest(horizon_days=1)
     out = asyncio.run(route.irrigation_mpc_recommendation("fld-1", request, user=user))
 
+    assert out.items() >= held.items()  # an amount for a held field says that it is held
     assert aquifer_checks == ["fld-1"]
     assert season_graph_checks == [("tenant-1", "fld-1", "sea-1")]
     (snapshot,) = snapshots

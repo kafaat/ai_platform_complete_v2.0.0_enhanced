@@ -6346,7 +6346,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_mpc.py",
-    "line": 115,
+    "line": 127,
     "method": "POST",
     "path": "/api/v1/irrigation/mpc/plan",
     "function": "irrigation_mpc_plan"
@@ -6354,7 +6354,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_mpc.py",
-    "line": 182,
+    "line": 195,
     "method": "GET",
     "path": "/api/v1/irrigation/mpc/capabilities",
     "function": "irrigation_mpc_capabilities"
@@ -6362,7 +6362,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_mpc.py",
-    "line": 402,
+    "line": 415,
     "method": "POST",
     "path": "/api/v1/irrigation/mpc/simulate",
     "function": "irrigation_mpc_simulate"
@@ -6370,7 +6370,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_mpc.py",
-    "line": 435,
+    "line": 448,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation",
     "function": "irrigation_mpc_recommendation"
@@ -6378,7 +6378,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_mpc.py",
-    "line": 717,
+    "line": 731,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation",
     "function": "irrigation_mpc_hourly_recommendation"
@@ -6386,7 +6386,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_mpc.py",
-    "line": 761,
+    "line": 775,
     "method": "POST",
     "path": "/api/v1/irrigation/executions/reconcile",
     "function": "reconcile_irrigation_execution"

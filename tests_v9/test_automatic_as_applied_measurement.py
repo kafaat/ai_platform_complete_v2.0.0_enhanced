@@ -499,6 +499,27 @@ def test_a_zero_meter_against_measured_flow_is_a_named_conflict():
     assert aa.as_applied_truth_to_water_ledger_event(truth)["status"] == "blocked"
 
 
+@pytest.mark.parametrize(
+    "rates", [(0.0, 50.0, 50.0, 50.0), (50.0, 50.0, 50.0, 0.0), (0.0, 0.0, 50.0, 0.0)]
+)
+def test_a_still_meter_is_held_when_only_some_flow_samples_show_water(rates):
+    flows = [
+        _obs("flow", minute, rate, 80 + minute)
+        for minute, rate in zip((5, 10, 20, 25), rates, strict=True)
+    ]
+    truth = _truth(observations=[*_meter(1000.0, 1000.0), *flows])
+    assert truth.actual_volume_m3 == pytest.approx(0.0)
+    assert (truth.status, truth.blocking_reasons) == ("blocked", ["METER_ZERO_WHILE_FLOW_MEASURED"])
+    assert aa.as_applied_truth_to_water_ledger_event(truth)["status"] == "blocked"
+
+
+def test_a_still_meter_without_flow_is_a_true_zero():
+    flows = [_obs("flow", minute, 0.0, 80 + minute) for minute in (5, 10, 20, 25)]
+    truth = _truth(observations=[*_meter(1000.0, 1000.0), *flows])
+    assert truth.actual_volume_m3 == pytest.approx(0.0)
+    assert truth.blocking_reasons == []
+
+
 def test_command_open_intervals_pair_acks_and_skip_the_own_plan():
     import api.irrigation_closed_loop_runtime as rt
 
