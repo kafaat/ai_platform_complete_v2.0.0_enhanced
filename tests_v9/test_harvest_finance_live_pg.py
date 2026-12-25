@@ -279,6 +279,99 @@ async def test_typed_income_counts_again_once_every_receipt_is_reversed(farm):
     assert (await farm.report())["profitability"]["gross_margin"] == 200
 
 
+def own_receipt(revenue_id, ref="straw-1", sale="invoice-A"):
+    return dict(revenue_id=revenue_id, receipt_line=ref, distinct_from_receipt_line=sale)
+
+
+async def test_income_typed_before_the_sales_can_be_declared_another_sale(farm):
+    """Straw typed before the grain receipts would otherwise hide the margin for good."""
+    await farm.event(False)
+    eid = await farm.event()
+    straw = await farm.manual(amount=500, product_name="straw")
+    await farm.reconcile(sales=[receipt(eid)])
+    (typed,) = (await farm.review())["typed_income"]
+    assert (typed["revenue_id"], typed["amount"], typed["product_name"]) == (straw, 500, "straw")
+    declared = await farm.reconcile(typed_income=[own_receipt(straw)])
+    assert declared["declared_income"] == [straw] and declared["replayed"] is False
+    assert declared["economics"]["gross_margin"] == 1400
+    assert (await farm.review())["typed_income"] == []
+    again = await farm.reconcile(typed_income=[own_receipt(straw)])
+    assert again["replayed"] is True and again["declared_income"] == []
+    row = await farm.db.fetchrow(
+        "SELECT amount,harvest_linked_by,created_by FROM farm_revenue_records WHERE revenue_id=$1",
+        straw,
+    )
+    assert tuple(row) == (500, str(farm.actor.user_id), str(farm.actor.user_id))
+
+
+async def test_a_sale_and_the_declaration_that_names_it_can_be_sent_together(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    straw = await farm.manual(amount=500)
+    both = await farm.reconcile(sales=[receipt(eid)], typed_income=[own_receipt(straw)])
+    assert both["economics"]["gross_margin"] == 1400
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"distinct_from_receipt_line": "unknown"},
+        {"revenue_id": "unknown"},
+        {"receipt_line": "invoice-B"},
+        {"revenue_id": "a posted sale"},
+    ],
+)
+async def test_a_declaration_needs_an_open_typed_row_and_a_posted_sale(farm, change):
+    await farm.event(False)
+    straw = await farm.manual(amount=500)
+    await _two_priced_sales(farm)
+    if change.get("revenue_id") == "a posted sale":
+        change = {
+            "revenue_id": await farm.db.fetchval(
+                "SELECT revenue_id FROM farm_revenue_records WHERE harvest_receipt_line='invoice-B'"
+            )
+        }
+    with pytest.raises(HTTPException) as refused:
+        await farm.reconcile(typed_income=[{**own_receipt(straw), **change}])
+    assert refused.value.status_code == 409
+    assert (await farm.report())["reason"] == "typed_income_overlap"
+
+
+async def test_a_declared_row_keeps_its_first_receipt(farm):
+    await farm.event(False)
+    straw = await farm.manual(amount=500)
+    await _two_priced_sales(farm)
+    await farm.reconcile(typed_income=[own_receipt(straw)])
+    with pytest.raises(HTTPException) as refused:
+        await farm.reconcile(typed_income=[own_receipt(straw, ref="straw-2")])
+    assert refused.value.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    ["amount=900", "harvest_linked_by=NULL", "distinct_from_receipt_line='unknown'"],
+)
+async def test_the_database_refuses_a_declaration_that_changes_or_omits_evidence(farm, assignment):
+    import asyncpg
+
+    await farm.event(False)
+    straw = await farm.manual(amount=500)
+    await _two_priced_sales(farm)
+    columns = {
+        "harvest_receipt_line": "'straw-1'",
+        "distinct_from_receipt_line": "'invoice-A'",
+        "harvest_linked_by": "'owner'",
+    }
+    name, value = assignment.split("=")
+    columns[name] = value
+    sql = ",".join(f"{k}={v}" for k, v in columns.items())
+    with pytest.raises(asyncpg.PostgresError, match="harvest_revenue_immutable"):
+        async with farm.db.transaction():
+            await farm.db.execute(
+                f"UPDATE farm_revenue_records SET {sql} WHERE revenue_id=$1", straw
+            )
+
+
 async def test_the_guardrail_facts_never_state_a_doubled_revenue(farm):
     """The finance guardrails read the season and the trailing year from the same rows."""
     from core.farm_operations_ledger import build_governance_farm_context

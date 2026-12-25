@@ -20,6 +20,16 @@ export type Sale = {
   receipt_line?: string | null;
 };
 
+/** Income typed by hand beside a sale's receipt: the margin stays hidden until it is declared. */
+export type TypedIncome = {
+  revenue_id: string;
+  revenue_date: string;
+  product_name: string | null;
+  amount: number;
+  currency: string;
+  beside_receipt_line: string;
+};
+
 type Scope = { field_id: string; season_id: string };
 export type HarvestReview = Scope & {
   crops: string[];
@@ -34,6 +44,7 @@ export type HarvestReview = Scope & {
   ledger_enabled: boolean;
   lots: Lot[];
   sales: Sale[];
+  typed_income?: TypedIncome[];
 };
 
 export type Custody = { event_type: 'harvest' | 'sales'; quantity_kg: number; occurred_at: string };
@@ -43,6 +54,7 @@ export type Reconciliation = {
   lot_ids: string[];
   sales?: (Receipt & { currency: string; unit_price: string; replaces_receipt_line?: string; manual_revenue_id?: string })[];
   reversals?: (Receipt & { reason: string; posted_receipt_line: string })[];
+  typed_income?: { revenue_id: string; receipt_line: string; distinct_from_receipt_line: string }[];
 };
 
 export type HarvestReceipt = Scope & {
@@ -50,6 +62,7 @@ export type HarvestReceipt = Scope & {
   replayed: boolean;
   posted_sales: number[];
   reversed_sales: number[];
+  declared_income?: string[];
   harvested_area_ha: number;
   actual_yield_t_ha: number;
   quantity_kg: number;
@@ -100,6 +113,8 @@ export async function readHarvest(scope: Scope, expectedAuthScope: string, signa
         e.status === 'unpriced' ? e.receipt_line == null :
           (e.status === 'posted' || e.status === 'reversed') && typeof e.receipt_line === 'string' &&
           /^\S{1,128}$/.test(e.receipt_line))));
+  assertMatch(s.typed_income === undefined || (Array.isArray(s.typed_income) && s.typed_income.every(i =>
+    typeof i.revenue_id === 'string' && !!i.revenue_id && Number.isFinite(i.amount) && /^\S{1,128}$/.test(i.beside_receipt_line))));
   return s;
 }
 
@@ -138,6 +153,7 @@ export async function reconcileHarvest(s: HarvestReview, body: Reconciliation, e
       .reduce((sum, l) => sum + Math.round(l.quantity_kg * 100), 0) &&
     typeof r.replayed === 'boolean' && /^[a-f0-9]{64}$/.test(r.harvest_digest) &&
     Array.isArray(unchanged) && unchanged.length === 0 && Array.isArray(changed) &&
-    (expected && !r.replayed ? changed.length === 1 && changed[0] === expected.custody_event_id : changed.length === 0));
+    (expected && !r.replayed ? changed.length === 1 && changed[0] === expected.custody_event_id : changed.length === 0) &&
+    (!body.typed_income || r.replayed || r.declared_income?.[0] === body.typed_income[0].revenue_id));
   return r;
 }

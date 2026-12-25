@@ -223,6 +223,20 @@ BEGIN
     END IF;
     IF TG_OP='INSERT' AND NEW.custody_event_id IS NULL THEN RETURN NEW; END IF;
 
+    -- Typed income may be declared another sale once: its own receipt, the posted sale it is
+    -- not, and who says so. Everything typed before stays as it was.
+    IF TG_OP='UPDATE' AND OLD.custody_event_id IS NULL AND NEW.custody_event_id IS NULL
+       AND OLD.harvest_receipt_line IS NULL AND NULLIF(btrim(NEW.harvest_receipt_line),'') IS NOT NULL
+       AND NULLIF(btrim(NEW.harvest_linked_by),'') IS NOT NULL
+       AND to_jsonb(OLD) - ARRAY['harvest_receipt_line','distinct_from_receipt_line','harvest_linked_by']
+         = to_jsonb(NEW) - ARRAY['harvest_receipt_line','distinct_from_receipt_line','harvest_linked_by']
+       AND EXISTS (SELECT 1 FROM farm_revenue_records r WHERE r.tenant_id=NEW.tenant_id
+              AND r.season_id=NEW.season_id AND r.custody_event_id IS NOT NULL
+              AND r.currency=upper(trim(NEW.currency))
+              AND r.harvest_receipt_line=NEW.distinct_from_receipt_line) THEN
+        RETURN NEW;
+    END IF;
+
     -- A replacement must identify the reversed receipt for this very sale.
     -- The unique successor index prevents branching and replay across corrections.
     IF TG_OP='INSERT' AND NEW.custody_event_id IS NOT NULL THEN

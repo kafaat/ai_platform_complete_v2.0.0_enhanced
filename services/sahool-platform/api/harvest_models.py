@@ -259,6 +259,21 @@ class Reversal(BaseModel):
     posted_receipt_line: _REF | None = None
 
 
+class OwnReceipt(BaseModel):
+    """Typed income declared to be another sale than the one whose receipt it names."""
+
+    model_config = ConfigDict(extra="forbid")
+    revenue_id: _REF
+    receipt_line: _REF
+    distinct_from_receipt_line: _REF
+
+    @model_validator(mode="after")
+    def another_receipt(self):
+        if self.receipt_line == self.distinct_from_receipt_line:
+            raise ValueError("distinct_receipt_requires_new_reference")
+        return self
+
+
 class HarvestReconciliationRequest(BaseModel):
     """The reviewed unique area is counted once for the complete, final set of lots."""
 
@@ -269,15 +284,19 @@ class HarvestReconciliationRequest(BaseModel):
     )
     sales: list[Receipt] = Field(default_factory=list, max_length=1000)
     reversals: list[Reversal] = Field(default_factory=list, max_length=1000)
+    typed_income: list[OwnReceipt] = Field(default_factory=list, max_length=1000)
 
     @model_validator(mode="after")
     def unique_keys(self):
         actions = [*self.sales, *self.reversals]
         if len(set(self.lot_ids)) != len(self.lot_ids):
             raise ValueError("duplicate_harvest_lot")
-        if len({a.custody_event_id for a in actions}) != len(actions) or len(
-            {a.receipt_line for a in actions}
-        ) != len(actions):
+        lines = [a.receipt_line for a in [*actions, *self.typed_income]]
+        if (
+            len({a.custody_event_id for a in actions}) != len(actions)
+            or len(set(lines)) != len(lines)
+            or len({i.revenue_id for i in self.typed_income}) != len(self.typed_income)
+        ):
             raise ValueError("duplicate_sale_or_receipt")
         return self
 
@@ -512,6 +531,56 @@ async def _book_sales(conn, scope, user_id, sales, req):
     return posted, reversed_ids
 
 
+async def _declare_typed_income(conn, scope, user_id, req):
+    """Give typed rows their own receipts. The amount, date and author stay as they were typed."""
+    tenant_id, _, season_id = scope
+    declared = []
+    for item in sorted(req.typed_income, key=lambda x: x.receipt_line):
+        row = await conn.fetchrow(
+            """SELECT harvest_receipt_line,distinct_from_receipt_line FROM farm_revenue_records
+                WHERE tenant_id=$1::uuid AND season_id=$2 AND revenue_id=$3
+                  AND custody_event_id IS NULL FOR UPDATE""",
+            tenant_id,
+            season_id,
+            item.revenue_id,
+        )
+        _check(row, "typed_income_not_found")
+        evidence = (item.receipt_line, item.distinct_from_receipt_line)
+        if row["harvest_receipt_line"]:
+            _check(tuple(row) == evidence, "typed_income_already_declared")
+            continue
+        # The database repeats this check for a writer that does not come through here.
+        named = await conn.fetchval(
+            """SELECT 1 FROM farm_revenue_records r JOIN farm_revenue_records typed
+                   ON typed.tenant_id=r.tenant_id AND typed.season_id=r.season_id
+                WHERE r.tenant_id=$1::uuid AND r.season_id=$2 AND r.harvest_receipt_line=$3
+                  AND r.custody_event_id IS NOT NULL AND typed.revenue_id=$4
+                  AND r.currency=upper(trim(typed.currency))""",
+            tenant_id,
+            season_id,
+            item.distinct_from_receipt_line,
+            item.revenue_id,
+        )
+        _check(named, "posted_sale_receipt_required")
+        try:
+            async with conn.transaction():
+                await conn.execute(
+                    """UPDATE farm_revenue_records SET harvest_receipt_line=$3,
+                              distinct_from_receipt_line=$4, harvest_linked_by=$5
+                        WHERE tenant_id=$1::uuid AND revenue_id=$2""",
+                    tenant_id,
+                    item.revenue_id,
+                    *evidence,
+                    user_id,
+                )
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) not in ("23505", "55000"):
+                raise
+            raise HTTPException(409, "harvest_receipt_conflict") from exc
+        declared.append(item.revenue_id)
+    return declared
+
+
 async def read_harvest_economics(conn, *, tenant_id, field_id, season_id, user=None):
     """Caller checks farm + analytics permissions. Never present an incomplete margin as final."""
     if not is_enabled(_FLAG, os.getenv(_FLAG)):
@@ -710,7 +779,24 @@ async def read_harvest_review(conn, *, user, field_id, season_id):
     grouped = _verified_events(events)
     enabled = is_enabled(_FLAG, os.getenv(_FLAG))
     receipts = {}
+    typed = []
     if enabled:
+        # Typed income beside a live receipt of the same currency withholds the margin.
+        typed = await conn.fetch(
+            """SELECT r.revenue_id,r.revenue_date,r.product_name,r.amount,r.currency,
+                      sale.harvest_receipt_line AS beside_receipt_line
+                 FROM farm_revenue_records r JOIN LATERAL (
+                   SELECT s.harvest_receipt_line FROM farm_revenue_records s
+                    WHERE s.tenant_id=r.tenant_id AND s.season_id=r.season_id
+                      AND s.custody_event_id IS NOT NULL AND s.harvest_reversal_ref IS NULL
+                      AND s.currency=upper(trim(r.currency))
+                    ORDER BY s.harvest_receipt_line LIMIT 1) sale ON true
+                WHERE r.tenant_id=$1::uuid AND r.season_id=$2 AND r.custody_event_id IS NULL
+                  AND r.distinct_from_receipt_line IS NULL AND r.amount<>0
+                ORDER BY r.revenue_date,r.revenue_id LIMIT 1000""",
+            scope[0],
+            season_id,
+        )
         rows = await conn.fetch(
             f"""SELECT custody_event_id,harvest_receipt_line,harvest_reversal_ref
            FROM farm_revenue_records r WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
@@ -775,6 +861,7 @@ async def read_harvest_review(conn, *, user, field_id, season_id):
         lots=view,
         unassigned_lots=[seen(lot) for lot in season["unassigned_lots"]],
         sales=sales,
+        typed_income=[dict(r) for r in typed],
     )
 
 
@@ -782,7 +869,7 @@ async def reconcile_harvest(conn, *, user, field_id, season_id, req):
     """Owns no remote calls. A failure rolls back the reviewed season, receipts and outcomes."""
     if not all(has_permission(user, p) for p in _PERMISSIONS):
         raise HTTPException(403, "harvest_reconciliation_forbidden")
-    if (req.sales or req.reversals) and not is_enabled(_FLAG, os.getenv(_FLAG)):
+    if (req.sales or req.reversals or req.typed_income) and not is_enabled(_FLAG, os.getenv(_FLAG)):
         raise HTTPException(404, "farm_operations_ledger_disabled")
     tenant_id, user_id = str(user.tenant_id), str(user.user_id)
     scope = (tenant_id, field_id, season_id)
@@ -822,6 +909,7 @@ async def reconcile_harvest(conn, *, user, field_id, season_id, req):
                 critical=True,
             )
         posted, reversed_ids = await _book_sales(conn, scope, user_id, result.pop("sales"), req)
+        declared = await _declare_typed_income(conn, scope, user_id, req)
         economics = await read_harvest_economics(
             conn, user=user, tenant_id=tenant_id, field_id=field_id, season_id=season_id
         )
@@ -845,8 +933,9 @@ async def reconcile_harvest(conn, *, user, field_id, season_id, req):
             "harvest_reconciled_by": season["harvest_reconciled_by"] or user_id,
             "posted_sales": posted,
             "reversed_sales": reversed_ids,
+            "declared_income": declared,
             "adopted_lot_ids": adopted,
-            "replayed": bool(season["harvest_digest"]) and not (posted or reversed_ids),
+            "replayed": bool(season["harvest_digest"]) and not (posted or reversed_ids or declared),
         }
 
 

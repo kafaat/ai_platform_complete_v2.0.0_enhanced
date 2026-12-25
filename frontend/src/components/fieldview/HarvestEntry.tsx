@@ -81,7 +81,8 @@ function describe(r: HarvestReceipt) {
   const e = r.economics;
   const margin = e?.available && e.season_id === r.season_id && e.currency && Number.isFinite(e.gross_margin)
     ? `الهامش المسجّل حتى الآن ${e.gross_margin} ${e.currency}.` : 'الهامش غير متاح.';
-  const changes = r.posted_sales.length ? 'تم تسجيل الإيراد.' : r.reversed_sales.length ? 'تم عكس الإيراد.' : '';
+  const changes = r.posted_sales.length ? 'تم تسجيل الإيراد.' : r.reversed_sales.length ? 'تم عكس الإيراد.' :
+    r.declared_income?.length ? 'تم تسجيل الإيراد اليدوي بيعاً مستقلاً.' : '';
   const conflicts = r.outcomes?.conflict ? ' تعذّرت مطابقة نتائج توصيات سابقة. راجعها منفصلة.' : '';
   return `${r.replayed ? 'سبق تسجيل العملية.' : 'تم تثبيت الحصاد.'} ${changes} الغلّة ${r.actual_yield_t_ha} طن/هكتار. ${margin}${conflicts} ${incomeNotes(e).join(' ')}`.trim();
 }
@@ -221,6 +222,13 @@ function Inventory({ review: s, pick }: { review: HarvestReview; pick: (a: Actio
       </div>)}
     </div>}
     {!s.ledger_enabled && <p>الدفتر المالي معطّل. تُسجّل المبيعات في سلسلة الحيازة فقط.</p>}
+    {!!s.typed_income?.length && <div role="status" className={panel}>
+      <p>إيراد كُتب يدوياً بجانب مبيعات لها إيصالات. يبقى الهامش محجوباً لأنه قد يكون المبلغ نفسه. إن كان بيعاً آخر فسجّل إيصاله.</p>
+      {s.typed_income.map(income => <div className={row} key={income.revenue_id}>
+        <span>{income.product_name ?? 'بلا منتج'} · {income.revenue_date} · {income.amount} {income.currency}</span>
+        {ready && (s.sealed || !s.unassigned_lots?.length) && select({ kind: 'declare', income })}
+      </div>)}
+    </div>}
     <div className="max-h-80 space-y-2 overflow-y-auto">
       {s.lots.map(lot => {
         const remaining = remainingKg(s, lot);
@@ -255,6 +263,7 @@ function Inputs({ review: s, action: a }: Editing) {
     <strong>{labels[a.kind]}</strong>
     {'lot' in a && <p>الدفعة <bdi>{a.lot.harvest_lot_id}</bdi> · {a.lot.quantity_kg} كغ</p>}
     {'sale' in a && <p>بيع رقم {a.sale.custody_event_id} · {a.sale.quantity_kg} كغ · <bdi>{a.sale.receipt_line}</bdi></p>}
+    {a.kind === 'declare' && <p>إيراد يدوي <bdi>{a.income.revenue_id}</bdi> · {a.income.amount} {a.income.currency}. سيُضاف إلى إيراد المبيعات.</p>}
     <div className="grid gap-3 sm:grid-cols-2">
       {a.kind === 'new' && <label>تاريخ الحصاد<input className={input} name="date" type="date" /></label>}
       {(a.kind === 'new' || a.kind === 'sale') && <label>{a.kind === 'sale' ? 'الوزن المباع' : 'وزن الدفعة'} (كغ)
@@ -266,7 +275,7 @@ function Inputs({ review: s, action: a }: Editing) {
       {a.kind === 'seal' && !!s.unassigned_lots?.length && <label>
         <input name="adopt" type="checkbox" /> أؤكد أن الدفعات المسجّلة بلا موسم من حصاد هذا الموسم
         (<bdi>{s.unassigned_lots.map(l => l.harvest_lot_id).join('، ')}</bdi>)</label>}
-      {'sale' in a && <label>مرجع سطر الإيصال الجديد<input className={input} name="ref" maxLength={128} /></label>}
+      {('sale' in a || a.kind === 'declare') && <label>مرجع سطر الإيصال الجديد<input className={input} name="ref" maxLength={128} /></label>}
       {a.kind === 'post' && <>
         {a.sale.status === 'unpriced' && <label>معرّف إيراد يدوي مطابق (اختياري)
           <input className={input} name="manual" maxLength={128} /></label>}
@@ -296,6 +305,7 @@ function Summary({ review: s, action, command }: Editing & { command: Command })
         {i.replaces_receipt_line && <> · تصحيح <bdi>{i.replaces_receipt_line}</bdi></>}
         {i.manual_revenue_id && <> · ربط بالقيد اليدوي <bdi>{i.manual_revenue_id}</bdi> دون إضافة إيراد ثانٍ</>}
       </p>)}
+      {command.body.typed_income?.map(i => <p key={i.receipt_line}>إيراد يدوي <bdi>{i.revenue_id}</bdi> بإيصال <bdi>{i.receipt_line}</bdi> · بيع آخر غير <bdi>{i.distinct_from_receipt_line}</bdi>، ويُضاف إلى الإيراد.</p>)}
       {command.body.reversals?.map(i => <p key={i.receipt_line}>عكس بإيصال <bdi>{i.receipt_line}</bdi> · {i.reason}. العكس المالي لا يعيد الكمية إلى المخزون.</p>)}
     </>}
   </div>;

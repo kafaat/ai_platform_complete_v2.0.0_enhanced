@@ -398,3 +398,22 @@ it.each(['reversed','unpriced'])('binds %s corrections to one receipt or manual 
   expect(post.mock.calls[0][1]).toMatchObject({ sales: [{ custody_event_id: 73, receipt_line: 'INV-42:1',
     unit_price: '12', currency: 'YER', ...(reversed ? { replaces_receipt_line: 'old' } : { manual_revenue_id: 'manual-a' }) }] });
 });
+
+it('declares income typed by hand as another sale with its own receipt', async () => {
+  const typed = { revenue_id: 'rev_straw', revenue_date: '2024-06-01', product_name: 'تبن', amount: 500, currency: 'YER',
+    beside_receipt_line: 'INV-1' };
+  const { post } = setup({ sealed: true, harvested_area_ha: 2, typed_income: [typed],
+    sales: [{ ...sale, status: 'posted', receipt_line: 'INV-1' }] });
+  post.mockResolvedValueOnce({ data: { ...result, posted_sales: [], declared_income: ['rev_straw'] } });
+  await click(openLabel);
+  await click('هذا بيع مستقل');
+  fill(/مرجع سطر الإيصال/, 'INV-1');
+  await review();
+  expect(screen.getByRole('alert')).toHaveTextContent('مرجع سطر');
+  fill(/مرجع سطر الإيصال/, 'STRAW-1');
+  await review();
+  await confirm();
+  expect(await screen.findByRole('status')).toHaveTextContent('تم تسجيل الإيراد اليدوي بيعاً مستقلاً.');
+  expect(post.mock.calls[0][1]).toEqual({ harvested_area_ha: '2', lot_ids: ['lot-A'],
+    typed_income: [{ revenue_id: 'rev_straw', receipt_line: 'STRAW-1', distinct_from_receipt_line: 'INV-1' }] });
+});

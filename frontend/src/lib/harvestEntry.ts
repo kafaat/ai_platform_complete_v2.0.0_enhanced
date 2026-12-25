@@ -1,15 +1,16 @@
 import { allLots } from '../services/api/harvest';
-import type { Custody, HarvestReview, Lot, Reconciliation, Sale } from '../services/api/harvest';
+import type { Custody, HarvestReview, Lot, Reconciliation, Sale, TypedIncome } from '../services/api/harvest';
 
 export type Action =
   | { kind: 'new' }
   | { kind: 'weigh' | 'sale'; lot: Lot }
   | { kind: 'seal' }
-  | { kind: 'post' | 'reverse'; sale: Sale };
+  | { kind: 'post' | 'reverse'; sale: Sale }
+  | { kind: 'declare'; income: TypedIncome };
 
 export const labels = {
   new: 'دفعة حصاد جديدة', weigh: 'استكمال الوزن', sale: 'تسجيل بيع',
-  seal: 'تثبيت الحصاد', post: 'إضافة إيصال', reverse: 'عكس الإيراد',
+  seal: 'تثبيت الحصاد', post: 'إضافة إيصال', reverse: 'عكس الإيراد', declare: 'هذا بيع مستقل',
 };
 
 export type Command =
@@ -106,6 +107,14 @@ export function prepare(s: HarvestReview, action: Action, form: FormData): Comma
       if (!reason || reason.length > 500) throw new Error('أدخل سبب عكس الإيراد.');
       body.reversals = [{ ...item, reason, posted_receipt_line: sale.receipt_line! }];
     }
+  }
+  if (action.kind === 'declare') {
+    const receipt_line = get('ref');
+    const { revenue_id, beside_receipt_line } = action.income;
+    if (!/^\S{1,128}$/.test(receipt_line) || receipt_line === beside_receipt_line) {
+      throw new Error('أدخل مرجع سطر جديداً بلا مسافات من إيصال هذا البيع.');
+    }
+    body.typed_income = [{ revenue_id, receipt_line, distinct_from_receipt_line: beside_receipt_line }];
   }
   return { kind: 'reconcile', body };
 }
