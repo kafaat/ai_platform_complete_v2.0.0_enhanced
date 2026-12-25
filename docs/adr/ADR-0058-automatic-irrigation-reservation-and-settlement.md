@@ -194,13 +194,22 @@ whether that is a meter's figure or an estimate, and a note.
 
 - **Who:** `irrigation:manage`, the farm of the field, and the `irrigation` specialty, whatever
   `SAHOOL_SPECIALTY_ENFORCE` says. One person, whose name stays on the reservation's own log.
-- **When:** only once the reserved window is over. Before that the command may still be sent or answered.
+- **When:** only once the reserved window is over: before that the command may still be sent or answered.
+  And only with `AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED` on (`AUTOMATIC_IRRIGATION_SETTLEMENT_OFF`),
+  because without it nothing reads what a device or a meter says afterwards.
 - **Never against a record:** "never opened" is refused when the device confirmed the opening
-  (`DEVICE_CONFIRMED_THE_OPENING`), and a volume below what was measured is refused
+  (`DEVICE_CONFIRMED_THE_OPENING`), when its signed answer came after the deadline
+  (`DEVICE_ANSWERED_AFTER_THE_DEADLINE`: any answer means the command arrived), and when the meter bound to
+  that device ran in the reserved window (`METER_RAN_IN_THE_RESERVED_WINDOW`). The person then states that it
+  opened, with the meter's figure, which may be zero. A volume below what was booked is refused
   (`STATED_LESS_THAN_WAS_MEASURED`).
-- **Once.** The same statement again answers the same; another one is refused
-  (`AQUIFER_SETTLEMENT_WRITTEN_ONCE`). A device or meter that speaks later is recorded beside it, and what
-  it adds counts against the share.
+- **Settled once.** Repeating the statement that settled the water answers the same; anything else is refused
+  (`AQUIFER_SETTLEMENT_WRITTEN_ONCE`). While the water is still held, a figure above the share for example,
+  a new statement replaces the last one, on the well too: a typing error does not stay on it.
+- **What is learned later.** A run the device confirmed goes on being measured: what its meter shows above
+  the statement is recorded beside it and counts against the share, for a sealed run as soon as the
+  openings measured so far exceed it. **A command that expired without a confirmed answer is not looked at
+  again**: an answer or a reading that reaches the platform after the statement changes nothing by itself.
 - **The field still waits for its balance.** Nothing booked this water on the field, so the next automatic
   opening is refused until a person states the depletion after the statement, and until a decision is made
   after that. "Never opened" does not ask for it.
@@ -209,7 +218,7 @@ whether that is a meter's figure or an estimate, and a note.
 Not `verify-outcome`: it needs a receipt, which an opening lost with its actuator never has, and it
 writes what learning reads as an outcome. Limits: there is no screen yet; water that came from another
 well than the reserved one stays held (`held_source_changed`), and so does a figure above the aquifer's
-share (`pending_share_exceeded`) until the share allows it.
+share (`pending_share_exceeded`) until the share allows it and the person states it again.
 
 ## Before enabling
 

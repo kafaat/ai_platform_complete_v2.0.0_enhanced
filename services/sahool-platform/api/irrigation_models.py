@@ -17,6 +17,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StrictFloat,
     StrictInt,
     field_validator,
@@ -269,8 +270,8 @@ class HeldWaterStatement(BaseModel):
 
     execution_plan_id: str = Field(min_length=1, max_length=200)
     #: Whoever states it has looked: a valve that may still be open is not settled with a figure.
-    valve_checked_closed: Literal[True]
-    opened: bool
+    valve_checked_closed: StrictBool
+    opened: StrictBool
     used_m3: Decimal | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
     #: ``meter``: the difference of two readings. ``estimate``: never less than what is held.
     basis: Literal["meter", "estimate"] | None = None
@@ -280,7 +281,9 @@ class HeldWaterStatement(BaseModel):
     def _the_figure_belongs_to_an_opening(self) -> HeldWaterStatement:
         if self.opened != (self.used_m3 is not None) or self.opened != (self.basis is not None):
             raise ValueError("used_m3 and basis are stated when the valve opened, and only then")
-        if len(self.note.strip()) < 10 or "\x00" in self.note:
+        if not self.valve_checked_closed:
+            raise ValueError("the valve must have been checked and be closed")
+        if len(self.note.strip()) < 10 or "\x00" in self.note + self.execution_plan_id:
             raise ValueError("note must say what was found")
         return self
 

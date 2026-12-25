@@ -703,6 +703,9 @@ def test_a_command_without_its_number_is_an_opening_of_its_own():
         ({"opened": False, "note": "          "}, False),
         ({"opened": False, "note": "dry and shut\x00"}, False),
         ({"opened": False, "stated_by": "somebody else"}, False),
+        ({"opened": "no"}, False),
+        ({"opened": False, "valve_checked_closed": 1}, False),
+        ({"opened": False, "execution_plan_id": "p\x00"}, False),
     ],
 )
 def test_a_statement_says_what_was_found_and_nothing_that_contradicts_it(said, fine):
@@ -742,3 +745,17 @@ async def test_the_reconcile_route_hands_a_statement_to_the_settlement(monkeypat
     request = ReconcileIrrigationRunRequest(held_water={**said, "note": "walked to the valve"})
     answer = await irrigation_mpc.reconcile_irrigation_execution(request, user="u")
     assert answer == {"user": "u", "plan": "p-7"}
+
+
+@pytest.mark.parametrize(
+    "measured,quality",
+    [
+        ({"status": "blocked", "applied_volume_m3": "90"}, "measured_meter"),
+        ({"status": "reconciled", "applied_volume_m3": "90"}, "estimated_nominal"),
+        ({"status": "unmeasured"}, "measured_meter"),
+    ],
+)
+async def test_a_figure_the_record_does_not_accept_is_no_later_evidence(measured, quality):
+    # It is refused before the reservation's log is read: there is no connection to read it with.
+    outcome = {"aquifer_reservation_id": "0" * 32}
+    assert await mod._measured_after_a_statement(None, "t", outcome, measured, quality) is None

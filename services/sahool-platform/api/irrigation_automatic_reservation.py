@@ -167,8 +167,9 @@ SELECT DISTINCT r.execution_ref_id
 # in no balance and since which nobody has stated the field's balance; ``earlier``, a run booked, or
 # a balance stated, after the decision was made. A run whose meter proved that nothing flowed is no
 # dose. ``$6``: the plan of a sealed run that has started, whose own openings are the same dose.
-# The third part: water a person stated for an opening that has no run on record. No balance booked
-# it, so it too waits for the field's balance to be stated after it.
+# The third part: water a person stated. No balance booked it, or not all of it (a sealed run may
+# have openings on record beside the one nobody could settle), so it too waits for the field's
+# balance to be stated after it.
 _OTHER_DOSE_SQL = """
 SELECT 1 AS rank, r.execution_ref_id AS other, e.payload ->> 'execution_plan_id' AS plan_id,
        'held' AS why, e.occurred_at AS since, NULL::timestamptz AS ended, false AS closed
@@ -221,12 +222,7 @@ SELECT 2, s.other, s.plan_id, CASE WHEN s.known_at IS NULL THEN 'unbooked' ELSE 
            AND e.event_type = 'reserved' AND e.payload ->> 'attempt_state' = 'stated_by_person'
          WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request'
            AND e.payload ->> 'field_id' = $2 AND (e.payload ->> 'used_m3')::numeric > 0
-           AND e.payload ->> 'execution_plan_id' IS DISTINCT FROM $6
-           AND NOT EXISTS (SELECT 1 FROM as_applied_irrigation_runs a
-                             JOIN as_applied_irrigation_receipts c
-                               ON c.tenant_id = a.tenant_id AND c.run_id = a.id AND c.state = 'running'
-                            WHERE a.tenant_id = r.tenant_id
-                              AND a.authorization_id = r.execution_ref_id)) s
+           AND e.payload ->> 'execution_plan_id' IS DISTINCT FROM $6) s
  WHERE s.known_at IS NULL OR s.known_at > $3
  ORDER BY 1, 4 DESC, 6 DESC, 2 LIMIT 1
 """
@@ -486,7 +482,8 @@ SELECT DISTINCT COALESCE(a.water_source_id = n.water_source_id, false) AS charge
  WHERE r.tenant_id = $1 AND r.reservation_id = $2
  ORDER BY 2
 """
-# Real use the budget row does not hold, per aquifer: see ``unbooked_automatic_use_m3``.
+# Real use the budget row does not hold, per aquifer: see ``unbooked_automatic_use_m3``. What a
+# person stated and nothing settled counts as last stated: a typing error does not stay on the well.
 _UNBOOKED_USE_SQL = """
 SELECT COALESCE(sum(GREATEST(used.m3 - CASE
          WHEN r.aquifer_settled_proven_m3 IS NOT NULL
@@ -495,12 +492,24 @@ SELECT COALESCE(sum(GREATEST(used.m3 - CASE
            THEN r.reserved_flow_m3h * extract(epoch FROM
                 upper(r.active_interval) - lower(r.active_interval))::numeric / 3600
          ELSE 0 END, 0)), 0)
-  FROM (SELECT v.reservation_id, COALESCE(max((v.payload ->> 'measured_m3')::numeric),
-                                          max((v.payload ->> 'estimated_m3')::numeric)) AS m3
-          FROM irrigation_resource_reservation_events v
-         WHERE v.tenant_id = $1 AND v.event_type = 'activated' AND v.payload ->> 'aquifer_id' = $2
-           AND (v.payload ->> 'counts_at')::timestamptz >= $3
-           AND (v.payload ->> 'counts_at')::timestamptz < $4
+  FROM (SELECT v.reservation_id,
+               COALESCE(max((v.payload ->> 'measured_m3')::numeric)
+                          FILTER (WHERE v.payload ->> 'statement' IS NULL OR v.last_statement),
+                        max((v.payload ->> 'estimated_m3')::numeric)) AS m3
+          FROM (SELECT u.*, u.payload ->> 'statement' = (
+                       SELECT e.event_id::text FROM irrigation_resource_reservation_events e
+                         JOIN irrigation_resource_reservations h
+                           ON h.tenant_id = e.tenant_id AND h.reservation_id = e.reservation_id
+                          AND h.aquifer_settled_proven_m3 IS NULL
+                        WHERE e.tenant_id = u.tenant_id AND e.reservation_id = u.reservation_id
+                          AND e.event_type = 'reserved'
+                          AND e.payload ->> 'attempt_state' = 'stated_by_person'
+                        ORDER BY e.occurred_at DESC LIMIT 1) AS last_statement
+                  FROM irrigation_resource_reservation_events u
+                 WHERE u.tenant_id = $1 AND u.event_type = 'activated'
+                   AND u.payload ->> 'aquifer_id' = $2
+                   AND (u.payload ->> 'counts_at')::timestamptz >= $3
+                   AND (u.payload ->> 'counts_at')::timestamptz < $4) v
          GROUP BY v.reservation_id) used
   JOIN irrigation_resource_reservations r
     ON r.tenant_id = $1 AND r.reservation_id = used.reservation_id
@@ -1677,6 +1686,7 @@ async def _settle(
     opened: bool,
     reconciliation: dict[str, Any],
     quality: str | None,
+    statement: Any = None,
 ) -> dict[str, Any] | None:
     from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
     from api.irrigation_reservation_lifecycle import transition
@@ -1790,7 +1800,15 @@ async def _settle(
         }
         for aquifer in others or [None]:
             await _record_use(
-                conn, tenant_id, charged, correlation, outcome, volume, aquifer=aquifer, at=at
+                conn,
+                tenant_id,
+                charged,
+                correlation,
+                outcome,
+                volume,
+                aquifer=aquifer,
+                at=at,
+                statement=statement,
             )
         return outcome
     if volume is None and measured and truth.get("actual_volume_m3") is not None:
@@ -1844,6 +1862,7 @@ async def _settle(
             volume,
             aquifer=charged["shared_resource_id"],
             at=charged["starts_at"],
+            statement=statement,
         )
     return {**base, **settled}
 
@@ -1884,12 +1903,14 @@ async def _record_use(
     aquifer: str | None,
     at: datetime,
     status: str | None = None,
+    statement: Any = None,
 ) -> None:
     """Put a flagged use on the reservation's own append-only log, once.
 
     The one place where automatic use that no budget row holds is recorded: ``aquifer_id`` names
     the aquifer it came from (``null``: unknown, or not to be counted), ``counts_at`` its period.
     A run nothing measured yet counts as the volume reserved for it until a measurement replaces it.
+    ``statement``: the event of the person's statement the figure comes from.
     """
     if aquifer is not None:
         await _lock_aquifer(conn, tenant_id, aquifer)
@@ -1901,7 +1922,10 @@ async def _record_use(
         UUID(tenant_id),
         charged["reservation_id"],
         "activated",
-        uuid5(correlation, f"{status}:{volume}:{aquifer}"),
+        uuid5(
+            correlation,
+            ":".join(map(str, filter(None, (f"{status}:{volume}:{aquifer}", statement)))),
+        ),
         correlation,
         json.dumps(
             {
@@ -1911,6 +1935,7 @@ async def _record_use(
                 "aquifer_id": aquifer,
                 "counts_at": at.isoformat(),
                 "flags": outcome["flags"],
+                **({"statement": str(statement)} if statement else {}),
             }
         ),
     )
@@ -1959,7 +1984,7 @@ async def _refuse_correction(
     if later is None or outcome.get("proven_m3") is None:
         return outcome
     later, settled = Decimal(str(later)), Decimal(outcome["proven_m3"])
-    if later == settled:
+    if later == settled or (late.get("at_least") and later < settled):
         return outcome
     flags = [*outcome.get("flags", []), "AQUIFER_SETTLEMENT_CORRECTION_REFUSED"]
     refused = late.get("later_refused") or []
@@ -2074,20 +2099,37 @@ SELECT DISTINCT r.execution_ref_id AS authorization_id, e.payload ->> 'field_id'
    AND e.payload ->> 'execution_plan_id' = $2
 """
 _LAST_STATEMENT_SQL = f"""
-SELECT e.payload FROM irrigation_resource_reservation_events e
+SELECT e.event_id, e.payload FROM irrigation_resource_reservation_events e
  WHERE e.tenant_id = $1 AND e.reservation_id = $2 AND e.event_type = 'reserved'
    AND e.payload ->> 'attempt_state' = '{_STATED}'
  ORDER BY e.occurred_at DESC LIMIT 1
 """
-_DEVICE_OPENED_SQL = """
-SELECT EXISTS (SELECT 1 FROM device_commands_log l
-                WHERE l.tenant_id = $1 AND l.payload ->> 'execution_plan_id' = $2
-                  AND lower(btrim(l.command)) = ANY($4::text[])
-                  AND l.delivery_state = 'device_acked')
+# Why "it never opened" cannot be true of this plan, or null. The actuator records a signed answer that
+# came after its deadline as 'ack_after_expiry' and settles nothing by it: the command was received.
+# A meter counts as in ADR-0049: bound to the very device that was told to open.
+_OPENED_ON_RECORD_SQL = """
+WITH l AS MATERIALIZED (
+  SELECT x.device_id, x.delivery_state, x.delivery_reason FROM device_commands_log x
+   WHERE x.tenant_id = $1 AND x.payload ->> 'execution_plan_id' = $2
+     AND lower(btrim(x.command)) = ANY($4::text[]))
+SELECT CASE
+  WHEN EXISTS (SELECT 1 FROM l WHERE l.delivery_state = 'device_acked')
     OR EXISTS (SELECT 1 FROM as_applied_irrigation_runs r
                  JOIN as_applied_irrigation_receipts c
                    ON c.tenant_id = r.tenant_id AND c.run_id = r.id AND c.state = 'running'
                 WHERE r.tenant_id = $1 AND r.authorization_id = $3)
+       THEN 'DEVICE_CONFIRMED_THE_OPENING'
+  WHEN EXISTS (SELECT 1 FROM l WHERE l.delivery_reason = 'ack_after_expiry')
+       THEN 'DEVICE_ANSWERED_AFTER_THE_DEADLINE'
+  WHEN EXISTS (SELECT 1 FROM iot_devices d
+                 JOIN device_telemetry t ON t.tenant_id = d.tenant_id AND t.device_id = d.device_id
+                WHERE d.field_id = $5 AND d.type = 'water_meter'
+                  AND d.metadata ->> 'measures_actuator' IN (SELECT l.device_id FROM l)
+                  AND t.recorded_at >= $6 AND t.recorded_at <= $7
+                GROUP BY t.device_id, t.sensor_type
+               HAVING (t.sensor_type = $8 AND max(t.value) > min(t.value))
+                   OR (t.sensor_type = $9 AND max(t.value) > 0))
+       THEN 'METER_RAN_IN_THE_RESERVED_WINDOW' END
 """
 
 
@@ -2103,9 +2145,19 @@ async def _measured_after_a_statement(
     ):
         return None
     held_id = UUID(outcome["aquifer_reservation_id"])
-    if not await conn.fetchval(_LAST_STATEMENT_SQL, UUID(tenant_id), held_id):
+    if not await conn.fetchrow(_LAST_STATEMENT_SQL, UUID(tenant_id), held_id):
         return None
     return {"later_volume_m3": str(volume), "later_quality": quality, "later_refused": []}
+
+
+async def _last_statement(
+    conn: Any, tenant_id: str, reservation_id: Any
+) -> tuple[Any, dict[str, Any]]:
+    row = await conn.fetchrow(_LAST_STATEMENT_SQL, UUID(tenant_id), reservation_id)
+    if row is None:
+        return None, {}
+    said = row["payload"]
+    return row["event_id"], json.loads(said) if isinstance(said, str) else said
 
 
 async def settle_by_statement(user: Any, said: Any, *, now: datetime | None = None) -> dict:
@@ -2133,9 +2185,17 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
     from core.authorization import Permission, has_permission
 
     from api.farm_scope import refuse_ungranted_field
-    from api.irrigation_closed_loop_runtime import OPEN_COMMANDS
+    from api.irrigation_closed_loop_runtime import (
+        OPEN_COMMANDS,
+        WATER_FLOW_RATE_SENSOR,
+        WATER_METER_TOTAL_SENSOR,
+        settlement_enabled,
+    )
     from api.irrigation_commissioning_runtime import _require_agronomist
 
+    if not settlement_enabled():
+        # Nothing would look at what a device or a meter says after the statement.
+        raise AutomaticReservationRefused("AUTOMATIC_IRRIGATION_SETTLEMENT_OFF")
     if not has_permission(user, Permission.IRRIGATION_MANAGE):
         raise HTTPException(403, {"error": "permission_denied", "need": "irrigation:manage"})
     tenant_id, plan_id = str(user.tenant_id), said.execution_plan_id
@@ -2160,13 +2220,13 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
     }
     answer = {"execution_plan_id": plan_id, "field_id": field_id, "statement": statement}
     if current is None or current[1]["aquifer_settled_proven_m3"] is not None:
-        # Settled already. The same statement again is an answer that was lost; another is refused.
+        # Settled already. The same statement again is an answer that was lost, if it is what settled
+        # the water; anything else is refused.
         for charged in filter(None, map(_charged, groups)):
-            last = await conn.fetchval(
-                _LAST_STATEMENT_SQL, UUID(tenant_id), charged["reservation_id"]
-            )
-            last = json.loads(last) if isinstance(last, str) else last
-            if last and statement.items() <= last.items():
+            _, last = await _last_statement(conn, tenant_id, charged["reservation_id"])
+            if statement.items() <= last.items() and (
+                charged["aquifer_settled_proven_m3"] == said.used_m3
+            ):
                 water = {"status": "already_settled_as_stated", "reservation_held": False}
                 return {**answer, "replay": True, "water_reservation": {**water, "flags": []}}
         raise AutomaticReservationRefused("AQUIFER_SETTLEMENT_WRITTEN_ONCE")
@@ -2174,29 +2234,43 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
     if now <= charged["ends_at"] + _PLAN_CLOCK_SKEW:
         # The command may still be handed out, or its answer may still come.
         raise AutomaticReservationRefused("RESERVED_WINDOW_NOT_OVER")
-    device_opened = await conn.fetchval(
-        _DEVICE_OPENED_SQL, UUID(tenant_id), plan_id, authorization, sorted(OPEN_COMMANDS)
-    )
-    if device_opened and not said.opened:
-        raise AutomaticReservationRefused("DEVICE_CONFIRMED_THE_OPENING")
+    if not said.opened:
+        opened = await conn.fetchval(
+            _OPENED_ON_RECORD_SQL,
+            UUID(tenant_id),
+            plan_id,
+            authorization,
+            sorted(OPEN_COMMANDS),
+            field_id,
+            charged["starts_at"],
+            charged["ends_at"] + _PLAN_CLOCK_SKEW,
+            WATER_METER_TOTAL_SENSOR,
+            WATER_FLOW_RATE_SENSOR,
+        )
+        if opened:
+            raise AutomaticReservationRefused(opened)
     correlation = _authorization_correlation(tenant_id, authorization)
-    await conn.execute(
-        _RECORD_EVENT_SQL,
-        UUID(tenant_id),
-        charged["reservation_id"],
-        "reserved",
-        uuid5(correlation, json.dumps(statement, sort_keys=True)),
-        correlation,
-        json.dumps(
-            {
-                "attempt_state": _STATED,
-                "dispatch_authorization_id": authorization,
-                "execution_plan_id": plan_id,
-                "field_id": field_id,
-                **statement,
-            }
-        ),
-    )
+    event, last = await _last_statement(conn, tenant_id, charged["reservation_id"])
+    if not statement.items() <= last.items():
+        # Named after the one before it, so that a figure stated again after another is a new event.
+        await conn.execute(
+            _RECORD_EVENT_SQL,
+            UUID(tenant_id),
+            charged["reservation_id"],
+            "reserved",
+            uuid5(correlation, f"{event}:{json.dumps(statement, sort_keys=True)}"),
+            correlation,
+            json.dumps(
+                {
+                    "attempt_state": _STATED,
+                    "dispatch_authorization_id": authorization,
+                    "execution_plan_id": plan_id,
+                    "field_id": field_id,
+                    **statement,
+                }
+            ),
+        )
+        event, _ = await _last_statement(conn, tenant_id, charged["reservation_id"])
     if not said.opened:
         released = await _cancel_group(
             conn,
@@ -2230,6 +2304,7 @@ async def _settle_as_stated(conn: Any, user: Any, said: Any, *, now: datetime) -
             "truth": {"actual_volume_m3": str(said.used_m3)},
         },
         quality="measured_meter",  # its own word for a proven volume, an empty one included
+        statement=event,
     )
     water = {**water, "quality": f"{_STATED}:{said.basis}"}
     return {**answer, "water_reservation": water}
@@ -2241,9 +2316,20 @@ def _run_measured(rows: list[Any]) -> tuple[dict[str, Any], str | None, dict[str
 
     The sum is only as good as its weakest part, and there is none while one opening is not booked.
     """
-    if not rows or not all(row["booked"] for row in rows):
-        return {"status": "unmeasured", "reason": "RUN_OPENING_NOT_MEASURED"}, None, None
     metered = "measured_meter"
+    if not rows or not all(row["booked"] for row in rows):
+        unmeasured = {"status": "unmeasured", "reason": "RUN_OPENING_NOT_MEASURED"}
+        known = [row for row in rows if row["booked"]]
+        if not known:
+            return unmeasured, None, None
+        # The run used at least this. It settles nothing, but above a settled figure it is real use.
+        sofar, quality, late = _run_measured(known)
+        late = late or {
+            "later_volume_m3": sofar["applied_volume_m3"],
+            "later_quality": quality,
+            "later_refused": [],
+        }
+        return unmeasured, None, {**late, "at_least": True}
     quality = next((row["quality"] for row in rows if row["quality"] != metered), metered)
     total = sum((row["m3"] for row in rows), Decimal(0))
     measured = {
