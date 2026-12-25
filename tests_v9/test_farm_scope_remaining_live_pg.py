@@ -664,7 +664,7 @@ def test_no_valve_is_registered_with_another_tenants_device(monkeypatch, flag):
                 )
             before = [await _irrigation(tenant) for tenant in (w, other)]
             for who in ("owner", "a"):
-                for device in (foreign_device, f"missing-{w.tag}"):
+                for device in (foreign_device, f"missing-{w.tag}", own_device.upper()):
                     for key in (None, str(uuid.uuid4())):
                         body = {"name": "invalid", "field_id": w.field["a"], "device_id": device}
                         answer = await _keyed(w, who, VALVES, body, key)
