@@ -918,6 +918,66 @@ async def test_a_remark_does_not_stop_the_days_later_water(monkeypatch, source, 
     assert seen[True] == (pytest.approx(30 + 2 * row["etc_mm"] - 13, abs=0.02), "recorded", [])
 
 
+_OPENERS = [*_REMARKS, {"rain_mm": 0.0}]
+
+
+@pytest.mark.parametrize("remark", _OPENERS, ids=lambda body: next(iter(body)))
+@pytest.mark.parametrize("source", ["farm", "booking"])
+async def test_a_day_a_note_opened_receives_the_water_told_after_it(monkeypatch, source, remark):
+    """The day had no row. The note made it the person's, so the farm's irrigation was not written
+    into it and the next balance asked for the same water again."""
+    _platform()
+    from api.water_ledger_auto import applied_water_facts, provisional_automatic_runs
+
+    seen = {}
+    for order in ("water first", "note first"):
+        async with Live(monkeypatch) as live:
+            try:
+                await _balance_two_days_ago(live)
+                if order == "note first":
+                    await _remark_on_yesterday(live, **remark)
+                if source == "farm":
+                    await _farm_recorded_yesterday(live, 13.0)
+                else:
+                    await _booked_yesterday(live, hour=7, mm=13.0)
+                if order == "water first":
+                    await _remark_on_yesterday(live, **remark)
+                await live.report(0.0)
+                await live.worker()
+                row = await live.today_row()
+                facts = await applied_water_facts(live.admin, live.field_id)
+                held = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+                stored = await live.admin.fetchrow(
+                    "SELECT * FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+                    live.field_id,
+                    _today() - _dt.timedelta(days=1),
+                )
+                assert {key: stored[key] for key in remark} == remark
+                seen[order] = (row["depletion_mm"], facts["applied_water_status"], held)
+            finally:
+                await _remove_water(live)
+    assert seen["note first"] == seen["water first"]
+    assert seen["note first"][0] == pytest.approx(30 + 2 * row["etc_mm"] - 13, abs=0.02)
+
+
+async def test_a_note_on_today_does_not_stop_todays_balance(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.post(stage="tillering", soil_moisture_pct=20.0)
+        await live.worker()
+        row = await live.today_row()
+        assert row["depletion_mm"] is not None and row["soil_moisture_pct"] == 20.0
+
+
+@pytest.mark.parametrize("stated", [{"irrigation_mm": 5.0}, {"depletion_mm": 12.0}])
+async def test_a_day_opened_with_its_water_or_balance_stays_the_persons(monkeypatch, stated):
+    async with Live(monkeypatch) as live:
+        await live.post(stage="tillering", **stated)
+        row = await live.today_row()
+        assert row["created_by"] == live.farmer
+        await live.worker()
+        assert dict(await live.today_row()) == dict(row)
+
+
 @pytest.mark.parametrize("remark", _REMARKS, ids=lambda body: next(iter(body)))
 async def test_a_remark_does_not_turn_a_booking_into_the_days_whole_water(monkeypatch, remark):
     """6 mm were booked, and a valve gave 20 mm that no booking holds. A remark is no statement

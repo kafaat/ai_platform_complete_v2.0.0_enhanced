@@ -73,8 +73,8 @@ def ledger_write_columns(fields_set) -> tuple[str, ...]:
 # worker keeps that figure and recomputes the balance around it.
 #
 # Parameters: $15 created_by and $16 irrigation_reported_by for a new row (a report: the worker
-# and the reporter; any other write: the author and NULL), $17 the sent columns, $18 the worker's
-# created_by, $19 the author. On conflict:
+# and the reporter; a note: the worker and NULL; any other write: the author and NULL), $17 the
+# sent columns, $18 the worker's created_by, $19 the author. On conflict:
 #   * a report ($16 set) on a worker day records the reporter; on any other day (a manual entry,
 #     an as-applied reconciliation) it writes the figure and leaves the owner alone;
 #   * any other write that states the water or the balance of a day a report opened and the worker
@@ -238,6 +238,18 @@ def is_irrigation_report(columns) -> bool:
     row it changes the applied water only.
     """
     return tuple(columns) == ("irrigation_mm",)
+
+
+def takes_new_day(entry: dict, columns) -> bool:
+    """Whether an entry that opens a day takes it for its author.
+
+    The rule of ``_TAKES_UNCOMPUTED_DAY`` for a day that has no row yet: the entry states the
+    day's water or its balance. A note alone (a stage, a reading, rain) leaves the day with the
+    worker, else the farm records that come after the note are not written into it.
+    """
+    return not is_irrigation_report(columns) and (
+        entry["irrigation_mm"] is not None or entry["depletion_mm"] is not None
+    )
 
 
 def parse_ledger_date(value) -> _dt.date:

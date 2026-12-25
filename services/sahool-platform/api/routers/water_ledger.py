@@ -51,6 +51,7 @@ from api.water_ledger_compute import (
     normalize_ledger_input,
     parse_ledger_date,
     row_to_ledger_entry,
+    takes_new_day,
 )
 from api.water_ledger_inputs import BOOKED_WATER_OF_DAY_SQL
 
@@ -165,8 +166,7 @@ async def upsert_water_ledger(
                 norm["stage"],
                 norm["decision"],
                 norm["confidence"],
-                # A report opens a day the worker owns; any other write is its author's day.
-                AUTO_CREATED_BY if report else user.user_id,
+                user.user_id if takes_new_day(norm, columns) else AUTO_CREATED_BY,
                 user.user_id if report else None,
                 list(columns),
                 AUTO_CREATED_BY,
