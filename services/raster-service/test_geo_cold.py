@@ -392,3 +392,49 @@ def test_what_is_prepared_and_what_is_read_back(tmp_path, monkeypatch):
             ndvi_batch.install_snapshot(tenant, store.key, payload)
 
     asyncio.run(check())
+
+
+def test_groups_of_images_are_read_side_by_side(tmp_path, monkeypatch):
+    """One after another, a slow disk would be waited for once per image."""
+    import threading
+
+    together = threading.Barrier(2, timeout=5)
+
+    def slow(layers):
+        together.wait()
+        return {fid: "read" for fid, _ in layers}
+
+    monkeypatch.setattr(ndvi_batch, "_read_group", slow)
+    rows = {
+        f"f{i}": [{"field_id": f"f{i}", "tenant_id": "t", "cog_url": f"file:///x/{i}.tif"}]
+        for i in range(32)
+    }
+    read = asyncio.run(ndvi_batch._first_local(rows, "t", runtime.read_resolved_grid))
+    assert read == dict.fromkeys(rows, "read")
+
+
+def test_the_same_summaries_are_installed_once(monkeypatch):
+    """Installed on every request, stale ones would push other tenants' live summaries out."""
+    from geo_summary_store import serve_snapshots
+
+    payloads, installed = [b"one", b"one", b"two", b"two"], []
+
+    async def fetch(_tenant):
+        return payloads.pop(0)
+
+    def install(_tenant, _secret, payload):
+        installed.append(payload)
+        return 1
+
+    monkeypatch.setattr(ndvi_batch, "install_snapshot", install)
+
+    async def run():
+        token = REQ_TENANT.set("a")
+        try:
+            with serve_snapshots(bytes(32), fetch):
+                return [await warm_tenant("a") for _ in range(4)]
+        finally:
+            REQ_TENANT.reset(token)
+
+    assert asyncio.run(run()) == [1, 0, 1, 0]
+    assert installed == [b"one", b"two"]

@@ -278,10 +278,14 @@ async def _first_local(grouped, tenant, read_resolved):
         and isinstance(rows[0].get("cog_url"), str)
         and rows[0]["cog_url"].startswith("file:///")
     ]
-    read = {}
-    for start in range(0, len(layers), 16):
-        read.update(await runtime.run_raster_io(_read_group, layers[start : start + 16]))
-    return read
+    # The groups run side by side: one after another, a slow disk is waited for file by file.
+    groups = await asyncio.gather(
+        *(
+            runtime.run_raster_io(_read_group, layers[start : start + 16])
+            for start in range(0, len(layers), 16)
+        )
+    )
+    return {fid: seen for group in groups for fid, seen in group.items()}
 
 
 async def observe(ids, tenant, read_resolved, validate):
