@@ -78,8 +78,12 @@ async def select_candidates(ids, tenant):
             continue
         layer = dict(r)
         layer.update(
-            tenant_id=tenant, field_id=r["fid"], index="ndvi", asset_status="ready",
-            acquisition_date=r["acquisition_date"].isoformat(), cog_url=r["cog_uri"],
+            tenant_id=tenant,
+            field_id=r["fid"],
+            index="ndvi",
+            asset_status="ready",
+            acquisition_date=r["acquisition_date"].isoformat(),
+            cog_url=r["cog_uri"],
             signed_ndvi_verified=r["algorithm_version"] == ndvi_revision.SIGNED_NATIVE,
         )
         for name in ("valid_pixel_ratio", "cloud_pct", "coverage_ratio"):
@@ -148,14 +152,22 @@ def read_stats(layer, index, day, grid):
     if stats is None:
         return None
     result = {
-        "field_id": layer["field_id"], "date": layer["acquisition_date"], "index": index,
-        "real_data": True, "stats": stats, "valid_pixel_ratio": layer.get("valid_pixel_ratio"),
-        "coverage_ratio": layer.get("coverage_ratio"), "cloud_pct": layer.get("cloud_pct"),
+        "field_id": layer["field_id"],
+        "date": layer["acquisition_date"],
+        "index": index,
+        "real_data": True,
+        "stats": stats,
+        "valid_pixel_ratio": layer.get("valid_pixel_ratio"),
+        "coverage_ratio": layer.get("coverage_ratio"),
+        "cloud_pct": layer.get("cloud_pct"),
     }
     result["indicator_product"] = raster_indicator_product.from_grid_response(
-        result, provenance=ProvenanceRecord(
-            scene_id=layer.get("scene_id"), acquisition_datetime=layer["acquisition_date"],
-            source_uri=layer["cog_url"], algorithm_version=layer.get("algorithm_version"),
+        result,
+        provenance=ProvenanceRecord(
+            scene_id=layer.get("scene_id"),
+            acquisition_datetime=layer["acquisition_date"],
+            source_uri=layer["cog_url"],
+            algorithm_version=layer.get("algorithm_version"),
             qa_mask_version=layer.get("qa_mask_version"),
         ),
     )
@@ -171,20 +183,33 @@ async def observe(ids, tenant, read_resolved, validate):
             for layer in grouped[fid]:
                 day = layer["acquisition_date"]
                 source, measured = await read_resolved(layer, fid, "ndvi", day, 16, read_stats)
-                if measured is None or source.get("tenant_id") != tenant or source.get("field_id") != fid:
+                if (
+                    measured is None
+                    or source.get("tenant_id") != tenant
+                    or source.get("field_id") != fid
+                ):
                     continue
                 point = validate(measured, fid, day)
                 if point:
                     # Expose only the observation, never the COG URI or database provenance.
-                    return {k: point[k] for k in (
-                        "datetime", "scene_id", "mean", "quality_gate_passed",
-                        "valid_pixel_ratio", "cloud_pct", "coverage_ratio",
-                    )} | {"real_data": True}
+                    return {
+                        k: point[k]
+                        for k in (
+                            "datetime",
+                            "scene_id",
+                            "mean",
+                            "quality_gate_passed",
+                            "valid_pixel_ratio",
+                            "cloud_pct",
+                            "coverage_ratio",
+                        )
+                    } | {"real_data": True}
         return None
 
     async with asyncio.TaskGroup() as group:
         tasks = {fid: group.create_task(one(fid)) for fid in ids}
     return {
-        "tenant_id": tenant, "index": "ndvi",
+        "tenant_id": tenant,
+        "index": "ndvi",
         "observations": [{"field_id": f, "point": tasks[f].result()} for f in ids],
     }

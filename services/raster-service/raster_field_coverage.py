@@ -105,6 +105,10 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     pixels (declared as ``scene_valid_union``). Each scene is read masked (nodata, internal
     mask and non-finite values are invalid) and resampled with nearest neighbour, so an
     already aligned scene is copied unchanged. Blocking: call via ``run_raster_io``.
+
+    All scenes must be cut with one boundary revision: the saved boundary's, or, when that is
+    not known (no history row, database unavailable), the newest scene's. A scene that states
+    another revision, or none, is excluded with its reason.
     """
     import numpy as np
     import rasterio
@@ -122,6 +126,9 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         {"datetime": sc.get("datetime"), "scene_id": sc.get("scene_id"), "values": None}
         for sc in scenes
     ]
+    if type(revision) is not int:
+        stated = [scenes[i].get("geometry_revision") for i in order]
+        revision = next((r for r in reversed(stated) if type(r) is int), None)
     grid = None
     for i in order:
         sc = scenes[i]
@@ -129,14 +136,13 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         if not sc.get("path"):
             out[i]["excluded_reason"] = "source_asset_unknown"
             continue
-        if geometry is not None and type(revision) is int:
-            # A scene that does not say which boundary it was cut with may be cut with another.
-            if type(scene_revision) is not int:
-                out[i]["excluded_reason"] = "geometry_revision_unknown"
-                continue
-            if scene_revision != revision:
-                out[i]["excluded_reason"] = "geometry_revision_mismatch"
-                continue
+        # A scene that does not say which boundary it was cut with may be cut with another.
+        if type(scene_revision) is not int:
+            out[i]["excluded_reason"] = "geometry_revision_unknown"
+            continue
+        if scene_revision != revision:
+            out[i]["excluded_reason"] = "geometry_revision_mismatch"
+            continue
         try:
             with rasterio.open(sc["path"]) as src:
                 if src.crs is None:
@@ -190,7 +196,10 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
             logger.warning("common mask: scene unreadable (%s)", type(exc).__name__)
             out[i]["excluded_reason"] = "scene_unreadable"
     if grid is None:
-        return {"error": "no_readable_scene"}
+        reasons = {sc.get("excluded_reason") for sc in out}
+        only = reasons.pop() if len(reasons) == 1 else None
+        named = only in ("geometry_revision_unknown", "geometry_revision_mismatch")
+        return {"error": only if named else "no_readable_scene"}
     basis = "saved_field_geometry"
     if field_mask is None:
         basis = "scene_valid_union"

@@ -48,7 +48,7 @@ def _recorder(monkeypatch, body):
 
 
 def _point(day):
-    return {"datetime": day, "mean": 0.61, "scene_id": "S2_" + day}
+    return {"datetime": day, "mean": 0.61, "scene_id": "S2_" + day, "quality_gate_passed": True}
 
 
 def test_current_ndvi_asks_for_one_point_inside_the_window(monkeypatch):

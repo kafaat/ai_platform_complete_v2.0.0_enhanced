@@ -49,7 +49,12 @@ def test_overlapping_requests_keep_tenant_connections_separate(monkeypatch):
         active[tenant] -= 1
         if field.endswith("_9"):
             return httpx.Response(503)
-        point = {"datetime": datetime.now(UTC).date().isoformat(), "mean": 0.3, "scene_id": "s"}
+        point = {
+            "datetime": datetime.now(UTC).date().isoformat(),
+            "mean": 0.3,
+            "scene_id": "s",
+            "quality_gate_passed": True,
+        }
         return httpx.Response(
             200,
             json={

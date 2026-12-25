@@ -65,8 +65,16 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
         async def insert(scene, value, age=2, quality=80, algorithm="test-v1"):
             uri = tmp_path / (scene + ".tif")
             with rasterio.open(
-                uri, "w", driver="GTiff", width=16, height=16, count=1, dtype="float32",
-                crs="EPSG:32638", transform=from_origin(410000, 1550000, 10, 10), nodata=-9999,
+                uri,
+                "w",
+                driver="GTiff",
+                width=16,
+                height=16,
+                count=1,
+                dtype="float32",
+                crs="EPSG:32638",
+                transform=from_origin(410000, 1550000, 10, 10),
+                nodata=-9999,
             ) as ds:
                 a = np.full((16, 16), value, dtype="float32")
                 a[0] = -9999
@@ -77,8 +85,14 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                   quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash,
                   processing_job_id)
                 VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,'{}','ready',$7::text,$8,0.9375,1,1,$1,$7)""",
-                fid, tenant, scene, today - timedelta(days=age), uri.as_uri(), algorithm,
-                uuid4().hex, quality,
+                fid,
+                tenant,
+                scene,
+                today - timedelta(days=age),
+                uri.as_uri(),
+                algorithm,
+                uuid4().hex,
+                quality,
             )
             return uri.as_uri()
 
@@ -86,7 +100,11 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             assert await conn.fetchval("SELECT row_security_active('raster_assets')")
             for field, owner in ((foreign, other), (empty, tenant), (fid, tenant)):
                 await use(owner)
-                await conn.execute("INSERT INTO fields(field_id,tenant_id) VALUES($1,$2::uuid)", field, owner)
+                await conn.execute(
+                    "INSERT INTO fields(field_id,tenant_id,name) VALUES($1::text,$2::uuid,$1::text)",
+                    field,
+                    owner,
+                )
             with pytest.raises(HTTPException) as err:
                 await batch(fid, foreign)
             assert err.value.status_code == 403
@@ -102,21 +120,40 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             # A different worker publishes a better asset while both caches still have zero.
             lid = "previous_" + fid
             monkeypatch.setitem(fields._field_layers, fid, [lid])
-            monkeypatch.setitem(fields._layers, lid, dict(
-                field_id=fid, tenant_id=tenant, cog_url=uri, index="ndvi", scene_id="zero",
-                acquisition_date=(today - timedelta(days=2)).isoformat(), asset_status="ready",
-                algorithm_version="test-v1", valid_pixel_ratio=0.9375, coverage_ratio=1.0,
-            ))
+            monkeypatch.setitem(
+                fields._layers,
+                lid,
+                dict(
+                    field_id=fid,
+                    tenant_id=tenant,
+                    cog_url=uri,
+                    index="ndvi",
+                    scene_id="zero",
+                    acquisition_date=(today - timedelta(days=2)).isoformat(),
+                    asset_status="ready",
+                    algorithm_version="test-v1",
+                    valid_pixel_ratio=0.9375,
+                    coverage_ratio=1.0,
+                ),
+            )
             await insert("replacement", 0.625, quality=95)
             await compare("replacement", 0.625)
-            await conn.execute("UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", fid)
+            await conn.execute(
+                "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", fid
+            )
             await compare(None, None)
             monkeypatch.setitem(security._field_owner_cache, fid, (tenant, time.monotonic() + 300))
             await conn.execute("DELETE FROM fields WHERE field_id=$1", fid)
             await use(other)
-            await conn.execute("INSERT INTO fields(field_id,tenant_id) VALUES($1,$2::uuid)", fid, other)
+            await conn.execute(
+                "INSERT INTO fields(field_id,tenant_id,name) VALUES($1::text,$2::uuid,$1::text)",
+                fid,
+                other,
+            )
             with pytest.raises(HTTPException) as err:
-                await fields.field_timeseries(fid, index="ndvi", dates="", grid=16, validated_ndvi=True)
+                await fields.field_timeseries(
+                    fid, index="ndvi", dates="", grid=16, validated_ndvi=True
+                )
             assert err.value.status_code == 403
             with pytest.raises(HTTPException) as err:
                 await batch(fid)
@@ -126,10 +163,15 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             try:
                 for owner in (tenant, other):
                     await use(owner)
-                    await conn.execute("DELETE FROM raster_assets WHERE field_id=$1 AND tenant_id=$2::uuid", fid, owner)
+                    await conn.execute(
+                        "DELETE FROM raster_assets WHERE field_id=$1 AND tenant_id=$2::uuid",
+                        fid,
+                        owner,
+                    )
                     await conn.execute(
                         "DELETE FROM fields WHERE field_id=ANY($1::text[]) AND tenant_id=$2::uuid",
-                        [fid, empty, foreign], owner,
+                        [fid, empty, foreign],
+                        owner,
                     )
             finally:
                 await conn.close()

@@ -1302,7 +1302,10 @@ async def field_timeseries(
     durable = validated_ndvi and bool(db_persist.DATABASE_URL)
     if durable:
         await raster_security_context.require_field_tenant(
-            field_id, layers=_layers, field_layers=_field_layers, logger=logger,
+            field_id,
+            layers=_layers,
+            field_layers=_field_layers,
+            logger=logger,
             owner_lookup=db_persist.field_owner_tenant,
         )
     else:
@@ -1318,7 +1321,7 @@ async def field_timeseries(
         # نقرأ raster_assets عند إعادة التشغيل/worker آخر؛ وإلّا يصبح الـtimeline
         # فارغاً رغم وجود COGs مخزّنة. لا نُنشئ نقاطاً، فقط نكتشف التواريخ.
         seen: set[str] = set()
-        for lid in (() if durable else _field_layers.get(field_id, [])):
+        for lid in () if durable else _field_layers.get(field_id, []):
             lyr = _layers.get(lid)
             if not layer_serves_timeseries(lyr, index, _REQ_TENANT.get()):
                 continue
@@ -1330,9 +1333,14 @@ async def field_timeseries(
         if not seen or index == "ndvi":
             try:
                 seen.update(
-                    await db_persist.list_asset_dates(field_id, index, tenant_id=_REQ_TENANT.get())
+                    await db_persist.list_asset_dates(
+                        field_id, index, tenant_id=_REQ_TENANT.get(), required=durable
+                    )
                 )
             except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
+                if durable:
+                    # "No imagery" would advise a backfill for a store that did not answer.
+                    raise HTTPException(503, "raster_lookup_failed") from e
                 logger.warning("raster_assets dates rehydrate skipped (%s): %s", field_id, e)
         dates_list, window = rhp.discovered_window(seen, since, before)
 

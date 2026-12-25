@@ -131,8 +131,16 @@ def layer(tmp_path):
 
 def _write(path, values, *, crs="EPSG:32638", count=1):
     with rasterio.open(
-        path, "w", driver="GTiff", width=2, height=2, count=count,
-        crs=crs, transform=from_origin(417000, 1551000, 10, 10), nodata=-9999, dtype="float32",
+        path,
+        "w",
+        driver="GTiff",
+        width=2,
+        height=2,
+        count=count,
+        crs=crs,
+        transform=from_origin(417000, 1551000, 10, 10),
+        nodata=-9999,
+        dtype="float32",
     ) as src:
         for i in range(1, count + 1):
             src.write(np.array(values, dtype="float32").reshape(2, 2), i)
@@ -204,15 +212,26 @@ def test_coalesced_read_preserves_source_mask_edges_and_block_budget(tmp_path, s
     mask[0::5, 1::7] = 0
     p = tmp_path / "partial.tif"
     with rasterio.open(
-        p, "w", driver="GTiff", width=width, height=height, count=1, dtype="float32",
-        tiled=True, blockxsize=16, blockysize=16, crs="EPSG:32638",
-        transform=from_origin(417000, 1551000, 10, 10), nodata=-9999,
+        p,
+        "w",
+        driver="GTiff",
+        width=width,
+        height=height,
+        count=1,
+        dtype="float32",
+        tiled=True,
+        blockxsize=16,
+        blockysize=16,
+        crs="EPSG:32638",
+        transform=from_origin(417000, 1551000, 10, 10),
+        nodata=-9999,
     ) as ds:
         ds.write(a, 1)
         ds.write_mask(mask)
     values = a[(mask != 0) & (a != -9999) & np.isfinite(a)].astype("float64")
     expected = {key: round(float(getattr(values, key)()), 4) for key in ("min", "mean", "max")}
     with rasterio.open(p) as src:
+
         class Bounded:
             width, height, nodata = src.width, src.height, src.nodata
             block_windows = src.block_windows
@@ -224,3 +243,30 @@ def test_coalesced_read_preserves_source_mask_edges_and_block_budget(tmp_path, s
 
         assert indicator_grid.source_pixel_stats(src) == expected
         assert indicator_grid.source_pixel_stats(Bounded(), coalesce_small=True) == expected
+
+
+def test_summary_cache_is_bounded_and_ignores_a_file_changed_while_it_was_read(
+    tmp_path, layer, monkeypatch
+):
+    import indicator_grid
+
+    monkeypatch.setattr(ndvi_batch, "_summaries", type(ndvi_batch._summaries)())
+    path = tmp_path / "field.tif"
+    _write(path, [0.25] * 4)
+    for n in range(260):
+        assert _read({**layer, "scene_id": f"S2_{n}"}) is not None
+    assert len(ndvi_batch._summaries) == 256
+
+    ndvi_batch._summaries.clear()
+    measure = indicator_grid.source_pixel_stats
+
+    def replaced_meanwhile(src, **kw):
+        stats = measure(src, **kw)
+        _write(path, [0.75] * 4)
+        return stats
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(indicator_grid, "source_pixel_stats", replaced_meanwhile)
+        assert _read(layer) is None
+    assert not ndvi_batch._summaries
+    assert _read(layer)["stats"]["mean"] == 0.75

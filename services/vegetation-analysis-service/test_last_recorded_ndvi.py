@@ -20,7 +20,12 @@ def test_field_screen_reads_old_observation_by_acquisition_not_generation(monkey
 
     async def raster(req):
         calls.append((dict(req.url.params), req.headers["x-tenant-id"]))
-        point = {"datetime": capture, "mean": 0.0, "scene_id": "S2_L2A_scene"}
+        point = {
+            "datetime": capture,
+            "mean": 0.0,
+            "scene_id": "S2_L2A_scene",
+            "quality_gate_passed": True,
+        }
         return httpx.Response(
             200,
             json={
@@ -75,7 +80,9 @@ def test_no_observation_time_from_retrieval_or_future(monkeypatch, capture):
     async def response(*args, **kw):
         return {
             "generated_at": "2025-01-01",
-            "points": [{"datetime": capture, "mean": 0.5, "scene_id": "s"}],
+            "points": [
+                {"datetime": capture, "mean": 0.5, "scene_id": "s", "quality_gate_passed": True}
+            ],
         }, "OK"
 
     monkeypatch.setattr(runtime, "_real_timeseries_from_raster", response)

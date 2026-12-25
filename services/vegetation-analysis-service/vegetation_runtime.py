@@ -1298,10 +1298,7 @@ async def raster_batch(tenant_id: str):
 
 def _validated_ndvi_point(point: dict, now: datetime) -> tuple[datetime, float | None] | None:
     """Validate measurements once per series, using the raster owner's units and UTC clock."""
-    if (
-        point.get("degraded", False) is not False
-        or point.get("quality_gate_passed", True) is not True
-    ):
+    if point.get("degraded", False) is not False or point.get("quality_gate_passed") is not True:
         return None
     value = point.get("mean")
     if type(value) not in (int, float) or not -1 <= value <= 1:
@@ -1424,8 +1421,10 @@ async def current_ndvi_batch(field_ids: list[str], tenant: str) -> list[dict | N
         return []
     if not tenant or not RASTER_SERVICE_TOKEN.strip():
         raise HTTPException(503, "raster_batch_not_configured")
-    if any(not isinstance(fid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", fid)
-           for fid in field_ids):
+    if any(
+        not isinstance(fid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", fid)
+        for fid in field_ids
+    ):
         raise HTTPException(502, "invalid_catalog_field")
     unique = list(dict.fromkeys(field_ids))
     headers = {"X-Agent-Token": RASTER_SERVICE_TOKEN, "X-Tenant-Id": tenant}
@@ -1433,7 +1432,7 @@ async def current_ndvi_batch(field_ids: list[str], tenant: str) -> list[dict | N
     try:
         async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
             for start in range(0, len(unique), 100):
-                requested = unique[start:start + 100]
+                requested = unique[start : start + 100]
                 response = await client.post(
                     f"{RASTER_SERVICE_URL}/internal/v1/ndvi/current-batch",
                     headers=headers,

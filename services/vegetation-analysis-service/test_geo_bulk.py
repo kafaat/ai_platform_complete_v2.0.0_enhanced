@@ -94,12 +94,26 @@ def test_batch_order_deduplication_null_and_zero(monkeypatch):
 @pytest.mark.parametrize(
     "patch",
     [
-        {"scene_id": " "}, {"valid_pixel_ratio": None}, {"valid_pixel_ratio": 0},
-        {"mean": 10**400}, {"mean": True}, {"coverage_ratio": 1.1}, {"cloud_pct": -1},
-        {"tenant_id": "other"}, {"index": "ndmi"}, {"field_id": "other"},
-        {"synthetic": True}, {"degraded": True}, {"estimated": True}, {"real_data": 1},
-        {"quality_gate_passed": False}, {"available": False}, {"datetime": "2099-01-01"},
-        {"datetime": "2024-02-31"}, {"datetime": "2000-12-01"}, {"datetime": "2026-01-01T00:00Z"},
+        {"scene_id": " "},
+        {"valid_pixel_ratio": None},
+        {"valid_pixel_ratio": 0},
+        {"mean": 10**400},
+        {"mean": True},
+        {"coverage_ratio": 1.1},
+        {"cloud_pct": -1},
+        {"tenant_id": "other"},
+        {"index": "ndmi"},
+        {"field_id": "other"},
+        {"synthetic": True},
+        {"degraded": True},
+        {"estimated": True},
+        {"real_data": 1},
+        {"quality_gate_passed": False},
+        {"available": False},
+        {"datetime": "2099-01-01"},
+        {"datetime": "2024-02-31"},
+        {"datetime": "2000-12-01"},
+        {"datetime": "2026-01-01T00:00Z"},
     ],
 )
 def test_invalid_point_fails_closed(monkeypatch, patch):
@@ -140,8 +154,13 @@ def test_batch_failure_never_fans_out(monkeypatch, mutate):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"id": "a", "field_id": "b"}, {"id": "a", "tenant_id": "other"},
-        {"id": "a" * 51}, {"id": "a/b"}, {"id": " a"}, {"id": 123}, {"id": ""},
+        {"id": "a", "field_id": "b"},
+        {"id": "a", "tenant_id": "other"},
+        {"id": "a" * 51},
+        {"id": "a/b"},
+        {"id": " a"},
+        {"id": 123},
+        {"id": ""},
     ],
 )
 def test_conflicting_catalog_rejected_before_first_chunk(monkeypatch, bad):
@@ -186,7 +205,8 @@ def _wire_catalog(monkeypatch, payload):
     monkeypatch.setattr(main, "_verify_claims", lambda token: {"tenant_id": "t"})
     monkeypatch.setattr(main, "_current_ndvi_from_raster", forbidden)
     monkeypatch.setattr(
-        runtime.httpx, "AsyncClient",
+        runtime.httpx,
+        "AsyncClient",
         lambda **kw: original(transport=httpx.MockTransport(handler), **kw),
     )
 
@@ -194,12 +214,21 @@ def _wire_catalog(monkeypatch, payload):
 @pytest.mark.parametrize(
     "payload",
     [
-        b"{", b"null", b"{}", b'{"fields": null}', b'{"fields": {}}',
-        b'[{"field_id":"f"},null]', b'{"items":[{"id":"f"},42]}',
-        b'{"tenant_id":"other","fields":[]}', b'{"fields":[],"items":[{"id":"f"}]}',
-        b'{"fields":[],"count":false}', b'{"fields":[],"total":1}',
-        b'{"data":[],"has_more":true}', b'{"fields":[],"next_cursor":"page2"}',
-        b'{"fields":[],"error":"catalog offline"}', b'{"items":[],"success":false}',
+        b"{",
+        b"null",
+        b"{}",
+        b'{"fields": null}',
+        b'{"fields": {}}',
+        b'[{"field_id":"f"},null]',
+        b'{"items":[{"id":"f"},42]}',
+        b'{"tenant_id":"other","fields":[]}',
+        b'{"fields":[],"items":[{"id":"f"}]}',
+        b'{"fields":[],"count":false}',
+        b'{"fields":[],"total":1}',
+        b'{"data":[],"has_more":true}',
+        b'{"fields":[],"next_cursor":"page2"}',
+        b'{"fields":[],"error":"catalog offline"}',
+        b'{"items":[],"success":false}',
         b'{"fields":[{"field_id":"f"}],"partial":true}',
     ],
 )

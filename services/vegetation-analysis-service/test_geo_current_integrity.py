@@ -15,6 +15,7 @@ def _read(monkeypatch, changes, patch, *, series=False):
         "datetime": datetime.now(UTC).date().isoformat(),
         "mean": 0.0,
         "scene_id": "S2_test",
+        "quality_gate_passed": True,
         **patch,
     }
     payload = {
@@ -114,6 +115,7 @@ def test_unrounded_ratio_cannot_cross_the_eligibility_threshold(monkeypatch, pct
         {"valid_pixel_pct": 35, "valid_pixel_ratio": 0.75},
         {"quality_score": 10**400},
         {"quality_gate_passed": False},
+        {"quality_gate_passed": None},  # a raster-service that ignored ``validated_ndvi``
         {"coverage_ratio": 0},
         {"cloud_pct": -1},
         {"degraded": True},
@@ -138,7 +140,13 @@ def test_window_uses_utc_days_and_drops_obsolete_aggregates(monkeypatch):
 
 
 def test_bad_second_point_invalidates_entire_trend(monkeypatch):
-    valid = {"datetime": datetime.now(UTC).date().isoformat(), "mean": 0, "scene_id": "s"}
+    valid = {
+        "datetime": datetime.now(UTC).date().isoformat(),
+        "mean": 0,
+        "scene_id": "s",
+        "quality_gate_passed": True,
+    }
+    assert _read(monkeypatch, {"points": [valid]}, {}, series=True)[1] == "OK"
     series = {"points": [valid, {**valid, "mean": 3}], "trend": "up"}
     assert _read(monkeypatch, series, {}, series=True) == (None, "RASTER_RESPONSE_INVALID")
 
@@ -146,3 +154,31 @@ def test_bad_second_point_invalidates_entire_trend(monkeypatch):
 @pytest.mark.parametrize("changes", [{"degraded": True}, {"quality_gate_passed": False}])
 def test_rejects_bad_envelope_quality(monkeypatch, changes):
     assert _read(monkeypatch, changes, {}, series=True) == (None, "RASTER_RESPONSE_INVALID")
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_newest_observation_wins_whatever_the_order(monkeypatch, newest_first):
+    now = datetime.now(UTC).date()
+    points = [
+        {
+            "datetime": (now - timedelta(days=age)).isoformat(),
+            "mean": mean,
+            "scene_id": f"s{age}",
+            "quality_gate_passed": True,
+        }
+        for age, mean in ((1, 0.4), (9, 0.2))
+    ]
+    points = points if newest_first else points[::-1]
+    assert _read(monkeypatch, {"points": points}, {})[0]["value"] == 0.4
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        ({"available": False, "reason": "NO_VALIDATED_NDVI_ASSET"}, "NO_VALIDATED_NDVI_ASSET"),
+        ({"available": False}, "NO_PROCESSED_IMAGERY"),
+        ({"imagery_outside_window": True}, "RASTER_RESPONSE_INVALID"),  # and yet carries a point
+    ],
+)
+def test_the_reason_for_no_observation_is_kept(monkeypatch, answer, code):
+    assert _read(monkeypatch, answer, {}) == (None, code)

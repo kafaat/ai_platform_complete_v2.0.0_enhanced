@@ -436,7 +436,9 @@ raster_field_runtime._run_cdse_processing("job-producer", field, raster_api_mode
 
 async def produce():
     REQ_TENANT.set(tenant)
-    timeseries = await fields.field_timeseries(field, index="ndvi", dates="", grid=16)
+    timeseries = await fields.field_timeseries(
+        field, index="ndvi", dates="", grid=16, validated_ndvi=True
+    )
     bundle = await fields.field_indicator_observation_bundle(
         field, indices="ndvi,moisture,msi", date="latest", grid=16,
         x_agent_token=os.environ["SAHOOL_AGENT_TOKEN"])

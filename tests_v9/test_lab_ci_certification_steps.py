@@ -153,6 +153,7 @@ def test_raster_certification_uses_live_files_restricted_role_and_pg15() -> None
     assert _has_required_gate(raster, calls[0])
     assert _test_files(calls[0]) == {
         "services/raster-service/test_raster_batch_postgres_integration.py",
+        "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_raster_read_pool.py",
         "services/raster-service/test_single_scene_concurrent_pg.py",
     }

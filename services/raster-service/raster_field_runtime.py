@@ -272,8 +272,14 @@ async def _real_field_grid(
     if durable_only:
         # A local layer may have been withdrawn or superseded by a different worker.
         layer = await layer_lookup.rehydrate_field_layer_from_db(
-            field_id, index, date, layers={}, field_layers={},
-            tenant_getter=_REQ_TENANT.get, logger=logger, object_store_module=object_store,
+            field_id,
+            index,
+            date,
+            layers={},
+            field_layers={},
+            tenant_getter=_REQ_TENANT.get,
+            logger=logger,
+            object_store_module=object_store,
         )
     else:
         layer = await _resolve_field_layer(field_id, index, date)

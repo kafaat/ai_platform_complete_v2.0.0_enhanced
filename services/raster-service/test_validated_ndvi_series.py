@@ -15,7 +15,19 @@ TENANT = "00000000-0000-0000-0000-000000000001"
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "failure", ["gate", "missing_pixels", "scene", "mean", "coverage", "identity", "cloud"]
+    "failure",
+    [
+        "gate",
+        "missing_pixels",
+        "scene",
+        "mean",
+        "coverage",
+        "identity",
+        "cloud",
+        "degraded",
+        "synthetic",
+        "other_ratio",
+    ],
 )
 async def test_validation_can_continue_to_older_observation(monkeypatch, failure):
     seen = []
@@ -55,6 +67,10 @@ async def test_validation_can_continue_to_older_observation(monkeypatch, failure
         row["indicator_product"] = from_grid_response(
             row, provenance=ProvenanceRecord(scene_id=scene)
         )
+        if day == "2026-01-03" and failure == "other_ratio":
+            row["valid_pixel_ratio"] = 0.9  # not the share the product was measured on
+        elif day == "2026-01-03" and failure in ("degraded", "synthetic"):
+            row[failure] = True
         return row
 
     monkeypatch.setattr(fields, "_require_field_tenant", allow)
@@ -146,3 +162,22 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
     stored = (0.4, layer["valid_pixel_ratio"], layer["scene_id"])
     assert await points(False) == [stored]
     assert await points(True) == ([] if missing else [stored])
+
+
+@pytest.mark.asyncio
+async def test_a_store_that_does_not_answer_is_not_a_field_without_imagery(monkeypatch):
+    """A real refused connection: the caller must retry, not order a backfill."""
+    import db_persist
+    import raster_security_context
+
+    async def allow(*args, **kw):
+        pass
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    monkeypatch.setattr(raster_security_context, "require_field_tenant", allow)
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    with pytest.raises(HTTPException) as e:
+        await fields.field_timeseries("f", index="ndvi", dates="", grid=16, validated_ndvi=True)
+    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
+    archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
+    assert archive["available"] is False

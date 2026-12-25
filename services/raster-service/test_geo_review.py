@@ -91,3 +91,23 @@ class Review(unittest.TestCase):
             reasons = [sc["excluded_reason"] for sc in result["scenes"][1:]]
             unknown = "geometry_revision_unknown"
             self.assertEqual(reasons, [unknown, unknown, "geometry_revision_mismatch"])
+            # The saved boundary's revision (or the boundary) is not known: the newest scene
+            # that states one decides, so two boundaries never meet in one comparison.
+            scenes = [
+                {"path": path, "geometry_revision": rev, "datetime": f"2026-01-0{i}"}
+                for i, rev in enumerate((1, 2, 2, None), start=1)
+            ]
+            for boundary in (polygon, None):
+                result = align_scenes_to_field_grid(scenes, boundary, None)
+                self.assertEqual(
+                    [sc.get("excluded_reason") for sc in result["scenes"]],
+                    ["geometry_revision_mismatch", None, None, unknown],
+                )
+            for revision, stated, error in (
+                (None, None, unknown),
+                (3, 2, "geometry_revision_mismatch"),
+            ):
+                scenes = [{"path": path, "geometry_revision": stated}] * 2
+                self.assertEqual(
+                    align_scenes_to_field_grid(scenes, polygon, revision), {"error": error}
+                )

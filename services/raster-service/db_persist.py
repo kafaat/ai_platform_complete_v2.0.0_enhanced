@@ -1294,8 +1294,13 @@ async def list_asset_dates(
     index_name: str,
     tenant_id: str | None = None,
     limit: int = 800,
+    *,
+    required: bool = False,
 ) -> list[str]:
     """List available acquisition dates for a field/index from raster_assets.
+
+    ``required``: a lookup that could not be made raises ``ConnectionError``. Without it the
+    answer is an empty list, which a caller cannot tell from a field that has no imagery.
 
     Used by /v1/fields/{id}/timeseries when in-memory _field_layers is empty after
     restart. Returns ISO YYYY-MM-DD strings (ascending), tenant-filtered explicitly.
@@ -1328,6 +1333,8 @@ async def list_asset_dates(
 
     conn = await connect_read(DATABASE_URL, _connect)
     if conn is None:
+        if required:
+            raise ConnectionError("raster_store_unavailable")
         return []
     try:
         await conn.execute(
@@ -1339,6 +1346,8 @@ async def list_asset_dates(
         )
         return [str(r["acq"])[:10] for r in rows if r["acq"]]
     except Exception as e:  # noqa: BLE001 — absence of DB/table should not break maps
+        if required:
+            raise ConnectionError("raster_lookup_failed") from e
         logger.warning("raster_assets date list skipped: %s", e)
         return []
     finally:
