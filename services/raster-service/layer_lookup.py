@@ -651,32 +651,17 @@ def _rvi_mean(field_id: str, path: str, logger: Any) -> float | None:
     try:
         import numpy as np
         import rasterio
-        import sar_rvi
-    except Exception:  # noqa: BLE001
-        return None
-    try:
+        from sar_rvi import read_rvi
+
         with rasterio.open(path) as src:
-            if src.count < 2:
-                return None
-            # The backscatter unit must be declared (band unit type, else a "units" tag);
-            # assuming linear power turned dB COGs into "no valid pixels" or worse.
-            units = [
-                src.units[i] or src.tags(i + 1).get("units") or src.tags(i + 1).get("unit")
-                for i in (0, 1)
-            ]
-            in_db = sar_rvi.declared_in_db(units)
-            if in_db is None:
-                logger.warning("SAR COG for %s has no declared backscatter unit: refused", field_id)
-                return None
-            vv = src.read(1).astype("float64")
-            vh = src.read(2).astype("float64")
-            if src.nodata is not None:
-                vv = np.where(vv == src.nodata, np.nan, vv)
-                vh = np.where(vh == src.nodata, np.nan, vh)
+            rvi = read_rvi(src)
     except Exception:  # noqa: BLE001
         return None
-    result = sar_rvi.compute_rvi(vv, vh, in_db=in_db)
-    return result["rvi_mean"]
+    if rvi is None:
+        logger.warning("SAR COG for %s is not a VV/VH pair of a declared unit: refused", field_id)
+        return None
+    values = rvi[np.isfinite(rvi)]
+    return round(float(values.mean()), 4) if values.size else None
 
 
 async def real_field_grid(

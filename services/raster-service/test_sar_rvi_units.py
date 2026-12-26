@@ -158,14 +158,35 @@ def test_the_other_image_of_the_day_answers_for_one_that_gives_no_mean(monkeypat
     # An image of an older day does not: its mean would pass for today's.
     mean, evidence = _rvi(monkeypatch, None, rvi=_image(good, OLD), sar=_image(lost, NEW))
     assert mean is None and evidence["reasons"] == ["radar_image_gives_no_mean"]
+    # Neither can be read: what is said is about the approved one; alone, its own reason stays.
+    small = _image(lost, NEW, 0.2)
+    _, evidence = _rvi(monkeypatch, None, rvi=small, sar=_image(lost, NEW))
+    assert evidence["reasons"] == ["radar_image_gives_no_mean"]
+    _, evidence = _rvi(monkeypatch, None, sar=small)
+    assert evidence["reasons"] == ["valid_pixel_share_below_minimum", "radar_image_gives_no_mean"]
 
 
 def test_a_radar_pair_has_no_grid_of_the_index(tmp_path):
-    """Its first band, the VV power, was read as the index."""
+    """Its first band, the VV power, was read as the index, in numbers and on the map."""
+    import tile_render
+    from rasterio.warp import transform
+
     objects = SimpleNamespace(to_gdal_path=lambda url: url)
     layer = _image(_sar_cog(tmp_path / "s.tif", VV, VH, ("linear", "linear")), NEW)
+    (lon,), (lat,) = transform("EPSG:32638", "EPSG:4326", [400020], [1769980])
+    tile = (16, *tile_render._lonlat_to_tile(lon, lat, 16))
     for name in ("rvi", "RVI"):
         assert layer_lookup.grid_from_cog(layer, name, NEW, 4, objects) is None
+        assert tile_render.render_tile_png(layer["cog_url"], *tile, name) is None
+    # An image of the index itself, in one band, keeps both.
+    with rasterio.open(layer["cog_url"]) as src:
+        profile = {**src.profile, "count": 1}
+    single = str(tmp_path / "one.tif")
+    with rasterio.open(single, "w", **profile) as dst:
+        dst.write(np.full((1, 4, 4), 0.6, dtype="float32"))
+    layer = _image(single, NEW)
+    assert layer_lookup.grid_from_cog(layer, "rvi", NEW, 4, objects)["stats"]["mean"] == 0.6
+    assert tile_render.render_tile_png(single, *tile, "rvi")
 
 
 @pytest.mark.parametrize(
@@ -214,7 +235,7 @@ async def _with_ndvi(monkeypatch, radar, *, indices="ndvi,ndre,rvi"):
     clear = {"quality_score": 0.95, "cloud_pct": 5.0, "qa_mask_version": "sentinel2_scl/1"}
     optical = {
         "ndvi": {**_image("ndvi", NEW), **clear},
-        "ndre": {**_image("ndre", NEW, 0.2), **clear},
+        "ndre": {**_image("ndre", NEW, 0.2), **clear, "cloud_pct": 7.0},
     }
 
     async def resolve(_field, index, _date, **_k):
@@ -239,7 +260,8 @@ async def test_a_withheld_radar_mean_leaves_the_other_indices_as_they_were(monke
     assert set(result["evidence"]) == {"ndvi", "ndre", "rvi"}
     assert result["withheld_values"] == {"ndre": 0.3, "rvi": pytest.approx(EXPECTED, abs=1e-4)}
     # Cloud written on a radar image says nothing about the sky over the optical ones.
-    assert result["cloud_pct"] == 5.0 and result["field_valid_pixel_ratio"] == 1.0
+    assert result["cloud_pct"] == 7.0 and result["field_valid_pixel_ratio"] == 1.0
+    assert not (result["note"] or "").startswith("evidence_insufficient")
 
 
 async def test_an_image_that_gives_no_mean_is_not_called_absent(monkeypatch, tmp_path):

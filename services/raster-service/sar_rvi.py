@@ -85,6 +85,27 @@ def compute_rvi(vv_grid, vh_grid, *, in_db: bool = False) -> dict:
     }
 
 
+def read_rvi(src, window=None):
+    """The RVI of each pixel of an open VV/VH file, NaN where it gives none; None if unusable.
+
+    The field's mean and the share of its valid pixels both come from here, so they count the
+    same pixels. The unit must be declared (band unit type, else a "units" tag): assuming linear
+    power turned dB files into "no valid pixels" or worse.
+    """
+    import numpy as np
+
+    if src.count != 2:
+        return None
+    tags = [src.tags(i) for i in (1, 2)]
+    in_db = declared_in_db(
+        [u or t.get("units") or t.get("unit") for u, t in zip(src.units, tags, strict=True)]
+    )
+    if in_db is None:
+        return None
+    vv, vh = src.read(window=window, masked=True).astype("float64").filled(np.nan)
+    return rvi_from_vv_vh(vv, vh, in_db=in_db)
+
+
 # Declared backscatter units accepted from a SAR COG (band unit type or a units tag).
 LINEAR_UNITS = frozenset({"linear", "linear_power", "power", "intensity", "sigma0_linear"})
 DB_UNITS = frozenset({"db", "decibel", "decibels", "sigma0_db"})
