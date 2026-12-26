@@ -257,7 +257,8 @@ Measured on `main` (c7701008):
   again: the row's evidence is kept by a trigger. A device's CLOSE is not asked when it is requested
   or claimed. Before that there is no command to tell a CLOSE by: one that needs a new decision,
   and whose decision cites advice, is asked at approval, plan and authorization like any other. A
-  CLOSE under an authorization that exists, a run's own included, is not held up. A command its
+  CLOSE under an authorization nothing was requested on yet, or under a run's own, is not held up;
+  a closing decision that cites no advice is never asked, so close without a citation. A command its
   adapter had already claimed is answered with no time left, so that it gets its receipt and opens
   nothing. A verifier without its keys answers 503, to a repeated claim as well. The platform's
   notification queue (`dispatch_decisions` to a message for a person) does not ask again.

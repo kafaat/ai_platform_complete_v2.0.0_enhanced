@@ -1154,10 +1154,13 @@ def test_keys_change_without_a_gap_and_the_old_one_can_be_withdrawn(
         with pytest.raises(contract.AdviceReceiptRefused) as refused:
             contract.sign_configured_stamp(_stamp())
         assert refused.value.status_code == 503
-    # The previous key alone is half a setting, not a way to accept what is not signed.
-    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+    # The previous key alone is half a setting: nothing is signed or accepted by it.
     monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
     monkeypatch.setenv(previous, old.public_key().public_bytes_raw().hex())
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
     monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "0")
     with pytest.raises(contract.AdviceReceiptRefused) as refused:
         _check_signed(_stamp())
