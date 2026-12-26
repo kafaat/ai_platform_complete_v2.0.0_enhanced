@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -95,16 +94,6 @@ async def test_another_refusal_is_passed_on_as_it_is(owner, status, refusal):
 async def test_a_field_that_cannot_be_read_is_not_taken_for_unchanged(owner, monkeypatch):
     calls, _ = owner
     monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
-    with pytest.raises(HTTPException) as refused:
-        await _request()
-    assert refused.value.status_code == 503 and calls == [{}]
-
-
-@pytest.mark.parametrize("missing", ["field_id", "receipt_id"])
-async def test_a_question_that_names_too_little_is_not_answered(owner, monkeypatch, missing):
-    calls, answers = owner
-    answers["refuses"] = {key: value for key, value in QUESTION.items() if key != missing}
-    monkeypatch.setattr(platform_runtime, "tenant_connection", lambda _user: nullcontext())
     with pytest.raises(HTTPException) as refused:
         await _request()
     assert refused.value.status_code == 503 and calls == [{}]

@@ -879,7 +879,9 @@ def test_the_advisor_hands_back_the_field_it_read_and_shows_it_to_nobody(monkeyp
 def test_only_advice_shown_to_be_about_this_field_is_accepted(monkeypatch):
     async def run():
         async with _world(monkeypatch) as w:
+            from api import decision_service_client as client
             from api.persisted_canonical_repositories import field_material_digest
+            from fastapi import HTTPException
 
             f = _Field(w)
             # Stored before the state of the field was kept with it: nobody can tell, so ask again.
@@ -896,6 +898,14 @@ def test_only_advice_shown_to_be_about_this_field_is_accepted(monkeypatch):
                 assert (status, detail["reason"]) == (409, reason), others
             status, detail = await f.carried_out(str(uuid.uuid4()))
             assert (status, detail["reason"]) == (409, "receipt_not_persisted")
+
+            # A question that names too little is not answered either.
+            for missing in ("receipt_id", "field_id"):
+                asked = {"receipt_id": receipt, "field_id": w.field}
+                del asked[missing]
+                with pytest.raises(HTTPException) as refused:
+                    await client._require_unchanged_field(asked, w.a)
+                assert refused.value.status_code == 503, missing
 
             # On a farm nobody was granted, whoever answers sees the field still: farm scope hides
             # it from others, and hidden must not be taken for deleted.
