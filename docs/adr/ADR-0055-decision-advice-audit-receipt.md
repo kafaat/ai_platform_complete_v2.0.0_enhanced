@@ -268,9 +268,9 @@ Measured on `main` (c7701008):
     the retry is answered 409.
 - **Advice holds for the field it was given about.** The advice event keeps one SHA-256 of the
   field's material state (`field_material_digest`): its boundary, crop and irrigation type, and of
-  its active season the id, crops, cultivar, sowing date, irrigation type and status. The platform
-  compares it with the present state, so it does not matter when a change was made, by whom, or
-  whether it left an event. A difference, or a field that is gone, is
+  its active season the id, crops, cultivar, sowing date, irrigation type and status, and the
+  approved soil results the advisor reads. The platform compares it with the present state, so it
+  does not matter when a change was made, by whom, or whether it left an event. A difference, or a field that is gone, is
   `field_changed_since_advice`: 422 when a decision that cites the advice is recorded, 409 when that
   decision is to be carried out or the advisor's own approval is approved or resumed. No
   setting switches this on, and it needs no signature keys.
@@ -283,8 +283,16 @@ Measured on `main` (c7701008):
     change gets a new receipt.
   - Not a change: the same boundary saved again, also from another corner (its coordinates are
     rounded to `1e-7` degree, about a centimetre); the same crops again; a planned season;
-    notes, targets, a harvest and a simulated yield. A field that is changed back is the field the
-    advice was about.
+    notes, targets, a harvest and a simulated yield; a soil result that nobody approved yet, or that
+    is approved again or published. A field that is changed back is the field the advice was about.
+  - **Any newly approved soil analysis of the field voids the advice given before it, advice about
+    irrigation too**, and so does a correction, from the moment it is entered, or a result withdrawn.
+    Each result counts with its id, zone, analyte, method, unit, depths, sampling date and value, so a
+    second measurement with the same number is a change. A sample older than one already approved for
+    the same measurement is read by nobody and changes nothing. They are the rows of the advisor's
+    own query (`lab_store._advisor_soil_rows`), however many: past 256 the advisor is shown none, and
+    a change is still seen. If they cannot be read nothing is said about the field: 503 when it is compared, when the advisor asks for the
+    field's state and when advice is recorded without a digest; water that already ran is recorded.
   - The text is compared as it is written. **Another letter case of a crop, and one more point on
     a straight edge of the boundary, void the advice** although the field is the same: advice is
     asked for again, never followed wrongly.
@@ -316,14 +324,16 @@ Measured on `main` (c7701008):
     (`DECISION_EXECUTION_REQUEST_MAX_AGE_S`); a change during a manual run or after the last opening
     of an automatic one (each later opening asks again, and a changed field ends the run);
     approval, plan and authorization of a decision, which open nothing; other data of the field,
-    such as its `irrigation_efficiency_pct`, a new soil analysis or its water balance (the ledger's
-    own proposals have their own check). A new PostGIS may write a boundary differently: advice
-    from before it is then refused, never passed.
+    such as its `irrigation_efficiency_pct`, a water analysis, a soil analysis kept only in the
+    older tables, a satellite image or its water balance (the ledger's own proposals have their own
+    check). A new PostGIS may write a boundary differently: advice from before it is then refused,
+    never passed.
   - Order of rollout: the platform first, then decision-service, then the advisor. **Until
     decision-service is updated, an opening by a device or a task on cited advice is not checked for
     its field at all**: only the older one's own refusals (age, signature) stand, and a person's
-    irrigation is held as said above. An older platform passes the 409 on, and what cites advice waits. An older advisor hands nothing back, and the
-    platform's own reading is used. Advice of the day before the rollout has to be asked for again.
+    irrigation is held as said above. An older platform passes the 409 on, and what cites advice
+    waits. An older advisor hands nothing back, and the platform's own reading is used. Advice of
+    the day before the rollout has to be asked for again.
     `DECISION_SERVICE_TOKEN` must be at least 32 characters, or the platform cannot sign (503).
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
   evidence and output, produce one event and one receipt. This is intended.
