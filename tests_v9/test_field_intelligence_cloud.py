@@ -233,6 +233,9 @@ def test_an_index_that_is_not_of_today_feeds_no_truth_under_anothers_date(monkey
         (float("nan"), {}),
         ("0.92", {}),
         (True, {}),
+        (0.92, {"acquisition_datetime": _day(400) + "T08:10:00+00:00"}),
+        (0.92, {"observed_at": _day(40), "acquisition_datetime": _day(1) + "T08:10:00+00:00"}),
+        (0.92, {"observed_at": "0001-01-01T00:00:00+05:00"}),
     ],
     ids=str,
 )
@@ -242,6 +245,55 @@ def test_what_raster_did_not_approve_or_cannot_be_feeds_no_truth(monkeypatch, va
     )
     assert "ndvi" not in signals or signals["ndvi"].current is False
     assert state.operational_truths["crop_vigor"] == 0.42
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("own", ["no image", ["image"], 7], ids=str)
+def test_an_odd_entry_for_one_index_leaves_the_others_in_place(monkeypatch, own):
+    signals, _ = _live_signals(
+        monkeypatch, ndvi=0.9, rvi=0.42, evidence={"ndvi": own, "rvi": _seen(1)}
+    )
+    assert (signals["ndvi"].current, signals["rvi"].current) == (False, True)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("evidence", ["no images", ["ndvi"]], ids=["text", "list"])
+def test_an_odd_list_of_images_approves_none(monkeypatch, evidence):
+    signals, state = _live_signals(monkeypatch, ndvi=0.9, observed_at=_day(1), evidence=evidence)
+    assert signals["ndvi"].current is False and "crop_vigor" not in state.operational_truths
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("index", ["ndvi", "ndre", "ndsi", "ndwi", "bsi"])
+@pytest.mark.parametrize(
+    "value,used", [(-0.5, True), (-1.0, True), (1.0, True), (-1.01, False), (1.01, False)]
+)
+def test_a_normalised_difference_lies_between_minus_one_and_one(monkeypatch, index, value, used):
+    signals, _ = _live_signals(monkeypatch, evidence={index: _seen(1)}, **{index: value})
+    assert signals[index].current is used
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value,used", [(3.2, True), (-0.4, True), (float("inf"), False)])
+def test_the_spectral_salinity_index_has_no_upper_end_but_is_a_number(monkeypatch, value, used):
+    signals, _ = _live_signals(monkeypatch, si=value, evidence={"si": _seen(1)})
+    assert signals["si"].current is used
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("instant", ["morning", 8, "0001-01-01T00:00:00+05:00"], ids=str)
+def test_an_unreadable_instant_leaves_the_day(monkeypatch, instant):
+    own = _seen(1) | {"acquisition_datetime": instant}
+    signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
+    assert (signals["ndvi"].current, signals["ndvi"].observed_at) == (True, _day(1))
+    assert state.operational_truths["crop_vigor"] == 0.5
+
+
+@pytest.mark.unit
+def test_an_unreadable_day_keeps_no_instant(monkeypatch):
+    own = _seen(1) | {"observed_at": "latest", "acquisition_datetime": _day(1) + "T08:10:00Z"}
+    signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
+    assert (signals["ndvi"].observed_at, dict(state.signal_observations)) == (None, {})
 
 
 @pytest.mark.unit
@@ -344,6 +396,9 @@ def test_the_cloud_of_an_image_that_is_not_used_does_not_move_todays_weight(monk
         ({"ndmi": None, "evi": "no image"}, None),
         ({"ndre": _cloudy(3, "60")}, None),
         ({"ndre": _cloudy(3, 140.0)}, None),
+        ({"ndre": _cloudy(3, True)}, None),
+        ({"ndsi": _cloudy(3, 4.0), "bsi": _cloudy(1, 60.0)}, 4.0),
+        ({"ndwi": _cloudy(3, 4.0), "bsi": _cloudy(1, 60.0)}, 4.0),
         ({"ndre": _cloudy(3, float("nan"))}, None),
     ],
     ids=[
@@ -359,6 +414,9 @@ def test_the_cloud_of_an_image_that_is_not_used_does_not_move_todays_weight(monk
         "odd entries only",
         "text",
         "above 100",
+        "a yes",
+        "ndsi is fused",
+        "ndwi is fused",
         "nan",
     ],
 )

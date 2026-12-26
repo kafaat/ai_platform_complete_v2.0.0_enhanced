@@ -314,15 +314,22 @@ _LOWEST = dict.fromkeys(("ndvi", "ndre", "ndsi", "ndwi", "bsi"), -1.0) | {"rvi":
 
 
 def _is_number(value: object, low: float, high: float) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and low <= value <= high
+    """A finite number within the limits; NaN is within none."""
+    number = isinstance(value, int | float) and not isinstance(value, bool)
+    return number and math.isfinite(value) and low <= value <= high
 
 
-def _approved(index: str, value: object, evidence: dict | None) -> bool:
+def _own(evidence: object, index: str) -> dict:
+    """What raster says of this index's own image; anything but an object says nothing."""
+    item = evidence.get(index) if isinstance(evidence, dict) else None
+    return item if isinstance(item, dict) else {}
+
+
+def _approved(index: str, value: object, evidence: dict) -> bool:
     """raster approved this very image, measured its share of the field, and the mean can be one.
 
     How large the share must be is judged by the state, which names it in its refusal.
     """
-    evidence = evidence or {}
     return (
         evidence.get("sufficient") is True
         and _is_number(evidence.get("field_valid_pixel_ratio"), 0, 1)
@@ -330,23 +337,25 @@ def _approved(index: str, value: object, evidence: dict | None) -> bool:
     )
 
 
-def _index_observation(evidence: dict | None) -> dict:
+def _index_observation(evidence: dict) -> dict:
     """When this index's own image was taken and how much of the field it shows.
 
     The answer's own ``observed_at`` is that of its first index: the others may be weeks older.
-    An index whose day is unknown, ahead or older than the platform's limit is not current.
+    An index whose day is unknown, ahead or older than the platform's limit is not current, nor one
+    whose day and instant do not both hold.
     """
-    evidence = evidence or {}
     day = evidence.get("observed_at")
     instant = evidence.get("acquisition_datetime")
     taken = _instant(day)
     # A day alone has no hour to be ahead of; ``current_ndvi`` says how far ahead it may be.
-    exact = _instant(instant) or (taken if len(str(day)) > 10 else None)
+    at = _instant(instant)
+    exact = at or (taken if len(str(day)) > 10 else None)
     ahead = exact is not None and exact > datetime.now(UTC)
     return {
-        "observed_at": (instant or day) if taken else None,
+        "observed_at": (instant if at else day) if taken else None,
         "field_coverage": evidence.get("field_valid_pixel_ratio"),
-        "current": not ahead and current_ndvi(0.0, taken and taken.date()) is not None,
+        "current": not ahead
+        and all(current_ndvi(0.0, t and t.date()) is not None for t in (taken, at or taken)),
     }
 
 
@@ -354,9 +363,9 @@ def _instant(value: object) -> datetime | None:
     """A day or a timestamp in UTC; one without a zone is raster's own, already in UTC."""
     try:
         read = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
+        return read.astimezone(UTC) if read.tzinfo else read.replace(tzinfo=UTC)
+    except (TypeError, ValueError, OverflowError):
         return None
-    return read.astimezone(UTC) if read.tzinfo else read.replace(tzinfo=UTC)
 
 
 def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
@@ -369,12 +378,11 @@ def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
     fused = [k for k in _FUSED_OPTICAL if seen.get(k, {}).get("current") is True]
     clouds = []
     for index in fused or [k for k in evidence if k not in _RADAR]:
-        item = evidence.get(index)
-        cloud = item.get("cloud_pct") if isinstance(item, dict) else None
-        if not isinstance(cloud, int | float) or not 0 <= cloud <= 100:
+        item = _own(evidence, index)
+        if not _is_number(item.get("cloud_pct"), 0, 100):
             continue  # not measured, or not a share: today's cloud stays unknown
         if (own := _index_observation(item))["current"]:
-            clouds.append((cloud, own))
+            clouds.append((item["cloud_pct"], own))
     return max(clouds, key=lambda row: row[0]) if clouds else None
 
 
@@ -404,8 +412,8 @@ def sensing_adapter(req) -> dict | None:
     out["observed_at"] = data.get("observed_at")
     evidence = data.get("evidence") or {}
     out["index_observations"] = {
-        k: (seen := _index_observation(evidence.get(k)))
-        | {"current": seen["current"] and _approved(k, out[k], evidence.get(k))}
+        k: (seen := _index_observation(_own(evidence, k)))
+        | {"current": seen["current"] and _approved(k, out[k], _own(evidence, k))}
         for k in _INDICES
         if k in out
     }
