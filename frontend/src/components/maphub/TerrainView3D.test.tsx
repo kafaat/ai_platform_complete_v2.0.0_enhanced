@@ -90,6 +90,11 @@ describe('SightProfile', () => {
     expect(verdict()).toContain('مفتوح');
   });
 
+  it('says that a sample may be an average and that no real building is in the model', () => {
+    render(<SightProfile surface={FLAT} />);
+    expect(screen.getByText(/قد تكون كلّ عيّنة متوسّط مساحة.*لا يشمل النموذج المباني/)).toBeTruthy();
+  });
+
   it('gives no verdict across a gap', () => {
     render(<SightProfile surface={FLAT} />);
     set('الصف من الشمال', '3');

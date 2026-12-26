@@ -75,6 +75,7 @@ def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
 
     import os
 
+    from terrain_analysis import dem_calibration
     from tile_render import TILE_SIZE, tile_bounds_3857
 
     if not dem_path or not os.path.isfile(dem_path):
@@ -104,6 +105,10 @@ def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
                 src_nodata=src_nodata,
                 dst_nodata=np.nan,
             )
+            calibrated = dem_calibration(src, dst)
+            if isinstance(calibrated, dict):
+                return None  # الوحدة أو المعامل غير صالح ⇒ لا لونَ انحدارٍ بأرقامٍ ليست أمتاراً
+            dst = calibrated[0]
     except Exception:  # noqa: BLE001 — قراءة/إسقاط فشل ⇒ شفّاف صادق
         return None
 
@@ -197,7 +202,11 @@ def compute_field_contours(
     try:
         import numpy as np
         import rasterio
+        from rasterio.errors import WindowError
+        from rasterio.windows import Window
         from rasterio.windows import from_bounds as win_from_bounds
+        from terrain_analysis import dem_calibration
+        from tile_render import mask_array_by_polygon, whole_cells
     except Exception:  # noqa: BLE001
         return {**empty, "source": "runtime-libs-missing"}
 
@@ -221,12 +230,18 @@ def compute_field_contours(
 
                 b = transform_bounds("EPSG:4326", src_crs, *b)
             window = win_from_bounds(*b, transform=src.transform)
+            # الجزء المقروء فعلاً، بخلايا كاملة: التحويل يصف الخلايا المقروءة لا النافذة المطلوبة.
+            window = whole_cells(window.intersection(Window(0, 0, src.width, src.height)))
             dem = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+            calibrated = dem_calibration(src, dem)
+            if isinstance(calibrated, dict):
+                return {**empty, **calibrated}
+            dem = calibrated[0]
             wtransform = src.window_transform(window)
             if poly:  # قصّ على مضلّع الحقل (لا كنتور خارج الحدّ)
-                from tile_render import mask_array_by_polygon
-
                 dem = mask_array_by_polygon(dem, wtransform, src_crs, poly)
+    except WindowError:
+        return {**empty, "source": "field-outside-dem"}
     except Exception:  # noqa: BLE001
         return {**empty, "source": "dem-read-failed"}
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 
 
 def _finite_ring(raw) -> list[list[float]] | None:
@@ -133,7 +134,12 @@ def _no_gradient_support_envelope() -> dict:
 _NOMINAL_PIXEL_TOLERANCE = 0.1
 
 
-def _dem_calibration(src, dem):
+# "m", "metres", "m a.s.l.", "metres above sea level", "m (EGM2008)": the datum may follow the unit.
+_METRES = re.compile(r"m(et(er|re)s?)?\.?(\s*(above\b.*|a\.?s\.?l\.?|\(.*\)))?")
+_NOT_DECLARED = {"unknown", "none", "n/a", "-"}
+
+
+def dem_calibration(src, dem):
     """``(metres, declared unit)``, or a refusal, from the elevation band's own metadata.
 
     The horizontal CRS says nothing about the vertical unit, and rasterio masks nodata but
@@ -143,8 +149,8 @@ def _dem_calibration(src, dem):
     units = [src.units[0]]
     for tags, names in ((src.tags(), keys), (src.tags(1), keys | {"unit", "units", "unittype"})):
         units.extend(value for key, value in tags.items() if key.lower() in names)
-    declared = {unit.strip().lower() for unit in units if unit and unit.strip()}
-    if declared - {"m", "meter", "meters", "metre", "metres"}:
+    declared = {unit.strip().lower() for unit in units if unit and unit.strip()} - _NOT_DECLARED
+    if not all(_METRES.fullmatch(unit) for unit in declared):
         return {
             "computed": False,
             "source": "dem-vertical-unit-unsupported",
@@ -185,7 +191,7 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
             # masked=True يحترم nodata من بيانات DEM الوصفيّة (مثل -32768/-9999): بدونه
             # يُعامَل الحارس كارتفاعٍ حقيقيّ (isfinite لا يمسكه) فيفسد الإحصاء ويخترع تدرّجاً.
             dem = src.read(1, masked=True).astype("float32").filled(np.nan)
-            calibrated = _dem_calibration(src, dem)
+            calibrated = dem_calibration(src, dem)
             if isinstance(calibrated, dict):
                 return calibrated
             dem, _unit = calibrated
@@ -324,7 +330,8 @@ def compute_field_terrain(
             # قراءة موحَّدة: تصحيح CRS (bbox lon/lat ⇒ src.crs قبل النافذة) + سقف حجم.
             # masked=True يحترم nodata (‑32768/‑9999…): بدونه يُحسَب الحارس كارتفاع حقيقيّ
             # فيفسد min/max/mean ويخترع تدرّجاً هائلاً عند حوافّ الفجوات ⇒ انحدار خاطئ.
-            read = read_field_window(src, (min_lon, min_lat, max_lon, max_lat), poly_lonlat=poly)
+            box = (min_lon, min_lat, max_lon, max_lat)
+            read = read_field_window(src, box, poly_lonlat=poly, cells=True)
             if read is None:
                 return {
                     "computed": False,
@@ -332,12 +339,19 @@ def compute_field_terrain(
                     "reason": "الحقل خارج تغطية DEM أو نافذة فارغة",
                 }
             dem, scale_x, scale_y = read
-            calibrated = _dem_calibration(src, dem)
+            calibrated = dem_calibration(src, dem)
             if isinstance(calibrated, dict):
                 return calibrated
             dem, vertical_unit = calibrated
+            # The cells at the edge whose centre is outside the field are no neighbours to measure
+            # against: kept, they left a small field without one slope.
+            inside = np.isfinite(dem)
+            if inside.any():
+                rows, cols = np.flatnonzero(inside.any(1)), np.flatnonzero(inside.any(0))
+                dem = dem[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
             preview_allowed = (
                 include_surface
+                and scale_x == scale_y == 1  # a thinned read holds samples, not the model's cells
                 and bool(poly)
                 and src.crs
                 and (

@@ -10,6 +10,8 @@ import pytest
 import rasterio
 import routers.fields as fields
 import terrain_analysis as ta
+import terrain_render
+import tile_render
 from rasterio.warp import transform
 from test_terrain_one_source import AREA, dem, glo30, registry  # noqa: F401
 
@@ -66,6 +68,12 @@ def test_preview_is_bounded_and_its_step_grows_with_the_blocks():
     assert got["rows_m"][0][:2] == [pytest.approx(0.333), pytest.approx(1.667)]
 
 
+def test_blocks_and_left_out_name_the_rows_first():
+    got = ta._preview_surface(np.ones((50, 100)), 10, 10)
+    assert (got["block"], got["left_out"]) == ([2, 3], [0, 1])
+    assert (len(got["rows_m"]), len(got["rows_m"][0])) == (25, 33)
+
+
 def test_a_block_touching_an_unmeasured_cell_stays_a_hole():
     z = np.full((100, 100), 7.0)
     z[0, 0] = np.nan
@@ -99,14 +107,14 @@ def test_surface_only_when_asked_and_only_inside_a_stored_boundary(tmp_path, slo
 
 
 def test_surface_holds_nothing_outside_the_boundary(tmp_path, slope):
-    path, ring = model(tmp_path / "d.tif", slope, east=0.5)
-    lons, lats = zip(*ring, strict=True)
-    wide = [min(lons), min(lats), 2 * max(lons) - min(lons), max(lats)]
-    got = ta.compute_field_terrain(path, wide, poly=ring, include_surface=True)
-    rows = got["surface"]["rows_m"]
-    assert len(rows[0]) > 30, "the window reaches past the field"
-    assert {type(v) for row in rows for v in row[18:]} == {type(None)}
-    assert sum(v is not None for row in rows for v in row[:16]) > 300
+    path, ring = model(tmp_path / "d.tif", slope)
+    south_west, _south_east, north_east, north_west, _ = ring
+    rows = ask(path, [south_west, north_east, north_west, south_west])["surface"]["rows_m"]
+    n = len(rows)
+    assert (n, len(rows[0])) == (33, 33)
+    for r, row in enumerate(rows):
+        assert {type(v) for v in row[n - r + 1 :]} <= {type(None)}, "south-east of the boundary"
+        assert None not in row[: max(0, n - r - 2)], "north-west of it"
 
 
 def test_first_row_is_the_north_and_first_column_the_west(tmp_path, slope):
@@ -136,6 +144,133 @@ def test_web_mercator_is_measured_on_the_ground(tmp_path, slope):
     path, ring = model(tmp_path / "d.tif", slope, crs="EPSG:3857")
     # At 14.9 degrees north a stretched metre is 0.966 of a real one; blocks are 3 cells.
     assert ask(path, ring)["surface"]["dx_m"] == pytest.approx(30 * 0.9664, rel=2e-3)
+
+
+@pytest.mark.parametrize(
+    ("unit", "said"),
+    [(u, "m") for u in ("m", "Meters", "m.", "m a.s.l.", "metres above sea level", "m (EGM2008)")]
+    + [("unknown", None), ("None", None)],
+)
+def test_a_metre_is_read_with_its_datum_and_no_unit_is_not_a_wrong_one(tmp_path, slope, unit, said):
+    assert ask(*model(tmp_path / "d.tif", slope, unit=unit))["surface"]["vertical_unit"] == said
+
+
+@pytest.mark.parametrize("unit", ["ft", "dm", "mm", "m/s", "metric feet", "m*10", "DN"])
+def test_what_only_starts_like_a_metre_is_refused(tmp_path, slope, unit):
+    path, _ = model(tmp_path / "d.tif", slope, unit=unit)
+    assert ta.compute_slope_aspect(path)["source"] == "dem-vertical-unit-unsupported"
+
+
+def test_the_ground_step_is_taken_at_the_field_not_at_the_models_centre(tmp_path, slope):
+    # 100 cells of 10 km: a stretched metre is 0.97 of a real one at the south edge, 0.89 north.
+    affine = rasterio.Affine(10_000, 0, 4.9e6, 0, -10_000, 2.68e6)
+    path, _ = model(tmp_path / "d.tif", slope, crs="EPSG:3857", affine=affine)
+    corners = [affine * at for at in ((10, 95), (15, 95), (15, 90), (10, 90), (10, 95))]
+    lons, lats = transform("EPSG:3857", "EPSG:4326", *zip(*corners, strict=True))
+    field = [list(at) for at in zip(lons, lats, strict=True)]
+    real = np.cos(np.radians((min(lats) + max(lats)) / 2))
+    assert ask(path, field)["surface"]["dx_m"] == pytest.approx(10_000 * real, rel=2e-3)
+
+
+def test_a_thinned_read_gives_numbers_but_no_surface(tmp_path):
+    cols = np.arange(2100.0)[None].repeat(60, 0)
+    result = ask(*model(tmp_path / "d.tif", 100 + cols))
+    assert "surface" not in result
+    assert result["slope_deg"]["mean"] == pytest.approx(5.71, abs=0.1)
+
+
+def place(path, col, row, cells):
+    """A square field of ``cells`` model cells whose north-west corner is at ``col``, ``row``."""
+    with rasterio.open(path) as src:
+        corners = [
+            src.transform * (col + i * cells, row + j * cells)
+            for i, j in ((0, 1), (1, 1), (1, 0), (0, 0), (0, 1))
+        ]
+        lons, lats = transform(src.crs, "EPSG:4326", *zip(*corners, strict=True))
+    return [list(at) for at in zip(lons, lats, strict=True)]
+
+
+SPOTS = [(c / 10, r / 10) for c in range(100, 110, 3) for r in range(100, 110, 3)]
+
+
+@pytest.mark.parametrize("cells", [2.3, 3.4])
+def test_a_field_of_two_or_three_cells_keeps_its_slope(tmp_path, cells):
+    path, _ = model(tmp_path / "d.tif", 100 + 3.0 * np.arange(40)[None].repeat(40, 0))
+    for col, row in SPOTS:
+        slope_deg = ask(path, place(path, col, row, cells))["slope_deg"]
+        assert slope_deg["mean"] == pytest.approx(16.7, abs=0.01), (col, row)
+
+
+def test_the_window_is_the_models_own_cells(tmp_path):
+    """Every cell the field touches, once: none repeated, skipped, or missing at an edge."""
+    z = np.arange(1600.0).reshape(40, 40)
+    path, _ = model(tmp_path / "d.tif", z)
+    for cells in (2.3, 5, 6.5):
+        for col, row in SPOTS:
+            ring = place(path, col, row, cells)
+            lons, lats = zip(*ring, strict=True)
+            box = [min(lons), min(lats), max(lons), max(lats)]
+            with rasterio.open(path) as src:
+                got, *_ = tile_render.read_field_window(src, box, cells=True)
+            top, left = divmod(int(got[0, 0]), 40)
+            h, w = got.shape
+            assert np.array_equal(got, z[top : top + h, left : left + w])
+            assert left <= col and left + w >= col + cells - 1e-3
+            assert top <= row and top + h >= row + cells - 1e-3
+
+
+def test_a_field_smaller_than_a_soil_cell_keeps_its_value(tmp_path):
+    path, _ = model(tmp_path / "d.tif", np.arange(1600.0).reshape(40, 40))
+    for col, row in SPOTS:
+        ring = place(path, col, row, 0.8)
+        lons, lats = zip(*ring, strict=True)
+        with rasterio.open(path) as src:
+            got, *_ = tile_render.read_field_window(
+                src, [min(lons), min(lats), max(lons), max(lats)], poly_lonlat=ring
+            )
+        assert np.isfinite(got).any(), (col, row)
+
+
+def levels(path, ring, **over):
+    lons, lats = zip(*ring, strict=True)
+    box = [min(lons), min(lats), max(lons), max(lats)]
+    return terrain_render.compute_field_contours(path, box, **{"interval_m": 10.0, **over})
+
+
+def test_contours_and_tiles_follow_the_bands_calibration(tmp_path, slope):
+    path, ring = model(tmp_path / "d.tif", slope, unit="metre")
+    x, y = tile_render._lonlat_to_tile(ring[0][0] + 0.004, ring[0][1] + 0.004, 15)
+    raw, _ = terrain_render._dem_mercator_tile(path, 15, x, y)
+    with rasterio.open(path, "r+") as ds:
+        ds.scales, ds.offsets = (0.1,), (1000.0,)
+    heights = [f["properties"]["elevation_m"] for f in levels(path, ring)["features"]]
+    assert heights == [1020.0, 1030.0]
+    tile, _ = terrain_render._dem_mercator_tile(path, 15, x, y)
+    assert np.nanmax(tile) == pytest.approx(np.nanmax(raw) * 0.1 + 1000, abs=0.01)
+    with rasterio.open(path, "r+") as ds:
+        ds.units = ("ft",)
+    refused = levels(path, ring)
+    assert (refused["computed"], refused["features"]) == (False, [])
+    assert refused["source"] == "dem-vertical-unit-unsupported"
+    assert terrain_render._dem_mercator_tile(path, 15, x, y) is None
+
+
+@pytest.mark.parametrize("col", [10.0, 10.4, 10.7, -3.6])
+def test_a_contour_lies_where_its_height_is(tmp_path, col):
+    """Height 100 + column: the 115 m line is at the centre of cell 15, wherever the field starts."""
+    path, _ = model(tmp_path / "d.tif", 100.0 + np.arange(40)[None].repeat(40, 0))
+    lines = levels(path, place(path, col, 10.3, 20), interval_m=5.0)["features"]
+    (line,) = (f["geometry"]["coordinates"] for f in lines if f["properties"]["elevation_m"] == 115)
+    lons, lats = zip(*(at for part in line for at in part), strict=True)
+    with rasterio.open(path) as src:
+        xs, ys = transform("EPSG:4326", src.crs, lons, lats)
+        cols = [(~src.transform * at)[0] for at in zip(xs, ys, strict=True)]
+    assert cols == pytest.approx([15.5] * len(cols), abs=0.01)
+
+
+def test_contours_of_a_field_beside_the_model_say_so(tmp_path, slope):
+    path, _ = model(tmp_path / "d.tif", slope)
+    assert levels(path, place(path, 200, 200, 10))["source"] == "field-outside-dem"
 
 
 @pytest.mark.parametrize("which", ["compute_field_terrain", "compute_slope_aspect"])
@@ -170,10 +305,14 @@ def test_the_bands_scale_and_offset_are_applied(tmp_path, slope):
     assert ta.compute_slope_aspect(path)["slope_deg"]["mean"] < whole["slope_deg"]["mean"] / 5
 
 
-def test_a_meaningless_scale_is_refused(tmp_path, slope):
+@pytest.mark.parametrize(
+    ("what", "value"),
+    [("offsets", float("inf")), ("scales", 0.0), ("scales", float("nan"))],
+)
+def test_a_meaningless_scale_is_refused(tmp_path, slope, what, value):
     path, ring = model(tmp_path / "d.tif", slope)
     with rasterio.open(path, "r+") as ds:
-        ds.offsets = (float("inf"),)
+        setattr(ds, what, (value,))
     result = ta.compute_slope_aspect(path)
     assert (result["computed"], result["source"]) == (False, "dem-calibration-invalid")
 
@@ -219,13 +358,7 @@ def test_a_model_stored_from_the_other_edge_gives_no_surface(tmp_path, slope, fl
 def test_an_even_slope_has_no_false_step(tmp_path, shift, cells):
     rows, cols = np.mgrid[0:40, 0:40]
     path, _ = model(tmp_path / "d.tif", 100 + 3.0 * cols)
-    with rasterio.open(path) as src:
-        corners = [
-            src.transform * (10 + shift + i * cells, 10 + shift + j * cells)
-            for i, j in ((0, 1), (1, 1), (1, 0), (0, 0), (0, 1))
-        ]
-        lons, lats = transform(src.crs, "EPSG:4326", *zip(*corners, strict=True))
-    line = ask(path, [list(at) for at in zip(lons, lats, strict=True)])["surface"]["rows_m"][2]
+    line = ask(path, place(path, 10 + shift, 10 + shift, cells))["surface"]["rows_m"][2]
     line = [v for v in line if v is not None]
     assert len(line) >= 3
     assert np.diff(line) == pytest.approx([3.0] * (len(line) - 1), abs=1e-3)

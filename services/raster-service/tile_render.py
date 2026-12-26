@@ -96,12 +96,27 @@ def mask_array_by_polygon(arr, transform, src_crs, poly_lonlat):
         raise ValueError(f"polygon_mask_failed: {type(exc).__name__}") from exc
 
 
-def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lonlat=None):
+def whole_cells(window):
+    """``window`` grown to whole cells: one that starts inside a cell makes GDAL repeat one cell
+    and skip another, which reads as a flat step on an even slope."""
+    from rasterio.windows import Window
+
+    col, row = math.floor(window.col_off + 1e-6), math.floor(window.row_off + 1e-6)
+    right = math.ceil(window.col_off + window.width - 1e-6)
+    bottom = math.ceil(window.row_off + window.height - 1e-6)
+    return Window(col, row, right - col, bottom - row)
+
+
+def read_field_window(
+    src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lonlat=None, cells: bool = False
+):
     """يقرأ نافذة الحقل من raster مفتوح مع **تصحيح CRS** و**سقف حجم** و**قصّ اختياريّ على
     مضلّع الحقل** — مسار القراءة الموحَّد لكلّ الإحصاءات المتجهيّة (تضاريس/تربة/مناطق).
 
     - يُعيد إسقاط ``lonlat_bbox`` (EPSG:4326) إلى ``src.crs`` قبل ``from_bounds`` حين لا
       يكون المصدر بـEPSG:4326 (وإلّا نافذة خاطئة على raster مُسقَط: UTM/Homolosine…).
+    - ``cells``: خلايا المصدر كما هي (للتضاريس، حيث يُحسَب الفرق بين خليّة وجارتها). أمّا مصدرٌ
+      خليّتُه أوسع من الحقل (تربة 250م) فقد لا يقع مركزُ خليّةٍ داخل الحقل، فيبقى بلا هذا القيد.
     - يسقف أبعاد القراءة عند ``max_dim`` (تخفيض عيّنة عند القراءة) لتفادي نافذة ضخمة.
     - إن مُرِّر ``poly_lonlat`` (حلقة/حلقات/مضلّعات بثقوب، انظر ``mask_array_by_polygon``) قصّ
       خارج المضلّع وداخل ثقوبه إلى ``NaN`` (حدّ الحقل لا bbox).
@@ -128,15 +143,8 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
         # Rasterio clips non-boundless reads to the dataset. Clip before computing
         # the affine and scale so the mask describes the pixels actually read.
         window = window.intersection(Window(0, 0, src.width, src.height))
-        # Whole cells only: a window that starts inside a cell makes GDAL repeat one cell and
-        # skip another, which reads as a flat step on an even slope.
-        col, row = math.floor(window.col_off + 1e-6), math.floor(window.row_off + 1e-6)
-        window = Window(
-            col,
-            row,
-            math.ceil(window.col_off + window.width - 1e-6) - col,
-            math.ceil(window.row_off + window.height - 1e-6) - row,
-        )
+        if cells:
+            window = whole_cells(window)
         win_w, win_h = float(window.width), float(window.height)
         if win_w <= 0 or win_h <= 0:
             return None
