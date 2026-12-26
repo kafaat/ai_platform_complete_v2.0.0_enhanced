@@ -489,8 +489,9 @@ def test_a_discovered_past_still_names_its_gap_and_the_present_is_refused(series
 
 
 def test_dates_that_name_no_day_are_a_discovery_throughout(series):
-    image, get, _ = series
+    image, get, day = series
     image(1, -9999)
     whole = get().json()
     assert whole["reason"] == "NO_VALIDATED_NDVI_ASSET"
     assert get(dates=",").json() == whole
+    assert "reason" not in get(dates=day(1)).json(), "a named day may simply have no image"
