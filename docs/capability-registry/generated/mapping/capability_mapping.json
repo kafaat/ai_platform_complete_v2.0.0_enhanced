@@ -10234,7 +10234,7 @@
           "score": 9
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:776",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:783",
           "score": 9
         },
         {
@@ -12546,7 +12546,7 @@
           "score": 13
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:776",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:783",
           "score": 10
         },
         {
@@ -25119,7 +25119,7 @@
           "score": 8
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:776",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:783",
           "score": 8
         },
         {
@@ -69685,12 +69685,12 @@
         {
           "source": "services/raster-service/routers/__init__.py",
           "kind": "import",
-          "line": 241
+          "line": 246
         },
         {
           "source": "services/raster-service/routers/observability.py",
           "kind": "import",
-          "line": 241
+          "line": 246
         },
         {
           "source": "services/raster-service/sar_rvi.py",
@@ -69700,7 +69700,7 @@
         {
           "source": "services/raster-service/tile_render.py",
           "kind": "import",
-          "line": 196
+          "line": 197
         }
       ],
       "unresolved": []
@@ -105817,27 +105817,27 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 267
+          "line": 269
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 267
+          "line": 269
         },
         {
           "source": "services/sahool-platform/api/gis_geometry_guard.py",
           "kind": "import",
-          "line": 268
+          "line": 270
         },
         {
           "source": "services/sahool-platform/api/imagery_automation.py",
           "kind": "import",
-          "line": 267
+          "line": 269
         },
         {
           "source": "services/sahool-platform/api/raster_service_client.py",
           "kind": "import",
-          "line": 455
+          "line": 457
         }
       ],
       "unresolved": []

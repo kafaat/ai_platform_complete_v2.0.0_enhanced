@@ -25035,7 +25035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e0a820cde362657e2543efc6b4fbc496a5a0b1d0350a94d209dfba978987a43"
+          "content": "a615557cb5bed9f0ff8f2b36fb8efac6fdc0790105035100b52771421fed9e25"
         }
       ],
       "name": "services/raster-service/layer_lookup.py",
@@ -25675,7 +25675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e799f832b51ff4271b41f08bda23e7875445e8890a875d3a96b399d9a0d8d7ec"
+          "content": "63b879cb21020e4cbcd4a88612ed69822c3bfdb76a5d5bcc4973a3a2cf755937"
         }
       ],
       "name": "services/raster-service/routers/observability.py",
@@ -27415,7 +27415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f766bbe777baa3aca4bad2a769b7e1302fffb781d9985a0a70ddce2d9b9e4a9c"
+          "content": "b05aed53ebae3c64f1dc62162f1a458073640f0e49c543e29cf5fdb142198a16"
         }
       ],
       "name": "services/raster-service/test_sar_rvi_units.py",
@@ -27755,7 +27755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a99fe3c01314349aa7abe0db5604ab0ec4eaff6161d0c354bc5fa8ca34dc0b5a"
+          "content": "a49180f986ce24315e9d75c878e5263780f5c7d78dc9caf9e917d30a489e07b3"
         }
       ],
       "name": "services/raster-service/tile_render.py",
@@ -29495,7 +29495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "906d8f1285daad250a67c8c0811b1e0d263fc096c996fde68bcf273dbfdd245d"
+          "content": "9fe2e894699e77f948b7affaf95772e5f3e32cd364a1c0cf3449c3b4705fe7cb"
         }
       ],
       "name": "services/sahool-platform/api/field_state_projection.py",
@@ -29735,7 +29735,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f063ed9646701df43cbfbc68aa129f09ca74cdbfe02e85451ab28f30d69f0d2f"
+          "content": "7325173bdd3714d123d2cc1ccccbda10b575ca3d58395f26084036ddc5193359"
         }
       ],
       "name": "services/sahool-platform/api/imagery_automation.py",
@@ -32925,7 +32925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "21186fdd23b2360ef2cfd118dc31db70b1944990d10d20c9eba5d19121ee1af4"
+          "content": "8fe2aa78641f423c1668934b74e04f96114e657ff449b496ba0fb1c7f65af3ab"
         }
       ],
       "name": "services/sahool-platform/core/agronomic_state_engine.py",
