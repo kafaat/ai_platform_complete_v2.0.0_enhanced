@@ -549,6 +549,13 @@ function MapHubCore() {
   const imageryRefreshKeyRef = useRef<string>('');
   // الحقل المعروض الآن (null بعد تفكيك المكوّن): ردٌّ متأخّر لحقلٍ آخر لا يكتب فوق حالته.
   const shownFieldRef = useRef<string | null>(null);
+  const shownIndicator = useRef(activeIndicator);
+  const datesRequest = useRef(0);
+  useLayoutEffect(() => {
+    shownIndicator.current = activeIndicator;
+    // Invalidate pending answers before the next layer's passive fetch starts.
+    datesRequest.current += 1;
+  }, [activeIndicator, fieldId, tenantId, drawingOwnerScope]);
   // Every run followed for one person on this page holds the same token. Leaving the page or the
   // account voids it, and so ends all of them.
   const backfillPollTokenRef = useRef(0);
@@ -637,12 +644,16 @@ function MapHubCore() {
   // لا يُعرَض له ولا يُجهَّز ولا يُسترجَع عليه.
   const shownFor = JSON.stringify([fieldId, tenantId, drawingOwnerScope]);
   const [dataFor, setDataFor] = useState(shownFor);
-  if (dataFor !== shownFor) {
-    setDataFor(shownFor);
+  const [datesLayer, setDatesLayer] = useState(activeIndicator);
+  if (dataFor !== shownFor || datesLayer !== activeIndicator) {
+    setDatesLayer(activeIndicator);
     setAvailableImageryDates([]);
     setTimelineImageryDates([]);
     setSelectedImageryDate('latest');
     setCompareRightDate('latest');
+  }
+  if (dataFor !== shownFor) {
+    setDataFor(shownFor);
     setGeometryHistory([]);
     setContoursData(null);
     setContoursNote(null);
@@ -653,6 +664,7 @@ function MapHubCore() {
     // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
     if (!fieldId || mode !== '2d') return;
     let cancelled = false;
+    const request = ++datesRequest.current;
     // FINDING-006: نمرّر المؤشّر النشط كي يقصر الخادم التواريخ على ما له COG لهذا
     // المؤشّر تحديداً — فلا يُعرَض تاريخ «جاهز» لمؤشّر آخر فتظهر بلاطة شفّافة عند اختياره.
     const idx = activeIndicator && activeIndicator !== RAW_IMAGERY_INDEX_ID ? activeIndicator : undefined;
@@ -664,7 +676,7 @@ function MapHubCore() {
       fetchFieldImageryAvailableDates(fieldId, idx, 240, { includeProvider: true, months: timelineMonths }),
     ])
       .then(([dates, allDates]) => {
-        if (cancelled) return;
+        if (cancelled || request !== datesRequest.current) return;
         // تصفية دفاعيّة على العميل أيضاً: أبقِ التواريخ التي تملك المؤشّر النشط فعليّاً
         // (أو التي لا تحمل قائمة indices — لا نُخفي بلا دليل من الخادم).
         const filtered = idx
@@ -680,7 +692,7 @@ function MapHubCore() {
         });
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!cancelled && request === datesRequest.current) {
           setAvailableImageryDates([]);
           setTimelineImageryDates([]);
         }
@@ -953,7 +965,8 @@ function MapHubCore() {
     const owner = currentOwnerRef.current;
     const pollToken = backfillPollTokenRef.current;
     const stillShown = () => backfillPollTokenRef.current === pollToken
-      && currentOwnerRef.current === owner && shownFieldRef.current === pollFieldId;
+      && currentOwnerRef.current === owner && shownFieldRef.current === pollFieldId
+      && shownIndicator.current === activeIndicator;
     // Kept for its own field and account whatever is on screen: a run that ends meanwhile is not
     // found "running" on return.
     const statusKey = JSON.stringify([owner, pollFieldId]);
@@ -1019,11 +1032,13 @@ function MapHubCore() {
       const refreshIndex =
         baseRefreshIndex && baseRefreshIndex !== RAW_IMAGERY_INDEX_ID ? baseRefreshIndex : undefined;
       const refreshImageryTimeline = async () => {
+        if (!stillShown()) return;
+        const request = ++datesRequest.current;
         const [dates, allDates] = await Promise.all([
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240).catch(() => [] as FieldImageryDateOption[]),
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true, months }).catch(() => [] as FieldImageryDateOption[]),
         ]);
-        if (!stillShown()) return;
+        if (!stillShown() || request !== datesRequest.current) return;
         if (Array.isArray(dates) && dates.length > 0) {
           setAvailableImageryDates([...dates].sort((a, b) => b.date.localeCompare(a.date)));
         }
