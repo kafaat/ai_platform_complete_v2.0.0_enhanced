@@ -405,7 +405,8 @@ def _soil_ece_input(request_ece, freshness: dict) -> tuple[float, str, bool]:
 
     The ECe rule is field_state's (gather_field_freshness): a newest EC that is not an ECe
     leaves the ECe unknown, so the default 0 is labelled unknown, never a measured low; a
-    critical ECe behind that extract is reported (``salinity_review_required``)."""
+    critical ECe behind that extract is reported (``salinity_review_required``). An ECe past
+    its age limit is unknown and reported in the same way."""
     if request_ece is not None:
         return request_ece, "request", False
     if freshness.get("soil_ec") is not None:
@@ -419,4 +420,6 @@ def _soil_ece_input(request_ece, freshness: dict) -> tuple[float, str, bool]:
     review = bool((freshness.get("soil_ec_prior_ece") or {}).get("critical"))
     if freshness.get("soil_ec_other_extract"):
         return 0.0, "default_ece_unknown_newer_extract_not_ece", review
+    if freshness.get("soil_ec_prior_ece"):
+        return 0.0, "default_ece_unknown_last_ece_too_old", review
     return 0.0, "default", False

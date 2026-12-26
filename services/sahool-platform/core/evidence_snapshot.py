@@ -104,6 +104,8 @@ def recommendation_hash(analyze: dict[str, Any]) -> str:
         "ndvi_trend": truths.get("ndvi_trend"),
         "evidence_keys": evidence_keys,
     }
+    if last := truths.get("last_critical_ece"):  # only then: the other prints stay as they were
+        canonical["last_critical_ece"] = last.get("ec_dsm")
     blob = json.dumps(canonical, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 

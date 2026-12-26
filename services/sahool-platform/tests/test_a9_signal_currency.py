@@ -342,7 +342,7 @@ def test_a_higher_reading_that_does_not_count_hides_no_warning_of_the_subsoil():
     ]
     soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
     assert (soil["ec_dsm"], soil["current"]) == (8.5, True)
-    assert "in_time" not in soil
+    assert not {"in_time", "too_old"} & set(soil)
 
 
 @pytest.mark.parametrize("change", [{"unit": "uS/cm"}, {"name": "ecology"}, {"name": "ph"}])
@@ -353,3 +353,113 @@ def test_only_electrical_conductivity_in_its_own_unit_is_read(change):
     for reading in layer["properties"].values():
         reading["unit"] = change.get("unit", "dS/m")
     assert soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [layer]}) is None
+
+
+_THEN = "2024-05-01T08:00:00+00:00"
+
+
+def _deep(value, top, bottom, at=None, **said):
+    layer = _ec(value, depth_from_cm=top, **said) | {"depth_to_cm": bottom}
+    if at:
+        layer["properties"]["ec"]["observed_at"] = at
+    return layer
+
+
+def _run(layers, monkeypatch):
+    """The whole path on an accepted profile, with every other gate open."""
+    from core.field_intelligence_adapters import soil_signal_from_profile
+    from core.field_intelligence_coordinator import FieldRequest, run_field_intelligence
+
+    monkeypatch.setenv("FIELD_INTELLIGENCE_DIRECT_EXECUTABLE_ENABLED", "1")
+    profile = {"quality_gate": {"passed": True}, "layers": layers}
+    return run_field_intelligence(
+        FieldRequest(field_id="f1", lat=15.0, lon=44.0, crop="wheat", tenant_id="t1"),
+        soil_fn=lambda _: soil_signal_from_profile(profile),
+        sensing_fn=lambda _: {"ndvi": 0.6, "field_coverage": 1.0},
+        ndvi_history=[0.8, 0.75, 0.7, 0.65, 0.6],  # falling: the decision is actionable
+        guardrails_fn=lambda *_: {"status": "approved"},
+    )
+
+
+@pytest.mark.parametrize(
+    "layers, asked",
+    [
+        ([_ec(9.0, days=400, depth_from_cm=0)], 9.0),
+        ([_ec(9.0, days=365, depth_from_cm=0)], 9.0),
+        ([_ec(8.0, days=400, depth_from_cm=0)], 8.0),
+        ([_ec(7.9, days=400, depth_from_cm=0)], None),
+        # From any depth, and past a newer reading that does not count as ECe.
+        ([_ec(1.0, days=400, depth_from_cm=0), _ec(9.0, days=500, depth_from_cm=30)], 9.0),
+        ([_ec(3.0, name="ec_1_5", depth_from_cm=0), _ec(9.0, days=400, depth_from_cm=0)], 9.0),
+        # A current reading answers instead; another extract, a day ahead or one that is not
+        # old but still to be verified was never the last ECe.
+        ([_ec(1.0, depth_from_cm=0), _ec(9.0, days=400, depth_from_cm=0)], None),
+        ([_ec(9.0, name="ec_1_5", days=400, depth_from_cm=0)], None),
+        ([_ec(9.0, days=-2, depth_from_cm=0)], None),
+        ([_ec(9.0, verified=False, depth_from_cm=0)], None),
+        ([_ec(9.0, days=400, verified=False, depth_from_cm=0)], None),
+        # A later ECe of the whole of its depth was the last one there, old itself or not.
+        ([_deep(1.0, 0, 60, days=400), _deep(9.0, 0, 30, days=800)], None),
+        ([_deep(1.0, 0, 30, days=400), _deep(9.0, 0, 30, days=800)], None),
+        ([_deep(1.0, 0, 60, days=800), _deep(9.0, 0, 30, days=400)], 9.0),
+        ([_deep(1.0, 0, 60, at=_THEN), _deep(9.0, 0, 30, at=_THEN)], 9.0),
+        ([_deep(1.0, "0", "60", days=400), _deep(9.0, 0, 30, days=800)], 9.0),
+        ([_deep(1.0, 10, 60, days=400), _deep(9.0, 0, 30, days=800)], 9.0),
+        ([_deep(1.0, 0, 20, days=400), _deep(9.0, 0, 30, days=800)], 9.0),
+        ([_deep(1.0, 0, 60, days=-2), _deep(9.0, 0, 30, days=800)], 9.0),
+        ([_deep(1.0, 0, 60, days=400, verified=False), _deep(9.0, 0, 30, days=800)], 9.0),
+        ([_deep(1.0, 0, None, days=400), _deep(9.0, 0, 30, days=800)], 9.0),
+        (
+            [
+                _ec(3.0, name="ec_1_5", depth_from_cm=0),
+                _deep(9.0, 30, 60, days=400),
+                _deep(1.0, 30, 90),
+            ],
+            None,
+        ),
+    ],
+)
+def test_the_last_critical_salinity_past_its_age_asks_a_person(layers, asked, monkeypatch):
+    """The owner, 2026-12-26: a critical salinity older than a year asks for a human review."""
+    from core.alert_engine import evaluate_alerts
+
+    result = _run(layers, monkeypatch)
+    state, decision = result.canonical_state, result.policy_decision
+    assert decision["actionable"] is True
+    assert "critical" != state.operational_truths.get("salinity_class")
+    told = [a for a in evaluate_alerts(state) if a["code"] == "salinity_critical"]
+    if asked is None:
+        assert "requires_human_review" not in decision and told == []
+        assert "last_critical_ece" not in state.operational_truths
+        assert (result.executable, result.dispatch_block_reason) == (True, None)
+        return
+    assert state.operational_truths["last_critical_ece"]["ec_dsm"] == asked
+    assert "soil_ec (not current)" in state.missing_signals
+    assert decision["requires_human_review"] is True
+    assert any(f"({asked:g} dS/m)" in x for x in decision["recommendations_ar"])
+    assert (result.executable, result.dispatch_block_reason) == (False, "human_review_required")
+    assert [a["requires_human_review"] for a in told] == [True]
+
+
+def test_a_current_critical_salinity_is_told_once(monkeypatch):
+    from core.alert_engine import evaluate_alerts
+
+    layers = [
+        _ec(1.0, name="ec_1_5", depth_from_cm=0),
+        _ec(8.5, depth_from_cm=30),
+        _ec(9.5, days=400, depth_from_cm=60),
+    ]
+    result = _run(layers, monkeypatch)
+    told = [a for a in evaluate_alerts(result.canonical_state) if a["code"] == "salinity_critical"]
+    assert len(told) == 1 and "requires_human_review" not in told[0]
+    assert result.canonical_state.operational_truths["salinity_class"] == "critical"
+
+
+def test_a_snapshot_tells_that_the_last_critical_salinity_was_added():
+    from core.evidence_snapshot import recommendation_hash
+
+    prints = {
+        recommendation_hash({"operational_truths": truths})
+        for truths in ({}, {"last_critical_ece": {"ec_dsm": 9.0}}, {"last_critical_ece": None})
+    }
+    assert len(prints) == 2

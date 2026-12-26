@@ -298,6 +298,11 @@ def run_field_intelligence(
         if u not in state.missing_signals:
             state.missing_signals.append(u)
 
+    # آخرُ ECe حرجة بلا قياسٍ حاليّ بعدها: ليست ملوحةَ اليوم، ولا تُسقَط بصمت.
+    last_critical = (collected.raw.get("soil") or {}).get("last_critical_ece")
+    if last_critical:
+        state.operational_truths["last_critical_ece"] = last_critical
+
     # ④ السياسة (policy-over-state) — قرار من الحالة الموحّدة لا من الخام
     economics = assess_economics(economic_context) if economic_context else {}
     decision = _derive_policy(state, economics)
@@ -378,7 +383,8 @@ def run_field_intelligence(
     # DECISION-CENTER-UNIFY-01 (fail-closed default): guardrails clearance alone does NOT
     # make a field-intelligence policy executable — a decision-center pass is required.
     # FIELD_INTELLIGENCE_DIRECT_EXECUTABLE_ENABLED restores the legacy guardrails-only gate.
-    executable = guardrails_cleared and _direct_executable_enabled()
+    review = bool(decision.get("requires_human_review"))
+    executable = guardrails_cleared and _direct_executable_enabled() and not review
     if executable:
         dispatch_block_reason = None
     elif not decision.get("actionable"):
@@ -387,6 +393,8 @@ def run_field_intelligence(
         dispatch_block_reason = "governance_error"
     elif not governance_ok:
         dispatch_block_reason = "governance_not_evaluated"
+    elif review:
+        dispatch_block_reason = "human_review_required"
     else:
         # الحَوكمة أقرّت لكنّ مركز القرار لم يُصرّح بالتنفيذ — لا تجاوز للمركز.
         dispatch_block_reason = "requires_decision_center"
@@ -434,6 +442,14 @@ def _derive_policy(state: CanonicalFieldState, economics: dict | None = None) ->
             decision["recommendations_ar"].append(
                 f"الحيويّة منخفضة ({vigor}): افحص الريّ/التغذية ميدانيّاً."
             )
+
+    # آخرُ ECe حرجةٌ تجاوزت حدّ العمر: ``soil_ec`` ناقصة، والقرار لإنسان (قرار المالك 2026-12-26).
+    if last := truths.get("last_critical_ece"):
+        decision["requires_human_review"] = True
+        decision["recommendations_ar"].append(
+            f"⚠ آخر ECe للتربة كانت حرجة ({last['ec_dsm']:g} dS/m) ومضى عليها أكثر من حدّ العمر: "
+            "تلزم مراجعةٌ بشريّة وعيّنةٌ جديدة بالعجينة المشبعة؛ حتى ذلك عامِل الملوحة كحرجة."
+        )
 
     # التحليل الزمني يضيف إنذاراً مبكراً (trend > snapshot)
     if truths.get("ndvi_trend") == "decreasing":

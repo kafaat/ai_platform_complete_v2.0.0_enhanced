@@ -235,6 +235,16 @@ def _is_ds_per_m(unit) -> bool:
     return unit is None or str(unit).replace(" ", "").lower() in {"ds/m", "dsm-1", "ds·m-1"}
 
 
+def _answers(later: dict, earlier: dict) -> bool:
+    """A later reading of the whole depth of an earlier one: that one was not the last ECe there."""
+    bounds = [x[k] for x in (later, earlier) for k in ("depth_from_cm", "depth_to_cm")]
+    if later["accepted_at"] <= earlier["accepted_at"] or not all(
+        _is_number(x, 0, math.inf) for x in bounds
+    ):
+        return False
+    return bounds[0] <= bounds[2] and bounds[1] >= bounds[3]
+
+
 def soil_signal_from_profile(profile) -> dict | None:
     """يستخرج إشارة EC من لقطة soil-service المحكومة (``soil-profile.v1``) — دالّة نقيّة.
 
@@ -251,7 +261,8 @@ def soil_signal_from_profile(profile) -> dict | None:
     وقياسٌ مخبريّ قديم أو بلا يوم أو غير مقبول (``verification_required``) أو بمستخلصٍ غير العجينة
     المشبعة (``ec_1_5``) أو غير مُسمّى (``ec_unspecified``) في أضحل طبقة يُسلَّم
     ``current=False`` فيُعلَن ناقصاً؛ ولا تُطمئن بدله طبقةٌ أعمق لا تصف سطح التربة، وإن كانت ملوحتُها
-    حرجةً سُمع تحذيرُها.
+    حرجةً سُمع تحذيرُها. وآخرُ ECe مقبولة لعمقها إن كانت حرجةً وبلغت حدّ العمر تُسلَّم في
+    ``last_critical_ece``: تطلب مراجعةً بشريّة (قرار المالك 2026-12-26) ولا تُحسَب قياساً حاليّاً.
     """
     if not isinstance(profile, dict):
         return None
@@ -292,6 +303,13 @@ def soil_signal_from_profile(profile) -> dict | None:
             )
             reading = {
                 "in_time": in_time,
+                # The instant of an accepted ECe, old or not: which of two was the last.
+                "accepted_at": sampled
+                if name == "ec"
+                and ec.get("verification_required") is False
+                and sampled is not None
+                and sampled <= now
+                else None,
                 "current": in_time and ec.get("verification_required") is False,
                 "ec_dsm": float(value),
                 "sampled_at": ec.get("observed_at"),
@@ -316,7 +334,13 @@ def soil_signal_from_profile(profile) -> dict | None:
         known = _highest([x for x in surface + below if x["current"]])
         if known and known["ec_dsm"] >= SALINITY_CRITICAL_ECE:
             found = known
-    return found and {k: v for k, v in found.items() if k != "in_time"}
+        else:
+            accepted = [x for x in surface + below if x["accepted_at"]]
+            old = _highest([x for x in accepted if not any(_answers(y, x) for y in accepted)])
+            if old and old["ec_dsm"] >= SALINITY_CRITICAL_ECE:
+                kept = ("ec_dsm", "sampled_at", "depth_from_cm", "depth_to_cm")
+                found = found | {"last_critical_ece": {k: old[k] for k in kept}}
+    return found and {k: v for k, v in found.items() if k not in ("in_time", "accepted_at")}
 
 
 def soil_adapter(req) -> dict | None:

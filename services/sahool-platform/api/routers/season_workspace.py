@@ -444,9 +444,7 @@ async def season_workspace(
                 today=date.today(),
                 sowing_date=sowing_date,
             )
-            truths = ((state or {}).get("agronomic") or {}).get("operational_truths") or {}
-            ctx.salinity_class = truths.get("salinity_class")
-            ctx.crop_vigor = truths.get("crop_vigor")
+            ctx.apply_operational_truths(state or {})
             weather_available = False
             if lat is not None and lon is not None:
                 forecast = await forecast_readings(lat, lon, days=3)
