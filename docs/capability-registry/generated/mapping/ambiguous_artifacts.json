@@ -3978,19 +3978,19 @@
     "kind": "tests",
     "candidates": [
       {
-        "capability_id": "GIS-003",
-        "score": 11,
-        "signals": [
-          "path:dem",
-          "content:dem"
-        ]
-      },
-      {
         "capability_id": "DEC-007",
-        "score": 11,
+        "score": 14,
         "signals": [
           "path:outcome record",
           "content:outcome record"
+        ]
+      },
+      {
+        "capability_id": "GIS-003",
+        "score": 13,
+        "signals": [
+          "path:dem",
+          "content:dem"
         ]
       }
     ]

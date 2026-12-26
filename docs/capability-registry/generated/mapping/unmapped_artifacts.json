@@ -1100,6 +1100,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/hooks/useApi.refusedGrid.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/hooks/useApi.serviceHealth.test.tsx",
     "kind": "web"
   },
@@ -1685,6 +1689,14 @@
   },
   {
     "path": "frontend/src/lib/harvestEntry.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/lib/imageApproval.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/imageApproval.ts",
     "kind": "web"
   },
   {
@@ -2728,6 +2740,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/sections/refusedImageScreens.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/reportsCsv.test.ts",
     "kind": "tests"
   },
@@ -2746,6 +2762,10 @@
   {
     "path": "frontend/src/services/api/calibration.ts",
     "kind": "web"
+  },
+  {
+    "path": "frontend/src/services/api/calibrationError.test.ts",
+    "kind": "tests"
   },
   {
     "path": "frontend/src/services/api/decisionExplain.ts",
@@ -5440,6 +5460,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_agronomic_evidence_contract.py",
     "kind": "tests"
   },
@@ -6796,10 +6820,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/canonical_soil_state.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/canonical_water.py",
     "kind": "backend"
   },
@@ -7401,10 +7421,6 @@
   },
   {
     "path": "services/sahool-platform/api/routers/evidence_map.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/routers/execution_feedback.py",
     "kind": "backend"
   },
   {
@@ -10528,10 +10544,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_water_ledger_auto.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_water_twin_sensor_join.py",
     "kind": "tests"
   },
@@ -10665,10 +10677,6 @@
   },
   {
     "path": "services/sahool-platform/tests/test_yield_interval_service.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/sahool-platform/tests/test_zoning_grid_transport.py",
     "kind": "tests"
   },
   {

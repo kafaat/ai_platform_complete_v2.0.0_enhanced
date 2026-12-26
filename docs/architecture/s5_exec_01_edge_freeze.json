@@ -24,32 +24,32 @@
     "hash": "sha256(bytes)"
   },
   "counts": {
-    "graph_total": 58,
-    "graph_reads": 30,
+    "graph_total": 56,
+    "graph_reads": 28,
     "graph_writes": 28,
-    "runtime_total": 31,
-    "runtime_reads": 25,
+    "runtime_total": 29,
+    "runtime_reads": 23,
     "runtime_writes": 6,
     "test_witness_total": 27,
     "test_witness_reads": 5,
     "test_witness_writes": 22,
-    "decision_service_total": 60
+    "decision_service_total": 65
   },
   "edge_fingerprint_sha256": "34f240e7e3ca33dcdcc3b54dd88e3ce6c9052b4bb540ee3901ad2f3801088c1a",
   "edge_fingerprint_scope": "historical full selected graph at the original S5-EXEC-01 freeze; compatibility receipt only",
-  "observed_edge_fingerprint_sha256": "3cbd1f082d11f7e68f9d13efa116d697b40e6f57195014fd17c62fb60cbf4e8d",
-  "runtime_migration_surface_frozen_sha256": "bb8565c7a42368ee57cb01a3b4ec42dec1d2b5c676425b6b62b45df38d7ef7a7",
-  "runtime_migration_surface_fingerprint_sha256": "bb8565c7a42368ee57cb01a3b4ec42dec1d2b5c676425b6b62b45df38d7ef7a7",
+  "observed_edge_fingerprint_sha256": "93570bdd101f3e138c35c1a375eb9c1f2d7684feaa9e377c9d8672a9cc18a820",
+  "runtime_migration_surface_frozen_sha256": "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec",
+  "runtime_migration_surface_fingerprint_sha256": "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec",
   "runtime_writer_surface_frozen_sha256": "c6820171e88b4f785d49f88023828bc59fd32a5b260a42d52a1f0d952376786a",
   "runtime_writer_surface_fingerprint_sha256": "c6820171e88b4f785d49f88023828bc59fd32a5b260a42d52a1f0d952376786a",
   "runtime_migration_surface_counts": {
-    "total": 31,
-    "reads": 25,
+    "total": 29,
+    "reads": 23,
     "writes": 6
   },
   "frozen_runtime_migration_surface_counts": {
-    "total": 31,
-    "reads": 25,
+    "total": 29,
+    "reads": 23,
     "writes": 6
   },
   "non_migration_witness_floor": {
@@ -98,13 +98,6 @@
           {
             "resource": "db://recommendation_outcomes",
             "evidence": "services/sahool-platform/api/learning_feedback.py",
-            "protocol": "postgres",
-            "to": "db://recommendation_outcomes",
-            "edge_class": "runtime"
-          },
-          {
-            "resource": "db://recommendation_outcomes",
-            "evidence": "services/sahool-platform/api/routers/fields.py",
             "protocol": "postgres",
             "to": "db://recommendation_outcomes",
             "edge_class": "runtime"
@@ -217,13 +210,6 @@
           {
             "resource": "db://outcome_record",
             "evidence": "services/sahool-platform/api/routers/evidence_map.py",
-            "protocol": "postgres",
-            "to": "db://outcome_record",
-            "edge_class": "runtime"
-          },
-          {
-            "resource": "db://outcome_record",
-            "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
             "protocol": "postgres",
             "to": "db://outcome_record",
             "edge_class": "runtime"
