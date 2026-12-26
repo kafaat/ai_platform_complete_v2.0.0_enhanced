@@ -273,7 +273,8 @@ Measured on `main` (c7701008):
   before: a valve state `closed`; an execution request to `equipment`, written exactly so, that
   names a command and whose every command is one of `close`, `close_valve`, `off`, `stop` and
   `stop_irrigation` (`closes_a_device`, the rule the item above uses); a task `cancelled`; an
-  activity `cancel` or `skip`; a rejected review or pest escalation; an inspection sent back. The
+  activity `cancel` or `skip`; a rejected review or pest escalation; an inspection sent back; a dry
+  run of the two weather writes, which saves nothing. The
   five names are the only stop vocabulary there is: `SAFE_DIRECTION_COMMANDS`, which the actuator
   turns into a CLOSE. A command by another name (`emergency_stop`, `shut_off`) is no stop to the
   actuator either, and nothing in the repository sends one. It is asked, and so is a person's task
@@ -283,7 +284,9 @@ Measured on `main` (c7701008):
   by this: a new plan to stop whose own body cites advice. It is sent again without the citation.
   The name does bind what follows: under a plan whose operation is one of the five,
   decision-service refuses an opening with 409 `closing_plan_opens_nothing`, a device's or one a
-  person is told to do.
+  person is told to do. Of a person's task only `command` or `cmd` is read: one that says it in
+  another field or in its title is stored and moves no valve, and one that names a command
+  outside the five (`inspect`, `shut_off`) is refused as an opening would be.
 - A rejected pest escalation that cites advice is recorded as a rejection of what it names, without
   the fields that cite, so that a later approval of the same workflow does not carry them on.
 - These writes had no bound before, so theirs is wider: 200,000 values, 5,000,000 characters and
