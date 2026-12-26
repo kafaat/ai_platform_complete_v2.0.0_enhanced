@@ -32,6 +32,7 @@ async def test_bundle_reports_consistent_single_scene(monkeypatch, valid_ratio):
             "date": "2026-07-10",
             "stats": {"mean": 0.0},
             "valid_pixel_ratio": valid_ratio,
+            "cloud_pct": 0.0,
         }
         payload["indicator_product"] = from_grid_response(payload)
         return payload
@@ -110,6 +111,8 @@ async def test_bundle_marks_mixed_scenes(monkeypatch):
             "real_data": True,
             "date": layer["acquisition_date"],
             "stats": {"mean": 0.5},
+            "cloud_pct": 0.0,
+            "valid_pixel_ratio": 1.0,
             "indicator_product": {
                 "quality_gate_passed": True,
                 "valid_pixel_ratio": 1.0,

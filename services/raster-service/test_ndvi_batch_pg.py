@@ -69,9 +69,10 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             age=2,
             quality=80,
             algorithm="test-v1",
-            cloud=None,
+            cloud=0.0,
             mask=None,
             applied=True,
+            coverage=None,
         ):
             uri = tmp_path / (scene + ".tif")
             with rasterio.open(
@@ -106,7 +107,10 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 quality,
                 cloud,
                 mask,
-                json.dumps({"stats": {"cloud_mask_applied": applied}} if mask else {}),
+                json.dumps(
+                    ({"stats": {"cloud_mask_applied": applied}} if mask else {})
+                    | ({"field_coverage": {"valid_pixel_ratio": coverage}} if coverage else {})
+                ),
             )
             return uri.as_uri()
 
@@ -148,6 +152,7 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                     algorithm_version="test-v1",
                     valid_pixel_ratio=0.9375,
                     coverage_ratio=1.0,
+                    cloud_pct=0.0,
                 ),
             )
             await insert("replacement", 0.625, quality=95)
@@ -166,6 +171,13 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await insert("asked", 0.7, age=0, cloud=100, mask="sentinel2_scl/1", applied=False)
             await compare("clean", 0.5, age=1)
             await conn.execute("DELETE FROM raster_assets WHERE scene_id='asked'")
+            # Nothing says whether there was cloud; then a scene that covers half of the field.
+            await insert("silent", 0.7, age=0, cloud=None)
+            await compare("clean", 0.5, age=1)
+            await conn.execute("DELETE FROM raster_assets WHERE scene_id='silent'")
+            await insert("half", 0.7, age=0, coverage=0.5)
+            await compare("clean", 0.5, age=1)
+            await conn.execute("DELETE FROM raster_assets WHERE scene_id='half'")
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert ("clean", 5) in {(row["scene_id"], row["cloud_pct"]) for row in listed}
             # Two images equal in every respect: the list names the scene the map shows.

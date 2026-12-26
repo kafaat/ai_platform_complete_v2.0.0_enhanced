@@ -59,7 +59,7 @@ from observation_transaction import PROVENANCE_DIGEST_KEY as PROVENANCE_DIGEST_K
 from observation_transaction import PROVENANCE_PAYLOAD_KEY as PROVENANCE_PAYLOAD_KEY
 from observation_transaction import enqueue_in_transaction
 from observation_transaction import payload_sha256 as payload_sha256
-from raster_cloud_mask_strategies import cloud_is_unmasked
+from raster_indicator_product import refusal_reasons
 
 logger = logging.getLogger("raster-service.observation_outbox")
 
@@ -131,6 +131,7 @@ def build_payload(
     data_available_at: Any,
     processing_job_id: str | None,
     cog_uri: str | None,
+    field_coverage: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """The ``PublishedObservationV1`` body for one published asset, or ``None`` when the asset
     cannot be a canonical observation (no tenant, scene, acquisition time or finite mean)."""
@@ -159,9 +160,16 @@ def build_payload(
         "coverage_ratio": _ratio(quality.get("coverage_ratio")),
         "cloud_pct": cloud if cloud is not None and 0 <= cloud <= 100 else None,
         "quality_score": _finite(stats.get("quality_score", stats.get("confidence"))),
-        # The raster indicator envelope's own rule (raster_indicator_product): a measured,
-        # positive valid-pixel ratio, and no reported cloud without the mask that took it out.
-        "quality_gate_passed": bool(valid_ratio) and not cloud_is_unmasked(cloud, qa_mask_version),
+        # The raster indicator envelope's own rule (raster_indicator_product).
+        "quality_gate_passed": bool(valid_ratio)
+        and not refusal_reasons(
+            {
+                "valid_pixel_ratio": valid_ratio,
+                "field_coverage": field_coverage,
+                "cloud_pct": cloud,
+            },
+            qa_mask_version,
+        ),
         "index_quality_flags": [str(f) for f in (quality.get("index_quality_flags") or [])],
         "algorithm_version": algorithm_version,
         "qa_mask_version": qa_mask_version,

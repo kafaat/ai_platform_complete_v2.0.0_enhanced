@@ -47,6 +47,7 @@ async def test_validation_can_continue_to_older_observation(monkeypatch, failure
             stats={"mean": 0.0},
             valid_pixel_ratio=0.8,
             coverage_ratio=1.0,
+            cloud_pct=0.0,
         )
         scene = "S2_" + day
         if day == "2026-01-03":
@@ -142,6 +143,7 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
         "geometry_revision": 1,
         "scene_id": "S2A_x",
         "valid_pixel_ratio": 0.75,
+        "cloud_pct": 0.0,
     }
     if missing:
         layer[missing] = None
@@ -170,6 +172,10 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
     assert await points(True) == []
     layer["cloud_mask_applied"] = True
     assert await points(True) == ([] if missing else [stored])
+    # Shown, and not approved: under 60 % of the field's own pixels.
+    layer["field_coverage"] = {"valid_pixel_ratio": 0.59}
+    assert await points(False) == [stored]
+    assert await points(True) == []
 
 
 @pytest.mark.parametrize(
@@ -190,9 +196,10 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
         (100, "cdse-native-scl-datamask/3", True),
         (100, "cdse-native-scl-datamask/2", True),  # made before this service's present revision
         (100, "sentinel2_scl/2", True),
-        # Nothing was reported as cloud. An unreported share stays unreported on the point.
+        # Reported as clear. An unreported share is not, unless a mask was applied.
         (0.0, None, True),
-        (None, None, True),
+        (None, None, False),
+        (None, "sentinel2_scl/2", True),
     ],
 )
 def test_reported_cloud_needs_a_mask_that_says_where_it_is(cloud, mask, stands):

@@ -29,6 +29,7 @@ def observation(day):
         index="ndvi",
         real_data=True,
         valid_pixel_ratio=0.7,
+        cloud_pct=0.0,
         stats={"mean": 0.3},
         coverage_ratio=1.0,
     )
@@ -74,6 +75,7 @@ def layer(**values):
             cog_url="file:///f.tif",
             asset_status="ready",
             valid_pixel_ratio=0.75,
+            cloud_pct=0.0,
         )
         | values
     )

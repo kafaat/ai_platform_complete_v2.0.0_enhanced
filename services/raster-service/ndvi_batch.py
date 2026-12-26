@@ -43,6 +43,7 @@ SELECT DISTINCT ON (o.fid, a.acquisition_date)
     o.fid, o.owned, a.acquisition_date, a.scene_id, a.cog_uri,
     a.valid_pixel_ratio, a.coverage_ratio, a.cloud_pct,
     a.geometry_revision, a.field_geometry_hash, a.algorithm_version,
+    a.provenance ->> 'field_coverage' AS field_coverage,
     CASE WHEN a.provenance #>> '{stats,cloud_mask_applied}' = 'true'
          THEN a.qa_mask_version END AS qa_mask_version
 FROM owners o
@@ -87,6 +88,7 @@ async def select_candidates(ids, tenant):
             acquisition_date=r["acquisition_date"].isoformat(),
             cog_url=r["cog_uri"],
             signed_ndvi_verified=r["algorithm_version"] == ndvi_revision.SIGNED_NATIVE,
+            field_coverage=db_persist._jsonish_text(r["field_coverage"]),
         )
         for name in ("valid_pixel_ratio", "cloud_pct", "coverage_ratio"):
             if layer[name] is not None:
@@ -182,6 +184,7 @@ def read_stats(layer, index, day, grid):
         "stats": stats,
         "valid_pixel_ratio": layer.get("valid_pixel_ratio"),
         "coverage_ratio": layer.get("coverage_ratio"),
+        "field_coverage": layer.get("field_coverage"),
         "cloud_pct": layer.get("cloud_pct"),
     }
     result["indicator_product"] = raster_indicator_product.from_grid_response(

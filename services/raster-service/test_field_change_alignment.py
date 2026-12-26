@@ -40,6 +40,8 @@ def _grid(date: str, value: float, *, identity=_IDENT, gate: bool = True, bbox=N
         "bbox": bbox or [44.0, 15.0, 44.01, 15.01],
         "grid_identity": identity,
         "real_data": True,
+        "cloud_pct": 0.0,
+        "valid_pixel_ratio": 1.0 if gate else None,
         "indicator_product": {
             "source": "raster-service",
             "estimated": False,
@@ -247,6 +249,7 @@ async def test_real_cogs_misregistered_by_origin_are_not_assessable(tmp_path, mo
             "cog_url": str(path),
             "field_id": "fld_1",
             "geometry_revision": 3,
+            "cloud_pct": 0.0,
             "valid_pixel_ratio": 1.0,
             "source_format": "geotiff",
         }

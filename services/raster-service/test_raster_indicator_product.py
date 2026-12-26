@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 from raster_indicator_product import (
     ValidatedIndicatorProduct,
+    eligible_observation_product,
     from_grid_response,
     from_validated_raster_product,
 )
@@ -17,6 +18,7 @@ def _real_grid_payload() -> dict:
         "source": "sentinel2_l2a",
         "real_data": True,
         "valid_pixel_ratio": 0.93,
+        "cloud_pct": 0.0,
         "confidence": 0.87,
     }
 
@@ -115,6 +117,7 @@ def test_from_validated_raster_product_pulls_quality_envelope():
         "schema": "sahool.validated_raster_product/1",
         "quality_score": 0.82,
         "valid_pixel_ratio": 0.9,
+        "pixel_qa": {"cloud_pct": 0.0},
         "provenance": {
             "schema": "sahool.raster_provenance/1",
             "scene_id": "SCENE-XYZ",
@@ -133,6 +136,50 @@ def test_from_validated_raster_product_pulls_quality_envelope():
     assert out["quality_score"] == 0.82
     assert out["valid_pixel_ratio"] == 0.9
     assert out["provenance"]["scene_id"] == "SCENE-XYZ"
+    vrp["pixel_qa"]["cloud_pct"] = None
+    out = from_validated_raster_product(
+        field_id="field_001", index="ndvi", date="latest", stats={}, validated_raster_product=vrp
+    )
+    assert out["quality_gate_reasons"] == ["cloud_not_accounted_for"]
+
+
+@pytest.mark.parametrize(
+    "given, reasons",
+    [
+        ({}, []),
+        ({"cloud_pct": None}, ["cloud_not_accounted_for"]),
+        # Nothing records a check in place of the mask yet, so a drone image is refused too.
+        (
+            {"cloud_pct": None, "source": "drone_orthomosaic"},
+            ["cloud_not_accounted_for"],
+        ),
+        ({"cloud_pct": None, "index": "rvi"}, []),
+        ({"valid_pixel_ratio": 0.6}, []),
+        ({"valid_pixel_ratio": 0.5999}, ["valid_pixel_share_below_minimum"]),
+        # The share is the field's: its rectangle undercounts a slanted field, and a rectangle
+        # cut to the scene's edge overcounts one the scene covers in part.
+        ({"valid_pixel_ratio": 0.4, "field_coverage": {"valid_pixel_ratio": 0.95}}, []),
+        (
+            {"valid_pixel_ratio": 0.95, "field_coverage": {"valid_pixel_ratio": 0.4}},
+            ["valid_pixel_share_below_minimum"],
+        ),
+        ({"field_coverage": "unreadable"}, []),
+        ({"field_coverage": {"valid_pixel_ratio": float("nan")}}, []),
+        ({"valid_pixel_ratio": None}, ["valid_pixel_share_not_measured"]),
+        (
+            {"valid_pixel_ratio": 0.1, "cloud_pct": 40.0},
+            ["cloud_not_accounted_for", "valid_pixel_share_below_minimum"],
+        ),
+    ],
+)
+def test_an_image_not_approved_keeps_its_figures_and_says_why(given, reasons):
+    row = {**_real_grid_payload(), **given}
+    out = from_grid_response(row)
+    assert out["quality_gate_reasons"] == reasons
+    assert out["quality_gate_passed"] is (not reasons)
+    assert (out["real_data"], out["stats"]["mean"]) == (True, 0.55)
+    old = {**row, "indicator_product": {**out, "quality_gate_passed": True}}
+    assert (eligible_observation_product(old) is None) is bool(reasons)
 
 
 def test_quality_score_ignores_bool_confidence():
