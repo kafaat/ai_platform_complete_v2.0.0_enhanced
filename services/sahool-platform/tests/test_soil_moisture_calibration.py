@@ -377,6 +377,16 @@ def test_the_disagreement_flag_names_the_gap_and_does_not_move_the_balance():
         assert flagged[key] == plain[key], key
 
 
+@pytest.mark.parametrize("rmse", [None, -0.01, -1.7])
+def test_an_error_that_is_no_error_is_refused_by_name(rmse):
+    """A negative error would read as a calibration better than a perfect one."""
+    wrong = _cal(payload={"rmse_vwc_pct": rmse})
+    assert calibration_problem(wrong) == "calibration_rmse_missing"
+    record, why = select_calibration(READING, [wrong])
+    assert record is None and why == "calibration_rmse_missing"
+    assert calibration_problem(_cal(payload={"rmse_vwc_pct": 0.0})) is None
+
+
 def test_a_naive_validity_is_a_named_refusal_not_a_crash():
     """F5: a naive valid_from made the comparison with the reading raise every day."""
     naive = _cal(payload={"valid_from": "2026-12-01T00:00:00"})
