@@ -266,23 +266,50 @@ Measured on `main` (c7701008):
     above are an example: the owner has approved none yet.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
-- **Advice holds for the field it was given about.** Once the field's boundary, or the crops,
-  cultivar, sowing date, irrigation type or status of its season change after the advice, or a new
-  season starts, the platform refuses it (`field_changed_since_advice`): 422 when a decision that
-  cites it is recorded, 409 when that decision is to be carried out. Notes, targets, a harvest and
-  a simulated yield change nothing. No setting switches this on, and it needs no signature keys.
-  - decision-service sees neither the boundary nor the season. Before an execution request that
-    acts on cited advice it answers 409 `advice_field_state_unchecked` with the receipt, the field
-    and the time of the advice. The platform's client looks, and asks again with the receipt under
-    `advice_field_unchanged`, signed like the word on a ledger row (method, path and query, tenant,
-    one minute). If the platform cannot read the field it answers 503 and nothing is requested.
-  - A device's CLOSE and whatever is requested under a plan to stop are never asked.
-  - Not covered: a change between the request and its claim by the adapter; approval, plan and
-    authorization, which open nothing; a boundary or season written past the platform's routes,
-    which leaves no record; other data of the field, such as a new soil analysis or its water
-    balance (the ledger's own proposals have their own check).
-  - The platform goes first: an older one passes the 409 on, and what cites advice waits. Its
-    `DECISION_SERVICE_TOKEN` must be at least 32 characters, or it cannot sign the word (503).
+- **Advice holds for the field it was given about.** The advice event keeps one SHA-256 of the
+  field's material state (`field_material_digest`): its boundary, crop and irrigation type, and of
+  its active season the id, crops, cultivar, sowing date, irrigation type and status. The platform
+  compares it with the present state, so it does not matter when a change was made, by whom, or
+  whether it left an event. A difference, or a field that is gone, is
+  `field_changed_since_advice`: 422 when a decision that cites the advice is recorded, 409 when that
+  decision is to be carried out. No setting switches this on, and it needs no signature keys.
+  - It is the field **as the advisor read it**: the platform gives the digest with the state
+    (`GET /internal/fields/{id}/state?ai_context=true`), taken before the rest of that answer, and
+    the advisor hands it back with the advice. Without it the platform takes the field as it is
+    when the advice is recorded.
+  - It is part of what makes two advice events the same, so the same question asked again after a
+    change gets a new receipt.
+  - Not a change: the same boundary saved again, from another corner or moved by less than
+    `1e-7` degree (about a centimetre); the same crops again; a planned season; notes, targets, a
+    harvest and a simulated yield. A field that is changed back is the field the advice was about.
+  - **Advice stored before this version has no digest** and is refused as
+    `field_state_not_recorded_with_advice`: nobody can show that its field is the same. The answer
+    says to ask for new advice.
+  - decision-service does not see the field. Before an execution request that acts on cited advice
+    it answers 409 with the reason `advice_field_state_unchecked`, the receipt and its field. The
+    platform's client compares, and asks again with the receipt under `advice_field_unchanged`,
+    signed like the word on a ledger row (method, path and query, tenant, one minute). If the
+    platform cannot compare it answers 503 `advice_field_check_unavailable` and nothing is
+    requested. A second request for what was already requested is told so, and nobody is asked.
+  - **A person's irrigation opens no execution request**, so the plan says it: `advice_check` of
+    `GET /v1/execution-plans/{id}` holds what decision-service refuses today (age, signature, a
+    withdrawn key) or the same question. The platform refuses to create, approve and start a manual
+    run on it, and so needs decision-service to answer at all three. **What was already irrigated is
+    always recorded**, with the reason among its `plan_violations` (ADR-0046).
+  - An older decision-service sends no `advice_check`. The platform then looks for the decision among
+    the newest 200 of the field (`GET /v1/decisions`): one that is seen to cite advice waits
+    (503); one that is not found, or a list that cannot be read, goes on as before.
+  - A device's CLOSE, whatever is requested under a plan to stop, and the stopping or cancelling of
+    a manual run are never asked.
+  - Not covered: advice for the farm as a whole, which names no field; a change between the request
+    and its claim by the adapter, or during a run; approval, plan and authorization of a decision,
+    which open nothing; other data of the field, such as a new soil analysis or its water balance
+    (the ledger's own proposals have their own check). A new PostGIS may write a boundary
+    differently: advice from before it is then refused, never passed.
+  - Order of rollout: the platform first, then decision-service, then the advisor. An older platform
+    passes the 409 on, and what cites advice waits. An older advisor hands nothing back, and the
+    platform's own reading is used. Advice of the day before the rollout has to be asked for again.
+    `DECISION_SERVICE_TOKEN` must be at least 32 characters, or the platform cannot sign (503).
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
   evidence and output, produce one event and one receipt. This is intended.
 - Downstream of a decision (review, execution plan, dispatch authorization, execution request)

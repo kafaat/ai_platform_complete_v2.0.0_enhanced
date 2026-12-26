@@ -897,6 +897,20 @@ def test_only_advice_shown_to_be_about_this_field_is_accepted(monkeypatch):
             status, detail = await f.carried_out(str(uuid.uuid4()))
             assert (status, detail["reason"]) == (409, "receipt_not_persisted")
 
+            # On a farm nobody was granted, whoever answers sees the field still: farm scope hides
+            # it from others, and hidden must not be taken for deleted.
+            await w.admin.execute(
+                "WITH farm AS (INSERT INTO farms (farm_id, name, tenant_id)"
+                " VALUES ($1, $1, $2::uuid) RETURNING farm_id)"
+                " UPDATE fields SET farm_id = farm.farm_id FROM farm WHERE field_id = $1",
+                w.field,
+                w.a,
+            )
+            monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
+            assert await f.carried_out(receipt) is None
+            monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE")
+            await w.admin.execute("DELETE FROM farms WHERE farm_id = $1", w.field)
+
             # As the schema owner, past row level security: a field is read in its own tenant only.
             async def digest(tenant, field):
                 return await field_material_digest(w.admin, tenant_id=tenant, field_id=field)
@@ -1147,12 +1161,12 @@ def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
 async def _advisor(monkeypatch, world, *, advice_status=None):
     """The real advisor app calling the real platform app; retrieval and the context pack are
     canned. ``advice_status`` answers the advice event instead of the owner (an outage)."""
+    from api.persisted_canonical_repositories import field_material_digest
+
     from services.ai_agronomist import agent_stores
     from services.ai_agronomist import ai_evidence_runtime as runtime
     from services.ai_agronomist import main as advisor
     from tests_v9.test_advisor_request_replay import ReplayRedis
-
-    from api.persisted_canonical_repositories import field_material_digest
 
     real_client = httpx.AsyncClient
     platform = httpx.ASGITransport(app=world.main.app, raise_app_exceptions=False)
