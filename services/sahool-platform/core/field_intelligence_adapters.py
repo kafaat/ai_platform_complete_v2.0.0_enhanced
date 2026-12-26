@@ -309,6 +309,7 @@ def soil_adapter(req) -> dict | None:
 
 _INDICES = ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi")
 _RADAR = ("rvi", "sar")  # radar sees through cloud
+_FUSED_OPTICAL = ("ndvi", "ndre", "ndsi", "ndwi")  # what ``fuse_health`` weighs against it
 
 
 def _index_observation(evidence: dict | None) -> dict:
@@ -334,17 +335,19 @@ def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
     """The cloud over the images that are used, and what is known of the cloudiest of them.
 
     ``cloud_pct`` of the answer is the highest of every optical image, also of one that is weeks
-    old or was withheld. Such an image must not move today's weight to the radar. Only where no
-    optical image is used does a recent withheld one say how cloudy it is.
+    old, was withheld or is never fused. Such an image must not move today's weight to the radar.
+    Only where no optical image is fused does a recent one say how cloudy it is.
     """
-    recent = [
-        (item["cloud_pct"], _index_observation(item), seen.get(index, {}).get("current") is True)
-        for index, item in evidence.items()
-        if index not in _RADAR and item and item.get("cloud_pct") is not None
-    ]
-    recent = [(cloud, own, used) for cloud, own, used in recent if own["current"]]
-    recent = [row for row in recent if row[2]] or recent
-    return max(recent, key=lambda row: row[0])[:2] if recent else None
+    fused = [k for k in _FUSED_OPTICAL if seen.get(k, {}).get("current") is True]
+    clouds = []
+    for index in fused or [k for k in evidence if k not in _RADAR]:
+        item = evidence.get(index)
+        cloud = item.get("cloud_pct") if isinstance(item, dict) else None
+        if not isinstance(cloud, int | float) or not 0 <= cloud <= 100:
+            continue  # not measured, or not a share: today's cloud stays unknown
+        if (own := _index_observation(item))["current"]:
+            clouds.append((cloud, own))
+    return max(clouds, key=lambda row: row[0]) if clouds else None
 
 
 def sensing_adapter(req) -> dict | None:

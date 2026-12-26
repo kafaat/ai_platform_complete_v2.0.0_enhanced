@@ -270,11 +270,33 @@ def test_the_cloud_of_an_image_that_is_not_used_does_not_move_todays_weight(monk
         ({"ndmi": _cloudy(1, 95.0), "rvi": _cloudy(1, 99.0)}, 95.0),  # nothing optical is used
         ({"ndmi": _cloudy(40, 95.0)}, None),  # weeks old: today's cloud is unknown
         ({"ndre": _seen(3)}, None),
+        ({"ndre": _seen(3), "ndmi": _cloudy(1, 95.0)}, None),  # used, but its cloud is unknown
+        ({"ndre": _cloudy(3, 4.0), "bsi": _cloudy(1, 60.0)}, 4.0),  # bsi is never fused
+        ({"ndre": _cloudy(3, 0.0), "ndmi": _cloudy(1, 95.0)}, 0.0),  # a clear sky is a measurement
+        ({"ndre": _cloudy(3, 4.0), "ndmi": None, "evi": "no image"}, 4.0),
+        ({"ndmi": None, "evi": "no image"}, None),
+        ({"ndre": _cloudy(3, "60")}, None),
+        ({"ndre": _cloudy(3, 140.0)}, None),
+        ({"ndre": _cloudy(3, float("nan"))}, None),
     ],
-    ids=["two used", "one withheld", "withheld only", "old only", "not measured"],
+    ids=[
+        "two used",
+        "one withheld",
+        "withheld only",
+        "old only",
+        "not measured",
+        "used but unmeasured",
+        "never fused",
+        "clear",
+        "odd entries beside it",
+        "odd entries only",
+        "text",
+        "above 100",
+        "nan",
+    ],
 )
 def test_the_cloud_is_that_of_the_images_used(monkeypatch, evidence, expected):
-    values = {k: 0.5 for k in evidence if k != "ndmi"}
+    values = {k: 0.5 for k in evidence if k not in ("ndmi", "evi")}
     signals, _ = _live_signals(monkeypatch, cloud_pct=99.0, evidence=evidence, **values)
     assert (signals["cloud_cover"].value if "cloud_cover" in signals else None) == expected
 
