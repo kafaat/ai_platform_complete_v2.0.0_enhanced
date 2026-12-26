@@ -261,6 +261,7 @@ async def test_a_store_that_does_not_answer_is_not_a_field_without_imagery(monke
     assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
     archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
     assert archive["available"] is False
+    assert archive["absence_confirmed"] is False  # nobody may withdraw a value on this
     # Nor may a day whose own lookup failed be skipped: the one before it would pass for current.
     with pytest.raises(HTTPException) as e:
         await fields.field_timeseries(
@@ -397,3 +398,27 @@ async def test_a_fault_of_the_program_is_not_told_as_a_failed_lookup(monkeypatch
     with pytest.raises(ExceptionGroup) as e:
         await ndvi_batch.observe(["f"], "t", broken, field_series.validated_ndvi_point)
     assert e.value.subgroup(TypeError)
+
+
+async def test_days_left_out_or_a_store_that_fails_prove_no_absence(monkeypatch):
+    import db_persist
+    import field_series
+    from raster_http_policy import discovered_window
+
+    async def none(*_args, **_window):
+        return False
+
+    async def fails(*_args, **_window):
+        raise ConnectionError("raster_lookup_failed")
+
+    async def proved(window, unpublished=none):
+        monkeypatch.setattr(db_persist, "has_unpublished_asset", unpublished)
+        return await field_series.is_absent("f1", "ndvi", window, "", "")
+
+    _, whole = discovered_window(["2026-12-20"])
+    assert await proved(whole) is True
+    assert await proved({**whole, "truncated": True}) is False
+    assert await proved(None) is False  # days the caller named, not the store
+    with pytest.raises(HTTPException) as refused:
+        await proved(whole, fails)
+    assert (refused.value.status_code, refused.value.detail) == (503, "raster_lookup_failed")

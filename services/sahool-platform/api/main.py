@@ -442,7 +442,7 @@ async def _start_scheduler():
         total_created = 0
         for sys_user, field_id in pairs:
             try:
-                created, _ = await _evaluate_field_alerts_persist(sys_user, field_id)
+                created, *_ = await _evaluate_field_alerts_persist(sys_user, field_id)
                 rec.mark_evaluated()
                 rec.add_alerts(len(created))
                 total_created += len(created)

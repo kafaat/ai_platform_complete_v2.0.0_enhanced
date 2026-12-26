@@ -226,6 +226,51 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", fid
             )
             await compare(None, None)
+            two_days_ago = (today - timedelta(days=2)).isoformat()
+
+            async def proved(**window):
+                gone = await fields.field_timeseries(
+                    fid, index="ndvi", grid=16, latest=1, validated_ndvi=True, **window
+                )
+                assert gone["points"] == []
+                return gone["absence_confirmed"]
+
+            assert await proved(dates="") is True
+            assert await proved(dates=two_days_ago) is False  # not the store's list of its days
+            # An image processed again waits for its publication over its own ready row.
+            for status in ("pending", "failed"):
+                await conn.execute(
+                    "UPDATE raster_assets SET asset_status=$2 WHERE field_id=$1"
+                    " AND scene_id='later' AND acquisition_date=$3",
+                    fid,
+                    status,
+                    today - timedelta(days=3),
+                )
+                assert await proved(dates="") is False
+                assert await proved(dates="", since=two_days_ago) is True
+                assert await proved(dates="", before=day) is True
+                assert await proved(dates="", since=day, before=two_days_ago) is False
+            # Nobody measured how much of it is valid: it may have pixels.
+            await conn.execute(
+                "UPDATE raster_assets SET valid_pixel_ratio=NULL WHERE field_id=$1"
+                " AND asset_status='failed'",
+                fid,
+            )
+            assert await proved(dates="") is False
+            # One without a single pixel of the field is read, and refused.
+            await conn.execute(
+                "UPDATE raster_assets SET valid_pixel_ratio=0 WHERE field_id=$1"
+                " AND asset_status='failed'",
+                fid,
+            )
+            assert await proved(dates="") is True
+            with monkeypatch.context() as broken:
+                broken.setattr(db_persist, "DATABASE_URL", lost)
+                with pytest.raises(ConnectionError, match="raster_lookup_failed"):
+                    await db_persist.has_unpublished_asset(fid, "ndvi", tenant_id=tenant)
+                broken.setattr(db_persist, "DATABASE_URL", "")
+                with pytest.raises(ConnectionError, match="raster_store_unavailable"):
+                    await db_persist.has_unpublished_asset(fid, "ndvi", tenant_id=tenant)
             monkeypatch.setitem(security._field_owner_cache, fid, (tenant, time.monotonic() + 300))
             await conn.execute("DELETE FROM fields WHERE field_id=$1", fid)
             await use(other)

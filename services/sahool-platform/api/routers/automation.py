@@ -303,8 +303,10 @@ async def automation_run_alerts_endpoint(
     for r in rows:
         fid = r["field_id"]
         try:
-            created, skipped = await _evaluate_field_alerts_persist(user, fid, run_context)
-            summaries.append(field_run_summary(fid, created=len(created), skipped=skipped))
+            created, skipped, unknown = await _evaluate_field_alerts_persist(user, fid, run_context)
+            summaries.append(
+                field_run_summary(fid, created=len(created), skipped=skipped, not_evaluated=unknown)
+            )
         except HTTPException as he:  # 404/422/503 لحقل ⇒ تخطٍّ رشيق (لا 500)
             summaries.append(field_run_summary(fid, error=f"{he.status_code}: {he.detail}"))
         except Exception as e:  # noqa: BLE001 — أيّ خطأ آخر لحقل ⇒ تخطٍّ معزول

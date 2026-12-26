@@ -119,7 +119,6 @@ INHERITED_UNREACHABLE = frozenset(
         "api/crop_stress_ingestion.py",
         "api/crop_stress_memory_service.py",
         "api/crop_stress_store.py",
-        "api/evidence_policy.py",
         "api/field_aggregate_ports.py",
         "api/field_boundary_contracts.py",
         "api/field_boundary_pipeline.py",
