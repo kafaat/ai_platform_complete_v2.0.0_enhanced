@@ -202,9 +202,20 @@ def by_preference(sources: list[dict]) -> list[dict]:
     )
 
 
+def refusal(sources: list[dict]) -> dict:
+    """Why nothing is served although a source is supplied: its heights are not in metres. An
+    unreadable file has no words of its own; ``{}`` leaves the caller's."""
+    for source in by_preference([s for s in sources if s.get("provisioned") and s.get("uri")]):
+        if refused := _asked(str(source["uri"])):
+            return refused | {"user_message": refused["reason"]}
+    return {}
+
+
 def outside_coverage(field_bbox: list | None, sources: list[dict]) -> dict:
-    """What to answer where elevation is served, but by no source that holds this whole field."""
-    if not field_bbox or not servable_sources(sources):
+    """What to answer where no source holds this whole field, or the only ones are refused."""
+    if not servable_sources(sources):
+        return refusal(sources)
+    if not field_bbox:
         return {}
     return {
         "source": "field-outside-dem",
@@ -223,22 +234,27 @@ def _is_box(bbox: object) -> bool:
 
 
 def _opens(path: str) -> bool:
-    """Whether ``path`` is a georeferenced image of heights in metres. A yes is kept for that
-    state of the file; a no is asked again, or one moment without a free file handle would end
-    terrain until a restart."""
+    """Whether ``path`` is a georeferenced image of heights in metres."""
+    return _asked(path) == {}
+
+
+def _asked(path: str) -> dict | None:
+    """``{}`` for a usable elevation image, the refusal of one that is not in metres, ``None`` for
+    a file that can't be read. An answer is kept for that state of the file; ``None`` is asked
+    again, or one moment without a free file handle would end terrain until a restart."""
     try:
         import rasterio
     except ImportError:  # nothing could be drawn from it here either
-        return False
+        return None
     try:
         stat = os.stat(path)
-        return _georeferenced(path, stat.st_mtime_ns, stat.st_size)
+        return _judged(path, stat.st_mtime_ns, stat.st_size)
     except (OSError, ValueError, rasterio.errors.RasterioError):
-        return False
+        return None
 
 
 @lru_cache(maxsize=32)
-def _georeferenced(path: str, _mtime: int, _size: int) -> bool:
+def _judged(path: str, _mtime: int, _size: int) -> dict:
     import numpy as np
     import rasterio
     from terrain_analysis import dem_calibration
@@ -247,10 +263,11 @@ def _georeferenced(path: str, _mtime: int, _size: int) -> bool:
         if not (ds.count and ds.crs):
             raise ValueError(f"{path}: no georeferenced band")
         # Every layer refuses such heights, so it serves none; a coarser source may.
-        if isinstance(refused := dem_calibration(ds, np.zeros(1)), dict):
-            logger.warning("terrain source %s: %s", path, refused["source"])
-            raise ValueError(f"{path}: {refused['source']}")
-    return True
+        refused = dem_calibration(ds, np.zeros(1))
+    if isinstance(refused, dict):
+        logger.warning("terrain source %s: %s", path, refused["source"])
+        return refused
+    return {}
 
 
 def coverage_bounds(sources: list[dict]) -> list[float] | None:

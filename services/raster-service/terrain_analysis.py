@@ -136,10 +136,10 @@ _NOMINAL_PIXEL_TOLERANCE = 0.1
 
 # "m", "metres", "m a.s.l.", "metres above sea level", "m (EGM2008)": the datum may follow the unit,
 # and nothing else may: "m (feet)" and "m (x0.1)" are not metres.
-_DATUM = (
-    r"(a\.?m?\.?s\.?l\.?|msl|mean sea level|sea level|egm ?\d+|navd ?88|wgs ?84|geoid|ellipsoid)"
+_METRES = re.compile(
+    r"m(et(er|re)s?)?([\s,()]+(above|the|mean|sea|level|asl|amsl|msl|(egm|navd|wgs)\s?\d{2,4}"
+    r"|geoid|ellipsoid|ellipsoidal|orthometric|height))*[\s)]*"
 )
-_METRES = re.compile(rf"m(et(er|re)s?)?\.?( ?\(?(above )?(the )?{_DATUM}( {_DATUM})?\)?)?")
 _NOT_DECLARED = {"unknown", "undefined", "none", "n/a", "-"}
 
 
@@ -154,7 +154,7 @@ def dem_calibration(src, dem):
     for tags, names in ((src.tags(), keys), (src.tags(1), keys | {"unit", "units", "unittype"})):
         units.extend(value for key, value in tags.items() if key.lower() in names)
     declared = {unit.strip().lower() for unit in units if unit and unit.strip()} - _NOT_DECLARED
-    if not all(_METRES.fullmatch(unit) for unit in declared):
+    if not all(_METRES.fullmatch(unit.replace(".", "")) for unit in declared):
         return {
             "computed": False,
             "source": "dem-vertical-unit-unsupported",

@@ -142,9 +142,9 @@ def read_field_window(
         window = from_bounds(minx, miny, maxx, maxy, transform=src.transform)
         # Rasterio clips non-boundless reads to the dataset. Clip before computing
         # the affine and scale so the mask describes the pixels actually read.
-        window = window.intersection(Window(0, 0, src.width, src.height))
+        asked, window = window, window.intersection(Window(0, 0, src.width, src.height))
         if cells:
-            window = whole_cells(window)
+            asked, window = whole_cells(asked), whole_cells(window)
         win_w, win_h = float(window.width), float(window.height)
         if win_w <= 0 or win_h <= 0:
             return None
@@ -153,6 +153,13 @@ def read_field_window(
             arr = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
             sx = sy = 1.0
             eff_t = wt
+            if cells and poly_lonlat and max(asked.width, asked.height) <= max_dim:
+                # The part of the field beyond the model is a gap, not a smaller field.
+                above, left = window.row_off - asked.row_off, window.col_off - asked.col_off
+                below, right = asked.height - above - win_h, asked.width - left - win_w
+                sides = ((int(above), int(below)), (int(left), int(right)))
+                arr = np.pad(arr, sides, constant_values=np.nan)
+                eff_t = src.window_transform(asked)
         else:
             out_w = int(min(max_dim, math.ceil(win_w)))
             out_h = int(min(max_dim, math.ceil(win_h)))

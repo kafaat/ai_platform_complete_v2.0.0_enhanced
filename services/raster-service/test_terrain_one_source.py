@@ -171,7 +171,16 @@ def test_a_model_not_in_metres_is_not_called_configured(registry, tmp_path):
     """Every layer refuses it, so neither status nor TileJSON may promise one."""
     registry(glo30(dem(tmp_path / "a.tif", unit="ft")))
     assert answers() == all_are(False)
-    assert asyncio.run(tt.terrain_status())["reason"] == "terrain_source_not_servable"
+    status, box = asyncio.run(tt.terrain_status()), ",".join(str(v) for v in AREA)
+    assert status["reason"] == "terrain_source_not_servable"
+    told = (
+        status,
+        asyncio.run(tt.terrain_tilejson()),
+        asyncio.run(tt.field_contours("f", bbox=box)),
+        asyncio.run(fields.field_terrain("f", bbox=box)),
+    )
+    assert all("ليست المتر" in answer["user_message"] for answer in told), told
+    assert {a["source"] for a in told[2:]} == {"dem-vertical-unit-unsupported"}
     registry(glo30(dem(tmp_path / "b.tif", unit="m")), fine(dem(tmp_path / "c.tif", unit="ft")))
     assert answers() == all_are(True)
 

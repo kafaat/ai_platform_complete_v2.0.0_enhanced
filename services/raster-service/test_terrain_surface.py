@@ -160,7 +160,9 @@ def test_web_mercator_is_measured_on_the_ground(tmp_path, slope):
             "m (EGM2008)",
         )
     ]
-    + [("m above EGM96 geoid", "m"), ("m above the WGS84 ellipsoid", "m")]
+    + [("m above EGM96 geoid", "m"), ("m above the WGS84 ellipsoid", "m"), ("m, EGM2008", "m")]
+    + [("m (orthometric)", "m"), ("metres above ellipsoid (WGS 84)", "m")]
+    + [("m above mean sea level (EGM96)", "m")]
     + [(u, None) for u in ("unknown", "None", "undefined", "N/A")],
 )
 def test_a_metre_is_read_with_its_datum_and_no_unit_is_not_a_wrong_one(tmp_path, slope, unit, said):
@@ -170,7 +172,16 @@ def test_a_metre_is_read_with_its_datum_and_no_unit_is_not_a_wrong_one(tmp_path,
 @pytest.mark.parametrize(
     "unit",
     ["ft", "dm", "mm", "m/s", "metric feet", "m*10", "DN"]
-    + ["m (feet)", "m (US survey foot)", "m (dm)", "m (x0.1)", "m above datum, value in ft"],
+    + [
+        "m (feet)",
+        "m (US survey foot)",
+        "m (dm)",
+        "m (x0.1)",
+        "m above datum, value in ft",
+        "m2",
+        "m²",
+        "m 0.1",
+    ],
 )
 def test_what_only_starts_like_a_metre_is_refused(tmp_path, slope, unit):
     path, _ = model(tmp_path / "d.tif", slope, unit=unit)
@@ -229,6 +240,21 @@ def test_edge_cells_whose_centre_is_outside_are_left_out_on_every_side(tmp_path)
     ring = [list(at) for at in zip(lons, lats, strict=True)]
     rows = ask(path, ring + ring[:1])["surface"]["rows_m"]
     assert np.array_equal(rows, z[6:14, 5:12])
+
+
+@pytest.mark.parametrize(
+    "off,gap",
+    [((10, 0), np.s_[:, 10:]), ((-10, 0), np.s_[:, :10]), ((0, 5), np.s_[15:]), ((0, -5), np.s_[:5])],
+    ids=["east", "west", "south", "north"],
+)  # fmt: skip
+def test_the_part_of_a_field_beyond_the_model_is_a_gap(tmp_path, off, gap):
+    path, _ = model(tmp_path / "d.tif", np.arange(400.0).reshape(20, 20))
+    result = ask(path, place(path, *off, 20))
+    rows = np.array(result["surface"]["rows_m"], dtype=float)
+    beyond = np.zeros((20, 20), bool)
+    beyond[gap] = True
+    assert np.array_equal(np.isnan(rows), beyond)
+    assert result["elevation_m"]["max"] == np.nanmax(rows)
 
 
 @pytest.mark.parametrize("lost", ["east half", "north row", "west column", "south-east"])

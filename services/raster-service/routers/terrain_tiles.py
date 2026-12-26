@@ -98,7 +98,8 @@ async def terrain_status():
         "reason": reason,
         "user_message": None
         if configured
-        else (
+        else tsr.refusal(sources).get("user_message")
+        or (
             "طبقات التضاريس غير مفعّلة: لا مصدر DEM مُزوَّد. الأساس المعتمد Copernicus GLO-30 (30م) "
             "يُفعَّل بتزويد بياناته؛ ويُدعَم 10م/5م موثّق عند التزويد."
         ),
@@ -163,7 +164,7 @@ async def terrain_tilejson(layer: Annotated[str, Query()] = "hillshade"):
     }
     if not dem_configured:
         out["reason"] = "dem-not-configured"
-        out["user_message"] = (
+        out["user_message"] = _tsr.refusal(_tsr.load_terrain_sources()).get("user_message") or (
             "نموذج الارتفاع (DEM) غير مُهيّأ: اضبط FIELD_DEM_PATH إلى ملفّ DEM "
             "(مثل Copernicus GLO‑30) أو زوِّد مصدراً في config/terrain_sources.yml، ثمّ أعِد التشغيل."
         )
