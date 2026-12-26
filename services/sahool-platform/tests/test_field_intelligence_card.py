@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from core.field_intelligence_card import (
     assemble_field_intelligence_card,
-    card_signals_from_db_rows,
+    card_signals_from_approved_points,
     provider_status_signal,
     soil_baseline_signal,
     terrain_signal,
@@ -286,33 +286,40 @@ def test_weather_window_honest_when_unavailable():
     assert card["sections"]["weather_window"]["reason"] == "no_weather_window_supplied"
 
 
-# ── P1: تغذية البطاقة من صفوف DB (منطق صرف) ──────────────────────────────────────
-def test_card_signals_from_db_rows_builds_scene_and_ndvi():
-    ndvi_rows = [{"mean": 0.62}, {"mean": 0.55}, {"mean": 0.58}]  # تنازليّ بالتاريخ
-    scene = {
-        "scene_id": "S2_X",
-        "acquisition_date": "2026-07-01",
-        "cloud_pct": 4.0,
-        "provider": "element84",
-        "has_cog": True,
-    }
-    sig = card_signals_from_db_rows(ndvi_rows, scene)
-    assert sig["ndvi_current"] == 0.62 and sig["ndvi_history"] == [0.62, 0.55, 0.58]
-    assert sig["latest_scene"]["scene_id"] == "S2_X"
-    # مُغذّاة إلى البطاقة ⇒ أقسام حاضرة (لا missing).
+# ── تغذية البطاقة من القراءات التي اعتمدتها raster-service (منطق صرف) ──────────────
+_POINTS = [
+    {"mean": 0.62, "datetime": "2026-07-01", "scene_id": "S2_X", "cloud_pct": 4.0},
+    {"mean": 0.55, "datetime": "2026-06-20", "scene_id": "S2_W", "cloud_pct": 0.0},
+]
+
+
+def test_the_scene_shown_is_the_one_the_newest_figure_was_measured_on():
+    sig = card_signals_from_approved_points(_POINTS, 0.62)
+    assert sig["ndvi_current"] == 0.62 and sig["ndvi_history"] == [0.62, 0.55]
     card = assemble_field_intelligence_card({"field_id": "f"}, **sig)
-    assert card["sections"]["latest_scene"]["status"] == "present"
-    assert card["sections"]["ndvi_vs_historical"]["status"] == "present"
+    scene = card["sections"]["latest_scene"]
+    assert (scene["scene_id"], scene["acquisition_date"]) == ("S2_X", "2026-07-01")
+    assert card["sections"]["ndvi_vs_historical"]["current"] == 0.62
 
 
-def test_card_signals_empty_when_no_data():
-    # صدق: لا بيانات ⇒ إشارات فارغة ⇒ أقسام البطاقة تبقى missing (لا اختلاق).
-    assert card_signals_from_db_rows([], None) == {}
-    assert card_signals_from_db_rows(None, None) == {}
-    card = assemble_field_intelligence_card(
-        {"field_id": "f"}, **card_signals_from_db_rows([], None)
-    )
-    assert card["sections"]["latest_scene"]["status"] == "missing"
+def test_an_old_figure_is_not_compared_and_no_other_one_takes_its_place():
+    # The analysis carries an NDVI of its own; it may be of another image than this history.
+    analysis = {"field_id": "f", "operational_truths": {"ndvi": 0.9}}
+    sig = card_signals_from_approved_points(_POINTS, None)
+    sections = assemble_field_intelligence_card(analysis, **sig)["sections"]
+    assert sections["ndvi_vs_historical"] == {
+        "status": "missing",
+        "reason": "newest_approved_image_not_current",
+    }
+    assert sections["latest_scene"]["acquisition_date"] == "2026-07-01"
+
+
+def test_no_approved_image_is_said_in_both_sections():
+    analysis = {"field_id": "f", "operational_truths": {"ndvi": 0.9}}
+    sig = card_signals_from_approved_points([], None)
+    sections = assemble_field_intelligence_card(analysis, **sig)["sections"]
+    for name in ("latest_scene", "ndvi_vs_historical"):
+        assert sections[name] == {"status": "missing", "reason": "no_approved_image"}
 
 
 # ── P1 cross-service: provider_status من استجابة raster (منطق صرف + سقوط آمن) ──────

@@ -1,7 +1,7 @@
 """api/routers/regional_bulletin.py — نشرة حالة المحاصيل الإقليميّة (V66.1، وصل end-to-end).
 
 يصل منطق النشرة الصرف (``core.regional_bulletin``) بنقطة HTTP مُقيَّدة بالمستأجِر (RLS).
-يجمّع NDVI لكلّ حقل (الحاليّ + المتوسّط التاريخيّ من ``zonal_stats``) مع محافظة الحقل
+يجمّع NDVI الحاليّ لكلّ حقل (ما اعتمدته raster-service في ``imagery_automation_fields``) مع محافظة الحقل
 (``fields.gov``) ثمّ يبني النشرة على مستوى المحافظة/المديريّة مع أرضيّة الخصوصيّة.
 
 صدق: القاعدة غير مفعّلة ⇒ نشرة فارغة + سبب (لا قيود مخترَعة)؛ لا NDVI لحقل ⇒ حالته
@@ -29,27 +29,29 @@ from api.platform_runtime import require_permission, tenant_connection
 router = APIRouter()
 logger = logging.getLogger("sahool.regional_bulletin")
 
-# NDVI لكلّ حقل: أحدث قيمة + متوسّط تاريخيّ + عدد المشاهد، من zonal_stats (RLS)، مع
-# محافظة الحقل. LATERAL join يبقي صفّاً واحداً لكلّ حقل حتّى بلا بيانات NDVI (⇒ NULL).
-_BULLETIN_SQL = """
+# NDVI لكلّ حقل مع محافظته (RLS): القيمة التي اعتمدتها raster-service ما دامت تصف اليوم، وإلّا NULL.
+# The historical mean and the scene count came from ``zonal_stats``, which records neither the
+# scene nor the measured share of the field and which nothing writes: a comparison drawn from it
+# could not be shown to rest on approved images. No store of approved history is readable for a
+# whole tenant yet, so the comparison is absent, hence ``unknown``, and the answer says why.
+_BULLETIN_SQL = f"""
 SELECT f.field_id,
        f.gov,
        f.tenant_id,
-       zl.mean          AS ndvi_current,
-       zh.mean_hist     AS ndvi_historical_mean,
-       zh.n             AS scene_count
+       i.ndvi AS ndvi_current
 FROM fields f
 LEFT JOIN LATERAL (
-    SELECT z.mean FROM zonal_stats z
-    WHERE z.field_id = f.field_id AND z.index_name = 'ndvi'
-    ORDER BY z.stat_date DESC LIMIT 1
-) zl ON TRUE
-LEFT JOIN LATERAL (
-    SELECT AVG(z.mean) AS mean_hist, COUNT(*) AS n FROM zonal_stats z
-    WHERE z.field_id = f.field_id AND z.index_name = 'ndvi'
-) zh ON TRUE
+    SELECT {platform_runtime._CURRENT_NDVI}
+    FROM imagery_automation_fields a
+    WHERE a.field_id = f.field_id AND a.tenant_id = f.tenant_id
+) i ON TRUE
 WHERE $1::text[] IS NULL OR f.farm_id IS NULL OR f.farm_id = ANY($1::text[])
 """
+_NDVI_BASIS = {
+    "current": "raster_approved_and_recent",
+    "history": "unavailable",
+    "note": "المقارنة بالتاريخ محجوبة: لا سجلّ قراءات معتمدة على مستوى المستأجر بعد.",
+}
 
 
 def _farm_scope(user: UserSchema) -> list[str] | None:
@@ -84,6 +86,7 @@ async def regional_bulletin(
     if platform_runtime._DB_POOL is None:
         return {
             **build_regional_bulletin([], period=period, min_fields_privacy=min_fields_privacy),
+            "ndvi_basis": _NDVI_BASIS | {"current": "unavailable"},
             "note_db": "القاعدة غير مفعّلة (DATABASE_URL) — لا بيانات حقول للتجميع",
         }
     try:
@@ -97,4 +100,7 @@ async def regional_bulletin(
         raise HTTPException(status_code=503, detail="تعذّر بناء النشرة الإقليميّة مؤقّتاً") from exc
 
     records = bulletin_rows_to_records([dict(r) for r in rows])
-    return build_regional_bulletin(records, period=period, min_fields_privacy=min_fields_privacy)
+    return {
+        **build_regional_bulletin(records, period=period, min_fields_privacy=min_fields_privacy),
+        "ndvi_basis": _NDVI_BASIS,
+    }
