@@ -21,6 +21,7 @@ from api.farm_scope import (
     enforcement_requested,
     require_server_farm_scope,
 )
+from api.lab_store import advice_field_dependencies
 from api.persisted_canonical_repositories import log_contradicting_schedules
 from api.service_token_auth import (
     _require_service_token,
@@ -28,6 +29,7 @@ from api.service_token_auth import (
     verify_platform_internal_tenant,
 )
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
+from shared.ai.advice_audit_receipt import advice_fingerprint
 
 router = APIRouter()
 
@@ -362,7 +364,7 @@ async def internal_ai_advice_event(
             if req.field_id and r36_profile_enabled():
                 from shared.ai.structured_advisory import digest
 
-                dependencies = await _advice_dependencies(conn, req.tenant_id, req.field_id)
+                dependencies = await advice_field_dependencies(conn, req.tenant_id, req.field_id)
                 payload["advice_dependencies"] = dependencies
                 payload["advice_fingerprint"] = digest(
                     [payload["advice_fingerprint"], dependencies]
@@ -440,31 +442,6 @@ SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, en
 """
 
 
-def advice_fingerprint(req, *, actor_id: str, validation: dict | None = None) -> str:
-    """What makes two advice events the same advice: caller, question, evidence, output, the
-    answer shown, and what the owner's validation said (a later verdict is a new event)."""
-    from shared.ai.structured_advisory import digest
-
-    return digest(
-        {
-            "tenant_id": req.tenant_id,
-            "actor_id": actor_id,
-            "field_id": req.field_id,
-            "endpoint_mode": req.endpoint_mode,
-            "question": req.question,
-            "evidence_ids": list(req.evidence_ids),
-            "confidence": req.confidence,
-            "selected_imagery_date": req.selected_imagery_date,
-            "model_output": None if req.model_output is None else digest(req.model_output),
-            "answer_digest": req.answer_digest,
-            "validation": [(validation or {}).get("status"), (validation or {}).get("reason")],
-            "soil_sampling_plans": digest(req.soil_sampling_plans)
-            if req.soil_sampling_plans
-            else None,
-        }
-    )
-
-
 async def _existing_advice_receipt(conn, tenant_id, entity_type, entity_id, fingerprint):
     # Serialize the same advice inside this transaction, then look for it.
     await conn.execute(_ADVICE_LOCK_SQL, f"ai-advice:{tenant_id}:{fingerprint}")
@@ -477,32 +454,6 @@ async def _existing_advice_receipt(conn, tenant_id, entity_type, entity_id, fing
 
         validation = json.loads(validation)
     return {"event_id": row["event_id"], "advisory_validation": validation}
-
-
-async def _advice_dependencies(conn, tenant_id: str, field_id: str) -> str:
-    """Bind the owner event to field, active season and approved soil evidence."""
-    from api.lab_store import latest_approved_soil_analysis
-    from shared.ai.advice_audit_receipt import UNVERIFIED, AdviceReceiptRefused
-    from shared.ai.structured_advisory import digest
-
-    states = await conn.fetch(
-        """SELECT f.row_version AS field_version, f.geometry_version, f.crop, f.soil_type,
-                  f.area_ha, f.water_source, s.season_id, s.row_version AS season_version,
-                  s.crops, s.sowing_date, s.season_end, s.irrigation_type
-             FROM fields f LEFT JOIN seasons s
-               ON s.tenant_id=f.tenant_id AND s.field_id=f.field_id AND s.status='active'
-              AND s.sowing_date <= CURRENT_DATE
-              AND (s.season_end IS NULL OR s.season_end >= CURRENT_DATE)
-            WHERE f.tenant_id=$1::uuid AND f.field_id=$2 LIMIT 2""",
-        tenant_id,
-        field_id,
-    )
-    if not states:
-        raise AdviceReceiptRefused(UNVERIFIED, "receipt_field_missing")
-    if len(states) != 1:
-        raise AdviceReceiptRefused(UNVERIFIED, "receipt_season_ambiguous")
-    soil = await latest_approved_soil_analysis(conn, field_id=field_id, tenant_id=tenant_id)
-    return digest({"state": dict(states[0]), "approved_soil": soil})
 
 
 async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, receipt_id: str):
@@ -526,7 +477,7 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
     contract.require_validated(row["validation_status"])
     if field_id and contract.r36_profile_enabled():
-        current = await _advice_dependencies(conn, tenant_id, field_id)
+        current = await advice_field_dependencies(conn, tenant_id, field_id)
         if row["advice_dependencies"] != current:
             raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "receipt_dependencies_changed")
     return contract.signed_stamp(

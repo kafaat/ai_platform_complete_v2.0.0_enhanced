@@ -946,3 +946,28 @@ def check_stamped_receipt(
     _check_configured_signature(block)
     check_advice_age(block, carrier, beside)
     return citation
+
+
+def advice_fingerprint(req, *, actor_id: str, validation: dict | None = None) -> str:
+    """What makes two advice events the same advice: caller, question, evidence, output, the
+    answer shown, and what the owner's validation said (a later verdict is a new event)."""
+    from shared.ai.structured_advisory import digest
+
+    return digest(
+        {
+            "tenant_id": req.tenant_id,
+            "actor_id": actor_id,
+            "field_id": req.field_id,
+            "endpoint_mode": req.endpoint_mode,
+            "question": req.question,
+            "evidence_ids": list(req.evidence_ids),
+            "confidence": req.confidence,
+            "selected_imagery_date": req.selected_imagery_date,
+            "model_output": None if req.model_output is None else digest(req.model_output),
+            "answer_digest": req.answer_digest,
+            "validation": [(validation or {}).get("status"), (validation or {}).get("reason")],
+            "soil_sampling_plans": digest(req.soil_sampling_plans)
+            if req.soil_sampling_plans
+            else None,
+        }
+    )
