@@ -653,8 +653,9 @@ async def catch_up_past_days(conn, *, field_id: str) -> list[str]:
     today = ledger_today()
 
     async def plan():
-        rows = await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW)
-        rows = [dict(r) for r in reversed(rows) if r["ledger_date"] < today]
+        yesterday = today - _dt.timedelta(days=1)
+        rows = await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW, yesterday)
+        rows = [dict(r) for r in reversed(rows)]
         if not rows:
             return [], []
         return plan_catch_up(

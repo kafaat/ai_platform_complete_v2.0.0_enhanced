@@ -229,7 +229,7 @@ class Live:
 
     async def post(self, **body):
         """A full (non-report) entry, as an API caller or an older client sends it."""
-        req = self.router.WaterLedgerUpsertRequest(ledger_date=_today().isoformat(), **body)
+        req = self.router.WaterLedgerUpsertRequest(**{"ledger_date": _today().isoformat(), **body})
         return await self.router.upsert_water_ledger(
             req=req, field_id=self.field_id, user=_user(self.tenant, self.farmer)
         )
@@ -858,6 +858,51 @@ async def test_a_valve_that_ran_after_the_days_water_was_stated_holds_the_field(
             else:
                 assert held == [run]
                 assert facts["applied_water_status"] != "recorded", facts
+        finally:
+            for table in ("irrigation_runs", "irrigation_valves"):
+                await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
+
+
+async def test_a_balance_dated_after_tomorrow_answers_for_no_water(monkeypatch):
+    """Tomorrow's balance, stated once the valve had closed, frees the field; a mistyped date does
+    not, is not accepted, and can still be cleared."""
+    _platform()
+    from api.water_ledger_auto import applied_water_hold, provisional_automatic_runs
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+
+        async def held():
+            hold = await applied_water_hold(live.admin, live.field_id, None)
+            blocking = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+            assert bool(hold) is bool(blocking)
+            return blocking
+
+        def dated(days: int) -> str:
+            return (_today() + _dt.timedelta(days=days)).isoformat()
+
+        try:
+            await _note_yesterday(live, hour=6, irrigation_mm=5.0)
+            run = await _valve_ran_yesterday(live, hour=10, minutes=60, mm=20.0)
+            await live.report(0.0)
+            await live.worker()
+            assert await held() == [run]
+            for figure in ("depletion_mm", "irrigation_mm", "deficit_mm"):
+                with pytest.raises(HTTPException) as caught:
+                    await live.post(ledger_date=dated(2), **{figure: 30.0})
+                assert caught.value.status_code == 422 and "التاريخ" in caught.value.detail
+            # One that is stored already, as the route let it in before.
+            await live.post(ledger_date=dated(1), depletion_mm=30.0)
+            assert await held() == []
+            await live.admin.execute(
+                "UPDATE water_ledger SET ledger_date = ledger_date + 1"
+                " WHERE field_id = $1 AND ledger_date > $2",
+                live.field_id,
+                _today(),
+            )
+            assert await held() == [run]
+            await live.post(ledger_date=dated(2), depletion_mm=None)
+            assert await held() == [run]
         finally:
             for table in ("irrigation_runs", "irrigation_valves"):
                 await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)

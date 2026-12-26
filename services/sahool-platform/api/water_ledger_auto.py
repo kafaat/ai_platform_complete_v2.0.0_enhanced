@@ -430,7 +430,8 @@ _LEDGER_ROWS_SQL = (
     " irrigation_reported_by,"
     " irrigation_source, etc_mm, rain_mm, rain_source, rain_provenance, irrigation_mm, taw_mm,"
     " raw_mm, confidence"
-    " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2"
+    " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"
+    " ORDER BY ledger_date DESC LIMIT $2"
 )
 
 #: The end of water that nobody saw stop: after every entry, and a time every driver can read.
@@ -768,6 +769,15 @@ _WATER_NOT_IN_BALANCE = "water_not_in_balance"
 _WATER_NOT_IN_BALANCE_AR = "ماءٌ مسجَّل لا يثبت أنّه محسوبٌ في الاستنزاف"
 
 
+async def _ledger_until_tomorrow(conn, field_id):
+    """The field's ledger, newest first, without a day dated later than an entry may be: a mistyped
+    year would otherwise stand as the newest balance and answer for the water of today."""
+    from api.water_ledger_compute import ledger_today
+
+    last = ledger_today() + _dt.timedelta(days=1)
+    return await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW, last)
+
+
 def marked_days(rows) -> list[str]:
     """The days since the last start that carry the mark of a past that did not reach them.
 
@@ -835,7 +845,7 @@ async def applied_water_hold(conn, field_id, status) -> dict | None:
     if status == APPLIED_WATER_RECORDED:
         return None
     names = (await provisional_automatic_runs(conn, field_id))["blocking"]
-    names = names or marked_days(await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW))
+    names = names or marked_days(await _ledger_until_tomorrow(conn, field_id))
     if not names:
         return None
     found = await conn.fetch("SELECT name FROM fields WHERE field_id = $1", field_id)
@@ -864,7 +874,7 @@ async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
     from api import irrigation_closed_loop_runtime as loop
     from api.water_ledger_compute import ledger_timezone, ledger_today, skipped_days_runs
 
-    rows = await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW)
+    rows = await _ledger_until_tomorrow(conn, field_id)
     kept = await conn.fetch(_REPORT_TIMES_SQL, field_id, REPORT_TIMES_SETTING)
     since = kept[0]["created_at"] if kept else None
     between = await skipped_days_runs(conn, field_id, rows)

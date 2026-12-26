@@ -47,6 +47,7 @@ from api.water_ledger_compute import (
     carry_entry,
     day_before_entry,
     is_irrigation_report,
+    ledger_today,
     ledger_write_columns,
     normalize_ledger_input,
     parse_ledger_date,
@@ -139,6 +140,16 @@ async def upsert_water_ledger(
     report = is_irrigation_report(columns)
     if report and norm["irrigation_mm"] is None:
         raise HTTPException(status_code=422, detail="مدخل دفتر غير صالح: irrigation_mm فارغ")
+    # A balance measured after the evening's water may be dated tomorrow (ADR-0049). A figure of a
+    # later day is a mistyped date, and would stand as the field's newest day until then. Clearing
+    # such a day stays possible.
+    if (norm["ledger_date"] - ledger_today()).days > 1 and any(
+        norm[column] is not None for column in columns
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="مدخل دفتر غير صالح: التاريخ بعد الغد. راجِع التاريخ.",
+        )
     if platform_runtime._DB_POOL is None:
         raise HTTPException(
             status_code=503,

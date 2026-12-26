@@ -101,8 +101,8 @@ The first version could book the wrong water, and the same water twice, as measu
   - Released by booking, or by a ledger day that is an **anchor**: its balance does not rest on the
     days before it, and today's balance rests on it. A worker's anchor releases water that ended on a
     day before it (opened + 30 min when no CLOSE is confirmed). A person's releases water that ended
-    by its day **and** before it was stated: an entry may be dated tomorrow, and water between the two
-    is not in it. `created_at` is that time. The same depletion sent again, as an outbox does, does
+    by its day **and** before it was stated: an entry may be dated tomorrow (no later: the ledger
+    refuses a figure of a later day), and water between the two is not in it. `created_at` is that time. The same depletion sent again, as an outbox does, does
     not move it. An anchor is:
     - a bootstrap row, or a zero **of the worker** (an upper bound of zero is exact), unless its own
       inputs show that it was computed from another start or it rests on an unknown one;
