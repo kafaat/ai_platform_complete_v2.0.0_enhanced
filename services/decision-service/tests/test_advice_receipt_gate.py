@@ -500,3 +500,63 @@ def test_a_later_step_that_cannot_check_its_receipt_answers_503(client, monkeypa
     )
     assert answer.status_code == 503, answer.text
     assert answer.json()["detail"]["reason"] == refused.reason
+
+
+def test_the_seal_covers_the_record_that_is_stored(monkeypatch):
+    """A value changed between the wire and the table was stored under the sent body's seal."""
+    import main
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from shared.ai.advice_audit_receipt import (
+        AdviceReceiptRefused,
+        check_decision_receipt,
+        seal_body,
+        sign_configured_stamp,
+    )
+
+    owner = Ed25519PrivateKey.generate()
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", owner.private_bytes_raw().hex())
+    monkeypatch.setenv(
+        "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", owner.public_key().public_bytes_raw().hex()
+    )
+    value = {
+        "advice_receipt_id": RECEIPT,
+        "advice_audit_receipt": sign_configured_stamp(_stamp()),
+        "mm": 1,
+    }
+
+    def arrives(model, key, **body):
+        return model(**seal_body({"field_id": FIELD, key: value, **body}, key))
+
+    def refused(record, key, **change):
+        with pytest.raises(AdviceReceiptRefused) as stopped:
+            check_decision_receipt(record.model_copy(update=change), key, tenant_id=TENANT)
+        assert stopped.value.reason == "receipt_sealed_for_another_body", change
+
+    command = arrives(
+        main.DispatchDecisionIn, "command", recommendation_id="r1", action_type="irrigation"
+    )
+    assert check_decision_receipt(command, "command", tenant_id=TENANT).cited
+    refused(command, "command", recommendation_id="r2")
+    refused(command, "command", command={**command.command, "mm": 500})
+
+    who = {"producer_id": "person", "model_or_rule_version": "1"}
+    record = arrives(
+        main.DecisionRecordIn, "decision_value", confidence=0.5, valid_until=None, provenance=who
+    )
+    # The one step decision-service itself takes before it stores the record.
+    moved = main._with_decision_provenance(record)
+    assert moved.provenance is None
+    for kept in (record, moved):
+        assert check_decision_receipt(kept, "decision_value", tenant_id=TENANT).cited
+        refused(kept, "decision_value", confidence=0.9)
+        for mm in (500, True, None):
+            refused(kept, "decision_value", decision_value={**kept.decision_value, "mm": mm})
+    another = main.DecisionProvenanceIn(producer_id="another", model_or_rule_version="1")
+    refused(record, "decision_value", provenance=another)
+    refused(record, "decision_value", provenance=None)
+    refused(moved, "decision_value", provenance=another)
+    # The provenance inside the value counts beside the typed one as well.
+    for kept in (record, moved):
+        value = {**kept.decision_value, "decision_provenance": another.model_dump()}
+        refused(kept, "decision_value", decision_value=value)

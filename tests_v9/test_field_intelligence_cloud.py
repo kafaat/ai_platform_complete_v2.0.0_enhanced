@@ -433,3 +433,22 @@ def test_a_source_that_names_its_images_but_not_this_one_leaves_its_day_unknown(
     sensing = {"ndvi": 0.5, "observed_at": _day(0), "index_observations": images}
     (ndvi,) = fic.normalize_signals(fic.CollectorResult(raw={"sensing": sensing}))
     assert (ndvi.current, ndvi.observed_at) == (False, None)
+
+
+@pytest.mark.unit
+def test_a_field_whose_every_index_was_refused_rests_on_nothing(monkeypatch):
+    _, refused = _live_signals(monkeypatch, ndvi=0.9, evidence={"ndvi": _seen(1, None)})
+    _, absent = _live_signals(monkeypatch, evidence={})
+    assert not refused.operational_truths
+    assert refused.confidence == absent.confidence
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "index,truth", [("ndvi", "lai"), ("bsi", "bare_soil_index"), ("si", "spectral_salinity")]
+)
+def test_a_share_below_the_limit_feeds_no_derived_truth_either(monkeypatch, index, truth):
+    for share, told in ((0.55, False), (0.6, True)):
+        own = {index: _seen(1, share)}
+        _, state = _live_signals(monkeypatch, evidence=own, **{index: 0.4})
+        assert (truth in state.operational_truths) is told

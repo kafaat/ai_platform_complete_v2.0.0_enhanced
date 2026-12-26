@@ -2053,6 +2053,26 @@ async def test_an_old_proposal_does_not_come_back_with_its_balance(farm, monkeyp
     assert await farm.dispatch() == 1
 
 
+@pytest.mark.parametrize("reserving", ["true", "false"])
+async def test_water_held_for_another_decision_stops_a_proposal_of_the_ledger(
+    farm, monkeypatch, reserving
+):
+    """The water is held for an ordinary decision, whose opening waits to be sent. Whether or not
+    the platform still reserves when the ledger's proposal is asked for, one opening is sent."""
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    now = dt.datetime.now(UTC)
+    _advice, ordinary = await farm.prepared("A", mm=A_DOSE_MM, opened=now - MIN)
+    proposal = await _authorized_proposal(farm)
+    await farm.execute("A", ordinary)
+    held = await farm.held_rows()
+    assert held > 0
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", reserving)
+    answer = await farm.execute("A", proposal, expect=409)
+    assert "AQUIFER_FIELD_WATER_ALREADY_HELD" in json.dumps(answer), answer
+    assert await farm.held_rows() == held and await farm.dispatch() == 1
+
+
 async def test_a_rejected_newest_proposal_is_no_promise_of_another(farm):
     """The older one stays refused, and while the balance stands still nothing new is proposed."""
     await farm.budget(SHARE_M3)

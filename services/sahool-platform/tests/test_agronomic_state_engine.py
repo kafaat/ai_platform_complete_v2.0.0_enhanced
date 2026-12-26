@@ -5,6 +5,7 @@
 الجيّدة تقود) + إعلان التعارض الصريح.
 """
 
+import pytest
 from core.agronomic_state_engine import (
     CanonicalFieldState,
     EconomicContext,
@@ -424,3 +425,117 @@ def test_covered_value_is_still_fused():
     )
     assert state.operational_truths["crop_vigor"] == 0.7
     assert state.operational_truths["cloud_cover_pct"] == 5.0
+
+
+# ── One coverage rule for every value of an image, not for the fused vigour alone ──
+# The leaf area read the refused NDVI, and the bare-soil and salinity indications were never asked.
+
+
+def _image(coverage, **more):
+    return [
+        SignalInput(source=source, value=value, field_coverage=coverage, **more)
+        for source, value in (("ndvi", 0.78), ("bsi", 0.15), ("si", 0.3))
+    ]
+
+
+_IMAGE_TRUTHS = ("crop_vigor", "lai", "bare_soil_index", "spectral_salinity")
+
+
+@pytest.mark.parametrize("coverage", [0.0, 0.05, 0.59, float("nan")])
+def test_a_refused_image_feeds_no_truth_at_all(coverage):
+    state = compose_field_state("f", [*_image(coverage), SignalInput(source="soil_ec", value=2.0)])
+    assert not [k for k in state.operational_truths if k.startswith(_IMAGE_TRUTHS)]
+    assert [p["source"] for p in state.provenance] == ["soil_ec"]
+    for source in ("ndvi", "bsi", "si"):  # each refused value is named, once
+        named = [m for m in state.missing_signals if m.startswith(f"{source} (field_coverage")]
+        assert len(named) == 1
+    assert state.operational_truths["salinity_class"] == "low"  # the soil sample stands
+
+
+@pytest.mark.parametrize("coverage", [0.60, 1.0, None])  # None: not measured, declared elsewhere
+def test_an_accepted_image_feeds_all_its_truths(coverage):
+    state = compose_field_state("f", _image(coverage))
+    truths = state.operational_truths
+    assert set(_IMAGE_TRUTHS) <= set(truths)
+    assert truths["lai"] == 3.33
+    assert not any("field_coverage" in m for m in state.missing_signals)
+
+
+def test_an_image_that_is_not_current_feeds_no_truth_at_all():
+    state = compose_field_state("f", _image(0.95, current=False))
+    assert not [k for k in state.operational_truths if k.startswith(_IMAGE_TRUTHS)]
+    assert [m for m in state.missing_signals if m.endswith("(not current)")] == [
+        "ndvi (not current)",
+        "bsi (not current)",
+        "si (not current)",
+    ]
+
+
+@pytest.mark.parametrize("newer", [{"field_coverage": 0.05}, {"current": False}, {"value": None}])
+def test_a_newer_refused_value_does_not_hide_the_accepted_one(newer):
+    accepted = _image(0.95)
+    alone = compose_field_state("f", accepted).operational_truths
+    refused = [
+        SignalInput(**{"source": s.source, "value": s.value / 2, "field_coverage": 0.95, **newer})
+        for s in accepted
+    ]
+    truths = compose_field_state("f", accepted + refused).operational_truths
+    assert {k: truths[k] for k in _IMAGE_TRUTHS} == {k: alone[k] for k in _IMAGE_TRUTHS}
+
+
+def test_of_two_accepted_values_the_last_one_speaks():
+    newer = [SignalInput(source=s.source, value=s.value / 2) for s in _image(0.95)]
+    truths = compose_field_state("f", _image(0.95) + newer).operational_truths
+    alone = compose_field_state("f", newer).operational_truths
+    for key in ("lai", "bare_soil_index", "spectral_salinity"):
+        assert truths[key] == alone[key]
+
+
+@pytest.mark.parametrize("source", ["ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi", "sar"])
+def test_every_value_of_an_image_is_held_to_the_same_share_of_the_field(source):
+    refused = SignalInput(source=source, value=0.5, field_coverage=0.05)
+    state = compose_field_state("f", [refused])
+    assert state.operational_truths == {}
+    assert any(m.startswith(f"{source} (field_coverage 0.05") for m in state.missing_signals)
+    # A refused image is worth no more than none, and it does not make the rest surer.
+    assert state.confidence == compose_field_state("f", []).confidence == "none"
+    cloud = SignalInput(source="cloud_cover", value=10.0)
+    assert compose_field_state("f", [refused, cloud]).confidence == "none"
+    lab = SignalInput(source="soil_ec", value=2.0)
+    assert compose_field_state("f", [lab]).confidence == "high"
+    assert compose_field_state("f", [lab, refused]).confidence != "high"
+
+
+def test_the_share_of_the_field_judges_images_only():
+    others = [
+        SignalInput(source=source, value=value, field_coverage=0.05)
+        for source, value in (("soil_ec", 10.0), ("weather", 0.3), ("cloud_cover", 95.0))
+    ]
+    state = compose_field_state("f", [SignalInput(source="rvi", value=0.5), *others])
+    truths = state.operational_truths
+    assert truths["salinity_class"] == "critical"
+    assert (truths["heat_risk"], truths["cloud_cover_pct"]) == (0.3, 95.0)
+    assert not any("field_coverage" in m for m in state.missing_signals)
+
+
+def test_seasons_are_not_compared_on_the_leaf_area_of_a_refused_image():
+    previous = compose_field_state("f", _image(0.95))
+    current = compose_field_state("f", _image(0.05))
+    result = compare_seasons(current, previous)
+    assert result["deltas"] == {}
+    assert any(n.startswith("lai:") and "غير متاح" in n for n in result["notes_ar"])
+    kept = compare_seasons(compose_field_state("f", _image(0.60)), previous)
+    assert kept["deltas"]["lai"]["delta"] == 0
+
+
+def test_the_whole_path_from_the_sensing_answer_applies_the_rule():
+    from core.field_intelligence_coordinator import FieldRequest, run_field_intelligence
+
+    def run(coverage):
+        answer = {"ndvi": 0.78, "bsi": 0.15, "si": 0.3, "field_coverage": coverage}
+        request = FieldRequest(field_id="f", tenant_id="t")
+        result = run_field_intelligence(request, sensing_fn=lambda _req: dict(answer))
+        return set(result.canonical_state.operational_truths)
+
+    assert set(_IMAGE_TRUTHS) <= run(0.60)
+    assert not run(0.59) & set(_IMAGE_TRUTHS)

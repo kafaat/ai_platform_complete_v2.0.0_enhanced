@@ -35,6 +35,8 @@ FUSION_STRATEGY_VERSION = "1.0"
 # Minimum share of the field polygon a remote-sensing value must cover to enter the fusion
 # (same 0.60 as raster-service /v1/indices and core.eo_stage_mismatch).
 MIN_FIELD_COVERAGE = 0.60
+# Signals taken from an image of the field: the only ones that rule applies to.
+_IMAGE_SIGNALS = frozenset({"ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi", "sar"})
 
 # عتبات حلّ التعارض من المصدر الموحّد core.thresholds (SAL-SOIL-*؛ نفس القيم 8/4 dS/m).
 # مُعاد تصديرها هنا (مُستعمَلة أدناه) للحفاظ على المستورِدين الحاليّين لهذين الاسمين.
@@ -293,32 +295,32 @@ def compose_field_state(
     )
 
     received = signals
-    signals = [s for s in received if s.current]
     state.missing_signals += [f"{s.source} (not current)" for s in received if not s.current]
-    by_source = {s.source: s for s in signals}
-    truths: dict = {}
-    prov: list = []
 
-    # ── ١. صحّة نباتيّة من المؤشّرات الطيفيّة + الرادار (يعيد استخدام fuse_health) ──
     # A remote-sensing value whose measured field coverage is below the minimum is not
-    # evidence for the whole field: it is declared missing instead of being fused.
+    # evidence for the whole field: it is declared missing and feeds no truth. Asked once,
+    # here, so that no truth below can be derived from a value another one refused.
     def _covered(s: SignalInput) -> bool:
-        if s.field_coverage is None or s.field_coverage >= MIN_FIELD_COVERAGE:
+        if s.source not in _IMAGE_SIGNALS or s.field_coverage is None:
+            return True
+        if s.field_coverage >= MIN_FIELD_COVERAGE:
             return True
         state.missing_signals.append(
             f"{s.source} (field_coverage {s.field_coverage:.2f} < {MIN_FIELD_COVERAGE})"
         )
         return False
 
-    spectral = [
-        s
-        for s in signals
-        if s.source in ("ndvi", "ndre", "ndsi", "ndwi") and s.value is not None and _covered(s)
-    ]
+    signals = [s for s in received if s.current and s.value is not None and _covered(s)]
+    by_source = {s.source: s for s in signals}  # the last accepted value of each source
+    truths: dict = {}
+    prov: list = []
+
+    # ── ١. صحّة نباتيّة من المؤشّرات الطيفيّة + الرادار (يعيد استخدام fuse_health) ──
+    spectral = [s for s in signals if s.source in ("ndvi", "ndre", "ndsi", "ndwi")]
     # رادار: RVI (مؤشّر الغطاء الراداري، مُطبَّع [0,1] — قابل للدمج مع البصري، عكس
     # الـbackscatter الخام بـdB). family="sar" ⇒ fuse_health يرفع وزنه عند السحب،
     # فيُكمل مقاومة الغيوم (البصري ينخفض، الرادار يرتفع).
-    sar = [s for s in signals if s.source in ("rvi", "sar") and s.value is not None and _covered(s)]
+    sar = [s for s in signals if s.source in ("rvi", "sar")]
     if spectral or sar:
         try:
             from core.engines.fusion import IndexReading, fuse_health
@@ -336,10 +338,7 @@ def compose_field_state(
             ]
             # cloud_cover من إشارة إن وُجدت. Unknown cloud is not "0 % cloud": the fusion
             # weights stay unshifted, but the state records the cloud cover as unknown.
-            cloud = next(
-                (s.value for s in signals if s.source == "cloud_cover" and s.value is not None),
-                None,
-            )
+            cloud = next((s.value for s in signals if s.source == "cloud_cover"), None)
             fr = fuse_health(readings, cloud_cover_pct=cloud if cloud is not None else 0.0)
             if cloud is None and spectral:
                 fr.notes.append("cloud cover unknown — optical indices not cloud-screened here")
@@ -369,7 +368,7 @@ def compose_field_state(
 
     # ── ١-ب. مؤشّرات مشتقّة: LAI (من NDVI) + BSI/SI (قرائن، لا أدلّة) ──
     ndvi_sig = by_source.get("ndvi")
-    if ndvi_sig and ndvi_sig.value is not None:
+    if ndvi_sig:
         try:
             from core.spatial.pipeline import estimate_lai_from_ndvi
 
@@ -386,14 +385,14 @@ def compose_field_state(
         ("si", "spectral_salinity", "ملوحة طيفيّة — قرينة لا حكم"),
     ):
         sig = by_source.get(ind)
-        if sig and sig.value is not None:
+        if sig:
             truths[key] = round(sig.value, 3)
             truths[f"{key}_class"] = "indication"  # قرينة (سقف ثقة منخفض)
             prov.append({"source": ind, "contributes_to": key, "note_ar": note})
 
     # ── ٢. مخاطر الملوحة من التربة (SAL-SOIL-*) ──
     soil_ec = by_source.get("soil_ec")
-    if soil_ec and soil_ec.value is not None:
+    if soil_ec:
         ec = soil_ec.value
         if ec >= SALINITY_CRITICAL_ECE:
             truths["salinity_risk"] = round(min(ec / 16.0, 1.0), 2)
@@ -410,7 +409,7 @@ def compose_field_state(
 
     # ── ٢-ب. مخاطر الطقس (heat_risk من إشارة الطقس) ──
     weather_sig = by_source.get("weather")
-    if weather_sig and weather_sig.value is not None:
+    if weather_sig:
         truths["heat_risk"] = round(weather_sig.value, 2)
         prov.append({"source": "weather", "contributes_to": "heat_risk"})
 
@@ -474,10 +473,13 @@ def compose_field_state(
     # الثقة تنخفض بنقص المُدخلات + قِدَم البيانات (المراجعة: confidence رياضي).
     # الإشارات الوصفيّة (مثل cloud_cover) تحسّن الترجيح ولا تُعدّ مصدراً مجهولاً (GUESS).
     _METADATA_SIGNALS = frozenset({"cloud_cover"})
-    # Over all that was received: setting an old value aside does not make the rest surer.
+    # Over all that was received: setting a value aside does not make the rest surer. But where
+    # nothing was accepted the state rests on nothing, whatever was received.
     source_names = [
         s.source for s in received if s.value is not None and s.source not in _METADATA_SIGNALS
     ]
+    if all(s.source in _METADATA_SIGNALS for s in signals):
+        source_names = []
     # ترجمة أسماء SAHOOL لمفردات knowledge_levels (soil_ec→ec، rvi→ndvi الاستشعار)
     _map = {
         "soil_ec": "ec",

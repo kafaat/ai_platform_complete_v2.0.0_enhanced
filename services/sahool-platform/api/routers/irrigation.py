@@ -21,7 +21,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.api_models import WaterAnalysisRequest
+from api.api_models import WaterAnalysisRequest, refuse_unbound_advice
 from api.canonical_well_capability import (
     WQ_DECISION_GRADE_QUALITIES,
     WaterQualityRefused,
@@ -174,6 +174,7 @@ async def register_valve(
     يمنع تكرار التسجيل عند إعادة الموبايل (offline)."""
     import uuid as _uuid
 
+    await refuse_unbound_advice(req)
     valve_id = "vlv_" + _uuid.uuid4().hex[:12]
     async with tenant_connection(user) as conn:
         await _refuse_ungranted_target(conn, user, req.field_id)
@@ -268,6 +269,7 @@ async def set_valve_state(
     actuator-service/automation مع موافقة بشريّة (HIL) — هذه النقطة لا تُشغّل
     العتاد مباشرةً (مبدأ: لا تشغيل آليّ بلا ضابط). idempotent: Idempotency-Key
     (UUID) يمنع تكرار أمر التشغيل عند إعادة الموبايل (offline)."""
+    await refuse_unbound_advice(req, unless=req.status == "closed")
     async with tenant_connection(user) as conn:
         await refuse_ungranted_row(conn, user, _VALVE_FIELD, valve_id, _NO_VALVE)
 
@@ -393,6 +395,7 @@ async def create_schedule(
     تُعيد النتيجة الأولى؛ والمفتاح نفسه بحمولة مختلفة ⇒ 409."""
     import uuid as _uuid
 
+    await refuse_unbound_advice(req)
     schedule_id = "sch_" + _uuid.uuid4().hex[:12]
     start = _parse_time(req.start_time)
     dows = req.days_of_week

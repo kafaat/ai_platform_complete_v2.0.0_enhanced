@@ -15,7 +15,7 @@ from core.outcome_reconciler import (
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
-from api.api_models import OutcomeRecordRequest, RecommendationRequest
+from api.api_models import OutcomeRecordRequest, RecommendationRequest, refuse_unbound_advice
 from api.command_store import CommandStore
 from api.connection_lease import TenantConnectionLease
 from api.decision_service_client import (
@@ -47,9 +47,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
-from api.recommendations_hub import (
-    jsonb_text as _jsonb,
-)
+from api.recommendations_hub import jsonb_text as _jsonb
 from api.recommendations_hub import (
     recommendation_issued_at,
     with_persisted_flag,
@@ -558,6 +556,7 @@ async def record_recommendation_outcome(
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ):
     """Record with one authoritative writer. Cutover requires its durable outcome_id."""
+    await refuse_unbound_advice(req)
     if req.matured_within_lag and req.actual_yield_t_ha is None:
         raise HTTPException(
             status_code=422,
