@@ -230,7 +230,11 @@ def _judged(test):
     return run
 
 
-def pytest_collection_modifyitems(items):
-    for item in items:
-        if isinstance(item, pytest.Function) and not inspect.iscoroutinefunction(item.obj):
-            item.obj = _judged(item.obj)
+@pytest.fixture(autouse=True)
+def _judge_the_report(request):
+    """Not a hook: a hook here takes every command that loads this file out of the count of
+    ``test_service_local_tests_are_wired``, and rightly, since one could deselect tests. This can
+    only turn a passing test into a failing one."""
+    node = request.node
+    if request.cls is None and not inspect.iscoroutinefunction(node.obj):
+        node.obj = _judged(node.obj)
