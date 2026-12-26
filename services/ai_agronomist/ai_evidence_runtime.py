@@ -1717,12 +1717,13 @@ async def build_evidence_response(
                 },
             )
 
-        # What the platform read the field as, for the receipt of this advice. It is not evidence:
-        # no tool, prompt or annotation gets it.
+        # What the platform read the field as, for the receipt of this advice: from its own answer
+        # only, and no evidence, so no tool, prompt or annotation gets it.
         field_digest = None
         if isinstance(field_state, dict) and FIELD_DIGEST_KEY in field_state:
             field_state = dict(field_state)
-            field_digest = field_state.pop(FIELD_DIGEST_KEY)
+            read = field_state.pop(FIELD_DIGEST_KEY)
+            field_digest = read if req.current_field_state is None else None
 
         # Only the owner's live response may supply P3 planning facts. Remove the
         # whole block before tool use, retrieval, generation and raw annotations.

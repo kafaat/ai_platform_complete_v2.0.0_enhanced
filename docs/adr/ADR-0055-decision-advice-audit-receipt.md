@@ -275,8 +275,9 @@ Measured on `main` (c7701008):
   decision is to be carried out. No setting switches this on, and it needs no signature keys.
   - It is the field **as the advisor read it**: the platform gives the digest with the state
     (`GET /internal/fields/{id}/state?ai_context=true`), taken before the rest of that answer, and
-    the advisor hands it back with the advice. Without it the platform takes the field as it is
-    when the advice is recorded.
+    the advisor hands it back with the advice. Without it, which is also when another service
+    gave the advisor the field's state itself, the platform takes the field as it is when the
+    advice is recorded.
   - It is part of what makes two advice events the same, so the same question asked again after a
     change gets a new receipt.
   - Not a change: the same boundary saved again, from another corner or moved by less than

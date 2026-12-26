@@ -872,6 +872,11 @@ def test_the_advisor_hands_back_the_field_it_read_and_shows_it_to_nobody(monkeyp
             )
             assert stored and stored not in json.dumps(answer)
             assert await _Field(w).verdict(receipt) == CHANGED
+            # Only the platform says what it read: from another the word is dropped, not passed on.
+            said = {"ai_context_pack": _context_pack(w), "field_material_digest": "e" * 64}
+            answer = await ask(None, state=said)
+            assert "e" * 64 not in json.dumps(answer)
+            assert await _Field(w).verdict(answer["audit_event"]["receipt_id"]) is None
 
     asyncio.run(run())
 
@@ -1167,6 +1172,25 @@ def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
 # ── advisor approvals: receipt at storage, at approve and at resume ─────────────────────────
 
 
+def _context_pack(world) -> dict:
+    """The field's context as the platform hands it to the advisor (canned)."""
+    return {
+        "field_id": world.field,
+        "tenant_id": world.a,
+        "ai_policy_envelope": {
+            "contract": "sahool.ai_policy_envelope",
+            "contract_version": 2,
+            "version": "v52",
+            "tenant_id": world.a,
+            "policy_mode": "local_only",
+            "allowed_tools": ["schedule_irrigation"],
+            "external_llm_allowed": False,
+            "external_tts_allowed": False,
+            "ai_generation_allowed": False,
+        },
+    }
+
+
 @asynccontextmanager
 async def _advisor(monkeypatch, world, *, advice_status=None):
     """The real advisor app calling the real platform app; retrieval and the context pack are
@@ -1190,21 +1214,7 @@ async def _advisor(monkeypatch, world, *, advice_status=None):
             "schema_version": "canonical_field_state.v1",
             "field_id": world.field,
         },
-        "ai_context_pack": {
-            "field_id": world.field,
-            "tenant_id": world.a,
-            "ai_policy_envelope": {
-                "contract": "sahool.ai_policy_envelope",
-                "contract_version": 2,
-                "version": "v52",
-                "tenant_id": world.a,
-                "policy_mode": "local_only",
-                "allowed_tools": ["schedule_irrigation"],
-                "external_llm_allowed": False,
-                "external_tts_allowed": False,
-                "ai_generation_allowed": False,
-            },
-        },
+        "ai_context_pack": _context_pack(world),
     }
 
     class Upstreams(httpx.AsyncBaseTransport):
@@ -1241,15 +1251,18 @@ async def _advisor(monkeypatch, world, *, advice_status=None):
             httpx, "AsyncClient", lambda **kw: real_client(**{**kw, "transport": Upstreams()})
         )
 
-        async def ask(key, field=None):
+        async def ask(key, field=None, state=None):
+            """``state``: the field as another service says it is, in place of the platform."""
             r = await client.post(
                 "/v1/chat",
                 headers={
                     "X-Tenant-Id": world.a,
                     "X-User-Id": "farmer-1",
                     **({"Idempotency-Key": key} if key else {}),
+                    **({"X-Agent-Token": TOKEN} if state else {}),
                 },
                 json={
+                    **({"current_field_state": state} if state else {}),
                     "question": "schedule it",
                     "field_id": world.field,
                     "tool_calls": [
