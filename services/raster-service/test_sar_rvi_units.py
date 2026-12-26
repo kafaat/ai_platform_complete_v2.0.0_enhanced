@@ -48,6 +48,31 @@ def test_declared_unit(units, expected):
     assert sar_rvi.declared_in_db(units) is expected
 
 
+def test_only_a_pair_of_bands_with_a_unit_on_both_is_radar(tmp_path):
+    def read(count, units=None, tags=None):
+        path = _sar_cog(tmp_path / f"{count}{units}{tags}.tif", VV, VH, units)
+        if tags or count == 3:
+            with rasterio.open(path) as src:
+                profile, bands = {**src.profile, "count": count}, src.read()
+            with rasterio.open(path, "w", **profile) as dst:
+                for band in range(1, count + 1):
+                    dst.write(bands[(band - 1) % 2], band)
+                    dst.update_tags(band, **({"units": tags[band - 1]} if tags else {}))
+                if units:
+                    dst.units = (*units, units[0])[:count]
+        with rasterio.open(path) as src:
+            rvi = sar_rvi.read_rvi(src)
+        return None if rvi is None else float(np.nanmean(rvi))
+
+    linear = ("linear", "linear")
+    expected = read(2, linear)
+    assert expected is not None and np.isfinite(expected)
+    assert read(2, tags=linear) == expected  # declared in the tags
+    assert read(3, linear) is None
+    assert read(2, ("linear", "db")) is None
+    assert read(2, tags=("linear", "")) is None
+
+
 def _sar_cog(path, vv, vh, units=None):
     with rasterio.open(
         path,
@@ -178,6 +203,11 @@ def test_a_radar_pair_has_no_grid_of_the_index(tmp_path):
     for name in ("rvi", "RVI"):
         assert layer_lookup.grid_from_cog(layer, name, NEW, 4, objects) is None
         assert tile_render.render_tile_png(layer["cog_url"], *tile, name) is None
+        assert tile_render.render_cog_thumbnail_png(layer["cog_url"], name) is None
+    # The refusal is of the radar index alone: another index may keep a mask in a second band.
+    assert layer_lookup.grid_from_cog(layer, "ndvi", NEW, 4, objects)
+    assert tile_render.render_tile_png(layer["cog_url"], *tile, "ndvi")
+    assert tile_render.render_cog_thumbnail_png(layer["cog_url"], "ndvi")
     # An image of the index itself, in one band, keeps both.
     with rasterio.open(layer["cog_url"]) as src:
         profile = {**src.profile, "count": 1}
@@ -187,6 +217,7 @@ def test_a_radar_pair_has_no_grid_of_the_index(tmp_path):
     layer = _image(single, NEW)
     assert layer_lookup.grid_from_cog(layer, "rvi", NEW, 4, objects)["stats"]["mean"] == 0.6
     assert tile_render.render_tile_png(single, *tile, "rvi")
+    assert tile_render.render_cog_thumbnail_png(single, "rvi")
 
 
 @pytest.mark.parametrize(

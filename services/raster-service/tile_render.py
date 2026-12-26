@@ -801,8 +801,8 @@ def render_cog_thumbnail_png(
 
     try:
         with rasterio.open(cog_path) as src:
-            if relative and src.count != 1:
-                return None
+            if relative and src.count != 1 or index.lower() == "rvi" and src.count > 1:
+                return None  # Band 1 of a radar pair is VV power, not the index.
             src_nodata = src.nodata
             if src_nodata is not None:
                 try:
