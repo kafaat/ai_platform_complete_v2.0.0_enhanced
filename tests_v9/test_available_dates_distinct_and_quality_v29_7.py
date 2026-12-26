@@ -97,9 +97,12 @@ def test_fetch_latest_asset_is_quality_aware() -> None:
     order = body[body.find("ORDER BY") : body.find("LIMIT 1")]
     assert "acquisition_date DESC" in order, "دلالة latest: أحدث تاريخ أوّلاً"
     assert "quality_score DESC" in order, "بعد التاريخ: الأفضل جودةً"
-    assert "cloud_pct ASC" in order, "ثمّ الأقلّ غيوماً"
-    # التاريخ يسبق الجودة (لا نكسر دلالة latest).
+    # نسبةٌ خارج 0–100 ليست «الأقلّ غيوماً»: تُعامَل كغير معروفة.
+    cloud = "CASE WHEN cloud_pct BETWEEN 0 AND 100 THEN cloud_pct END ASC NULLS LAST"
+    assert cloud in order, "ثمّ الأقلّ غيوماً"
+    # التاريخ يسبق الجودة، والجودة تسبق الغيوم (لا نكسر دلالة latest).
     assert order.find("acquisition_date DESC") < order.find("quality_score DESC")
+    assert order.find("quality_score DESC") < order.find(cloud)
 
 
 # ─── v4-audit: insert populates v105 quality columns ──────────────────────────

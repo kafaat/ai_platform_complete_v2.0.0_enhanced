@@ -286,3 +286,31 @@ def test_requeueing_into_a_full_queue_drops_the_oldest_and_counts_them(monkeypat
     assert asyncio.run(store.flush()) == 0
     assert [r.user_id for r in store._pending] == ["c", "d", "e"]
     assert store.stats()["dropped"] == 2
+
+
+def test_stopping_during_a_write_loses_no_denial(monkeypatch):
+    """The records of a batch being written are in no queue: cancelling that write lost them."""
+    store, stored = DenialStore(interval=0.0), []
+
+    async def run():
+        writing, answer = asyncio.Event(), asyncio.Event()
+
+        async def write(_pool, batch):
+            writing.set()
+            await answer.wait()
+            stored.extend(batch)
+
+        monkeypatch.setattr(store, "_write", write)
+        store.bind(object)
+        TenantAuditLog(store=store).record("permission", user_id="u", tenant_id=_TENANT)
+        store.start()
+        await asyncio.wait_for(writing.wait(), 5)
+        assert store.stats()["pending"] == 0
+        stopping = asyncio.create_task(store.stop())
+        await asyncio.sleep(0)
+        answer.set()
+        await asyncio.wait_for(stopping, 5)
+
+    asyncio.run(run())
+    assert [rec.user_id for rec in stored] == ["u"]
+    assert store.written == 1 and not store.bound

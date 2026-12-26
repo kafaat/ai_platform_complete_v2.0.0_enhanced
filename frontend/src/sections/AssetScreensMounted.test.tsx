@@ -1,0 +1,46 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../hooks/useAuth';
+import { kongApi } from '../services/api';
+import EquipmentPage from './EquipmentPage';
+import TasksPage from './TasksPage';
+
+// The screens have tests of their own: here only where they stand and what the page gives them.
+vi.mock('./FarmAssets', () => ({ FarmAssets: (props: object) => <output>{JSON.stringify(props)}</output> }));
+vi.mock('./AsBuiltEntry', () => ({ AsBuiltEntry: (props: object) => <output>{JSON.stringify(props)}</output> }));
+
+beforeEach(() => {
+  const user = { id: '6', email: 'a@example.test', role: 'owner', tenant_id: 'tenant', full_name: 'A' } as never;
+  sessionStorage.setItem('sahool_access_token', 'fixture-token');
+  sessionStorage.setItem('sahool_tenant_id', 'tenant');
+  sessionStorage.setItem('sahool_user', JSON.stringify(user));
+  act(() => useAuthStore.setState({ token: 'fixture-token', tenantId: 'tenant', isAuthenticated: true, isDemoMode: false, user }));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+  act(() => useAuthStore.setState({ token: null, tenantId: null, user: null, isAuthenticated: false, isDemoMode: false }));
+});
+const page = (what: ReactElement) => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{what}</QueryClientProvider>);
+
+it('the equipment page shows the farm’s assets, and tells them when its own records could not be read', async () => {
+  vi.spyOn(kongApi, 'get').mockRejectedValue(new Error('network'));
+  page(<EquipmentPage />);
+  expect(screen.getByText(JSON.stringify({ equipmentFailed: false }))).toBeInTheDocument();
+  expect(await screen.findByText(JSON.stringify({ equipmentFailed: true }))).toBeInTheDocument();
+});
+
+it('an inspection task offers the as-built entry for its own field, and another task does not', async () => {
+  const task = { task_type: 'scouting', status: 'completed' };
+  vi.spyOn(kongApi, 'get').mockImplementation(async () => ({ data: { tasks: [
+    { ...task, task_id: 'inspection', field_id: 'wheat', source_scouting_pin_id: 'pin' },
+    { ...task, task_id: 'plain', field_id: 'corn', source_scouting_pin_id: null },
+  ] } }));
+  page(<TasksPage />);
+  expect(await screen.findByText(JSON.stringify({ fieldId: 'wheat', taskId: 'inspection' }))).toBeInTheDocument();
+  expect(screen.queryByText(/"taskId":"plain"/)).not.toBeInTheDocument();
+});

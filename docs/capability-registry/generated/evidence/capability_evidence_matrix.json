@@ -9596,7 +9596,9 @@
         "services/decision-service/tests/test_satellite_cdse_live_consumer_e2e.py",
         "services/raster-service/test_ndvi_publication_pg.py",
         "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
-        "tests_v9/test_deferred_satellite_integration_v30_4.py"
+        "tests_v9/test_deferred_satellite_integration_v30_4.py",
+        "tools/eo_acceptance/tests/test_geo_review.py",
+        "tools/eo_acceptance/tests/test_stac_adoption.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -9949,6 +9951,16 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_stac_singleflight_v30_5.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tools/eo_acceptance/tests/test_geo_review.py",
+          "signal": "filename:acceptance"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tools/eo_acceptance/tests/test_stac_adoption.py",
+          "signal": "filename:acceptance"
         }
       ],
       "title": "Satellite scene search",
@@ -10285,8 +10297,7 @@
         "tests_v9/test_freshness_page_live_pg.py",
         "tests_v9/test_ndvi_seed_purge_live_pg.py",
         "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py",
-        "tests_v9/test_r27_owner_write_functions_live_pg.py",
-        "tests_v9/test_vegetation.py"
+        "tests_v9/test_r27_owner_write_functions_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -10332,6 +10343,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_cache_qualification.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
           "signal": "pytest.mark.unit"
         },
@@ -10343,6 +10359,11 @@
         {
           "evidence_type": "unit",
           "path": "services/raster-service/test_clip_polygon_all_paths.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_geo_cold.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10362,6 +10383,21 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_local_tile_revision.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_ndvi_batch.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_ndvi_batch_pg.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_ndvi_numeric_contract.py",
           "signal": "filename:contract_without_integration_signal"
         },
@@ -10369,6 +10405,11 @@
           "evidence_type": "integration",
           "path": "services/raster-service/test_ndvi_publication_pg.py",
           "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_ndvi_qualification.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -10402,12 +10443,22 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_raster_read_pool.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_reflectance_decode_gate.py",
           "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
           "path": "services/raster-service/test_timeseries_point_asset_identity.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_validated_ndvi_series.py",
           "signal": "filename:test_"
         },
         {
@@ -10533,6 +10584,21 @@
         {
           "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/vegetation-analysis-service/test_geo_batch_client.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/vegetation-analysis-service/test_geo_bulk.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/vegetation-analysis-service/test_geo_current_integrity.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10712,52 +10778,12 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_raster_backfill_admission_helpers.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_readiness_software_repairs.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_research_pipeline.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_runtime_evidence_wiring_v62_2.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_v10_modules.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_v25_advisory_publication.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_vegetation.py",
-          "signal": "pytest.mark.integration"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_vegetation_raster_ndvi.py",
           "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_w1_21_ndvi_raster_readers.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_wired_endpoints.py",
           "signal": "pytest.mark.unit"
         }
       ],
@@ -10770,21 +10796,29 @@
         "services/indicators-service/tests/test_observation_store.py",
         "services/raster-service/test_acquisition_date_provenance.py",
         "services/raster-service/test_advisor_signed_grid.py",
+        "services/raster-service/test_cache_qualification.py",
         "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
         "services/raster-service/test_clip_grid.py",
         "services/raster-service/test_clip_polygon_all_paths.py",
+        "services/raster-service/test_geo_cold.py",
         "services/raster-service/test_indicator_observation_bundle.py",
         "services/raster-service/test_indicator_provenance_transport.py",
         "services/raster-service/test_indicator_values_integrity.py",
+        "services/raster-service/test_local_tile_revision.py",
+        "services/raster-service/test_ndvi_batch.py",
+        "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_ndvi_numeric_contract.py",
+        "services/raster-service/test_ndvi_qualification.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_ndvi_same_day_withdrawal.py",
         "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
         "services/raster-service/test_persisted_thumbnail_path.py",
         "services/raster-service/test_raster_publication_gate.py",
+        "services/raster-service/test_raster_read_pool.py",
         "services/raster-service/test_reflectance_decode_gate.py",
         "services/raster-service/test_timeseries_point_asset_identity.py",
+        "services/raster-service/test_validated_ndvi_series.py",
         "services/sahool-platform/tests/test_agronomic_state_engine.py",
         "services/sahool-platform/tests/test_alert_rules.py",
         "services/sahool-platform/tests/test_bivariate_raster.py",
@@ -10810,6 +10844,9 @@
         "services/vegetation-analysis-service/test_anomaly_engine.py",
         "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",
         "services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py",
+        "services/vegetation-analysis-service/test_geo_batch_client.py",
+        "services/vegetation-analysis-service/test_geo_bulk.py",
+        "services/vegetation-analysis-service/test_geo_current_integrity.py",
         "services/vegetation-analysis-service/test_last_recorded_ndvi.py",
         "services/vegetation-analysis-service/test_production_truth_closure.py",
         "services/vegetation-analysis-service/test_vegetation_logic.py",
@@ -10839,15 +10876,8 @@
         "tests_v9/test_ndvi_threshold_gating.py",
         "tests_v9/test_nitrogen_prescription_honesty.py",
         "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",
-        "tests_v9/test_raster_backfill_admission_helpers.py",
-        "tests_v9/test_readiness_software_repairs.py",
-        "tests_v9/test_research_pipeline.py",
-        "tests_v9/test_runtime_evidence_wiring_v62_2.py",
-        "tests_v9/test_v10_modules.py",
-        "tests_v9/test_v25_advisory_publication.py",
         "tests_v9/test_vegetation_raster_ndvi.py",
-        "tests_v9/test_w1_21_ndvi_raster_readers.py",
-        "tests_v9/test_wired_endpoints.py"
+        "tests_v9/test_w1_21_ndvi_raster_readers.py"
       ]
     },
     {
@@ -11826,6 +11856,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_cache_qualification.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_cdse_tilejson_availability.py",
           "signal": "pytest.mark.unit"
         },
@@ -11871,8 +11906,18 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_local_tile_revision.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_p2_tile_observability_static.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_raster_io_offload_r9.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -11953,6 +11998,7 @@
       "title": "COG persistence and tiling",
       "unit_test_paths": [
         "mobile/sahool_app/test/features/maps/maps_api_test.dart",
+        "services/raster-service/test_cache_qualification.py",
         "services/raster-service/test_cdse_tilejson_availability.py",
         "services/raster-service/test_cloud_native_catalog.py",
         "services/raster-service/test_cog_finite_nodata_runtime.py",
@@ -11962,7 +12008,9 @@
         "services/raster-service/test_cog_writer_internal_mask.py",
         "services/raster-service/test_cog_writer_single_column.py",
         "services/raster-service/test_db_rehydrate.py",
+        "services/raster-service/test_local_tile_revision.py",
         "services/raster-service/test_p2_tile_observability_static.py",
+        "services/raster-service/test_raster_io_offload_r9.py",
         "services/raster-service/test_rgba_cog_photometric.py",
         "services/raster-service/test_tiles.py",
         "services/raster-tiler-service/tests/test_raster_tiler_wrapper_routes.py",
