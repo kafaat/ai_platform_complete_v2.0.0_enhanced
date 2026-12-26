@@ -106,7 +106,10 @@ def gdal_configure() -> None:
     os.environ["CPL_VSIL_CURL_ALLOWED_EXTENSIONS"] = ".tif"
     # GDAL remembers what it read of an object, and also that it could not read it: after one failed
     # answer of the store the image stayed unreadable until the process ended. Every open asks again.
-    os.environ["CPL_VSIL_CURL_NON_CACHED"] = f"/vsis3/{S3_BUCKET}/"
+    # Prefixes an operator lists are kept.
+    prefix, listed = f"/vsis3/{S3_BUCKET}/", os.environ.get("CPL_VSIL_CURL_NON_CACHED", "")
+    if prefix not in listed.split(":"):
+        os.environ["CPL_VSIL_CURL_NON_CACHED"] = f"{listed}:{prefix}".lstrip(":")
 
 
 # R9: بلا مهلة، قراءة GDAL HTTP (/vsicurl · /vsis3) من COG بطيء تنتظر بلا حدّ وتحبس خيطاً.

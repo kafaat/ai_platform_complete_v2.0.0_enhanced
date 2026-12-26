@@ -39,7 +39,7 @@
     },
     "CPL_VSIL_CURL_NON_CACHED": {
       "category": "D",
-      "why": "تكتبه gdal_configure() في services/raster-service/object_store.py من اسم الدلو نفسه (S3_BUCKET)، ولا يُقرأ من الإعداد: كي لا يتذكّر GDAL فشلاً عابراً من المخزن. غيابه من compose مقصود لأنّ الخدمة تضبطه بنفسها عند الإقلاع."
+      "why": "تكتبه gdal_configure() في services/raster-service/object_store.py من اسم الدلو نفسه (S3_BUCKET) كي لا يتذكّر GDAL فشلاً عابراً من المخزن، وتُبقي ما ضبطه المشغّل قبله. افتراضيّه فارغ وآمن، وغيابه من compose مقصود لأنّ الخدمة تضيف دلوها بنفسها عند الإقلاع."
     },
     "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": {
       "category": "D",
