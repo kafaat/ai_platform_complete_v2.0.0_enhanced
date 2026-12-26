@@ -247,7 +247,8 @@ def soil_signal_from_profile(profile) -> dict | None:
     ``passed=True`` (أي فيها دليلٌ مقبول). قيمة نموذجيّة (SoilGrids/نموذج) أو لقطة بلا دليل
     مقبول ⇒ ``None``؛ فإشارة ``soil_ec`` عالية الثقة لا تُبنى على تقدير.
 
-    وقياسٌ مخبريّ قديم أو بلا يوم أو غير مقبول (``verification_required``) في أضحل طبقة يُسلَّم
+    وقياسٌ مخبريّ قديم أو بلا يوم أو غير مقبول (``verification_required``) أو بمستخلصٍ غير العجينة
+    المشبعة (``ec_1_5``) أو غير مُسمّى (``ec_unspecified``) في أضحل طبقة يُسلَّم
     ``current=False`` فيُعلَن ناقصاً؛ ولا تحلّ محلّه طبقةٌ أعمق لا تصف سطح التربة.
     """
     if not isinstance(profile, dict):
@@ -263,48 +264,50 @@ def soil_signal_from_profile(profile) -> dict | None:
         value = layer.get("depth_from_cm")
         return float(value) if isinstance(value, (int, float)) else float("inf")
 
-    found = None
+    # The laboratory's own readings, of the shallowest depth it has any for.
+    readings, dated = [], []
     for layer in sorted((x for x in layers if isinstance(x, dict)), key=_depth):
-        if found and _depth(layer) != _depth(found):
+        if readings and _depth(layer) != _depth(readings[0]):
             break
         props = layer.get("properties")
-        ec = props.get("ec") if isinstance(props, dict) else None
-        if not isinstance(ec, dict):
-            continue
-        value = ec.get("value")
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            continue
-        if not _is_ds_per_m(ec.get("unit")):
-            continue
-        # ``soil_ec`` is compared with ECe thresholds, so only a laboratory ECe backs it:
-        # a sensor's bulk EC (9 dS/m read as "critical" salinity) or a field meter is not ECe.
-        if ec.get("selected_source") != "laboratory":
-            continue
-        # The profile may have been refreshed by a different analyte.
-        sampled = _instant(ec.get("observed_at"))
-        now = datetime.now(UTC)
-        current = (
-            ec.get("verification_required") is False
-            and sampled is not None
-            and sampled <= now
-            and (now.date() - sampled.date()).days < MAX_AGE_DAYS
-        )
-        reading = {
-            "current": current,
-            "ec_dsm": float(value),
-            "sampled_at": ec.get("observed_at"),
-            "source": "soil-service:/v1/fields/{field_id}/soil/profile",
-            "selected_source": ec.get("selected_source"),
-            "profile_id": profile.get("profile_id"),
-            "profile_hash": profile.get("profile_hash"),
-            "depth_from_cm": layer.get("depth_from_cm"),
-            "depth_to_cm": layer.get("depth_to_cm"),
-        }
-        # Of layers that start at the same depth, one that counts speaks for them.
-        if current:
-            return reading
-        found = found or reading
-    return found
+        for name, ec in props.items() if isinstance(props, dict) else ():
+            # ``ec`` is ECe; ``ec_1_5``, ``ec_unspecified`` … are of another extract, or of one
+            # nobody named, and are not compared with ECe thresholds.
+            if (name != "ec" and not str(name).startswith("ec_")) or not isinstance(ec, dict):
+                continue
+            # A sensor's bulk EC (9 dS/m read as "critical" salinity) or a field meter is not ECe.
+            if ec.get("selected_source") != "laboratory":
+                continue
+            value = ec.get("value")
+            if not _is_number(value, 0, math.inf) or not _is_ds_per_m(ec.get("unit")):
+                continue
+            # The profile may have been refreshed by a different analyte.
+            sampled = _instant(ec.get("observed_at"))
+            now = datetime.now(UTC)
+            in_time = (
+                name == "ec"
+                and sampled is not None
+                and sampled <= now
+                and (now.date() - sampled.date()).days < MAX_AGE_DAYS
+            )
+            reading = {
+                "current": in_time and ec.get("verification_required") is False,
+                "ec_dsm": float(value),
+                "sampled_at": ec.get("observed_at"),
+                "source": "soil-service:/v1/fields/{field_id}/soil/profile",
+                "selected_source": ec.get("selected_source"),
+                "profile_id": profile.get("profile_id"),
+                "profile_hash": profile.get("profile_hash"),
+                "depth_from_cm": layer.get("depth_from_cm"),
+                "depth_to_cm": layer.get("depth_to_cm"),
+            }
+            readings.append(reading)
+            if in_time:
+                dated.append(reading)
+    # The highest speaks: one still to be verified is not hidden by a lower one beside it.
+    return max(
+        dated or readings, key=lambda reading: (reading["ec_dsm"], reading["current"]), default=None
+    )
 
 
 def soil_adapter(req) -> dict | None:

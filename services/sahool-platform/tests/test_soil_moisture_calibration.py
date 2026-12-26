@@ -1183,6 +1183,7 @@ def _versioned_start():
         ({"quality_status": "suspect"}, [_RECORD], ("observation_revision_changed", False)),
         # ... and evidence that could not be read leaves it, not checked.
         ({"unread": True}, [_RECORD], (None, True)),
+        (None, [_RECORD], (None, True)),
     ],
 )
 def test_a_start_is_withdrawn_by_evidence_that_changed_not_by_a_failed_read(
@@ -1190,7 +1191,8 @@ def test_a_start_is_withdrawn_by_evidence_that_changed_not_by_a_failed_read(
 ):
     from api.water_ledger_inputs import _revision_refusal
 
-    assert _revision_refusal(_versioned_start(), {**_READING, **reading}, records) == expected
+    seen = None if reading is None else {**_READING, **reading}
+    assert _revision_refusal(_versioned_start(), seen, records) == expected
 
 
 def test_a_start_whose_revision_could_not_be_read_says_so():

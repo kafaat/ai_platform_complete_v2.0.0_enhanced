@@ -90,17 +90,17 @@ def test_lab_ec_uses_its_own_day(age, expected):
     assert ("salinity_risk" in _state(soil=soil).operational_truths) is expected
 
 
-def _ec(value, *, days=10, verified=True, **layer):
+def _ec(value, *, days=10, verified=True, name="ec", source="laboratory", **layer):
     from datetime import UTC, datetime, timedelta
 
     ec = {
         "value": value,
         "unit": "dS/m",
-        "selected_source": "laboratory",
-        "verification_required": not verified,
+        "selected_source": source,
+        "verification_required": None if verified is None else not verified,
         "observed_at": (datetime.now(UTC) - timedelta(days=days)).isoformat(),
     }
-    return {"properties": {"ec": ec}, **layer}
+    return {"properties": {name: ec}, **layer}
 
 
 @pytest.mark.parametrize(
@@ -116,6 +116,41 @@ def _ec(value, *, days=10, verified=True, **layer):
                 _ec(9.0, depth_from_cm=0, depth_to_cm=30),
             ],
             "critical",
+        ),
+        # A flag that is absent is not a verification; another extract, or one nobody named, is
+        # not compared with the limits, and hides the subsoil all the same.
+        ([_ec(9.0, verified=None, depth_from_cm=0, depth_to_cm=30)], None),
+        ([_ec(9.0, name="ec_unspecified", depth_from_cm=0, depth_to_cm=30)], None),
+        ([_ec(9.0, name="ec_1_5", depth_from_cm=0, depth_to_cm=30)], None),
+        # A high reading still to be verified is not hidden by a lower one; a low one hides none.
+        (
+            [
+                _ec(9.0, verified=False, depth_from_cm=0, depth_to_cm=15),
+                _ec(1.0, depth_from_cm=0, depth_to_cm=30),
+            ],
+            None,
+        ),
+        (
+            [
+                _ec(1.0, verified=False, depth_from_cm=0, depth_to_cm=15),
+                _ec(9.0, depth_from_cm=0, depth_to_cm=30),
+            ],
+            "critical",
+        ),
+        (
+            [
+                _ec(9.0, verified=False, depth_from_cm=0, depth_to_cm=15),
+                _ec(9.0, depth_from_cm=0, depth_to_cm=30),
+            ],
+            "critical",
+        ),
+        # A year later the high one is history, and the new one speaks.
+        (
+            [
+                _ec(9.0, days=400, depth_from_cm=0, depth_to_cm=15),
+                _ec(1.0, depth_from_cm=0, depth_to_cm=30),
+            ],
+            "low",
         ),
     ],
 )
@@ -248,3 +283,20 @@ def test_the_age_of_a_lab_reading_is_in_calendar_days_and_a_later_instant_is_ahe
         layer["properties"]["ec"]["observed_at"] = sampled.isoformat()
         soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [layer]})
         assert soil["current"] is False, sampled
+
+
+def test_a_sensor_or_a_field_meter_near_the_surface_hides_no_laboratory_reading():
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    near = [_ec(1.0, source=source, depth_from_cm=0) for source in ("sensor", "field")]
+    layers = [*near, _ec(9.0, depth_from_cm=20)]
+    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
+    assert (soil["ec_dsm"], soil["current"]) == (9.0, True)
+
+
+@pytest.mark.parametrize("value", [-1, float("inf"), float("nan"), 10**400, True, 0.0])
+def test_a_value_that_is_no_measurement_is_no_signal(value):
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [_ec(value)]})
+    assert (soil and soil["current"]) == (None if value != 0.0 or value is True else True)
