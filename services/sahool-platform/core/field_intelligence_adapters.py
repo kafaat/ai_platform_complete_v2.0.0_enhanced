@@ -308,6 +308,7 @@ def soil_adapter(req) -> dict | None:
 
 
 _INDICES = ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi")
+_RADAR = ("rvi", "sar")  # radar sees through cloud
 
 
 def _index_observation(evidence: dict | None) -> dict:
@@ -327,6 +328,23 @@ def _index_observation(evidence: dict | None) -> dict:
         "field_coverage": evidence.get("field_valid_pixel_ratio"),
         "current": current_ndvi(0.0, taken) is not None,
     }
+
+
+def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
+    """The cloud over the images that are used, and what is known of the cloudiest of them.
+
+    ``cloud_pct`` of the answer is the highest of every optical image, also of one that is weeks
+    old or was withheld. Such an image must not move today's weight to the radar. Only where no
+    optical image is used does a recent withheld one say how cloudy it is.
+    """
+    recent = [
+        (item["cloud_pct"], _index_observation(item), seen.get(index, {}).get("current") is True)
+        for index, item in evidence.items()
+        if index not in _RADAR and item and item.get("cloud_pct") is not None
+    ]
+    recent = [(cloud, own, used) for cloud, own, used in recent if own["current"]]
+    recent = [row for row in recent if row[2]] or recent
+    return max(recent, key=lambda row: row[0])[:2] if recent else None
 
 
 def sensing_adapter(req) -> dict | None:
@@ -358,12 +376,14 @@ def sensing_adapter(req) -> dict | None:
         k: _index_observation(evidence.get(k)) for k in _INDICES if k in out
     }
     # غطاء السحب — يُمرَّر ليُفعّل تحويل الوزن للرادار في fuse_health. Caller-supplied
-    # ``cloud_cover`` first, else the cloud percentage measured on the field layers.
-    cloud = data.get("cloud_cover")
-    if cloud is None:
-        cloud = data.get("cloud_pct")
-    if cloud is not None:
-        out["cloud_cover"] = cloud
+    # ``cloud_cover`` first, else the cloud percentage measured on the images that are used.
+    if data.get("cloud_cover") is not None:
+        out["cloud_cover"] = data["cloud_cover"]
+    elif not evidence:
+        if data.get("cloud_pct") is not None:
+            out["cloud_cover"] = data["cloud_pct"]
+    elif measured := _measured_cloud(evidence, out["index_observations"]):
+        out["cloud_cover"], out["index_observations"]["cloud_cover"] = measured
     if data.get("evidence_sufficient") is False:
         # raster withheld low-quality / low-coverage values; keep why, never the values.
         out["evidence_insufficient_reasons"] = list(data.get("evidence_insufficient_reasons") or [])

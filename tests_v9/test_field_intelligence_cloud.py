@@ -221,3 +221,68 @@ def test_an_index_that_is_not_of_today_feeds_no_truth_under_anothers_date(monkey
 def test_an_index_of_fourteen_days_is_still_of_today(monkeypatch):
     signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": _seen(14)})
     assert signals["ndvi"].current and state.operational_truths["crop_vigor"] == 0.5
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("index", ["ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"])
+@pytest.mark.parametrize("own", [_seen(6, 0.7), _seen(15, 0.7), None], ids=["own", "old", "none"])
+def test_no_index_takes_the_day_of_another(monkeypatch, index, own):
+    other = "ndre" if index == "ndvi" else "ndvi"
+    evidence = {other: _seen(1)} | ({index: own} if own else {})
+    signals, _ = _live_signals(
+        monkeypatch, observed_at=_day(1), evidence=evidence, **{index: 0.4, other: 0.5}
+    )
+    assert signals[other].current
+    seen = signals[index]
+    day, coverage = (own["observed_at"], 0.7) if own else (None, None)
+    assert (seen.observed_at, seen.field_coverage) == (day, coverage)
+    assert seen.current is (day == _day(6))
+
+
+def _cloudy(ago, cloud):
+    return _seen(ago) | {"cloud_pct": cloud}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ndvi", [0.6, None], ids=["shown", "withheld"])
+def test_the_cloud_of_an_image_that_is_not_used_does_not_move_todays_weight(monkeypatch, ndvi):
+    clear, radar = _cloudy(2, 4.0), _seen(1)
+    signals, state = _live_signals(
+        monkeypatch,
+        ndvi=ndvi,
+        ndre=0.7,
+        rvi=0.2,
+        cloud_pct=95.0,
+        observed_at=_day(1),
+        evidence={"ndvi": _cloudy(40, 95.0), "ndre": clear, "rvi": radar},
+    )
+    cloud, truths = signals["cloud_cover"], state.operational_truths
+    assert (cloud.value, cloud.observed_at, cloud.field_coverage) == (4.0, _day(2), 0.9)
+    assert (truths["cloud_cover_pct"], truths["crop_vigor_dominant"]) == (4.0, "optical")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "evidence,expected",
+    [
+        ({"ndvi": _cloudy(2, 60.0), "ndre": _cloudy(3, 4.0)}, 60.0),  # both used: the cloudier
+        ({"ndre": _cloudy(3, 4.0), "ndmi": _cloudy(1, 95.0)}, 4.0),  # ndmi withheld, not used
+        ({"ndmi": _cloudy(1, 95.0), "rvi": _cloudy(1, 99.0)}, 95.0),  # nothing optical is used
+        ({"ndmi": _cloudy(40, 95.0)}, None),  # weeks old: today's cloud is unknown
+        ({"ndre": _seen(3)}, None),
+    ],
+    ids=["two used", "one withheld", "withheld only", "old only", "not measured"],
+)
+def test_the_cloud_is_that_of_the_images_used(monkeypatch, evidence, expected):
+    values = {k: 0.5 for k in evidence if k != "ndmi"}
+    signals, _ = _live_signals(monkeypatch, cloud_pct=99.0, evidence=evidence, **values)
+    assert (signals["cloud_cover"].value if "cloud_cover" in signals else None) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("images", [{}, {"ndvi": None}], ids=["not named", "empty"])
+def test_a_source_that_names_its_images_but_not_this_one_leaves_its_day_unknown(images):
+    fic = _coordinator()
+    sensing = {"ndvi": 0.5, "observed_at": _day(0), "index_observations": images}
+    (ndvi,) = fic.normalize_signals(fic.CollectorResult(raw={"sensing": sensing}))
+    assert (ndvi.current, ndvi.observed_at) == (False, None)
