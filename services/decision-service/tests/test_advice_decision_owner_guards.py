@@ -28,7 +28,7 @@ _CASES = [
         "persist_outcome_record",
         {"decision_id": "d", "field_id": "f", "success": False},
         {"actual": {"nested": _CITATION}},
-        {"outcome_id": "o"},
+        {"outcome_id": "o", "outcome": {"decision_id": "d", "success": False}},
     ),
     (
         "/v1/recommendation-outcomes",
