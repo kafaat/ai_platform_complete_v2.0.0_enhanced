@@ -173,21 +173,21 @@ SELECT cog_uri AS cog_url, field_id, index_name AS index, acquisition_date::text
    AND acquisition_date::text = $5 AND asset_status = 'ready'
  ORDER BY id DESC LIMIT 1
 """
-# What was offered for the accepted records of an image: of one record, or of all it had so far.
+# What was offered for accepted records and not ended yet: of one record, or of all an image has.
 _OFFERED = """
 SELECT o.payload::text FROM raster_observation_outbox o
   JOIN drone_quality_events r
     ON r.tenant_id = o.tenant_id AND r.field_id = o.field_id AND r.record_event = 'recorded'
    AND o.payload ->> 'qa_mask_version' = 'drone-quality-record/' || r.event_id
- WHERE o.tenant_id = $1::uuid AND o.field_id = $2
+ WHERE o.tenant_id = $1::uuid AND o.field_id = $2 AND NOT EXISTS (
+       SELECT 1 FROM raster_observation_outbox e
+        WHERE e.tenant_id = o.tenant_id AND e.product_identity_key = o.product_identity_key
+          AND starts_with(e.payload ->> 'qa_mask_version', o.payload ->> 'qa_mask_version' || '/'))
 """
 _OF_RECORD = _OFFERED + " AND r.event_id = $3::uuid"
 _OF_OLDER = (
     _OFFERED
     + """ AND r.product_uri = $3 AND r.index_name = $4 AND r.capture_date::text = $5
-   AND NOT EXISTS (
-       SELECT 1 FROM drone_quality_events w WHERE w.tenant_id = r.tenant_id
-          AND w.record_id = r.event_id AND w.record_event = 'withdrawn')
  ORDER BY o.id"""
 )
 
@@ -239,12 +239,22 @@ async def _offer(conn, tenant, field_id, image) -> str | None:
     return mask
 
 
-async def _end(conn, how: str, query: str, *of) -> None:
-    """Offer a last revision of what was offered as accepted: it is no longer."""
-    for row in await conn.fetch(query, *of):
-        payload = json.loads(row["payload"])
-        payload["qa_mask_version"] += f"/{how}"
-        await outbox.enqueue_in_transaction(conn, {**payload, "quality_gate_passed": False})
+async def _end(conn, how: str, query: str, *of) -> dict:
+    """Offer a last revision of what was offered as accepted: it is no longer.
+
+    What ends an acceptance is kept even when this cannot be written: raster's readers refuse the
+    image by it at once, and holding it back would leave the image accepted everywhere. A newer
+    record of the image offers what is still missing."""
+    try:
+        async with conn.transaction():
+            for row in await conn.fetch(query, *of):
+                payload = json.loads(row["payload"])
+                payload["qa_mask_version"] += f"/{how}"
+                await outbox.enqueue_in_transaction(conn, {**payload, "quality_gate_passed": False})
+    except Exception as exc:  # noqa: BLE001 - a lost connection still fails the event's commit
+        logger.error("drone image %s, its end not offered: %s", how, type(exc).__name__)
+        return {"observation_end_pending": True}
+    return {"observation_end_pending": False}
 
 
 async def _run(person: VerifiedIdentity, work):
@@ -374,14 +384,15 @@ async def record_inspection(field_id: FieldId, body: Inspection, person: Person)
             image["pixel_height_m"],
             image["reference_system"],
         )
-        if row is not None:
-            await _end(conn, "superseded", _OF_OLDER, person.tenant_id, field_id, *same)
-        return row
+        if row is None:
+            return None
+        ended = await _end(conn, "superseded", _OF_OLDER, person.tenant_id, field_id, *same)
+        return dict(row) | ended
 
     row = await _run(person, work)
     if row is None:
         raise HTTPException(409, {"error": "drone_image_replaced"})
-    return dict(row)
+    return row
 
 
 async def _following(field_id, record_id, person, event, body):
@@ -413,8 +424,7 @@ async def _following(field_id, record_id, person, event, body):
         if event == "reviewed":
             mask = image and await _offer(conn, person.tenant_id, field_id, image)
             return answer | {"observation_offered": bool(mask) and mask.endswith(of[-1])}
-        await _end(conn, "withdrawn", _OF_RECORD, *of)
-        return answer
+        return answer | await _end(conn, "withdrawn", _OF_RECORD, *of)
 
     return await _run(person, work)
 

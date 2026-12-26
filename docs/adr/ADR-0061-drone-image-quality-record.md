@@ -93,10 +93,17 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
    name is also what raster's answers about the image carry, so indicators-service finds the accepted
    row while the inspection holds, and the refused one before and after.
    - A withdrawal offers a further revision, `…/withdrawn`, refused; so does a newer record of the
-     same image, `…/superseded`. They are copied from what was offered, without reading the image, so
-     nothing about the file can hold a withdrawal up.
-   - Offer and event are kept together or not at all. An image that cannot be read at that moment, or
-     an outbox that cannot be written, answers 503 and records no review; it can be sent again.
+     same image, `…/superseded`. They are copied from what was offered, without reading the image, and
+     only for an acceptance that has no end yet, so the late withdrawal of an older record says nothing
+     after a newer acceptance.
+   - A review and its offer are kept together or not at all. An image that cannot be read at that
+     moment, or an outbox that cannot be written, answers 503 and records no review; it can be sent
+     again. While the image stays unreadable it can be reviewed as failed, or withdrawn.
+   - What ends an acceptance is kept even when its offer cannot be written: refusing the withdrawal
+     would leave the image accepted everywhere. raster's readers refuse the image at once, and
+     indicators-service with them, because it looks for the revision raster names. The answer then says
+     `observation_end_pending`, an error is logged, and the next record of the image offers the missing
+     end. Nothing sends it by itself before that.
    - Offered once per record: the outbox keeps one row per exact content. Events about one image wait
      for each other, so a review cannot offer an image whose newer record is being written.
    - The answer to a review says `observation_offered`. It is false for a failed review, a file that
@@ -139,9 +146,12 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
   (`shared/contracts/remote_sensing/admission.py`) wants a measured cloud share, which a drone image
   does not have, so indicators-service gives it as `not_evaluated`. Comparing a drone's camera with a
   satellite's in one series is a question for an agronomist, and is not decided here.
-- What the store holds of an image whose field gets another boundary, or that is processed again, is
-  not ended there, as for every satellite image: raster names another revision and the old row is
-  not served. A reader of the table itself must ask for the newest row of the observation.
+- **The store's table does not say by itself what is accepted now.** What it holds of an image whose
+  field gets another boundary, or that is processed again, is not ended there; and the image processed
+  again has the first one's revision name, so the store notes a conflict and keeps the first. Ask
+  through indicators-service, which serves only the revision raster names at that moment.
+- What was offered for a record is looked up without an index of its own: 36 ms among 100,000 outbox
+  rows on a local PostgreSQL 16. Nothing deletes delivered rows today.
 - The record is about the stored index image, one per index, not about the original mosaic.
 - Beyond its own drone uploads, raster believes the `source_format` the calling service declared. It
   does not notice a mosaic that was saved again (other bytes), that came by another way (a remote

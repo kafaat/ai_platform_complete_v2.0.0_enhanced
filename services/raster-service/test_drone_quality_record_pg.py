@@ -576,7 +576,7 @@ def _listed_again(farm, column, value):
         " FROM raster_assets WHERE field_id=$1 AND scene_id='flight-1' ORDER BY id LIMIT 1",
         farm.field,
         value,
-        f"listed as {value}",
+        f"{farm.field} listed as {value}",
     )
 
 
@@ -599,6 +599,20 @@ def test_a_record_ends_and_offers_nothing_of_another_flight_index_or_day(farm):
     said += [(f"drone-quality-record/{first}/superseded", False)]
     said += [(f"drone-quality-record/{again}", True)]
     assert _offers(farm)[0] == said
+
+
+def test_an_image_of_an_older_boundary_is_not_offered_and_its_withdrawal_is_kept(farm):
+    farm.image()
+    record = farm.record().json()["record_id"]
+    farm.sql(
+        "UPDATE fields SET geometry=$2::jsonb WHERE field_id=$1",
+        farm.field,
+        json.dumps(_geometry(west=WEST + 300, east=EAST + 300)),
+    )
+    late = farm.review(record)
+    assert (late.status_code, late.json()["observation_offered"]) == (201, False)
+    assert farm.follow(record, "withdrawal").status_code == 201
+    assert _offers(farm)[0] == [(None, False)]
 
 
 def test_an_image_that_is_no_longer_current_is_not_offered(farm):
@@ -649,12 +663,38 @@ def test_a_review_is_kept_only_with_its_offer(farm, monkeypatch):
         assert farm.review(record).status_code == 503
     assert [e["record_event"] for e in farm.seen()["events"]] == ["recorded"]
     assert farm.review(record).json()["observation_offered"] is True
+
+
+def test_what_ends_an_acceptance_is_kept_though_the_outbox_is_down(farm, monkeypatch):
+    first = farm.accepted_image()
+    offered = [(None, False), (f"drone-quality-record/{first}", True)]
+
+    async def down(conn, payload):
+        await conn.execute("SELECT 1/0")  # the database's own error, inside the transaction
+
     with monkeypatch.context() as broken:
         broken.setattr(drone_quality_records.outbox, "enqueue_in_transaction", down)
-        assert farm.follow(record, "withdrawal").status_code == 503
+        ended = farm.follow(first, "withdrawal")
+        assert (ended.status_code, ended.json()["observation_end_pending"]) == (201, True)
+        _reason(farm, "drone_quality_record_withdrawn")
+        assert _offers(farm)[0] == offered
+        assert farm.record(passed=False).json()["observation_end_pending"] is True
+    # The next record of the image offers the end that is missing, once.
+    for _ in range(2):
+        assert farm.record().json()["observation_end_pending"] is False
+        assert _offers(farm)[0] == offered + [(f"drone-quality-record/{first}/superseded", False)]
+
+
+def test_withdrawing_an_older_record_says_nothing_after_a_newer_acceptance(farm):
+    first = farm.accepted_image()
+    second = farm.record().json()["record_id"]
+    assert farm.review(second).json()["observation_offered"] is True
+    before = _offers(farm)[0]
+    assert before[-1] == (f"drone-quality-record/{second}", True)
+    late = farm.follow(first, "withdrawal")
+    assert (late.status_code, late.json()["observation_end_pending"]) == (201, False)
+    assert _offers(farm)[0] == before
     assert farm.readers() == (True, set())
-    assert farm.follow(record, "withdrawal").status_code == 201
-    assert _offers(farm)[0][-1] == (f"drone-quality-record/{record}/withdrawn", False)
 
 
 @pytest.mark.parametrize(
