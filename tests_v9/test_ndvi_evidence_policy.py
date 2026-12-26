@@ -168,3 +168,24 @@ def test_incomplete_or_invalid_metadata_cannot_escalate(change):
 def test_valid_measurement_boundaries_are_inclusive(mean):
     metadata = _FULL | {"cloud_pct": 20, "ndvi_age_days": 14}
     assert classify_ndvi_evidence(ndvi_mean=mean, **metadata)["role"] == EVIDENCE_DECISION_BLOCKING
+
+
+@pytest.mark.parametrize("zone", ["Etc/GMT-14", "Etc/GMT+12"])
+def test_ndvi_uses_utc_day_in_every_server_timezone(monkeypatch, zone):
+    import time
+    from datetime import UTC, datetime, timedelta
+
+    from api.evidence_policy import current_ndvi
+
+    try:
+        with monkeypatch.context() as environment:
+            environment.setenv("TZ", zone)
+            time.tzset()
+            today = datetime.now(UTC).date()
+            assert current_ndvi(0.4, today) == 0.4
+            assert current_ndvi(0.4, today - timedelta(days=14)) == 0.4
+            assert current_ndvi(0.4, today - timedelta(days=15)) is None
+            assert current_ndvi(0.4, today + timedelta(days=1)) is None
+            assert current_ndvi(0.4, today + timedelta(days=1), allow_clock_skew=True) == 0.4
+    finally:
+        time.tzset()

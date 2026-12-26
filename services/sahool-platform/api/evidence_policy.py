@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from shared.observation_time import DEFAULT_MAX_NDVI_AGE_DAYS, current_index_age, valid_index_mean
 
@@ -45,7 +45,7 @@ def current_ndvi(
         or isinstance(observed_on, datetime)
     ):
         return None
-    age = ((today or date.today()) - observed_on).days
+    age = ((today or datetime.now(UTC).date()) - observed_on).days
     return mean if current_index_age(age) or (allow_clock_skew and age == -1) else None
 
 
