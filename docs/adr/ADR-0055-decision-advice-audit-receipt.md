@@ -272,7 +272,8 @@ Measured on `main` (c7701008):
   compares it with the present state, so it does not matter when a change was made, by whom, or
   whether it left an event. A difference, or a field that is gone, is
   `field_changed_since_advice`: 422 when a decision that cites the advice is recorded, 409 when that
-  decision is to be carried out. No setting switches this on, and it needs no signature keys.
+  decision is to be carried out or the advisor's own approval is approved or resumed. No
+  setting switches this on, and it needs no signature keys.
   - It is the field **as the advisor read it**: the platform gives the digest with the state
     (`GET /internal/fields/{id}/state?ai_context=true`), taken before the rest of that answer, and
     the advisor hands it back with the advice. Without it, which is also when another service
@@ -280,9 +281,10 @@ Measured on `main` (c7701008):
     advice is recorded.
   - It is part of what makes two advice events the same, so the same question asked again after a
     change gets a new receipt.
-  - Not a change: the same boundary saved again, from another corner or moved by less than
-    `1e-7` degree (about a centimetre); the same crops again; a planned season; notes, targets, a
-    harvest and a simulated yield. A field that is changed back is the field the advice was about.
+  - Not a change: the same boundary saved again, also from another corner (its coordinates are
+    rounded to `1e-7` degree, about a centimetre); the same crops again; a planned season;
+    notes, targets, a harvest and a simulated yield. A field that is changed back is the field the
+    advice was about.
   - **Advice stored before this version has no digest** and is refused as
     `field_state_not_recorded_with_advice`: nobody can show that its field is the same. The answer
     says to ask for new advice.
