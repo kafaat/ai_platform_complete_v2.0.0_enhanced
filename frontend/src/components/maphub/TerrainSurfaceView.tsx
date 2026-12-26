@@ -128,17 +128,22 @@ export default function TerrainSurfaceView({ surface, datum }: { surface: Terrai
     return () => { observer.disconnect(); draw.current = null; release(); };
   }, [surface, lost]);
   useEffect(() => { draw.current?.(yaw,pitch); }, [yaw,pitch,range]);
+  const [down, across] = surface.block ?? [1, 1], [south, east] = surface.left_out ?? [0, 0];
+  const averaged = down * across > 1;
   return <section style={{ width:'100%', maxWidth:580, fontSize:12, color:'#cdddd2' }} aria-label="تضاريس الحقل ثلاثية الأبعاد">
     <canvas ref={canvas} role="img" aria-label="شبكة ارتفاعات الحقل"
       style={{width:'100%',height:range ? 260 : 0,display:'block'}} />
     {range ? <>
-      <div>الارتفاع من {range[0].toFixed(1)} إلى {range[1].toFixed(1)} م · المرجع {datum || 'غير محدّد'}</div>
+      <div>{averaged ? 'متوسّطات الارتفاع' : 'الارتفاع'} من {range[0].toFixed(1)} إلى {range[1].toFixed(1)} م · المرجع {datum || 'غير محدّد'}</div>
+      {averaged && <div>كلّ نقطة متوسّط {down}×{across} من خلايا النموذج، فقد تكون أعلى أرض الحقل وأخفضها خارج هذا المدى.</div>}
+      {(south > 0 || east > 0) && <div>خارج الرسم على الحافّة: {south} من صفوف الجنوب و{east} من أعمدة الشرق.</div>}
       <div style={{display:'flex',flexWrap:'wrap',justifyContent:'center',gap:12}}>
         <label>الدوران <input dir="ltr" type="range" min="-180" max="180" value={yaw} onChange={e=>setYaw(+e.target.value)} /></label>
         <label>الميل <input dir="ltr" type="range" min="10" max="90" value={pitch} onChange={e=>setPitch(+e.target.value)} /></label>
       </div>
       <div>الشمال إلى الأعلى حين يكون الدوران 0، والفراغات بلا قياس. لا يشمل العرض المباني الحقيقية.</div>
-      <SightProfile surface={surface} />
+      {surface.vertical_unit === 'm' ? <SightProfile surface={surface} />
+        : <div>لا يعلن النموذج وحدة ارتفاعه، فالأرقام مفترَضة بالمتر وتجربة خط الرؤية متوقّفة.</div>}
     </> : <span>تعذّر رسم السطح. تبقى إحصاءات الحقل متاحة عند توفّرها.</span>}
   </section>;
 }

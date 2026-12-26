@@ -128,6 +128,15 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
         # Rasterio clips non-boundless reads to the dataset. Clip before computing
         # the affine and scale so the mask describes the pixels actually read.
         window = window.intersection(Window(0, 0, src.width, src.height))
+        # Whole cells only: a window that starts inside a cell makes GDAL repeat one cell and
+        # skip another, which reads as a flat step on an even slope.
+        col, row = math.floor(window.col_off + 1e-6), math.floor(window.row_off + 1e-6)
+        window = Window(
+            col,
+            row,
+            math.ceil(window.col_off + window.width - 1e-6) - col,
+            math.ceil(window.row_off + window.height - 1e-6) - row,
+        )
         win_w, win_h = float(window.width), float(window.height)
         if win_w <= 0 or win_h <= 0:
             return None

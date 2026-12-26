@@ -3138,6 +3138,12 @@ export interface TerrainSurface {
   rows_m: (number | null)[][];
   dx_m: number;
   dy_m: number;
+  /** خلايا النموذج المجموعة في كلّ نقطة [صفوف، أعمدة]. */
+  block?: [number, number];
+  /** خلايا كاملة خارج الرسم على الحافّتين [جنوب، شرق]. */
+  left_out?: [number, number];
+  /** "m" حين يعلنها النموذج، وnull حين لا يعلن وحدة ارتفاعه. */
+  vertical_unit?: string | null;
 }
 
 export interface FieldTerrain {

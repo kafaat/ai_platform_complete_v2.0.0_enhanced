@@ -103,6 +103,23 @@ def test_no_surface_is_shown_without_a_measured_one_for_this_field(route, envelo
     assert "terrain_preview" not in route.get(include_surface=True)
 
 
+@pytest.mark.parametrize("entered", [{}, {"elevation_m": 77.0}], ids=["nothing", "a height"])
+def test_a_refusal_keeps_its_reason_whatever_was_entered(route, entered):
+    route.row = entered
+    route.envelope = {
+        "computed": False,
+        "source": "field-outside-dem",
+        "reason": "outside",
+        "user_message": "الحقل خارج النموذج",
+    }
+    result = route.get(include_surface=True)
+    filled = result["dem_auto_fill"]
+    assert (filled["source"], filled["reason"]) == ("field-outside-dem", "outside")
+    assert filled["computed"]["user_message"] == "الحقل خارج النموذج"
+    assert "FIELD_DEM_PATH" not in filled["note_ar"]
+    assert result["elevation"].get("elevation_m") == entered.get("elevation_m")
+
+
 def test_an_answer_for_another_field_fills_no_number(route):
     route.envelope = {**MODEL, "field_id": "another"}
     result = route.get()

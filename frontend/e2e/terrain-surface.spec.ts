@@ -15,7 +15,9 @@ function terrain(id: string) {
   const rows_m = id === FIRST ? hill(1200) : hill(300, true);
   return {
     field_id: id,
-    terrain_preview: { field_id: id, surface: { rows_m, dx_m: 30, dy_m: 30 }, source: { vertical_datum: 'EGM2008' } },
+    terrain_preview: { field_id: id, surface: { rows_m, dx_m: 30, dy_m: 30,
+      ...(id === FIRST ? { vertical_unit: 'm', block: [1, 1], left_out: [0, 0] } : { vertical_unit: null, block: [3, 2], left_out: [2, 1] }) },
+    source: { vertical_datum: 'EGM2008' } },
     dem_auto_fill: { computed: { field_id: id, computed: true, source: 'dem', elevation_m: { min: 1, max: 9, mean: 5 } } },
   };
 }
@@ -75,8 +77,16 @@ test('حقلٌ آخر يعرض سطحه وفجواته، وحقلٌ بلا نم�
   await expect(page.getByText(/الارتفاع من 1200\.0/)).toBeVisible();
   await page.getByLabel('الدوران').fill('0');
   const whole = await picture(page);
+  await expect(page.getByText(/من خلايا النموذج/)).toHaveCount(0);
+  await expect(page.getByText(/خارج الرسم على الحافّة/)).toHaveCount(0);
+  await expect(page.getByText('تجربة خط الرؤية على التضاريس')).toBeVisible();
   await page.getByTestId(`field-${SECOND}`).first().click();
-  await expect(page.getByText(/الارتفاع من 300\./)).toBeVisible();
+  // نموذجٌ أدقّ من الرسم ولا يعلن وحدته: يُقال ذلك تحت السطح، ولا يُحكَم على الرؤية.
+  await expectReadableText(page.getByText(/متوسّطات الارتفاع من 300\./));
+  await expectReadableText(page.getByText(/متوسّط 3×2 من خلايا النموذج/));
+  await expectReadableText(page.getByText(/2 من صفوف الجنوب و1 من أعمدة الشرق/));
+  await expectReadableText(page.getByText(/لا يعلن النموذج وحدة ارتفاعه/));
+  await expect(page.getByText('تجربة خط الرؤية على التضاريس')).toHaveCount(0);
   await expect(page.getByText(/الارتفاع من 1200/)).toHaveCount(0);
   await expect(page.getByLabel('الدوران')).toHaveValue('-28');
   await page.getByLabel('الدوران').fill('0');

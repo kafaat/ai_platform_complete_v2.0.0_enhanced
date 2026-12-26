@@ -133,6 +133,35 @@ def _no_gradient_support_envelope() -> dict:
 _NOMINAL_PIXEL_TOLERANCE = 0.1
 
 
+def _dem_calibration(src, dem):
+    """``(metres, declared unit)``, or a refusal, from the elevation band's own metadata.
+
+    The horizontal CRS says nothing about the vertical unit, and rasterio masks nodata but
+    leaves the band's scale and offset to the reader.
+    """
+    keys = {"vertical_unit", "vertical_units", "elevation_unit", "elevation_units"}
+    units = [src.units[0]]
+    for tags, names in ((src.tags(), keys), (src.tags(1), keys | {"unit", "units", "unittype"})):
+        units.extend(value for key, value in tags.items() if key.lower() in names)
+    declared = {unit.strip().lower() for unit in units if unit and unit.strip()}
+    if declared - {"m", "meter", "meters", "metre", "metres"}:
+        return {
+            "computed": False,
+            "source": "dem-vertical-unit-unsupported",
+            "reason": "وحدة الارتفاع المعلنة في النموذج ليست المتر أو متضاربة، فلا تُعرَض أرقامه أمتاراً",
+        }
+    gain, offset = src.scales[0], src.offsets[0]
+    if not (math.isfinite(gain) and gain and math.isfinite(offset)):
+        return {
+            "computed": False,
+            "source": "dem-calibration-invalid",
+            "reason": "معامل قياس الارتفاع أو إزاحته في النموذج غير صالح",
+        }
+    if (gain, offset) != (1, 0):
+        dem = dem.astype("float64") * gain + offset
+    return dem, "m" if declared else None
+
+
 def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> dict:
     """يحسب إحصاءات الانحدار (درجات) لملفّ DEM كامل بالفروق المركزيّة، لتخطيط حصاد المياه.
 
@@ -156,6 +185,10 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
             # masked=True يحترم nodata من بيانات DEM الوصفيّة (مثل -32768/-9999): بدونه
             # يُعامَل الحارس كارتفاعٍ حقيقيّ (isfinite لا يمسكه) فيفسد الإحصاء ويخترع تدرّجاً.
             dem = src.read(1, masked=True).astype("float32").filled(np.nan)
+            calibrated = _dem_calibration(src, dem)
+            if isinstance(calibrated, dict):
+                return calibrated
+            dem, _unit = calibrated
             spacing = _ground_pixel_size_m(src.crs, src.transform, src.shape)
     except rasterio.errors.RasterioIOError as e:
         return {"computed": False, "reason": f"تعذّر قراءة DEM: {type(e).__name__}"}
@@ -223,6 +256,9 @@ def _preview_surface(dem, dx, dy):
     return {
         "dx_m": dx * sx,
         "dy_m": dy * sy,
+        # Cells averaged into one point, and whole cells left out at the south and east edges.
+        "block": [sy, sx],
+        "left_out": [h - rows * sy, w - cols * sx],
         "rows_m": [
             [round(float(z), 3) if ok else None for z, ok in zip(line, mask, strict=True)]
             for line, mask in zip(means, valid, strict=True)
@@ -249,6 +285,7 @@ def compute_field_terrain(
     try:
         import numpy as np
         import rasterio
+        from raster_pixel_processing import _ground_pixel_size_m
         from tile_render import read_field_window
     except ImportError:
         return {
@@ -295,6 +332,10 @@ def compute_field_terrain(
                     "reason": "الحقل خارج تغطية DEM أو نافذة فارغة",
                 }
             dem, scale_x, scale_y = read
+            calibrated = _dem_calibration(src, dem)
+            if isinstance(calibrated, dict):
+                return calibrated
+            dem, vertical_unit = calibrated
             preview_allowed = (
                 include_surface
                 and bool(poly)
@@ -304,9 +345,6 @@ def compute_field_terrain(
                     or (src.crs.is_projected and src.crs.linear_units in ("metre", "meter"))
                 )
                 and src.transform.b == src.transform.d == 0
-                and src.transform.a > 0
-                and src.transform.e < 0
-                and (src.units[0] or "m").lower() in ("m", "meter", "metre")
             )
             # صحّة CRS: لا نحسب الانحدار من درجات lat/lon مباشرة. حجم البكسل على الأرض
             # بالأمتار لكلّ محور: DEM مُسقَط (أمتار) ⇒ src.res مباشرةً؛ DEM جغرافيّ (درجات)
@@ -319,7 +357,19 @@ def compute_field_terrain(
                     px_x_m = xres * 111320.0 * math.cos(lat_c) * scale_x
                     px_y_m = yres * 111320.0 * scale_y
                 else:
-                    px_x_m, px_y_m = xres * scale_x, yres * scale_y
+                    # Mercator metres are stretched and feet are not metres: measured on the
+                    # ground at the field, not at the centre of the whole model.
+                    from rasterio.warp import transform
+
+                    lon, lat = (min_lon + max_lon) / 2, (min_lat + max_lat) / 2
+                    (x,), (y,) = transform("EPSG:4326", src.crs, [lon], [lat])
+                    at_field = src.transform * rasterio.Affine.translation(
+                        *(~src.transform * (x, y))
+                    )
+                    ground = _ground_pixel_size_m(src.crs, at_field, (1, 1))
+                    if ground is None:
+                        raise ValueError("ground size unknown")
+                    px_x_m, px_y_m = ground[0] * scale_x, ground[1] * scale_y
             except (TypeError, ValueError, AttributeError) as e:
                 # SILENT-EXCEPTION-HANDLERS-11-01 — أخطر المواضع الأحد عشر: هذا الفرع
                 # هو **تصحيح CRS** الذي يقول التعليق أعلاه إنّه إلزاميّ («لا نحسب
@@ -391,10 +441,11 @@ def compute_field_terrain(
         idx = int((mean_ang + 22.5) // 45) % 8
         dominant_aspect = dirs[idx]
 
+    surface = _preview_surface(dem, px_x_m, px_y_m) if preview_allowed else None
     return {
         "computed": True,
         "source": "dem",
-        **({"surface": _preview_surface(dem, px_x_m, px_y_m)} if preview_allowed else {}),
+        **({"surface": surface | {"vertical_unit": vertical_unit}} if surface else {}),
         "elevation_m": {
             "min": float(np.min(ev)) if ev.size else None,
             "max": float(np.max(ev)) if ev.size else None,

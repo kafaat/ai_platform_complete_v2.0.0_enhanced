@@ -51,6 +51,14 @@ describe('TerrainView3D', () => {
     query.now = { ...answer({ surface: SURFACE }), isSuccess: false, isError: true };
     rerender(<TerrainView3D fieldId="f1" />);
     expect(screen.queryByTestId('surface')).toBeNull();
+    expect(screen.getByText(/تعذّر السؤال عن تضاريس الحقل/)).toBeTruthy();
+    expect(screen.queryByText(/لا شبكة ارتفاعات/)).toBeNull();
+  });
+
+  it('shows the water-harvesting advice of a computed answer', () => {
+    query.now = answer({ computed: true, water_harvesting: { recommended_technique: 'مدرّجات', suitability: 'عالية' } });
+    render(<TerrainView3D fieldId="f1" />);
+    expect(screen.getByText('مدرّجات').parentElement?.textContent).toContain('عالية');
   });
 
   it('gives the reason in words, the code only when there are none', () => {

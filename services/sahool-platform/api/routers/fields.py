@@ -1043,8 +1043,9 @@ async def get_field_terrain(
         envelope = await _compute_field_terrain_from_dem(
             field_id, row["geometry"], user, include_surface=include_surface
         )
-    if missing:
+    if missing or not (envelope or {}).get("computed"):
         computed = envelope
+    if missing:
         if computed and computed.get("computed"):
             import math as _math
 
@@ -1059,9 +1060,8 @@ async def get_field_terrain(
     result = enrich_terrain(elevation_m=elevation_m, slope_pct=slope_pct, aspect=aspect)
     result["field_id"] = field_id
     # The surface is the model's, whoever entered the numbers: it travels beside them under
-    # its own name, for this field only. A refusal keeps raster's own source and reason
-    # (core.engines.dem_enrichment.build_dem_auto_fill), never a blanket "not configured",
-    # which would hide that a configured model refused this field.
+    # its own name, for this field only. A refusal keeps raster's own source and reason,
+    # entered numbers or not: "not configured" would hide a model that refused this field.
     if include_surface and (preview := terrain_preview(envelope)):
         result["terrain_preview"] = {"field_id": field_id, **preview}
     result["dem_auto_fill"] = build_dem_auto_fill(computed)

@@ -82,6 +82,7 @@ export default function TerrainView3D({
           <div style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0' }}>ملخّص تضاريس الحقل</div>
           <p style={{ fontSize: 13, color: '#9fb3a6', lineHeight: 1.7, maxWidth: 460, margin: 0 }}>
             {terrainQ.isLoading ? 'جارٍ تحميل قياسات الحقل…'
+              : terrainQ.isError ? 'تعذّر السؤال عن تضاريس الحقل الآن، فلا يُعرَف إن كانت لها شبكة ارتفاعات. أعد المحاولة لاحقاً.'
               : 'لا شبكة ارتفاعاتٍ تُعرَض لهذا الحقل. والتظليل والانحدار طبقتان مسطّحتان على الخريطة ثنائيّة الأبعاد.'}
           </p>
         </>
