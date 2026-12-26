@@ -473,10 +473,13 @@ def compose_field_state(
     # الثقة تنخفض بنقص المُدخلات + قِدَم البيانات (المراجعة: confidence رياضي).
     # الإشارات الوصفيّة (مثل cloud_cover) تحسّن الترجيح ولا تُعدّ مصدراً مجهولاً (GUESS).
     _METADATA_SIGNALS = frozenset({"cloud_cover"})
-    # Over all that was received: setting an old value aside does not make the rest surer.
+    # Over all that was received: setting a value aside does not make the rest surer. But where
+    # nothing was accepted the state rests on nothing, whatever was received.
     source_names = [
         s.source for s in received if s.value is not None and s.source not in _METADATA_SIGNALS
     ]
+    if all(s.source in _METADATA_SIGNALS for s in signals):
+        source_names = []
     # ترجمة أسماء SAHOOL لمفردات knowledge_levels (soil_ec→ec، rvi→ndvi الاستشعار)
     _map = {
         "soil_ec": "ec",

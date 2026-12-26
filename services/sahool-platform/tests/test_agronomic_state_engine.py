@@ -491,11 +491,19 @@ def test_of_two_accepted_values_the_last_one_speaks():
         assert truths[key] == alone[key]
 
 
-@pytest.mark.parametrize("radar", ["rvi", "sar"])
-def test_radar_is_held_to_the_same_share_of_the_field(radar):
-    state = compose_field_state("f", [SignalInput(source=radar, value=0.5, field_coverage=0.05)])
-    assert "crop_vigor" not in state.operational_truths
-    assert any(m.startswith(f"{radar} (field_coverage 0.05") for m in state.missing_signals)
+@pytest.mark.parametrize("source", ["ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi", "sar"])
+def test_every_value_of_an_image_is_held_to_the_same_share_of_the_field(source):
+    refused = SignalInput(source=source, value=0.5, field_coverage=0.05)
+    state = compose_field_state("f", [refused])
+    assert state.operational_truths == {}
+    assert any(m.startswith(f"{source} (field_coverage 0.05") for m in state.missing_signals)
+    # A refused image is worth no more than none, and it does not make the rest surer.
+    assert state.confidence == compose_field_state("f", []).confidence == "none"
+    cloud = SignalInput(source="cloud_cover", value=10.0)
+    assert compose_field_state("f", [refused, cloud]).confidence == "none"
+    lab = SignalInput(source="soil_ec", value=2.0)
+    assert compose_field_state("f", [lab]).confidence == "high"
+    assert compose_field_state("f", [lab, refused]).confidence != "high"
 
 
 def test_the_share_of_the_field_judges_images_only():
