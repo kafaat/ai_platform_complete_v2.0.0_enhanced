@@ -2515,7 +2515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bddecfa874b59ca1140f524ed392e6189f34bac99b6b98e8ff525746692710bb"
+          "content": "bbb0efa288d1018f80f7b34996e3c95f8cdbbecc4b877dd88d7398975ef6082b"
         }
       ],
       "name": "frontend/src/components/maphub/HubMapGL.test.tsx",
@@ -2525,7 +2525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3e6b3c5afaeded591447a2936a00ba789126c634ee568040a58f78963057e0cb"
+          "content": "4af0fb08d6cfccea323b994349a0185e08528a2bfb268f2b12ff0e23ba3127f4"
         }
       ],
       "name": "frontend/src/components/maphub/HubMapGL.tsx",
@@ -2665,7 +2665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "da8318dc8b445f25ea25eaf93b10556a414a91c72fd2dc4845a29ca5e3a46422"
+          "content": "7807242a415bf5961a287c34627f4d3d94881eb17def22d30d9b34ef192236e7"
         }
       ],
       "name": "frontend/src/components/maphub/OverlayMarkers.test.tsx",
@@ -2675,7 +2675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "84fc76e5e8004061fe994f3d0ea4da7ede43f2532c61128c531e035dc0403542"
+          "content": "25c193423a01a67b2ee248b4d1c627d803e4ca16f3795de5a3bc6e11a5d834f3"
         }
       ],
       "name": "frontend/src/components/maphub/OverlayMarkers.tsx",
@@ -2775,6 +2775,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "527e2b84d4479e7c2af430be469d612f7e1a3d551d8de7f319264aadf67a0bd3"
+        }
+      ],
+      "name": "frontend/src/components/maphub/SightProfile.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "3e13c45f31ccab36a9f96e6c27e3eb7caa0a42d9a042d71ec313d63d7b348c9f"
         }
       ],
@@ -2805,7 +2815,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05faa1678005997b0e83b29abdced6e6392507e9afa1935aa028ce17a576c70a"
+          "content": "019c25f6f4d2737620d473f4548394a9160d87cffef3bf98e1d7aae3e54bded6"
+        }
+      ],
+      "name": "frontend/src/components/maphub/TerrainSurfaceView.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "715dd9defe07a9e89479a6cc46ba2d0b6e31ed6ff8a1975e97c4a549e6deb732"
         }
       ],
       "name": "frontend/src/components/maphub/TerrainView3D.static.test.ts",
@@ -2815,7 +2835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1eb50b8f4443989745d53ab556c0eb6bd92b7e405af060a84c697314da97b53b"
+          "content": "c490fa4bcdf4ce0a073de4f750ab698f99afad1f5d27f77f34e063fde1bfeda3"
         }
       ],
       "name": "frontend/src/components/maphub/TerrainView3D.tsx",
@@ -3229,6 +3249,76 @@
         }
       ],
       "name": "frontend/src/components/maphub/persistedCog.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d0d60d5eecf8175501c91c87871e6cc819804fe2cfca19944dc293b017711fd9"
+        }
+      ],
+      "name": "frontend/src/components/maphub/terrainAnchor.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d68e38ebe1fd25de6d14214d3dadd09f01c9b15e0578b9000085e12fde8d41af"
+        }
+      ],
+      "name": "frontend/src/components/maphub/terrainDevices.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5d7dfe2f80e40c2240870167ede671953e26715c07f584abca7680e22246db46"
+        }
+      ],
+      "name": "frontend/src/components/maphub/terrainDevices.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ea44da08fd2630db0651ff60c8f68071d2162682c098230ef6acdac78b88a136"
+        }
+      ],
+      "name": "frontend/src/components/maphub/terrainSight.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "420eab1efa8c901a0933526df6e5c7924fcdbad70c734646a8369c74e3b96d9a"
+        }
+      ],
+      "name": "frontend/src/components/maphub/terrainSight.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "03a20517c3de9fe8ef90c3679cd4802bcbf5480afc35b674fe09f99976750fbf"
+        }
+      ],
+      "name": "frontend/src/components/maphub/terrainVisibility.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ca3e97b4e426c01ff9de2391782b513688a4136d50cecf558fc4b7fa4d26eae0"
+        }
+      ],
+      "name": "frontend/src/components/maphub/terrainVisibility.ts",
       "type": "file"
     },
     {
@@ -3665,7 +3755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc8bc7e26f181161de07d1440e038784d5424014b5bd0610cbd189467d0cdbe3"
+          "content": "552c3933f8b800a44c8e6a1fb0c114906d8d3a43ca2c9a856cafb02e1a3c06a5"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -3825,7 +3915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6bc9f286b29c55c71149ede90fa8f166745aaf9a9ab1bee359b73e5172d76671"
+          "content": "2fc0330898aed79c089fd9eae6fb6fd6438801ee3816950a582a41f723e7c86e"
         }
       ],
       "name": "frontend/src/hooks/useFieldContext.ts",
@@ -4045,7 +4135,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "01761607461c260a0c5211d0fea1233aa44a2ef8113b3a3025fb9409dcbabdc1"
+          "content": "a33d0508879ef5f5505ba2b6e9a192b41b319fb7959eaa8859f8bf9ead6d324f"
+        }
+      ],
+      "name": "frontend/src/hooks/useSelectedField.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "490e9a56559bab1c76f9ba03fed085250e1f63c7a50f0ed635cc37398f223e89"
         }
       ],
       "name": "frontend/src/hooks/useSelectedField.ts",
@@ -7845,7 +7945,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3a231931291f8e170988d2519ddf51a57c1a5200f5fb242634994636302efa05"
+          "content": "9a402282954b3bc00583a7341be54c6a31423fd54ee20c5695f28e6225f71ab4"
+        }
+      ],
+      "name": "frontend/src/sections/MapHub.fieldSwitch.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f542f4bde9e89d4390360ea49ec2eac1a95cb787af1d37d33ee2d12480395c21"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -9235,7 +9345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8bd32648f346b847e3f62ea5845c3c3cb09b494e81f12bdc8af9533dcd89c73a"
+          "content": "151bdbf6e54445b3001a0e165b592f58db886e2cebc49a275e768cc2ab1fef1a"
         }
       ],
       "name": "frontend/src/services/api.ts",
@@ -25595,7 +25705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b6e0c6e7b36397f7e23e13bbd455e1f19e8f9749afadd95d4ee9db6bf9685640"
+          "content": "742b3f80cdded2e58df777ddf0a13e4730f6b3257e98567f577f21bb09df7f88"
         }
       ],
       "name": "services/raster-service/routers/fields.py",
@@ -25715,7 +25825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a71095886cd2f699361eb46acf4067186fff95faf998a6bfdd51460d3653634d"
+          "content": "d6652fab17bf6047e1e71f192aa6ae9db848bdaa6ab72d7e4188e3c254cdd805"
         }
       ],
       "name": "services/raster-service/routers/terrain_tiles.py",
@@ -25855,7 +25965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ac633660dbcb3cac28e60e76974912746ec9e967c28f2c6ec3b9c18817646637"
+          "content": "b828f0e09004be5edbd26fdbbf24f8c0031309c773f5e3b32cf9260a9e911925"
         }
       ],
       "name": "services/raster-service/terrain_analysis.py",
@@ -25865,7 +25975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8b6816afd259b04104e9a4310ef1dfd6dc6feeee69e6061e06eb3cf77a11f83e"
+          "content": "1e9597c1e9143bf0d143689bf8a1675a889d1e4782f22436d1ac551507f9e918"
         }
       ],
       "name": "services/raster-service/terrain_render.py",
@@ -25875,7 +25985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "71f3787ece1464eb099f8106de668de356fbbf1a227df636a0447cd463f9423f"
+          "content": "3aef8d14af44629756fed8dd7e3917371b7edf5366a65ad5427072619db143e3"
         }
       ],
       "name": "services/raster-service/terrain_source_registry.py",
@@ -27545,10 +27655,30 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d1929662f2bb0068fec7bb9e999364bdbe49b6007556466244fab80bd2836586"
+        }
+      ],
+      "name": "services/raster-service/test_terrain_one_source.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "420b8e31154223605415660dd4255c1ce01dc8c4d86e3aae0d5f95ac5331fd22"
         }
       ],
       "name": "services/raster-service/test_terrain_render.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9ec6cd8bee66f24b0bdf4edf9dc950b11013e9fd0f49f984e3a2f8eb46840cfa"
+        }
+      ],
+      "name": "services/raster-service/test_terrain_webgis.py",
       "type": "file"
     },
     {
@@ -27725,7 +27855,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bbdf571bee5502196d08620169aac4979a9af8651562cdc71c0871a6b562bb70"
+          "content": "3232c5e2b9b2ec0bf3c77df15a9a4d3619bf59604d50c17c092f5e3d2b4fb10f"
         }
       ],
       "name": "services/raster-service/tile_render.py",
@@ -30425,7 +30555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b5c3f790a0ba23fba43ae1ac077d63fe612356647945214f90852de7c0b365b0"
+          "content": "56ee93d6f5000afe800108d77ec1cfadf0e50a94045d11598e34600ba2f4d942"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
@@ -30935,7 +31065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eb953bba388a3a3c32217ed79541e4180ddc20a7b449546733a4b3d34eb0d704"
+          "content": "0b6de38bacec18e8a0ffae00b73f532c674efef73859fe96768eece9cded5ab8"
         }
       ],
       "name": "services/sahool-platform/api/routers/devices.py",
@@ -31145,7 +31275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f671133eaa6d9645454f8d053b41b591d6559aa4eb177b81bbba4fbc633eaa0a"
+          "content": "a614fc642dffc6b02b4ee9537d654a1e3f98102ebcbc77a91d8a39b611067530"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_intelligence.py",
@@ -31235,7 +31365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "18158ead20e3efc90986c519aa3d62d4b307660ad67c25f2b6facc5a7243eb8b"
+          "content": "e279ab49ad653238c514a9f6b7f29f1f8f24f50b934d52e1f2cc5c3f79b98413"
         }
       ],
       "name": "services/sahool-platform/api/routers/fields.py",
@@ -31805,7 +31935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e0af0c7d5d609c3d8adfef60f5089fc860815bc6cd75b5c241de8422cfbcdf21"
+          "content": "1b29f1a0851591fbeba92f5ffc5dfd3a8814bcdb7d37d69bf9b4cac604d6db8b"
         }
       ],
       "name": "services/sahool-platform/api/routers/regional_bulletin.py",
@@ -42469,6 +42599,26 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_wind_source_selftest.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "417312e93559a8c59467e718bee3be8dd4d2dadab8b8b803989beefba1c810cc"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_webgis_devices.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7c1cc0142a710cebcd7cdf6d980f11291f2e37ea807ad5fdf84de6bcd14e7cdd"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_webgis_history.py",
       "type": "file"
     },
     {

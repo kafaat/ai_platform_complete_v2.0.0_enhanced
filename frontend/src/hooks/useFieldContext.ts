@@ -20,6 +20,8 @@ interface FieldContextState {
   selectedFieldName: string | null;
   selectionSource: FieldSelectionSource;
   selectedAt: number | null;
+  /** How many times the user has chosen since the page loaded (not stored). */
+  userChoices: number;
   // Actions
   setSelectedField: (id: string | null, meta?: FieldSelectionMeta) => void;
   clearSelectedField: () => void;
@@ -32,14 +34,16 @@ export const useFieldContextStore = create<FieldContextState>()(
       selectedFieldName: null,
       selectionSource: 'restore',
       selectedAt: null,
+      userChoices: 0,
       setSelectedField: (id: string | null, meta?: FieldSelectionMeta) => {
         const normalizedId = id ? String(id) : null;
-        set({
+        set((s) => ({
           selectedFieldId: normalizedId,
           selectedFieldName: normalizedId ? (meta?.name ?? null) : null,
           selectionSource: meta?.source ?? 'user',
           selectedAt: normalizedId ? Date.now() : null,
-        });
+          userChoices: s.userChoices + ((meta?.source ?? 'user') === 'user' ? 1 : 0),
+        }));
       },
       clearSelectedField: () => set({
         selectedFieldId: null,

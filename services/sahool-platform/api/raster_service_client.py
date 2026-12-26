@@ -275,6 +275,60 @@ def timeseries_point_to_vegetation_row(
     }
 
 
+async def approved_field_history(field_id: str, tenant_id: str, revision: int | None) -> list[dict]:
+    """Newest first. Only the raster owner's validated series for this boundary is eligible."""
+    from datetime import date
+    from urllib.parse import quote
+
+    if type(revision) is not int or revision < 1:
+        return []
+    if not field_id or field_id in (".", "..") or not tenant_id:
+        raise ValueError("invalid field scope")
+    data = await raster_get_json(
+        f"/v1/fields/{quote(field_id, safe='')}/timeseries",
+        tenant_id=tenant_id,
+        params={"index": "ndvi", "validated_ndvi": "true", "grid": 32},
+        timeout_s=6.0,
+    )
+    points = data.get("points")
+    if (
+        data.get("field_id") != field_id or data.get("index") != "ndvi"
+        or not isinstance(points, list)
+        or ("tenant_id" in data and str(data["tenant_id"]) != tenant_id)
+    ):
+        raise ValueError("invalid raster response scope")
+    if not points and data.get("available") is False:
+        return []
+    if data.get("real_data") is not True or data.get("available") is not True:
+        raise ValueError("unverified raster series")
+    days = {}
+    today = datetime.now(UTC).date()
+    for point in points:
+        if not isinstance(point, dict) or point.get("quality_gate_passed") is not True:
+            continue
+        if type(point.get("geometry_revision")) is not int or point["geometry_revision"] != revision:
+            continue
+        if point.get("field_id", field_id) != field_id or point.get("index", "ndvi") != "ndvi":
+            continue
+        if str(point.get("tenant_id", tenant_id)) != tenant_id:
+            continue
+        scene, mean = point.get("scene_id"), point.get("mean")
+        if not isinstance(scene, str) or not scene.strip():
+            continue
+        if type(mean) not in (int, float) or not -1 <= mean <= 1:
+            continue
+        try:
+            day = date.fromisoformat(point["datetime"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if day > today:
+            continue
+        if day in days:
+            raise ValueError("ambiguous raster day")
+        days[day] = {**point, "acquisition_date": day.isoformat()}
+    return [days[day] for day in sorted(days, reverse=True)]
+
+
 async def get_field_timeseries_or_none(
     field_id: str,
     *,
@@ -546,11 +600,14 @@ async def get_indicator_grid(
 async def get_field_terrain(
     field_id: str,
     *,
+    include_surface: bool = False,
     tenant_id: str,
     bbox: list[float] | tuple[float, ...] | None = None,
     timeout_s: float = 20.0,
 ) -> dict[str, Any]:
     params: dict[str, Any] = {}
+    if include_surface:
+        params["include_surface"] = "true"
     if bbox and len(bbox) == 4:
         params["bbox"] = ",".join(str(v) for v in bbox)
     return await raster_get_json(

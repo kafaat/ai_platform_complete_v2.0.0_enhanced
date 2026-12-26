@@ -267,15 +267,11 @@ async def _persist_evidence_graph_rows(
         _logger.warning("evidence graph normalize skipped for %s: %s", field_id, exc)
 
 
-# NDVI history (zonal_stats) + أحدث مشهد (raster_assets) لتغذية أقسام البطاقة — RLS.
-_CARD_NDVI_SQL = (
-    "SELECT mean FROM zonal_stats WHERE field_id = $1 AND index_name = 'ndvi' "
-    "ORDER BY stat_date DESC LIMIT 24"
-)
-_CARD_SCENE_SQL = (
-    "SELECT scene_id, acquisition_date, cloud_pct FROM raster_assets "
-    "WHERE field_id = $1 ORDER BY acquisition_date DESC NULLS LAST LIMIT 1"
-)
+_CARD_REVISION_SQL = """
+SELECT MAX(h.revision) FROM fields f
+JOIN field_geometry_history h ON h.field_id=f.field_id AND h.tenant_id=f.tenant_id
+WHERE f.field_id=$1 AND f.tenant_id=$2::uuid
+"""
 
 
 async def _fetch_card_signals(
@@ -369,12 +365,14 @@ async def _fetch_card_signals(
     if _DB_POOL is None:
         return signals
     try:
+        from api.raster_service_client import approved_field_history
+
         async with tenant_connection(user) as conn:
-            ndvi_rows = await conn.fetch(_CARD_NDVI_SQL, field_id)
-            scene = await conn.fetchrow(_CARD_SCENE_SQL, field_id)
-        signals.update(
-            card_signals_from_db_rows([dict(r) for r in ndvi_rows], dict(scene) if scene else None)
-        )
+            revision = await conn.fetchval(_CARD_REVISION_SQL, field_id, str(user.tenant_id))
+        # Never hold a database connection across a raster request.
+        history = await approved_field_history(field_id, str(user.tenant_id), revision)
+        if history:
+            signals.update(card_signals_from_db_rows(history[:24], history[0]))
     except Exception as exc:  # noqa: BLE001 — تغذية اختياريّة؛ فشلها لا يكسر التحليل.
         _logger.warning("card signal fetch failed for %s: %s", field_id, exc)
     return signals

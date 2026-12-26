@@ -1005,6 +1005,7 @@ async def get_field(
 async def get_field_terrain(
     field_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    include_surface: bool = False,
 ):
     """تفسير تضاريسيّ للحقل (ارتفاع/منحدر/اتّجاه → دلالة زراعيّة) — طبقة استرشاد/عرض.
 
@@ -1037,8 +1038,19 @@ async def get_field_terrain(
 
     # DEM auto-fill: تُحسب من DEM حيّ فقط حين تغيب القيم المخزّنة (لا تدهس إدخالاً يدويّاً).
     computed = None
-    if elevation_m is None and slope_pct is None and (aspect is None or aspect == ""):
-        computed = await _compute_field_terrain_from_dem(field_id, row["geometry"], user)
+    missing = elevation_m is None and slope_pct is None and (aspect is None or aspect == "")
+    preview = None
+    if include_surface:
+        preview = await _compute_field_terrain_from_dem(
+            field_id, row["geometry"], user, include_surface=True
+        )
+        if preview and preview.get("field_id") != field_id:
+            preview = None
+    if missing:
+        computed = (
+            preview if include_surface
+            else await _compute_field_terrain_from_dem(field_id, row["geometry"], user)
+        )
         if computed and computed.get("computed"):
             import math as _math
 
@@ -1063,13 +1075,18 @@ async def get_field_terrain(
     #   - no envelope (call skipped or failed) or "dem-not-configured"
     #     => the configuration message, with manual entry via PATCH.
     # The raw raster envelope stays under dem_auto_fill.computed for the UI.
-    # Line count of this block is kept stable for platform_extraction_map anchors.
+    if include_surface and preview and preview.get("computed") and preview.get("field_id") == field_id:
+        result["terrain_preview"] = {
+            "field_id": field_id, "surface": preview.get("surface"), "source": preview.get("terrain_source")
+        }
+        if computed:
+            computed = {k: v for k, v in computed.items() if k != "surface"}
     result["dem_auto_fill"] = build_dem_auto_fill(computed)
     return result
 
 
 async def _compute_field_terrain_from_dem(
-    field_id: str, geometry: object, user: UserSchema
+    field_id: str, geometry: object, user: UserSchema, *, include_surface: bool = False
 ) -> dict | None:
     """Best-effort DEM terrain compute via raster-service (raster-owned field mask).
 
@@ -1082,6 +1099,7 @@ async def _compute_field_terrain_from_dem(
         guard_field_geometry(geometry)  # validate; raster resolves the tenant-owned polygon
         return await raster_get_field_terrain(
             field_id,
+            **({"include_surface": True} if include_surface else {}),
             tenant_id=str(user.tenant_id),
             timeout_s=20.0,
         )

@@ -3,7 +3,7 @@
 // It wraps useFieldOptions and binds the active field to the session-scoped
 // FieldView store. It also supports a route/deep-link field id so screens can
 // open /...?field_id=... without duplicating local selection logic.
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFieldOptions } from './useFieldOptions';
 import { FieldSelectionMeta, useFieldContextStore } from './useFieldContext';
 import { resolveFieldViewSelection } from '../lib/fields';
@@ -14,7 +14,15 @@ export interface UseSelectedFieldOptions {
 }
 
 export function useSelectedField(config: UseSelectedFieldOptions = {}) {
-  const { routeFieldId = null, autoSelect = true } = config;
+  const { routeFieldId: linkedFieldId = null, autoSelect = true } = config;
+  // A link opens its field; it does not hold the screen on it. Once the user chooses, with this
+  // screen's own list or a shared one, that link has been followed: only a link to another field
+  // moves the screen again. Counted in choices, not in time: two may fall in one millisecond.
+  const userChoices = useFieldContextStore((s) => s.userChoices);
+  const [link, setLink] = useState({ to: linkedFieldId, openedAt: userChoices });
+  if (link.to !== linkedFieldId) setLink({ to: linkedFieldId, openedAt: userChoices });
+  const followed = link.to === linkedFieldId && userChoices > link.openedAt;
+  const routeFieldId = followed ? null : linkedFieldId;
   const query = useFieldOptions();
   const options = query.options;
   const selectedFieldId = useFieldContextStore((s) => s.selectedFieldId);
