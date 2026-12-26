@@ -259,9 +259,17 @@ export function sourceBadgeText(sources: readonly EvidenceSourceLike[] | undefin
 // The advisory envelope does not report a failed audit write, so it is shown on its own:
 // an answer whose record was not saved must not look like a recorded consultation.
 export function auditNotPersistedText(auditEvent: unknown): string | null {
+  if (auditEvent == null) return null; // Legacy answer with no audit report.
+  const unconfirmed = 'لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.';
+  const notSaved = 'لم يُحفَظ سجلّ تدقيق لهذه الإجابة.';
   const event = record(auditEvent);
-  if (!event || event.persisted === true) return null;
-  // `unconfirmed`: the platform answered without saying whether it stored the record.
-  if (event.status === 'unconfirmed') return 'لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.';
-  return 'لم يُحفَظ سجلّ تدقيق لهذه الإجابة.';
+  if (!event || (event.persisted != null && typeof event.persisted !== 'boolean')) return unconfirmed;
+  const { status, persisted } = event;
+  // Retain legacy persisted-only replies; an explicit but incomplete or contradictory
+  // report must not imply either a confirmed write or a confirmed failure.
+  if (status == null) return persisted === true ? null : persisted === false ? notSaved : unconfirmed;
+  if (status === 'recorded') return persisted === true ? null : unconfirmed;
+  if (persisted === true || status === 'unconfirmed') return unconfirmed;
+  if (status === 'failed' || status === 'not_persisted' || status === 'skipped') return notSaved;
+  return unconfirmed;
 }

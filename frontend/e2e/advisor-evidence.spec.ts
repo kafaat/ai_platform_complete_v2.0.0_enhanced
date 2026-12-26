@@ -100,6 +100,18 @@ test('a legacy response requests review and only reports audit uncertainty when 
   await expect(page.getByTestId('ai-audit-not-persisted')).toHaveText('لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.');
 });
 
+test('a malformed audit report is shown as unconfirmed, not as a failed write', async ({ page }) => {
+  await seedAuthAndRoutes(page);
+  await page.route(chat, route => route.fulfill({ json: {
+    answer_ar: 'جواب الأدلة', audit_event: {},
+  } }));
+  await page.goto('/assistant');
+  await ask(page);
+  const notice = page.getByTestId('ai-audit-not-persisted');
+  await expect(notice).toHaveText('لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.');
+  await expectReadableText(notice);
+});
+
 test('a failed chat request shows a readable warning without attributing sources', async ({ page }) => {
   await seedAuthAndRoutes(page);
   await page.route(chat, route => route.fulfill({ status: 503, json: {} }));

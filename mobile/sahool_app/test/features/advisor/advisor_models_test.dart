@@ -245,6 +245,55 @@ void main() {
     expect(silent.evidenceMissing, isEmpty);
   });
 
+  test('malformed or contradictory audit reports stay unconfirmed in history', () {
+    const unconfirmed = 'لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.';
+    const notSaved = 'لم يُحفَظ سجلّ تدقيق لهذه الإجابة.';
+    for (final audit in <Object>[
+      <String, dynamic>{},
+      <Object>[],
+      'recorded',
+      {'status': 'recorded'},
+      {'status': 'recorded', 'persisted': false},
+      {'status': 'unconfirmed', 'persisted': true},
+      {'status': 'failed', 'persisted': true},
+      {'status': 'not_persisted', 'persisted': true},
+      {'status': 'constructor', 'persisted': true},
+      {'status': 1, 'persisted': true},
+      {'status': 'failed', 'persisted': 'false'},
+    ]) {
+      final reply = AdvisorReply.fromJson({
+        'answer_ar': 'جواب',
+        'audit_event': audit,
+      });
+      expect(reply.auditNotPersistedText, unconfirmed);
+      expect(
+        AdvisorReply.fromJson(reply.toJson()).auditNotPersistedText,
+        unconfirmed,
+      );
+    }
+    for (final audit in [
+      {'persisted': false},
+      {'status': 'skipped'},
+    ]) {
+      expect(
+        AdvisorReply.fromJson({
+          'answer_ar': 'جواب',
+          'audit_event': audit,
+        }).auditNotPersistedText,
+        notSaved,
+      );
+    }
+    for (final audit in [null, {'persisted': true}]) {
+      expect(
+        AdvisorReply.fromJson({
+          'answer_ar': 'جواب',
+          'audit_event': audit,
+        }).auditNotPersistedText,
+        isNull,
+      );
+    }
+  });
+
   test('an answer without an advisory envelope still needs human review', () {
     final bare = AdvisorReply.fromJson({'answer_ar': 'x'});
     expect(bare.requiresHumanReview, isNull);
