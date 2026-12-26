@@ -145,19 +145,23 @@ BEGIN
             RAISE EXCEPTION 'drone_quality_record_withdrawn' USING ERRCODE = '23514';
         END IF;
     END IF;
-    -- A grant that ran out while this event waited (for the record above, or for the grants here) is
-    -- no longer held: the clock is read inside the query, after its own waits.
+    -- Wait for schema changes before taking the grant query's snapshot. A concurrent
+    -- REINDEX can still block that query after the table lock. Sample the server clock
+    -- once inside the query so expiry and the recorded event share the post-wait time.
     LOCK TABLE public.user_specialty_events IN ACCESS SHARE MODE;
-    -- The newest event of each specialty says whether it is held now.
-    SELECT max(newest.event_seq) INTO NEW.authority_event_seq
-      FROM (SELECT DISTINCT ON (specialty) event_seq, action, expires_at
-              FROM user_specialty_events
-             WHERE tenant_id = NEW.tenant_id AND user_id = NEW.actor_user_id
-               AND specialty = ANY (needed)
-             ORDER BY specialty, event_seq DESC) AS newest
-     WHERE newest.action = 'grant'
-       AND (newest.expires_at IS NULL OR newest.expires_at > clock_timestamp());
-    NEW.recorded_at := clock_timestamp();
+    WITH checked AS MATERIALIZED (SELECT clock_timestamp() AS checked_at),
+    newest AS (
+        SELECT DISTINCT ON (specialty) event_seq, action, expires_at
+          FROM user_specialty_events
+         WHERE tenant_id = NEW.tenant_id AND user_id = NEW.actor_user_id
+           AND specialty = ANY (needed)
+         ORDER BY specialty, event_seq DESC
+    )
+    SELECT checked_at, (SELECT max(event_seq) FROM newest
+                         WHERE action = 'grant'
+                           AND (expires_at IS NULL OR expires_at > checked_at))
+      INTO NEW.recorded_at, NEW.authority_event_seq
+      FROM checked;
     -- A recorder may always take back their own record.
     IF NEW.authority_event_seq IS NULL
        AND NOT (NEW.record_event = 'withdrawn' AND recorder = NEW.actor_user_id) THEN
