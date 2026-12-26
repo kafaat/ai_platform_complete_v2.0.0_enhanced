@@ -167,6 +167,7 @@ async def decision_post_json(
     requested_by: str | None = None,
     recorded_by: str | None = None,
     approver_authorization: str | None = None,
+    assertion: dict[str, str] | None = None,
     timeout_s: float = 20.0,
 ) -> dict[str, Any]:
     import httpx
@@ -178,7 +179,8 @@ async def decision_post_json(
             resp = await client.post(
                 url,
                 json=payload,
-                headers=decision_service_headers(
+                headers=(assertion or {})
+                | decision_service_headers(
                     tenant_id=tenant_id,
                     authorization=authorization,
                     reviewed_by=reviewed_by,
@@ -730,19 +732,44 @@ async def authorize_dispatch(
     )
 
 
+def can_sign_ledger_version() -> bool:
+    """The bearer decision-service already knows this caller by signs the word on a ledger row.
+    One too short for a signature vouches for nothing."""
+    return len(os.getenv("DECISION_SERVICE_TOKEN", "").strip()) >= 32
+
+
 async def create_execution_request(
     dispatch_authorization_id: str,
     payload: dict[str, Any],
     *,
     tenant_id: str | None = None,
     requested_by: str | None = None,
+    ledger_version: str | None = None,
 ) -> dict[str, Any]:
-    """WX-10.11a thin transport; decision-service owns authoritative persistence."""
+    """WX-10.11a thin transport; decision-service owns authoritative persistence.
+
+    ``ledger_version``: the version of its ledger row the platform has just found unchanged. It is
+    signed with the path, so it holds for this authorization, tenant and minute only.
+    """
+    path = f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
+    if ledger_version is None:
+        return await decision_post_json(
+            path, payload, tenant_id=tenant_id, requested_by=requested_by
+        )
+    from shared import water_ledger_version as ledger_versions
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    path = f"{path}?{ledger_versions.KEY}={ledger_version}"
+    assertion = tenant_assertion_headers(
+        key=os.getenv("DECISION_SERVICE_TOKEN", "").strip(),
+        key_id="current",
+        service=ledger_versions.SERVICE,
+        tenant_id=str(tenant_id),
+        method="POST",
+        path=path,
+    )
     return await decision_post_json(
-        f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
-        payload,
-        tenant_id=tenant_id,
-        requested_by=requested_by,
+        path, payload, tenant_id=tenant_id, requested_by=requested_by, assertion=assertion
     )
 
 

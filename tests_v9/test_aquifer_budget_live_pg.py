@@ -2460,12 +2460,18 @@ async def preopen(live, monkeypatch):
     from urllib.parse import urlencode
 
     import httpx
-    from api import farm_scope, platform_runtime
+    from api import decision_service_client, farm_scope, platform_runtime
     from api.routers import internal_service
     from fastapi import FastAPI
 
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
+    async def another_decisions_plan(plan_id, *, tenant_id=None):
+        """decision-service's answer for a plan that no ledger proposal made."""
+        assert (plan_id, tenant_id) == ("plan-test", str(live["tenant"]))
+        return {"decision_id": "dec-test", "dispatch_authorization_id": "dispatch-test"}
+
+    monkeypatch.setattr(decision_service_client, "get_execution_plan_state", another_decisions_plan)
     monkeypatch.setenv(farm_scope.FLAG, "on")
     monkeypatch.setattr(farm_scope, "_present", False)
     key = token_urlsafe(32)
@@ -2534,9 +2540,10 @@ async def preopen(live, monkeypatch):
     ):
         monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
 
-        async def verdict(subject=tenant, *, tamper=None):
+        async def verdict(subject=tenant, *, tamper=None, plan="plan-test"):
             query = urlencode(
-                {
+                ({"execution_plan_id": plan} if plan else {})
+                | {
                     "tenant_id": str(subject),
                     "water_preopen": "1",
                     "device_id": device,
@@ -2571,6 +2578,9 @@ async def test_automatic_preopen_rechecks_live_water_and_holds_an_unreserved_wel
     assert allowed.status_code == 200 and allowed.headers["cache-control"] == "no-store"
     assert allowed.json()["allowed"] is True
     assert allowed.json()["dispatch_authorization_id"] == "dispatch-test"
+    # An actuator that does not name the plan it claimed: whose opening it is, nobody can tell.
+    nameless = await verdict(plan=None)
+    assert (nameless.status_code, nameless.json()) == (503, {"detail": "water_preopen_unavailable"})
     await add_sample(3, datetime.now(UTC) - timedelta(seconds=1))
     changed = await verdict()
     assert changed.json() == {
@@ -2581,6 +2591,7 @@ async def test_automatic_preopen_rechecks_live_water_and_holds_an_unreserved_wel
         "duration_ms": 60_000,
         "execution_request_id": "exec-test",
         "dispatch_authorization_id": "dispatch-test",
+        "execution_plan_id": "plan-test",
         "reason": "water_salinity_gate_blocked",
     }
     await admin.execute(

@@ -291,11 +291,16 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
     notes = ledger_notes_from_decision(latest_row.get("decision")) if latest_row else None
     status = applied_water_status(notes) if notes is not None else None
     if status == APPLIED_WATER_RECORDED:
+        from api.water_ledger_compute import last_entry_day
+
         chain = await conn.fetch(
             "SELECT ledger_date, depletion_mm, decision FROM water_ledger "
-            "WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2",
+            "WHERE field_id = $1 AND ledger_date <= $3 "
+            "AND (ledger_date < $3 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) "
+            "ORDER BY ledger_date DESC LIMIT $2",
             field_id,
             LEDGER_CHAIN_WINDOW,
+            last_entry_day(),
         )
         status = ledger_chain_applied_water_status([dict(r) for r in chain])
     if (
@@ -430,7 +435,8 @@ _LEDGER_ROWS_SQL = (
     " irrigation_reported_by,"
     " irrigation_source, etc_mm, rain_mm, rain_source, rain_provenance, irrigation_mm, taw_mm,"
     " raw_mm, confidence"
-    " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2"
+    " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"
+    " ORDER BY ledger_date DESC LIMIT $2"
 )
 
 #: The end of water that nobody saw stop: after every entry, and a time every driver can read.
@@ -479,6 +485,21 @@ def starts_itself(row) -> bool:
     """Does the worker's ``row`` owe nothing to the balance before it, so far as it says?"""
     notes = ledger_notes_from_decision(row["decision"]) or []
     return _BOOTSTRAP_NOTE in notes or CALIBRATED_ANCHOR_NOTE in notes or stated_over(row)
+
+
+def _water_after_balance(row) -> list[str]:
+    """The water a person put on a day after they had stated its balance: it is not in the figure,
+    and the next day starts from the figure alone. Rain counts like irrigation; a day's rain that
+    was corrected afterwards does too, as nobody said which amount the balance knew."""
+    from api.water_ledger_inputs import stored_rain_provenance
+
+    names = []
+    if row["irrigation_reported_by"] is not None:
+        names.append(f"irrigation_reported_after_balance:{row['ledger_date']}")
+    stated = (stored_rain_provenance(row) or {}).get("stated_at")
+    if stated and row["rain_mm"] and _dt.datetime.fromisoformat(stated) > row["created_at"]:
+        names.append(f"rain_reported_after_balance:{row['ledger_date']}")
+    return names
 
 
 def ledger_anchor(
@@ -547,8 +568,7 @@ def ledger_anchor(
         elif _legacy_as_applied(row):
             rests = False
         else:
-            if row["irrigation_reported_by"] is not None:
-                missing.append(f"irrigation_reported_after_balance:{day}")
+            missing += _water_after_balance(row)
             if rests:
                 return day, row["created_at"], missing
     return None, None, missing
@@ -705,6 +725,24 @@ class _Balance:
         after = min(d for d in self.balance_days if d > run["day"])
         return self._persons(self.days[after]) or run["ended"] <= self._day_starts(after)
 
+    def _rain_known(self, row, day_ends: _dt.datetime) -> _dt.datetime | None:
+        """When the rain of this row was known: as a person stated it, or once the day of a gauge
+        was over. ``None``: no rain, a model's, an older entry that kept no time, or a gauge's on a
+        day whose balance a person stated: the worker writes there no more, so they came after it.
+        """
+        from api.water_ledger_inputs import (
+            RAIN_SOURCE_FIELD_MEASURED,
+            RAIN_SOURCE_STATION_OBSERVED,
+            stored_rain_provenance,
+        )
+
+        if not row["rain_mm"]:
+            return None
+        if row["rain_source"] in (RAIN_SOURCE_STATION_OBSERVED, RAIN_SOURCE_FIELD_MEASURED):
+            return None if self._persons(row) else day_ends
+        stated = (stored_rain_provenance(row) or {}).get("stated_at")
+        return min(_dt.datetime.fromisoformat(stated), day_ends) if stated else None
+
     def reports_not_reached(self) -> list[str]:
         """Days whose reported water is in a row the newest balance does not rest on."""
         out = []
@@ -712,12 +750,20 @@ class _Balance:
             if day > self.today:
                 continue
             day_ends = self._day_starts(day + _dt.timedelta(days=1))
-            if self._persons(row) and row["irrigation_reported_by"] is not None:
+            names = _water_after_balance(row) if self._persons(row) else []
+            rain = self._rain_known(row, day_ends)
+            if (
+                rain is not None
+                and f"rain_reported_after_balance:{day}" not in names
+                and not self.followed(day, rain)
+                and not self.reaches(day, rain)
+            ):  # a balance dated ahead was stated before this rain
+                out.append(f"rain_not_in_balance:{day}")
+            if names:
                 # Reported after that day's balance, and an entry dated ahead was stated before
                 # the day was over. (The rows since the anchor are in ``missing``.)
-                name = f"irrigation_reported_after_balance:{day}"
-                if not self.followed(day, day_ends) and name not in self.missing:
-                    out.append(name)
+                if not self.followed(day, day_ends):
+                    out += [name for name in names if name not in self.missing]
             elif f"{ENTRY_ORDER_NOT_KEPT}:{day}" in self.missing:
                 continue  # named already
             elif row["irrigation_mm"] and (
@@ -758,6 +804,8 @@ _HOLD_REASON_AR = {
         "الاستنزاف وغيرَ محسوبٍ فيه"
     ),
     "irrigation_reported_after_balance": "سُجِّل ريٌّ ليوم {day} بعد إدخال استنزافه، فهو ليس محسوباً فيه",
+    "rain_reported_after_balance": "سُجِّل مطرُ يوم {day} أو صُحِّح بعد إدخال استنزافه، فقد لا يكون محسوباً فيه",
+    "rain_not_in_balance": "المطرُ المسجَّل ليوم {day} ليس في الاستنزاف الحاليّ",
     "irrigation_reported_not_in_balance": "الريُّ المسجَّل ليوم {day} ليس في الاستنزاف الحاليّ",
     NOT_RECOMPUTED: (
         "تغيّر ماءُ يوم {day} أو رصيدُ يومٍ قبله ولم يُعَد حسابُ يوم {day} عليه. يُعاد في دورة "
@@ -766,6 +814,14 @@ _HOLD_REASON_AR = {
 }
 _WATER_NOT_IN_BALANCE = "water_not_in_balance"
 _WATER_NOT_IN_BALANCE_AR = "ماءٌ مسجَّل لا يثبت أنّه محسوبٌ في الاستنزاف"
+
+
+async def _ledger_until_tomorrow(conn, field_id):
+    """The field's ledger, newest first, without a day dated later than an entry may be: a mistyped
+    year would otherwise stand as the newest balance and answer for the water of today."""
+    from api.water_ledger_compute import last_entry_day
+
+    return await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW, last_entry_day())
 
 
 def marked_days(rows) -> list[str]:
@@ -835,7 +891,7 @@ async def applied_water_hold(conn, field_id, status) -> dict | None:
     if status == APPLIED_WATER_RECORDED:
         return None
     names = (await provisional_automatic_runs(conn, field_id))["blocking"]
-    names = names or marked_days(await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW))
+    names = names or marked_days(await _ledger_until_tomorrow(conn, field_id))
     if not names:
         return None
     found = await conn.fetch("SELECT name FROM fields WHERE field_id = $1", field_id)
@@ -864,7 +920,7 @@ async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
     from api import irrigation_closed_loop_runtime as loop
     from api.water_ledger_compute import ledger_timezone, ledger_today, skipped_days_runs
 
-    rows = await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW)
+    rows = await _ledger_until_tomorrow(conn, field_id)
     kept = await conn.fetch(_REPORT_TIMES_SQL, field_id, REPORT_TIMES_SETTING)
     since = kept[0]["created_at"] if kept else None
     between = await skipped_days_runs(conn, field_id, rows)
@@ -952,11 +1008,16 @@ def ledger_chain_forecast_rain(rows, *, auto_created_by: str = AUTO_CREATED_BY) 
 
 async def resolve_forecast_rain_in_chain(conn, field_id) -> dict | None:
     """:func:`ledger_chain_forecast_rain` over the field's ledger chain window."""
+    from api.water_ledger_compute import last_entry_day
+
     chain = await conn.fetch(
         "SELECT ledger_date, depletion_mm, decision, created_by, rain_source, rain_mm, taw_mm "
-        "FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2",
+        "FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3 "
+        "AND (ledger_date < $3 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) "
+        "ORDER BY ledger_date DESC LIMIT $2",
         field_id,
         LEDGER_CHAIN_WINDOW,
+        last_entry_day(),
     )
     return ledger_chain_forecast_rain([dict(r) for r in chain])
 

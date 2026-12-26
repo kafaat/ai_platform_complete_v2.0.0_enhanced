@@ -1288,6 +1288,10 @@ async def test_water_preopen_accepts_only_a_matching_owner_verdict(
             "automatic_run_evidence_changed",
         ),
         ({"allowed": False, "reason": "automatic_run_not_in_force"}, "automatic_run_not_in_force"),
+        (
+            {"allowed": False, "reason": "water_ledger_decision_not_current"},
+            "water_ledger_decision_not_current",
+        ),
         # An answer about another opening, or one that does not say which, opens nothing.
         ({"allowed": True, "reason": None, "run_opening": 2}, "water_preopen_unavailable"),
         ({"allowed": True, "reason": None, "run_opening": None}, "water_preopen_unavailable"),

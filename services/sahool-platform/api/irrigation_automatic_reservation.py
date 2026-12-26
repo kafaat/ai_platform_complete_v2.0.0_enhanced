@@ -192,6 +192,7 @@ SELECT 2, u.other, u.plan_id, CASE WHEN u.known_at IS NULL THEN 'unbooked' ELSE 
                            WHERE l.field_id = r.field_id AND l.depletion_mm IS NOT NULL
                              AND l.created_by IS DISTINCT FROM $4
                              AND COALESCE(l.decision, '') <> ALL($5::text[])
+                             AND l.ledger_date <= (now() AT TIME ZONE $7)::date + 1
                              AND l.created_at >= x.ended) END AS known_at
           FROM as_applied_irrigation_runs r
           JOIN LATERAL (
@@ -217,7 +218,8 @@ SELECT 2, s.other, s.plan_id, CASE WHEN s.known_at IS NULL THEN 'unbooked' ELSE 
                    AND l.created_by IS DISTINCT FROM $4
                    AND COALESCE(l.decision, '') <> ALL($5::text[])
                    AND l.created_at >= e.occurred_at
-                   AND l.ledger_date >= (upper(r.active_interval) AT TIME ZONE $7)::date) AS known_at
+                   AND l.ledger_date BETWEEN (upper(r.active_interval) AT TIME ZONE $7)::date
+                                         AND (now() AT TIME ZONE $7)::date + 1) AS known_at
           FROM irrigation_resource_reservations r
           JOIN irrigation_resource_reservation_events e
             ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
@@ -293,6 +295,7 @@ SELECT EXISTS (
        > $4::float8 * COALESCE((SELECT l.et0_mm FROM water_ledger l
                                  WHERE l.field_id = $2 AND l.et0_mm IS NOT NULL
                                    AND l.ledger_date >= ($3::timestamptz)::date - 1
+                                   AND l.ledger_date <= $5::date
                                  ORDER BY l.ledger_date DESC LIMIT 1), 0)
 """
 # The field's opened runs whose volume no balance has booked.
@@ -318,6 +321,7 @@ SELECT l.ledger_date, l.depletion_mm::float8 AS depletion_mm, l.created_at AS st
   FROM water_ledger l
  WHERE l.field_id = $1 AND l.depletion_mm IS NOT NULL AND l.created_at < $2
    AND l.ledger_date >= ($2::timestamptz AT TIME ZONE $3)::date
+   AND l.ledger_date <= (now() AT TIME ZONE $3)::date + 1
    AND l.created_by IS DISTINCT FROM $4 AND COALESCE(l.decision, '') <> ALL($5::text[])
  ORDER BY l.ledger_date DESC LIMIT 1
 """
@@ -1331,12 +1335,42 @@ async def effective_rain_since(
     conn: Any, *, tenant_id: str, field_id: str, decided_at: Any
 ) -> bool:
     """Whether it rained on the field, enough to count, since the decision was made."""
+    from api.water_ledger_compute import last_entry_day
+
     return await conn.fetchval(
         _EFFECTIVE_RAIN_SINCE_SQL,
         UUID(tenant_id),
         field_id,
         _instant(decided_at) - _PLAN_CLOCK_SKEW,  # decision-service's clock
         automatic_run.EFFECTIVE_RAIN_ET0_SHARE,
+        last_entry_day(),
+    )
+
+
+async def field_water_changed_since(
+    conn: Any,
+    *,
+    tenant_id: str,
+    field_id: str,
+    since: Any,
+    own_plan_id: str | None = None,
+    device_id: str = "",
+) -> str | None:
+    """The name of what was done to the field's water, or stated about it, since ``since``."""
+    from api.irrigation_closed_loop_runtime import _NEVER_SENT_STATUSES, OPEN_COMMANDS
+    from api.water_ledger_auto import AUTO_CREATED_BY
+
+    return await conn.fetchval(
+        _FIELD_WATER_SINCE_SQL,
+        UUID(tenant_id),
+        field_id,
+        _instant(since) - _PLAN_CLOCK_SKEW,  # decision-service's clock
+        own_plan_id,
+        sorted(OPEN_COMMANDS),
+        device_id,
+        list(_NEVER_RAN_DELIVERY_STATES),
+        _NEVER_SENT_STATUSES,
+        AUTO_CREATED_BY,
     )
 
 
@@ -1354,9 +1388,6 @@ async def refuse_changed_field_water(
     Asked for every field, with or without a well. The run's own openings are part of the dose.
     Raises ``AutomaticReservationRefused`` with the name of what the decision could not have known.
     """
-    from api.irrigation_closed_loop_runtime import _NEVER_SENT_STATUSES, OPEN_COMMANDS
-    from api.water_ledger_auto import AUTO_CREATED_BY
-
     await _refuse_a_second_dose(
         conn,
         tenant_id=tenant_id,
@@ -1366,17 +1397,13 @@ async def refuse_changed_field_water(
         now=now,
         own_plan_id=plan["execution_plan_id"],
     )
-    since = await conn.fetchval(
-        _FIELD_WATER_SINCE_SQL,
-        UUID(tenant_id),
-        plan["field_id"],
-        _instant(plan["decided_at"]) - _PLAN_CLOCK_SKEW,  # decision-service's clock
-        plan["execution_plan_id"],
-        sorted(OPEN_COMMANDS),
-        device_id,
-        list(_NEVER_RAN_DELIVERY_STATES),
-        _NEVER_SENT_STATUSES,
-        AUTO_CREATED_BY,
+    since = await field_water_changed_since(
+        conn,
+        tenant_id=tenant_id,
+        field_id=plan["field_id"],
+        since=plan["decided_at"],
+        own_plan_id=plan["execution_plan_id"],
+        device_id=device_id,
     )
     if since:
         raise AutomaticReservationRefused(since)
@@ -1554,10 +1581,13 @@ async def execute_dispatch_authorization(
 
     With the flags off, or for a CLOSE/stop, this is the owner call and nothing else. The
     reservation is committed before the call and no connection is held while it runs. A sealed run
-    starts here, with its first opening; ``run_live_automatic_runs`` asks for the later ones.
+    starts here, with its first opening; ``run_live_automatic_runs`` asks for the later ones. A
+    proposal of the daily bridge is first compared with the ledger row it was read from.
     """
     from api.decision_service_client import create_execution_request
+    from api.water_decision_bridge import checked_ledger_version, refused_meanwhile
 
+    vouched = await checked_ledger_version(dispatch_authorization_id, request, user=user)
     held, flags = None, []
     if (
         automatic_run.automatic_runner_enabled()
@@ -1595,6 +1625,7 @@ async def execute_dispatch_authorization(
             request,
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             requested_by=user.user_id,
+            **({"ledger_version": vouched} if vouched else {}),
         )
     except HTTPException as exc:
         if held is not None:
@@ -1606,7 +1637,7 @@ async def execute_dispatch_authorization(
             raise HTTPException(
                 status_code=503, detail="decision-service execution unavailable"
             ) from exc
-        raise
+        raise refused_meanwhile(exc)  # noqa: B904 — the owner's own answer, in words
     if held is not None:
         return {**result, "water_reservation": held.evidence}
     if flags:

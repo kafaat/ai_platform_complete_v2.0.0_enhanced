@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from fractions import Fraction
 from typing import Annotated, Any
@@ -1790,11 +1790,11 @@ def manual_canonical_snapshot(
     canonical: dict, season_id: str, declared_season_id: str, max_age_hours: float
 ) -> dict:
     """Bind the manual window to the already resolved canonical ledger and active season."""
+    from api.water_ledger_compute import ledger_day_start
+
     canonical = dict(canonical)
-    canonical["valid_until"] = (
-        datetime.combine(date.fromisoformat(canonical["ledger_date"]), time.min, tzinfo=UTC)
-        + timedelta(hours=max_age_hours)
-    ).isoformat()
+    begun = ledger_day_start(date.fromisoformat(canonical["ledger_date"])).astimezone(UTC)
+    canonical["valid_until"] = (begun + timedelta(hours=max_age_hours)).isoformat()
     if season_id != declared_season_id or canonical["season_id"] != season_id:
         raise ValueError("manual_season_changed")
     return canonical

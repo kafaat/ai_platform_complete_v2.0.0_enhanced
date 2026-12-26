@@ -42,7 +42,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
-from api.water_ledger_compute import LEDGER_SELECT_COLS, row_to_ledger_entry
+from api.water_ledger_compute import LEDGER_SELECT_COLS, last_entry_day, row_to_ledger_entry
 from api.water_twin import DayPlan, compare_scenarios, delay_irrigation, scale_irrigation
 from api.water_twin_seed import (
     join_sensor_with_ledger_seed,
@@ -238,9 +238,12 @@ async def field_water_twin(
                 )
                 rows = await conn.fetch(
                     f"SELECT {LEDGER_SELECT_COLS} FROM water_ledger "
-                    "WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2",
+                    "WHERE field_id = $1 AND ledger_date <= $3 "
+                    "AND (ledger_date < $3 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) "
+                    "ORDER BY ledger_date DESC LIMIT $2",
                     field_id,
                     req.recent_days_window,
+                    last_entry_day(),
                 )
                 # SOIL-MOISTURE-UNIT-IDENTITY-01: قراءةُ الحسّاس تُقارَن بالدفتر ولا تحكمه.
                 sensor_reading = await field_context._latest_soil_moisture(conn, field_id)
