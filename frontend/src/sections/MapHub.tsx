@@ -541,6 +541,10 @@ function MapHubCore() {
   const imageryRefreshKeyRef = useRef<string>('');
   // الحقل المعروض الآن (null بعد تفكيك المكوّن): ردٌّ متأخّر لحقلٍ آخر لا يكتب فوق حالته.
   const shownFieldRef = useRef<string | null>(null);
+  // Every run followed for one person on this page holds the same token. Leaving the page or the
+  // account voids it, and so ends all of them.
+  const backfillPollTokenRef = useRef(0);
+  useEffect(() => () => { backfillPollTokenRef.current += 1; }, [drawingOwnerScope]);
   const twoYearTimeline = useMemo(() => summarizeTwoYearTimeline(timelineImageryDates), [timelineImageryDates]);
   const imageryTimelineScrollRef = useRef<HTMLDivElement>(null);
 
@@ -932,7 +936,7 @@ function MapHubCore() {
     // Another field may be on screen: the run is still followed, quietly, so that coming back finds
     // it as it is. Leaving the page or the account ends it.
     const owner = currentOwnerRef.current;
-    const following = () => shownFieldRef.current !== null && currentOwnerRef.current === owner;
+    const pollToken = backfillPollTokenRef.current;
     // Kept for its own field and account whatever is on screen: a run that ends meanwhile is not
     // found "running" on return.
     const statusKey = JSON.stringify([owner, pollFieldId]);
@@ -1024,9 +1028,9 @@ function MapHubCore() {
         let lastStatus = 'planned';
         let transientErrors = 0;
         for (let attempt = 0; attempt < 80; attempt += 1) {
-          if (!following()) break;
+          if (backfillPollTokenRef.current !== pollToken) break;
           await sleep(attempt < 6 ? 2500 : 5000);
-          if (!following()) break;
+          if (backfillPollTokenRef.current !== pollToken) break;
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
