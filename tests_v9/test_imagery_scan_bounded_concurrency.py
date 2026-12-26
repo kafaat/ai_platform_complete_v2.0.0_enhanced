@@ -324,6 +324,25 @@ def test_only_a_finite_observed_number_is_an_approved_mean(core_on_path):
         assert mean(refused) is None, refused
 
 
+@pytest.mark.parametrize(("ahead", "kept"), [(0, True), (1, True), (2, False)])
+async def test_a_mean_dated_ahead_is_not_shown(core_on_path, monkeypatch, ahead, kept):
+    """Raster's clock may be a day ahead; later than that would keep every real image out."""
+    from datetime import date, timedelta
+
+    from api import imagery_automation as imagery
+
+    day = date.today() + timedelta(days=ahead)
+    product = {**_image()["indicator_product"], "provenance": {"acquisition_datetime": f"{day}"}}
+
+    async def grid(*_args, index, **_kwargs):
+        return _image(index=index, indicator_product=product)
+
+    monkeypatch.setattr(imagery, "get_indicator_grid", grid)
+    field = imagery.TrackedField(field_id="f1", bbox=[44, 15, 45, 16], tenant_id="t")
+    shown = await imagery.ImageryAutomation()._shown_mean(field, "ndmi", [])
+    assert shown == ((0.5, day, 3) if kept else None)
+
+
 async def test_an_answer_ends_the_count_of_requests_without_one(core_on_path, monkeypatch, caplog):
     import httpx
     from api import imagery_automation as imagery

@@ -62,6 +62,22 @@ async def archived_days(
     return seen
 
 
+async def is_absent(field_id, index, window, since, before) -> bool:
+    """May a caller withdraw the value it keeps, once no point was found? Only when every day it
+    asked about was looked at, and no image of theirs is on its way back or failed on it."""
+    import db_persist
+
+    if window is None or window["truncated"]:
+        return False
+    tenant = raster_security_context.REQ_TENANT.get()
+    try:
+        return not await db_persist.has_unpublished_asset(
+            field_id, index, tenant_id=tenant, since=since, before=before
+        )
+    except ConnectionError as e:
+        raise HTTPException(503, "raster_lookup_failed") from e
+
+
 async def read_points(field_id, index, days, grid, latest, read, validated, discovered):
     """The points of ``days``, how many days were read and refused as a current NDVI, and which
     images could not be read.
