@@ -1117,7 +1117,7 @@ async def test_a_note_on_today_does_not_stop_todays_balance(monkeypatch):
 
 async def test_figures_without_water_or_balance_on_today_give_way_to_the_worker(monkeypatch):
     """As on a day the worker had already computed: the registry names what it writes over."""
-    said = {"et0_mm": 1.0, "kc": 0.11, "etc_mm": 0.11, "deficit_mm": 77.0, "confidence": 0.99}
+    said = {"et0_mm": 1.0, "kc": 0.11, "etc_mm": 0.11, "deficit_mm": 77.0}
     after = []
     for worker_first in (False, True):
         async with Live(monkeypatch) as live:
@@ -1132,6 +1132,58 @@ async def test_figures_without_water_or_balance_on_today_give_way_to_the_worker(
             assert row["stage"] != "ripening" and row["rain_mm"] == 3.0
             after.append((row["decision"], row["rain_mm"], *(row[key] for key in said)))
     assert after[0] == after[1] and "do not irrigate" not in after[0][0]
+
+
+@pytest.mark.parametrize("first", ["nothing", "note", "report", "worker", "persons_water"])
+@pytest.mark.parametrize("beside", [{}, {"stage": "tillering"}, {"irrigation_mm": 9.0}], ids=str)
+async def test_a_confidence_without_a_balance_is_refused_whoever_came_first(
+    monkeypatch, first, beside
+):
+    """Else a person's 0.99 stands beside a balance they did not state, under the worker's name."""
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        if first == "note":
+            await live.post(stage="ripening")
+        elif first == "report":
+            await live.report(4.0)
+        elif first == "worker":
+            await live.worker()
+        elif first == "persons_water":
+            await live.post(irrigation_mm=4.0, stage="ripening")
+        before = await live.today_row()
+        with pytest.raises(HTTPException) as refused:
+            await live.post(confidence=0.99, **beside)
+        assert refused.value.status_code == 409
+        assert refused.value.detail["error"] == "confidence_without_balance"
+        after = await live.today_row()
+        assert (after and dict(after)) == (before and dict(before))
+
+
+async def test_a_person_does_not_erase_the_workers_confidence(monkeypatch):
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        before = await live.today_row()
+        assert before["confidence"] is not None
+        with pytest.raises(HTTPException) as refused:
+            await live.post(stage="tillering", confidence=None)
+        assert refused.value.detail["error"] == "confidence_without_balance"
+        assert dict(await live.today_row()) == dict(before)
+
+
+async def test_a_confidence_on_a_balance_the_person_stated_is_kept(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.post(stage="tillering", confidence=None)  # says nothing, so nothing to refuse
+        await live.post(depletion_mm=12.0)
+        await live.post(confidence=0.8)
+        row = await live.today_row()
+        assert (row["created_by"], row["depletion_mm"], row["confidence"]) == (
+            live.farmer,
+            12.0,
+            0.8,
+        )
 
 
 @pytest.mark.parametrize("stated", [{"irrigation_mm": 5.0}, {"depletion_mm": 12.0}])

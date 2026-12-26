@@ -111,6 +111,37 @@ async def _refuse_less_than_booked(conn, user, field_id: str, norm: dict, column
         )
 
 
+async def _refuse_confidence_without_balance(conn, user, field_id: str, norm, columns) -> None:
+    """A confidence is a person's word on a balance they stated, now or earlier on that day.
+
+    On the worker's row it would relabel the worker's balance. On a day without a row, a note
+    opens the day for the worker, and the confidence would stand there under the worker's name.
+    The answer is the same whichever of the two came first. The caller holds the field lock.
+    """
+    if "confidence" not in columns or norm["depletion_mm"] is not None:
+        return
+    day = await conn.fetchval(
+        "SELECT CASE WHEN created_by = $4 THEN 'worker' WHEN depletion_mm IS NOT NULL"
+        " THEN 'stated' END FROM water_ledger WHERE tenant_id=$1::uuid"
+        " AND field_id=$2 AND ledger_date=$3 FOR UPDATE",
+        str(user.tenant_id),
+        field_id,
+        norm["ledger_date"],
+        AUTO_CREATED_BY,
+    )
+    if day == "worker" or (day != "stated" and norm["confidence"] is not None):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "confidence_without_balance",
+                "message_ar": (
+                    "الثقة تصف رصيداً يذكره صاحبها. أدخِل معها استنزاف اليوم المقيس، "
+                    "أو أرسِل القيد بلا ثقة."
+                ),
+            },
+        )
+
+
 @router.post("/api/v1/fields/{field_id}/water-ledger")
 async def upsert_water_ledger(
     req: WaterLedgerUpsertRequest,
@@ -150,18 +181,7 @@ async def upsert_water_ledger(
             await _assert_field_in_tenant(conn, field_id)
             await keep_report_times(conn, field_id)
             before = await day_before_entry(conn, field_id=field_id, entry=norm, columns=columns)
-            # day_before_entry holds the same field lock as the worker. A person
-            # can state a new balance with their confidence, not relabel the worker's.
-            if "confidence" in columns and norm["depletion_mm"] is None:
-                writer = await conn.fetchval(
-                    "SELECT created_by FROM water_ledger WHERE tenant_id=$1::uuid "
-                    "AND field_id=$2 AND ledger_date=$3 FOR UPDATE",
-                    str(user.tenant_id),
-                    field_id,
-                    norm["ledger_date"],
-                )
-                if writer == AUTO_CREATED_BY:
-                    raise HTTPException(409, "worker confidence requires a stated manual balance")
+            await _refuse_confidence_without_balance(conn, user, field_id, norm, columns)
             await conn.execute(
                 LEDGER_UPSERT_SQL,
                 str(user.tenant_id),
@@ -189,7 +209,7 @@ async def upsert_water_ledger(
                 conn, field_id=field_id, entry=norm, columns=columns, before=before
             )
     except HTTPException:
-        raise  # 404 (حقل خارج المستأجِر) و409 (أقلّ من المقيس) يصعدان كما هما
+        raise  # 404 (حقل خارج المستأجِر) و409 (أقلّ من المقيس، أو ثقةٌ بلا رصيد) يصعدان كما هما
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق (لا ادّعاء حفظ)
         raise _db_unavailable("حفظ قيد الدفتر", e) from e
     return {

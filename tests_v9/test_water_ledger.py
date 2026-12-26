@@ -434,12 +434,11 @@ def test_manual_input_cannot_claim_reserved_worker_provenance():
 
 
 async def test_confidence_only_cannot_relabel_worker_balance(wl_mod, monkeypatch):
-    from api.water_ledger_auto import AUTO_CREATED_BY
     from fastapi import HTTPException
 
     class Conn(_FakeConn):
         async def fetchval(self, sql, *args):
-            return AUTO_CREATED_BY if "SELECT created_by FROM water_ledger" in sql else 1
+            return "worker" if "FROM water_ledger" in sql else 1
 
     conn = Conn()
     monkeypatch.setattr(wl_mod.platform_runtime, "_DB_POOL", object(), raising=True)
