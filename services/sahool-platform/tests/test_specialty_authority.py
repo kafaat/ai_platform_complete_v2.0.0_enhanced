@@ -88,8 +88,15 @@ def test_same_actor_is_the_decision_service_predicate():
 # ─── specialty ───────────────────────────────────────────────────────────────────────
 
 
-def test_vocabulary_matches_v317_check():
-    sql = (ROOT / "migrations" / "v317_user_specialty_grants.sql").read_text(encoding="utf-8")
+def test_vocabulary_matches_the_check_in_force():
+    # v336 (ADR-0061) wrote v317's list again with two names more; no later file touches it.
+    writers = [
+        path.name
+        for path in sorted((ROOT / "migrations").glob("v*.sql"))
+        if ".down." not in path.name and "specialty IN (" in path.read_text(encoding="utf-8")
+    ]
+    assert writers == ["v317_user_specialty_grants.sql", "v336_drone_quality_records.sql"]
+    sql = (ROOT / "migrations" / writers[-1]).read_text(encoding="utf-8")
     listed = re.search(r"specialty IN \(([^)]*)\)", sql).group(1)
     assert set(re.findall(r"'([a-z_]+)'", listed)) == set(sa.SPECIALTIES)
 

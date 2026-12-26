@@ -132,6 +132,7 @@ def build_payload(
     processing_job_id: str | None,
     cog_uri: str | None,
     field_coverage: dict[str, Any] | None = None,
+    source_format: str | None = None,
 ) -> dict[str, Any] | None:
     """The ``PublishedObservationV1`` body for one published asset, or ``None`` when the asset
     cannot be a canonical observation (no tenant, scene, acquisition time or finite mean, or its
@@ -170,6 +171,8 @@ def build_payload(
                 "valid_pixel_ratio": valid_ratio,
                 "field_coverage": field_coverage,
                 "cloud_pct": cloud,
+                # A drone image is offered once, before anyone can have inspected it (ADR-0061).
+                "source": source_format,
             },
             qa_mask_version,
         ),

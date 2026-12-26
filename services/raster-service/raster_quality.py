@@ -72,8 +72,12 @@ def pixel_quality(layer: dict, value: float | None) -> dict:
     """Quality metadata for a single sampled indicator pixel."""
     if value is None:
         return {"confidence": 0.0, "quality": "nodata", "reason": "nodata_or_cloud_masked"}
+    from drone_quality import is_drone
+
+    # Nothing measures cloud in a drone image: a stored share of 0 is no quality (ADR-0061).
     q = quality_from_cloud_pct(
-        layer.get("cloud_pct"), masked=bool(layer.get("cloud_mask_applied", True))
+        None if is_drone(layer) else layer.get("cloud_pct"),
+        masked=bool(layer.get("cloud_mask_applied", True)),
     )
     if q["quality"] == "unknown" and layer.get("provider") in ("cdse", "sentinelhub", "element84"):
         q["reason"] = "provider_known_but_pixel_qa_unavailable"
