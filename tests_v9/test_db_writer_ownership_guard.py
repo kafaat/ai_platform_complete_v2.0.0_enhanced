@@ -1063,3 +1063,24 @@ def test_snapshot_indexes_relevant_nodes_once_per_file(tmp_path, monkeypatch):
     assert reads == {"ledger::probe-service": [path]}
     assert dynamic == {path: 1}
     assert named == {"ledger": [path]}
+
+
+@pytest.mark.parametrize(
+    "imports,seen",
+    [
+        ("from sqlite3 import connect", False),
+        ("from aiosqlite import connect", False),
+        ("from psycopg.rows import dict_row", True),
+        ("from sqlite3 import connect\nfrom asyncpg import Connection", True),
+        ("from . import sqlite3", True),
+    ],
+)
+def test_an_import_from_a_driver_names_its_backend(tmp_path, monkeypatch, imports, seen):
+    root = _sandbox(
+        tmp_path,
+        monkeypatch,
+        contract=_OWNED_ELSEWHERE,
+        source=f'{imports}\nWRITE = "UPDATE ledger SET a=1"\n',
+    )
+    sites, _, excluded, _ = MOD._scan_snapshot(root, MOD.load_contract())
+    assert (bool(sites), bool(excluded)) == (seen, not seen)

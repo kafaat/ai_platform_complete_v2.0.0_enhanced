@@ -941,3 +941,36 @@ assert parallel[2][2] is None
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("end", ["os._exit, (9,)", "int, (9,)"], ids=["dies", "raises"])
+@pytest.mark.parametrize("mode", ["--generate", "--check"])
+def test_a_lost_worker_ends_the_command_without_an_answer(end, mode):
+    """Neither a partial mapping is written nor a green check printed."""
+    import subprocess
+
+    code = f"""
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import capability_mapping_engine as engine
+
+class Poison:  # unpickled by the worker only
+    def __reduce__(self):
+        return {end}
+
+engine.iter_files = lambda: iter([engine.ROOT / "AGENTS.md", Poison(), Poison()])
+engine.os.sched_getaffinity = lambda _pid: {{0, 1}}
+engine.write_outputs = engine.check_outputs = lambda _data: print("ANSWERED") or True
+raise SystemExit(engine.main([sys.argv[2]]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(ROOT / "scripts" / "ci"), mode],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode not in (0, 2), result.stdout + result.stderr
+    assert "ANSWERED" not in result.stdout and "capability_mapping_ok" not in result.stdout
+    assert ("BrokenProcessPool" in result.stderr) is ("_exit" in end), result.stderr[-900:]
