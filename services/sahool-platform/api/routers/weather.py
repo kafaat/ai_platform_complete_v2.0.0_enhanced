@@ -19,6 +19,7 @@ from core.authorization import Permission
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.platform_runtime import require_permission
 from api.routers.tasks import create_weather_task, relay_after_owner_write, weather_task_key
 from api.service_token_auth import _require_service_token
@@ -98,7 +99,7 @@ _WEATHER_RATE_LIMITS: dict[str, tuple[int, int]] = {
 }
 
 
-class WeatherTaskFromPlanRequest(BaseModel):
+class WeatherTaskFromPlanRequest(KeepsUndeclaredKeys):
     field_id: str = Field(..., min_length=1, max_length=80)
     lat: float = Field(..., ge=-90, le=90)
     lon: float = Field(..., ge=-180, le=180)
@@ -111,7 +112,7 @@ class WeatherTaskFromPlanRequest(BaseModel):
     notes: str | None = None
 
 
-class WeatherRecommendationFromPlanRequest(BaseModel):
+class WeatherRecommendationFromPlanRequest(KeepsUndeclaredKeys):
     field_id: str = Field(..., min_length=1, max_length=80)
     farm_id: str | None = None
     crop: str | None = None
@@ -2589,12 +2590,10 @@ async def weather_create_task_from_operation_plan(
 
     dry_run=true يعيد المسودة فقط ولا يكتب في قاعدة البيانات؛ للواجهة قبل «إنشاء مهمة».
     """
+    # A plan carries no receipt, so a body that cites advice saves nothing; a dry run saves nothing.
+    await refuse_unbound_advice(req, unless=req.dry_run)
     plan = await weather_operation_plan(
-        lat=req.lat,
-        lon=req.lon,
-        operations=req.operation,
-        hours=req.hours,
-        model=req.model,
+        lat=req.lat, lon=req.lon, operations=req.operation, hours=req.hours, model=req.model
     )
     top = plan.get("top_recommendation") or {}
     # G1: only a window the plan recommends and states safe becomes a task (a pending task,
@@ -2673,6 +2672,7 @@ async def weather_recommendation_from_operation_plan(
     user=Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ):
     """يحفظ توصية طقس تشغيلية في جدول recommendations أو يعيدها كـdry-run."""
+    await refuse_unbound_advice(req, unless=req.dry_run)
     plan = await weather_operation_plan(
         lat=req.lat,
         lon=req.lon,

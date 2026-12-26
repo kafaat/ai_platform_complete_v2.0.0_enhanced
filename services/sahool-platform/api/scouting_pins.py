@@ -24,6 +24,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from api.api_models import refuse_unbound_advice
+
 
 class IssueCategory(StrEnum):
     """فئات المشاكل الميدانيّة العامّة."""
@@ -448,6 +450,7 @@ async def create_scouting_pin(
     """
     if req.field_id != field_id:
         raise HTTPException(422, "معرّف الحقل لا يطابق المسار")
+    await refuse_unbound_advice(req)
     try:
         pin = make_pin(
             req.pin_id,
