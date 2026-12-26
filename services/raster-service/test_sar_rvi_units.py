@@ -173,6 +173,7 @@ def test_the_newest_radar_image_answers_whatever_name_it_is_stored_under(
     )
     assert mean == pytest.approx(means[answers], abs=1e-4)
     assert evidence["sufficient"] is sufficient
+    assert evidence["observed_at"] == (rvi_day if answers == "rvi" else sar_day)[:10]
 
 
 def test_the_other_image_of_the_day_answers_for_one_that_gives_no_mean(monkeypatch, tmp_path):
@@ -200,7 +201,7 @@ def test_a_radar_pair_has_no_grid_of_the_index(tmp_path):
     layer = _image(_sar_cog(tmp_path / "s.tif", VV, VH, ("linear", "linear")), NEW)
     (lon,), (lat,) = transform("EPSG:32638", "EPSG:4326", [400020], [1769980])
     tile = (16, *tile_render._lonlat_to_tile(lon, lat, 16))
-    for name in ("rvi", "RVI"):
+    for name in ("rvi", "RVI", "sar", "SAR"):
         assert layer_lookup.grid_from_cog(layer, name, NEW, 4, objects) is None
         assert tile_render.render_tile_png(layer["cog_url"], *tile, name) is None
         assert tile_render.render_cog_thumbnail_png(layer["cog_url"], name) is None
@@ -218,6 +219,10 @@ def test_a_radar_pair_has_no_grid_of_the_index(tmp_path):
     assert layer_lookup.grid_from_cog(layer, "rvi", NEW, 4, objects)["stats"]["mean"] == 0.6
     assert tile_render.render_tile_png(single, *tile, "rvi")
     assert tile_render.render_cog_thumbnail_png(single, "rvi")
+    # A single band named SAR remains backscatter of unknown meaning, not RVI.
+    assert layer_lookup.grid_from_cog(layer, "sar", NEW, 4, objects) is None
+    assert tile_render.render_tile_png(single, *tile, "sar") is None
+    assert tile_render.render_cog_thumbnail_png(single, "sar") is None
 
 
 @pytest.mark.parametrize(
@@ -264,6 +269,7 @@ def test_a_radar_mean_needs_the_share_every_index_needs(
     else:
         assert result[name] == pytest.approx(EXPECTED, abs=1e-4)
         assert result["field_valid_pixel_ratio"] == 1.0
+        assert result["observed_at"] == NEW
 
 
 async def _with_ndvi(monkeypatch, radar, *, indices="ndvi,ndre,rvi"):

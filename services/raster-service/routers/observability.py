@@ -363,6 +363,7 @@ async def field_indices(
         "resolution_m": None,
     }
     coverage_val = None
+    radar_observed_at = None
     for idx in requested:
         # rvi رادارية: تُحسب من COG ثنائي النطاق (VV/VH) لا band واحد
         if idx in radar_names:  # ``sar`` names the image: its first band is power, not an index
@@ -384,6 +385,7 @@ async def field_indices(
             if m is not None:
                 observed_spacings.add(None)  # SAR helper returns a mean without grid metadata.
                 out["real_data"] = True
+                radar_observed_at = radar_observed_at or radar.get("observed_at")
             continue
         layer = await resolve_field_layer(
             field_id,
@@ -421,6 +423,7 @@ async def field_indices(
             coverage_val = (
                 round(sum(v is not None for v in cells) / len(cells), 4) if cells else None
             )
+    out["observed_at"] = out["observed_at"] or radar_observed_at
     if len(observed_spacings) == 1:
         out["resolution_m"] = observed_spacings.pop()
     out["field_coverage"] = coverage_val
