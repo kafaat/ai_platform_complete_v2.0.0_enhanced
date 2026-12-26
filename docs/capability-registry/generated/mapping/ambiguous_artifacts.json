@@ -4837,6 +4837,28 @@
     ]
   },
   {
+    "path": "services/raster-service/test_replaced_image.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-009",
+        "score": 10,
+        "signals": [
+          "content:cog",
+          "content:tilejson"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/raster-service/test_scene_cloud_unknown_never_clear.py",
     "kind": "tests",
     "candidates": [
@@ -7405,6 +7427,14 @@
           "content:forecast",
           "content:Weather forecast",
           "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]

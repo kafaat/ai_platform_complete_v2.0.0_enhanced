@@ -6,6 +6,9 @@ import numpy as np
 
 from tools.eo_acceptance import raster, stac
 
+# A product that is matched, so that only the changed metadata can refuse it.
+NAME = "S2A_MSIL2A_20250101T072311_N0511_R049_T38PMA_20250101T105906"
+
 
 class Review(unittest.TestCase):
     def test_grid(self):
@@ -16,11 +19,13 @@ class Review(unittest.TestCase):
                     meta = {key: v}
                     return {
                         ("c", "a"): {
+                            "id": NAME,
                             "properties": meta if scope == "properties" else {},
                             "assets": {"red": meta if scope == "asset" else {}},
                         }
                     }
 
+                self.assertTrue(stac.compare(scene([1]), scene([1]))["correctness_pass"])
                 self.assertFalse(stac.compare(scene([1]), scene([2]))["correctness_pass"])
 
     def test_mask(self):
@@ -45,9 +50,10 @@ class Review(unittest.TestCase):
 
     def test_native_cdse_radiometry_changes_block_catalog_parity(self):
         for key in ("raster:scale", "raster:offset", "file:checksum", "raster:data_type"):
-            a = {("c", "a"): {"assets": {"B04": {key: 1}}}}
-            b = {("c", "a"): {"assets": {"B04": {key: 2}}}}
+            a = {("c", "a"): {"id": NAME, "assets": {"B04": {key: 1}}}}
+            b = {("c", "a"): {"id": NAME, "assets": {"B04": {key: 2}}}}
             with self.subTest(key=key):
+                self.assertTrue(stac.compare(a, a)["correctness_pass"])
                 self.assertFalse(stac.compare(a, b)["correctness_pass"])
 
     def test_catalogue_footprint_and_cloud_changes_block_parity(self):
@@ -55,6 +61,6 @@ class Review(unittest.TestCase):
             {"geometry": {"type": "Point", "coordinates": [44, 14]}},
             {"properties": {"eo:cloud_cover": 95}},
         ):
-            self.assertFalse(
-                stac.compare({("c", "a"): {}}, {("c", "a"): update})["correctness_pass"]
-            )
+            one, changed = {("c", "a"): {"id": NAME}}, {("c", "a"): {"id": NAME, **update}}
+            self.assertTrue(stac.compare(one, one)["correctness_pass"])
+            self.assertFalse(stac.compare(one, changed)["correctness_pass"])

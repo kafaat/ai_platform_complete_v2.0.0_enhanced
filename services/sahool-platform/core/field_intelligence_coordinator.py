@@ -101,14 +101,22 @@ def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
     # rvi = مؤشّر الغطاء الراداري ([0,1]) — يُدمج كـSAR (مقاومة السحاب)
     for idx in ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"):
         if idx in sensing and sensing[idx] is not None:
+            item = sensing.get("index_evidence", {}).get(idx)
+            # Even a day-only acquisition belongs to its own index. Never
+            # replace it with a different sensor's more precise timestamp.
+            observed = sensing.get("observed_at")
+            coverage = sensing.get("field_coverage")
+            if item is not None:
+                observed = item.get("captured_at") or item.get("observed_at")
+                coverage = item.get("field_valid_pixel_ratio")
             signals.append(
                 SignalInput(
                     source=idx,
                     value=sensing[idx],
                     confidence="medium",
-                    observed_at=sensing.get("observed_at"),
+                    observed_at=observed,
                     spatial_resolution_m=sensing.get("resolution_m", 10.0),
-                    field_coverage=sensing.get("field_coverage"),
+                    field_coverage=coverage,
                 )
             )
 

@@ -52,6 +52,49 @@ def test_partial_cog_hole_and_valid_zero(tmp_path):
     )
 
 
+def test_a_radar_pixel_is_valid_only_where_it_gives_the_index(tmp_path):
+    """The two bands of a radar image were not counted, so none could ever be approved."""
+    import logging
+
+    from layer_lookup import _rvi_mean
+
+    def pair(name, arr, units=("linear", "linear"), mask=None, **profile):
+        path = raster(tmp_path / name, arr, **profile)
+        with rasterio.open(path, "r+") as src:
+            src.units = units
+            if mask is not None:
+                src.write_mask(mask)
+        return path
+
+    def counted(path):
+        measured = measure_field_coverage(path, polygon(rectangle(0, 0, 4, 4)), 1)
+        return measured and (measured["valid_pixels"], measured["field_pixels"])
+
+    arr = np.stack([np.full((4, 4), 0.1), np.full((4, 4), 0.02)]).astype("float32")
+    assert counted(pair("whole.tif", arr, nodata=-9999)) == (16, 16)
+    gaps = arr.copy()
+    gaps[0, 0, 0], gaps[1, 1, 1], gaps[1, 0, 0] = -9999, np.nan, np.nan
+    assert counted(pair("gaps.tif", gaps, nodata=-9999)) == (14, 16)
+    # Zeros written where there is no scene, and a power below zero, give no index.
+    empty = arr.copy()
+    empty[:, :3], empty[1, 3, 0] = 0, -0.001
+    path = pair("empty.tif", empty)
+    assert counted(path) == (3, 16)
+    part = measure_field_coverage(path, polygon(rectangle(1, 0, 6, 2)), 1)  # partly beyond it
+    assert (part["valid_pixels"], part["field_pixels"]) == (3, 10)
+    assert _rvi_mean("f", str(path), logging.getLogger("t")) == pytest.approx(0.6667)
+    # Neither do pixels the file itself masks, whatever they hold.
+    masked = arr.copy()
+    masked[1, 0] = 0.1
+    mask = np.full((4, 4), 255, dtype="uint8")
+    mask[0] = 0
+    path = pair("masked.tif", masked, mask=mask)
+    assert counted(path) == (12, 16)
+    assert _rvi_mean("f", str(path), logging.getLogger("t")) == pytest.approx(0.6667)
+    # Without a unit there is no index, so nothing to count; the same for a value with an alpha.
+    assert counted(pair("unknown.tif", arr, units=("", ""))) is None
+
+
 def test_alpha_and_multipolygon(tmp_path):
     arr = np.full((4, 4, 4), 255, dtype="uint8")
     arr[3, 0, 0] = 0

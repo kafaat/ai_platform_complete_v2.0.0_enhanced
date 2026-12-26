@@ -17,6 +17,8 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
+
 # أدوار الدليل (مجموعة مغلقة).
 EVIDENCE_INFORMATIONAL = "informational"
 EVIDENCE_SUPPORTING = "supporting"
@@ -25,6 +27,26 @@ EVIDENCE_DECISION_BLOCKING = "decision_blocking"
 # عتبات جودة المشهد الافتراضيّة لاعتماد NDVI حاجباً (قابلة للضبط عند الاستدعاء).
 DEFAULT_MAX_CLOUD_PCT = 20.0
 DEFAULT_MAX_NDVI_AGE_DAYS = 14.0
+
+
+def current_ndvi(
+    mean: float | None,
+    observed_on: date | None,
+    today: date | None = None,
+    *,
+    allow_clock_skew: bool = True,
+) -> float | None:
+    """The stored mean while it still speaks for the crop of today, else ``None``: an undated one
+    does not, nor one dated ahead (a day of clock difference apart). The age limit is that of the stress alert (``platform_runtime._CURRENT_NDVI``)."""
+    if (
+        type(mean) not in (int, float)
+        or not -1 <= mean <= 1
+        or not isinstance(observed_on, date)
+        or isinstance(observed_on, datetime)
+    ):
+        return None
+    age = ((today or date.today()) - observed_on).days
+    return mean if (-1 if allow_clock_skew else 0) <= age <= DEFAULT_MAX_NDVI_AGE_DAYS else None
 
 
 def classify_ndvi_evidence(

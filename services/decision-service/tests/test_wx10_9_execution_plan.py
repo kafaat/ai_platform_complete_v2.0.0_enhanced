@@ -34,7 +34,7 @@ async def _connect():
     return await asyncpg.connect(DB, statement_cache_size=0)
 
 
-async def _seed(*, state="approved", tenant=TENANT, approved_digest="auto"):
+async def _seed(*, state="approved", tenant=TENANT, approved_digest="auto", field_id=None):
     from persistence import decision_value_digest
 
     decision_id = "dec_" + uuid4().hex
@@ -47,14 +47,15 @@ async def _seed(*, state="approved", tenant=TENANT, approved_digest="auto"):
         await conn.execute(
             """INSERT INTO decision_record
                (decision_id,tenant_id,decision_type,stage,decision_value,review_state,
-                candidate_lineage_id,decision_value_digest)
-               VALUES ($1,$2::uuid,'crop_decision_candidate','candidate',$3::jsonb,$4,$5,$6)""",
+                candidate_lineage_id,decision_value_digest,field_id)
+               VALUES ($1,$2::uuid,'crop_decision_candidate','candidate',$3::jsonb,$4,$5,$6,$7)""",
             decision_id,
             tenant,
             json.dumps(value),
             state,
             lineage,
             digest,
+            field_id,
         )
         # A post-035 approval binds the version it approved; a NULL approved digest is legacy.
         await conn.execute(
@@ -332,13 +333,14 @@ def test_plan_state_says_what_was_approved_and_what_was_dispatched():
         record_execution_receipt,
     )
 
-    did, rid, lin = _run(_seed())
+    # Whole-field irrigation requires the approved field to match the valve target.
+    did, rid, lin = _run(_seed(field_id="z1"))
     plan_id = _run(_create(did, rid, lin))["execution_plan_id"]
     state = _run(get_execution_plan_state(tenant_id=TENANT, execution_plan_id=plan_id))
     assert state["target_zone_ids"] == ["z1"]
     assert state["required_resources"] == [{"type": "water"}]
     assert state["constraints"] == {"max_mm": 20}
-    assert "field_id" in state and "season_id" in state
+    assert state["field_id"] == "z1" and "season_id" in state
     # When the decision was made: a reservation refuses one made before the field's last run was known.
     assert datetime.fromisoformat(state["decided_at"]) <= datetime.now(UTC)
     assert state["dispatch_authorization_id"] is None and state["authorized_at"] is None

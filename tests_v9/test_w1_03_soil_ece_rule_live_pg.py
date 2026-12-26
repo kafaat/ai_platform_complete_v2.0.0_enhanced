@@ -125,8 +125,8 @@ async def _scenario(monkeypatch) -> dict:
         # A fresh, healthy NDVI scene: the state reaches auto unless salinity escalates it.
         await admin.execute(
             "INSERT INTO imagery_automation_fields (field_id, tenant_id, bbox_west, bbox_south,"
-            " bbox_east, bbox_north, last_image_date, last_ndvi_mean, last_ndvi_date)"
-            " VALUES ($1, $2::uuid, 44.1, 15.2, 44.3, 15.4, CURRENT_DATE, 0.7, CURRENT_DATE)",
+            " bbox_east, bbox_north, last_image_date, last_ndvi_mean, last_ndvi_date, geometry_version)"
+            " VALUES ($1, $2::uuid, 44.1, 15.2, 44.3, 15.4, CURRENT_DATE, 0.7, CURRENT_DATE, 1)",
             field,
             tenant,
         )

@@ -79,6 +79,9 @@ class SignalInput:
     forecast_at: str | None = None
     spatial_resolution_m: float | None = None
     field_coverage: float | None = None  # 0..1 (نسبة تغطية الحقل)
+    # False: the value no longer speaks for the field of today. Its date and age are still
+    # declared; it feeds no truth, and the rest of the state (Kc, ETc, salinity) stands.
+    current: bool = True
 
 
 @dataclass
@@ -289,6 +292,9 @@ def compose_field_state(
         signal_observations=observed,
     )
 
+    received = signals
+    signals = [s for s in received if s.current]
+    state.missing_signals += [f"{s.source} (not current)" for s in received if not s.current]
     by_source = {s.source: s for s in signals}
     truths: dict = {}
     prov: list = []
@@ -468,8 +474,9 @@ def compose_field_state(
     # الثقة تنخفض بنقص المُدخلات + قِدَم البيانات (المراجعة: confidence رياضي).
     # الإشارات الوصفيّة (مثل cloud_cover) تحسّن الترجيح ولا تُعدّ مصدراً مجهولاً (GUESS).
     _METADATA_SIGNALS = frozenset({"cloud_cover"})
+    # Over all that was received: setting an old value aside does not make the rest surer.
     source_names = [
-        s.source for s in signals if s.value is not None and s.source not in _METADATA_SIGNALS
+        s.source for s in received if s.value is not None and s.source not in _METADATA_SIGNALS
     ]
     # ترجمة أسماء SAHOOL لمفردات knowledge_levels (soil_ec→ec، rvi→ndvi الاستشعار)
     _map = {
@@ -499,7 +506,7 @@ def compose_field_state(
     # الرصد بعمره منذ observed_at، والتوقّع بعمره منذ forecast_at (توقّع لاحق ليس قديماً).
     # رصدٌ لاحق للحالة (عمر سالب) ليس حديثاً: يُعلَن future_observation أدناه.
     stale = [
-        s.source for s in signals if (_signal_age_days(s.observed_at or s.forecast_at) or 0) > 14
+        s.source for s in received if (_signal_age_days(s.observed_at or s.forecast_at) or 0) > 14
     ]
     if stale:
         _downgrade = {"high": "medium", "medium": "low", "low": "low", "none": "none"}

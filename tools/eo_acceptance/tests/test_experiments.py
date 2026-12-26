@@ -158,14 +158,17 @@ def test_429_is_counted_and_retried():
 def test_empty_or_changed_catalogues_do_not_pass():
     assert not compare({}, {})["correctness_pass"]
     assert not compare({("s2", "1"): feature("1")}, {})["correctness_pass"]
-    old = feature("1")
-    new = feature("1")
+    old = feature("S2A_MSIL2A_20250101T072311_N0511_R049_T38PMA_20250101T105906")
+    new = feature("S2A_MSIL2A_20250101T072311_N0511_R049_T38PMA_20250101T105906")
+    old["properties"]["datetime"] = new["properties"]["datetime"] = "2025-01-01T07:23:11Z"
+    assert compare({("s2", "1"): old}, {("s2", "1"): new})["correctness_pass"]
     new["assets"] = {"B04": {"raster:bands": [{"offset": -0.1}]}}
     assert not compare({("s2", "1"): old}, {("s2", "1"): new})["correctness_pass"]
 
 
 def test_equivalent_datetime_precision_and_role_order_are_not_differences():
-    old, new = feature("one"), feature("one")
+    name = "S2A_MSIL2A_20250101T072311_N0511_R049_T38PMA_20250101T105906"
+    old, new = feature(name), feature(name)
     old["properties"]["datetime"] = "2025-01-01T07:23:11.024Z"
     new["properties"]["datetime"] = "2025-01-01T07:23:11.024000Z"
     old["assets"] = {"B04": {"roles": ["data", "reflectance"]}}

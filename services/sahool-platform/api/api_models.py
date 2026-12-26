@@ -13,11 +13,33 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from core.irrigation_water_analysis import WaterSourceType
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
+from shared.ai import advice_audit_receipt as advice_receipt
 from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.ai.structured_advisory import MAX_ADVICE_EVIDENCE_IDS
+
+
+async def refuse_unbound_advice(
+    body: KeepsUndeclaredKeys | dict,
+    *,
+    unless: bool = False,
+    room: advice_receipt.ScanRoom | None = None,
+) -> None:
+    """422 for a body that cites advice, on a write that cannot keep a verified receipt.
+
+    ``unless`` is true for a request that stops, closes, cancels or rejects, which must never
+    depend on this check, and for a preview that writes nothing. ``room`` is what is left of a
+    batch's bound.
+    """
+    if unless:
+        return
+    try:
+        await advice_receipt.refuse_unbound_advice(body, room=room)
+    except advice_receipt.AdviceReceiptRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
 
 
 class LoginRequest(BaseModel):
@@ -173,7 +195,7 @@ TASK_COMPLETED_AT_SKEW = timedelta(minutes=5)
 _TASK_COST = TypeAdapter(Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)])
 
 
-class TaskUpdateRequest(BaseModel):
+class TaskUpdateRequest(KeepsUndeclaredKeys):
     """تحديث مهمّة (جزئيّ): الحالة و/أو صورة و/أو ملاحظة.
 
     ``completed_at`` (اختياريّ): وقتُ الإنجاز الفعليّ على الجهاز للمزامنة دون اتّصال — لا
@@ -511,7 +533,7 @@ class WhatIfRequest(BaseModel):
     )
 
 
-class PinCreateRequest(BaseModel):
+class PinCreateRequest(KeepsUndeclaredKeys):
     pin_id: str
     field_id: str
     lat: float
@@ -751,7 +773,7 @@ class CorroborationRequest(BaseModel):
     test_type_ar: str = "تربة"
 
 
-class OutcomeRecordRequest(BaseModel):
+class OutcomeRecordRequest(KeepsUndeclaredKeys):
     """تسجيل نتيجة توصية — يغذّي معايرة التنبّؤ وبوّابة تفعيل التعلّم (مسار الكتابة).
 
     crop + field_id إلزاميّان (سياق التوصية) — يمنعان صفوفاً فارغة تشوّه العدّادات.
@@ -901,7 +923,7 @@ class WaterAnalysisRequest(BaseModel):
     sampled_at: str | None = None
 
 
-class PestEscalationRequest(BaseModel):
+class PestEscalationRequest(KeepsUndeclaredKeys):
     workflow_id: str
     field_id: str | None = None
     season_id: str | None = None

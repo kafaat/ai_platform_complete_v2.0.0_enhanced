@@ -236,6 +236,122 @@ async def test_projection_uses_only_dated_weather_for_age_and_et0(weather_rows, 
     )
 
 
+async def test_dual_etc_uses_owned_ndvi_date_under_rls(weather_rows, monkeypatch):
+    """Actual owner reads and FAO-56; weather/initial agronomy are synthetic inputs."""
+    from datetime import date
+
+    from api import field_state_projection as projection
+    from core.season_phenology import resolve_crop_id
+
+    conn, tenant, prefix, role = weather_rows
+    today = date.today()
+    planted = today - timedelta(days=60)
+    cases = [
+        (0, 0.62),
+        (14, 0.62),
+        (15, 0.62),
+        (40, 0.85),
+        (-1, 0.62),
+        (None, 0.62),
+        (0, None),
+        (0, 0.0),
+    ]
+    rows = []
+    for index, (age, mean) in enumerate(cases, start=3):
+        field_id = prefix + f"{index:03d}"
+        observed = today - timedelta(days=age) if age is not None else None
+        await conn.execute(
+            "UPDATE fields SET crop='قمح', planting_date=$2, lat=15.5, lon=44,"
+            " elevation_m=1200 WHERE field_id=$1",
+            field_id,
+            planted,
+        )
+        rows.append((field_id, tenant, today, observed, mean))
+    foreign = prefix + "foreign"
+    foreign_tenant = await conn.fetchval("SELECT tenant_id FROM fields WHERE field_id=$1", foreign)
+    assert foreign_tenant != tenant
+    await conn.executemany(
+        "INSERT INTO imagery_automation_fields"
+        " (field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north,"
+        " last_image_date, last_ndvi_date, last_ndvi_mean, geometry_version)"
+        " VALUES ($1, $2, 44, 15, 44.1, 15.1, $3, $4, $5, 1)",
+        [*rows, (foreign, foreign_tenant, today, today, 0.91)],
+    )
+    await conn.executemany(
+        "INSERT INTO imagery_automation_fields"
+        " (field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north,"
+        " last_ndvi_date, last_ndvi_mean, geometry_version)"
+        " VALUES ($1, $2, 44, 15, 44.1, 15.1, $3, 0.61, $4)",
+        [(prefix + "011", tenant, today, None), (prefix + "012", tenant, today, 999)],
+    )
+    # Non-vacuous RLS control: the foreign measurement exists before role switch.
+    assert await conn.fetchval(
+        "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id=$1", foreign
+    ) == pytest.approx(0.91)
+    await conn.execute(f"SET LOCAL ROLE {role}")
+    await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant))
+
+    for suffix in ("011", "012"):
+        field_id = prefix + suffix
+        assert await conn.fetchval(
+            "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id=$1", field_id
+        ) == pytest.approx(0.61)
+        fresh = await projection.gather_field_freshness(conn, field_id)
+        assert fresh["ndvi_mean"] is None
+
+    payload = {
+        "temp_max_c": 34.0,
+        "temp_min_c": 18.0,
+        "rh_mean_pct": 30.0,
+        "wind_mean_10m_ms": 4.0,
+        "solar_radiation_mj_m2": 25.0,
+    }
+    truths = {"et0_mm": 7.5, "etc_mm": 6.0, "etc_demand_class": "medium", "kc": 0.8}
+    dates = []
+
+    async def weather(*args, **kwargs):
+        assert kwargs["tenant_id"] == tenant
+        dates.append(kwargs["as_of"])
+        return payload, 7.5
+
+    monkeypatch.setattr(projection, "_dual_weather_inputs", weather)
+    monkeypatch.setattr(
+        projection, "_compose_agronomic", lambda *a, **kw: {"operational_truths": truths}
+    )
+    monkeypatch.setenv("FEATURE_CANONICAL_ETC_DUAL", "1")
+    for field_id, _, _, observed, mean in rows:
+        dates.clear()
+        state = (await projection.recompute_field_state(conn, field_id, persist=False))["state"]
+        assert len(dates) == 1
+        as_of = dates[0]
+        expected = mean if observed is not None and 0 <= (as_of - observed).days <= 14 else None
+        reference = projection.canonical_water(truths)
+        projection._apply_canonical_etc_dual(
+            reference,
+            resolve_crop_id("قمح"),
+            (as_of - planted).days,
+            7.5,
+            payload,
+            15.5,
+            expected,
+            day_of_year=as_of.timetuple().tm_yday,
+        )
+        water = state["water"]
+        assert water["etc_source"] == reference["etc_source"] == "dual_kc"
+        for key in ("kcb", "ke", "etc_mm", "dual_assumptions"):
+            assert water[key] == reference[key], field_id
+        assert state["remote_sensing"]["ndvi_mean"] == mean
+        assert state["remote_sensing"]["ndvi_date"] == (
+            observed.isoformat() if observed is not None else None
+        )
+
+    dates.clear()
+    denied = (await projection.recompute_field_state(conn, foreign, persist=False))["state"]
+    assert denied["remote_sensing"]["available"] is False
+    assert "water" not in denied
+    assert dates == []
+
+
 async def test_cache_restart_restores_dated_locations_and_keeps_undated_tracked(
     weather_rows, caplog
 ):

@@ -158,6 +158,51 @@ def test_request_covered_by_the_plan_is_queued(monkeypatch):
     assert conn.inserted is not None and len(conn.outbox) == 1
 
 
+def _command(command, *, inner=None, **outer):
+    payload = {"field_id": "f1", "duration_sec": 600, **(inner or {})}
+    return {"device_id": "valve-7", "command": command, "payload": payload, **outer}
+
+
+_CLOSES = ["close", "close_valve", "off", "stop", "stop_irrigation"]
+
+
+@pytest.mark.parametrize("operation", _CLOSES)
+@pytest.mark.parametrize(
+    "command",
+    [
+        _command("open_valve"),
+        _command("irrigate"),
+        _command("close_valve", inner={"cmd": "open_valve"}),
+        _command("close_valve", cmd="open_valve"),
+        _command(None),
+    ],
+    ids=["open", "irrigate", "inner-decoy", "outer-decoy", "unnamed"],
+)
+def test_a_plan_that_only_closes_covers_no_opening(monkeypatch, operation, command):
+    plan = _plan(plan_operation_type=operation, constraints={"max_irrigation_mm": 40})
+    request = _request(operation_type=operation, command_payload=command)
+    result, conn = _create(monkeypatch, plan, request)
+    assert result == {"status": "conflict", "reason": "closing_plan_opens_nothing"}
+    assert conn.inserted is None and conn.outbox == []
+    # A person sent to a valve is told by the same command.
+    task = _request(operation_type=operation, target_type="task", command_payload=command)
+    result, conn = _create(monkeypatch, plan, task)
+    unnamed = command["command"] is None  # "go and stop the irrigation" names no command
+    assert (result["status"] == "ok") is unnamed and (conn.inserted is not None) is unnamed
+
+
+@pytest.mark.parametrize("operation", [*_CLOSES, "irrigation", "fertigation"])
+@pytest.mark.parametrize("command", [*_CLOSES, " CLOSE_Valve "])
+@pytest.mark.parametrize("target_type", ["equipment", "task"])
+def test_no_plan_refuses_a_close(monkeypatch, operation, command, target_type):
+    plan = _plan(plan_operation_type=operation)
+    request = _request(
+        operation_type=operation, target_type=target_type, command_payload=_command(command)
+    )
+    result, conn = _create(monkeypatch, plan, request)
+    assert result["status"] == "ok" and conn.inserted is not None
+
+
 @pytest.mark.parametrize(
     ("plan", "request_overrides", "reason"),
     [
@@ -764,3 +809,32 @@ def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch):
         503,
         "water_ledger_check_unavailable",
     )
+
+
+@pytest.mark.parametrize(
+    ("zones", "outer", "inner"),
+    [
+        (["f1", "north"], None, None),
+        (["f1", "north"], "north", None),
+        ([], None, "north"),
+        ([], "north", None),
+        (["f1", " f1 "], None, None),
+        (["f1", None], None, None),
+    ],
+)
+def test_unsettleable_irrigation_never_queues(monkeypatch, zones, outer, inner):
+    request = _request()
+    if outer:
+        request.command_payload["zone_id"] = outer
+    if inner:
+        request.command_payload["payload"]["zone_id"] = inner
+    result, conn = _create(monkeypatch, _plan(target_zone_ids=zones), request)
+    assert result == {"status": "conflict", "reason": "target_zone_mismatch"}
+    assert conn.inserted is None and not conn.outbox
+
+
+def test_a_mixed_legacy_plan_can_still_close(monkeypatch):
+    request = _request()
+    request.command_payload.update(command="close", zone_id="north")
+    result, conn = _create(monkeypatch, _plan(target_zone_ids=["f1", "north"]), request)
+    assert result["status"] == "ok" and conn.inserted and len(conn.outbox) == 1

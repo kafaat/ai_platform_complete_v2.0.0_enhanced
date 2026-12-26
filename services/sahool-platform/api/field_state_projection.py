@@ -34,6 +34,7 @@ from .canonical_water_stress import (
     stale_ledger_water_stress,
     water_stress_spectral_inputs,
 )
+from .evidence_policy import current_ndvi
 from .feature_registry import is_enabled
 from .field_operational_state import resolve_field_state
 from .field_readiness import compute_field_readiness
@@ -154,11 +155,15 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
         async with conn.transaction():  # SAVEPOINT
             row = await conn.fetchrow(
                 "SELECT last_ndvi_mean, last_ndvi_date "
-                "FROM imagery_automation_fields WHERE field_id = $1",
+                "FROM imagery_automation_fields i JOIN fields f "
+                "ON f.field_id = i.field_id AND f.tenant_id = i.tenant_id "
+                "AND f.geometry_version = i.geometry_version WHERE i.field_id = $1",
                 field_id,
             )
             if row:
-                ndvi_mean = row["last_ndvi_mean"]
+                value = row["last_ndvi_mean"]
+                if type(value) in (int, float) and -1 <= value <= 1:
+                    ndvi_mean = value
                 ndvi_date = row["last_ndvi_date"]
     except Exception:  # noqa: BLE001 — v54 غير مطبّقة بعد ⇒ تخطٍّ آمن
         ndvi_mean = None
@@ -733,6 +738,7 @@ def _compose_agronomic(
     variety_id: str | None = None,
     ndvi_observed_at=None,
     soil_ec_observed_at=None,
+    today=None,
 ) -> dict | None:
     """يستدعي النواة الزراعيّة الغنيّة compose_field_state (دالّة نقيّة بلا شبكة)
     لدمج الحقائق الزراعيّة + التحكيم (Salinity>Vigor) في الحالة القانونيّة.
@@ -756,6 +762,8 @@ def _compose_agronomic(
                     source="ndvi",
                     value=float(ndvi_mean),
                     observed_at=_to_observed_at_iso(ndvi_observed_at),
+                    current=current_ndvi(ndvi_mean, ndvi_observed_at, today, allow_clock_skew=False)
+                    is not None,
                 )
             )
         if soil_ec is not None:
@@ -841,8 +849,17 @@ async def recompute_field_state(
         raise ValueError("expected_version must be a non-negative integer")
     evaluation_date = date.today()
     fresh = await gather_field_freshness(conn, field_id)
+    # The age of an NDVI value is that of its own image: a newer one may have been refused. Without a
+    # value there is no NDVI evidence, however fresh the last scene of the catalogue is.
+    observed_on = fresh.get("ndvi_date")
+    ndvi_dated = (
+        fresh.get("ndvi_mean") is not None
+        and isinstance(observed_on, date)
+        and not isinstance(observed_on, datetime)
+        and observed_on <= evaluation_date
+    )
     inputs = build_state_inputs(
-        last_image_date=fresh["last_image_date"],
+        last_image_date=observed_on if ndvi_dated else None,
         latest_soil_sampled_on=fresh["latest_soil_sampled_on"],
         weather_age_hours=fresh["weather_age_hours"],
         today=evaluation_date,
@@ -981,6 +998,7 @@ async def recompute_field_state(
         variety_id=variety_id,
         ndvi_observed_at=fresh.get("ndvi_date"),
         soil_ec_observed_at=fresh.get("soil_ec_sampled_on") or fresh.get("latest_soil_sampled_on"),
+        today=evaluation_date,
     )
     if agronomic is not None:
         state["agronomic"] = agronomic
@@ -998,7 +1016,9 @@ async def recompute_field_state(
                 et0_mm,
                 dual_weather_payload,
                 field_lat,
-                fresh.get("ndvi_mean"),
+                current_ndvi(
+                    fresh.get("ndvi_mean"), observed_on, evaluation_date, allow_clock_skew=False
+                ),
                 day_of_year=as_of.timetuple().tm_yday,
             )
             # الملوحة الكنسيّة (H5-residual، خلف feature flag، default off): الملوحة قرار

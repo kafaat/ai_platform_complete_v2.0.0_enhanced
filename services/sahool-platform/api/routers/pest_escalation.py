@@ -20,11 +20,26 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.api_models import PestEscalationRequest
+from api.api_models import PestEscalationRequest, refuse_unbound_advice
 from api.platform_runtime import _get_workflow_store, require_permission, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+async def _without_citations(req: PestEscalationRequest) -> PestEscalationRequest:
+    """The rejection as it is recorded: what it rejects, without the fields that cite advice.
+
+    The recorded context outlives the rejection, and a later approval of the same workflow would
+    carry a citation on. What is rejected is still named by the id in the request itself.
+    """
+    cited = {}
+    for name, value in req:
+        try:
+            await refuse_unbound_advice({name: value})
+        except HTTPException:
+            cited[name] = None
+    return req.model_copy(update=cited)
 
 
 @router.post("/api/v1/pest-escalation/run")
@@ -37,6 +52,13 @@ async def pest_escalation_run(
     أوّل نداء (بـpest_type/severity): يصل لخطوة الموافقة ثمّ يُعلَّق (suspended).
     نداء ثانٍ بنفس workflow_id + approval_status=approved: يُستأنف فينفّذ ثمّ يُتابع.
     سيادة: tenant_id من التوكن (لا من الجسم). HIL: لا تنفيذ قبل موافقة الخبير."""
+    kept = req
+    try:
+        await refuse_unbound_advice(req)
+    except HTTPException:
+        if req.approval_status != "rejected":
+            raise
+        kept = await _without_citations(req)  # a rejection is never refused
     import asyncio as _aio
 
     from core.chemical_lineage import ChemicalBoundary, audit_chemical_lineage
@@ -77,20 +99,20 @@ async def pest_escalation_run(
                 status_code=422, detail={"code": "CHEMICAL_LINEAGE_REQUIRED", **lineage.to_dict()}
             )
     initial: dict = {"chemical_lineage_audit": lineage.to_dict()}
-    if req.season_id:
-        initial["season_id"] = req.season_id
-    if req.diagnosis_ref:
-        initial["diagnosis_ref"] = req.diagnosis_ref
-    if req.evidence_ref:
-        initial["evidence_ref"] = req.evidence_ref
-    if req.pest_type is not None:
-        initial["pest_type"] = req.pest_type
-    if req.severity:
-        initial["severity"] = req.severity
-    if req.field_id:
-        initial["field_id"] = req.field_id
-    if req.approval_status:
-        initial["approval_status"] = req.approval_status
+    if kept.season_id:
+        initial["season_id"] = kept.season_id
+    if kept.diagnosis_ref:
+        initial["diagnosis_ref"] = kept.diagnosis_ref
+    if kept.evidence_ref:
+        initial["evidence_ref"] = kept.evidence_ref
+    if kept.pest_type is not None:
+        initial["pest_type"] = kept.pest_type
+    if kept.severity:
+        initial["severity"] = kept.severity
+    if kept.field_id:
+        initial["field_id"] = kept.field_id
+    if kept.approval_status:
+        initial["approval_status"] = kept.approval_status
 
     # W0-01: بوّابة السلامة الكيميائيّة من الخادم (لا من المتصفّح). خطوة التنفيذ لا ترشّ
     # إلّا إذا أعاد guardrails-engine allowed is True؛ الرفض/401/422/المهلة/الخطأ حجب.

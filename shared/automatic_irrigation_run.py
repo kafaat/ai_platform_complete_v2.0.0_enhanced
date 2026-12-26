@@ -185,3 +185,19 @@ def automatic_runner_enabled() -> bool:
         "yes",
         "on",
     }
+
+
+def whole_field_target(field_id: object, zones: object, layers: list[dict]) -> bool:
+    """ADR-0058: only the decision's whole field can be settled for a single opening.
+
+    Resolving a zone label to its parent field does not prove its area. Match the exact
+    identities settlement will read, even when the approved list is empty or the device
+    names a zone only inside the wire payload. Callers handle safe stops separately.
+    """
+    if not isinstance(field_id, str) or not field_id:
+        return False
+    if zones is not None and (
+        not isinstance(zones, list) or any(zone != field_id for zone in zones)
+    ):
+        return False
+    return all(layer.get("zone_id") in (None, "", field_id) for layer in layers)

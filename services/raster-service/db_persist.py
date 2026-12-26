@@ -1190,20 +1190,21 @@ async def fetch_latest_asset(
     from raster_read_pool import connect as connect_read
 
     sql = """
-        SELECT cog_uri, acquisition_date::text AS acq, srid, cloud_pct,
+        SELECT cog_uri, satellite AS source_format, acquisition_date::text AS acq, srid, cloud_pct,
                valid_pixel_ratio, coverage_ratio, index_quality_flags::text AS quality_flags,
                provenance #>> '{stats,confidence}' AS confidence,
                provenance ->> 'data_available_at' AS data_available_at,
                provenance ->> 'spatial_sampling' AS spatial_sampling,
-               provenance ->> 'field_coverage' AS field_coverage,
+               CASE WHEN jsonb_typeof(provenance -> 'field_coverage') = 'object'
+                    THEN provenance ->> 'field_coverage' END AS field_coverage,
                provenance #>> '{stats,quality}' AS quality,
-               provenance #>> '{stats,cloud_mask_applied}' AS cloud_mask_applied,
+               provenance #> '{stats,cloud_mask_applied}' = 'true'::jsonb AS cloud_mask_applied,
                scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
                quality_score, algorithm_version, qa_mask_version, created_at::text AS created_at,
                ST_XMin(env) AS minx, ST_YMin(env) AS miny,
                ST_XMax(env) AS maxx, ST_YMax(env) AS maxy
         FROM (
-            SELECT cog_uri, acquisition_date, srid, cloud_pct,
+            SELECT cog_uri, satellite, acquisition_date, srid, cloud_pct,
                    valid_pixel_ratio, coverage_ratio, index_quality_flags,
                    provenance, scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
                    quality_score, algorithm_version, qa_mask_version, created_at,
@@ -1264,6 +1265,7 @@ async def fetch_latest_asset(
         spatial_sampling = _jsonish_text(row.get("spatial_sampling"))
         return {
             "cog_url": row["cog_uri"],
+            "source_format": row.get("source_format"),
             "index": index_name,
             "acquisition_date": row["acq"],
             "srid": row["srid"],
@@ -1278,17 +1280,13 @@ async def fetch_latest_asset(
             "quality_score": row.get("quality_score"),
             "algorithm_version": row.get("algorithm_version"),
             # Old rows recorded the requested mask, not actual execution.
-            "qa_mask_version": row.get("qa_mask_version")
-            if str(row["cloud_mask_applied"]).lower() == "true"
-            else None,
+            "qa_mask_version": row.get("qa_mask_version") if row["cloud_mask_applied"] else None,
             "data_available_at": row.get("data_available_at"),
             "spatial_sampling": spatial_sampling if isinstance(spatial_sampling, dict) else None,
             "field_coverage": _jsonish_text(row.get("field_coverage")),
             "created_at": row.get("created_at"),
             "quality": row["quality"],
-            "cloud_mask_applied": str(row["cloud_mask_applied"]).lower() == "true"
-            if row["cloud_mask_applied"] is not None
-            else None,
+            "cloud_mask_applied": row["cloud_mask_applied"],
             # v11-F4: نَسَب/هويّة الأصل — كي تحمل الطبقة المُعاد ترطيبها هذه الحقول
             # (field_id/geometry_revision/asset_status/scene_id/job) فيُميَّز ready/stale
             # ولا تعود شبكة بلا هويّة. field_id يُضيفه المُستدعي (معروف لديه).
@@ -1370,6 +1368,38 @@ async def list_asset_dates(
             raise ConnectionError("raster_lookup_failed") from e
         logger.warning("raster_assets date list skipped: %s", e)
         return []
+    finally:
+        await conn.close()
+
+
+async def has_unpublished_asset(
+    field_id: str, index_name: str, *, tenant_id: str, since: str = "", before: str = ""
+) -> bool:
+    """Is an image with pixels waiting for its publication, or did that fail? Processing an image
+    again writes over its ready row, so until it is published it reads as if there were none."""
+    conn = await _connect()
+    if conn is None:
+        raise ConnectionError("raster_store_unavailable")
+    try:
+        await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant_id))
+        return await conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM raster_assets
+                WHERE field_id = $1 AND index_name = $2 AND tenant_id = $3::uuid
+                  AND asset_status IN ('pending', 'failed') AND cog_uri IS NOT NULL
+                  AND (valid_pixel_ratio IS NULL OR valid_pixel_ratio > 0)
+                  AND acquisition_date >= COALESCE(NULLIF($4::text, '')::date, '-infinity')
+                  AND acquisition_date < COALESCE(NULLIF($5::text, '')::date, 'infinity'))
+            """,
+            field_id,
+            index_name,
+            str(tenant_id),
+            since,
+            before,
+        )
+    except Exception as e:
+        raise ConnectionError("raster_lookup_failed") from e
     finally:
         await conn.close()
 

@@ -335,7 +335,9 @@ def cloud_is_unmasked(cloud_pct: float | None, mask: str | None) -> bool:
     The share alone never refuses a masked image: it may describe the whole scene, and the field
     can be clear under it. An unreported share (``None``) is not clear sky (owner's rule).
     """
-    return mask == _LEAKING_MASK or (cloud_pct != 0 and mask not in CLOUD_MASKS)
+    return mask == _LEAKING_MASK or (
+        (isinstance(cloud_pct, bool) or cloud_pct != 0) and mask not in CLOUD_MASKS
+    )
 
 
 def qa_mask_version(strategy_name: str, *, sources: list[str] | None = None) -> str:

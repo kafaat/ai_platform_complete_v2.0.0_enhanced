@@ -123,7 +123,10 @@ async def test_explicit_multiband_dispatch_keeps_item_identity_and_consumes_resu
     async def result(job_id, *, tenant_id):
         reads.append((job_id, tenant_id))
         values = {"batch-123_ndvi": 0.6, "batch-123_ndmi": 0.2, "batch-123_msi": 0.7}
-        return {"stats": {"mean": values[job_id], "valid_pixels": 100}}
+        return {
+            "stats": {"mean": values[job_id], "valid_pixels": 100},
+            "evidence": {"sufficient": True},
+        }
 
     monkeypatch.setattr(mod, "process_indicator_batch", batch)
     monkeypatch.setattr(mod, "get_job_result", result)
@@ -142,7 +145,36 @@ async def test_explicit_multiband_dispatch_keeps_item_identity_and_consumes_resu
     assert calls[0]["payload"]["tenant_id"] == "t1"
     assert calls[0]["payload"]["field_id"] == "f1"
     assert calls[0]["payload"]["scene_id"] == "S2-normalized"
+    assert calls[0]["payload"]["source_format"] == "custom"
     assert reads == [(f"batch-123_{name}", "t1") for name in ("ndvi", "ndmi", "msi")]
     assert field.last_indicator_job == "batch-123"
     assert (field.last_ndvi_mean, field.last_ndmi_mean, field.last_msi_mean) == (0.6, 0.2, 0.7)
     assert field.last_ndvi_date == "2026-10-12"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("queued", [True, False])
+async def test_catalogue_day_uses_gated_cdse_and_does_not_make_a_measurement(monkeypatch, queued):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.syspath_prepend(str(CORE))
+    from api import imagery_automation as mod
+
+    field = mod.TrackedField("f1", [44, 15, 44.1, 15.1], tenant_id="t1")
+    field.means_before = {"revision": 8}
+    cdse = AsyncMock(return_value={"available": True, "queued": queued, "job_id": "job"})
+    batch = AsyncMock()
+    monkeypatch.setattr(mod, "process_field_cdse", cdse)
+    monkeypatch.setattr(mod, "process_indicator_batch", batch)
+    image = {"provider": "cdse", "item_id": "S2", "datetime": "2025-01-03T01:00:00+03:00"}
+    assert await mod.ImageryAutomation()._trigger_indicators(field, image) is queued
+    assert cdse.await_args.args == ("f1",)
+    assert cdse.await_args.kwargs["tenant_id"] == "t1"
+    payload = cdse.await_args.kwargs["payload"]
+    assert payload["date_from"] == "2025-01-02T00:00:00Z"
+    assert payload["date_to"] == "2025-01-02T23:59:59Z"
+    assert payload["geometry_revision"] == 8
+    assert "ndvi" in payload["indicators"]
+    assert field.last_indicator_job == ("job" if queued else None)
+    assert field.last_ndvi_mean is None and field.last_ndvi_date is None
+    batch.assert_not_awaited()

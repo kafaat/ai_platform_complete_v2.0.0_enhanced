@@ -38,7 +38,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
 from api import farm_scope
-from api.api_models import KeepsUndeclaredKeys
+from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.decision_service_client import AdviceChecked, cited_advice
 from api.decision_service_client import (
     record_dispatch_decision as _mirror_dispatch_to_service,
@@ -571,7 +571,7 @@ def _shape_ledger_row(row) -> dict:
 _NO_SUCH_DISPATCH = "القرار غير موجود (أو لمستأجِر آخر)."
 
 
-class LedgerRecordRequest(BaseModel):
+class LedgerRecordRequest(KeepsUndeclaredKeys):
     """مدخلات تسجيل نتيجة تنفيذ قرار مُسلَّم: القرار + النتيجة + سياق بشريّ."""
 
     decision_id: str
@@ -597,6 +597,7 @@ async def record_execution_outcome(
         raise HTTPException(
             status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH)."
         )
+    await refuse_unbound_advice(req)
     try:
         outcome = normalize_outcome(req.outcome)
     except ValueError as e:
