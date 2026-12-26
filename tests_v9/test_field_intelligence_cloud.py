@@ -439,6 +439,33 @@ def test_the_cloud_is_that_of_the_images_used(monkeypatch, evidence, expected):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("share", [0.59, 0.6], ids=["refused by the state", "used"])
+def test_the_cloud_of_an_image_that_shows_too_little_of_the_field_moves_nothing(monkeypatch, share):
+    """A9 on #2127: 59 % of the field, and its cloud alone took the vigor from 0.575 to 0.841."""
+
+    def vigor(cloud):
+        own = {"ndvi": _seen(1, share) | {"cloud_pct": cloud}, "ndre": _cloudy(1, 3.0)}
+        own["rvi"] = _seen(1)
+        values = {"ndvi": 0.99, "ndre": 0.25, "rvi": 0.9}
+        signals, state = _live_signals(monkeypatch, evidence=own, **values)
+        return signals["cloud_cover"].value, state.operational_truths["crop_vigor"]
+
+    assert (vigor(3.0) == vigor(99.0)) is (share < 0.6)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cloud", [10**400, -1, 101, "60", True, float("nan")])
+@pytest.mark.parametrize("told", ["cloud_cover", "cloud_pct"])
+def test_a_cloud_that_is_no_share_is_unknown(monkeypatch, told, cloud):
+    signals, state = _live_signals(monkeypatch, ndvi=0.6, observed_at=_day(1), **{told: cloud})
+    assert "cloud_cover" not in signals
+    assert (
+        state.operational_truths
+        == _live_signals(monkeypatch, ndvi=0.6, observed_at=_day(1))[1].operational_truths
+    )
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("images", [{}, {"ndvi": None}], ids=["not named", "empty"])
 def test_a_source_that_names_its_images_but_not_this_one_leaves_its_day_unknown(images):
     fic = _coordinator()
