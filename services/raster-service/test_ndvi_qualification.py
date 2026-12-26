@@ -39,7 +39,8 @@ def observation(day):
 
 @pytest.mark.parametrize("bad", ["future", "ratio", "degraded", "synthetic"])
 def test_ndvi_point_requires_consistent_real_nonfuture_observation(bad):
-    day = (TODAY + timedelta(days=int(bad == "future"))).isoformat()
+    # Two days: TODAY is read when the file loads, and a run may pass midnight before this line.
+    day = (TODAY + timedelta(days=2 * (bad == "future"))).isoformat()
     raw = observation(day)
     if bad == "ratio":
         raw["indicator_product"]["valid_pixel_ratio"] = 0.5
