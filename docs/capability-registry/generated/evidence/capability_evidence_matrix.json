@@ -2801,6 +2801,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_drone_quality_record_pg.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_field_boundary_contracts.py",
           "signal": "filename:contract_without_integration_signal"
         },
@@ -2888,6 +2893,7 @@
       "title": "Field registry and boundaries",
       "unit_test_paths": [
         "mobile/sahool_app/test/features/fields/field_workspace_test.dart",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/tests/test_field_boundary_contracts.py",
         "services/sahool-platform/tests/test_field_boundary_graph.py",
         "services/sahool-platform/tests/test_field_boundary_pipeline.py",
@@ -4542,6 +4548,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "frontend/e2e/terrain-surface.spec.ts",
         "tests_v9/test_d4d5_idempotency_irrigation_live_pg.py",
         "tests_v9/test_v241_edge_idempotency_tenant_scoped.py"
       ],
@@ -4552,6 +4559,11 @@
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
       "test_evidence_attribution": [
+        {
+          "evidence_type": "integration",
+          "path": "frontend/e2e/terrain-surface.spec.ts",
+          "signal": "filename:e2e"
+        },
         {
           "evidence_type": "unit",
           "path": "mobile/sahool_app/test/core/idempotency_test.dart",
@@ -4619,7 +4631,17 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_terrain_one_source.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_terrain_render.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_terrain_surface.py",
           "signal": "filename:test_"
         },
         {
@@ -4646,6 +4668,11 @@
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_field_intelligence_card.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_field_terrain_surface.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -4773,12 +4800,15 @@
         "services/raster-service/test_raster_topographic_qa_nodata_denominator.py",
         "services/raster-service/test_router_query_direct_call.py",
         "services/raster-service/test_terrain_gradient_support_and_holes.py",
+        "services/raster-service/test_terrain_one_source.py",
         "services/raster-service/test_terrain_render.py",
+        "services/raster-service/test_terrain_surface.py",
         "services/sahool-platform/tests/test_agronomic_context_composer.py",
         "services/sahool-platform/tests/test_crop_cards.py",
         "services/sahool-platform/tests/test_dem_auto_fill_refusal.py",
         "services/sahool-platform/tests/test_dem_enrichment.py",
         "services/sahool-platform/tests/test_field_intelligence_card.py",
+        "services/sahool-platform/tests/test_field_terrain_surface.py",
         "services/sahool-platform/tests/test_field_workspace.py",
         "services/sahool-platform/tests/test_idempotency_server_contract.py",
         "services/sahool-platform/tests/test_lab_sampling_router.py",
@@ -9767,6 +9797,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_drone_quality_record_pg.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_element84_vrt_containment_runtime.py",
           "signal": "pytest.mark.unit"
         },
@@ -10002,6 +10037,7 @@
         "services/raster-service/test_clip_polygon_stored_geometry.py",
         "services/raster-service/test_cloud_native_catalog.py",
         "services/raster-service/test_clp_encoding_contract.py",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
         "services/raster-service/test_element84_vrt_defect_witnesses.py",
         "services/raster-service/test_historical_backfill.py",
@@ -10335,11 +10371,6 @@
         {
           "evidence_type": "unit",
           "path": "services/indicators-service/tests/test_observation_store.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/raster-service/test_acquisition_date_provenance.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10704,6 +10735,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_field_ai_context_hardening_v49_5.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_field_intelligence_cloud.py",
           "signal": "pytest.mark.unit"
         },
@@ -10739,11 +10775,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_imagery_product_identity_canonical.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_kc_from_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -10755,6 +10786,11 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_ndvi_evidence_policy.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_ndvi_readers_approved_images.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10800,7 +10836,6 @@
         "mobile/sahool_app/test/features/satellite/health_label_test.dart",
         "mobile/sahool_app/test/features/satellite/satellite_screen_test.dart",
         "services/indicators-service/tests/test_observation_store.py",
-        "services/raster-service/test_acquisition_date_provenance.py",
         "services/raster-service/test_advisor_signed_grid.py",
         "services/raster-service/test_cache_qualification.py",
         "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
@@ -10870,16 +10905,17 @@
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",
+        "tests_v9/test_field_ai_context_hardening_v49_5.py",
         "tests_v9/test_field_intelligence_cloud.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_field_state_projection.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_fvc.py",
         "tests_v9/test_imagery_batch_wait_before_read.py",
-        "tests_v9/test_imagery_product_identity_canonical.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
         "tests_v9/test_ndvi_evidence_policy.py",
+        "tests_v9/test_ndvi_readers_approved_images.py",
         "tests_v9/test_ndvi_repoint_raster_service.py",
         "tests_v9/test_ndvi_threshold_gating.py",
         "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",

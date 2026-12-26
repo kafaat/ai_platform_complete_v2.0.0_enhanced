@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **8462**
-- Ambiguous artifacts queued: **325**
-- Unmapped artifacts queued: **3988**
+- Files scanned: **8491**
+- Ambiguous artifacts queued: **327**
+- Unmapped artifacts queued: **3998**
 
 ## Capability coverage
 
@@ -32,7 +32,7 @@
 | DEC-010 | decision | 4 | 95 | 60 | 13 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 51 | 6 |
 | FM-002 | farm_management | 48 | 59 | 100 | 64 | 28 | 36 | 100 | 7 |
-| FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 18 | 7 |
+| FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 19 | 7 |
 | FM-004 | farm_management | 36 | 82 | 82 | 49 | 20 | 19 | 82 | 7 |
 | FM-005 | farm_management | 14 | 0 | 0 | 17 | 5 | 1 | 9 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 2 | 3 | 0 | 2 | 4 |
@@ -40,7 +40,7 @@
 | FM-008 | farm_management | 10 | 32 | 5 | 3 | 0 | 0 | 11 | 5 |
 | GIS-001 | gis | 0 | 0 | 1 | 0 | 1 | 0 | 1 | 3 |
 | GIS-002 | gis | 2 | 4 | 0 | 0 | 4 | 0 | 2 | 4 |
-| GIS-003 | gis | 36 | 100 | 11 | 55 | 13 | 4 | 45 | 7 |
+| GIS-003 | gis | 37 | 100 | 11 | 55 | 20 | 4 | 51 | 7 |
 | GIS-004 | gis | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 3 |
 | INT-001 | farm_management | 0 | 3 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-002 | farm_management | 8 | 19 | 9 | 100 | 0 | 0 | 27 | 5 |
@@ -69,9 +69,9 @@
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 42 | 2 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 72 | 6 |
+| SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 73 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
-| SAT-003 | satellite | 68 | 50 | 5 | 100 | 39 | 5 | 100 | 7 |
+| SAT-003 | satellite | 68 | 50 | 6 | 100 | 39 | 5 | 100 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
 | SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 15 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
@@ -87,7 +87,7 @@
 | SEC-007 | security | 3 | 76 | 15 | 31 | 0 | 0 | 11 | 5 |
 | SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 11 | 3 |
 | SOIL-001 | soil | 11 | 16 | 14 | 21 | 0 | 0 | 5 | 5 |
-| SOIL-002 | soil | 13 | 32 | 14 | 15 | 3 | 1 | 11 | 7 |
+| SOIL-002 | soil | 13 | 32 | 14 | 15 | 4 | 1 | 11 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 2 | 1 | 3 | 6 |
 | SOIL-004 | soil | 3 | 6 | 7 | 1 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 5 | 3 |
