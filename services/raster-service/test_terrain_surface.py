@@ -257,6 +257,22 @@ def test_the_part_of_a_field_beyond_the_model_is_a_gap(tmp_path, off, gap):
     assert result["elevation_m"]["max"] == np.nanmax(rows)
 
 
+def test_a_window_wider_than_the_read_limit_is_not_filled_up(tmp_path):
+    path, _ = model(tmp_path / "d.tif", np.arange(400.0).reshape(20, 20))
+    with rasterio.open(path) as src:
+        box = rasterio.warp.transform_bounds(src.crs, "EPSG:4326", *src.bounds)
+        ring = place(path, -20, -20, 60)
+        lons, lats = zip(*ring, strict=True)
+        wide = [min(lons), min(lats), max(lons), max(lats)]
+        shape = {
+            limit: tile_render.read_field_window(
+                src, wide, max_dim=limit, poly_lonlat=ring, cells=True
+            )[0].shape
+            for limit in (100, 30)
+        }
+    assert box[0] > wide[0] and shape == {100: (60, 60), 30: (20, 20)}
+
+
 @pytest.mark.parametrize("lost", ["east half", "north row", "west column", "south-east"])
 def test_unmeasured_ground_at_the_edge_stays_a_gap(tmp_path, lost):
     z = np.arange(400.0).reshape(20, 20)

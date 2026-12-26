@@ -247,14 +247,21 @@ def _asked(path: str) -> dict | None:
     except ImportError:  # nothing could be drawn from it here either
         return None
     try:
-        stat = os.stat(path)
-        return _judged(path, stat.st_mtime_ns, stat.st_size)
+        return _judged(path, _state(path), _state(f"{path}.aux.xml"))
     except (OSError, ValueError, rasterio.errors.RasterioError):
         return None
 
 
+def _state(path: str) -> tuple[int, int] | None:
+    try:
+        stat = os.stat(path)
+    except FileNotFoundError:  # the side file, where a unit may be written, need not exist
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
 @lru_cache(maxsize=32)
-def _judged(path: str, _mtime: int, _size: int) -> dict:
+def _judged(path: str, _file: tuple | None, _side_file: tuple | None) -> dict:
     import numpy as np
     import rasterio
     from terrain_analysis import dem_calibration

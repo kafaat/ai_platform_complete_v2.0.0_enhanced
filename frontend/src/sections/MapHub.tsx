@@ -369,15 +369,15 @@ function MapHubCore() {
   );
   const [imageryTs, setImageryTs] = useState(0); // cache-bust للبلاطات بعد معالجة Sentinel/COG
   const [selectedImageryDate, setSelectedImageryDate] = useState<string>('latest');
-  const [processingDate, setProcessingDate] = useState<string | null>(null); // PR2: تاريخ قيد المعالجة الصريحة
+  const [processingImages, setProcessingImages] = useState<ReadonlySet<string>>(() => new Set()); // PR2: صور قيد المعالجة الصريحة
   const [availableImageryDates, setAvailableImageryDates] = useState<FieldImageryDateOption[]>([]);
   const [timelineImageryDates, setTimelineImageryDates] = useState<FieldImageryDateOption[]>([]);
   // نافذة شريط الصور التاريخيّ (بالأشهر). تُقاد بزرّ الفترة المختار (3/6/12/24) — فبدل
   // سحب 24 شهراً دائماً، يعرض الشريط تواريخ المزوّد ضمن الفترة المطلوبة فقط.
   const [timelineMonths, setTimelineMonths] = useState<number>(24);
   const [trueColorRuntime, setTrueColorRuntime] = useState<TrueColorRuntimeStatus>({ state: 'idle', message: 'لم يتم اختيار حقل بعد.' });
-  // لكلّ حقل انشغاله ورسالته: طلبٌ لحقلٍ سابق لا يمنع الحاليّ ولا يُعلَن باسمه.
-  const [backfillBusyFields, setBackfillBusyFields] = useState<ReadonlySet<string>>(() => new Set());
+  // لكلّ حقل وحساب انشغالُه ورسالته: طلبٌ لحقلٍ سابق لا يمنع الحاليّ ولا يُعلَن باسمه.
+  const [backfillBusy, setBackfillBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [backfillStatus, setBackfillStatus] = useState<Readonly<Record<string, string>>>({});
   const fieldViewStatus = routeFieldIsInvalid
     ? 'الرابط يشير إلى حقل غير متاح لهذا المستخدم؛ تم استخدام الحقل النشط المتاح.'
@@ -724,17 +724,20 @@ function MapHubCore() {
     if (!fieldId || geometryRevertBusy !== null) return;
     const ok = window.confirm(`استرجاع حدود الحقل إلى المراجعة #${revision}؟ سيتم إبطال بلاطات المؤشرات القديمة وإعادة المعالجة.`);
     if (!ok) return;
+    const owner = currentOwnerRef.current;
     setGeometryRevertBusy(revision);
     try {
       await kongApi.post(`/api/v1/fields/${fieldId}/geometry/revert/${revision}`);
+      if (currentOwnerRef.current !== owner) return;
       toastStore.add('success', '✅ تم استرجاع الحدود', `المراجعة #${revision}`);
       await refetch();
       setImageryTs(Date.now());
       const res = await kongApi.get(`/api/v1/fields/${fieldId}/geometry/history?limit=8`);
       // سجلّ هذا الحقل لا يُكتَب على حقلٍ انتقل إليه المستخدم: زرّ الاسترجاع يعمل على المعروض.
-      if (currentFieldRef.current !== fieldId) return;
+      if (currentFieldRef.current !== fieldId || currentOwnerRef.current !== owner) return;
       setGeometryHistory(Array.isArray(res.data?.revisions) ? res.data.revisions : []);
     } catch (e) {
+      if (currentOwnerRef.current !== owner) return;
       toastStore.add('error', 'تعذّر استرجاع الحدود', asApiError(e).message || 'تحقّق من الصلاحيّة أو سجلّ المراجعات.');
     } finally {
       setGeometryRevertBusy(null);
@@ -760,9 +763,9 @@ function MapHubCore() {
     shownFieldRef.current = selected?.id ?? null;
     return () => { shownFieldRef.current = null; };
   }, [selected?.id]);
-  const historicalBackfillBusy = Boolean(selected?.id && backfillBusyFields.has(selected.id));
-  const historicalBackfillStatus = selected?.id
-    ? backfillStatus[JSON.stringify([drawingOwnerScope, selected.id])] ?? null : null;
+  const backfillKey = JSON.stringify([drawingOwnerScope, selected?.id]);
+  const historicalBackfillBusy = backfillBusy.has(backfillKey);
+  const historicalBackfillStatus = backfillStatus[backfillKey] ?? null;
 
   // ── تضاريس: TileJSON للتظليل/الانحدار (فحص التوفّر + أسطورة الانحدار) ──────────
   // يُطلَب عند التفعيل فقط. available:false ⇒ نخزّن الردّ لعرض user_message الصادق
@@ -937,6 +940,7 @@ function MapHubCore() {
     // it as it is. Leaving the page or the account ends it.
     const owner = currentOwnerRef.current;
     const pollToken = backfillPollTokenRef.current;
+    const ended = () => backfillPollTokenRef.current !== pollToken || currentOwnerRef.current !== owner;
     // Kept for its own field and account whatever is on screen: a run that ends meanwhile is not
     // found "running" on return.
     const statusKey = JSON.stringify([owner, pollFieldId]);
@@ -944,7 +948,7 @@ function MapHubCore() {
     // اربط نافذة الشريط بالفترة المختارة (3/6/12/24) — لا تُظهِر 24 شهراً دائماً.
     setTimelineMonths(months);
     let finalRefreshImageryTimeline: null | (() => Promise<void>) = null;
-    setBackfillBusyFields((busy) => new Set(busy).add(pollFieldId));
+    setBackfillBusy((busy) => new Set(busy).add(statusKey));
     showStatus(`جارٍ إنشاء خطة/مهمة backfill لمدة ${months} شهر…`);
     try {
       // الـbackfill يحسب COGs للمؤشّرات + الصورة الخام truecolor (تُحفَظ الآن كـCOG RGBA
@@ -988,6 +992,7 @@ function MapHubCore() {
         dry_run: false,
       };
       const result = await runHistoricalImageryBackfill(pollFieldId, payload);
+      if (ended()) return;
       const scheduled = Number(result?.jobs_scheduled ?? result?.jobs_created ?? result?.selected_scenes ?? 0);
       // v10-F10/v20260706: المسار اللاتزامنيّ يُرجِع run_id. لا نكتفي برسالة "أُدرجت"؛
       // نستطلع حالة التشغيل من بوابة المنصّة ثم نعيد تحميل available-dates/timeline عند
@@ -1028,12 +1033,12 @@ function MapHubCore() {
         let lastStatus = 'planned';
         let transientErrors = 0;
         for (let attempt = 0; attempt < 80; attempt += 1) {
-          if (backfillPollTokenRef.current !== pollToken) break;
           await sleep(attempt < 6 ? 2500 : 5000);
-          if (backfillPollTokenRef.current !== pollToken) break;
+          if (ended()) return;
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
+            if (ended()) return;
             transientErrors = 0;
           } catch (pollError) {
             transientErrors += 1;
@@ -1051,6 +1056,7 @@ function MapHubCore() {
           // أعِد تحميل التواريخ تدريجياً أثناء المعالجة أيضاً، لأن بعض العناصر تُحفَظ قبل نهاية التشغيل.
           if (attempt % 2 === 1 || isTerminalBackfillStatus(lastStatus)) {
             await refreshImageryTimeline();
+            if (ended()) return;
           }
           if (isTerminalBackfillStatus(lastStatus)) {
             if (lastStatus === 'failed') {
@@ -1067,16 +1073,17 @@ function MapHubCore() {
         await refreshImageryTimeline();
       }
     } catch (e) {
+      if (ended()) return;
       const detail = asApiError(e).message || 'تعذّر تشغيل backfill التاريخي. تحقق من token raster-service أو حدود الحقل.';
       showStatus(detail);
       toastStore.add('error', `فشل تجهيز ${months} شهر تاريخية — ${fieldName}`, detail);
     } finally {
-      if (stillShown() && finalRefreshImageryTimeline) {
+      if (!ended() && stillShown() && finalRefreshImageryTimeline) {
         try { await finalRefreshImageryTimeline(); } catch { /* best-effort final sync */ }
       }
-      setBackfillBusyFields((busy) => {
+      setBackfillBusy((busy) => {
         const left = new Set(busy);
-        left.delete(pollFieldId);
+        left.delete(statusKey);
         return left;
       });
     }
@@ -2336,8 +2343,8 @@ function MapHubCore() {
                         if (selectedImageryDate === 'latest' || !selected?.id) return null;
                         const opt = availableImageryDates.find((d) => d.date === selectedImageryDate);
                         if (!opt || opt.has_cog || !opt.scene_id) return null;
-                        const processing = `${selected.id}:${selectedImageryDate}`;
-                        const busy = processingDate === processing;
+                        const image = JSON.stringify([drawingOwnerScope, selected.id, selectedImageryDate, activeIndicator]);
+                        const busy = processingImages.has(image);
                         return (
                           <button
                             type="button"
@@ -2346,7 +2353,10 @@ function MapHubCore() {
                             onClick={async () => {
                               const sceneId = opt.scene_id;
                               if (!selected?.id || !sceneId) return;
-                              setProcessingDate(processing);
+                              const askedFor = selected.id;
+                              // A late answer speaks to the person and the field it was asked for.
+                              const heard = () => currentOwnerRef.current === drawingOwnerScope && shownFieldRef.current === askedFor;
+                              setProcessingImages((all) => new Set(all).add(image));
                               try {
                                 const res = await processFieldImageryDate(selected.id, {
                                   date: selectedImageryDate,
@@ -2354,20 +2364,21 @@ function MapHubCore() {
                                   scene_id: sceneId,
                                   geometry: selected.geometry ?? undefined,
                                 });
+                                if (!heard()) return;
                                 if (res.reused_existing_job) {
                                   toastStore.add('success', 'جاهز',
                                     res.status === 'already_ready'
-                                      ? 'الصورة جاهزة أصلاً لهذا التاريخ.'
-                                      : 'المعالجة قيد التنفيذ أصلاً لهذا التاريخ.');
+                                      ? `الصورة جاهزة أصلاً لتاريخ ${selectedImageryDate}.`
+                                      : `المعالجة قيد التنفيذ أصلاً لتاريخ ${selectedImageryDate}.`);
                                   setImageryTs(Date.now());
                                 } else {
                                   toastStore.add('info', 'بدأت المعالجة',
-                                    'تُعالَج صورة هذا التاريخ لاتزامنيّاً؛ ستظهر عند الجهوزيّة.');
+                                    `تُعالَج صورة ${selectedImageryDate} لاتزامنيّاً؛ ستظهر عند الجهوزيّة.`);
                                 }
                               } catch (e) {
-                                toastStore.add('error', 'تعذّرت المعالجة', asApiError(e).message || 'تعذّرت جدولة معالجة هذا التاريخ.');
+                                if (heard()) toastStore.add('error', 'تعذّرت المعالجة', asApiError(e).message || `تعذّرت جدولة معالجة ${selectedImageryDate}.`);
                               } finally {
-                                setProcessingDate((current) => (current === processing ? null : current));
+                                setProcessingImages((all) => new Set([...all].filter((other) => other !== image)));
                               }
                             }}
                             className="mt-2 w-full rounded-lg px-3 py-2 text-xs font-bold"

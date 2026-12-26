@@ -41,17 +41,18 @@ def _dem_for(bbox: list[float] | None) -> str | None:
 def _tile_cache(png: bytes | None) -> dict[str, str]:
     """An empty tile is not kept: a source supplied later must show, not a week-old blank. A drawn
     one is the browser's alone, its address carries the tenant."""
-    return {"Cache-Control": "private, max-age=86400" if png else "no-store"}
+    return {"Cache-Control": "private, max-age=3600" if png else "no-store"}
 
 
 def _tile_dem(z: int, x: int, y: int) -> str | None:
     """As ``_dem_for``; where no source holds the whole tile, one that holds a part of it (the
     rest of the tile stays transparent)."""
     west, south, east, north = box = _tr.tile_lonlat_bounds(z, x, y)
-    whole = _dem_for(box)
+    sources = _tsr.servable_sources()  # asked once: a file that appears meanwhile changes nothing
+    whole = _tsr.resolve_terrain_source(sources, field_bbox=box)["dem_path"]
     if whole:
         return whole
-    for source in _tsr.by_preference(_tsr.servable_sources()):
+    for source in _tsr.by_preference(sources):
         # A global one would have held the whole tile.
         w, s, e, n = map(float, source["coverage_bbox"])
         if w < east and west < e and s < north and south < n:
@@ -110,7 +111,7 @@ async def terrain_status():
 async def hillshade_tile(z: int, x: int, y: int, tid: Annotated[str | None, Query()] = None):
     """بلاطة Hillshade (شكل الأرض). شفّافة عند غياب DEM/السياق (fail-closed صادق)."""
     if not _tenant_ctx_ok():
-        return Response(content=TRANSPARENT_PNG, media_type="image/png")
+        return Response(content=TRANSPARENT_PNG, media_type="image/png", headers=_tile_cache(None))
     dem = _tile_dem(z, x, y)
     png = _tr.render_hillshade_tile(dem, z, x, y) if dem else None
     return Response(
@@ -124,7 +125,7 @@ async def hillshade_tile(z: int, x: int, y: int, tid: Annotated[str | None, Quer
 async def slope_tile(z: int, x: int, y: int, tid: Annotated[str | None, Query()] = None):
     """بلاطة Slope مُصنّفة بالألوان (الأهمّ زراعيّاً). شفّافة عند غياب DEM/السياق."""
     if not _tenant_ctx_ok():
-        return Response(content=TRANSPARENT_PNG, media_type="image/png")
+        return Response(content=TRANSPARENT_PNG, media_type="image/png", headers=_tile_cache(None))
     dem = _tile_dem(z, x, y)
     png = _tr.render_slope_tile(dem, z, x, y) if dem else None
     return Response(

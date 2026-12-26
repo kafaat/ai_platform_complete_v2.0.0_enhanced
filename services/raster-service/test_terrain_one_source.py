@@ -183,6 +183,25 @@ def test_a_model_not_in_metres_is_not_called_configured(registry, tmp_path):
     assert {a["source"] for a in told[2:]} == {"dem-vertical-unit-unsupported"}
     registry(glo30(dem(tmp_path / "b.tif", unit="m")), fine(dem(tmp_path / "c.tif", unit="ft")))
     assert answers() == all_are(True)
+    # Nobody is told of the refused one where another serves, nor of one that is not supplied.
+    assert asyncio.run(tt.terrain_status())["user_message"] is None
+    elsewhere = ",".join(str(v + 1) for v in AREA)
+    registry(fine(dem(tmp_path / "b.tif", unit="m")), glo30(dem(tmp_path / "c.tif", unit="ft")))
+    beside = asyncio.run(tt.field_contours("f", bbox=elsewhere))
+    assert beside["source"] == "field-outside-dem"
+    registry(glo30(dem(tmp_path / "c.tif", unit="ft"), provisioned=False))
+    assert "ليست المتر" not in asyncio.run(tt.terrain_status())["user_message"]
+
+
+def test_a_unit_corrected_in_the_side_file_is_read_at_once(registry, tmp_path):
+    path = dem(tmp_path / "a.tif", unit="ft")
+    registry(glo30(path))
+    assert answers() == all_are(False)
+    with open(f"{path}.aux.xml", "w", encoding="utf-8") as side:
+        side.write(
+            '<PAMDataset><PAMRasterBand band="1"><UnitType>m</UnitType></PAMRasterBand></PAMDataset>'
+        )
+    assert answers() == all_are(True)
 
 
 def test_a_moment_without_file_handles_does_not_end_terrain(registry, tmp_path, monkeypatch):
@@ -221,6 +240,9 @@ def test_an_empty_tile_is_not_kept(registry, tmp_path):
         registry(glo30(dem(tmp_path / "a.tif")))
         kept = asyncio.run(route(15, x, y)).headers["cache-control"]
         assert kept.startswith("private") and "max-age" in kept
+        nobody = main._REQ_TENANT.set(None)
+        assert asyncio.run(route(15, x, y)).headers["cache-control"] == "no-store"
+        main._REQ_TENANT.reset(nobody)
 
 
 def test_a_missing_fine_file_leaves_the_baseline_in_service(registry, tmp_path):

@@ -289,6 +289,90 @@ it('processing one field\'s image does not hold the same date of another', async
   }
 });
 
+const USER = { role: 'owner', tenant_id: 'map-switch', email: 'map-user@example.test' };
+const nextPerson = async (fakeClock = false) => {
+  act(() => {
+    const user = { role: 'owner', tenant_id: 'map-switch', email: 'next-user@example.test' };
+    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+    useAuthStore.setState({ user, tenantId: 'map-switch', token: 'session-2', isAuthenticated: true });
+  });
+  if (fakeClock) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+  else await settle();
+};
+
+// WebGIS R6 (the owner's patch): a late answer speaks to the person and the field it was asked for.
+it.each(['field', 'account'])('says nothing of a late image result after a change of %s', async change => {
+  for (const [data, title] of [[{ reused_existing_job: true, status: 'already_ready' }, 'جاهز'], [null, 'تعذّرت المعالجة']] as const) {
+    let finish!: () => void;
+    answers[pathOf(A.field_id, 'imagery/process-date')] = () => new Promise((done, fail) => {
+      finish = () => (data ? done(data) : fail(new Error('late')));
+    });
+    await visit();
+    pick(DATES[A.field_id][0]);
+    fireEvent.click(await screen.findByTestId('btn-process-date'));
+    expect(screen.getByTestId('btn-process-date')).toBeDisabled();
+    if (change === 'field') await switchTo(B); else await nextPerson();
+    await act(async () => { finish(); });
+    expect(titles()).not.toContain(title);
+    cleanup();
+    useAuthStore.setState({ user: USER, tenantId: 'map-switch', token: 'session', isAuthenticated: true });
+    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(USER));
+  }
+});
+
+it('two images of one field are each held until their own answer', async () => {
+  const [first, second] = DATES[A.field_id];
+  const finish: Array<(data: unknown) => void> = [];
+  answers[pathOf(A.field_id, 'imagery/process-date')] = () => new Promise(done => { finish.push(done); });
+  await visit();
+  for (const date of [first, second]) {
+    pick(date);
+    fireEvent.click(await screen.findByTestId('btn-process-date'));
+  }
+  pick(first);
+  expect(screen.getByTestId('btn-process-date')).toBeDisabled();
+  await act(async () => { finish[0]({ reused_existing_job: true, status: 'already_ready' }); });
+  expect(screen.getByTestId('btn-process-date')).toBeEnabled();
+  expect(toastStore.getAll().map(toast => toast.message).join()).toContain(first);
+});
+
+it.each(['start', 'follow'])('tells the next person nothing of a preparation that fails at %s', async at => {
+  await visit();
+  if (at === 'follow') vi.useFakeTimers({ shouldAdvanceTime: true });
+  fireEvent.click(prepare());
+  let fail = () => backfills[A.field_id].reject(new Error('late'));
+  if (at === 'follow') {
+    // Six unanswered questions in a row end the run as failed: the last one is held.
+    const asked: Array<() => void> = [];
+    answers[pathOf(A.field_id, 'imagery/backfill/7')] = () => new Promise((_done, no) => {
+      asked.push(() => no(new Error('late')));
+    });
+    await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+    for (let n = 0; n < 5; n += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+      await act(async () => { asked[n](); });
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    fail = asked[5];
+  }
+  await nextPerson(at === 'follow');
+  expect(prepare()).toBeEnabled();
+  await act(async () => { fail(); });
+  expect(titles()).not.toContain('فشل');
+});
+
+it('tells the next person nothing of a boundary the one before restored', async () => {
+  let finish!: (data: unknown) => void;
+  answers[pathOf(A.field_id, 'geometry/history?limit=8')] = async () => ({ revisions: [{ revision: 9 }, { revision: 4 }] });
+  answers[pathOf(A.field_id, 'geometry/revert/4')] = () => new Promise(done => { finish = done; });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await visit();
+  fireEvent.click(await screen.findByTestId('revert-geometry-4'));
+  await nextPerson();
+  await act(async () => { finish({}); });
+  expect(titles()).not.toContain('الحدود');
+});
+
 it('a boundary restored on one field never offers its revisions on another', async () => {
   const history = (...revisions: number[]) => async () => ({ revisions: revisions.map(revision => ({ revision })) });
   answers[pathOf(A.field_id, 'geometry/history?limit=8')] = history(9, 4);
