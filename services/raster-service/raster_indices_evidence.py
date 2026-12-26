@@ -47,7 +47,8 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
         reasons.append("quality_score_below_minimum")
     # Drone imagery has no native QA mask. A numeric zero is not a recorded inspection.
     if any(
-        str(payload.get(key) or "").lower() in {"drone", "drone_orthomosaic"}
+        str(payload.get(key) or "").strip().lower().replace("-", "_")
+        in {"drone", "drone_orthomosaic"}
         for key in ("source_format", "satellite", "source", "provider")
     ):
         reasons.append("drone_inspection_unverified")
