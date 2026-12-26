@@ -2,8 +2,8 @@
 
 Pure, stdlib only, so every service that approves something can call the same rules:
 
-* a **specialty** (water quality, soil, irrigation, pesticides, energy) is an attribute of a user
-  separate from the role. The role says how much a user may do; the specialty says in which
+* a **specialty** (water quality, soil, irrigation, pesticides, energy, the quality of
+  geospatial data, and the lab's review of it) is an attribute of a user separate from the role. The role says how much a user may do; the specialty says in which
   professional field a sign-off of theirs counts. Roles stay as they are (owner, admin, expert,
   farmer, viewer at the identity service; owner, manager, agronomist, worker, viewer here).
 * **separation of duties**: whoever recorded, recommended or built an item never approves it, and
@@ -22,10 +22,21 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-# The vocabulary. Adding one is a policy change (ADR-0052) and a migration: v317's CHECK lists
-# the same names, and tests_v9/test_specialty_authority.py fails when the two drift apart.
+# The vocabulary. Adding one is a policy change (ADR-0052) and a migration: the CHECK of v317, as
+# v336 last wrote it, lists the same names, and test_specialty_authority.py fails when they drift
+# apart. The two geospatial names (ADR-0061) approve no decision: raster-service's own table asks for
+# ``geospatial_quality`` before it records an inspection of a drone image, and for
+# ``geospatial_lab_review`` before it records the lab's review of one.
 SPECIALTIES: frozenset[str] = frozenset(
-    {"water_quality", "soil", "irrigation", "pesticides", "energy"}
+    {
+        "water_quality",
+        "soil",
+        "irrigation",
+        "pesticides",
+        "energy",
+        "geospatial_quality",
+        "geospatial_lab_review",
+    }
 )
 
 # Which specialty approving a decision needs (ADR-0052, amended after the carrier review).

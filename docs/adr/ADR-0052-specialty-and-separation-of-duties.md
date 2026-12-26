@@ -36,6 +36,8 @@ The owner chose (2026-12-23):
    refused by trigger for every role. The table is its own audit trail (actor, reason, time,
    expiry). Vocabulary: `water_quality`, `soil`, `irrigation`, `pesticides`, `energy`; adding one
    is a migration and an amendment here.
+   *Amended by ADR-0061 (v336, 2026-12-26):* `geospatial_quality` (records a drone image's
+   inspection) and `geospatial_lab_review` (reviews it).
 2. **Transport — a server-side lookup, never a client value.** `api/routers/rbac.py`
    `load_specialties(conn, user)` reads the current grants inside `tenant_connection` and sets
    `UserSchema.specialties`. A token claim, header or body is never read. `None` (not loaded,

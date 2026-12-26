@@ -324,6 +324,7 @@ def persist_raster_asset(
                     processing_job_id=job_id,
                     cog_uri=cog_url,
                     field_coverage=meta.get("field_coverage"),
+                    source_format=getattr(getattr(req, "source_format", None), "value", None),
                 )
             except Exception as _obe:  # noqa: BLE001 — an observation never fails the asset
                 logger.warning("canonical observation payload not built: %s", _obe)

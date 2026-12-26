@@ -30,6 +30,7 @@ RASTER_LIVE_FILES = {
     "services/raster-service/test_raster_batch_postgres_integration.py",
     "services/raster-service/test_single_scene_concurrent_pg.py",
     "services/raster-service/test_ndvi_batch_pg.py",
+    "services/raster-service/test_drone_quality_record_pg.py",
     "services/raster-service/test_raster_read_pool.py",
 }
 

@@ -14,8 +14,10 @@ import boto3 محروس داخل الدوالّ (try/except) كي يستورد �
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+from contextlib import closing
 
 from shared.storage.s3_endpoint_security import (
     EndpointPolicyError,
@@ -150,18 +152,7 @@ def upload_cog(local_path: str, key: str) -> str:
             return f"file://{local_path}"
         raise ObjectStoreUploadError(msg)
     try:
-        import boto3
-        from botocore.client import Config
-
-        client = boto3.client(
-            "s3",
-            endpoint_url=_endpoint_url(),
-            aws_access_key_id=S3_ACCESS_KEY or None,
-            aws_secret_access_key=S3_SECRET_KEY or None,
-            region_name=S3_REGION,
-            use_ssl=_use_ssl(),
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-        )
+        client = _client()
         # أنشئ الدلو إن لم يكن موجوداً (best-effort — قد يكون موجوداً سلفاً).
         try:
             client.head_bucket(Bucket=S3_BUCKET)
@@ -190,6 +181,45 @@ def upload_cog(local_path: str, key: str) -> str:
             _e,
         )
         raise ObjectStoreUploadError(f"S3 upload failed for s3://{S3_BUCKET}/{key}: {_e}") from _e
+
+
+def _client():
+    """S3 client for the configured store; path-style, as MinIO needs."""
+    import boto3
+    from botocore.client import Config
+
+    return boto3.client(
+        "s3",
+        endpoint_url=_endpoint_url(),
+        aws_access_key_id=S3_ACCESS_KEY or None,
+        aws_secret_access_key=S3_SECRET_KEY or None,
+        region_name=S3_REGION,
+        use_ssl=_use_ssl(),
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+    )
+
+
+def version(uri: str) -> tuple:
+    """What tells one version of a stored file from the next. An unreadable file raises."""
+    if uri.startswith("s3://"):
+        bucket, _, key = uri[len("s3://") :].partition("/")
+        return ("etag", _client().head_object(Bucket=bucket, Key=key)["ETag"])
+    seen = os.stat(to_gdal_path(uri))
+    return seen.st_dev, seen.st_ino, seen.st_size, seen.st_mtime_ns, seen.st_ctime_ns
+
+
+def sha256(uri: str, seen: tuple) -> str:
+    """SHA-256 of the bytes of the version ``seen`` (from :func:`version`). Blocking."""
+    if uri.startswith("s3://"):
+        bucket, _, key = uri[len("s3://") :].partition("/")
+        stream = _client().get_object(Bucket=bucket, Key=key, IfMatch=seen[1])["Body"]
+    else:
+        stream = open(to_gdal_path(uri), "rb")  # noqa: SIM115 - closed below with the remote one
+    found = hashlib.sha256()
+    with closing(stream):
+        while chunk := stream.read(1024 * 1024):
+            found.update(chunk)
+    return found.hexdigest()
 
 
 def to_gdal_path(uri: str) -> str:

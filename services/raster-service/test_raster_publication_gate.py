@@ -81,6 +81,7 @@ def _stub_ctx(tmp_path, *, persisted, cog_url="s3://bucket/fld_pubgate/ndvi_x.ti
         _jobs=SimpleNamespace(get=jobs.get, set=jobs.__setitem__),
         _layers={},
         _field_layers={},
+        UPLOAD_DIR=str(path.parent),
         JobStatus=JobStatus,
         logger=logging.getLogger(__name__),
         _process_precomputed_pixels=lambda *_: (

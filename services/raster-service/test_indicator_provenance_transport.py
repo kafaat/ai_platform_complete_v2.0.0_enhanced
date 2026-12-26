@@ -226,7 +226,7 @@ def test_persistence_preserves_only_explicit_provider(monkeypatch, provider):
 
 
 @pytest.mark.parametrize("recorded", [True, False])
-def test_new_layer_preserves_actual_processing_identities(recorded):
+def test_new_layer_preserves_actual_processing_identities(tmp_path, recorded):
     from raster_api_models import JobStatus, ProcessRequest
     from raster_job_orchestration import run_processing
 
@@ -241,6 +241,7 @@ def test_new_layer_preserves_actual_processing_identities(recorded):
         }
     jobs = {}
     ctx = SimpleNamespace(
+        UPLOAD_DIR=str(tmp_path),
         _jobs=SimpleNamespace(get=jobs.get, set=jobs.__setitem__),
         _layers={},
         _field_layers={},

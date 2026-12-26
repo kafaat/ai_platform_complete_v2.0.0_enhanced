@@ -60,6 +60,35 @@ LIVE_CASES = [
     ),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
+] + [
+    ("test_drone_quality_record_pg", case)  # ADR-0061
+    for case in (
+        "test_a_reviewed_inspection_makes_one_drone_image_evidence_for_every_reader[ndvi]",
+        "test_a_reviewed_inspection_makes_one_drone_image_evidence_for_every_reader[savi]",
+        "test_a_record_speaks_for_its_own_image_only",
+        "test_a_record_is_of_these_bytes",
+        "test_a_reported_cloud_of_zero_does_not_stand_in_for_the_inspection[ndvi-no mask]",
+        "test_a_satellite_image_measured_clear_needs_no_inspection",
+        "test_an_inspection_reaches_the_canonical_store_and_so_does_its_withdrawal",
+        "test_a_newer_record_of_the_image_ends_the_acceptance_of_the_older_one",
+        "test_a_review_is_kept_only_with_its_offer",
+        "test_the_observation_of_another_product_is_not_offered[field_id-another]",
+        "test_the_observation_of_another_product_is_not_offered[scene_id-another-flight]",
+        "test_bytes_replaced_after_the_verdict_never_go_out_as_inspected",
+        "test_the_share_is_rasters_own_and_keeps_its_minimum",
+        "test_no_record_can_speak_for_a_satellite_image[custom]",
+        "test_no_record_can_speak_for_a_satellite_image[sentinel2_l2a]",
+        "test_the_author_is_the_signed_caller_and_nobody_else",
+        "test_the_specialty_must_be_held_when_the_record_is_made",
+        "test_the_review_is_another_persons_and_given_once",
+        "test_not_being_able_to_look_is_not_an_absent_record",
+        "test_nobody_holds_the_specialty_until_an_owner_grants_it",
+        "test_a_drone_upload_does_not_pass_for_a_satellite_image[as received]",
+        "test_one_tenants_upload_says_nothing_to_another",
+        "test_a_side_file_the_digest_does_not_cover_refuses_the_image[.aux.xml]",
+        "test_an_image_without_a_georeference_is_not_recorded[crs]",
+        "test_a_failed_look_takes_no_answer_from_the_satellite_fields",
+    )
 ]
 
 
@@ -131,7 +160,7 @@ def test_complete_report_reaches_existing_guard_with_actual_junit_path(
             "--junit",
             str(actual_path),
             "--min-executed",
-            "14",
+            "39",
             "--evidence",
             str(actual_path.with_suffix(".evidence.json")),
             "--schema-contract",

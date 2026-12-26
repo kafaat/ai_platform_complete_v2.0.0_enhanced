@@ -138,6 +138,19 @@ def run_processing(ctx, job_id: str, req):
         layer_id = f"layer_{uuid.uuid4().hex[:12]}"
         meta: dict = {}
         if _has_raster_libs and req.raster_url:
+            import drone_quality
+
+            # A cloud mask means nothing on a drone's mosaic, so it may not pass for a satellite's.
+            if req.source_format.value != drone_quality.DRONE and drone_quality.was_uploaded(
+                req.raster_url, ctx.UPLOAD_DIR, req.tenant_id
+            ):
+                job["status"] = ctx.JobStatus.failed
+                job["error_message"] = drone_quality.UPLOADED_AS_DRONE
+                job["finished_at"] = datetime.now(UTC).isoformat()
+                job["publication_eligible"] = False
+                ctx._jobs.set(job_id, job)
+                ctx.logger.warning("job %s refused: %s", job_id, drone_quality.UPLOADED_AS_DRONE)
+                return
             # المعالجة الفعليّة (تتمّ في بيئة التشغيل مع rasterio)
             if req.precomputed_index:
                 # CDSE: المؤشّر محسوب خادميّاً — اقرأه نطاقاً واحداً جاهزاً.

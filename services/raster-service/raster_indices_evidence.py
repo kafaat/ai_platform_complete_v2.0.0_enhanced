@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import drone_quality
 from raster_available_dates import utc_day, utc_instant
 from raster_cloud_mask_strategies import cloud_is_unmasked
 
@@ -26,7 +27,11 @@ RADAR_INDICES = frozenset({"rvi", "sar"})  # radar sees through cloud
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        number = float(value)
+    except OverflowError:  # a whole number no float holds: JSON sets no limit
+        return None
+    return number if math.isfinite(number) else None
 
 
 def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
@@ -34,16 +39,27 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
 
     The owner's rule: cloud must be accounted for, by a known mask or a reported share of zero, and
     60 % of the field's pixels must be valid (a first limit, for the agronomist to confirm). A
-    drone image is no exception until it carries a recorded check in place of the mask, which
-    nothing records yet. The share is that of the saved field boundary, and nothing stands in for
-    it: a rectangle full of valid pixels may cover a tenth of the field. The rectangle's own share
-    must be there too: an image without it was not measured.
+    drone image has no mask, and no strategy that could measure its cloud: only a recorded and
+    reviewed inspection of that very image accounts for it (``drone_quality``, ADR-0061), whatever
+    share or mask is reported, and it accounts for nothing else. The share is that of the saved
+    field boundary, and nothing stands in for it: a rectangle full of valid pixels may cover a tenth
+    of the field. The rectangle's own share must be there too: an image without it was not measured.
     """
     rectangle = _number(payload.get("valid_pixel_ratio"))
     coverage = payload.get("field_coverage")
     share = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
+    inspection = payload.get("drone_quality")
+    drone = (
+        isinstance(inspection, dict)
+        or drone_quality.is_drone(payload)
+        or payload.get("source") == drone_quality.DRONE
+    )
     reasons = []
-    if payload.get("index") not in RADAR_INDICES and cloud_is_unmasked(
+    if drone:
+        inspection = inspection if isinstance(inspection, dict) else {}
+        if inspection.get("accepted") is not True:
+            reasons += ["cloud_not_accounted_for", *(inspection.get("reasons") or [])]
+    elif payload.get("index") not in RADAR_INDICES and cloud_is_unmasked(
         payload.get("cloud_pct"), mask
     ):
         reasons.append("cloud_not_accounted_for")

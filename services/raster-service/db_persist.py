@@ -259,6 +259,7 @@ async def insert_raster_asset(
         WHERE product_identity_key IS NOT NULL
         DO UPDATE SET
             cog_uri = EXCLUDED.cog_uri,
+            satellite = EXCLUDED.satellite,
             cloud_pct = EXCLUDED.cloud_pct,
             bands = EXCLUDED.bands,
             provenance = EXCLUDED.provenance,
@@ -1200,13 +1201,14 @@ async def fetch_latest_asset(
                provenance #>> '{stats,cloud_mask_applied}' AS cloud_mask_applied,
                scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
                quality_score, algorithm_version, qa_mask_version, created_at::text AS created_at,
+               satellite = 'drone_orthomosaic' AS drone_image,
                ST_XMin(env) AS minx, ST_YMin(env) AS miny,
                ST_XMax(env) AS maxx, ST_YMax(env) AS maxy
         FROM (
             SELECT cog_uri, acquisition_date, srid, cloud_pct,
                    valid_pixel_ratio, coverage_ratio, index_quality_flags,
                    provenance, scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
-                   quality_score, algorithm_version, qa_mask_version, created_at,
+                   quality_score, algorithm_version, qa_mask_version, created_at, satellite,
                    ST_Envelope(footprint) AS env
             FROM raster_assets a
             WHERE field_id = $1 AND index_name = $2
@@ -1284,6 +1286,7 @@ async def fetch_latest_asset(
             "data_available_at": row.get("data_available_at"),
             "spatial_sampling": spatial_sampling if isinstance(spatial_sampling, dict) else None,
             "field_coverage": _jsonish_text(row.get("field_coverage")),
+            "drone_image": row.get("drone_image") is True,
             "created_at": row.get("created_at"),
             "quality": row["quality"],
             "cloud_mask_applied": str(row["cloud_mask_applied"]).lower() == "true"
