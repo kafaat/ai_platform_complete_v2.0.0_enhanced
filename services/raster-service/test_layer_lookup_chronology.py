@@ -56,7 +56,7 @@ def test_day_only_uses_database_quality_cloud_creation_order(metadata_a, metadat
     "mem_date,db_date,expected",
     [
         ("2026-10-02T00:30:00+03:00", "2026-10-02", "db"),
-        # The store answers with an older day: the newer one in memory was withdrawn there.
+        # The store answers with an older day: the newer one in memory was withdrawn there. TEST_ONLY
         ("2026-10-01T23:30:00-03:00", "2026-10-01", "db"),
         ("not-a-date", "2026-10-01", "db"),
         ("not-a-date", None, None),
@@ -96,7 +96,7 @@ async def test_date_only_row_compares_against_entire_newest_day(monkeypatch):
     dated = asset("2026-10-01", quality_score=0.8, cog_url="dated")
     assert pick({"morning": morning, "evening": evening, "dated": dated}) is morning
 
-    # The store ranks its rows itself: a better score in memory does not overrule its choice.
+    # The store ranks its rows itself: a better score in memory does not overrule its choice. TEST_ONLY
     async def fetch(*args, **kwargs):
         return dated
 
