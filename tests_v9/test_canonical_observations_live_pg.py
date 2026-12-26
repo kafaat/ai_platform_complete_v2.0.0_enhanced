@@ -720,8 +720,13 @@ _OPERATOR = "live-operator-token"
 def _raster_modules(monkeypatch):
     outbox, raster_app = _load_raster(monkeypatch)
     import observation_sweep
+    import raster_field_coverage
     from raster_asset_persistence import persist_raster_asset
 
+    async def measured(*_args):  # there is no image file here to count the field's pixels in
+        return {"valid_pixel_ratio": 0.9}
+
+    monkeypatch.setattr(raster_field_coverage, "for_published_asset", measured)
     return outbox, raster_app, observation_sweep, persist_raster_asset
 
 
