@@ -267,8 +267,12 @@ Measured on `main` (c7701008):
     `close_valve` or `off`; under another name it is held like any plan. A task whose command is
     not a CLOSE is held to the age of irrigation. A device's CLOSE is asked nothing. Give a list only once
     all three services run a version that reads it: an older one answers 503 to it, and to the key
-    `fertigation`. The numbers
-    above are an example: the owner has approved none yet.
+    `fertigation`. The owner approved these longest ages on 2026-12-26, and that they stay switched
+    off: irrigation and fertigation 24 hours, fertilization and protection 48 hours, general
+    operations 72 hours, planning 7 days; the numbers in the list above are only an example of its
+    form. They are maxima to calibrate downward: `irrigation=86400,soil=172800,pesticides=172800,other=259200`.
+    There is no key for planning, because no decision is filed under that name. Nothing checks yet
+    that a configured number stays under its maximum.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
 - **Advice holds for the field it was given about.** The advice event keeps one SHA-256 of the
