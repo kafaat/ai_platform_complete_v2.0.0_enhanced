@@ -300,3 +300,49 @@ def test_a_value_that_is_no_measurement_is_no_signal(value):
 
     soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [_ec(value)]})
     assert (soil and soil["current"]) == (None if value != 0.0 or value is True else True)
+
+
+@pytest.mark.parametrize(
+    "surface, deep, expected",
+    [
+        # The warning of the subsoil is heard over a surface that is not known ...
+        (_ec(1.0, name="ec_unspecified", depth_from_cm=0), {"value": 8.0}, "critical"),
+        (_ec(1.0, days=400, depth_from_cm=0), {"value": 9.0}, "critical"),
+        # ... what is less than one reassures, and is not.
+        (_ec(9.0, verified=False, depth_from_cm=0), {"value": 7.9}, None),
+        # It must count itself, and it does not outweigh a surface that is known.
+        (_ec(1.0, name="ec_1_5", depth_from_cm=0), {"value": 9.0, "days": 400}, None),
+        (_ec(1.0, name="ec_1_5", depth_from_cm=0), {"value": 9.0, "verified": False}, None),
+        (_ec(1.0, name="ec_1_5", depth_from_cm=0), {"value": 9.0, "name": "ec_1_5"}, None),
+        (_ec(1.0, depth_from_cm=0), {"value": 9.0}, "low"),
+    ],
+)
+def test_the_subsoil_warns_but_does_not_reassure(surface, deep, expected):
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    layers = [_ec(1.0, depth_from_cm=30), _ec(depth_from_cm=60, **deep), surface]
+    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
+    assert _state(soil=soil).operational_truths.get("salinity_class") == expected
+
+
+def test_a_higher_reading_that_does_not_count_hides_no_warning_of_the_subsoil():
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    layers = [
+        _ec(1.0, name="ec_1_5", depth_from_cm=0),
+        _ec(8.5, depth_from_cm=30),
+        _ec(9.5, verified=False, depth_from_cm=60),
+    ]
+    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
+    assert (soil["ec_dsm"], soil["current"]) == (8.5, True)
+    assert "in_time" not in soil
+
+
+@pytest.mark.parametrize("change", [{"unit": "uS/cm"}, {"name": "ecology"}, {"name": "ph"}])
+def test_only_electrical_conductivity_in_its_own_unit_is_read(change):
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    layer = _ec(9000.0, name=change.get("name", "ec"))
+    for reading in layer["properties"].values():
+        reading["unit"] = change.get("unit", "dS/m")
+    assert soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [layer]}) is None

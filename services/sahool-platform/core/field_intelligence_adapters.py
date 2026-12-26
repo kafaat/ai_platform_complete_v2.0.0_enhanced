@@ -23,6 +23,7 @@ from api.raster_service_client import (
 )
 
 from core.salinity_policy import MAX_AGE_DAYS
+from core.thresholds import SALINITY_CRITICAL_ECE
 
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
@@ -249,7 +250,8 @@ def soil_signal_from_profile(profile) -> dict | None:
 
     وقياسٌ مخبريّ قديم أو بلا يوم أو غير مقبول (``verification_required``) أو بمستخلصٍ غير العجينة
     المشبعة (``ec_1_5``) أو غير مُسمّى (``ec_unspecified``) في أضحل طبقة يُسلَّم
-    ``current=False`` فيُعلَن ناقصاً؛ ولا تحلّ محلّه طبقةٌ أعمق لا تصف سطح التربة.
+    ``current=False`` فيُعلَن ناقصاً؛ ولا تُطمئن بدله طبقةٌ أعمق لا تصف سطح التربة، وإن كانت ملوحتُها
+    حرجةً سُمع تحذيرُها.
     """
     if not isinstance(profile, dict):
         return None
@@ -264,11 +266,9 @@ def soil_signal_from_profile(profile) -> dict | None:
         value = layer.get("depth_from_cm")
         return float(value) if isinstance(value, (int, float)) else float("inf")
 
-    # The laboratory's own readings, of the shallowest depth it has any for.
-    readings, dated = [], []
+    # The laboratory's own readings: of the shallowest depth it has any for, and below it.
+    surface, below = [], []
     for layer in sorted((x for x in layers if isinstance(x, dict)), key=_depth):
-        if readings and _depth(layer) != _depth(readings[0]):
-            break
         props = layer.get("properties")
         for name, ec in props.items() if isinstance(props, dict) else ():
             # ``ec`` is ECe; ``ec_1_5``, ``ec_unspecified`` … are of another extract, or of one
@@ -291,6 +291,7 @@ def soil_signal_from_profile(profile) -> dict | None:
                 and (now.date() - sampled.date()).days < MAX_AGE_DAYS
             )
             reading = {
+                "in_time": in_time,
                 "current": in_time and ec.get("verification_required") is False,
                 "ec_dsm": float(value),
                 "sampled_at": ec.get("observed_at"),
@@ -301,13 +302,20 @@ def soil_signal_from_profile(profile) -> dict | None:
                 "depth_from_cm": layer.get("depth_from_cm"),
                 "depth_to_cm": layer.get("depth_to_cm"),
             }
-            readings.append(reading)
-            if in_time:
-                dated.append(reading)
+            deeper = surface and _depth(layer) != _depth(surface[0])
+            (below if deeper else surface).append(reading)
+
+    def _highest(readings):
+        return max(readings, key=lambda x: (x["ec_dsm"], x["current"]), default=None)
+
     # The highest speaks: one still to be verified is not hidden by a lower one beside it.
-    return max(
-        dated or readings, key=lambda reading: (reading["ec_dsm"], reading["current"]), default=None
-    )
+    found = _highest([x for x in surface if x["in_time"]] or surface)
+    if found and not found["current"]:
+        # The subsoil does not reassure for a surface that is not known, but its warning is heard.
+        deep = _highest([x for x in below if x["current"]])
+        if deep and deep["ec_dsm"] >= SALINITY_CRITICAL_ECE:
+            found = deep
+    return found and {k: v for k, v in found.items() if k != "in_time"}
 
 
 def soil_adapter(req) -> dict | None:
