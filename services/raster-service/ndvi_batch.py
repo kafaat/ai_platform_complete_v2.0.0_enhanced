@@ -103,10 +103,10 @@ async def candidates(conn, ids, tenant):
             "cloud_pct",
             "coverage_ratio",
             "quality_score",
-            "confidence",
         ):
             if layer.get(name) is not None:
                 layer[name] = float(layer[name])
+        layer["confidence"] = db_persist.stored_confidence(layer.get("confidence"))
         grouped[r["fid"]].append(layer)
     return grouped
 
@@ -249,9 +249,10 @@ def measured(layer, index, day, stats):
         "field_id": layer["field_id"],
         "date": layer["acquisition_date"],
         "index": index,
-        "real_data": True,
+        "real_data": layer.get("real_data", True) is True,
         "stats": stats,
         "source_format": layer.get("source_format"),
+        **{key: layer[key] for key in ("provider", "satellite", "source") if key in layer},
         "quality_score": layer.get("quality_score"),
         "confidence": layer.get("confidence"),
         "grid_identity": {"geometry_revision": layer.get("geometry_revision")},
@@ -261,7 +262,11 @@ def measured(layer, index, day, stats):
         "cloud_pct": layer.get("cloud_pct"),
     }
     result["indicator_product"] = raster_indicator_product.from_grid_response(
-        result,
+        {
+            **result,
+            "provenance": layer.get("provenance"),
+            "quality_gate_passed": layer.get("quality_gate_passed", True),
+        },
         provenance=ProvenanceRecord(
             scene_id=layer.get("scene_id"),
             acquisition_datetime=layer["acquisition_date"],

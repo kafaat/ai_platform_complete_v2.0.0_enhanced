@@ -68,25 +68,38 @@ def classify_ndvi_evidence(
     **ثابت السلامة:** لا يُرجِع ``decision_blocking`` أبداً ما لم تكن
     ``locally_calibrated=True`` **و** سياق المحصول كامل **و** جودة المشهد مقبولة.
     """
-    if ndvi_mean is None:
+    if type(ndvi_mean) not in (int, float) or not -1 <= ndvi_mean <= 1:
         return {
             "role": EVIDENCE_INFORMATIONAL,
             "confidence": 0.0,
             "calibrated": False,
-            "reason_ar": "لا قيمة NDVI محسوبة — معلوماتيّ فقط (لا تلفيق).",
+            "reason_ar": "لا قيمة NDVI صالحة — معلوماتيّ فقط (لا تلفيق).",
             "ndvi_mean": None,
         }
 
     # جودة المشهد: غيوم تحت العتبة + ليس بايتاً + SCL غير مرفوض.
     quality_ok = (
-        (cloud_pct is None or float(cloud_pct) <= max_cloud_pct)
-        and (ndvi_age_days is None or float(ndvi_age_days) <= max_age_days)
-        and (scl_valid is not False)
+        type(cloud_pct) in (int, float)
+        and 0 <= cloud_pct <= min(max_cloud_pct, 100)
+        and type(ndvi_age_days) in (int, float)
+        and 0 <= ndvi_age_days <= max_age_days
+        and (scl_valid is None or scl_valid is True)
     )
-    # سياق زراعيّ كامل (لا عتبة عالميّة — العتبة تعتمد المحصول/الطور).
-    context_ok = bool(crop) and bool(growth_stage) and bool(planting_date)
+    if isinstance(planting_date, str):
+        try:
+            planting_date = date.fromisoformat(planting_date)
+        except ValueError:
+            planting_date = None
+    context_ok = (
+        isinstance(crop, str)
+        and bool(crop.strip())
+        and isinstance(growth_stage, str)
+        and bool(growth_stage.strip())
+        and isinstance(planting_date, date)
+    )
+    calibrated = locally_calibrated is True
 
-    if locally_calibrated and context_ok and quality_ok:
+    if calibrated and context_ok and quality_ok:
         return {
             "role": EVIDENCE_DECISION_BLOCKING,
             "confidence": 0.85,
@@ -100,7 +113,7 @@ def classify_ndvi_evidence(
 
     # الافتراضيّ: داعم لا حاجب — يُبيّن السبب الناقص بصدق.
     missing: list[str] = []
-    if not locally_calibrated:
+    if not calibrated:
         missing.append("معايرة محليّة")
     if not context_ok:
         missing.append("سياق محصول كامل (محصول/طور/تاريخ زراعة)")
