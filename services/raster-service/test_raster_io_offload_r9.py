@@ -63,9 +63,12 @@ async def _cheap_cached_tile(fields):
     return await fields.field_tile("fld-cheap", 10, 1, 1, index="ndvi", date="latest", v=None)
 
 
-def _patch_field_router(monkeypatch, fields):
+def _patch_field_router(monkeypatch, fields, tmp_path):
+    cog = tmp_path / "slow.tif"  # ملف قائم: ملف محلّيّ غائب لا نسخة له فلا يُخزَّن
+    cog.write_bytes(b"II*\x00")
+
     async def layer(*_a, **_k):
-        return {"cog_url": "file:///slow/remote.tif", "acquisition_date": "2026-10-01"}
+        return {"cog_url": f"file://{cog}", "acquisition_date": "2026-10-01"}
 
     monkeypatch.setattr(fields, "_require_field_tenant", _noop_async)
     monkeypatch.setattr(fields, "_resolve_field_layer", layer)
@@ -75,11 +78,11 @@ def _patch_field_router(monkeypatch, fields):
 
 
 @pytest.mark.asyncio
-async def test_field_tile_slow_gdal_render_does_not_block_concurrent_request(monkeypatch):
+async def test_field_tile_slow_gdal_render_does_not_block_concurrent_request(monkeypatch, tmp_path):
     import tile_render
     from routers import fields
 
-    _patch_field_router(monkeypatch, fields)
+    _patch_field_router(monkeypatch, fields, tmp_path)
     blocker = _BlockingGdal(_PNG)
     monkeypatch.setattr(tile_render, "render_tile_png", blocker)
 
@@ -93,10 +96,10 @@ async def test_field_tile_slow_gdal_render_does_not_block_concurrent_request(mon
 
 
 @pytest.mark.asyncio
-async def test_field_indicator_grid_slow_cog_read_does_not_block_loop(monkeypatch):
+async def test_field_indicator_grid_slow_cog_read_does_not_block_loop(monkeypatch, tmp_path):
     from routers import fields
 
-    _patch_field_router(monkeypatch, fields)
+    _patch_field_router(monkeypatch, fields, tmp_path)
     blocker = _BlockingGdal({"real_data": True, "grid": [[0.5]]})
     monkeypatch.setattr(fields, "_grid_from_cog", blocker)
 
@@ -109,11 +112,11 @@ async def test_field_indicator_grid_slow_cog_read_does_not_block_loop(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_cdse_tile_slow_gdal_render_does_not_block_loop(monkeypatch):
+async def test_cdse_tile_slow_gdal_render_does_not_block_loop(monkeypatch, tmp_path):
     import tile_render
     from routers import cdse_tiles, fields
 
-    _patch_field_router(monkeypatch, fields)
+    _patch_field_router(monkeypatch, fields, tmp_path)
 
     async def params(*_a, **_k):
         return {
@@ -141,6 +144,24 @@ async def test_cdse_tile_slow_gdal_render_does_not_block_loop(monkeypatch):
         lambda: _cheap_cached_tile(fields),
     )
     assert slow.body == _PNG
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", ["tile", "tilejson"])
+async def test_a_cached_tile_does_not_wait_for_slow_raster_reads(monkeypatch, tmp_path, answer):
+    """The version of a local file is a few ``stat`` calls: it takes no raster I/O place."""
+    import raster_field_runtime as rt
+    from routers import fields
+
+    monkeypatch.setenv("RASTER_IO_CONCURRENCY", "1")
+    _patch_field_router(monkeypatch, fields, tmp_path)
+    if answer == "tile":
+        cheap = lambda: _cheap_cached_tile(fields)  # noqa: E731
+    else:
+        cheap = lambda: fields.field_tilejson("fld-cheap", index="ndvi", date="latest", v=None)  # noqa: E731
+    blocker = _BlockingGdal("read")
+    slow, _ = await _assert_loop_stays_responsive(rt.run_raster_io(blocker), blocker, cheap)
+    assert slow == "read"
 
 
 @pytest.mark.asyncio

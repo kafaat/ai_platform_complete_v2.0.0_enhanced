@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
-import { assertInspectionSession, inspectionScope, inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
+import { inspectionScope, inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
 import { normalizeRole } from '../lib/permissions';
-import { kongApi } from '../services/api';
+import { refusalCode, sessionGet as read, sessionPost, western } from '../lib/sessionRequests';
 
 type State = 'open' | 'action_planned' | 'action_done' | 'closed' | 'reopened';
 type Action = 'plan' | 'complete' | 'close' | 'reopen';
@@ -70,8 +70,7 @@ const REFUSAL: Record<string, string> = {
 };
 /** What the service answered with, undefined when it is not known whether it stored anything. */
 function refused(error: unknown): string | undefined {
-  const code = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  return typeof code === 'string' ? REFUSAL[code] : undefined;
+  return REFUSAL[refusalCode(error) ?? ''];
 }
 function refusal(error: unknown): string {
   return refused(error) ?? 'تعذّر تأكيد الإجراء. راجع حالة المخالفة قبل المحاولة مجددًا.';
@@ -89,21 +88,7 @@ type Place = { context: InspectionScope; fieldId: string; taskId: string };
 const fieldPath = (fieldId: string) => '/api/v1/field-tasks/fields/' + encodeURIComponent(fieldId);
 const findingsPath = (fieldId: string) => fieldPath(fieldId) + '/corrective-findings';
 
-async function read<T>(context: InspectionScope, path: string, signal: AbortSignal): Promise<T> {
-  assertInspectionSession(context);
-  const { data } = await kongApi.get<T>(path, { signal, expectedAuthScope: context.authScope });
-  assertInspectionSession(context);
-  return data;
-}
-async function send(context: InspectionScope, path: string, body: object): Promise<Detail> {
-  assertInspectionSession(context);
-  const { data } = await kongApi.post<Detail>(path, body, { expectedAuthScope: context.authScope });
-  assertInspectionSession(context);
-  return data;
-}
-
 type Owner = { person: string; due: string };
-const western = (value: string) => value.trim().replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x0660));
 const isAccount = (person: string) => /^[1-9]\d{0,9}$/.test(person) && Number(person) <= 2147483647;
 /** Who does the work and until when. The list of names needs field:edit; an agronomist who may
  *  raise a finding but not read the list writes the account number. */
@@ -154,7 +139,7 @@ function RaiseFinding({ context, fieldId, taskId, version, requests, onDone }: P
       const content = JSON.stringify([context.session, fieldId, body]);
       const client_operation_id = requests.get(content) ?? crypto.randomUUID();
       requests.set(content, client_operation_id);
-      const finding = await send(context, findingsPath(fieldId), { ...body, client_operation_id });
+      const finding = await sessionPost<Detail>(context, findingsPath(fieldId), { ...body, client_operation_id });
       requests.delete(content);
       return finding;
     },
@@ -195,7 +180,7 @@ function FindingDetail({ context, fieldId, taskId, version, findingId }: Place &
   const named = ownerBody(owner);
   const empty = () => { setNote(''); setMaintenance(''); setOwner({ person: '', due: '' }); };
   const act = useMutation({
-    mutationFn: (request: Request) => send(context, path + '/actions', request),
+    mutationFn: (request: Request) => sessionPost<Detail>(context, path + '/actions', request),
     onSuccess: () => {
       if (inspectionSessionMatches(context)) empty();
     },

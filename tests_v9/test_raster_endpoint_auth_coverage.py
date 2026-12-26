@@ -133,6 +133,9 @@ SERVICE_ONLY: set[str] = {
     # entry back to pending. Service token AND operator token (X-Operator-Token), actor and
     # reason recorded on the row; never called automatically.
     "/internal/v1/observation-outbox/requeue",
+    # Vegetation's opt-in /all_fields aggregation reads validated NDVI observations,
+    # never storage URLs. Service token + tenant context + per-field ownership in SQL.
+    "/internal/v1/ndvi/current-batch",
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

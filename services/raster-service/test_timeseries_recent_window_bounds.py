@@ -147,7 +147,7 @@ def test_index_normalization_keeps_discovered_dates_reachable(
     async def allow_field(field_id):
         assert field_id == "field-1"
 
-    async def asset_dates(field_id, index_name, tenant_id=None):
+    async def asset_dates(field_id, index_name, tenant_id=None, *, required=False):
         key = (field_id, index_name, tenant_id)
         catalog = {("field-1", stored_index, "tenant-1"): ["2026-10-25"]}
         return catalog.get(key, []) if date_source == "database" else []

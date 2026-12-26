@@ -78,15 +78,21 @@ async def test_projected_pin_selects_correct_cell_and_preserves_zero(tmp_path, m
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("acquired", ["2024-03-08T01:00:00+03:00", date(2024, 3, 7)])
-async def test_latest_tilejson_pins_utc_day_and_keeps_internal_uri_private(monkeypatch, acquired):
+async def test_latest_tilejson_pins_utc_day_and_keeps_internal_uri_private(
+    monkeypatch, tmp_path, acquired
+):
     from urllib.parse import parse_qs, urlsplit
 
     async def allow(*args, **kwargs):
         return None
 
+    source = tmp_path / "private-path" / "fixture.tif"
+    source.parent.mkdir()
+    source.write_bytes(b"II*\x00")
+
     async def layer(*args):
         return {
-            "cog_url": "/private/path/fixture.tif",
+            "cog_url": str(source),
             "acquisition_date": acquired,
             "bounds_4326": [44, 15, 45, 16],
         }
@@ -98,4 +104,4 @@ async def test_latest_tilejson_pins_utc_day_and_keeps_internal_uri_private(monke
     assert tj["resolved_date"] == "2024-03-07"
     assert params["date"] == ["2024-03-07"]
     assert params["v"] == [tj["cache_version"]]
-    assert "private/path" not in tj["cache_version"]
+    assert "private-path" not in str(tj)
