@@ -409,7 +409,7 @@ def duplicate_blocks(parsed):
 
 def generate(out_dir: Path = OUT):
     # Accumulate identical per-file evidence in inventory order without retaining
-    # every parsed AST in memory. Global grouping still occurs after the scan.
+    # every parsed AST in memory (DOC_ONLY). Global grouping still occurs after the scan.
     defs, refs, routes, imports, calls = [], Counter(), [], [], []
     buckets = defaultdict(list)
     parsed_count = 0
