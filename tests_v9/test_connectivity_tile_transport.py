@@ -370,6 +370,7 @@ def layer_tile_router(monkeypatch):
         pass
 
     db.OwnerLookupUnavailable = OwnerLookupUnavailable
+    db.DATABASE_URL = ""  # no catalogue: these cases are about the transport of the image
     db.owner = "tenant-a"
 
     async def layer_owner_tenant(_layer_id):
@@ -687,8 +688,8 @@ def _layer_tile_router(monkeypatch):
     settings.TITILER_URL = "http://tiler:8088"
     settings.TRANSPARENT_PNG = PNG
     settings.UPLOAD_DIR = "/nonexistent-cog-test-data"
-    # These layers are not native NDVI publications, so the real gate returns before any
-    # database read; a declared no-op keeps this display-policy router free of db_persist.
+    # The real gate asks the catalogue for the layer's own row; these cases are about the display
+    # policy, so a declared no-op keeps this router free of db_persist.
     publication = types.ModuleType("raster_layer_publication")
     publication.PRIVATE_NO_STORE = {"Cache-Control": "private, no-store"}
 
