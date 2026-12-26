@@ -527,7 +527,8 @@ function MapHubCore() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [geometryHistory, setGeometryHistory] = useState<Array<{ revision: number; changed_at?: string | null; reason?: string | null; source?: string | null }>>([]);
   const [geometryHistoryBusy, setGeometryHistoryBusy] = useState(false);
-  const [geometryRevertBusy, setGeometryRevertBusy] = useState<number | null>(null);
+  const [geometryReverting, setGeometryReverting] = useState<ReadonlySet<string | null>>(() => new Set());
+  const geometryRevertBusy = geometryReverting.has(drawingOwnerScope);
 
   const deleteTargetCurrent = fieldDeleteAllowed && deleteTarget !== null && deleteTarget.fieldId === fieldId
     && deleteTarget.scope === deleteScope && deleteTarget.session === auth.token;
@@ -721,26 +722,27 @@ function MapHubCore() {
   }, [fieldId, tenantId, drawingOwnerScope]);
 
   const handleRevertGeometry = useCallback(async (revision: number) => {
-    if (!fieldId || geometryRevertBusy !== null) return;
+    if (!fieldId || geometryRevertBusy) return;
     const ok = window.confirm(`استرجاع حدود الحقل إلى المراجعة #${revision}؟ سيتم إبطال بلاطات المؤشرات القديمة وإعادة المعالجة.`);
     if (!ok) return;
-    const owner = currentOwnerRef.current;
-    setGeometryRevertBusy(revision);
+    const owner = getAuthScope();
+    const mine = () => getAuthScope() === owner;
+    setGeometryReverting((all) => new Set(all).add(owner));
     try {
       await kongApi.post(`/api/v1/fields/${fieldId}/geometry/revert/${revision}`);
-      if (currentOwnerRef.current !== owner) return;
+      if (!mine()) return;
       toastStore.add('success', '✅ تم استرجاع الحدود', `المراجعة #${revision}`);
       await refetch();
       setImageryTs(Date.now());
       const res = await kongApi.get(`/api/v1/fields/${fieldId}/geometry/history?limit=8`);
       // سجلّ هذا الحقل لا يُكتَب على حقلٍ انتقل إليه المستخدم: زرّ الاسترجاع يعمل على المعروض.
-      if (currentFieldRef.current !== fieldId || currentOwnerRef.current !== owner) return;
+      if (currentFieldRef.current !== fieldId || !mine()) return;
       setGeometryHistory(Array.isArray(res.data?.revisions) ? res.data.revisions : []);
     } catch (e) {
-      if (currentOwnerRef.current !== owner) return;
+      if (!mine()) return;
       toastStore.add('error', 'تعذّر استرجاع الحدود', asApiError(e).message || 'تحقّق من الصلاحيّة أو سجلّ المراجعات.');
     } finally {
-      setGeometryRevertBusy(null);
+      setGeometryReverting((all) => new Set([...all].filter((other) => other !== owner)));
     }
   }, [fieldId, geometryRevertBusy, refetch]);
 
@@ -937,10 +939,12 @@ function MapHubCore() {
     const fieldName = selected.name;
     const stillShown = () => shownFieldRef.current === pollFieldId;
     // Another field may be on screen: the run is still followed, quietly, so that coming back finds
-    // it as it is. Leaving the page or the account ends it.
-    const owner = currentOwnerRef.current;
+    // it as it is. Leaving the page or the account ends it; what is known by then is still told to
+    // the person who asked, and to no one else.
+    const owner = getAuthScope();
+    const mine = () => getAuthScope() === owner;
     const pollToken = backfillPollTokenRef.current;
-    const ended = () => backfillPollTokenRef.current !== pollToken || currentOwnerRef.current !== owner;
+    const ended = () => backfillPollTokenRef.current !== pollToken || !mine();
     // Kept for its own field and account whatever is on screen: a run that ends meanwhile is not
     // found "running" on return.
     const statusKey = JSON.stringify([owner, pollFieldId]);
@@ -992,7 +996,7 @@ function MapHubCore() {
         dry_run: false,
       };
       const result = await runHistoricalImageryBackfill(pollFieldId, payload);
-      if (ended()) return;
+      if (!mine()) return;
       const scheduled = Number(result?.jobs_scheduled ?? result?.jobs_created ?? result?.selected_scenes ?? 0);
       // v10-F10/v20260706: المسار اللاتزامنيّ يُرجِع run_id. لا نكتفي برسالة "أُدرجت"؛
       // نستطلع حالة التشغيل من بوابة المنصّة ثم نعيد تحميل available-dates/timeline عند
@@ -1010,7 +1014,7 @@ function MapHubCore() {
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240).catch(() => [] as FieldImageryDateOption[]),
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true, months }).catch(() => [] as FieldImageryDateOption[]),
         ]);
-        if (!stillShown()) return;
+        if (ended() || !stillShown()) return;
         if (Array.isArray(dates) && dates.length > 0) {
           setAvailableImageryDates([...dates].sort((a, b) => b.date.localeCompare(a.date)));
         }
@@ -1038,7 +1042,6 @@ function MapHubCore() {
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
-            if (ended()) return;
             transientErrors = 0;
           } catch (pollError) {
             transientErrors += 1;
@@ -1056,7 +1059,7 @@ function MapHubCore() {
           // أعِد تحميل التواريخ تدريجياً أثناء المعالجة أيضاً، لأن بعض العناصر تُحفَظ قبل نهاية التشغيل.
           if (attempt % 2 === 1 || isTerminalBackfillStatus(lastStatus)) {
             await refreshImageryTimeline();
-            if (ended()) return;
+            if (!mine()) return;
           }
           if (isTerminalBackfillStatus(lastStatus)) {
             if (lastStatus === 'failed') {
@@ -1073,7 +1076,7 @@ function MapHubCore() {
         await refreshImageryTimeline();
       }
     } catch (e) {
-      if (ended()) return;
+      if (!mine()) return;
       const detail = asApiError(e).message || 'تعذّر تشغيل backfill التاريخي. تحقق من token raster-service أو حدود الحقل.';
       showStatus(detail);
       toastStore.add('error', `فشل تجهيز ${months} شهر تاريخية — ${fieldName}`, detail);
@@ -1081,11 +1084,9 @@ function MapHubCore() {
       if (!ended() && stillShown() && finalRefreshImageryTimeline) {
         try { await finalRefreshImageryTimeline(); } catch { /* best-effort final sync */ }
       }
-      setBackfillBusy((busy) => {
-        const left = new Set(busy);
-        left.delete(statusKey);
-        return left;
-      });
+      // Nobody follows an ended run: its last words would stay "running" for ever.
+      if (ended()) setBackfillStatus(({ [statusKey]: _, ...others }) => others);
+      setBackfillBusy((busy) => new Set([...busy].filter((other) => other !== statusKey)));
     }
   }, [activeIndicator, historicalBackfillBusy, selected]);
 
@@ -2036,9 +2037,9 @@ function MapHubCore() {
                             type="button"
                             data-testid={`revert-geometry-${r.revision}`}
                             onClick={() => handleRevertGeometry(r.revision)}
-                            disabled={geometryRevertBusy !== null}
+                            disabled={geometryRevertBusy}
                             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold"
-                            style={{ background: '#1f2937', color: '#e5e7eb', opacity: geometryRevertBusy !== null ? 0.6 : 1 }}
+                            style={{ background: '#1f2937', color: '#e5e7eb', opacity: geometryRevertBusy ? 0.6 : 1 }}
                           >
                             <RotateCcw className="w-3 h-3" /> استرجاع
                           </button>
@@ -2353,9 +2354,9 @@ function MapHubCore() {
                             onClick={async () => {
                               const sceneId = opt.scene_id;
                               if (!selected?.id || !sceneId) return;
-                              const askedFor = selected.id;
-                              // A late answer speaks to the person and the field it was asked for.
-                              const heard = () => currentOwnerRef.current === drawingOwnerScope && shownFieldRef.current === askedFor;
+                              // A late answer speaks to the person who asked, and names its field.
+                              const about = selected.name;
+                              const mine = () => getAuthScope() === drawingOwnerScope;
                               setProcessingImages((all) => new Set(all).add(image));
                               try {
                                 const res = await processFieldImageryDate(selected.id, {
@@ -2364,19 +2365,19 @@ function MapHubCore() {
                                   scene_id: sceneId,
                                   geometry: selected.geometry ?? undefined,
                                 });
-                                if (!heard()) return;
+                                if (!mine()) return;
                                 if (res.reused_existing_job) {
-                                  toastStore.add('success', 'جاهز',
+                                  toastStore.add('success', `جاهز — ${about}`,
                                     res.status === 'already_ready'
                                       ? `الصورة جاهزة أصلاً لتاريخ ${selectedImageryDate}.`
                                       : `المعالجة قيد التنفيذ أصلاً لتاريخ ${selectedImageryDate}.`);
                                   setImageryTs(Date.now());
                                 } else {
-                                  toastStore.add('info', 'بدأت المعالجة',
+                                  toastStore.add('info', `بدأت المعالجة — ${about}`,
                                     `تُعالَج صورة ${selectedImageryDate} لاتزامنيّاً؛ ستظهر عند الجهوزيّة.`);
                                 }
                               } catch (e) {
-                                if (heard()) toastStore.add('error', 'تعذّرت المعالجة', asApiError(e).message || `تعذّرت جدولة معالجة ${selectedImageryDate}.`);
+                                if (mine()) toastStore.add('error', `تعذّرت المعالجة — ${about}`, asApiError(e).message || `تعذّرت جدولة معالجة ${selectedImageryDate}.`);
                               } finally {
                                 setProcessingImages((all) => new Set([...all].filter((other) => other !== image)));
                               }

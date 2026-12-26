@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import zipfile
 from io import BytesIO
 
 import main
@@ -16,6 +17,7 @@ import pytest
 import rasterio
 import routers.fields as fields
 import routers.terrain_tiles as tt
+import terrain_source_registry as tsr
 import tile_render
 import yaml
 from PIL import Image
@@ -227,6 +229,31 @@ def test_a_file_changed_in_place_is_asked_about_again(registry, tmp_path):
     assert answers() == all_are(False)
 
 
+def test_an_image_whose_state_cannot_be_read_is_refused(registry, tmp_path):
+    """GDAL opens it, but nothing would say when it has changed or gone."""
+    path = dem(tmp_path / "a.tif")
+    with zipfile.ZipFile(tmp_path / "a.zip", "w") as box:
+        box.write(path, "a.tif")
+    inside = f"/vsizip/{tmp_path}/a.zip/a.tif"
+    with rasterio.open(inside) as ds:
+        assert ds.count == 1
+    registry(glo30(inside))
+    assert answers() == all_are(False)
+    registry(glo30(path))
+    assert answers() == all_are(True)
+    os.remove(path)
+    assert answers() == all_are(False)
+
+
+def test_a_tile_asks_for_the_sources_once(registry, tmp_path, monkeypatch):
+    registry(glo30(dem(tmp_path / "a.tif")))
+    asked, servable = [], tsr.servable_sources
+    monkeypatch.setattr(tsr, "servable_sources", lambda *a: asked.append(a) or servable(*a))
+    x, y = tile_render._lonlat_to_tile(*CENTRE, 15)
+    assert tt._tile_dem(15, x, y) is not None
+    assert len(asked) == 1
+
+
 def test_a_missing_registry_is_named_as_such(registry, tmp_path, monkeypatch):
     monkeypatch.setenv("TERRAIN_SOURCES_CONFIG", str(tmp_path / "absent.yml"))
     assert asyncio.run(tt.terrain_status())["reason"] == "terrain_source_registry_missing"
@@ -239,7 +266,7 @@ def test_an_empty_tile_is_not_kept(registry, tmp_path):
         assert asyncio.run(route(15, x, y)).headers["cache-control"] == "no-store"
         registry(glo30(dem(tmp_path / "a.tif")))
         kept = asyncio.run(route(15, x, y)).headers["cache-control"]
-        assert kept.startswith("private") and "max-age" in kept
+        assert kept == "private, max-age=3600"  # an hour: a refused source is not drawn for a day
         nobody = main._REQ_TENANT.set(None)
         assert asyncio.run(route(15, x, y)).headers["cache-control"] == "no-store"
         main._REQ_TENANT.reset(nobody)

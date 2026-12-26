@@ -188,4 +188,29 @@ test.describe('باللمس', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     });
   }
+
+  test('تدوير الهاتف يبقي المشهد كما وُضع @gating', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/fields/map-center', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId(`field-${FIRST}`).first().tap();
+    await page.getByRole('button', { name: 'خيارات الخريطة' }).tap();
+    await page.getByTestId('btn-mode-3d').tap();
+    await page.getByText('تجربة خط الرؤية على التضاريس').tap();
+    await page.getByRole('slider').first().fill('144');
+    await page.getByLabel('الصف من الشمال').fill('23');
+    await page.getByLabel('ارتفاع الحاجز').fill('17');
+    const verdict = page.getByTestId('terrain-sight');
+    await expect(verdict).toContainText('محجوب');
+    const said = await verdict.textContent();
+    for (const [width, height] of [[800, 360], [360, 800]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(page.getByRole('slider').first()).toHaveValue('144');
+      await expect(page.getByLabel('ارتفاع الحاجز')).toHaveValue('17');
+      expect(await verdict.textContent()).toBe(said);
+      const box = (await canvas(page).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect((await picture(page)).share).toBeGreaterThan(0.1);
+    }
+  });
 });

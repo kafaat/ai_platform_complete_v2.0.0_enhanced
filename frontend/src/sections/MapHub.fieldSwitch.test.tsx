@@ -290,18 +290,18 @@ it('processing one field\'s image does not hold the same date of another', async
 });
 
 const USER = { role: 'owner', tenant_id: 'map-switch', email: 'map-user@example.test' };
+const signIn = (user: typeof USER) => act(() => {
+  sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+  useAuthStore.setState({ user, tenantId: 'map-switch', token: `session-${user.email}`, isAuthenticated: true });
+});
 const nextPerson = async (fakeClock = false) => {
-  act(() => {
-    const user = { role: 'owner', tenant_id: 'map-switch', email: 'next-user@example.test' };
-    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
-    useAuthStore.setState({ user, tenantId: 'map-switch', token: 'session-2', isAuthenticated: true });
-  });
+  signIn({ ...USER, email: 'next-user@example.test' });
   if (fakeClock) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
   else await settle();
 };
 
-// WebGIS R6 (the owner's patch): a late answer speaks to the person and the field it was asked for.
-it.each(['field', 'account'])('says nothing of a late image result after a change of %s', async change => {
+// WebGIS R6 (the owner's patch): a late answer speaks to the person it was asked by, of its own field.
+it.each(['field', 'account'])('a late image result after a change of %s is told to its asker by its field\'s name', async change => {
   for (const [data, title] of [[{ reused_existing_job: true, status: 'already_ready' }, 'جاهز'], [null, 'تعذّرت المعالجة']] as const) {
     let finish!: () => void;
     answers[pathOf(A.field_id, 'imagery/process-date')] = () => new Promise((done, fail) => {
@@ -313,10 +313,10 @@ it.each(['field', 'account'])('says nothing of a late image result after a chang
     expect(screen.getByTestId('btn-process-date')).toBeDisabled();
     if (change === 'field') await switchTo(B); else await nextPerson();
     await act(async () => { finish(); });
-    expect(titles()).not.toContain(title);
+    if (change === 'field') expect(titles()).toContain(`${title} — ${A.name_ar}`);
+    else expect(titles()).not.toContain(title);
     cleanup();
-    useAuthStore.setState({ user: USER, tenantId: 'map-switch', token: 'session', isAuthenticated: true });
-    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(USER));
+    signIn(USER);
   }
 });
 
@@ -359,6 +359,133 @@ it.each(['start', 'follow'])('tells the next person nothing of a preparation tha
   expect(prepare()).toBeEnabled();
   await act(async () => { fail(); });
   expect(titles()).not.toContain('فشل');
+});
+
+it.each(['accepted', 'refused'])('tells its asker of a preparation %s after the page was left', async end => {
+  await visit();
+  fireEvent.click(prepare());
+  cleanup();
+  await act(async () => {
+    if (end === 'accepted') backfills[A.field_id].resolve({ mode: 'async', run_id: 7 });
+    else backfills[A.field_id].reject(new Error('late'));
+  });
+  expect(titles()).toContain(`${end === 'accepted' ? 'في الطابور' : 'فشل تجهيز 24 شهر تاريخية'} — ${A.name_ar}`);
+  await settle();
+  expect(polls).toEqual([]);
+});
+
+it('tells the next person nothing of a preparation that ends after the page was left', async () => {
+  await visit();
+  fireEvent.click(prepare());
+  cleanup();
+  signIn({ ...USER, email: 'next-user@example.test' });
+  await act(async () => { backfills[A.field_id].reject(new Error('late')); });
+  expect(titles()).toBe('');
+});
+
+it('one date is held for the index asked for, not for another', async () => {
+  answers[pathOf(A.field_id, 'imagery/process-date')] = () => new Promise(() => {});
+  await visit();
+  pick(DATES[A.field_id][0]);
+  fireEvent.click(await screen.findByTestId('btn-process-date'));
+  expect(screen.getByTestId('btn-process-date')).toBeDisabled();
+  const indexes = [...document.querySelectorAll('select')].find(list => list.querySelector('option[value="ndmi"]'))!;
+  fireEvent.change(indexes, { target: { value: 'ndmi' } });
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  if (!screen.queryByTestId('btn-process-date')) pick(DATES[A.field_id][0]);
+  expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+});
+
+it('never puts the image dates read for one person on the screen of the next', async () => {
+  await visit();
+  fireEvent.click(prepare());
+  const read: Array<(data: unknown) => void> = [];
+  answers[pathOf(A.field_id, 'available-dates')] = () => new Promise(done => { read.push(done); });
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  await waitFor(() => expect(read.length).toBeGreaterThan(0));
+  const [...before] = read;
+  delete answers[pathOf(A.field_id, 'available-dates')];
+  await nextPerson();
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const asked = vi.mocked(kongApi.get).mock.calls.length;
+  await act(async () => {
+    before.forEach(done => done({ dates: [{ date: '2026-01-01', has_cog: false, scene_id: 'first' }] }));
+  });
+  await settle();
+  expect(shownDates()).toEqual(DATES[A.field_id]);
+  // Nor is anything more asked in the next person's name.
+  expect(vi.mocked(kongApi.get).mock.calls).toHaveLength(asked);
+});
+
+it('tells the next person nothing of a run that ended while its image dates were read', async () => {
+  await visit();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+  let read = () => {};
+  const held = new Promise<void>(go => { read = go; });
+  answers[pathOf(A.field_id, 'available-dates')] = () => held.then(() => ({ dates: [] }));
+  runStatus = 'completed';
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(polls).toHaveLength(1);
+  await nextPerson(true);
+  await act(async () => { read(); });
+  expect(titles()).not.toContain('اكتمل');
+});
+
+it('never puts the boundary history read for one person on the screen of the next', async () => {
+  const history = (...revisions: number[]) => ({ revisions: revisions.map(revision => ({ revision })) });
+  const path = pathOf(A.field_id, 'geometry/history?limit=8');
+  answers[path] = async () => history(9, 4);
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await visit();
+  fireEvent.click(await screen.findByTestId('revert-geometry-4'));
+  let read!: (data: unknown) => void;
+  answers[path] = () => new Promise(done => { read = done; });
+  await waitFor(() => expect(read).toBeDefined());
+  const late = read;
+  answers[path] = async () => history(8, 3);
+  await nextPerson();
+  await act(async () => { late(history(10, 9)); });
+  await settle();
+  expect(screen.queryByTestId('revert-geometry-9')).not.toBeInTheDocument();
+});
+
+it('a run nobody follows any more is not shown as running to its asker on return', async () => {
+  await visit();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(screen.getByText(/backfill #7: running/)).toBeInTheDocument();
+  await nextPerson(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  signIn(USER);
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(screen.queryByText(/backfill #7/)).not.toBeInTheDocument();
+  expect(prepare()).toBeEnabled();
+});
+
+it('a person\'s image and boundary requests do not hold those of the next', async () => {
+  answers[pathOf(A.field_id, 'geometry/history?limit=8')] = async () => ({ revisions: [{ revision: 9 }, { revision: 4 }] });
+  answers[pathOf(A.field_id, 'imagery/process-date')] = () => new Promise(() => {});
+  let restored!: (data: unknown) => void;
+  answers[pathOf(A.field_id, 'geometry/revert/4')] = () => new Promise(done => { restored = done; });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await visit();
+  pick(DATES[A.field_id][0]);
+  fireEvent.click(await screen.findByTestId('btn-process-date'));
+  fireEvent.click(await screen.findByTestId('revert-geometry-4'));
+  expect(screen.getByTestId('revert-geometry-4')).toBeDisabled();
+  await nextPerson();
+  pick(DATES[A.field_id][0]);
+  expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+  expect(await screen.findByTestId('revert-geometry-4')).toBeEnabled();
+  // The next person restores too: the first one's answer does not free that.
+  answers[pathOf(A.field_id, 'geometry/revert/4')] = () => new Promise(() => {});
+  fireEvent.click(screen.getByTestId('revert-geometry-4'));
+  await act(async () => { restored({}); });
+  expect(screen.getByTestId('revert-geometry-4')).toBeDisabled();
 });
 
 it('tells the next person nothing of a preparation accepted late', async () => {

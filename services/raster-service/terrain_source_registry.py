@@ -247,21 +247,27 @@ def _asked(path: str) -> dict | None:
     except ImportError:  # nothing could be drawn from it here either
         return None
     try:
-        return _judged(path, _state(path), _state(f"{path}.aux.xml"))
+        return _judged(path, _state(path), _side_state(f"{path}.aux.xml"))
     except (OSError, ValueError, rasterio.errors.RasterioError):
         return None
 
 
-def _state(path: str) -> tuple[int, int] | None:
-    try:
-        stat = os.stat(path)
-    except FileNotFoundError:  # the side file, where a unit may be written, need not exist
-        return None
+def _state(path: str) -> tuple[int, int]:
+    """A path with no such file is refused: an answer could not be told from an outdated one."""
+    stat = os.stat(path)
     return stat.st_mtime_ns, stat.st_size
 
 
+def _side_state(path: str) -> tuple[int, int] | None:
+    """The side file, where a unit may be written, need not exist."""
+    try:
+        return _state(path)
+    except FileNotFoundError:
+        return None
+
+
 @lru_cache(maxsize=32)
-def _judged(path: str, _file: tuple | None, _side_file: tuple | None) -> dict:
+def _judged(path: str, _file: tuple, _side_file: tuple | None) -> dict:
     import numpy as np
     import rasterio
     from terrain_analysis import dem_calibration
