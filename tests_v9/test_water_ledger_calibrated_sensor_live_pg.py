@@ -860,11 +860,11 @@ async def test_a_missing_table_costs_the_anchor_not_the_days_row(monkeypatch, ta
             assert row["depletion_mm"] == measured["depletion_mm"]
             if calibrated:
                 failed = "calibrated_sensor_not_checked:sensor_read_failed:"
-                assert _notes(row)[:3] == [
-                    *_notes(measured)[:2],
+                assert _notes(row)[:4] == [
+                    *_notes(measured)[:3],
                     f"{failed}InsufficientPrivilegeError",
                 ]
-                assert set(_notes(row)) - {_notes(row)[2]} == set(_notes(measured))
+                assert set(_notes(row)) - {_notes(row)[3]} == set(_notes(measured))
         # ... and not on the next one.
         await w.run(_D2)
         rows = (await w.rows())[field]

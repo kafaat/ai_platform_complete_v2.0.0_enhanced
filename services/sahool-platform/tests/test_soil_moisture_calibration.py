@@ -1129,3 +1129,41 @@ def test_a_withdrawn_day_after_an_uncomputed_booked_day_is_stale():
     assert _book(rows, -1, None)[1] == DAY
     # ... and not when the reading followed that water: the start already has it.
     assert _book(rows, -1, READ_AT - timedelta(hours=1))[1:] == (None, False)
+
+
+def test_unversioned_anchor_is_explicitly_unchecked_on_historical_reconciliation():
+    rows = [_entry(-1, start=50.0), _entry(0, start=57.0, anchored=True)]
+    updates, _ = _rebuild(rows, {}, withdrawn={DAY: Withdrawal(None, unread=True)})
+    assert (
+        "calibrated_sensor_not_checked:calibration_revision_unrecorded" in updates[DAY]["decision"]
+    )
+    assert updates[DAY]["confidence"] <= 0.4
+
+
+def test_calibration_revision_note_roundtrips_and_survives_rebuild():
+    start = replace(
+        START,
+        calibration_id="cal:1;ver",
+        calibration_revision="a" * 64,
+        observation_revision="b" * 64,
+    )
+    row = _entry(0, start=57.0, anchored=True)
+    row["decision"] = "auto:prior_depletion_from_calibrated_sensor;" + ";".join(
+        start.evidence_notes()
+    )
+    assert measured_start(row) == start
+    rebuilt = rebuild_ledger_row(
+        row,
+        start_depletion_mm=50.0,
+        rain_mm=0.0,
+        rain_source=row["rain_source"],
+        taw_mm=90.0,
+        raw_mm=45.0,
+    )
+    assert measured_start(rebuilt) == start
+    assert (
+        measured_start(
+            {"decision": row["decision"] + ";" + start.evidence_notes()[1]}
+        ).calibration_revision
+        is None
+    )
