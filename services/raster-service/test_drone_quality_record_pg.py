@@ -615,6 +615,21 @@ def test_an_image_of_an_older_boundary_is_not_offered_and_its_withdrawal_is_kept
     assert _offers(farm)[0] == [(None, False)]
 
 
+def test_a_boundary_saved_again_is_a_new_one(farm):
+    farm.accepted_image()
+    assert farm.readers() == (True, set())
+    # The same outline as before: what was cut for the first saving is not cut for the last.
+    farm.sql(
+        "INSERT INTO field_geometry_history(tenant_id,field_id,revision,geometry)"
+        " SELECT tenant_id,field_id,revision+1,geometry FROM field_geometry_history"
+        " WHERE field_id=$1",
+        farm.field,
+    )
+    _reason(farm, "drone_quality_record_of_another_image")
+    farm.accepted_image()
+    assert farm.readers() == (True, set())
+
+
 def test_an_image_that_is_no_longer_current_is_not_offered(farm):
     farm.image()
     record = farm.record().json()["record_id"]
@@ -644,6 +659,14 @@ def test_only_what_the_readers_accept_is_offered_as_accepted(farm):
     late = farm.review(record)
     assert (late.status_code, late.json()["observation_offered"]) == (201, False)
     assert len(_offers(farm)[0]) == 3
+
+    # An image that cannot be read can still be refused.
+    Path(stored).write_bytes(kept)
+    record = farm.record(index="savi", scene_id="flight-2").json()["record_id"]
+    Path(stored).unlink()
+    assert farm.review(record).status_code == 503
+    refused = farm.review(record, passed=False)
+    assert (refused.status_code, refused.json()["observation_offered"]) == (201, False)
 
 
 def test_a_review_is_kept_only_with_its_offer(farm, monkeypatch):

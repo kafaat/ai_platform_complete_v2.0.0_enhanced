@@ -95,7 +95,8 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
    - A withdrawal offers a further revision, `…/withdrawn`, refused; so does a newer record of the
      same image, `…/superseded`. They are copied from what was offered, without reading the image, and
      only for an acceptance that has no end yet, so the late withdrawal of an older record says nothing
-     after a newer acceptance.
+     after a newer acceptance (unless the outbox was down when the newer record was made: then the
+     store's last row is that withdrawal, while its readers still find the newer acceptance).
    - A review and its offer are kept together or not at all. An image that cannot be read at that
      moment, or an outbox that cannot be written, answers 503 and records no review; it can be sent
      again. While the image stays unreadable it can be reviewed as failed, or withdrawn.
