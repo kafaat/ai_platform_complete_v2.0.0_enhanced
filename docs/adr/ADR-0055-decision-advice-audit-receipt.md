@@ -317,6 +317,8 @@ Measured on `main` (c7701008):
   person is told to do. Of a person's task every `command`, `cmd` and `action` is read, at any depth: one that
   names a command outside the five (`open_valve`, `inspect`, `shut_off`), or writes it as an object or a list,
   is refused as an opening would be. The claim asks this again, for a request stored before the rule.
+  Such a request is not sent again under its authorisation: before a deployment look for queued tasks of a plan to
+  stop, and have them done or send the stop alone under a new authorisation.
 - **A person's task to stop is asked nothing when a stop is all it says**, under a plan to stop: neither the
   age or state of the advice, at the request and at the claim, nor the water ledger. It may hold one of the
   five words as `command`, `cmd` or `action`, or none; what it is about (`device_id`, `device`, `valve_id`,

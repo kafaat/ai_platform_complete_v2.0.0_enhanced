@@ -419,6 +419,19 @@ async def test_an_opening_stored_before_the_rule_is_not_handed_over(world):
     assert await world.step("claim") == refused
 
 
+async def test_an_opening_handed_over_before_the_rule_has_no_window_left(world):
+    """Its adapter still gets an answer, to close the request, but none that lets it open."""
+    await world.start(task="stop_irrigation")
+    world.told = {"action": "open_valve"}
+    with world.env.context() as before:
+        before.setattr(persistence, "_opens_under_a_closing_plan", lambda *_: False)
+        await world.until("claim")
+        assert (await world.step("claim"))["status"] == "ok"
+    again = await world.step("claim")
+    assert again["status"] == "ok" and again["replay"] is True, again
+    assert again["plan_window_remaining_s"] == 0
+
+
 @pytest.mark.parametrize("name", ["request", "claim"])
 async def test_an_opening_is_asked_as_a_task_is(world, name):
     await world.start(valve="open_valve")

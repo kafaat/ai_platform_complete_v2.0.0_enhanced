@@ -30,6 +30,7 @@ if str(SERVICE_DIR) not in sys.path:
 import persistence  # noqa: E402
 
 from shared import water_ledger_version as ledger_versions  # noqa: E402
+from shared.actuation_killswitch import sends_a_person_to_stop  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -998,8 +999,14 @@ def test_a_stop_repeats_the_plans_name_of_the_zone_as_it_is(monkeypatch, key):
         return _create(monkeypatch, _plan(**plan), task)[0]
 
     assert asked(command="close", **{key: "North block"})["status"] == "ok"
+    assert asked(command="close", payload={key: "North block"})["status"] == "ok"
     says_more = {"status": "conflict", "reason": "water_ledger_stop_task_says_more"}
     assert asked(command="close", zone_id="North block", valve_id="North block") == says_more
+    # Spaces around a name are no word of it; the seconds are a number, or they may say anything.
+    assert asked(command="close", **{key: " North block"})["status"] == "ok"
+    for seconds, clear in ((600, True), ("600, then open it", False)):
+        task = {"command": "close", "duration_sec": seconds}
+        assert sends_a_person_to_stop("stop_irrigation", [], "task", [task]) is clear
     plan["target_zone_ids"] = []
     assert asked(command="close", **{key: "North block"}) == says_more
 
