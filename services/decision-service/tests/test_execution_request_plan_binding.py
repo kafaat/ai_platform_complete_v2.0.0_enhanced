@@ -120,6 +120,10 @@ class _CreateConn:
             }
         raise AssertionError(f"unexpected query: {sql}")
 
+    async def fetch(self, sql, *args):
+        assert "WITH proposals" in sql
+        return []  # no other proposal of the day: the PostgreSQL 16 file has those
+
     async def fetchval(self, sql, *args):
         assert "FROM decision_execution_requests" in sql
         return False
@@ -741,3 +745,20 @@ def test_closing_the_valve_of_a_ledger_decision_needs_no_word(monkeypatch):
     command = {"device_id": "valve-7", "command": "close", "payload": {"field_id": "f1"}}
     result, conn = _create(monkeypatch, plan, _request(command_payload=command))
     assert result["status"] == "ok" and conn.inserted is not None
+
+
+def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch):
+    """Neither accepted nor taken for a request that names no version."""
+    import main
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    query = f"{ledger_versions.KEY}={_VERSION['digest']}".encode()
+    scope = {"type": "http", "method": "POST", "path": "/", "query_string": query, "headers": []}
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", "k" * 31)
+    with pytest.raises(HTTPException) as refused:
+        main._vouched_ledger_version(Request(scope), TENANT)
+    assert (refused.value.status_code, refused.value.detail) == (
+        503,
+        "water_ledger_check_unavailable",
+    )

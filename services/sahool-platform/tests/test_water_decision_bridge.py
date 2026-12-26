@@ -497,9 +497,10 @@ async def test_only_an_opening_of_a_ledger_proposal_is_checked_and_no_answer_is_
     monkeypatch.setenv("DECISION_SERVICE_URL", "http://127.0.0.1:1")  # nobody answers there
     user = SimpleNamespace(tenant_id="11111111-1111-1111-1111-111111111111", user_id="u")
 
-    async def checked(decision_id, command):
+    async def checked(decision_id, command, target="equipment"):
         request = {
             "decision_id": decision_id,
+            "target_type": target,
             "execution_plan_id": "p",
             "target_id": "valve",
             "command_payload": command,
@@ -509,9 +510,14 @@ async def test_only_an_opening_of_a_ledger_proposal_is_checked_and_no_answer_is_
     assert await checked("dec_1", {"command": "open"}) is None
     assert await checked("wtrdec_1", {"command": "close"}) is None
     assert await checked("wtrdec_1", {"cmd": "stop"}) is None
-    for command in ({"command": "open"}, {"command": "close", "payload": {"cmd": "open"}}, {}):
+    for asked in (
+        ({"command": "open"},),
+        ({"command": "close", "payload": {"cmd": "open"}},),
+        ({},),
+        ({"command": "close", "instruction": "irrigate"}, "task"),
+    ):
         with pytest.raises(HTTPException) as refused:
-            await checked("wtrdec_1", command)
+            await checked("wtrdec_1", *asked)
         assert refused.value.status_code == 503
         assert refused.value.detail["code"] == "water_ledger_check_unavailable"
 
@@ -534,3 +540,129 @@ async def test_an_opening_nobody_can_answer_for_waits(monkeypatch, authorization
             execution_plan_id="p",
         )
     assert (unknown.value.status_code, unknown.value.detail) == (503, "water_preopen_unavailable")
+
+
+def _owner_says(monkeypatch, **changed) -> None:
+    """decision-service's answer about a plan of a ledger proposal; "absent" takes a key out."""
+    plan = {
+        "decision_id": "wtrdec_1",
+        "field_id": "f",
+        "decided_at": "2026-12-26T06:00:00+00:00",
+        "dispatch_authorization_id": "a",
+        "execution_plan_id": "p",
+        "execution_request": None,
+        "ledger_version": _candidate()[2]["decision_value"]["ledger_version"],
+        "ledger_day": {"newer_decision_id": None, "requested_decision_id": None},
+        **changed,
+    }
+    plan = {key: value for key, value in plan.items() if value != "absent"}
+
+    async def state(_plan_id, *, tenant_id):
+        return plan
+
+    monkeypatch.setattr("api.decision_service_client.get_execution_plan_state", state)
+
+
+def _unusable(refused) -> bool:
+    """The answer itself was no use. (No ledger to ask is a 503 as well, for another reason.)"""
+    from api.irrigation_automatic_reservation import AutomaticReservationRefused
+
+    return isinstance(refused.value.__cause__, AutomaticReservationRefused)
+
+
+async def _asked_to_execute():
+    from types import SimpleNamespace
+
+    from api.water_decision_bridge import checked_ledger_version
+
+    request = {
+        "decision_id": "wtrdec_1",
+        "execution_plan_id": "p",
+        "target_type": "equipment",
+        "target_id": "valve",
+        "command_payload": {"command": "open"},
+    }
+    return await checked_ledger_version(
+        "a", request, user=SimpleNamespace(tenant_id="t", user_id="u")
+    )
+
+
+async def _asked_to_open(authorization="a"):
+    from types import SimpleNamespace
+
+    from api.water_decision_bridge import ledger_opening_blocker
+
+    return await ledger_opening_blocker(
+        actor=SimpleNamespace(tenant_id="t", user_id="u"),
+        field_id="f",
+        device_id="valve",
+        dispatch_authorization_id=authorization,
+        execution_plan_id="p",
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("key", ["ledger_version", "ledger_day", "decided_at"])
+async def test_an_older_decision_service_leaves_the_question_open(monkeypatch, key):
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("DECISION_SERVICE_TOKEN", "k" * 48)
+    _owner_says(monkeypatch, **{key: "absent"})
+    with pytest.raises(HTTPException) as refused:
+        await _asked_to_execute()
+    assert refused.value.status_code == 503
+    assert refused.value.detail["code"] == "water_ledger_check_unavailable" and _unusable(refused)
+    with pytest.raises(HTTPException) as unknown:
+        await _asked_to_open()
+    assert (unknown.value.status_code, unknown.value.detail) == (503, "water_preopen_unavailable")
+    assert _unusable(unknown)
+
+
+@pytest.mark.unit
+async def test_a_credential_too_short_to_sign_vouches_for_nothing(monkeypatch):
+    from fastapi import HTTPException
+
+    _owner_says(monkeypatch)
+    monkeypatch.setenv("DECISION_SERVICE_TOKEN", "k" * 31)
+    with pytest.raises(HTTPException) as refused:
+        await _asked_to_execute()
+    assert refused.value.status_code == 503
+    assert refused.value.detail["code"] == "water_ledger_check_unavailable" and _unusable(refused)
+
+
+@pytest.mark.unit
+async def test_an_opening_is_known_by_its_plan_and_its_authorization(monkeypatch):
+    from fastapi import HTTPException
+
+    # No proposal of the bridge: an older decision-service is answered about it as well.
+    ordinary = {"decision_id": "dec_1", "ledger_version": None, "ledger_day": "absent"}
+    _owner_says(monkeypatch, **ordinary)
+    assert await _asked_to_open() is None
+    with pytest.raises(HTTPException) as unknown:  # the plan is not the authorized one
+        await _asked_to_open("another")
+    assert unknown.value.status_code == 503
+    for mismatch in ({"field_id": "another"}, {"dispatch_authorization_id": "another"}):
+        _owner_says(monkeypatch, **mismatch)
+        assert await _asked_to_open() == "water_ledger_decision_not_current", mismatch
+    # The owner says that the depth is a ledger's, whatever the decision is called.
+    _owner_says(monkeypatch, decision_id="dec_1", field_id="another")
+    assert await _asked_to_open() == "water_ledger_decision_not_current"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("figure", [float("nan"), float("inf")])
+async def test_a_row_that_holds_no_number_is_not_proposed(monkeypatch, figure):
+    """One such row must not stop the worker for every other field."""
+    monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "true")
+    recorder = AsyncMock()
+    with patch("api.decision_service_client.record_decision", recorder):
+        for column in ("deficit_mm", "taw_mm"):
+            out = await process_water_deficit(
+                tenant_id="t",
+                field_id="f",
+                season_id="s",
+                ledger_date=date(2026, 12, 26),
+                entry={**_ROW, column: figure},
+            )
+            assert out == {"status": "blocked:water_ledger_row_unreadable"}
+    recorder.assert_not_awaited()

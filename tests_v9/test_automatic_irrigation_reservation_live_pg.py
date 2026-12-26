@@ -2550,6 +2550,7 @@ async def test_a_signed_run_opens_on_its_own_hold_until_its_water_is_bad(auto):
             duration_ms=duration_ms,
             execution_request_id=ctx["owner"].requests[authorization]["id"],
             dispatch_authorization_id=authorization,
+            execution_plan_id=ctx["owner"].plans[authorization]["execution_plan_id"],
         )
         return answer["allowed"], answer["reason"]
 
@@ -2588,6 +2589,7 @@ async def test_governed_preopen_requires_held_water_and_current_quality(
             duration_ms=900_000,
             execution_request_id=ctx["owner"].requests[authorization]["id"],
             dispatch_authorization_id=authorization_id,
+            execution_plan_id=ctx["owner"].plans[authorization]["execution_plan_id"],
         )
 
     approved = await verdict(authorization)

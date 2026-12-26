@@ -54,7 +54,7 @@ from api.irrigation_state_guard import (
 )
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.platform_runtime import UserSchema, tenant_connection
-from api.water_decision_bridge import bridge_proposed_for, ledger_opening_blocker
+from api.water_decision_bridge import ledger_opening_blocker
 from api.weather_service_client import get_hourly_etc_product
 from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_killswitch import is_safe_direction
@@ -702,10 +702,7 @@ async def automatic_irrigation_preopen(
                         dispatch_authorization_id=dispatch_authorization_id,
                     )
                 )
-                proposed = reason is None and await bridge_proposed_for(
-                    conn, tenant_id=tenant, field_id=field_id
-                )
-            if proposed:  # asked with no connection held, as above
+            if reason is None:  # asked with no connection held, as above
                 reason = await ledger_opening_blocker(
                     actor=actor,
                     field_id=field_id,

@@ -32,6 +32,11 @@ DEPTH_FIGURES = ("depletion_mm", "deficit_mm", "taw_mm", "raw_mm")
 CHECK_REQUIRED = "water_ledger_check_required"
 CHECK_INVALID = "water_ledger_check_invalid"
 CHECK_UNAVAILABLE = "water_ledger_check_unavailable"
+#: One proposal of a field's ledger day waters it. decision-service holds the decisions and their
+#: requests, so it says under this key of a plan's state what the day's other proposals came to.
+DAY_KEY = "ledger_day"
+SUPERSEDED = "water_ledger_proposal_superseded"
+DAY_REQUESTED = "water_ledger_day_already_requested"
 #: The one final refusal of the check before an opening, as the actuator knows it.
 NOT_CURRENT = "water_ledger_decision_not_current"
 
@@ -44,7 +49,8 @@ def _digest(figures: dict[str, Any]) -> str:
 def ledger_version(
     *, tenant_id: str, field_id: str, ledger_date: str, applied_water_status: str, row: Any
 ) -> dict[str, Any]:
-    """The version of ``row``. Neither its label nor when it was written is part of it."""
+    """The version of ``row``. Neither its label nor when it was written is part of it.
+    ``ValueError``: one of its figures is no finite number."""
 
     def number(name: str) -> float | None:
         value = row.get(name)
@@ -90,6 +96,14 @@ def same_balance(one: dict[str, Any], other: dict[str, Any], *, tolerance_mm: fl
     """Do two versions say the same, rounding aside?"""
     exact = all(one["figures"][name] == other["figures"][name] for name in EXACT_FIGURES)
     return exact and same_depths(one, other, tolerance_mm=tolerance_mm)
+
+
+def day_refusal(day: dict[str, Any]) -> str | None:
+    """Why no proposal of the day but another one may water the field, from decision-service's words.
+    The day that was watered comes first: a newer proposal would not change it."""
+    if day["requested_decision_id"]:
+        return DAY_REQUESTED
+    return SUPERSEDED if day["newer_decision_id"] else None
 
 
 def rests_on_ledger_row(*, decision_id: Any, decision_type: Any, decision_value: Any) -> bool:
