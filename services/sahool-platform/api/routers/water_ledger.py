@@ -112,24 +112,28 @@ async def _refuse_less_than_booked(conn, user, field_id: str, norm: dict, column
 
 
 async def _refuse_confidence_without_balance(conn, user, field_id: str, norm, columns) -> None:
-    """A confidence is a person's word on a balance they stated, now or earlier on that day.
+    """A confidence is a person's word on a balance that a person stated, now or earlier that day.
 
     On the worker's row it would relabel the worker's balance. On a day without a row, a note
     opens the day for the worker, and the confidence would stand there under the worker's name.
-    The answer is the same whichever of the two came first. The caller holds the field lock.
+    The answer is the same whichever of the two came first. An empty confidence is refused only
+    where it would erase the worker's. The caller holds the field lock.
     """
     if "confidence" not in columns or norm["depletion_mm"] is not None:
         return
+    given = norm["confidence"] is not None
     day = await conn.fetchval(
-        "SELECT CASE WHEN created_by = $4 THEN 'worker' WHEN depletion_mm IS NOT NULL"
-        " THEN 'stated' END FROM water_ledger WHERE tenant_id=$1::uuid"
-        " AND field_id=$2 AND ledger_date=$3 FOR UPDATE",
+        "SELECT CASE WHEN created_by = $4 AND ($5 OR confidence IS NOT NULL) THEN 'worker'"
+        " WHEN depletion_mm IS NOT NULL THEN 'stated' END FROM water_ledger"
+        " WHERE tenant_id=$1::uuid AND field_id=$2 AND ledger_date=$3 FOR UPDATE",
         str(user.tenant_id),
         field_id,
         norm["ledger_date"],
         AUTO_CREATED_BY,
+        given,
     )
-    if day == "worker" or (day != "stated" and norm["confidence"] is not None):
+    stays = day == "stated" and "depletion_mm" not in columns  # this entry may be clearing it
+    if day == "worker" or (given and not stays):
         raise HTTPException(
             status_code=409,
             detail={
