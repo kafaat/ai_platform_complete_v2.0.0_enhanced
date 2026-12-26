@@ -1045,11 +1045,11 @@ class ImageryAutomation:
         age limit is asked about on its own day, when nothing newer is approved."""
         since = date.today() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS))
         try:
-            of = {"tenant_id": tf.tenant_id}
-            mean = await newest_approved_ndvi(tf.field_id, **of, since=since)
+            tenant = tf.tenant_id
+            mean = await newest_approved_ndvi(tf.field_id, tenant_id=tenant, since=since)
             if mean is None and had is not None and had < since:
                 mean = await newest_approved_ndvi(
-                    tf.field_id, **of, since=had, before=had + timedelta(days=1)
+                    tf.field_id, tenant_id=tenant, since=had, before=had + timedelta(days=1)
                 )
         except Exception as exc:  # noqa: BLE001
             self._not_answered(tf, "ndvi", exc, unreached)
