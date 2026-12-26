@@ -1148,3 +1148,57 @@ def test_approve_and_resume_fail_closed_without_a_verified_receipt(monkeypatch):
             assert app._APPROVAL_STORE.get(pending["id"])["status"] == "pending"
 
     asyncio.run(run())
+
+
+def test_receipt_dependency_changes_require_new_advice(monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            key = Ed25519PrivateKey.generate()
+            monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", key.private_bytes_raw().hex())
+            monkeypatch.setenv(
+                "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", key.public_key().public_bytes_raw().hex()
+            )
+            previous = (await w.advise())["receipt_id"]
+            monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "r3.6")
+
+            async def renewed(previous):
+                status, body, stored = await w.record({"advice_receipt_id": previous})
+                assert (status, stored) == (422, None), body
+                assert "receipt_dependencies_changed" in str(body), body
+                current = (await w.advise())["receipt_id"]
+                assert current and current != previous
+                assert (await w.advise())["receipt_id"] == current
+                status, body, stored = await w.record({"advice_receipt_id": current})
+                assert status == 200 and stored, body
+                return current
+
+            previous = await renewed(previous)
+            await w.admin.execute(
+                "UPDATE fields SET crop='wheat', row_version=row_version+1 WHERE field_id=$1",
+                w.field,
+            )
+            previous = await renewed(previous)
+            try:
+                await w.admin.execute(
+                    "INSERT INTO seasons (season_id, tenant_id, field_id, crops, sowing_date, status)"
+                    " VALUES ($1, $2::uuid, $3, '[]'::jsonb, CURRENT_DATE, 'active')",
+                    "season_" + uuid.uuid4().hex[:12],
+                    w.a,
+                    w.field,
+                )
+                previous = await renewed(previous)
+                await w.admin.execute(
+                    "INSERT INTO soil_lab_tests (test_id, tenant_id, field_id, status, sampled_on, result)"
+                    """ VALUES ($1, $2::uuid, $3, 'published', CURRENT_DATE, '{"ph":7.4}'::jsonb)""",
+                    "soil_" + uuid.uuid4().hex[:12],
+                    w.a,
+                    w.field,
+                )
+                await renewed(previous)
+            finally:
+                await w.admin.execute("DELETE FROM soil_lab_tests WHERE field_id=$1", w.field)
+                await w.admin.execute("DELETE FROM seasons WHERE field_id=$1", w.field)
+
+    asyncio.run(run())

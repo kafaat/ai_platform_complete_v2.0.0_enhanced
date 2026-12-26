@@ -257,7 +257,7 @@ Measured on `main` (c7701008):
     From then on a decision whose advice it signed takes none of the steps listed below.
   - **Age:** with `ADVICE_RECEIPT_MAX_AGE_SECONDS` set, the signature is required and advice older
     than the limit is refused, both when it is recorded and at each later step. An unreadable limit
-    answers 503. The value is the owner's to choose. It is one number, or a list by kind of
+    answers 503. The legacy settings are one number or a list by kind of
     operation (`irrigation=86400,soil=172800,pesticides=172800,other=604800`; the kinds are the
     specialties of ADR-0052, `other` is the general limit). The kind is read from the type of the
     decision, or from the operation it declares when its type is general. Where a record names two
@@ -271,7 +271,21 @@ Measured on `main` (c7701008):
     `close_valve` or `off`; under another name it is held like any plan. A task whose command is
     not a CLOSE is held to the age of irrigation. A device's CLOSE is asked nothing. Give a list only once
     all three services run a version that reads it: an older one answers 503 to it. The numbers
-    above are an example: the owner has approved none yet.
+    above are an example.
+  - **R3.6 durations approved 2026-12-26, inactive by default.** The exact selector
+    `r3.6` in the same variable requires owner signatures. It uses operations independently
+    of approval specialties. Irrigation and fertigation last 24 hours, fertilization and crop
+    protection 48 hours, general decisions 72 hours and explicit planning 7 days.
+    An irrigation plan still counts as irrigation. A category alone cannot grant 7 days.
+    The shortest applicable duration holds across declarations. The separate 14-day imagery
+    measurement window does not extend an advice receipt.
+  - With this profile, field advice records a digest of field and geometry versions,
+    active season and approved soil evidence at event creation. It participates in deduplication
+    and is checked at each owner lookup. Missing legacy digests and changed evidence require
+    fresh advice. A missing field or ambiguous active season also blocks verification.
+    Decision-service rechecks signed age locally at the later stages below. It does not query
+    the current field state there. Revalidation of changed dependencies after the final owner
+    lookup remains an activation blocker.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same

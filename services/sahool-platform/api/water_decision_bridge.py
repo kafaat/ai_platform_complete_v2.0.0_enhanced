@@ -141,6 +141,7 @@ def build_candidate(
     entry: dict[str, Any],
     policy_version: str,
     after: str | None = None,
+    pumping_profile: dict[str, Any] | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """The candidate of this row. Its ids are of the row's version: a balance that moved is another
     proposal. ``after``: the decision it follows, when one was already made for the day."""
@@ -155,6 +156,13 @@ def build_candidate(
     )
     recommended = ledger_versions.safe_ledger_depth(version)
     identity = (tenant_id, field_id, day, policy_version, version["digest"], after or "")
+    proposal = None
+    if pumping_profile is not None:
+        from api.water_pumping_proposal import pumping_proposal
+
+        proposal = pumping_proposal(version, season_id, pumping_profile)
+        snapshot = json.dumps(proposal, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        identity = (*identity, season_id or "", snapshot)
     lineage = _stable(ledger_versions.LINEAGE_PREFIX, *identity)
     decision_id = _stable(ledger_versions.DECISION_ID_PREFIX, *identity)
     payload = {
@@ -188,6 +196,9 @@ def build_candidate(
             ),
         },
     }
+    if proposal is not None:
+        payload["decision_value"]["pumping_proposal"] = proposal
+        payload["decision_value"]["requires_human_review"] = True
     return decision_id, lineage, payload
 
 
@@ -769,3 +780,62 @@ async def process_water_deficit(
         "execution_target": {"target_type": target_type, "target_id": target_id},
         "recommended_irrigation_mm": recommended,
     }
+
+
+async def preview_pumping_candidate(
+    conn: Any,
+    *,
+    tenant_id: str,
+    field_id: str,
+    season_id: str,
+    ledger_date: date,
+    entry: dict[str, Any],
+    policy_version: str,
+    approval: dict[str, Any],
+) -> dict[str, Any]:
+    """Isolated review on the ledger worker's tenant connection, with no submission.
+
+    The caller supplies its approved calibration reference, limits and price scenario.
+    Read the field again at every review. A field edit invalidates its PostgreSQL
+    snapshot. Maintenance logged on calibration day also needs a fresh check
+    because the operations ledger cannot establish the order within that day.
+    Never accept efficiency, area or maintenance clearance from the scenario.
+    """
+    day = approval.get("calibrated_on")
+    if type(day) is not date or day > ledger_date:
+        raise ValueError("calibration date missing or after ledger day")
+    row = await conn.fetchrow(
+        """
+        SELECT f.xmin::text AS field_version, f.area_ha, f.irrigation_efficiency_pct,
+               EXISTS (
+                   SELECT 1 FROM farm_operation_ledger o
+                   WHERE o.tenant_id = f.tenant_id
+                     AND (o.field_id = f.field_id OR
+                          (o.field_id IS NULL AND o.farm_id = f.farm_id))
+                     AND o.operation_type = 'maintenance' AND o.status = 'completed'
+                     AND o.operation_date >= $3::date
+               ) AS maintenance_since_calibration
+        FROM fields f WHERE f.tenant_id = $1::uuid AND f.field_id = $2
+        """,
+        tenant_id,
+        field_id,
+        day,
+    )
+    if row is None:
+        raise ValueError("field unavailable for pumping review")
+    profile = {
+        **approval,
+        "field_version": row["field_version"],
+        "area_ha": row["area_ha"],
+        "efficiency_pct": row["irrigation_efficiency_pct"],
+        "maintenance_since_calibration": row["maintenance_since_calibration"],
+    }
+    return build_candidate(
+        tenant_id=tenant_id,
+        field_id=field_id,
+        season_id=season_id,
+        ledger_date=ledger_date,
+        entry=entry,
+        policy_version=policy_version,
+        pumping_profile=profile,
+    )[2]

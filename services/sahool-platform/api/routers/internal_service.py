@@ -318,6 +318,8 @@ async def internal_ai_advice_event(
     """Record evidence-only AI advice as a domain event through the platform outbox."""
     # W0-05 (routes-5): the body's tenant_id must be the tenant the caller signed for.
     await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)
+    from shared.ai.advice_audit_receipt import r36_profile_enabled
+
     service_actor = _service_user(req.tenant_id, "service:ai_agronomist")
     actor = await asyncio.to_thread(
         _internal_actor,
@@ -357,6 +359,14 @@ async def internal_ai_advice_event(
             payload["advice_fingerprint"] = advice_fingerprint(
                 req, actor_id=str(actor.user_id), validation=validation
             )
+            if req.field_id and r36_profile_enabled():
+                from shared.ai.structured_advisory import digest
+
+                dependencies = await _advice_dependencies(conn, req.tenant_id, req.field_id)
+                payload["advice_dependencies"] = dependencies
+                payload["advice_fingerprint"] = digest(
+                    [payload["advice_fingerprint"], dependencies]
+                )
             receipt = await _existing_advice_receipt(
                 conn, req.tenant_id, entity_type, entity_id, payload["advice_fingerprint"]
             )
@@ -423,6 +433,7 @@ _ADVICE_RECEIPT_SQL = """
 SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, entity_id,
        actor_id, payload_hash, occurred_at,
        payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
+       payload->>'advice_dependencies' AS advice_dependencies,
        payload->'advisory_validation'->>'status' AS validation_status
   FROM events
  WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
@@ -468,6 +479,32 @@ async def _existing_advice_receipt(conn, tenant_id, entity_type, entity_id, fing
     return {"event_id": row["event_id"], "advisory_validation": validation}
 
 
+async def _advice_dependencies(conn, tenant_id: str, field_id: str) -> str:
+    """Bind the owner event to field, active season and approved soil evidence."""
+    from api.lab_store import latest_approved_soil_analysis
+    from shared.ai.advice_audit_receipt import UNVERIFIED, AdviceReceiptRefused
+    from shared.ai.structured_advisory import digest
+
+    states = await conn.fetch(
+        """SELECT f.row_version AS field_version, f.geometry_version, f.crop, f.soil_type,
+                  f.area_ha, f.water_source, s.season_id, s.row_version AS season_version,
+                  s.crops, s.sowing_date, s.season_end, s.irrigation_type
+             FROM fields f LEFT JOIN seasons s
+               ON s.tenant_id=f.tenant_id AND s.field_id=f.field_id AND s.status='active'
+              AND s.sowing_date <= CURRENT_DATE
+              AND (s.season_end IS NULL OR s.season_end >= CURRENT_DATE)
+            WHERE f.tenant_id=$1::uuid AND f.field_id=$2 LIMIT 2""",
+        tenant_id,
+        field_id,
+    )
+    if not states:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_field_missing")
+    if len(states) != 1:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_season_ambiguous")
+    soil = await latest_approved_soil_analysis(conn, field_id=field_id, tenant_id=tenant_id)
+    return digest({"state": dict(states[0]), "approved_soil": soil})
+
+
 async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, receipt_id: str):
     """Owner lookup: the cited receipt is a persisted advice event of this tenant and field."""
     import re
@@ -488,6 +525,10 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     if (row["field_id"] or None) != (field_id or None) or (row["entity_type"], entity_id) != entity:
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
     contract.require_validated(row["validation_status"])
+    if field_id and contract.r36_profile_enabled():
+        current = await _advice_dependencies(conn, tenant_id, field_id)
+        if row["advice_dependencies"] != current:
+            raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "receipt_dependencies_changed")
     return contract.signed_stamp(
         event_id=row["event_id"],
         tenant_id=row["tenant_id"],

@@ -765,6 +765,11 @@ def check_decision_receipt(payload: Any, carrier_key: str, *, tenant_id: str) ->
 _ANY_KIND = "other"
 
 
+def r36_profile_enabled() -> bool:
+    """The owner-approved profile also binds field advice to its input state."""
+    return os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS") == "r3.6"
+
+
 def _age_limits() -> dict[str, int]:
     """The owner's limits in seconds by kind of operation: one number for all, or a list such as
     ``irrigation=86400,soil=172800,other=604800``. The kinds are the specialties of ADR-0052."""
@@ -773,6 +778,15 @@ def _age_limits() -> dict[str, int]:
     raw = os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "")
     if not raw:
         return {}
+    if raw == "r3.6":
+        # Owner-approved profile. No default, and no new specialty or authorization.
+        return {
+            "irrigation": 24 * 3600,
+            "fertilization": 48 * 3600,
+            "protection": 48 * 3600,
+            _ANY_KIND: 72 * 3600,
+            "planning": 7 * 86400,
+        }
     limits: dict[str, int] = {}
     for part in raw.split(",") if "=" in raw else [f"{_ANY_KIND}={raw}"]:
         kind, _, seconds = part.partition("=")
@@ -786,6 +800,21 @@ def _age_limits() -> dict[str, int]:
             )
         limits[kind] = int(seconds)
     return limits
+
+
+def _operation_age_kind(kind: str) -> str | None:
+    """Age depends on the work, independently of who is qualified to approve it."""
+    if kind.startswith(("irrigation", "fertigation")) or kind == "manual_irrigation":
+        return "irrigation"
+    if kind.startswith(("fertiliz", "fertilis", "nutrient")):
+        return "fertilization"
+    if kind.startswith(
+        ("pesticide", "herbicide", "fungicide", "insecticide", "spray", "crop_protection")
+    ):
+        return "protection"
+    if kind in {"planning", "weather_operation_plan"}:
+        return "planning"
+    return None
 
 
 def _age_limit(limits: Mapping[str, int], *sources: Any) -> int:
@@ -808,7 +837,12 @@ def _age_limit(limits: Mapping[str, int], *sources: Any) -> int:
                 continue
             kind = str(named).strip().lower()
             known, specialty = resolve_operation(kind)
-            if kind in GENERIC_DECISION_TYPES:
+            operation = _operation_age_kind(kind) if "planning" in limits else None
+            if operation == "planning" and key == "category":
+                continue  # a free label cannot grant a longer window
+            if operation:
+                found.add(limits[operation])
+            elif kind in GENERIC_DECISION_TYPES:
                 generic = True
             elif known:
                 found.add(limits.get(specialty or _ANY_KIND, general))
