@@ -18,10 +18,10 @@ import { render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 // ── ظِلّ react-leaflet: Marker يلتقط position/zIndexOffset لكلّ إنشاء ──
-const placed = vi.hoisted(() => [] as Array<{ position: [number, number]; z: number | undefined }>);
+const placed = vi.hoisted(() => [] as Array<{ position: [number, number]; z: number | undefined; html: string }>);
 vi.mock('react-leaflet', () => ({
-  Marker: ({ position, zIndexOffset, children }: { position: [number, number]; zIndexOffset?: number; children?: ReactNode }) => {
-    placed.push({ position, z: zIndexOffset });
+  Marker: ({ position, zIndexOffset, icon, children }: { position: [number, number]; zIndexOffset?: number; icon: { icon: { html: string } }; children?: ReactNode }) => {
+    placed.push({ position, z: zIndexOffset, html: icon.icon.html });
     return <div data-testid="marker">{children}</div>;
   },
   Tooltip: ({ children }: { children?: ReactNode }) => <div data-testid="tooltip">{children}</div>,
@@ -80,6 +80,9 @@ describe('OverlayMarkers — وضع العلامات التراكبيّة (صد�
     for (const tip of [both, single]) expect(tip).toContain('موضع تقريبي');
     // الأخضر يعني أنّ الجميع متّصل: جهاز منقطع لا يختفي خلف متّصل.
     expect(deviceGroups(markers).map((g) => [g.count, g.online])).toEqual([[2, false], [1, true]]);
+    placed.length = 0;
+    render(<DeviceOverlay markers={markers} />);
+    expect(placed.map((p) => p.html.replace(/<[^>]*>/g, ''))).toEqual(['2', '']);
     expect(deviceGroups([at('4', 15.1, true), at('5', 15.1, true, 44.2)])).toHaveLength(2);
   });
 
