@@ -245,6 +245,7 @@ def test_the_service_gives_gdal_the_operators_ca():
     """Rasterio names certifi's bundle when it is imported, unless one is named already: the
     service has to load this module first."""
     env = {**os.environ, "SSL_CERT_FILE": os.path.abspath(__file__)}
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, sys.path))
     for name in ("GDAL_CURL_CA_BUNDLE", "CURL_CA_BUNDLE"):
         env.pop(name, None)
     said = subprocess.run(
