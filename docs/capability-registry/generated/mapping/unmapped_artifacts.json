@@ -12440,6 +12440,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_blank_plan_advice_age.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_blob_store_presign_public_endpoint.py",
     "kind": "tests"
   },
@@ -14489,6 +14493,10 @@
   },
   {
     "path": "tests_v9/test_qualification_suite.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_r15_failed_processing.py",
     "kind": "tests"
   },
   {

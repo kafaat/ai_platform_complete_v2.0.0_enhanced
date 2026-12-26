@@ -907,29 +907,38 @@ async def test_publication_requires_a_raster_artifact(monkeypatch, status, uri, 
     from importlib import import_module
 
     db = import_module("services.raster-service.db_persist")
-    conn = await asyncpg.connect(_APP_DSN)
-
-    async def connect():
-        return conn
-
+    schema = f"r15_{uuid.uuid4().hex}"
+    app = await asyncpg.connect(_APP_DSN)
     try:
-        # Shadow only this connection's table. Exercise the real predicate and parameter types.
-        await conn.execute(
-            """CREATE TEMP TABLE raster_assets (
+        reader = await app.fetchval("SELECT quote_ident(current_user)")
+    finally:
+        await app.close()
+
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        # The production connector opens its own session. Limit that reader to this fixture.
+        await admin.execute(f"CREATE SCHEMA {schema}")
+        await admin.execute(
+            f"""CREATE TABLE {schema}.raster_assets (
                 field_id text, index_name text, tenant_id uuid, asset_status text,
                 cog_uri text, valid_pixel_ratio double precision, acquisition_date date
             )"""
         )
-        await conn.execute(
-            """INSERT INTO pg_temp.raster_assets
+        await admin.execute(f"GRANT USAGE ON SCHEMA {schema} TO {reader}")
+        await admin.execute(f"GRANT SELECT ON {schema}.raster_assets TO {reader}")
+        await admin.execute(
+            f"""INSERT INTO {schema}.raster_assets
                VALUES ('r15', 'ndvi', $1::uuid, $2, $3, 0.9, DATE '2026-12-01')""",
             _TENANT_A,
             status,
             uri,
         )
-        monkeypatch.setattr(db, "_connect", connect)
+        separator = "&" if "?" in _APP_DSN else "?"
+        monkeypatch.setattr(db, "DATABASE_URL", f"{_APP_DSN}{separator}search_path={schema}")
         waiting = await db.has_unpublished_asset("r15", "ndvi", tenant_id=_TENANT_A)
         assert waiting is expected
     finally:
-        if not conn.is_closed():
-            await conn.close()
+        try:
+            await admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+        finally:
+            await admin.close()
