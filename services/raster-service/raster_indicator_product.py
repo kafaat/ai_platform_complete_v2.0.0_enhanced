@@ -91,9 +91,21 @@ class ValidatedIndicatorProduct(BaseModel):
         return self
 
 
+def as_replaced(payload: dict[str, Any]) -> dict[str, Any]:
+    """An answer from the version that a newer image of its day replaced and that is read only
+    because the newer one cannot be: for looking at. Its product passes no gate, here or in the
+    services that read the answer."""
+    product = payload.get("indicator_product")
+    if isinstance(product, dict):
+        payload = {**payload, "indicator_product": {**product, "quality_gate_passed": False}}
+    return {**payload, "successor_unreadable": True}
+
+
 def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
     """Return the validated envelope only when a real grid passed pixel quality."""
     if not isinstance(payload, dict) or payload.get("real_data") is not True:
+        return None
+    if payload.get("successor_unreadable"):
         return None
     product = payload.get("indicator_product")
     if not isinstance(product, dict) or product.get("quality_gate_passed") is not True:

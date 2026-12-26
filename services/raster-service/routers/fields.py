@@ -957,7 +957,7 @@ async def field_indicator_observation_bundle(
             layer, field_id, _display_index(public_name), date, grid, _grid_from_cog
         )
         if (product := eligible_observation_product(result)) is None:
-            unavailable[public_name] = "product_quality_unavailable"
+            unavailable[public_name] = field_series.why_unavailable(result)
             continue
         observations[public_name] = result
         provenance = product.get("provenance") or {}

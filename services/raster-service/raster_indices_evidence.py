@@ -39,6 +39,8 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
         reasons.append("quality_score_below_minimum")
     if field_ratio is not None and field_ratio < MIN_FIELD_VALID_RATIO:
         reasons.append("field_coverage_below_minimum")
+    if layer.get("successor_unreadable"):
+        reasons.append("successor_unreadable")
     return {
         "sufficient": not reasons,
         "reasons": reasons,

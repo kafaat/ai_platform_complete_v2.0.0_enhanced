@@ -57,6 +57,14 @@ REQUIRED_CASES = {
         "test_ndvi_batch_pg",
         "test_the_job_prepares_every_named_tenant_and_only_its_own_fields",
     ),
+    (
+        "test_ndvi_batch_pg",
+        "test_the_catalogue_keeps_a_replaced_version_out_of_every_decision[corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_the_catalogue_keeps_a_replaced_version_out_of_every_decision[missing]",
+    ),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 }

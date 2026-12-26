@@ -162,7 +162,7 @@ async def test_unreadable_signed_image_and_predecessor_are_named(monkeypatch, tm
 @pytest.mark.asyncio
 @pytest.mark.parametrize("batch", [False, True])
 @pytest.mark.parametrize("prior", ["nodata", "no scene", "no ratio", "good"])
-async def test_a_predecessor_without_a_measurement_does_not_hide_the_unreadable_successor(
+async def test_a_predecessor_does_not_hide_the_unreadable_successor(
     local, monkeypatch, tmp_path, prior, batch
 ):
     today = TODAY.isoformat()
@@ -192,17 +192,9 @@ async def test_a_predecessor_without_a_measurement_does_not_hide_the_unreadable_
     if batch:
         asked = ndvi_batch.CurrentFields(field_ids=["f"])
         (row,) = (await observation_feed.current_ndvi_batch(asked, "service"))["observations"]
-        if prior == "good":
-            assert (row["point"]["datetime"], row["point"]["mean"]) == (today, pytest.approx(0.4))
-        else:
-            assert row == {"field_id": "f", "point": None, "reason": "raster_image_unreadable"}
+        assert row == {"field_id": "f", "point": None, "reason": "raster_image_unreadable"}
         return
     ask = dict(index="ndvi", dates="", grid=16, latest=1, validated_ndvi=True)
-    if prior == "good":
-        (point,) = (await fields.field_timeseries("f", **ask))["points"]
-        assert (point["datetime"], point["mean"]) == (today, pytest.approx(0.4))
-        assert "successor_unreadable" not in point
-        return
     with pytest.raises(HTTPException) as exc:
         await fields.field_timeseries("f", **ask)
     assert (exc.value.status_code, exc.value.detail) == (503, "raster_image_unreadable")

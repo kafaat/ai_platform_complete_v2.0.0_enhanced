@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -554,6 +555,101 @@ def test_prepared_figures_follow_the_owner_the_boundary_and_the_image(tmp_path, 
                         f"DELETE FROM {table} WHERE field_id=ANY($1::text[])",  # noqa: S608
                         [fid, foreign],
                     )
+            await conn.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, monkeypatch, how):
+    """The store's own choice of versions, as the restricted role; the checks of the unit case."""
+    import json
+
+    import raster_field_runtime as runtime
+    import test_cache_qualification as files
+    import test_replaced_image as replaced
+    from routers import observability
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", DSN)
+    monkeypatch.setattr(raster_settings, "AGENT_TOKEN", "service")
+    monkeypatch.setattr(observability, "AGENT_TOKEN", "service")
+    if "main" in sys.modules:
+        monkeypatch.setattr(sys.modules["main"], "AGENT_TOKEN", "service")
+    monkeypatch.setenv("RASTER_NDVI_BATCH_READ", "1")
+    tenant, field, neighbour = str(uuid4()), uuid4().hex, uuid4().hex
+
+    async def run():
+        conn = await asyncpg.connect(DSN)
+        scope = security.REQ_TENANT.set(tenant)
+
+        async def add(fid, day, value, name, signed=False):
+            path = tmp_path / f"{fid}-{name}.tif"
+            files._write(path, value)
+            scene = "cdse:sh:" + day.replace("-", "")
+            algorithm = ndvi_revision.SIGNED_NATIVE if signed else ndvi_revision.LEGACY_NATIVE
+            mask = "cdse-native-scl-datamask/2"
+            receipt = {
+                "scene_id": scene,
+                "algorithm_version": algorithm,
+                "qa_mask_version": mask,
+                "acquisition_datetime": day + "T07:00:00Z",
+                "input_checksum": "a" * 64,
+                "request_sha256": "b" * 64,
+                "native_valid_pixels": 20,
+            }
+            provenance = {
+                "provider": "cdse",
+                "current_cog_uri": path.as_uri(),
+                "stats": {"cloud_mask_applied": True, "cdse_native_qa": receipt},
+            }
+            await conn.execute(
+                """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
+                  index_name,cog_uri,algorithm_version,qa_mask_version,provenance,asset_status,
+                  product_identity_key,quality_score,valid_pixel_ratio,coverage_ratio,
+                  geometry_revision,field_geometry_hash)
+                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,$7,$8::jsonb,'ready',$9,90,0.9,1,1,'g')""",
+                fid,
+                tenant,
+                scene,
+                datetime.fromisoformat(day).date(),
+                path.as_uri(),
+                algorithm,
+                mask,
+                json.dumps(provenance),
+                uuid4().hex,
+            )
+            return path
+
+        try:
+            await conn.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
+            assert await conn.fetchval("SELECT row_security_active('raster_assets')")
+            for fid in (field, neighbour):
+                await conn.execute(
+                    "INSERT INTO fields(field_id,tenant_id,name) VALUES($1::text,$2::uuid,$1::text)",
+                    fid,
+                    tenant,
+                )
+            for day, value, name in (
+                (replaced.OLDEST, 0.2, "oldest"),
+                (replaced.OLDER, 0.3, "older"),
+                (replaced.DAY, 0.4, "replaced"),
+            ):
+                await add(field, day, value, name)
+            await add(neighbour, replaced.DAY, 0.25, "own")
+            newest = await add(field, replaced.DAY, 0.6, "newest", signed=True)
+            await replaced.healthy(field, 0.6)
+            replaced.spoil(newest, how)
+            await replaced.check(field, neighbour, how)
+            files._write(newest, 0.7)
+            await replaced.healthy(field, 0.7)
+        finally:
+            security.REQ_TENANT.reset(scope)
+            for fid in (field, neighbour):
+                for layer in runtime._field_layers.pop(fid, ()):
+                    runtime._layers.pop(layer, None)
+            for table in ("raster_assets", "fields"):
+                await conn.execute(f"DELETE FROM {table} WHERE tenant_id=$1::uuid", tenant)  # noqa: S608
             await conn.close()
 
     asyncio.run(run())
