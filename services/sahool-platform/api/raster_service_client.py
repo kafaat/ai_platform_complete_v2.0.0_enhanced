@@ -882,11 +882,17 @@ def approved_field_mean(
 
 
 async def newest_approved_ndvi(
-    field_id: str, *, tenant_id: str, since: date_type, before: date_type | None = None
+    field_id: str,
+    *,
+    tenant_id: str,
+    since: date_type,
+    before: date_type | None = None,
+    proved: bool = True,
 ) -> tuple[float, date_type, int | None] | None:
     """The field's newest NDVI mean in ``[since, before)`` that raster approves today, the day of
-    its image and the boundary it was cut on. ``None`` only when raster says it looked at every
-    image there and approves none. Any other answer raises: a value must not be withdrawn on it."""
+    its image and the boundary it was cut on. ``None`` when it shows none. With ``proved`` only when
+    raster says it looked at every image there and none is on its way: a value may be withdrawn on
+    that alone, and any other answer raises."""
     params = {"index": "ndvi", "validated_ndvi": "true", "latest": 1, "grid": 32}
     params |= {"since": since.isoformat()} | ({"before": before.isoformat()} if before else {})
     answer = await raster_get_json(
@@ -895,7 +901,7 @@ async def newest_approved_ndvi(
     points = answer.get("points")
     if answer.get("field_id") != field_id or answer.get("index") != "ndvi":
         raise ValueError("raster answered for something else")
-    if points == [] and answer.get("absence_confirmed") is True:
+    if points == [] and (answer.get("absence_confirmed") is True or not proved):
         return None
     if not (isinstance(points, list) and len(points) == 1 and isinstance(points[0], dict)):
         raise ValueError("raster did not answer about approved images")

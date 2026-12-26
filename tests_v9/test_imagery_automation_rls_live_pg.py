@@ -464,6 +464,8 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
     ndvi: dict[date, dict | None] = {}
     shown: dict[str, object] = {}
     asked_days: list[tuple] = []
+    #: Days whose image is being published again, or could not be: no absence is proven there.
+    unpublished: set[date] = set()
 
     def ago(days):
         return date.today() - timedelta(days=days)
@@ -495,11 +497,12 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
             asked_days.append((since, before))
             days = [d for d in sorted(ndvi) if since <= d.isoformat() < before and ndvi[d]]
             points = [{"datetime": d.isoformat(), **ndvi[d]} for d in days[-1:]]
+            waits = any(since <= d.isoformat() < before for d in unpublished)
             return {
                 "field_id": field_id,
                 "index": "ndvi",
                 "points": points,
-                **({} if points else {"absence_confirmed": True}),
+                **({} if points else {"absence_confirmed": not waits}),
             }
         assert path.endswith("/timeseries" if params["index"] == "ndvi" else "/indicator-grid")
         answer = answer or HTTPException(status_code=424)
@@ -618,6 +621,18 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         assert await scan() == 1
         assert await stored() == (0.65, ago(4), *moisture)
 
+        # The stored image is processed again: until it is published neither the older one nor
+        # "none" takes its place.
+        again = ndvi.pop(ago(4))
+        unpublished.add(ago(4))
+        assert await scan() == 0
+        older = ndvi.pop(ago(9))
+        assert await scan() == 0
+        assert await stored() == (0.65, ago(4), *moisture)
+        ndvi |= {ago(4): again, ago(9): older}
+        # An image of another day that waits, or failed, keeps no refused value.
+        unpublished = {ago(1), ago(6)}
+
         # Raster no longer approves the stored image, nor a newer one: the newest it does approve
         # takes its place, older as it is.
         ndvi |= {ago(4): None, ago(2): None}
@@ -655,6 +670,11 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         assert await scan() == 1
         assert await stored() == (None, None, *moisture)
         assert await scan() == 0
+        ndvi[ago(3)] = point(0.6)
+        assert await scan() == 1
+        ndvi[ago(3)] = None
+        assert await scan() == 1
+        assert await stored() == (None, None, *moisture)
 
         # Two workers: the one that comes later finds what the other stored.
         ndvi[ago(3)] = point(0.7)

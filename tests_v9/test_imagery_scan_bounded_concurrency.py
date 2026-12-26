@@ -412,6 +412,9 @@ async def test_only_proof_of_absence_or_approval_is_an_answer_about_ndvi(core_on
     )
     answer = {"points": [], "absence_confirmed": True}
     assert await ask(before=today) is None
+    answer = {"points": []}  # nothing to show, and nothing proven
+    assert await ask(proved=False) is None
+    asked.pop()
     assert asked.pop()[2]["before"] == today.isoformat()
     tomorrow = {**point, "datetime": (today + timedelta(days=1)).isoformat()}
     answer = {"points": [tomorrow]}  # raster's clock may be a day ahead

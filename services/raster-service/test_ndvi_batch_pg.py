@@ -250,6 +250,13 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 assert await proved(dates="", since=two_days_ago) is True
                 assert await proved(dates="", before=day) is True
                 assert await proved(dates="", since=day, before=two_days_ago) is False
+            # Nobody measured how much of it is valid: it may have pixels.
+            await conn.execute(
+                "UPDATE raster_assets SET valid_pixel_ratio=NULL WHERE field_id=$1"
+                " AND asset_status='failed'",
+                fid,
+            )
+            assert await proved(dates="") is False
             # One without a single pixel of the field is read, and refused.
             await conn.execute(
                 "UPDATE raster_assets SET valid_pixel_ratio=0 WHERE field_id=$1"
@@ -260,6 +267,9 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             with monkeypatch.context() as broken:
                 broken.setattr(db_persist, "DATABASE_URL", lost)
                 with pytest.raises(ConnectionError, match="raster_lookup_failed"):
+                    await db_persist.has_unpublished_asset(fid, "ndvi", tenant_id=tenant)
+                broken.setattr(db_persist, "DATABASE_URL", "")
+                with pytest.raises(ConnectionError, match="raster_store_unavailable"):
                     await db_persist.has_unpublished_asset(fid, "ndvi", tenant_id=tenant)
             monkeypatch.setitem(security._field_owner_cache, fid, (tenant, time.monotonic() + 300))
             await conn.execute("DELETE FROM fields WHERE field_id=$1", fid)

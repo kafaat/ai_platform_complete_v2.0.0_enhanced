@@ -1041,16 +1041,20 @@ class ImageryAutomation:
                 return False
 
     async def _approved_ndvi(self, tf: TrackedField, had: date | None, unreached: list[str]):
-        """``(raster answered, its newest approved NDVI or None)``. A stored value older than the
-        age limit is asked about on its own day, when nothing newer is approved."""
+        """``(raster answered, its newest approved NDVI or None)``. The value stored for ``had``
+        gives way to a newer one. Without one raster is asked about that day alone, and must prove
+        that it approves no image of it: what became of other days says nothing about it."""
         since = date.today() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS))
         try:
             tenant = tf.tenant_id
-            mean = await newest_approved_ndvi(tf.field_id, tenant_id=tenant, since=since)
-            if mean is None and had is not None and had < since:
-                mean = await newest_approved_ndvi(
+            mean = await newest_approved_ndvi(
+                tf.field_id, tenant_id=tenant, since=since, proved=False
+            )
+            if had is not None and (mean is None or mean[1] < had):
+                own = await newest_approved_ndvi(
                     tf.field_id, tenant_id=tenant, since=had, before=had + timedelta(days=1)
                 )
+                mean = own or mean
         except Exception as exc:  # noqa: BLE001
             self._not_answered(tf, "ndvi", exc, unreached)
             return False, None
