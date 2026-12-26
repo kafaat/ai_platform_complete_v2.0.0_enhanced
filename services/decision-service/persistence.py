@@ -20,6 +20,7 @@ import os
 import re
 import uuid
 import weakref
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -511,11 +512,56 @@ def decision_replay_mismatch(existing: Any, payload: Any) -> str | None:
     return None
 
 
-def _require_persisted_advice_receipt(carrier_key: str, *, tenant_id: str, payload: Any) -> None:
+def signed_advice_identity(*, tenant_id: str, payload: Any, carrier_key: str) -> str | None:
+    """Identity committed to by the verified advice body, never its transport headers.
+
+    Call only after check_decision_receipt. Explicit decision and candidate lineage IDs are
+    already sealed, so retain their public contract. Otherwise derive from the signed evidence
+    itself: changing an unsigned Idempotency-Key or retrying a dispatch cannot mint another row.
+    Unsigned compatibility writes retain the old identity policy.
+    """
+    from shared.ai.advice_audit_receipt import BODY_DIGEST, RECEIPT_KEY, canonical_tenant
+
+    if not os.getenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"):
+        return None
+    carrier = getattr(payload, carrier_key) or {}
+    stamp = carrier.get(RECEIPT_KEY) if isinstance(carrier, Mapping) else None
+    if not isinstance(stamp, Mapping) or BODY_DIGEST not in stamp:
+        return None
+    tenant = canonical_tenant(tenant_id)
+    if carrier_key == "decision_value":
+        if explicit := getattr(payload, "decision_id", None):
+            return explicit
+        lineage = carrier.get("candidate_lineage_id")
+        if (
+            getattr(payload, "stage", None) == "candidate"
+            and isinstance(lineage, str)
+            and lineage.strip()
+        ):
+            material = f"{tenant}:candidate:{lineage.strip()}"
+            return "dec_" + hashlib.sha256(material.encode()).hexdigest()[:24]
+    identity = json.dumps([tenant, carrier_key, stamp["event_id"], stamp[BODY_DIGEST]])
+    prefix = "dec_" if carrier_key == "decision_value" else "disp_"
+    return prefix + hashlib.sha256(identity.encode()).hexdigest()[:32]
+
+
+def _require_persisted_advice_receipt(
+    carrier_key: str, *, tenant_id: str, payload: Any, decision_id: str
+) -> bool:
     """Apply ADR-0055 before a direct persistence call can touch the database."""
-    from shared.ai.advice_audit_receipt import check_decision_receipt
+    from shared.ai.advice_audit_receipt import (
+        UNVERIFIED,
+        AdviceReceiptRefused,
+        check_decision_receipt,
+    )
 
     check_decision_receipt(payload, carrier_key, tenant_id=tenant_id)
+    canonical_id = signed_advice_identity(
+        tenant_id=tenant_id, payload=payload, carrier_key=carrier_key
+    )
+    if canonical_id is not None and canonical_id != decision_id:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_decision_id_mismatch")
+    return canonical_id is not None
 
 
 def _stored_advice_refusal(
@@ -542,7 +588,9 @@ def _stored_advice_refusal(
     """
     from shared.actuation_killswitch import is_safe_direction
     from shared.ai.advice_audit_receipt import (
+        BODY_DIGEST,
         RECEIPT_KEY,
+        UNVERIFIED,
         AdviceReceiptRefused,
         check_advice_age,
         check_stamped_receipt,
@@ -566,6 +614,11 @@ def _stored_advice_refusal(
             field_id=record["field_id"],
             beside={key: value for key, value in record.items() if key != "decision_value"},
         )
+        if citation.cited and os.getenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"):
+            # A signed stamp that names no body was never a stored record's own.
+            seal = record["decision_value"][RECEIPT_KEY].get(BODY_DIGEST)
+            if not isinstance(seal, str) or not re.fullmatch(r"[a-f0-9]{64}", seal):
+                raise AdviceReceiptRefused(UNVERIFIED, "receipt_body_seal_missing_or_invalid")
         for operation in done if citation.cited else ():
             check_advice_age(record["decision_value"][RECEIPT_KEY], operation)
     except AdviceReceiptRefused as exc:
@@ -578,7 +631,9 @@ def _stored_advice_refusal(
 async def persist_decision_record(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
-    _require_persisted_advice_receipt("decision_value", tenant_id=tenant_id, payload=payload)
+    _require_persisted_advice_receipt(
+        "decision_value", tenant_id=tenant_id, payload=payload, decision_id=decision_id
+    )
     # WX-10.7: a candidate carries operational review state in dedicated columns (not jsonb).
     is_candidate = payload.stage == "candidate"
     review_state = "pending_approval" if is_candidate else None
@@ -729,7 +784,9 @@ async def persist_decision_record(
 async def persist_dispatch_decision(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
-    _require_persisted_advice_receipt("command", tenant_id=tenant_id, payload=payload)
+    sealed = _require_persisted_advice_receipt(
+        "command", tenant_id=tenant_id, payload=payload, decision_id=decision_id
+    )
     conn = await _connect()
     try:
         async with conn.transaction():
@@ -738,7 +795,10 @@ async def persist_dispatch_decision(
             content_digest = await _lookup_content_digest(
                 conn, tenant_id=tenant_id, decision_id=decision_id
             )
-            await conn.execute(
+            # A signed dispatch is written once. Its state may advance later, and neither a replay
+            # nor an unsigned write that names its id puts it back, whether or not the signature
+            # can be checked now.
+            state = await conn.fetchval(
                 """
                 INSERT INTO dispatch_decisions
                   (decision_id, tenant_id, recommendation_id, action_type, risk_level,
@@ -747,6 +807,9 @@ async def persist_dispatch_decision(
                 ON CONFLICT (decision_id) DO UPDATE SET
                   state = EXCLUDED.state,
                   content_digest = COALESCE(EXCLUDED.content_digest, dispatch_decisions.content_digest)
+                WHERE NOT COALESCE(dispatch_decisions.command -> 'advice_audit_receipt'
+                                   ?| ARRAY['owner_signature', 'body_sha256'], false)
+                RETURNING state
                 """,
                 decision_id,
                 tenant_id,
@@ -759,6 +822,31 @@ async def persist_dispatch_decision(
                 payload.created_by,
                 content_digest,
             )
+            if not sealed and state is None:
+                return {"status": "conflict", "reason": "signed_dispatch_immutable"}
+            if sealed and state is None:
+                existing = await conn.fetchrow(
+                    """
+                    SELECT state,
+                           recommendation_id = $3 AND action_type = $4 AND risk_level = $5
+                           AND field_id IS NOT DISTINCT FROM $6
+                           AND command IS NOT DISTINCT FROM $7::jsonb
+                           AND created_by IS NOT DISTINCT FROM $8 AS same
+                      FROM dispatch_decisions
+                     WHERE tenant_id=$1::uuid AND decision_id=$2
+                    """,
+                    tenant_id,
+                    decision_id,
+                    payload.recommendation_id,
+                    payload.action_type,
+                    payload.risk_level,
+                    payload.field_id,
+                    _json(payload.command),
+                    payload.created_by,
+                )
+                if existing is None or not existing["same"]:
+                    return {"status": "conflict", "reason": "decision_id_payload_mismatch"}
+                return {"decision_id": decision_id, "replayed": True, "state": existing["state"]}
             await emit_outbox_event(
                 conn,
                 tenant_id=tenant_id,
@@ -767,6 +855,8 @@ async def persist_dispatch_decision(
                 aggregate_id=decision_id,
                 payload={"recommendation_id": payload.recommendation_id, "state": payload.state},
             )
+        if sealed:
+            return {"decision_id": decision_id, "replayed": False, "state": state}
         return {"decision_id": decision_id}
     finally:
         await conn.close()
@@ -3139,14 +3229,25 @@ def _plan_operation_violation(decision: Any, operation_type: Any, payload: Any) 
     ``manual_irrigation`` cannot skip the manual-irrigation binding. A decision that carries an
     automatic source accepts that run's plan and no other, whatever operation the caller names.
     """
-    if normalize_operation_type(
-        operation_type
-    ) == automatic_run.OPERATION or automatic_run.SOURCE_KEY in _decision_value(
-        dict(decision).get("decision_value")
+    row = dict(decision)
+    value = _decision_value(row.get("decision_value"))
+    if (
+        normalize_operation_type(operation_type) == automatic_run.OPERATION
+        or automatic_run.SOURCE_KEY in value
     ):
-        return _automatic_irrigation_plan_violation(decision, payload)
-    if normalize_operation_type(operation_type) == MANUAL_IRRIGATION_OPERATION:
-        return _manual_irrigation_plan_violation(decision, payload)
+        if violation := _automatic_irrigation_plan_violation(decision, payload):
+            return violation
+    elif normalize_operation_type(operation_type) == MANUAL_IRRIGATION_OPERATION:
+        if violation := _manual_irrigation_plan_violation(decision, payload):
+            return violation
+    if ledger_versions.rests_on_ledger_row(
+        decision_id=row.get("decision_id"),
+        decision_type=row.get("decision_type"),
+        decision_value=value,
+    ):
+        return ledger_versions.plan_depth_refusal(
+            value.get(ledger_versions.KEY), getattr(payload, "constraints", None)
+        )
     return None
 
 
@@ -4602,6 +4703,13 @@ async def _ledger_opening_refusal(
     )
     if _ledger_row_unvouched(auth, vouched):
         return ledger_versions.CHECK_REQUIRED
+    # Plans written before the depth gate must be checked as well. This path is called
+    # only for commands that can act; CLOSE remains exempt from the ledger gates.
+    if refusal := ledger_versions.plan_depth_refusal(
+        _decision_value(auth["decision_value"]).get(ledger_versions.KEY),
+        _jsonish(auth["constraints"]),
+    ):
+        return refusal
     return ledger_versions.day_refusal(
         await _ledger_day(conn, tenant_id=tenant_id, decision_id=auth["decision_id"])
     )

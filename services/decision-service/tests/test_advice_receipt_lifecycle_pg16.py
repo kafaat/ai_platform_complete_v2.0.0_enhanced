@@ -17,7 +17,7 @@ import persistence
 import pytest
 import pytest_asyncio
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from main import DecisionRecordIn
+from main import DecisionRecordIn, DispatchDecisionIn, derive_decision_id, derive_dispatch_id
 from test_migration_033_pg16 import TENANT
 from test_migration_033_pg16 import database as database
 
@@ -99,6 +99,10 @@ class World:
                     ),
                 }
                 body = receipts.seal_body(body, "decision_value")
+        version = body["decision_value"].get(ledger_versions.KEY)
+        self.plan_constraints = (
+            {"max_irrigation_mm": version["figures"]["deficit_mm"]} if version else {}
+        )
         self.decision, self.lineage = body["decision_id"], f"lin_{tag}"
         self.body = body
         stored = await persistence.persist_decision_record(
@@ -132,7 +136,7 @@ class World:
                     planned_end=None,
                     target_zone_ids=[],
                     required_resources=[{"device_id": "valve-1"}] if self.valve else [],
-                    constraints={},
+                    constraints=self.plan_constraints,
                     safety_conditions={},
                     weather_window_reference=None,
                 ),
@@ -441,7 +445,7 @@ async def test_a_ledger_proposal_that_cites_advice_answers_for_both(world, comma
         field_id="f-1",
         ledger_date="2026-12-26",
         applied_water_status="recorded",
-        row={"depletion_mm": 60.0, "deficit_mm": 22.0, "taw_mm": 120.0, "raw_mm": 40.0},
+        row={"depletion_mm": 62.0, "deficit_mm": 22.0, "taw_mm": 120.0, "raw_mm": 40.0},
     )
     value = {
         "source_type": ledger_versions.SOURCE_TYPE,
@@ -460,3 +464,104 @@ async def test_a_ledger_proposal_that_cites_advice_answers_for_both(world, comma
         "status": "conflict",
         "reason": "water_ledger_check_required",
     }
+
+
+async def test_ledger_depth_plan_is_checked_against_approved_version(world):
+    version = ledger_versions.ledger_version(
+        tenant_id=TENANT,
+        field_id="f-1",
+        ledger_date="2026-12-26",
+        applied_water_status="recorded",
+        row={"depletion_mm": 60.0, "deficit_mm": 20.0, "taw_mm": 120.0, "raw_mm": 40.0},
+    )
+    await world.start(
+        valve="open",
+        value={"source_type": ledger_versions.SOURCE_TYPE, ledger_versions.KEY: version},
+    )
+    assert (await world.step("review"))["status"] == "ok"
+    # This fixture uses a plain irrigation plan, rather than a separately sealed manual source.
+    # Bypass neither approval nor the decision owner's normal plan-creation function.
+    for constraints, reason in [
+        ({}, ledger_versions.PLAN_DEPTH_UNPROVEN),
+        ({"max_irrigation_mm": 30}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
+    ]:
+        world.plan_constraints = constraints
+        assert await world.step("plan") == {"status": "conflict", "reason": reason}
+        assert not await world.admin.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM decision_execution_plans WHERE decision_id=$1)",
+            world.decision,
+        )
+    world.plan_constraints = {"max_irrigation_mm": 20}
+    assert (await world.step("plan"))["status"] == "ok"
+
+
+def _sealed(world, key, body):
+    """A body as the platform sends it, with no id of its own."""
+    advice = str(uuid4())
+    with world.env.context() as platform:
+        platform.setenv(SIGN, world.owner.private_bytes_raw().hex())
+        body[key] = {
+            "mm": 12,
+            "advice_receipt_id": advice,
+            "advice_audit_receipt": receipts.signed_stamp(
+                event_id=advice,
+                tenant_id=TENANT,
+                field_id="f-1",
+                payload_hash="a" * 64,
+                occurred_at=datetime.now(UTC).isoformat(),
+                advisory_validation_status="verified",
+            ),
+        }
+        return receipts.seal_body({"field_id": "f-1", "created_by": "manual", **body}, key)
+
+
+async def test_a_signed_dispatch_sent_again_is_one_row_and_keeps_its_state(world):
+    body = _sealed(world, "command", {"recommendation_id": "r-1", "action_type": "irrigation"})
+    payload = DispatchDecisionIn(**body)
+    did = derive_dispatch_id(tenant_id=TENANT, payload=payload)
+
+    async def send(what=payload):
+        return await persistence.persist_dispatch_decision(
+            tenant_id=TENANT, payload=what, decision_id=did
+        )
+
+    async def stored():
+        return tuple(
+            await world.admin.fetchrow(
+                "SELECT (SELECT array_agg(state) FROM dispatch_decisions),"
+                " (SELECT count(*) FROM decision_outbox_events WHERE aggregate_id=$1)",
+                did,
+            )
+        )
+
+    answers = await asyncio.gather(send(), send())
+    assert sorted(answer["replayed"] for answer in answers) == [False, True]
+    assert await stored() == ([payload.state], 1)
+    await world.admin.execute("UPDATE dispatch_decisions SET state='completed'")
+    assert await send() == {"decision_id": did, "replayed": True, "state": "completed"}
+    # Nor does an unsigned write reset it by naming its id, with the verifier on or off.
+    plain = DispatchDecisionIn(recommendation_id="r-2", action_type="irrigation")
+    refused = {"status": "conflict", "reason": "signed_dispatch_immutable"}
+    assert await send(plain) == refused
+    world.env.delenv(VERIFY)
+    assert await send(plain) == refused
+    assert await stored() == (["completed"], 1)
+
+
+async def test_a_signed_record_sent_again_is_one_row_whatever_its_header_says(world):
+    payload = DecisionRecordIn(**_sealed(world, "decision_value", {"decision_type": "irrigation"}))
+    ids = {
+        derive_decision_id(tenant_id=TENANT, payload=payload, idempotency_key=key)
+        for key in (None, "first", "retry")
+    }
+    assert len(ids) == 1
+    did = ids.pop()
+    answers = await asyncio.gather(
+        *(
+            persistence.persist_decision_record(tenant_id=TENANT, payload=payload, decision_id=did)
+            for _ in range(2)
+        )
+    )
+    assert sorted(answer["replayed"] for answer in answers) == [False, True]
+    assert await world.admin.fetchval("SELECT count(*) FROM decision_record") == 1
+    assert await world.admin.fetchval("SELECT count(*) FROM decision_outbox_events") == 1

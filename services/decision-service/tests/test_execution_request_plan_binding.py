@@ -757,7 +757,10 @@ _VERSION = ledger_versions.ledger_version(
 )
 def test_a_ledger_depth_is_requested_only_with_the_platforms_word(monkeypatch, marks):
     value = {**marks.get("decision_value", {}), ledger_versions.KEY: _VERSION}
-    plan = _plan(**{**marks, "decision_value": json.dumps(value)})
+    plan = _plan(
+        **{**marks, "decision_value": json.dumps(value)},
+        constraints={"max_irrigation_mm": 10.0},
+    )
     request = _request(decision_id=plan["decision_id"])
     for said in (None, "", "0" * 64):
         result, conn = _create(monkeypatch, plan, request, ledger_version=said)
@@ -809,3 +812,56 @@ def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch):
         503,
         "water_ledger_check_unavailable",
     )
+
+
+@pytest.mark.parametrize(
+    ("constraints", "reason"),
+    [
+        ({}, ledger_versions.PLAN_DEPTH_UNPROVEN),
+        ({"max_irrigation_mm": 11.0}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
+        ({"max_irrigation_mm": 10.0}, None),
+    ],
+)
+def test_ledger_plan_cannot_grant_more_than_its_version(constraints, reason):
+    decision = {
+        "decision_id": "wtrdec_1",
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+    }
+    assert (
+        persistence._plan_operation_violation(
+            decision, "irrigation", SimpleNamespace(constraints=constraints)
+        )
+        == reason
+    )
+
+
+@pytest.mark.parametrize(
+    ("constraints", "reason"),
+    [
+        ({}, ledger_versions.PLAN_DEPTH_UNPROVEN),
+        ({"max_irrigation_mm": 11.0}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
+    ],
+)
+def test_legacy_ledger_plan_needs_depth_bound_before_open_not_close(
+    monkeypatch, constraints, reason
+):
+    plan = _plan(
+        decision_type="irrigation_deficit",
+        decision_value=json.dumps({ledger_versions.KEY: _VERSION}),
+        constraints=constraints,
+    )
+    command = {
+        "device_id": "valve-7",
+        "command": "open",
+        "payload": {"field_id": "f1", "duration_sec": 60},
+    }
+    result, conn = _create(
+        monkeypatch, plan, _request(command_payload=command), ledger_version=_VERSION["digest"]
+    )
+    assert result == {"status": "conflict", "reason": reason}
+    assert conn.inserted is None and conn.outbox == []
+    command["command"] = "close"
+    del command["payload"]["duration_sec"]
+    result, conn = _create(monkeypatch, plan, _request(command_payload=command))
+    assert result["status"] == "ok" and conn.inserted is not None

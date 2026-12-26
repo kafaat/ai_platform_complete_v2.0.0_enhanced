@@ -231,6 +231,13 @@ Measured on `main` (c7701008):
     200, and decision-service refuses the copy sent to it: 422 when only the readers have the key,
     503 when only the platform signs. The copy is then missing there. A platform that has the
     public key without the private one refuses before it stores anything.
+  - **A signed body has one identity.** With the public key set, a decision or a dispatch that named
+    no id gets one from the signed body itself, so a retry finds the stored row whatever its
+    `Idempotency-Key` says, and a direct write under another id is refused
+    (`receipt_decision_id_mismatch`). A stored signed dispatch is not written again: a replay
+    answers with the state it has reached. **This version must run before the keys are set.** A
+    signed row written by an older version has a random id, and a retry of it would be a second row.
+    No environment has the keys, so no such row exists and nothing looks for one.
   - **The stamp is sealed to one body.** When a decision or a dispatch command leaves for
     decision-service the platform signs the stamp again with the SHA-256 of the whole body
     (`body_sha256`). decision-service, once it has the public key, refuses a stamp that is not

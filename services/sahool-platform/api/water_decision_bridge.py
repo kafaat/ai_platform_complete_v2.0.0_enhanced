@@ -153,6 +153,7 @@ def build_candidate(
         applied_water_status=status,
         row=entry,
     )
+    recommended = ledger_versions.safe_ledger_depth(version)
     identity = (tenant_id, field_id, day, policy_version, version["digest"], after or "")
     lineage = _stable(ledger_versions.LINEAGE_PREFIX, *identity)
     decision_id = _stable(ledger_versions.DECISION_ID_PREFIX, *identity)
@@ -175,13 +176,15 @@ def build_candidate(
             "depletion_mm": entry.get("depletion_mm"),
             "taw_mm": entry.get("taw_mm"),
             "raw_mm": entry.get("raw_mm"),
-            "recommended_irrigation_mm": entry.get("deficit_mm"),
+            "recommended_irrigation_mm": recommended,
             # عجزٌ بُنِي على ريٍّ مجهول (لا صفَّ، أو حجمٌ غائب) هو **حدٌّ أعلى** للحاجة لا
             # قياسُها: يُسمّى للمراجِع ولا يُعتمَد آليّاً. ``undeclared`` = القيد لم يُعلِن.
             "applied_water_status": status,
             "data_quality_flags": list(entry.get("notes") or []),
             "requires_human_review": (
-                not auto_execution_enabled() or not applied_water_is_recorded(entry)
+                recommended is None
+                or not auto_execution_enabled()
+                or not applied_water_is_recorded(entry)
             ),
         },
     }
@@ -300,6 +303,12 @@ _REFUSED_AR = {
         " هذه الكمّيّة. أدخِل رصيد ذلك اليوم، أو اجعل الرقم صفراً إن كان خطأً."
     ),
     ROW_UNREADABLE: "في قيد دفتر الماء الذي بُني عليه هذا القرار قيمةٌ ليست رقماً. صحِّح القيد.",
+    ledger_versions.PLAN_DEPTH_UNPROVEN: (
+        "خطّة الريّ لا تحمل حداً رقمياً صحيحاً، أو أنّ أرقام دفتر الماء ناقصة أو غير متّسقة."
+    ),
+    ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT: (
+        "حدّ الريّ في الخطّة أكبر من العجز الذي أثبته دفتر الماء."
+    ),
     ledger_versions.SUPERSEDED: (
         "صدر اقتراحٌ أحدث لهذا الحقل في اليوم نفسه، فلا يُنفَّذ هذا. راجِع الأحدث."
         " وإن كان مرفوضاً فهذا يبقى موقوفاً، وقد لا يصدر اقتراحٌ آخر لهذا اليوم."
@@ -381,6 +390,8 @@ async def _require_current_row(
         raise _refusal(VERSION_MISSING, field_id=field_id)
     day = date.fromisoformat(figures["ledger_date"])
     facts = {"field_id": field_id, "ledger_date": figures["ledger_date"]}
+    if depth_refusal := ledger_versions.plan_depth_refusal(version, plan.get("constraints")):
+        raise _refusal(depth_refusal, **facts)
     await lock_field_ledger(conn, field_id)
     rows = await conn.fetch(
         "SELECT ledger_date, depletion_mm, deficit_mm, taw_mm, raw_mm, confidence, decision"
@@ -612,8 +623,11 @@ async def process_water_deficit(
     if not bridge_enabled():
         return {"status": "disabled"}
     deficit = entry.get("deficit_mm")
-    if deficit is None or float(deficit) < deficit_threshold_mm():
+    if deficit is None:
         return {"status": "below_threshold"}
+    if isinstance(deficit, (int, float)) and not isinstance(deficit, bool):
+        if 0 <= deficit < deficit_threshold_mm():
+            return {"status": "below_threshold"}
 
     from api.decision_service_client import (
         create_execution_plan,
@@ -637,6 +651,9 @@ async def process_water_deficit(
         logger.exception("the ledger row could not be proposed from: field=%s", field_id)
         return {"status": f"blocked:{ROW_UNREADABLE}"}
     version = candidate["decision_value"][ledger_versions.KEY]
+    recommended = candidate["decision_value"]["recommended_irrigation_mm"]
+    if recommended is not None and recommended < deficit_threshold_mm():
+        return {"status": "below_threshold"}
     if previous and previous["policy_version"] == policy and not previous["stated_since"]:
         from api.water_ledger_inputs import SAME_BALANCE_MM
 
@@ -669,6 +686,7 @@ async def process_water_deficit(
         "applied_water_status": candidate["decision_value"]["applied_water_status"],
         "policy_version": policy,
         ledger_versions.KEY: version,
+        "recommended_irrigation_mm": recommended,
     }
     if not auto_execution_enabled():
         return result
@@ -678,6 +696,8 @@ async def process_water_deficit(
         # (مزرعةٌ تروي من بئرٍ ولا تسجّل). فالمرشّحُ يبقى للمراجِع البشريّ ولا يُنفَّذ آليّاً.
         # القرارُ المحافظ إلى أن يُعلَن مصدرُ الماء لكلّ حقلٍ وموسم (شرطُ إغلاق الفجوة).
         return {**result, "status": "held_for_review_applied_water_unknown"}
+    if recommended is None:
+        return {**result, "status": "held_for_review_ledger_depth_unproven"}
 
     target_id = os.getenv("WATER_DEFICIT_EXECUTION_TARGET_ID", "").strip()
     target_type = os.getenv("WATER_DEFICIT_EXECUTION_TARGET_TYPE", "equipment").strip()
@@ -716,7 +736,7 @@ async def process_water_deficit(
             "planned_end": (now + timedelta(hours=2)).isoformat(),
             "target_zone_ids": [],
             "required_resources": [{"target_id": target_id}],
-            "constraints": {"max_irrigation_mm": float(deficit)},
+            "constraints": {"max_irrigation_mm": recommended},
             "safety_conditions": {"killswitch_required": True, "stale_telemetry_forbidden": True},
             "idempotency_key": _stable("wtrplan_", decision_id),
         },
@@ -739,5 +759,5 @@ async def process_water_deficit(
         "execution_plan_id": plan_id,
         "reviewed_by": actor,
         "execution_target": {"target_type": target_type, "target_id": target_id},
-        "recommended_irrigation_mm": float(deficit),
+        "recommended_irrigation_mm": recommended,
     }
