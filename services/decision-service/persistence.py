@@ -4113,12 +4113,12 @@ def _tells_to_open(target_type: Any, layers: list[dict[str, Any]]) -> bool:
     return tells_to_open(target_type, layers)
 
 
-def _sends_a_person_to_stop(
-    plan_operation: Any, target_type: str, layers: list[dict[str, Any]]
-) -> bool:
+def _sends_a_person_to_stop(plan: Any, target_type: str, layers: list[dict[str, Any]]) -> bool:
+    """``plan``: a row that holds the plan's ``plan_operation_type`` and ``target_zone_ids``."""
     from shared.actuation_killswitch import sends_a_person_to_stop
 
-    return sends_a_person_to_stop(plan_operation, target_type, layers)
+    zones = _jsonish(plan["target_zone_ids"])
+    return sends_a_person_to_stop(plan["plan_operation_type"], zones, target_type, layers)
 
 
 def _opens_under_a_closing_plan(
@@ -4666,7 +4666,7 @@ SELECT o.decision_id, o.decision_type, o.decision_value,
        (o.created_at, o.decision_id) > (own.created_at, own.decision_id) AS newer,
        x.execution_request_id, x.target_type, x.command_payload, x.status, x.receipt_status,
        x.receipt_payload, NULL::float8 AS receipt_age_s, p.planned_end,
-       p.operation_type AS plan_operation_type
+       p.operation_type AS plan_operation_type, p.target_zone_ids
   FROM proposals own
   JOIN proposals o ON o.day = own.day AND o.decision_id <> own.decision_id
   LEFT JOIN decision_execution_requests x
@@ -4698,7 +4698,7 @@ def _may_have_moved_water(request: Any, *, now: datetime) -> bool:
     more."""
     layers = _command_layers(request["command_payload"])
     if not _acts(request["target_type"], layers) or _sends_a_person_to_stop(
-        request["plan_operation_type"], request["target_type"], layers
+        request, request["target_type"], layers
     ):
         return False
     if request["status"] == "queued":
@@ -4815,7 +4815,7 @@ async def create_execution_request(
             run_opening = None
             layers = _command_layers(payload.command_payload)
             waits = _acts(payload.target_type, layers) and not _sends_a_person_to_stop(
-                auth["plan_operation_type"], payload.target_type, layers
+                auth, payload.target_type, layers
             )
             if waits and (
                 refused := _stored_advice_refusal(
@@ -5201,7 +5201,7 @@ async def claim_execution_request(
                     return {"status": "conflict", "reason": run_over}
             plan = await conn.fetchrow(
                 """SELECT p.planned_start, p.planned_end, p.operation_type AS plan_operation_type,
-                          to_jsonb(d) AS advice_source
+                          p.target_zone_ids, to_jsonb(d) AS advice_source
                      FROM decision_execution_plans p
                      JOIN decision_record d
                        ON d.tenant_id=p.tenant_id AND d.decision_id=p.decision_id
@@ -5216,8 +5216,15 @@ async def claim_execution_request(
             if _plan_not_started(plan["planned_start"], now):
                 return {"status": "conflict", "reason": "plan_not_started"}
             layers = _command_layers(request["command_payload"])
-            if _acts(request["target_type"], layers) and not _sends_a_person_to_stop(
+            # Asked again: a request may have been stored before the rule of the one who took it.
+            if _opens_under_a_closing_plan(
                 plan["plan_operation_type"], request["target_type"], layers
+            ):
+                run_over = run_over or "closing_plan_opens_nothing"
+                if not prior:
+                    return {"status": "conflict", "reason": "closing_plan_opens_nothing"}
+            if _acts(request["target_type"], layers) and not _sends_a_person_to_stop(
+                plan, request["target_type"], layers
             ):
                 refused = _stored_advice_refusal(
                     plan["advice_source"],

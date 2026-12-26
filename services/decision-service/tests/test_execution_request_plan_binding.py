@@ -408,7 +408,14 @@ class _ClaimConn:
             "requested_at": requested_at,
         }
         self.plan = (
-            {"planned_start": planned_start, "planned_end": planned_end} if plan_exists else None
+            {
+                "planned_start": planned_start,
+                "planned_end": planned_end,
+                "plan_operation_type": "irrigation",
+                "target_zone_ids": "[]",
+            }
+            if plan_exists
+            else None
         )
         self.claimed = False
         self.updated = False
@@ -886,7 +893,16 @@ def test_legacy_ledger_plan_needs_depth_bound_before_open_not_close(
     assert result["status"] == "ok" and conn.inserted is not None
 
 
-_BESIDE = {"device_id": "valve-7", "field_id": "f1", "execution_plan_id": "plan_1"}
+_BESIDE = {
+    "device_id": "valve-7",
+    "device": "valve-7",
+    "valve_id": "صمّام-7",
+    "field_id": "f1",
+    "zone_id": "z-1",
+    "decision_id": "dec_1",
+    "execution_plan_id": "plan_1",
+    "dispatch_authorization_id": "auth_1",
+}
 _STOP_TASKS = [
     {},
     _command("close"),
@@ -898,12 +914,12 @@ _STOP_TASKS = [
 _SAYS_MORE = [
     {"instructions": "open valve 3 for two hours"},
     {"instruction": "go and stop"},
-    {"command": "close", "note": "then open valve 4"},
+    {"command": "close", "note": "open"},
+    {"command": "close", "target_id": "valve-4"},
     {"amount_mm": 1},
     {"duration_sec": 60},
     {"command": "close", "payload": {"amount_mm": 1}},
     {"command": ""},
-    {"command": {"open_valve": 3}},
     {"valve_id": "valve-7, open it first"},
     {"command": "close", "Note": 3},
     {"field_id": ["open"]},
@@ -920,6 +936,9 @@ _TOLD_TO_OPEN = [
     {"payload": {"payload": {"command": "open"}}},
     {"steps": [{"command": "close"}, {"action": "open_valve"}]},
     {"command": ["close", "open"]},
+    # An object or a list is no word for a stop, whatever is in it.
+    *({"command": told} for told in ({"open_valve": 3}, {"name": "close"}, ["close"], {}, [])),
+    {"payload": {"action": {"name": "open_valve"}}},
 ]
 
 
@@ -961,6 +980,30 @@ def test_a_stop_that_says_more_does_not_pass_the_ledger_in_silence(monkeypatch, 
     assert result["status"] == "ok" and conn.inserted is not None
 
 
+@pytest.mark.parametrize("key", ["zone_id", "field_id"])
+def test_a_stop_repeats_the_plans_name_of_the_zone_as_it_is(monkeypatch, key):
+    """The plan asks for its zone by name, so a name of two words may not hold up the stop."""
+    plan = {
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+        "constraints": {},
+        "plan_operation_type": "stop_irrigation",
+        "target_zone_ids": json.dumps(["North block"]),
+    }
+
+    def asked(**command):
+        task = _request(
+            target_type="task", operation_type="stop_irrigation", command_payload=command
+        )
+        return _create(monkeypatch, _plan(**plan), task)[0]
+
+    assert asked(command="close", **{key: "North block"})["status"] == "ok"
+    says_more = {"status": "conflict", "reason": "water_ledger_stop_task_says_more"}
+    assert asked(command="close", zone_id="North block", valve_id="North block") == says_more
+    plan["target_zone_ids"] = []
+    assert asked(command="close", **{key: "North block"}) == says_more
+
+
 @pytest.mark.parametrize("command", _TOLD_TO_OPEN)
 def test_a_plan_to_stop_sends_nobody_to_open(monkeypatch, command):
     plan = _plan(plan_operation_type="stop_irrigation")
@@ -982,7 +1025,7 @@ def test_a_person_sent_to_stop_is_not_the_opening_of_the_day(command):
     }
 
     def counts(operation, **changed):
-        row = {**request, "plan_operation_type": operation, **changed}
+        row = {**request, "plan_operation_type": operation, "target_zone_ids": "[]", **changed}
         return persistence._may_have_moved_water(row, now=NOW)
 
     assert not counts("stop_irrigation")

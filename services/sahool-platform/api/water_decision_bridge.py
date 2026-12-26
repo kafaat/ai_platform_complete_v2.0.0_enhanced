@@ -545,6 +545,7 @@ async def checked_ledger_version(
             return None  # not this plan's, or it exists: the owner refuses or replays
         if sends_a_person_to_stop(
             plan.get("operation_type"),
+            plan.get("target_zone_ids"),
             request.get("target_type"),
             command_layers(request.get("command_payload")),
         ):

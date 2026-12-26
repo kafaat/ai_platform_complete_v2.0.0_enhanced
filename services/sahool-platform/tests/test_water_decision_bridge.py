@@ -659,13 +659,16 @@ async def test_an_older_decision_service_leaves_the_question_open(monkeypatch, s
 async def test_a_person_is_sent_to_stop_without_asking_the_ledger(monkeypatch, operation):
     from fastapi import HTTPException
 
-    _owner_says(monkeypatch, operation_type=operation)
+    _owner_says(monkeypatch, operation_type=operation, target_zone_ids=["North block"])
     monkeypatch.setenv("DECISION_SERVICE_TOKEN", "short")  # nothing here could vouch for a row
     stops = operation not in ("irrigation", None)
     for command, waits in (
         ({}, not stops),
         ({"command": "close"}, not stops),
         ({"action": "close", "field_id": "f1"}, not stops),
+        ({"command": "close", "zone_id": "North block"}, not stops),
+        ({"command": "close", "zone_id": "South block"}, True),
+        ({"command": {"name": "close"}}, True),
         ({"instruction": "go and stop"}, True),
         ({"action": "open_valve"}, True),
         ({"payload": {"payload": {"command": "open"}}}, True),

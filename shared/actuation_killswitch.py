@@ -75,16 +75,18 @@ _STOP_TASK_NAMES = frozenset(
 
 
 def told_commands(task: Any) -> list[Any]:
-    """Every command a person's task names, however deep: a person reads all of it."""
+    """Every command a person's task names, however deep: a person reads all of it. One written as an
+    object or a list is told as it stands, and is no word for a stop."""
     told, left = [], [("", task)]
     while left:
         key, value = left.pop()
-        if isinstance(value, Mapping):
+        if str(key).strip().lower() in TOLD_COMMAND_KEYS:
+            if value not in (None, ""):
+                told.append(value)
+        elif isinstance(value, Mapping):
             left.extend(value.items())
         elif isinstance(value, list):
-            left.extend((key, item) for item in value)
-        elif str(key).strip().lower() in TOLD_COMMAND_KEYS and value not in (None, ""):
-            told.append(value)
+            left.extend(("", item) for item in value)
     return told
 
 
@@ -96,16 +98,18 @@ def tells_to_open(target_type: Any, layers: list[Mapping[str, Any]]) -> bool:
     return not all(is_safe_direction(c) for c in told_commands(layers[0] if layers else {}))
 
 
-def _says_only_stop(task: Mapping[str, Any], *, stop_named: bool) -> bool:
+def _says_only_stop(task: Mapping[str, Any], *, stop_named: bool, places: set[str]) -> bool:
     for key, value in task.items():
         if value is None:
             continue
         if key == "payload" and isinstance(value, Mapping):
-            clear = _says_only_stop(value, stop_named=stop_named)
+            clear = _says_only_stop(value, stop_named=stop_named, places=places)
         elif key in TOLD_COMMAND_KEYS:
             clear = is_safe_direction(value)
         elif key == "duration_sec":  # beside a named close it is the envelope of a device
             clear = stop_named and not isinstance(value, Mapping | list | str)
+        elif key in ("zone_id", "field_id") and str(value).strip() in places:
+            clear = True  # the plan's own name for the place, which it asks to be repeated
         else:
             # A name is one word; "valve 3, open it first" is not.
             clear = key in _STOP_TASK_NAMES and len(str(value).split()) == 1
@@ -116,19 +120,21 @@ def _says_only_stop(task: Mapping[str, Any], *, stop_named: bool) -> bool:
 
 
 def sends_a_person_to_stop(
-    plan_operation: Any, target_type: Any, layers: list[Mapping[str, Any]]
+    plan_operation: Any, plan_zones: Any, target_type: Any, layers: list[Mapping[str, Any]]
 ) -> bool:
     """A task under an approved plan to stop that says nothing else: "go and stop the irrigation".
     Like a device's CLOSE it waits for nothing: not for the ledger, nor for the state of advice.
 
     Nobody here can judge free text, a quantity or a field it does not know, so a task that holds
-    one is read as any other task is. Without it the same stop goes out at once.
+    one is read as any other task is. Without it the same stop goes out at once. Whether a name of
+    one word names what it says is not looked at here.
     """
     task = layers[0] if layers else {}
+    places = {str(z).strip() for z in plan_zones} if isinstance(plan_zones, list) else set()
     return (
         target_type == "task"
         and is_safe_direction(plan_operation)
-        and _says_only_stop(task, stop_named=bool(told_commands(task)))
+        and _says_only_stop(task, stop_named=bool(told_commands(task)), places=places)
     )
 
 
