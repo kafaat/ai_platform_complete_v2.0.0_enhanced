@@ -9,7 +9,7 @@
 - **Base:** `main` at `edf876f11`.
 - **Scope:** raster-service (`drone_quality.py`, `routers/drone_quality_records.py`, the shared
   evidence rule and its readers); migration v336; two names in `shared/security/specialty_authority.py`.
-- **Not in it:** a screen for the inspector, any platform route, the canonical observation store.
+- **Not in it:** a screen for the inspector, any platform route, a change in indicators-service.
 
 ## Context
 
@@ -84,6 +84,32 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
    `.withdrawn.<time>`, not deleted, and the tenant is logged. The first copy stays refused by its
    name. An operator can do the same by hand in the storage folder, under
    `drone_uploads/<SHA-256 of the tenant id>/<size>-<SHA-256 of the file>`.
+12. **The canonical observation store hears of it** (asked for in the owner's A9 report of 2026-12-26;
+   it was a limit of the first form). An image is offered to the store when it is published, before
+   anyone can have inspected it, so that offer is a refusal. A review that makes the image accepted
+   offers the same published payload again, in the review's own transaction, with
+   `drone-quality-record/<record id>` where the mask version stands and the verdict of the shared
+   rule. The store keeps both: another mask version is another revision of the same observation. That
+   name is also what raster's answers about the image carry, so indicators-service finds the accepted
+   row while the inspection holds, and the refused one before and after.
+   - A withdrawal offers a further revision, `…/withdrawn`, refused; so does a newer record of the
+     same image, `…/superseded`. They are copied from what was offered, without reading the image, and
+     only for an acceptance that has no end yet, so the late withdrawal of an older record says nothing
+     after a newer acceptance (unless the outbox was down when the newer record was made: then the
+     store's last row is that withdrawal, while its readers still find the newer acceptance).
+   - A review and its offer are kept together or not at all. An image that cannot be read at that
+     moment, or an outbox that cannot be written, answers 503 and records no review; it can be sent
+     again. While the image stays unreadable it can be reviewed as failed, or withdrawn.
+   - What ends an acceptance is kept even when its offer cannot be written: refusing the withdrawal
+     would leave the image accepted everywhere. raster's readers refuse the image at once, and
+     indicators-service with them, because it looks for the revision raster names. The answer then says
+     `observation_end_pending`, an error is logged, and the next record of the image offers the missing
+     end. Nothing sends it by itself before that.
+   - Offered once per record: the outbox keeps one row per exact content. Events about one image wait
+     for each other, so a review cannot offer an image whose newer record is being written.
+   - The answer to a review says `observation_offered`. It is false for a failed review, a file that
+     changed, a record that is not the newest, an image no longer current, and an image published
+     before its payload was kept with it; the last is still accepted by raster's readers.
 
 ## What may change while an image is read
 
@@ -117,10 +143,16 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
 
 ## Limits
 
-- **The canonical observation store still refuses drone images.** An image is offered to it once,
-  when it is published, before anyone can have inspected it, and a stored observation is not
-  replaced. Consumers of that store see no drone measurement. indicators-service also has its own
-  rule that wants a cloud share. Changing this is a separate decision.
+- **An accepted drone image is stored, and still not used to infer change over time.** That rule
+  (`shared/contracts/remote_sensing/admission.py`) wants a measured cloud share, which a drone image
+  does not have, so indicators-service gives it as `not_evaluated`. Comparing a drone's camera with a
+  satellite's in one series is a question for an agronomist, and is not decided here.
+- **The store's table does not say by itself what is accepted now.** What it holds of an image whose
+  field gets another boundary, or that is processed again, is not ended there; and the image processed
+  again has the first one's revision name, so the store notes a conflict and keeps the first. Ask
+  through indicators-service, which serves only the revision raster names at that moment.
+- What was offered for a record is looked up without an index of its own: 36 ms among 100,000 outbox
+  rows on a local PostgreSQL 16. Nothing deletes delivered rows today.
 - The record is about the stored index image, one per index, not about the original mosaic.
 - Beyond its own drone uploads, raster believes the `source_format` the calling service declared. It
   does not notice a mosaic that was saved again (other bytes), that came by another way (a remote
@@ -147,8 +179,10 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
   raster-service itself does not reuse a name; a person with write access to the bucket could. PR
   #2094 sets `CPL_VSIL_CURL_NON_CACHED` for the bucket. Tried here with GDAL 3.12.2 on a local
   stand-in for S3: without it the old pixels came back, with it the new ones. Not tried on a real S3.
-- A new boundary refuses the image when the invalidation worker marks it `stale`, not at the
-  moment the boundary is saved. Until then it is served with its record for the old boundary.
+- Each drone evidence read checks the latest history revision matching the tenant's current field
+  geometry in the same query as the inspection. A missing or different revision disqualifies that
+  record even while the invalidation worker has yet to mark the asset `stale`. An in-flight query
+  still sees its own snapshot. This check applies to evidence readers, not tiles or thumbnails.
 - Re-inspecting takes a new record for every index of the flight.
 
 ## Before enabling

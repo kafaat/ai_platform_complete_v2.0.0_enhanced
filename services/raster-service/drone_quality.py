@@ -41,6 +41,11 @@ SELECT DISTINCT ON (r.product_uri, r.field_id, r.index_name, r.capture_date)
        r.event_id::text AS record_id, r.product_uri, r.field_id, r.index_name,
        r.capture_date::text AS capture_date, r.scene_id, r.geometry_revision,
        r.field_geometry_hash, r.product_sha256, r.passed,
+       (SELECT h.revision FROM field_geometry_history h
+          JOIN fields f ON f.tenant_id = h.tenant_id AND f.field_id = h.field_id
+         WHERE h.tenant_id = r.tenant_id AND h.field_id = r.field_id
+           AND h.geometry = f.geometry::jsonb
+         ORDER BY h.revision DESC LIMIT 1) AS current_revision,
        v.passed AS review, w.event_id IS NOT NULL AS withdrawn
 FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) AS image(uri, field, index_name, day)
 JOIN drone_quality_events r
@@ -149,6 +154,9 @@ def _refusal(record: dict[str, Any] | None, layer: dict[str, Any], seen: dict) -
     if record is None:
         return MISSING
     if any(layer.get(name) is None or record[name] != layer[name] for name in _BOUND):
+        return "drone_quality_record_of_another_image"
+    # The invalidation worker may not yet have marked this old asset stale.
+    if record["current_revision"] != record["geometry_revision"]:
         return "drone_quality_record_of_another_image"
     if record["withdrawn"]:
         return "drone_quality_record_withdrawn"

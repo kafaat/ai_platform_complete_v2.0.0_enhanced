@@ -458,6 +458,12 @@ def test_a_waiting_review_needs_a_lab_grant_still_valid_after_the_wait(wait_on):
                 await asyncio.sleep(0.01)
             else:
                 raise AssertionError("the review never waited for the lock")
+            if wait_on == "their index":
+                assert await live.admin.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid=$1 AND NOT granted"
+                    " AND relation='idx_user_specialty_events_current'::regclass)",
+                    live.app.get_server_pid(),
+                )
             assert await live.admin.fetchval("SELECT clock_timestamp() < $1::timestamptz", until)
             await live.admin.execute(
                 "SELECT pg_sleep(GREATEST(0,extract(epoch from $1::timestamptz-clock_timestamp()))"
@@ -469,5 +475,43 @@ def test_a_waiting_review_needs_a_lab_grant_still_valid_after_the_wait(wait_on):
         assert not await live.admin.fetchval(
             "SELECT EXISTS (SELECT 1 FROM drone_quality_events WHERE record_id=$1::uuid)", record
         )
+
+    _run(body)
+
+
+def test_review_timestamp_is_the_instant_its_lab_grant_was_checked():
+    async def body(live):
+        record = await live.event()
+        await live.session(live.app, T1, "the-owner", "owner")
+        await live.app.execute(
+            "INSERT INTO user_specialty_events(tenant_id,user_id,specialty,action,actor_user_id,"
+            "reason,expires_at) VALUES($1::uuid,'reviewer',$2,'grant','the-owner',"
+            "'time limited assignment','2100-01-01 00:00:00+00')",
+            T1,
+            LAB,
+        )
+        # In this disposable database only, make successive clock reads straddle expiry.
+        await live.admin.execute(
+            f"""
+            CREATE SEQUENCE probe_ticks;
+            GRANT USAGE ON SEQUENCE probe_ticks TO "{live.app_role}";
+            CREATE FUNCTION public.next_probe_tick() RETURNS timestamptz LANGUAGE sql VOLATILE AS $$
+                SELECT TIMESTAMPTZ '2100-01-01 00:00:00+00' +
+                    (2*nextval('public.probe_ticks')-3) * interval '1 microsecond';
+            $$;
+            """
+        )
+        source = await live.admin.fetchval(
+            "SELECT pg_get_functiondef('public.drone_quality_event_guard()'::regprocedure)"
+        )
+        assert "clock_timestamp()" in source
+        await live.admin.execute(source.replace("clock_timestamp()", "public.next_probe_tick()"))
+        review = await live.event("reviewed", user="reviewer", record_id=record)
+        assert await live.app.fetchval(
+            "SELECT recorded_at = TIMESTAMPTZ '2100-01-01 00:00:00+00' - interval '1 microsecond'"
+            " FROM drone_quality_events WHERE event_id=$1::uuid",
+            review,
+        )
+        assert await live.admin.fetchval("SELECT last_value FROM probe_ticks") == 1
 
     _run(body)

@@ -171,7 +171,7 @@ def build_payload(
                 "valid_pixel_ratio": valid_ratio,
                 "field_coverage": field_coverage,
                 "cloud_pct": cloud,
-                # A drone image is offered once, before anyone can have inspected it (ADR-0061).
+                # Published before anyone can have inspected it; its review offers it again (ADR-0061).
                 "source": source_format,
             },
             qa_mask_version,
