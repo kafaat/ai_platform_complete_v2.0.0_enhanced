@@ -864,7 +864,9 @@ def _model_fields(tree: ast.Module) -> dict[str, set[str]]:
     return {cls: resolve(cls, frozenset()) for cls in own}
 
 
-def _imported_model_fields(tree: ast.Module, path: Path) -> dict[str, set[str]]:
+def _imported_model_fields(
+    tree: ast.Module, path: Path, parsed_models: dict[Path, dict[str, set[str]]]
+) -> dict[str, set[str]]:
     """النماذجُ المستورَدةُ على مستوى الوحدة من ملفٍّ في الخدمة نفسها (``from api.x import M``):
     نقلُ النموذج إلى وحدةٍ أخرى لا يُسقِط إلزامَه. قفزةٌ واحدة؛ وما لا يُحسَم لا يُدَّعى منه شيء."""
     out: dict[str, set[str]] = {}
@@ -877,7 +879,11 @@ def _imported_model_fields(tree: ast.Module, path: Path) -> dict[str, set[str]]:
                 break
             if (source := root / relative).is_file():
                 try:
-                    found = _model_fields(ast.parse(source.read_text(encoding="utf-8")))
+                    if source not in parsed_models:
+                        parsed_models[source] = _model_fields(
+                            ast.parse(source.read_text(encoding="utf-8"))
+                        )
+                    found = parsed_models[source]
                 except (SyntaxError, UnicodeDecodeError):
                     break
                 out |= {a.asname or a.name: found[a.name] for a in node.names if a.name in found}
@@ -958,6 +964,9 @@ def scan_route_governance(routes: list[dict]) -> dict[tuple[str, str, str], dict
     """يمسح جسم دالّة كلّ مسار (مرّة واحدة لكلّ ملفّ) لاشتقاق idempotency/approval
     من رموز حقيقيّة في الكود — لا قيمة مُخترَعة، فقط ما يظهر في المصدر."""
     file_cache: dict[str, tuple[str, list[tuple[str, int, int]], dict, dict]] = {}
+    # Imported model modules can be shared by many route files. Scope this
+    # cache to one scan; a new build must re-read changed source.
+    parsed_models: dict[Path, dict[str, set[str]]] = {}
     result: dict[tuple[str, str, str], dict] = {}
     for r in routes:
         rel = r.get("file")
@@ -975,7 +984,9 @@ def scan_route_governance(routes: list[dict]) -> dict[tuple[str, str, str], dict
                     for n in ast.walk(tree)
                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
                 }
-                models = _imported_model_fields(tree, ROOT / rel) | _model_fields(tree)
+                models = _imported_model_fields(tree, ROOT / rel, parsed_models) | _model_fields(
+                    tree
+                )
                 file_cache[rel] = (text, _function_source_ranges(text), models, funcs)
             text, ranges, fields, funcs = file_cache[rel]
             fn, line = r.get("function"), int(r.get("line") or 0)
