@@ -32585,7 +32585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a5747c8812bda9c9287594fc71614c119d37d074686bae66d9468a6929e10850"
+          "content": "ba4efb742f279778d76d687b6f4fc29fa90d4633cc6d11c902aab2ef31ce00db"
         }
       ],
       "name": "services/sahool-platform/api/water_decision_bridge.py",
@@ -42205,7 +42205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "08a75e12da9aebf51be6c79c1af31f0b257203adca046a98665ab51e38c183b3"
+          "content": "2ee1d7c2f8a917bbdf46d10ee31708d8a87be5f0894039e94fd1f75ece571b79"
         }
       ],
       "name": "services/sahool-platform/tests/test_water_pumping_proposal.py",

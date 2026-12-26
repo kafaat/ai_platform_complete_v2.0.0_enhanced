@@ -102,6 +102,21 @@ def test_independent_caps_require_entire_gross(cap, value):
     assert cap in p["blockers"]
 
 
+@pytest.mark.parametrize("cap", ["allocation_remaining_m3", "source_remaining_m3"])
+def test_caps_use_unrounded_volume_in_both_rounding_directions(cap):
+    # At 90% the displayed depth understates demand. The apparent fit must fail.
+    low = proposal(efficiency_pct=90, **{cap: 444.44444})
+    assert low["gross_irrigation_mm"] == 22.222222
+    assert low["gross_volume_m3"] == 40000 / 90
+    assert low["reservation_m3"] is None and low["blockers"] == [cap]
+
+    # At 85% the displayed depth overstates demand. A sufficient cap must pass.
+    high = proposal(efficiency_pct=85, **{cap: 470.588236})
+    assert high["gross_irrigation_mm"] == 23.529412
+    assert high["gross_volume_m3"] == high["reservation_m3"] == 40000 / 85
+    assert not high["blockers"]
+
+
 @pytest.mark.parametrize(
     "entry",
     [
@@ -182,7 +197,10 @@ def test_pumping_preview_pg():
                 "($1,'other','farm','maintenance','completed','2026-12-24')",
                 tenant,
             )
-            assert (await read())["reservation_m3"] == pytest.approx(444.44444)
+            assert (await read())["reservation_m3"] == 40000 / 90
+            approval["source_remaining_m3"] = 444.44444
+            assert (await read())["blockers"] == ["source_remaining_m3"]
+            approval["source_remaining_m3"] = PROFILE["source_remaining_m3"]
             await conn.execute(
                 "INSERT INTO farm_operation_ledger VALUES "
                 "($1,'f','farm','maintenance','completed','2026-12-24')",

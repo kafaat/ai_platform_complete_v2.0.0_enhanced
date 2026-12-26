@@ -875,7 +875,9 @@ def pumping_proposal(version: dict, season_id: str | None, profile: dict) -> dic
 
     application = application_block(net, pct / 100, volumes_are_net=False)
     gross = application["gross_irrigation_mm"]
-    volume = _pumping_number(gross * 10 * area)
+    # The schedule rounds gross depth to six places. Compare both caps to the
+    # unrounded demand (10 m³ per mm·ha, efficiency expressed as a percentage).
+    volume = _pumping_number(Decimal(str(net)) * Decimal(str(area)) * 1000 / Decimal(str(pct)))
     if not volume or not math.isfinite(gross):
         blockers.append("invalid_volume")
         return result
