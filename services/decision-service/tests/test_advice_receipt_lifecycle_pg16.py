@@ -74,6 +74,7 @@ class World:
         tag = uuid4().hex
         self.valve = valve  # the command for one, or none: a person's task
         self.operation = operation if valve else task
+        self.told = {}  # what a person's task names as a command
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
@@ -168,7 +169,7 @@ class World:
                     "target_type": "task",
                     "target_id": "t-1",
                     "operation_type": self.operation,
-                    "command_payload": {},
+                    "command_payload": self.told,
                 }
             )
             out = await persistence.create_execution_request(
@@ -279,6 +280,15 @@ async def test_a_stop_waits_no_less_than_its_decision_allows(world):
     await world.start(kind="recommendation", valve="close", operation="stop_irrigation")
     for name in STEPS:
         assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+@pytest.mark.parametrize(("command", "ok"), [("close", True), ("open", False)])
+async def test_a_task_is_an_irrigation_when_it_tells_a_person_to_open(world, command, ok):
+    await world.start(kind="recommendation", task="soil_sampling")
+    await world.until("request")
+    world.told = {"command": command}
+    world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
+    assert ((await world.step("request"))["status"] == "ok") is ok
 
 
 @pytest.mark.parametrize("name", STEPS)
