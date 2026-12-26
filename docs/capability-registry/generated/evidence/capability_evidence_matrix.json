@@ -7736,6 +7736,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/field-management-service/tests/test_advice_domain_owner_guards.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/field-management-service/tests/test_scouting_tasks_unit.py",
           "signal": "pytest.mark.unit"
         },
@@ -7822,6 +7827,7 @@
         "mobile/sahool_app/test/features/scouting/scouting_api_test.dart",
         "mobile/sahool_app/test/features/scouting/scouting_routes_test.dart",
         "mobile/sahool_app/test/features/scouting/scouting_screen_test.dart",
+        "services/field-management-service/tests/test_advice_domain_owner_guards.py",
         "services/field-management-service/tests/test_scouting_tasks_unit.py",
         "services/sahool-platform/tests/test_yield_server_features.py",
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
@@ -10297,8 +10303,7 @@
         "tests_v9/test_canonical_observations_live_pg.py",
         "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
         "tests_v9/test_freshness_page_live_pg.py",
-        "tests_v9/test_ndvi_seed_purge_live_pg.py",
-        "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py"
+        "tests_v9/test_ndvi_seed_purge_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -10459,6 +10464,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_sar_rvi_units.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_timeseries_point_asset_identity.py",
           "signal": "filename:test_"
         },
@@ -10506,6 +10516,11 @@
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_eo_stage_mismatch.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -10689,7 +10704,17 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_field_intelligence_cloud.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_ndvi_enrichment.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_field_state_projection.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10719,27 +10744,12 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_imagery_scene_marked_after_persist.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_kc_from_ndvi.py",
           "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_kc_ndvi.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_live_guardrails_adapter.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_nd_index_zero_denominator_contract.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10764,18 +10774,13 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_nitrogen_prescription_honesty.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",
           "signal": "pytest.mark.unit"
         },
         {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py",
-          "signal": "pytest.mark.integration"
+          "evidence_type": "unit",
+          "path": "tests_v9/test_stale_ndvi_confidence.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -10819,6 +10824,7 @@
         "services/raster-service/test_raster_read_pool.py",
         "services/raster-service/test_reflectance_decode_gate.py",
         "services/raster-service/test_replaced_image.py",
+        "services/raster-service/test_sar_rvi_units.py",
         "services/raster-service/test_timeseries_point_asset_identity.py",
         "services/raster-service/test_validated_ndvi_series.py",
         "services/sahool-platform/tests/test_agronomic_state_engine.py",
@@ -10829,6 +10835,7 @@
         "services/sahool-platform/tests/test_crop_twin_server_spectral.py",
         "services/sahool-platform/tests/test_data_quality.py",
         "services/sahool-platform/tests/test_eo_stage_mismatch.py",
+        "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
         "services/sahool-platform/tests/test_field_intelligence_card.py",
         "services/sahool-platform/tests/test_field_twin.py",
         "services/sahool-platform/tests/test_freshness_sweep.py",
@@ -10863,21 +10870,20 @@
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",
+        "tests_v9/test_field_intelligence_cloud.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
+        "tests_v9/test_field_state_projection.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_fvc.py",
         "tests_v9/test_imagery_batch_wait_before_read.py",
         "tests_v9/test_imagery_product_identity_canonical.py",
-        "tests_v9/test_imagery_scene_marked_after_persist.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
-        "tests_v9/test_live_guardrails_adapter.py",
-        "tests_v9/test_nd_index_zero_denominator_contract.py",
         "tests_v9/test_ndvi_evidence_policy.py",
         "tests_v9/test_ndvi_repoint_raster_service.py",
         "tests_v9/test_ndvi_threshold_gating.py",
-        "tests_v9/test_nitrogen_prescription_honesty.py",
         "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",
+        "tests_v9/test_stale_ndvi_confidence.py",
         "tests_v9/test_vegetation_raster_ndvi.py",
         "tests_v9/test_w1_21_ndvi_raster_readers.py"
       ]

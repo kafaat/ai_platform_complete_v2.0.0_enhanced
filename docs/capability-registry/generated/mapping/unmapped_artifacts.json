@@ -2068,6 +2068,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/AlertSystemPage.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/AlertSystemPage.tsx",
     "kind": "web"
   },
@@ -5456,6 +5460,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_advice_decision_owner_guards.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_advice_receipt_gate.py",
     "kind": "tests"
   },
@@ -5561,6 +5569,10 @@
   },
   {
     "path": "services/decision-service/tests/test_s5_exec_01_recommendation_outcomes_preflight.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/decision-service/tests/test_signed_advice_replay.py",
     "kind": "tests"
   },
   {
@@ -6521,10 +6533,6 @@
   },
   {
     "path": "services/raster-service/test_router_no_main_import_static.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/raster-service/test_sar_rvi_units.py",
     "kind": "tests"
   },
   {
@@ -9012,6 +9020,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_advice_domain_write_guards.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_agri_fertilizer.py",
     "kind": "tests"
   },
@@ -9485,10 +9497,6 @@
   },
   {
     "path": "services/sahool-platform/tests/test_equipment_intelligence_wiring.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
     "kind": "tests"
   },
   {
@@ -12436,6 +12444,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_blank_plan_advice_age.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_blob_store_presign_public_endpoint.py",
     "kind": "tests"
   },
@@ -13252,10 +13264,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_field_intelligence_cloud.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_field_intelligence_endpoints.py",
     "kind": "tests"
   },
@@ -13281,6 +13289,10 @@
   },
   {
     "path": "tests_v9/test_field_recommendations_projection_rollback_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_field_share_between_raster_and_field_state.py",
     "kind": "tests"
   },
   {
@@ -13633,10 +13645,6 @@
   },
   {
     "path": "tests_v9/test_imagery_quality_metadata_v57_5.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_imagery_scan_bounded_concurrency.py",
     "kind": "tests"
   },
   {
@@ -14489,6 +14497,10 @@
   },
   {
     "path": "tests_v9/test_qualification_suite.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_r15_failed_processing.py",
     "kind": "tests"
   },
   {

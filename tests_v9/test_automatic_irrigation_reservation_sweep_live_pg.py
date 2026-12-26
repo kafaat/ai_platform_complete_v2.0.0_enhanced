@@ -4338,7 +4338,7 @@ async def _refuses_what_does_not_belong_together(feedback, monkeypatch, report):
         await report()
     (as_read,) = read
 
-    def judged(alter):
+    def judged(alter, after_sealing=lambda _row: None):
         row, (decision, tenant, state) = copy.deepcopy(as_read)
         alter(row, state)
         for opening in row["openings"]:
@@ -4358,6 +4358,7 @@ async def _refuses_what_does_not_belong_together(feedback, monkeypatch, report):
         row["events"][0]["payload"]["ledger_event_digest"] = openings_digest(
             [opening["ledger_digest"] for opening in row["openings"]]
         )
+        after_sealing(row)
         return check(row, decision, tenant, state, max_openings=64)
 
     def moved(value, seconds):
@@ -4378,8 +4379,38 @@ async def _refuses_what_does_not_belong_together(feedback, monkeypatch, report):
         end = row["openings"][-1]["truth_row"]["actual_end_at"]
         state["automatic_run"]["ended_at"] = moved(end, -1)
 
+    def started_later_than_its_receipt(row, _state):
+        truth = row["openings"][0]["truth_row"]
+        later = moved(truth["actual_start_at"], 1)
+        truth["actual_start_at"] = truth["snapshot"]["actual_start_at"] = later
+
+    def one_run_twice(row, _state):
+        first, second = row["openings"]
+        second["run_row"]["id"] = second["booking"]["run_id"] = first["run_row"]["id"]
+
+    def finished_at_another_time(row, _state):
+        row["events"][0]["occurred_at"] = moved(row["events"][0]["occurred_at"], -1)
+
+    def booked_as_another_entry(row):
+        first, second = row["openings"]
+        first["booking"]["water_ledger_event_digest"] = second["ledger_digest"]
+
+    def one_entry_for_both_openings(row):
+        first, second = row["openings"]
+        second["ledger_digest"] = first["ledger_digest"]
+        second["booking"]["water_ledger_event_digest"] = first["ledger_digest"]
+        row["events"][0]["payload"]["ledger_event_digest"] = openings_digest(
+            [first["ledger_digest"]] * 2
+        )
+
     assert judged(lambda *_: None)["opening_count"] == 2
+    for after_sealing in (booked_as_another_entry, one_entry_for_both_openings):
+        with pytest.raises(ValueError, match="sealed execution evidence mismatch"):
+            print(after_sealing.__name__, judged(lambda *_: None, after_sealing))
     for alter in (
+        started_later_than_its_receipt,
+        one_run_twice,
+        finished_at_another_time,
         another_receipt,
         one_request_twice,
         overlapping,

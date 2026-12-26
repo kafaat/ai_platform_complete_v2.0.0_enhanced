@@ -13,6 +13,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
+from raster_indices_evidence import assess_layer
 from raster_persistence_policy import terminal_status
 
 
@@ -324,6 +325,8 @@ def run_processing(ctx, job_id: str, req):
             "finished_at": now,
             "provenance": provenance,
             "persisted": persisted,  # v5-audit F1: هل حُفِظ في DB فعلاً (لا الذاكرة فقط)؟
+            # The mean alone does not say whether the image may be approved as a measurement.
+            "evidence": assess_layer(layer),
         }
         _terminal, _error_code = terminal_status(persisted=bool(persisted))
         job["status"] = getattr(ctx.JobStatus, _terminal)

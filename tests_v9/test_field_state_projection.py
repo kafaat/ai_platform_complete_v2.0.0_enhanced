@@ -87,6 +87,8 @@ class _FakeConn:
     async def fetchrow(self, sql, *args):
         if "FROM field_state" in sql:
             return self.prev
+        if "last_ndvi_mean" in sql and self.last_image_date:
+            return {"last_ndvi_mean": 0.5, "last_ndvi_date": self.last_image_date}
         return None
 
     async def execute(self, sql, *args):
@@ -218,7 +220,10 @@ def test_v53_migration_in_manifest_and_exists():
 
 
 @pytest.mark.asyncio
-async def test_recompute_uses_dual_forecast_when_enabled(core_on_path, monkeypatch):
+@pytest.mark.parametrize(("ndvi_days", "from_ndvi"), [(0, True), (14, True), (15, False)])
+async def test_recompute_uses_dual_forecast_when_enabled(
+    core_on_path, monkeypatch, ndvi_days, from_ndvi
+):
     from datetime import date, timedelta
 
     from api import field_state_projection as projection
@@ -227,7 +232,8 @@ async def test_recompute_uses_dual_forecast_when_enabled(core_on_path, monkeypat
     class ForecastConn(_FakeConn):
         async def fetchrow(self, sql, *args):
             if "SELECT last_ndvi_mean" in sql:
-                return {"last_ndvi_mean": 0.6, "last_ndvi_date": date.today()}
+                taken = date.today() - timedelta(days=ndvi_days)
+                return {"last_ndvi_mean": 0.6, "last_ndvi_date": taken}
             if "SELECT crop, planting_date" in sql:
                 return {
                     "crop": "قمح",
@@ -269,3 +275,4 @@ async def test_recompute_uses_dual_forecast_when_enabled(core_on_path, monkeypat
     assert water["etc_source"] == "dual_kc"
     assert water["et0_mm"] == 7.5
     assert water["etc_mm"] == water["etc_dual_mm"]
+    assert any("NDVI" in text for text in water["dual_assumptions"]) is from_ndvi

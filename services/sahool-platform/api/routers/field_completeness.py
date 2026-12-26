@@ -24,13 +24,14 @@ from core.canonical_schemas import UserSchema
 from core.field_completeness import score_field_completeness
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.evidence_policy import DEFAULT_MAX_NDVI_AGE_DAYS
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 
 
 async def _ndvi_present(conn, field_id: str) -> bool:
-    """هل لهذا الحقل متوسّط NDVI محسوب (استشعار عن بُعد)؟ — قراءة دفاعيّة.
+    """هل لهذا الحقل متوسّط NDVI محسوب **ولم يتجاوز عمره الحدّ**؟ — قراءة دفاعيّة.
 
     أعمدة ``imagery_automation_fields.last_ndvi_mean`` (Stage D/v54) قد لا تكون
     مطبّقة في نشر متدرّج ⇒ نُحيط الاستعلام بـSAVEPOINT (transaction متداخلة) كي لا
@@ -40,8 +41,10 @@ async def _ndvi_present(conn, field_id: str) -> bool:
     try:
         async with conn.transaction():  # SAVEPOINT
             val = await conn.fetchval(
-                "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id = $1",
+                "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id = $1"
+                " AND last_ndvi_date BETWEEN CURRENT_DATE - $2::int AND CURRENT_DATE + 1",
                 field_id,
+                DEFAULT_MAX_NDVI_AGE_DAYS,
             )
         return val is not None
     except Exception:  # noqa: BLE001 — v54 غير مطبّقة/جدول غائب ⇒ تخطٍّ آمن (غائب)

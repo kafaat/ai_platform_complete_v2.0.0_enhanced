@@ -659,6 +659,44 @@ def test_the_attestation_runs_after_both_inventories_it_reads():
     assert position["scripts/ci/static_governance_closure.py"] > binding
 
 
+def test_platform_catalog_runs_after_generated_inputs_and_before_edge_freeze(monkeypatch):
+    """The catalog composes fresh inventory and measured graph outputs, not the last pass."""
+    discovered = MOD.discover()
+    order = [Path(script).name for script, _ in sorted(discovered, key=MOD._sort_key)]
+    position = {name: index for index, name in enumerate(order)}
+    catalog = "build_platform_catalog.py"
+    inventory = "generate_service_inventory.py"
+    runtime_contract = "runtime_contract_generator.py"
+    edge_freeze = "s5_exec_01_edge_freeze.py"
+    for producer in (
+        inventory,
+        "route_mount_contract_guard.py",
+        "event_contract_graph.py",
+        "database_contract_graph.py",
+        "gateway_reachability_guard.py",
+        runtime_contract,
+    ):
+        assert position[producer] < position[catalog], f"{producer} must precede {catalog}"
+    # CSV consumers share the inventory producer with the catalog.
+    assert position[inventory] < position[runtime_contract]
+    assert position[inventory] < position["capability_linker.py"]
+    assert position[catalog] < position[edge_freeze]
+    assert position[edge_freeze] < position["static_governance_closure.py"]
+
+    # Exercise the actual regeneration driver (not only the order helper), without
+    # executing a generator or writing any artifact in this isolated test.
+    calls = []
+
+    def record(argv):
+        calls.append(Path(argv[0]).name)
+        return 0, "test-only order probe"
+
+    monkeypatch.setattr(MOD, "_run", record)
+    MOD.regenerate(discovered)
+    expected = [name for name in order if name in MOD._GENERATE_FLAG]
+    assert calls == [*expected, Path(MOD._RELEASE_VALIDATE).name]
+
+
 def test_unindexed_files_are_reported_because_no_generator_can_see_them(tmp_path):
     """`GENERATED-SWEEP-UNINDEXED-FILES-INVISIBLE-01` — قاعدة كانت نصّاً بلا إنفاذ.
 

@@ -16,6 +16,7 @@ import math
 from typing import Any
 
 import drone_quality
+from raster_available_dates import utc_day, utc_instant
 from raster_cloud_mask_strategies import cloud_is_unmasked
 
 MIN_QUALITY_SCORE = 0.55
@@ -83,8 +84,12 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     reasons += refusal_reasons(layer, layer.get("qa_mask_version"))
     if layer.get("successor_unreadable"):
         reasons.append("successor_unreadable")
+    instant = utc_instant(layer.get("acquisition_date"))
     return {
         "sufficient": not reasons,
+        # Of this index's own image: the indices of one answer may be of different days.
+        "observed_at": utc_day(layer.get("acquisition_date")),
+        "acquisition_datetime": instant.isoformat() if instant else None,
         "reasons": reasons,
         "quality_score": quality,
         "min_quality_score": MIN_QUALITY_SCORE,

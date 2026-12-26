@@ -86,24 +86,33 @@ def resolve_from(current: str, level: int, imported: str | None) -> str:
 
 
 def scan() -> tuple[list[RouterDef], list[IncludeEdge], list[dict]]:
-    trees: dict[str, tuple[Path, ast.Module]] = {}
+    # Retain source text instead of all module ASTs. If paths collide, the last
+    # syntactically valid module wins, as in the original eager scan.
+    modules: dict[str, tuple[Path, str]] = {}
     for base in SCAN_ROOTS:
         if not base.exists():
             continue
         for path in sorted(base.rglob("*.py")):
-            try:
-                tree = ast.parse(
-                    path.read_text(encoding="utf-8", errors="ignore"), filename=str(path)
-                )
-            except SyntaxError:
-                continue
-            trees[module_name(path)] = (path, tree)
+            mod = module_name(path)
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            if mod in modules:
+                try:
+                    ast.parse(text, filename=str(path))
+                except SyntaxError:
+                    continue
+            modules[mod] = (path, text)
 
+    includes: dict[str, list[ast.Call]] = {}
     defs: dict[str, RouterDef] = {}
     aliases_by_module: dict[str, dict[str, str]] = {}
     unresolved: list[dict] = []
 
-    for mod, (_path, tree) in trees.items():
+    for mod, (path, text) in modules.items():
+        try:
+            tree = ast.parse(text, filename=str(path))
+        except SyntaxError:
+            continue
+        includes[mod] = []
         aliases: dict[str, str] = {}
         for node in tree.body:
             if isinstance(node, ast.ImportFrom):
@@ -118,6 +127,12 @@ def scan() -> tuple[list[RouterDef], list[IncludeEdge], list[dict]]:
 
         route_counts: dict[str, int] = defaultdict(int)
         for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "include_router"
+            ):
+                includes[mod].append(node)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for deco in node.decorator_list:
                     if (
@@ -181,14 +196,10 @@ def scan() -> tuple[list[RouterDef], list[IncludeEdge], list[dict]]:
         return candidate if candidate in defs else None
 
     edges: list[IncludeEdge] = []
-    for mod, (path, tree) in trees.items():
-        for node in ast.walk(tree):
-            if (
-                not isinstance(node, ast.Call)
-                or not isinstance(node.func, ast.Attribute)
-                or node.func.attr != "include_router"
-            ):
-                continue
+    for mod, calls in includes.items():
+        path = modules[mod][0]
+        for node in calls:
+            assert isinstance(node.func, ast.Attribute)
             source = resolve_expr(mod, node.func.value)
             target = resolve_expr(mod, node.args[0]) if node.args else None
             prefix = None

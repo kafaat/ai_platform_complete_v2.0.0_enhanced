@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -144,3 +145,349 @@ def test_sensing_adapter_uses_measured_cloud_and_polygon_coverage(monkeypatch):
     assert out["field_coverage"] == 0.9
     assert "ndvi" not in out
     assert out["evidence_insufficient_reasons"] == ["quality_score_below_minimum"]
+
+
+def _day(ago):
+    return (datetime.now(UTC).date() - timedelta(days=ago)).isoformat()
+
+
+def _seen(ago, coverage=0.9):
+    return {"observed_at": _day(ago), "field_valid_pixel_ratio": coverage, "sufficient": True}
+
+
+def _live_signals(monkeypatch, **answer):
+    """raster's answer through the live adapter, as the coordinator sees it."""
+    adapters = _load("fia3", "services/sahool-platform/core/field_intelligence_adapters.py")
+    monkeypatch.setattr(adapters, "get_indices_sync", lambda *a, **k: answer)
+    fic = _coordinator()
+    raw = adapters.sensing_adapter(fic.FieldRequest("f1", lat=1, lon=1, tenant_id="t1"))
+    signals = fic.normalize_signals(fic.CollectorResult(raw={"sensing": raw}))
+    return {s.source: s for s in signals}, fic.compose_field_state("f1", signals)
+
+
+@pytest.mark.unit
+def test_each_index_carries_the_day_and_coverage_of_its_own_image(monkeypatch):
+    instant = _day(1) + "T08:10:00+00:00"
+    signals, state = _live_signals(
+        monkeypatch,
+        ndvi=0.5,
+        ndre=0.4,
+        rvi=0.7,
+        observed_at=_day(1),
+        field_valid_pixel_ratio=0.65,
+        evidence={
+            "ndvi": _seen(1, 0.95) | {"acquisition_datetime": instant},
+            "ndre": _seen(8, 0.8),
+            "rvi": _seen(3, 0.65),
+        },
+    )
+    assert {k: (s.observed_at, s.field_coverage, s.current) for k, s in signals.items()} == {
+        "ndvi": (instant, 0.95, True),
+        "ndre": (_day(8), 0.8, True),
+        "rvi": (_day(3), 0.65, True),
+    }
+    assert dict(state.signal_observations) == {"ndvi": instant}  # a day alone is no instant
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "own",
+    [
+        _seen(15),
+        _seen(-3),
+        _seen(1) | {"observed_at": None},
+        _seen(1) | {"observed_at": "latest"},
+        None,
+    ],
+    ids=["old", "ahead", "undated", "not a day", "no evidence"],
+)
+def test_an_index_that_is_not_of_today_feeds_no_truth_under_anothers_date(monkeypatch, own):
+    signals, state = _live_signals(
+        monkeypatch,
+        ndvi=0.92,
+        rvi=0.42,
+        observed_at=_day(0),
+        field_valid_pixel_ratio=0.9,
+        evidence={"rvi": _seen(1)} | ({"ndvi": own} if own else {}),
+    )
+    assert (signals["ndvi"].current, signals["rvi"].current) == (False, True)
+    assert state.operational_truths["crop_vigor_dominant"] == "sar"
+    assert "lai" not in state.operational_truths
+    assert "ndvi (not current)" in state.missing_signals
+    assert all(p.get("source") != "ndvi" for p in state.provenance)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value,own",
+    [
+        (0.92, {"sufficient": False}),
+        (0.92, {"sufficient": "true"}),
+        (0.92, {"sufficient": None}),
+        (0.92, {"field_valid_pixel_ratio": None}),
+        (0.92, {"field_valid_pixel_ratio": "0.9"}),
+        (0.92, {"field_valid_pixel_ratio": 1.4}),
+        (0.92, {"acquisition_datetime": "2999-01-01T00:00:00+00:00"}),
+        (1.4, {}),
+        (-1.4, {}),
+        (float("nan"), {}),
+        ("0.92", {}),
+        (True, {}),
+        (0.92, {"acquisition_datetime": _day(400) + "T08:10:00+00:00"}),
+        (0.92, {"observed_at": _day(40), "acquisition_datetime": _day(1) + "T08:10:00+00:00"}),
+        (0.92, {"observed_at": "0001-01-01T00:00:00+05:00"}),
+        (0.92, {"observed_at": _day(5), "acquisition_datetime": _day(3) + "T08:10:00+00:00"}),
+        (0.92, {"observed_at": _day(1), "acquisition_datetime": _day(13) + "T08:10:00+00:00"}),
+        (10**400, {}),
+        (0.92, {"field_valid_pixel_ratio": 10**400}),
+        (0.92, {"cloud_pct": 10**400, "sufficient": False}),
+    ],
+    ids=lambda case: str(case)[:60],
+)
+def test_what_raster_did_not_approve_or_cannot_be_feeds_no_truth(monkeypatch, value, own):
+    signals, state = _live_signals(
+        monkeypatch, ndvi=value, rvi=0.42, evidence={"ndvi": _seen(1) | own, "rvi": _seen(1)}
+    )
+    assert "ndvi" not in signals or signals["ndvi"].current is False
+    assert state.operational_truths["crop_vigor"] == 0.42
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("own", ["no image", ["image"], 7], ids=str)
+def test_an_odd_entry_for_one_index_leaves_the_others_in_place(monkeypatch, own):
+    signals, _ = _live_signals(
+        monkeypatch, ndvi=0.9, rvi=0.42, evidence={"ndvi": own, "rvi": _seen(1)}
+    )
+    assert (signals["ndvi"].current, signals["rvi"].current) == (False, True)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("evidence", ["no images", ["ndvi"], 7], ids=["text", "list", "number"])
+def test_an_odd_list_of_images_approves_none(monkeypatch, evidence):
+    signals, state = _live_signals(monkeypatch, ndvi=0.9, observed_at=_day(1), evidence=evidence)
+    assert signals["ndvi"].current is False and "crop_vigor" not in state.operational_truths
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("index", ["ndvi", "ndre", "ndsi", "ndwi", "bsi"])
+@pytest.mark.parametrize(
+    "value,used", [(-0.5, True), (-1.0, True), (1.0, True), (-1.01, False), (1.01, False)]
+)
+def test_a_normalised_difference_lies_between_minus_one_and_one(monkeypatch, index, value, used):
+    signals, _ = _live_signals(monkeypatch, evidence={index: _seen(1)}, **{index: value})
+    assert signals[index].current is used
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value,used", [(3.2, True), (-0.4, True), (float("inf"), False)])
+def test_the_spectral_salinity_index_has_no_upper_end_but_is_a_number(monkeypatch, value, used):
+    signals, _ = _live_signals(monkeypatch, si=value, evidence={"si": _seen(1)})
+    assert signals["si"].current is used
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("instant", ["morning", 8, "0001-01-01T00:00:00+05:00"], ids=str)
+def test_an_unreadable_instant_leaves_the_day(monkeypatch, instant):
+    own = _seen(1) | {"acquisition_datetime": instant}
+    signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
+    assert (signals["ndvi"].current, signals["ndvi"].observed_at) == (True, _day(1))
+    assert state.operational_truths["crop_vigor"] == 0.5
+
+
+@pytest.mark.unit
+def test_a_day_and_an_instant_a_time_zone_apart_are_of_one_image(monkeypatch):
+    own = _seen(3) | {"acquisition_datetime": _day(2) + "T01:10:00+00:00"}
+    signals, _ = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
+    assert signals["ndvi"].current is True
+
+
+@pytest.mark.unit
+def test_an_unreadable_day_keeps_no_instant(monkeypatch):
+    own = _seen(1) | {"observed_at": "latest", "acquisition_datetime": _day(1) + "T08:10:00Z"}
+    signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
+    assert (signals["ndvi"].observed_at, dict(state.signal_observations)) == (None, {})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value,used", [(0.0, True), (1.0, True), (-0.01, False), (1.01, False)])
+def test_radar_vegetation_lies_between_zero_and_one(monkeypatch, value, used):
+    signals, _ = _live_signals(monkeypatch, rvi=value, evidence={"rvi": _seen(1)})
+    assert signals["rvi"].current is used
+
+
+@pytest.mark.unit
+def test_a_share_below_the_limit_is_refused_by_its_own_name(monkeypatch):
+    """The state names the share; the adapter doesn't hide it behind "not current"."""
+    signals, state = _live_signals(monkeypatch, ndvi=0.9, evidence={"ndvi": _seen(1, 0.55)})
+    assert signals["ndvi"].current
+    assert "crop_vigor" not in state.operational_truths
+    assert any("0.55" in m for m in state.missing_signals)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "stamp,ago,used",
+    [("T08:10:00Z", 14, True), ("T08:10:00+03:00", 1, True), ("T23:30:00-05:00", 15, True),
+     ("T08:10:00", 1, True), ("T08:10:00Z", 15, False)],
+)  # fmt: skip
+def test_a_full_timestamp_names_its_utc_day(monkeypatch, stamp, ago, used):
+    own = _seen(1) | {"observed_at": _day(ago) + stamp}
+    signals, _ = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
+    assert signals["ndvi"].current is used
+
+
+@pytest.mark.unit
+def test_an_hour_that_has_not_come_is_refused_and_a_day_alone_has_no_hour(monkeypatch):
+    soon = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    for own, used in (
+        ({"observed_at": soon}, False),
+        ({"acquisition_datetime": soon}, False),
+        ({"observed_at": _day(-1)}, True),
+    ):
+        signals, _ = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": _seen(1) | own})
+        assert signals["ndvi"].current is used, own
+
+
+@pytest.mark.unit
+def test_an_index_of_fourteen_days_is_still_of_today(monkeypatch):
+    signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": _seen(14)})
+    assert signals["ndvi"].current and state.operational_truths["crop_vigor"] == 0.5
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("index", ["ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"])
+@pytest.mark.parametrize("own", [_seen(6, 0.7), _seen(15, 0.7), None], ids=["own", "old", "none"])
+def test_no_index_takes_the_day_of_another(monkeypatch, index, own):
+    other = "ndre" if index == "ndvi" else "ndvi"
+    evidence = {other: _seen(1)} | ({index: own} if own else {})
+    signals, _ = _live_signals(
+        monkeypatch, observed_at=_day(1), evidence=evidence, **{index: 0.4, other: 0.5}
+    )
+    assert signals[other].current
+    seen = signals[index]
+    day, coverage = (own["observed_at"], 0.7) if own else (None, None)
+    assert (seen.observed_at, seen.field_coverage) == (day, coverage)
+    assert seen.current is (day == _day(6))
+
+
+def _cloudy(ago, cloud):
+    return _seen(ago) | {"cloud_pct": cloud}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ndvi", [0.6, None], ids=["shown", "withheld"])
+def test_the_cloud_of_an_image_that_is_not_used_does_not_move_todays_weight(monkeypatch, ndvi):
+    clear, radar = _cloudy(2, 4.0), _seen(1)
+    signals, state = _live_signals(
+        monkeypatch,
+        ndvi=ndvi,
+        ndre=0.7,
+        rvi=0.2,
+        cloud_pct=95.0,
+        observed_at=_day(1),
+        evidence={"ndvi": _cloudy(40, 95.0), "ndre": clear, "rvi": radar},
+    )
+    cloud, truths = signals["cloud_cover"], state.operational_truths
+    assert (cloud.value, cloud.observed_at, cloud.field_coverage) == (4.0, _day(2), 0.9)
+    assert (truths["cloud_cover_pct"], truths["crop_vigor_dominant"]) == (4.0, "optical")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "evidence,expected",
+    [
+        ({"ndvi": _cloudy(2, 60.0), "ndre": _cloudy(3, 4.0)}, 60.0),  # both used: the cloudier
+        ({"ndre": _cloudy(3, 4.0), "ndmi": _cloudy(1, 95.0)}, 4.0),  # ndmi withheld, not used
+        ({"ndmi": _cloudy(1, 95.0), "rvi": _cloudy(1, 99.0)}, 95.0),  # nothing optical is used
+        ({"ndmi": _cloudy(40, 95.0)}, None),  # weeks old: today's cloud is unknown
+        ({"ndre": _seen(3)}, None),
+        ({"ndre": _seen(3), "ndmi": _cloudy(1, 95.0)}, None),  # used, but its cloud is unknown
+        ({"ndre": _cloudy(3, 4.0), "bsi": _cloudy(1, 60.0)}, 4.0),  # bsi is never fused
+        ({"ndre": _cloudy(3, 0.0), "ndmi": _cloudy(1, 95.0)}, 0.0),  # a clear sky is a measurement
+        ({"ndre": _cloudy(3, 4.0), "ndmi": None, "evi": "no image"}, 4.0),
+        ({"ndmi": None, "evi": "no image"}, None),
+        ({"ndre": _cloudy(3, "60")}, None),
+        ({"ndre": _cloudy(3, 140.0)}, None),
+        ({"ndre": _cloudy(3, True)}, None),
+        ({"ndsi": _cloudy(3, 4.0), "bsi": _cloudy(1, 60.0)}, 4.0),
+        ({"ndwi": _cloudy(3, 4.0), "bsi": _cloudy(1, 60.0)}, 4.0),
+        ({"ndre": _cloudy(3, float("nan"))}, None),
+    ],
+    ids=[
+        "two used",
+        "one withheld",
+        "withheld only",
+        "old only",
+        "not measured",
+        "used but unmeasured",
+        "never fused",
+        "clear",
+        "odd entries beside it",
+        "odd entries only",
+        "text",
+        "above 100",
+        "a yes",
+        "ndsi is fused",
+        "ndwi is fused",
+        "nan",
+    ],
+)
+def test_the_cloud_is_that_of_the_images_used(monkeypatch, evidence, expected):
+    values = {k: 0.5 for k in evidence if k not in ("ndmi", "evi")}
+    signals, _ = _live_signals(monkeypatch, cloud_pct=99.0, evidence=evidence, **values)
+    assert (signals["cloud_cover"].value if "cloud_cover" in signals else None) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("share", [0.59, 0.6], ids=["refused by the state", "used"])
+def test_the_cloud_of_an_image_that_shows_too_little_of_the_field_moves_nothing(monkeypatch, share):
+    """A9 on #2127: 59 % of the field, and its cloud alone took the vigor from 0.575 to 0.841."""
+
+    def vigor(cloud):
+        own = {"ndvi": _seen(1, share) | {"cloud_pct": cloud}, "ndre": _cloudy(1, 3.0)}
+        own["rvi"] = _seen(1)
+        values = {"ndvi": 0.99, "ndre": 0.25, "rvi": 0.9}
+        signals, state = _live_signals(monkeypatch, evidence=own, **values)
+        return signals["cloud_cover"].value, state.operational_truths["crop_vigor"]
+
+    assert (vigor(3.0) == vigor(99.0)) is (share < 0.6)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cloud", [10**400, -1, 101, "60", True, float("nan")])
+@pytest.mark.parametrize("told", ["cloud_cover", "cloud_pct"])
+def test_a_cloud_that_is_no_share_is_unknown(monkeypatch, told, cloud):
+    signals, state = _live_signals(monkeypatch, ndvi=0.6, observed_at=_day(1), **{told: cloud})
+    assert "cloud_cover" not in signals
+    assert (
+        state.operational_truths
+        == _live_signals(monkeypatch, ndvi=0.6, observed_at=_day(1))[1].operational_truths
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("images", [{}, {"ndvi": None}], ids=["not named", "empty"])
+def test_a_source_that_names_its_images_but_not_this_one_leaves_its_day_unknown(images):
+    fic = _coordinator()
+    sensing = {"ndvi": 0.5, "observed_at": _day(0), "index_observations": images}
+    (ndvi,) = fic.normalize_signals(fic.CollectorResult(raw={"sensing": sensing}))
+    assert (ndvi.current, ndvi.observed_at) == (False, None)
+
+
+@pytest.mark.unit
+def test_a_field_whose_every_index_was_refused_rests_on_nothing(monkeypatch):
+    _, refused = _live_signals(monkeypatch, ndvi=0.9, evidence={"ndvi": _seen(1, None)})
+    _, absent = _live_signals(monkeypatch, evidence={})
+    assert not refused.operational_truths
+    assert refused.confidence == absent.confidence
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "index,truth", [("ndvi", "lai"), ("bsi", "bare_soil_index"), ("si", "spectral_salinity")]
+)
+def test_a_share_below_the_limit_feeds_no_derived_truth_either(monkeypatch, index, truth):
+    for share, told in ((0.55, False), (0.6, True)):
+        own = {index: _seen(1, share)}
+        _, state = _live_signals(monkeypatch, evidence=own, **{index: 0.4})
+        assert (truth in state.operational_truths) is told

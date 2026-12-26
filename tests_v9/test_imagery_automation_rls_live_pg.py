@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 
@@ -209,6 +210,8 @@ async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(m
         await admin.execute(
             f"GRANT SELECT ON fields, field_geometry_history, imagery_automation_fields TO {role}"
         )
+        # As the platform's own role has it: the projection is read FOR SHARE of the field.
+        await admin.execute(f"GRANT UPDATE ON fields TO {role}")
         await admin.execute(
             "GRANT EXECUTE ON FUNCTION public.write_imagery_tracking_snapshot("
             "varchar, uuid, bigint, bigint, double precision[], varchar, date, varchar, integer, integer)"
@@ -369,7 +372,7 @@ async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(m
             value = 0.2 if job_id.startswith("scene-old_") else 0.8
             if job_id.startswith("scene-retry_"):
                 value = 0.6
-            return {"stats": {"mean": value, "valid_pixels": 10}}
+            return {"stats": {"mean": value, "valid_pixels": 10}, "evidence": {"sufficient": True}}
 
         async def stored_measurements():
             return await admin.fetchrow(
@@ -437,5 +440,505 @@ async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(m
             await admin.execute("DELETE FROM fields WHERE field_id=$1", field_id)
             await admin.execute(f"DROP OWNED BY {role}")
             await admin.execute(f"DROP ROLE {role}")
+        finally:
+            await admin.close()
+
+
+@pytest.mark.asyncio
+async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkeypatch):
+    """The catalogue search only discovers scenes, so nothing stored a field's NDVI, NDMI or MSI.
+
+    The restricted role is the platform's own: it reads the row and writes through the owner
+    functions alone.
+    """
+    from datetime import date, timedelta
+
+    from api import imagery_automation as imagery
+    from api import raster_service_client as client
+    from fastapi import HTTPException
+
+    role = f"imagery_means_{uuid.uuid4().hex[:12]}"
+    field_id = _field_id("imagery-means")
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    pool = None
+    square = "[[[44,15],[44.001,15],[44.001,15.001],[44,15.001],[44,15]]]"
+    #: Raster's NDVI images by day (``None``: read and not approved), or what it answers instead.
+    ndvi: dict[date, dict | None] = {}
+    shown: dict[str, object] = {}
+    asked_days: list[tuple] = []
+    #: Days whose image is being published again, or could not be: no absence is proven there.
+    unpublished: set[date] = set()
+
+    def ago(days):
+        return date.today() - timedelta(days=days)
+
+    def point(mean, *, revision=1):
+        return {"mean": mean, "quality_gate_passed": True, "geometry_revision": revision}
+
+    def image(mean, day, *, revision=1, passed=True, index="ndmi", of=field_id):
+        return {
+            "real_data": True,
+            "field_id": of,
+            "index": index,
+            "grid": [[mean, mean], [mean, mean]],
+            "stats": {"mean": mean},
+            "grid_identity": {"geometry_revision": revision},
+            "indicator_product": {
+                "quality_gate_passed": passed,
+                "estimated": False,
+                "provenance": {"acquisition_datetime": f"{day}T08:00:00Z"},
+            },
+        }
+
+    async def raster(path, *, tenant_id, params, timeout_s):
+        assert tenant_id == _TENANT_A
+        answer = shown.get(params["index"])
+        if "before" not in params:
+            answer = answer or shown.get("window")
+        if path == f"/v1/fields/{field_id}/timeseries" and answer is None:
+            assert (params["validated_ndvi"], params["latest"]) == ("true", 1)
+            since, before = params["since"], params.get("before") or "9999"
+            asked_days.append((since, before))
+            days = [d for d in sorted(ndvi) if since <= d.isoformat() < before and ndvi[d]]
+            points = [{"datetime": d.isoformat(), **ndvi[d]} for d in days[-1:]]
+            waits = any(since <= d.isoformat() < before for d in unpublished)
+            return {
+                "field_id": field_id,
+                "index": "ndvi",
+                "points": points,
+                **({} if points else {"absence_confirmed": not waits}),
+            }
+        assert path.endswith("/timeseries" if params["index"] == "ndvi" else "/indicator-grid")
+        answer = answer or HTTPException(status_code=424)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def nothing_found(**_kwargs):
+        return {"items": []}
+
+    async def scan():
+        return (await worker.scan_all())["values_saved"]
+
+    async def stored():
+        return tuple(
+            await admin.fetchrow(
+                "SELECT last_ndvi_mean, last_ndvi_date, last_ndmi_mean, last_ndmi_date,"
+                f" last_msi_mean, last_msi_date FROM {_TABLE} WHERE field_id=$1",
+                field_id,
+            )
+        )
+
+    monkeypatch.setattr(client, "raster_get_json", raster)
+    monkeypatch.setattr(imagery, "search_imagery_scenes", nothing_found)
+    try:
+        await admin.execute(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        await admin.execute(f"GRANT USAGE ON SCHEMA public TO {role}")
+        await admin.execute(f"GRANT SELECT, UPDATE ON fields TO {role}")
+        await admin.execute(f"GRANT SELECT ON field_geometry_history, {_TABLE} TO {role}")
+        await admin.execute(f"GRANT sahool_r27_call_platform TO {role}")
+        await admin.execute(
+            "GRANT EXECUTE ON FUNCTION public.write_imagery_tracking_snapshot(varchar, uuid,"
+            " bigint, bigint, double precision[], varchar, date, varchar, integer, integer)"
+            f" TO {role}"
+        )
+        await admin.execute(
+            "INSERT INTO fields (field_id, name, tenant_id, geometry) VALUES ($1,$1,$2::uuid,$3)",
+            field_id,
+            _TENANT_A,
+            f'{{"type":"Polygon","coordinates":{square}}}',
+        )
+        history = (
+            "INSERT INTO field_geometry_history (tenant_id, field_id, revision, geometry)"
+            " VALUES ($1::uuid,$2,$3,$4)"
+        )
+        polygon = f'{{"type":"Polygon","coordinates":{square}}}'
+        await admin.execute(history, _TENANT_A, field_id, 1, polygon)
+        await admin.execute(
+            f"INSERT INTO {_TABLE} (field_id, tenant_id, geometry_version, bbox_west, bbox_south,"
+            " bbox_east, bbox_north, last_image_date)"
+            " SELECT field_id, tenant_id, geometry_version, 44, 15, 44.001, 15.001, current_date"
+            " FROM fields WHERE field_id=$1",
+            field_id,
+        )
+
+        async def as_worker(conn):
+            await conn.execute(f"SET ROLE {role}")
+            await conn.execute("SELECT set_config('app.current_tenant', $1, false)", _TENANT_A)
+
+        pool = await asyncpg.create_pool(_ADMIN_DSN, setup=as_worker, min_size=0)
+        worker = imagery.ImageryAutomation()
+        worker.set_pool(pool)
+
+        # Nothing processed yet: an unknown value, not a failure.
+        assert await scan() == 0
+        assert await stored() == (None,) * 6
+
+        # Each index keeps the day of its own image; one that cannot be read leaves the others.
+        ndvi[ago(9)] = point(0.6)
+        shown["ndmi"] = image(0.2, ago(11))
+        shown["msi"] = HTTPException(status_code=502)
+        assert await scan() == 1
+        first = (0.6, ago(9), 0.2, ago(11), None, None)
+        assert await stored() == first
+        assert await scan() == 0, "an unchanged value was written again"
+
+        # No answer that leaves the question open takes the value away.
+        said = {"field_id": field_id, "index": "ndvi"}
+        for unproven in (
+            HTTPException(503, "raster_lookup_failed"),
+            HTTPException(503, "raster_image_unreadable"),
+            HTTPException(424),
+            {**said, "points": []},  # an older raster cannot tell a fault from an absence
+            {**said, "points": [], "absence_confirmed": False},
+            {**said, "points": [], "absence_confirmed": True, "field_id": "another"},
+            {**said, "points": [], "absence_confirmed": True, "index": "ndre"},
+            {**said, "points": None, "absence_confirmed": True},
+            {**said, "points": [{**point(0.1), "datetime": ago(1).isoformat()}] * 2},
+            {**said, "points": [{"mean": 0.1, "datetime": ago(1).isoformat()}]},
+            {**said, "points": [{**point(None), "datetime": ago(1).isoformat()}]},
+            {**said, "points": [{**point(0.1), "datetime": ago(40).isoformat()}]},
+            {**said, "points": [{**point(0.1), "datetime": ago(-30).isoformat()}]},
+            {**said, "points": [{**point(0.1, revision=2), "datetime": ago(1).isoformat()}]},
+            {**said, "points": [{**point(0.1, revision=None), "datetime": ago(1).isoformat()}]},
+        ):
+            shown["ndvi"] = unproven
+            assert await scan() == 0, unproven
+            assert await stored() == first, unproven
+        del shown["ndvi"]
+        for refused in (
+            image(0.1, ago(12)),  # an older image
+            image(0.1, ago(8), passed=False),  # shown, not approved
+            image(0.1, ago(8), revision=2),  # cut on another boundary
+            image(0.1, ago(8), revision=None),
+            image(0.1, ago(8), of="another-field"),
+            image(0.1, ago(8), index="ndre"),
+            image(0.1, ago(-30)),  # dated ahead: it would keep every real one out until then
+            {**image(0.1, ago(8)), "real_data": False},
+        ):
+            shown["ndmi"] = refused
+            assert await scan() == 0, refused
+            assert await stored() == first, refused
+
+        # The same image processed again, then a newer one, beside the index that is back.
+        ndvi[ago(9)] = point(0.61)
+        shown["msi"] = image(0.7, ago(9), index="msi")
+        assert await scan() == 1
+        moisture = (0.2, ago(11), 0.7, ago(9))
+        assert await stored() == (0.61, ago(9), *moisture)
+        ndvi[ago(4)] = point(0.65)
+        assert await scan() == 1
+        assert await stored() == (0.65, ago(4), *moisture)
+
+        # The stored image is processed again: until it is published neither the older one nor
+        # "none" takes its place.
+        again = ndvi.pop(ago(4))
+        unpublished.add(ago(4))
+        assert await scan() == 0
+        older = ndvi.pop(ago(9))
+        assert await scan() == 0
+        assert await stored() == (0.65, ago(4), *moisture)
+        ndvi |= {ago(4): again, ago(9): older}
+        # A value with a newer approved image of this boundary costs one question.
+        asked_days.clear()
+        assert await scan() == 0
+        assert asked_days == [(ago(14).isoformat(), "9999")]
+        # An image of another day that waits, or failed, keeps no refused value.
+        unpublished = {ago(1), ago(6)}
+
+        # Raster no longer approves the stored image, nor a newer one: the newest it does approve
+        # takes its place, older as it is.
+        ndvi |= {ago(4): None, ago(2): None}
+        assert await scan() == 1
+        assert await stored() == (0.61, ago(9), *moisture)
+
+        # A value stored while raster was asked is not the one it refused.
+        ndvi[ago(9)] = None
+
+        async def replaced_meanwhile(path, **query):
+            answer = await raster(path, **query)
+            if path.endswith("/timeseries"):
+                await admin.execute(
+                    f"UPDATE {_TABLE} SET last_ndvi_mean=0.55, last_ndvi_date=$2 WHERE field_id=$1",
+                    field_id,
+                    ago(20),
+                )
+            return answer
+
+        with monkeypatch.context() as busy:
+            busy.setattr(client, "raster_get_json", replaced_meanwhile)
+            assert await scan() == 0
+        assert (await stored())[:2] == (0.55, ago(20))
+
+        # A value past the age limit is asked about on its own day, and stays while approved.
+        ndvi[ago(20)] = point(0.55)
+        asked_days.clear()
+        assert await scan() == 0
+        assert asked_days == [
+            (ago(14).isoformat(), "9999"),
+            (ago(20).isoformat(), ago(19).isoformat()),
+        ]
+        # With no approved image left NDVI is unknown again.
+        ndvi[ago(20)] = None
+        assert await scan() == 1
+        assert await stored() == (None, None, *moisture)
+        assert await scan() == 0
+        ndvi[ago(3)] = point(0.6)
+        assert await scan() == 1
+        # Nor does one that raster cannot read, or that was cut on another boundary.
+        value = "UPDATE imagery_automation_fields SET last_ndvi_mean=0.6, last_ndvi_date=$2"
+        value += " WHERE field_id=$1"
+        shown["window"] = HTTPException(503, "raster_image_unreadable")
+        assert await scan() == 0, "the stored day is still approved"
+        assert (await stored())[:2] == (0.6, ago(3))
+        ndvi[ago(3)] = None
+        assert await scan() == 1
+        assert await stored() == (None, None, *moisture)
+        del shown["window"]
+        for revision in (None, 2):
+            await admin.execute(value, field_id, ago(3))
+            ndvi[ago(1)] = point(0.9, revision=revision)
+            assert await scan() == 1, revision
+            assert await stored() == (None, None, *moisture), revision
+        ndvi[ago(1)] = None
+        # A value without a day goes only when nothing in the window is on its way.
+        await admin.execute(value, field_id, None)
+        assert await scan() == 0
+        assert (await stored())[:2] == (0.6, None)
+        unpublished.clear()
+        assert await scan() == 1
+        assert await stored() == (None, None, *moisture)
+
+        # Two workers: the one that comes later finds what the other stored.
+        ndvi[ago(3)] = point(0.7)
+        async with admin.transaction():
+            await admin.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"imagery-means:{_TENANT_A}:{field_id}",
+            )
+            waiting = asyncio.create_task(scan())
+            for _ in range(200):
+                if await admin.fetchval(
+                    "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted"
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("the second worker did not wait")
+            await admin.execute(
+                f"UPDATE {_TABLE} SET last_ndvi_mean=0.8, last_ndvi_date=$2 WHERE field_id=$1",
+                field_id,
+                ago(1),
+            )
+        assert await waiting == 0
+        assert (await stored())[:2] == (0.8, ago(1))
+        ndvi[ago(1)] = point(0.8)
+
+        # Same-day recomputations that completed while a worker was asking raster must win.
+        # The answer's acquisition day cannot order two revisions of the same day's value.
+        ndvi[ago(1)] = point(0.7)
+        shown["ndmi"] = image(0.1, ago(11))
+        shown["msi"] = image(0.5, ago(9), index="msi")
+        async with admin.transaction():
+            await admin.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"imagery-means:{_TENANT_A}:{field_id}",
+            )
+            waiting = asyncio.create_task(scan())
+            for _ in range(200):
+                if await admin.fetchval(
+                    "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted"
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("the second worker did not wait")
+            await admin.execute(
+                f"UPDATE {_TABLE} SET last_ndvi_mean=0.82, last_ndmi_mean=0.22,"
+                " last_msi_mean=0.72 WHERE field_id=$1",
+                field_id,
+            )
+        assert await waiting == 0
+        assert await stored() == (0.82, ago(1), 0.22, ago(11), 0.72, ago(9))
+        # Restore the currently approved answer before exercising the boundary race.
+        ndvi[ago(1)] = point(0.82)
+        shown["ndmi"] = image(0.22, ago(11))
+        shown["msi"] = image(0.72, ago(9), index="msi")
+
+        # A figure that is no number is replaced like any other.
+        await admin.execute(f"UPDATE {_TABLE} SET last_ndvi_mean='NaN' WHERE field_id=$1", field_id)
+        assert await scan() == 1
+        assert (await stored())[:2] == (0.82, ago(1))
+
+        # A new scene's own values, computed while another worker stored or withdrew the field's:
+        # with raster away afterwards, nothing would correct them.
+        scenes = iter(range(9))
+        approved = await stored()
+        during, redraw, computed = None, False, (0.3, 0.31, 0.32)
+
+        async def one_scene(**_kwargs):
+            return {"items": [{"id": f"S2-{next(scenes)}", "datetime": f"{ago(0)}T08:00:00Z"}]}
+
+        async def batch(tracked, _image):
+            for index, value in zip(("ndvi", "ndmi", "msi"), computed, strict=True):
+                setattr(tracked, f"last_{index}_mean", value)
+                setattr(tracked, f"last_{index}_date", ago(0).isoformat())
+            if during:
+                await admin.execute(f"UPDATE {_TABLE} SET {during} WHERE field_id=$1", field_id)
+            if redraw:
+                await admin.execute(history, _TENANT_A, field_id, 3, polygon)
+            return True
+
+        monkeypatch.setattr(imagery, "search_imagery_scenes", one_scene)
+        monkeypatch.setattr(worker, "_trigger_indicators", batch)
+        kept_ndvi, kept_shown = dict(ndvi), dict(shown)
+        shown |= dict.fromkeys(("ndvi", "ndmi", "msi"), HTTPException(status_code=502))
+        during = "last_ndvi_mean=NULL, last_ndvi_date=NULL, last_ndmi_mean=0.9"
+        await worker.scan_all(min_hours_since_last_capture=0)
+        withdrawn = (None, None, 0.9, approved[3], 0.32, ago(0))
+        assert await stored() == withdrawn, "a withdrawn or newer value was written over"
+        # A scene older than the stored image gives no value, and the same figure stored
+        # meanwhile for another day is a newer one too.
+        await admin.execute(
+            f"UPDATE {_TABLE} SET last_msi_date=$2, last_msi_mean=0.5 WHERE field_id=$1",
+            field_id,
+            ago(-1),
+        )
+        during = f"last_ndmi_date='{ago(1)}'"
+        await worker.scan_all(min_hours_since_last_capture=0)
+        assert (await stored())[2:] == (0.9, ago(1), 0.5, ago(-1))
+        during = None
+        await admin.execute(
+            f"UPDATE {_TABLE} SET last_msi_date=$2, last_msi_mean=0.4 WHERE field_id=$1",
+            field_id,
+            ago(1),
+        )
+        # Nothing changed meanwhile: the scene's values are the field's.
+        await worker.scan_all(min_hours_since_last_capture=0)
+        assert await stored() == (0.3, ago(0), 0.31, ago(0), 0.32, ago(0))
+        monkeypatch.setattr(imagery, "search_imagery_scenes", nothing_found)
+        shown.clear()
+        shown |= kept_shown
+        ndvi.clear()
+        ndvi |= kept_ndvi
+        await admin.execute(
+            f"UPDATE {_TABLE} SET last_ndvi_mean=$2, last_ndvi_date=$3, last_ndmi_mean=$4,"
+            " last_ndmi_date=$5, last_msi_mean=$6, last_msi_date=$7 WHERE field_id=$1",
+            field_id,
+            *approved,
+        )
+
+        # A newer boundary: raster's value of the earlier one is not of this field any more.
+        await admin.execute(history, _TENANT_A, field_id, 2, polygon)
+        ndvi[ago(0)] = point(0.9)
+        assert await scan() == 0
+        assert (await stored())[:2] == (0.82, ago(1))
+        # Nor are a scene's own, when the boundary is redrawn while they are computed.
+        kept, redraw = await stored(), True
+        shown |= dict.fromkeys(("ndvi", "ndmi", "msi"), HTTPException(status_code=502))
+        monkeypatch.setattr(imagery, "search_imagery_scenes", one_scene)
+        await worker.scan_all(min_hours_since_last_capture=0)
+        assert next(scenes) == 4 and await stored() == kept
+
+        # N22: the scene path must lock before rereading, just like the daily scan.
+        # A newer commit between the scene's computation and its write must win.
+        async with pool.acquire() as scene, scene.transaction():
+            snapshot = imagery.TrackedField(
+                field_id=field_id,
+                tenant_id=_TENANT_A,
+                bbox=[44, 15, 44.001, 15.001],
+                means_before=await imagery.read_ndvi_projection_state(scene, _TENANT_A, field_id),
+                last_ndvi_mean=0.31,
+                last_ndvi_date=ago(1).isoformat(),
+            )
+            assert snapshot.means_before["last_ndvi_date"] == ago(1)
+            async with admin.transaction():
+                await imagery._lock_means(admin, snapshot)
+                pending = asyncio.create_task(worker._still_current_means(scene, snapshot))
+                try:
+                    for _ in range(200):
+                        if pending.done() or await admin.fetchval(
+                            "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))",
+                            scene.get_server_pid(),
+                        ):
+                            break
+                        await asyncio.sleep(0.01)
+                    else:
+                        pytest.fail("scene neither completed nor waited on the competing writer")
+                    await admin.execute(
+                        f"UPDATE {_TABLE} SET last_ndvi_mean=0.91, last_ndvi_date=$2"
+                        " WHERE field_id=$1",
+                        field_id,
+                        ago(0),
+                    )
+                except BaseException:
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+                    raise
+            filtered = await asyncio.wait_for(pending, 5)
+            await worker._write_indicators(scene, filtered)
+        assert (await stored())[:2] == (0.91, ago(0)), "scene overwrote a newer NDVI"
+        assert filtered.last_ndvi_mean is None
+    finally:
+        if pool is not None:
+            await pool.close()
+        try:
+            await admin.execute(f"DELETE FROM {_TABLE} WHERE field_id=$1", field_id)
+            await admin.execute("DELETE FROM fields WHERE field_id=$1", field_id)
+            await admin.execute(f"DROP OWNED BY {role}")
+            await admin.execute(f"DROP ROLE {role}")
+        finally:
+            await admin.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "uri", "expected"),
+    [
+        ("failed", None, False),
+        ("pending", None, False),
+        ("failed", "s3://test/scene.tif", True),
+        ("pending", "s3://test/scene.tif", True),
+        ("ready", "s3://test/scene.tif", False),
+    ],
+)
+async def test_publication_requires_a_raster_artifact(monkeypatch, status, uri, expected):
+    """R15: a processing failure without a COG is not a publication backlog."""
+    from importlib import import_module
+
+    db = import_module("services.raster-service.db_persist")
+    schema = f"r15_{uuid.uuid4().hex}"
+    app = await asyncpg.connect(_APP_DSN)
+    try:
+        reader = await app.fetchval("SELECT quote_ident(current_user)")
+    finally:
+        await app.close()
+
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        # The production connector opens its own session. Limit that reader to this fixture.
+        await admin.execute(f"CREATE SCHEMA {schema}")
+        await admin.execute(
+            f"""CREATE TABLE {schema}.raster_assets (
+                field_id text, index_name text, tenant_id uuid, asset_status text,
+                cog_uri text, valid_pixel_ratio double precision, acquisition_date date
+            )"""
+        )
+        await admin.execute(f"GRANT USAGE ON SCHEMA {schema} TO {reader}")
+        await admin.execute(f"GRANT SELECT ON {schema}.raster_assets TO {reader}")
+        await admin.execute(
+            f"""INSERT INTO {schema}.raster_assets
+               VALUES ('r15', 'ndvi', $1::uuid, $2, $3, 0.9, DATE '2026-12-01')""",
+            _TENANT_A,
+            status,
+            uri,
+        )
+        separator = "&" if "?" in _APP_DSN else "?"
+        monkeypatch.setattr(db, "DATABASE_URL", f"{_APP_DSN}{separator}search_path={schema}")
+        waiting = await db.has_unpublished_asset("r15", "ndvi", tenant_id=_TENANT_A)
+        assert waiting is expected
+    finally:
+        try:
+            await admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
         finally:
             await admin.close()

@@ -157,6 +157,47 @@ def test_persistence_exception_leaves_nothing_readable(tmp_path, monkeypatch):
     assert _resolve(ctx, store, monkeypatch) is None
 
 
+@pytest.mark.parametrize(
+    ("share", "cloud", "mask", "quality", "reasons"),
+    [
+        (1.0, 0.0, None, 0.9, []),
+        (1.0, 30.0, "cdse-native-scl-datamask/3", 0.9, []),
+        (1.0, 30.0, None, 0.9, ["cloud_not_accounted_for"]),
+        (1.0, None, None, 0.9, ["cloud_not_accounted_for"]),
+        (0.59, 0.0, None, 0.9, ["valid_pixel_share_below_minimum"]),
+        (None, 0.0, None, 0.9, ["valid_pixel_share_not_measured"]),
+        (1.0, 0.0, None, 0.5, ["quality_score_below_minimum"]),
+    ],
+)
+def test_the_result_of_a_job_says_whether_its_image_is_approved(
+    tmp_path, share, cloud, mask, quality, reasons
+):
+    """The platform kept the mean of an image that every other reader refused."""
+    from raster_job_orchestration import run_processing
+
+    ctx, jobs, _store = _stub_ctx(tmp_path, persisted=True)
+    pixels = ctx._process_precomputed_pixels
+
+    def process(*args):
+        stats, *rest = pixels(*args)
+        product = {"provenance": {"qa_mask_version": mask}}
+        measured = {
+            "cloud_pct": cloud,
+            "quality_score": quality,
+            "validated_raster_product": product,
+        }
+        return {**stats, **measured}, *rest
+
+    def persist(_req, _cog, meta, *_a, **_k):
+        meta["field_coverage"] = None if share is None else {"valid_pixel_ratio": share}
+        return True
+
+    ctx._process_precomputed_pixels, ctx._persist_raster_asset = process, persist
+    run_processing(ctx, "job_1", _req())
+    evidence = jobs["job_1"]["result"]["evidence"]
+    assert (evidence["sufficient"], evidence["reasons"]) == (not reasons, reasons)
+
+
 def test_persisted_result_is_published_and_readable(tmp_path, monkeypatch):
     monkeypatch.setenv("RASTER_PERSISTENCE_MODE", "required")
     from raster_job_orchestration import run_processing

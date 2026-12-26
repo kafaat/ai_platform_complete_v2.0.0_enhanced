@@ -153,6 +153,29 @@ void main() {
     );
   });
 
+  testWidgets('a field without a recent image is not called normal', (t) async {
+    await pumpInbox(
+      t,
+      'owner',
+      fieldId: 'f1',
+      extra: {
+        'POST /api/v1/fields/f1/alerts/evaluate': (_) =>
+            const FakeReply(200, {
+              'created': [],
+              'skipped_existing': 0,
+              'not_evaluated': ['vegetation_stress'],
+            }),
+      },
+    );
+    await t.tap(find.text('تقييم الحقل الآن'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('ضمن الحدود الطبيعيّة'), findsNothing);
+    expect(
+      find.textContaining('إجهاد الغطاء النباتيّ لم يُفحَص'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('detail shows the server recommendation and acknowledges', (
     t,
   ) async {

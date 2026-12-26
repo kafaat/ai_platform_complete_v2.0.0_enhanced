@@ -60,7 +60,10 @@ def _wire(monkeypatch, db):
 
     async def result(job_id, *, tenant_id):
         values = {"batch-1_ndvi": 0.61, "batch-1_ndmi": 0.2, "batch-1_msi": 0.9}
-        return {"stats": {"mean": values[job_id], "valid_pixels": 100}}
+        return {
+            "stats": {"mean": values[job_id], "valid_pixels": 100},
+            "evidence": {"sufficient": True},
+        }
 
     monkeypatch.setattr(mod, "search_imagery_scenes", search)
     monkeypatch.setattr(mod, "process_indicator_batch", batch)
