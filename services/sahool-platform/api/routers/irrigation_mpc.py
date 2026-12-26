@@ -59,6 +59,7 @@ from api.lexicographic_irrigation_mpc import (
 )
 from api.lexicographic_mpc_bridge import bridge_enabled, emit_mpc_candidate
 from api.platform_runtime import get_current_user, tenant_connection
+from api.water_ledger_compute import last_entry_day
 from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
 
 router = APIRouter()
@@ -102,10 +103,10 @@ async def _latest_ledger_depletion(user: UserSchema, field_id: str) -> float | N
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
-                "SELECT wl.depletion_mm FROM water_ledger wl INNER JOIN fields f "
-                "ON f.field_id = wl.field_id AND f.tenant_id = wl.tenant_id "
-                "WHERE wl.field_id=$1 ORDER BY wl.ledger_date DESC LIMIT 1",
+                "SELECT wl.depletion_mm FROM water_ledger wl JOIN fields f USING (tenant_id, field_id)"
+                " WHERE field_id=$1 AND wl.ledger_date<=$2 ORDER BY wl.ledger_date DESC LIMIT 1",
                 field_id,
+                last_entry_day(),
             )
         return None if row is None or row["depletion_mm"] is None else float(row["depletion_mm"])
     except Exception:  # قراءة دفاعيّة — لا نفشل النقطة على غياب/عطل الدفتر

@@ -291,11 +291,14 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
     notes = ledger_notes_from_decision(latest_row.get("decision")) if latest_row else None
     status = applied_water_status(notes) if notes is not None else None
     if status == APPLIED_WATER_RECORDED:
+        from api.water_ledger_compute import last_entry_day
+
         chain = await conn.fetch(
             "SELECT ledger_date, depletion_mm, decision FROM water_ledger "
-            "WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2",
+            "WHERE field_id = $1 AND ledger_date <= $3 ORDER BY ledger_date DESC LIMIT $2",
             field_id,
             LEDGER_CHAIN_WINDOW,
+            last_entry_day(),
         )
         status = ledger_chain_applied_water_status([dict(r) for r in chain])
     if (
@@ -772,10 +775,9 @@ _WATER_NOT_IN_BALANCE_AR = "ماءٌ مسجَّل لا يثبت أنّه محس�
 async def _ledger_until_tomorrow(conn, field_id):
     """The field's ledger, newest first, without a day dated later than an entry may be: a mistyped
     year would otherwise stand as the newest balance and answer for the water of today."""
-    from api.water_ledger_compute import ledger_today
+    from api.water_ledger_compute import last_entry_day
 
-    last = ledger_today() + _dt.timedelta(days=1)
-    return await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW, last)
+    return await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW, last_entry_day())
 
 
 def marked_days(rows) -> list[str]:
@@ -962,11 +964,15 @@ def ledger_chain_forecast_rain(rows, *, auto_created_by: str = AUTO_CREATED_BY) 
 
 async def resolve_forecast_rain_in_chain(conn, field_id) -> dict | None:
     """:func:`ledger_chain_forecast_rain` over the field's ledger chain window."""
+    from api.water_ledger_compute import last_entry_day
+
     chain = await conn.fetch(
         "SELECT ledger_date, depletion_mm, decision, created_by, rain_source, rain_mm, taw_mm "
-        "FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2",
+        "FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3 "
+        "ORDER BY ledger_date DESC LIMIT $2",
         field_id,
         LEDGER_CHAIN_WINDOW,
+        last_entry_day(),
     )
     return ledger_chain_forecast_rain([dict(r) for r in chain])
 

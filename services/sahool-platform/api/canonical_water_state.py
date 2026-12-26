@@ -23,6 +23,7 @@ from api.connection_lease import released
 from api.field_context import _field_weather_context
 from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS
 from api.water_ledger_auto import FORECAST_RAIN_LIMITATION, resolve_forecast_rain_in_chain
+from api.water_ledger_compute import last_entry_day
 from api.water_ledger_inputs import depletion_fraction, et0_is_reference, et0_weather_inputs
 from api.weather_service_client import get_et0_series, get_weather_forecast
 
@@ -134,8 +135,9 @@ async def resolve_canonical_water_state(
 
     ledger = await conn.fetchrow(
         "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm "
-        "FROM water_ledger WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
+        "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 ORDER BY ledger_date DESC LIMIT 1",
         field_id,
+        last_entry_day(),
     )
     if ledger is None or ledger["depletion_mm"] is None:
         return {

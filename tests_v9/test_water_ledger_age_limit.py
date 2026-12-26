@@ -10,6 +10,8 @@ a row beyond the limit is treated as unavailable and the limitation is declared.
 from __future__ import annotations
 
 import ast
+import datetime as dt
+import re
 import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -115,6 +117,36 @@ def test_water_twin_seed_keeps_a_current_latest_row():
 
 def test_no_ledger_row_is_an_honest_absence():
     assert guard.current_ledger_row(None, _NOW) == (None, None, [])
+
+
+@pytest.mark.parametrize("zone, offset", [("Etc/GMT-14", 14), ("Etc/GMT+12", -12)])
+def test_an_entry_is_dated_by_the_ledgers_own_day(monkeypatch, zone, offset):
+    """At any hour one of the two zones has another day than UTC."""
+    from api.water_ledger_compute import last_entry_day, ledger_today
+
+    monkeypatch.setenv("WATER_LEDGER_TIMEZONE", zone)
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=offset))).date()
+    assert (ledger_today(), last_entry_day()) == (today, today + dt.timedelta(days=1))
+
+
+def test_whoever_reads_the_newest_day_leaves_out_a_mistyped_date():
+    """A row dated later than an entry may be (``last_entry_day``) says nothing of the field: read as
+    its newest balance, it called for water on a wet day, and once cleared it hid the real one."""
+    newest = re.compile(
+        r"FROM water_ledger\b(?:(?!FROM water_ledger).){0,600}?ORDER BY (?:\w+\.)?ledger_date DESC",
+        re.S,
+    )
+    seen, open_ended = 0, []
+    for path in sorted((_PLATFORM / "api").rglob("*.py")):
+        for found in newest.finditer(path.read_text(encoding="utf-8")):
+            seen += 1
+            if not re.search(
+                r"ledger_date\s*<=?\s*(\$\d|\(now\(\) AT TIME ZONE \$\d\)::date \+ 1)",
+                found.group(0),
+            ):
+                open_ended.append(f"{path.name}: {found.group(0)[:160]}")
+    assert seen >= 11, "the readers of the newest ledger day are written in another way now"
+    assert not open_ended, open_ended
 
 
 def _calls_in(path: Path, name: str) -> int:

@@ -867,6 +867,7 @@ async def test_a_balance_dated_after_tomorrow_answers_for_no_water(monkeypatch):
     """Tomorrow's balance, stated once the valve had closed, frees the field; a mistyped date does
     not, is not accepted, and can still be cleared."""
     _platform()
+    from api.irrigation_state_guard import fetch_latest_ledger_row
     from api.water_ledger_auto import applied_water_hold, provisional_automatic_runs
     from fastapi import HTTPException
 
@@ -901,8 +902,14 @@ async def test_a_balance_dated_after_tomorrow_answers_for_no_water(monkeypatch):
                 _today(),
             )
             assert await held() == [run]
+            assert (await fetch_latest_ledger_row(live.admin, live.field_id))[
+                "ledger_date"
+            ] == _today()
             await live.post(ledger_date=dated(2), depletion_mm=None)
             assert await held() == [run]
+            assert (await fetch_latest_ledger_row(live.admin, live.field_id))[
+                "ledger_date"
+            ] == _today()  # and the emptied row does not hide today's balance either
         finally:
             for table in ("irrigation_runs", "irrigation_valves"):
                 await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)

@@ -916,24 +916,34 @@ async def test_a_person_who_found_the_valve_never_opened_frees_the_field_and_the
 
 @pytest.mark.parametrize("basis,m3", [("meter", 60), ("meter", 130), ("estimate", 101)])
 async def test_the_stated_volume_is_booked_and_the_field_waits_for_its_balance(well, basis, m3):
+    from api.water_ledger_compute import last_entry_day
+
     run = await _unanswered(well)
     await _agronomist(well)
     insert = (
         "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, created_by)"
-        " VALUES ($1::uuid, $2, current_date + $3::int, 12, 'u-person')"
+        " VALUES ($1::uuid, $2, $3::date + $4::int, 12, 'u-person')"
     )
+    tomorrow = last_entry_day()
     # Stated before anyone knew what this opening used: it cannot hold its water.
-    await well.admin.execute(insert, well.tenant, well.field_id, 3)
+    await well.admin.execute(insert, well.tenant, well.field_id, tomorrow, 0)
     said = await _states_it(well, run, opened=True, used_m3=m3, basis=basis)
     water = said["water_reservation"]
     assert (water["status"], water["quality"]) == ("settled", f"stated_by_person:{basis}")
     assert ("AUTOMATIC_USE_EXCEEDED_RESERVATION" in water["flags"]) is (m3 > 100.1)
     assert await _balance(well.ctx) == (m3, 0, 1000 - m3)
     assert await _refused_request(well) == (409, "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED")
-    # A balance stated for a day before the opening holds none of its water.
-    await well.admin.execute(insert, well.tenant, well.field_id, -30)
-    assert await _refused_request(well) == (409, "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED")
-    await well.admin.execute(insert, well.tenant, well.field_id, 2)
+    # A balance stated for a day before the opening holds none of its water, nor does one with a
+    # date that no entry may have.
+    for days in (-30, 1):
+        await well.admin.execute(insert, well.tenant, well.field_id, tomorrow, days)
+        assert await _refused_request(well) == (409, "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED")
+    await well.admin.execute(
+        "UPDATE water_ledger SET depletion_mm = 13, created_at = now()"
+        " WHERE field_id = $1 AND ledger_date = $2",
+        well.field_id,
+        tomorrow,
+    )
     assert await _refused_request(well) == (409, "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED")
     await well.admin.execute(
         "UPDATE water_ledger SET created_at = created_at - interval '2 minutes' WHERE field_id = $1",
