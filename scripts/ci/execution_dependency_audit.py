@@ -234,9 +234,11 @@ def symbol_index(parsed):
     defs, refs, routes, imports, call_edges = [], Counter(), [], [], []
     for p, tree in parsed.items():
         module = rel(p)
+        module_owner = owner(p)
+        nodes = list(ast.walk(tree))
         names, routers = _bindings(tree)
         decorator_calls = set()
-        for n in ast.walk(tree):
+        for n in nodes:
             if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
             kinds = set()
@@ -250,7 +252,7 @@ def symbol_index(parsed):
                 if kind != "transform":
                     call_edges.append(
                         {
-                            "owner": owner(p),
+                            "owner": module_owner,
                             "file": module,
                             "source": n.name,
                             "target": _qualified(fn, {}).split(".")[-1] or "<expression>",
@@ -266,7 +268,7 @@ def symbol_index(parsed):
                         "kind": "class" if isinstance(n, ast.ClassDef) else "function",
                         "file": module,
                         "line": n.lineno,
-                        "owner": owner(p),
+                        "owner": module_owner,
                         "decorated_route": bool(r),
                         "has_registration_decorator": "registration" in kinds,
                         "has_unresolved_decorator": "unresolved_decorator" in kinds,
@@ -275,7 +277,7 @@ def symbol_index(parsed):
                 if r:
                     routes.append(
                         {
-                            "owner": owner(p),
+                            "owner": module_owner,
                             "file": module,
                             "line": n.lineno,
                             "handler": n.name,
@@ -303,7 +305,7 @@ def symbol_index(parsed):
                 )
                 call_edges.append(
                     {
-                        "owner": owner(p),
+                        "owner": module_owner,
                         "file": module,
                         "source": "<module>",
                         "target": "register",
@@ -312,7 +314,7 @@ def symbol_index(parsed):
                         "callback": _qualified(callback, {}) or "<expression>",
                     }
                 )
-        for n in ast.walk(tree):
+        for n in nodes:
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
                 refs[n.id] += 1
             elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load):
@@ -337,7 +339,7 @@ def symbol_index(parsed):
                                 evidence["edge_kind"] = "dynamic_import"
                             call_edges.append(
                                 {
-                                    "owner": owner(p),
+                                    "owner": module_owner,
                                     "file": module,
                                     "source": src,
                                     "target": dst,
@@ -375,13 +377,15 @@ def _canonical(node) -> str:
 
 
 def _collect_duplicate_blocks(p, tree, buckets):
+    module = rel(p)
+    module_owner = owner(p)
     for n in ast.walk(tree):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 3:
             signature = _canonical([n.args, n.returns, n.body])
             if len(signature) >= 300:
                 h = hashlib.sha256(signature.encode()).hexdigest()[:16]
                 buckets[h].append(
-                    {"file": rel(p), "symbol": n.name, "line": n.lineno, "owner": owner(p)}
+                    {"file": module, "symbol": n.name, "line": n.lineno, "owner": module_owner}
                 )
 
 

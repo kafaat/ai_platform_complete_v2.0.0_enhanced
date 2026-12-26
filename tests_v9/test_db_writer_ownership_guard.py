@@ -1029,3 +1029,58 @@ def test_generate_shares_one_source_pass(tmp_path, monkeypatch):
     assert len(scans) == 1
     assert json.loads(MOD.BASELINE.read_text(encoding="utf-8"))["violation_count"] == 1
     assert json.loads(MOD.TRIAGE.read_text(encoding="utf-8"))["counts"]["total"] == 1
+
+
+def test_snapshot_indexes_relevant_nodes_once_per_file(tmp_path, monkeypatch):
+    root = _sandbox(
+        tmp_path,
+        monkeypatch,
+        contract=_OWNED_ELSEWHERE,
+        source=(
+            "import asyncpg\n"
+            'WRITE = "UPDATE ledger SET a=1"\n'
+            'READ = f"SELECT {cols:{width}} FROM ledger"\n'
+            'DYNAMIC = f"SELECT * FROM {table}"\n'
+            'NAME = "ledger"\n'
+        ),
+    )
+    original_walk = MOD.ast.walk
+    module_walks = []
+
+    def counted(node):
+        if isinstance(node, MOD.ast.Module):
+            module_walks.append(node)
+        yield from original_walk(node)
+
+    monkeypatch.setattr(MOD.ast, "walk", counted)
+    contract = MOD.load_contract()
+    sites, counts, excluded, (reads, dynamic, named) = MOD._scan_snapshot(root, contract)
+    assert len(module_walks) == 1, "one full module traversal per parsed source"
+    path = "services/probe-service/store.py"
+    assert sites == {"ledger::probe-service": [path]}
+    assert counts == {"ledger": {path: {"UPDATE": 1}}}
+    assert excluded == {}
+    assert reads == {"ledger::probe-service": [path]}
+    assert dynamic == {path: 1}
+    assert named == {"ledger": [path]}
+
+
+@pytest.mark.parametrize(
+    "imports,seen",
+    [
+        ("from sqlite3 import connect", False),
+        ("from aiosqlite import connect", False),
+        ("from psycopg.rows import dict_row", True),
+        ("from sqlite3 import connect\nfrom asyncpg import Connection", True),
+        ("from . import sqlite3", True),
+    ],
+)
+def test_an_import_from_a_driver_names_its_backend(tmp_path, monkeypatch, imports, seen):
+    root = _sandbox(
+        tmp_path,
+        monkeypatch,
+        contract=_OWNED_ELSEWHERE,
+        source=f'{imports}\nWRITE = "UPDATE ledger SET a=1"\n',
+    )
+    sites, _, excluded, _ = MOD._scan_snapshot(root, MOD.load_contract())
+    assert (bool(sites), bool(excluded)) == (seen, not seen)

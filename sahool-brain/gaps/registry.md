@@ -11970,3 +11970,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العطل:** ترتيبُ `scripts/ci/verify_all_generated.py` أبجديّ، فيُبنى `build_platform_catalog.py` من جردٍ ورسومٍ من الدورة السابقة، ويحتاج التوليدُ دوراتٍ أكثر ليستقرّ.
 - **العلاج:** الجردُ أوّلاً، ثمّ الكتالوجُ بعد الرسوم، ثمّ تجميدُ الحوافّ بعده.
 - **الشاهد:** `tests/architecture/test_verify_all_generated.py`. ولم يُشغَّل التوليدُ الكامل بهذا الترتيب بعد.
+## GENERATOR-SCAN-REPEATS-WORK-01 — مولّدا مطابقة القدرات وتدقيق اعتماديّات التنفيذ كانا يعيدان المشي على الشجرة نفسها
+
+- **الحالة:** open — الإصلاح في الفرع `claude/faster-generators-20261226` ولم يُدمَج.
+- **المصدر:** `scripts/ci/capability_mapping_engine.py` · `scripts/ci/execution_dependency_audit.py` · `scripts/ci/architecture_graph.py` · `scripts/ci/db_writer_ownership_guard.py`. رقعة المالك R3.12 (سكربتاتها واختباراتها فقط، بلا منتجها ولا مصنوعاتها المولَّدة).
+- **المقيس:** على شجرة `edf876f11` نفسها وتحت حمل: المطابقة 61.9 ← 11.4 ثانية، والتدقيق 18.4 ← 10.3 ثانية، والمخرجات مطابقة للمُلتزَم بايتاً ببايت. الأزمنة قراءة واحدة على جهاز محمّل، فهي للمقارنة لا للضمان.
+- **ما لم يؤخذ:** تشغيل التدقيق بعمليّات متوازية؛ وفّر نحو ثانيتين مقابل مسار خطأ جديد.
