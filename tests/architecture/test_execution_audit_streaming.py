@@ -16,14 +16,18 @@ def test_scan_preserves_cross_file_evidence_and_releases_asts(monkeypatch, tmp_p
     source = "def same(x):\n    y = x + 1\n    z = y * 2\n    return z + 12345\n"
     a.write_text(
         "from fastapi import FastAPI\napp = FastAPI()\n"
-        "@app.get('/foo')\ndef foo():\n    return same(1)\n" + source
+        "@app.get('/foo')\ndef foo():\n    return same(1)\n" + source,
+        encoding="utf-8",
     )
-    b.write_text(source.replace("same", "other") + "\nfoo()\n")
-    invalid.write_text("def broken(")
+    b.write_text(source.replace("same", "other") + "\nfoo()\n", encoding="utf-8")
+    invalid.write_text("def broken(", encoding="utf-8")
     files = [a, b, invalid]
     monkeypatch.setattr(audit, "files", lambda: iter(files))
 
-    old_parsed = {a: ast.parse(a.read_text()), b: ast.parse(b.read_text())}
+    old_parsed = {
+        a: ast.parse(a.read_text(encoding="utf-8")),
+        b: ast.parse(b.read_text(encoding="utf-8")),
+    }
     defs, refs, routes, _, calls = audit.symbol_index(old_parsed)
     expected = (2, defs, refs, routes, calls, audit.duplicate_blocks(old_parsed))
     assert expected[-1]  # fixture really has cross-file duplicate function evidence
@@ -46,6 +50,6 @@ def test_scan_preserves_cross_file_evidence_and_releases_asts(monkeypatch, tmp_p
     payload = audit.generate(tmp_path / "out")
     assert payload["summary"]["python_files_parsed"] == 2
     assert payload["duplicate_function_groups"] == expected[-1]
-    assert (tmp_path / "out" / "execution_dependency_audit.json").read_text() == (
+    assert (tmp_path / "out" / "execution_dependency_audit.json").read_text(encoding="utf-8") == (
         json.dumps(payload, indent=0, ensure_ascii=False, separators=(",", ":")) + "\n"
     )
