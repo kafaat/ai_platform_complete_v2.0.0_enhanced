@@ -83,6 +83,13 @@ def stored_lab_publication_receipt(result_rows: list[dict[str, Any]]) -> dict[st
     }
 
 
+def _sampled_on(sample: dict[str, Any]) -> str | None:
+    """The day the soil was collected, by the platform's own rule: a sample without one is dated
+    by its registration (``lab_store.soil_analyte_candidates``)."""
+    day = sample.get("sampled_on") or sample.get("created_at")
+    return str(day)[:10] if day else None
+
+
 async def publish_soil_lab_evidence(
     *,
     tenant_id: str,
@@ -161,6 +168,7 @@ async def publish_soil_lab_evidence(
         "supersession_reason": correction_reason,
         "provenance": {
             "sample_id": sample["sample_id"],
+            "sampled_on": _sampled_on(sample),
             "sampling_plan_id": sample.get("sampling_plan_id"),
             "sampling_origin": sample.get("sampling_origin"),
             "collected_position": {

@@ -133,6 +133,7 @@ def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
                 observed_at=own.get("observed_at"),
                 spatial_resolution_m=sensing.get("resolution_m", 10.0),
                 field_coverage=own.get("field_coverage"),
+                current=own.get("current", True),
             )
         )
 
@@ -145,6 +146,7 @@ def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
                 value=soil["ec_dsm"],
                 confidence="high",
                 observed_at=soil.get("sampled_at"),
+                current=soil.get("current", True),
             )
         )
 

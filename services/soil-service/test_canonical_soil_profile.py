@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -299,3 +300,47 @@ def test_a_row_without_depth_is_not_bucketed_into_0_30():
     )
     assert snapshot.layers[0].properties["ph"].value == 7.2
     assert "nodepth" not in snapshot.evidence_ids
+
+
+@pytest.mark.parametrize("quality", ["accepted", "suspect", "uncalibrated"])
+def test_other_accepted_property_cannot_validate_lab_ec(quality):
+    snapshot = compose_snapshot(
+        tenant_id=TENANT,
+        field_id="f1",
+        observations=[
+            row(obs_id="lab-ph", prop="ph", value=7.0, source="laboratory"),
+            row(obs_id="lab-ec", prop="ec", value=9.0, source="laboratory", quality=quality),
+        ],
+    )
+    assert snapshot.quality_gate.passed
+    ec = snapshot.layers[0].properties["ec"]
+    assert ec.verification_required is (quality != "accepted")
+
+
+@pytest.mark.parametrize(
+    "source, prop, sampled_on, expected",
+    [
+        ("laboratory", "ec", "2020-01-02", datetime(2020, 1, 2, tzinfo=UTC)),
+        # A day after the analysis cannot be the day of its sample.
+        ("laboratory", "ec", "2999-01-01", NOW),
+        ("laboratory", "ec", None, NOW),
+        ("laboratory", "ec", "not a day", NOW),
+        # Only a laboratory EC is judged by it.
+        ("laboratory", "ph", "2020-01-02", NOW),
+        ("field", "ec", "2020-01-02", NOW),
+    ],
+)
+def test_a_lab_ec_is_of_the_day_its_sample_was_collected(source, prop, sampled_on, expected):
+    lab = row(obs_id="lab", prop=prop, value=6.0, source=source)
+    lab["provenance"] = json.dumps({"sampled_on": sampled_on})
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=[lab])
+    assert snapshot.layers[0].properties[prop].observed_at == expected
+
+
+def test_the_other_properties_keep_their_flag():
+    readings = [
+        row(obs_id="lab-ph", prop="ph", value=7.0, source="laboratory", quality="suspect"),
+        row(obs_id="lab-ec", prop="ec", value=2.0, source="laboratory"),
+    ]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=readings)
+    assert snapshot.layers[0].properties["ph"].verification_required is False

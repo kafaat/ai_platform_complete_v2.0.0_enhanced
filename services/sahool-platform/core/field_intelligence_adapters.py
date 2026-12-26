@@ -22,6 +22,9 @@ from api.raster_service_client import (
     get_provider_status_sync,
 )
 
+from core.salinity_policy import MAX_AGE_DAYS
+from core.thresholds import SALINITY_CRITICAL_ECE
+
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
 SOIL_URL = os.getenv("SOIL_SERVICE_URL", "http://sahool-soil-service:8000")
@@ -240,10 +243,15 @@ def soil_signal_from_profile(profile) -> dict | None:
     ``canonical_field_state`` عبر ``resolve_canonical_soil_state``.
 
     صدق (لا اختلاق): EC يُؤخذ من أضحل طبقة تحمله فقط حين يكون **ECe مختبريّاً**
-    (``selected_source="laboratory"`` و``verification_required=False``؛ EC الحسّاس
-    موصليّةٌ كلّيّة لا ECe)، وبوحدة dS/m، وبوّابة جودة اللقطة
+    (``selected_source="laboratory"``؛ EC الحسّاس موصليّةٌ كلّيّة لا ECe)، وبوحدة dS/m،
+    وبوّابة جودة اللقطة
     ``passed=True`` (أي فيها دليلٌ مقبول). قيمة نموذجيّة (SoilGrids/نموذج) أو لقطة بلا دليل
     مقبول ⇒ ``None``؛ فإشارة ``soil_ec`` عالية الثقة لا تُبنى على تقدير.
+
+    وقياسٌ مخبريّ قديم أو بلا يوم أو غير مقبول (``verification_required``) أو بمستخلصٍ غير العجينة
+    المشبعة (``ec_1_5``) أو غير مُسمّى (``ec_unspecified``) في أضحل طبقة يُسلَّم
+    ``current=False`` فيُعلَن ناقصاً؛ ولا تُطمئن بدله طبقةٌ أعمق لا تصف سطح التربة، وإن كانت ملوحتُها
+    حرجةً سُمع تحذيرُها.
     """
     if not isinstance(profile, dict):
         return None
@@ -258,31 +266,57 @@ def soil_signal_from_profile(profile) -> dict | None:
         value = layer.get("depth_from_cm")
         return float(value) if isinstance(value, (int, float)) else float("inf")
 
+    # The laboratory's own readings: of the shallowest depth it has any for, and below it.
+    surface, below = [], []
     for layer in sorted((x for x in layers if isinstance(x, dict)), key=_depth):
         props = layer.get("properties")
-        ec = props.get("ec") if isinstance(props, dict) else None
-        if not isinstance(ec, dict):
-            continue
-        value = ec.get("value")
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            continue
-        if ec.get("verification_required") is not False or not _is_ds_per_m(ec.get("unit")):
-            continue
-        # ``soil_ec`` is compared with ECe thresholds, so only a laboratory ECe backs it:
-        # a sensor's bulk EC (9 dS/m read as "critical" salinity) or a field meter is not ECe.
-        if ec.get("selected_source") != "laboratory":
-            continue
-        return {
-            "ec_dsm": float(value),
-            "sampled_at": ec.get("observed_at"),
-            "source": "soil-service:/v1/fields/{field_id}/soil/profile",
-            "selected_source": ec.get("selected_source"),
-            "profile_id": profile.get("profile_id"),
-            "profile_hash": profile.get("profile_hash"),
-            "depth_from_cm": layer.get("depth_from_cm"),
-            "depth_to_cm": layer.get("depth_to_cm"),
-        }
-    return None
+        for name, ec in props.items() if isinstance(props, dict) else ():
+            # ``ec`` is ECe; ``ec_1_5``, ``ec_unspecified`` … are of another extract, or of one
+            # nobody named, and are not compared with ECe thresholds.
+            if (name != "ec" and not str(name).startswith("ec_")) or not isinstance(ec, dict):
+                continue
+            # A sensor's bulk EC (9 dS/m read as "critical" salinity) or a field meter is not ECe.
+            if ec.get("selected_source") != "laboratory":
+                continue
+            value = ec.get("value")
+            if not _is_number(value, 0, math.inf) or not _is_ds_per_m(ec.get("unit")):
+                continue
+            # The profile may have been refreshed by a different analyte.
+            sampled = _instant(ec.get("observed_at"))
+            now = datetime.now(UTC)
+            in_time = (
+                name == "ec"
+                and sampled is not None
+                and sampled <= now
+                and (now.date() - sampled.date()).days < MAX_AGE_DAYS
+            )
+            reading = {
+                "in_time": in_time,
+                "current": in_time and ec.get("verification_required") is False,
+                "ec_dsm": float(value),
+                "sampled_at": ec.get("observed_at"),
+                "source": "soil-service:/v1/fields/{field_id}/soil/profile",
+                "selected_source": ec.get("selected_source"),
+                "profile_id": profile.get("profile_id"),
+                "profile_hash": profile.get("profile_hash"),
+                "depth_from_cm": layer.get("depth_from_cm"),
+                "depth_to_cm": layer.get("depth_to_cm"),
+            }
+            deeper = surface and _depth(layer) != _depth(surface[0])
+            (below if deeper else surface).append(reading)
+
+    def _highest(readings):
+        return max(readings, key=lambda x: (x["ec_dsm"], x["current"]), default=None)
+
+    # The highest speaks: one still to be verified is not hidden by a lower one beside it.
+    found = _highest([x for x in surface if x["in_time"]] or surface)
+    if found and not found["current"]:
+        # The subsoil does not reassure for a surface that is not known; a warning is heard from
+        # any depth, the surface's own included.
+        known = _highest([x for x in surface + below if x["current"]])
+        if known and known["ec_dsm"] >= SALINITY_CRITICAL_ECE:
+            found = known
+    return found and {k: v for k, v in found.items() if k != "in_time"}
 
 
 def soil_adapter(req) -> dict | None:
@@ -435,6 +469,8 @@ def sensing_adapter(req) -> dict | None:
     # ``cloud_cover`` first, else the cloud percentage measured on the images that are used.
     if _is_number(data.get("cloud_cover"), 0, 100):
         out["cloud_cover"] = data["cloud_cover"]
+        # The caller's figure is of no image and has no day: whoever sends one answers for its age.
+        out["index_observations"]["cloud_cover"] = {"current": True}
     elif not evidence:
         if _is_number(data.get("cloud_pct"), 0, 100):
             out["cloud_cover"] = data["cloud_pct"]

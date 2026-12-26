@@ -101,6 +101,20 @@ def _ts(value: Any) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+def _observed_at(row: dict[str, Any], property_name: str) -> Any:
+    """When the soil had this value. A laboratory EC is of the day its sample was collected, not
+    of the day it was analysed or typed; a publication that names no such day keeps its own."""
+    observed = row.get("observed_at")
+    if property_name != "ec" or row.get("source_type") != "laboratory":
+        return observed
+    try:
+        sampled = datetime.fromisoformat(str(_provenance(row).get("sampled_on")))
+    except ValueError:
+        return observed
+    sampled = sampled if sampled.tzinfo else sampled.replace(tzinfo=UTC)
+    return min(sampled, _ts(observed)) if isinstance(observed, datetime) else sampled
+
+
 def _is_rejected(row: dict[str, Any]) -> bool:
     return normalize_quality(row.get("quality_status")) == "rejected"
 
@@ -240,9 +254,13 @@ def compose_snapshot(
                 evidence_class=_CLASS_BY_SOURCE.get(source_type, SoilEvidenceClass.DERIVED),
                 selected_source=source_type,
                 source_id=selected.get("source_id"),
-                observed_at=selected.get("observed_at"),
+                observed_at=_observed_at(selected, property_name),
                 confidence=float(selected.get("confidence") or 0),
-                verification_required=source_type not in {"laboratory", "sensor", "field"},
+                # Another accepted property can pass the whole snapshot gate.
+                verification_required=(
+                    source_type not in {"laboratory", "sensor", "field"}
+                    or (property_name == "ec" and not _decision_eligible(selected, now))
+                ),
                 uncertainty=dict(provenance.get("uncertainty") or {}),
                 alternatives=alternatives,
             )
