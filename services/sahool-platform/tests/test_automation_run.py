@@ -5,7 +5,12 @@
 لا حاجة لقاعدة أو شبكة — هذه دوال تجميع/تشكيل صرفة.
 """
 
-from api.alert_rules import field_run_summary, summarize_run
+from api.alert_rules import (
+    FieldAlertContext,
+    alert_types_without_data,
+    field_run_summary,
+    summarize_run,
+)
 
 
 # ─── field_run_summary: سطر حقل واحد ────────────────────────────────
@@ -57,8 +62,27 @@ def test_summarize_run_empty():
         "fields_failed": 0,
         "created_total": 0,
         "skipped_total": 0,
+        "fields_not_fully_evaluated": 0,
         "per_field": [],
     }
+
+
+def test_plant_stress_without_a_recent_image_is_named_as_not_looked_at():
+    def without(ndvi, baseline):
+        ctx = FieldAlertContext(field_id="f", ndvi_current=ndvi, ndvi_baseline=baseline)
+        return alert_types_without_data(ctx)
+
+    assert without(0.5, 0.65) == []
+    assert without(0.0, 0.35) == []  # a low value is a value
+    assert without(None, None) == without(None, 0.65) == without(0.5, None) == ["vegetation_stress"]
+    looked, not_looked = (
+        field_run_summary("a", created=1, not_evaluated=[]),
+        field_run_summary("b", not_evaluated=["vegetation_stress"]),
+    )
+    assert "not_evaluated" not in looked
+    assert not_looked["not_evaluated"] == ["vegetation_stress"]
+    out = summarize_run([looked, not_looked])
+    assert (out["fields_evaluated"], out["fields_not_fully_evaluated"]) == (2, 1)
 
 
 def test_summarize_run_all_failed():

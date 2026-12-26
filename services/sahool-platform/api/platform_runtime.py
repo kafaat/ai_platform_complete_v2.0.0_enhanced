@@ -802,7 +802,8 @@ async def _read_alert_policy(conn):
 # The mean is compared with what the crop's stage of today should show, so only a recent one
 # counts: a new image that is refused leaves the older mean in its place.
 _CURRENT_NDVI = (
-    f"CASE WHEN last_ndvi_date >= CURRENT_DATE - {int(DEFAULT_MAX_NDVI_AGE_DAYS)}"
+    f"CASE WHEN last_ndvi_date BETWEEN CURRENT_DATE - {int(DEFAULT_MAX_NDVI_AGE_DAYS)}"
+    " AND CURRENT_DATE + 1"
     " THEN last_ndvi_mean END AS ndvi"
 )
 
@@ -822,7 +823,7 @@ async def alert_run_context(conn) -> dict:
 
 async def _evaluate_field_alerts_persist(
     user: UserSchema, field_id: str, run_context: dict | None = None
-) -> tuple[list[AlertSummary], int]:
+) -> tuple[list[AlertSummary], int, list[str]]:
     """ينفّذ تقييم تنبيهات حقل واحد ويُدرِج الجديد منها في alerts (v36).
 
     منطق مشترك بين endpoint الحقل المفرد (/fields/{id}/alerts/evaluate) وتشغيل
@@ -831,7 +832,7 @@ async def _evaluate_field_alerts_persist(
     النقيّة (api.alert_rules)، ثمّ يُدرِج النتائج مع تجاوز أيّ نوع تنبيه له تنبيه
     'active' قائم (dedupe).
 
-    يُرجع (created, skipped_existing). يرفع HTTPException عند تعذّر القاعدة/الطقس
+    يُرجع (created, skipped_existing, not_evaluated). يرفع HTTPException عند تعذّر القاعدة/الطقس
     أو غياب الحقل (404/422/503) — المُستدعي المفرد يُمرّره؛ تشغيل «كلّ الحقول»
     يلتقطه ليتدهور رشيقاً (يتخطّى الحقل، لا 500).
     """
@@ -839,6 +840,7 @@ async def _evaluate_field_alerts_persist(
 
     from api.alert_rules import (
         FieldAlertContext,
+        alert_types_without_data,
         evaluate_field_alerts,
         thresholds_from_policy,
     )
@@ -994,7 +996,7 @@ async def _evaluate_field_alerts_persist(
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("حفظ التنبيهات المُولَّدة", e) from e
 
-    return created, skipped
+    return created, skipped, alert_types_without_data(ctx)
 
 
 def _parse_date(value: str | None, field: str) -> date | None:

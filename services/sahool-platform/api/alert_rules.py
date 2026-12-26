@@ -380,11 +380,22 @@ def thresholds_from_policy(policy: dict | None) -> AlertThresholds:
 
 
 # ─── تشكيل ملخّص التشغيل الدوريّ لكلّ الحقول (منطق نقيّ — يُختبَر offline) ──
+def alert_types_without_data(ctx: FieldAlertContext) -> list[str]:
+    """What was not looked at, so that "no alert" is not read as "all is well".
+
+    Vegetation stress needs an approved image of the last days and the season's stage.
+    """
+    if ctx.ndvi_current is None or ctx.ndvi_baseline is None:
+        return ["vegetation_stress"]
+    return []
+
+
 def field_run_summary(
     field_id: str,
     *,
     created: int = 0,
     skipped: int = 0,
+    not_evaluated: list[str] | None = None,
     error: str | None = None,
 ) -> dict:
     """يبني سطر ملخّص تقييم تنبيهات حقل واحد ضمن تشغيل «كلّ الحقول».
@@ -393,6 +404,8 @@ def field_run_summary(
     وقيم created/skipped=0 (تدهور رشيق: لا يُسقط بقيّة الحقول).
     """
     row: dict = {"field_id": field_id, "created": int(created), "skipped": int(skipped)}
+    if not_evaluated:  # أنواعٌ لم تُفحَص لغياب بياناتها: ليست «ضمن الحدود»
+        row["not_evaluated"] = list(not_evaluated)
     if error is not None:
         row["error"] = error
     return row
@@ -411,5 +424,6 @@ def summarize_run(rows: list[dict]) -> dict:
         "fields_failed": failed,
         "created_total": sum(int(r.get("created", 0)) for r in rows),
         "skipped_total": sum(int(r.get("skipped", 0)) for r in rows),
+        "fields_not_fully_evaluated": sum(1 for r in rows if r.get("not_evaluated")),
         "per_field": rows,
     }

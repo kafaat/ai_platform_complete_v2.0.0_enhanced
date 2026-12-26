@@ -205,6 +205,14 @@ def _coerce_pg_date(value: date | datetime | str | None) -> date | None:
     return captured.date() if captured is not None else None
 
 
+_WRITE_VEGETATION = (
+    "SELECT public.write_imagery_automation_fields_vegetation($1::text, $2::float8, $3::date)"
+)
+# Requests raster did not answer before the pass stops asking: each may take the whole time limit.
+_MAX_UNREACHED = 5
+_MEAN_COLUMNS = {i: (f"last_{i}_mean", f"last_{i}_date") for i in ("ndvi", "ndmi", "msi")}
+
+
 class ImageryAutomation:
     """يتابع حقولاً، يكتشف صوراً جديدة، يُطلق حساب المؤشّرات.
 
@@ -937,13 +945,21 @@ class ImageryAutomation:
             elif found_new:
                 new_images += 1
 
+        unreached: list[str] = []
         saved = await asyncio.gather(
-            *(self._save_approved_means(tf, semaphore) for tf in list(self._fields.values())),
+            *(
+                self._save_approved_means(tf, semaphore, unreached)
+                for tf in list(self._fields.values())
+            ),
             return_exceptions=True,
         )
         for outcome in saved:
             if isinstance(outcome, asyncio.CancelledError):
                 raise outcome
+        values_saved = sum(outcome is True for outcome in saved)
+        if len(unreached) >= _MAX_UNREACHED:
+            logger.warning("توقّف حفظ قيم الصور لهذه الدورة: خدمة الصور لا تجيب")
+        logger.info("قيم الصور المعتمَدة: تغيّرت في %d من %d حقل", values_saved, len(saved))
 
         return {
             "scanned": scanned,
@@ -951,63 +967,108 @@ class ImageryAutomation:
             "new_images": new_images,
             "failed": failed,
             "errors": errors[:10],
-            "values_saved": sum(outcome is True for outcome in saved),
+            "values_saved": values_saved,
         }
 
-    async def _save_approved_means(self, tf: TrackedField, semaphore: asyncio.Semaphore) -> bool:
+    async def _save_approved_means(
+        self, tf: TrackedField, semaphore: asyncio.Semaphore, unreached: list[str]
+    ) -> bool:
         """Bring the field's stored means up to raster's newest approved image, whoever had it
         processed: the catalogue search above only discovers scenes, and what CDSE computes for a
         field stays in raster-service. A value is replaced by one of a newer image, or by a
-        recomputed one of the same day; one cut on another boundary is not of this field."""
+        recomputed one of the same day; one cut on another boundary is not of this field.
+
+        A stored value that raster no longer approves (kept before the approval rule, or its image
+        withdrawn since) gives way to the newest approved one, older as it is. Without any, NDVI
+        becomes unknown; NDMI and MSI have no writer that clears, and pass their age limit."""
         if self._pool is None or not tf.tenant_id:
             return False
         async with semaphore:
+            if len(unreached) >= _MAX_UNREACHED:
+                return False  # raster is away: the next pass asks again
             try:
-                found = {}
+                async with self._pool.acquire() as conn:
+                    async with self._tenant_write_transaction(conn, tf.tenant_id):
+                        before = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
+                if before is None:
+                    return False
+                found, unproven = {}, set()
                 for index in ("ndvi", "ndmi", "msi"):
-                    mean = await self._newest_approved_mean(tf, index)
+                    answered, mean = await self._approved_mean(tf, index, "latest", unreached)
+                    had = before[f"last_{index}_date"]
+                    if answered and had is not None and (mean is None or mean[1] < had):
+                        # No outage may take a value away: only raster's answer about that day.
+                        asked, same_day = await self._approved_mean(
+                            tf, index, had.isoformat(), unreached
+                        )
+                        if same_day is not None and same_day[1] == had:
+                            mean = same_day
+                        elif asked:
+                            unproven.add(index)
                     if mean is not None:
                         found[index] = mean
-                if not found:
+                if not found and not unproven:
                     return False
                 async with self._pool.acquire() as conn:
                     async with self._tenant_write_transaction(conn, tf.tenant_id):
+                        # Two workers: the later one reads what the earlier one stored.
+                        await conn.execute(
+                            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                            f"imagery-means:{tf.tenant_id}:{tf.field_id}",
+                        )
                         row = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
                         if row is None:
                             return False
+                        # A value stored since the question was asked is not the one refused.
+                        unproven = {
+                            index
+                            for index in unproven
+                            if all(row[c] == before[c] for c in _MEAN_COLUMNS[index])
+                        }
                         newer = TrackedField(field_id=tf.field_id, bbox=tf.bbox)
                         for index, (mean, day, revision) in found.items():
                             had = row[f"last_{index}_date"]
                             if revision is None or revision != row["revision"]:
                                 continue
                             if had is not None and (
-                                day < had or (day == had and mean == row[f"last_{index}_mean"])
+                                (day < had and index not in unproven)
+                                or (day == had and mean == row[f"last_{index}_mean"])
                             ):
                                 continue
                             setattr(newer, f"last_{index}_mean", mean)
                             setattr(newer, f"last_{index}_date", day)
+                        cleared = "ndvi" in unproven and newer.last_ndvi_mean is None
+                        if cleared:
+                            await self._execute_as_imagery_caller(
+                                conn, _WRITE_VEGETATION, tf.field_id, None, None
+                            )
                         if newer == TrackedField(field_id=tf.field_id, bbox=tf.bbox):
-                            return False
+                            return cleared
                         await self._write_indicators(conn, newer)
                 return True
             except Exception as e:  # noqa: BLE001 — عزل لكلّ حقل
                 logger.warning("تعذّر حفظ قيم الصور المعتمَدة للحقل %s: %s", tf.field_id, e)
                 return False
 
-    async def _newest_approved_mean(self, tf: TrackedField, index: str):
-        """One index that cannot be read does not take the other two from the field."""
+    async def _approved_mean(self, tf: TrackedField, index: str, day: str, unreached: list[str]):
+        """``(raster answered, its approved mean or None)``. One index that cannot be read does
+        not take the other two from the field."""
         try:
             answer = await get_indicator_grid(
-                tf.field_id, tenant_id=tf.tenant_id, index=index, date="latest"
+                tf.field_id, tenant_id=tf.tenant_id, index=index, date=day
             )
-            return approved_field_mean(answer, field_id=tf.field_id, index=index)
+            mean = approved_field_mean(answer, field_id=tf.field_id, index=index)
+            if mean is not None and mean[1] > date.today() + timedelta(days=1):
+                mean = None  # an image dated ahead would keep every real one out until then
+            return True, mean
         except Exception as exc:  # noqa: BLE001
             # 424: لا طبقة لهذا المؤشّر — ليس عطلاً.
-            if getattr(exc, "status_code", None) != 424:
-                logger.warning(
-                    "تعذّرت قراءة %s للحقل %s: %s", index, tf.field_id, type(exc).__name__
-                )
-            return None
+            if getattr(exc, "status_code", None) == 424:
+                return True, None
+            if exc.__cause__ is not None:  # no answer at all, not an answer that failed
+                unreached.append(tf.field_id)
+            logger.warning("تعذّرت قراءة %s للحقل %s: %s", index, tf.field_id, type(exc).__name__)
+            return False, None
 
     async def _scan_one(
         self,
@@ -1368,8 +1429,7 @@ class ImageryAutomation:
         if tf.last_ndvi_mean is not None:
             await self._execute_as_imagery_caller(
                 conn,
-                "SELECT public.write_imagery_automation_fields_vegetation("
-                "$1::text, $2::float8, $3::date)",
+                _WRITE_VEGETATION,
                 tf.field_id,
                 tf.last_ndvi_mean,
                 _coerce_pg_date(tf.last_ndvi_date),

@@ -3169,8 +3169,8 @@ async def evaluate_field_alerts_endpoint(
     النقيّة (api.alert_rules)، ثمّ يُدرِج النتائج — مع تجاوز أيّ نوع تنبيه له
     تنبيه 'active' قائم لهذا الحقل (dedupe). 503 إن تعذّر الطقس/القاعدة.
     """
-    created, skipped = await _evaluate_field_alerts_persist(user, field_id)
-    return AlertEvaluateResponse(created=created, skipped_existing=skipped)
+    created, skipped, unknown = await _evaluate_field_alerts_persist(user, field_id)
+    return AlertEvaluateResponse(created=created, skipped_existing=skipped, not_evaluated=unknown)
 
 
 @router.post("/api/v1/fields/{field_id}/rotations", status_code=201)

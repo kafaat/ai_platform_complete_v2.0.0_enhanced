@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 
@@ -448,7 +449,7 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
     The restricted role is the platform's own: it reads the row and writes through the owner
     functions alone.
     """
-    from datetime import date
+    from datetime import date, timedelta
 
     from api import imagery_automation as imagery
     from fastapi import HTTPException
@@ -476,14 +477,26 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         }
 
     async def grid(asked, *, tenant_id, index, date):
-        assert (asked, tenant_id, date) == (field_id, _TENANT_A, "latest")
-        answer = images.get(index) or HTTPException(status_code=424)
+        assert (asked, tenant_id) == (field_id, _TENANT_A)
+        newest = images.get(index)
+        if date == "latest":
+            answer = newest
+        elif (index, date) in images:
+            answer = images[index, date]
+        else:  # the stored day: what raster holds for it, by default the image it came from
+            answer = image((await stored_of(index)), date, index=index)
+        answer = answer or HTTPException(status_code=424)
         if isinstance(answer, Exception):
             raise answer
         return answer
 
     async def nothing_found(**_kwargs):
         return {"items": []}
+
+    async def stored_of(index):
+        return await admin.fetchval(
+            f"SELECT last_{index}_mean FROM {_TABLE} WHERE field_id=$1", field_id
+        )
 
     async def scan():
         return (await worker.scan_all())["values_saved"]
@@ -568,6 +581,78 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         images["ndvi"] = image(0.65, "2026-12-15")
         assert await scan() == 1
         assert (await stored())[:2] == (0.65, date(2026, 12, 15))
+
+        # Raster no longer approves the stored image. An unanswered question takes nothing away;
+        # its answer puts the newest approved image in place, older as it is.
+        images["ndvi"] = image(0.5, "2026-12-05")
+        images["ndmi"] = image(0.1, "2026-12-01", index="ndmi")
+        images["ndvi", "2026-12-15"] = images["ndmi", "2026-12-08"] = HTTPException(502)
+        before = await stored()
+        assert await scan() == 0
+        assert await stored() == before
+        images["ndvi", "2026-12-15"] = image(0.65, "2026-12-15", passed=False)
+        images["ndmi", "2026-12-08"] = None
+        assert await scan() == 1
+        moisture = (0.1, date(2026, 12, 1), 0.7, day)
+        assert await stored() == (0.5, date(2026, 12, 5), *moisture)
+
+        # A value stored while raster was asked is not the one it refused.
+        async def replaced_meanwhile(asked, **query):
+            if query["date"] == "2026-12-05":
+                await admin.execute(
+                    f"UPDATE {_TABLE} SET last_ndvi_mean=0.55, last_ndvi_date='2026-12-06'"
+                    " WHERE field_id=$1",
+                    field_id,
+                )
+                return image(0.5, "2026-12-05", passed=False)
+            return await grid(asked, **query)
+
+        images["ndvi"] = None
+        with monkeypatch.context() as busy:
+            busy.setattr(imagery, "get_indicator_grid", replaced_meanwhile)
+            assert await scan() == 0
+        assert (await stored())[:2] == (0.55, date(2026, 12, 6))
+
+        # With no approved image left NDVI is unknown again. NDMI and MSI have no such writer.
+        for asked_day in ("2026-12-06", "2026-12-01", "2026-12-10"):
+            images |= {(i, asked_day): None for i in ("ndvi", "ndmi", "msi")}
+        images["ndmi"] = images["msi"] = None
+        assert await scan() == 1
+        assert await stored() == (None, None, *moisture)
+        assert await scan() == 0
+
+        # One dated ahead would keep every real image out until its day.
+        images["ndvi"] = image(0.6, (date.today() + timedelta(days=30)).isoformat())
+        assert await scan() == 0
+        images["ndvi"] = image(0.65, "2026-12-15")
+        assert await scan() == 1
+
+        # Two workers: the one that comes later finds what the other stored.
+        async with admin.transaction():
+            await admin.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"imagery-means:{_TENANT_A}:{field_id}",
+            )
+            images["ndvi"] = image(0.7, "2026-12-17")
+            waiting = asyncio.create_task(scan())
+            for _ in range(200):
+                if await admin.fetchval(
+                    "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted"
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("the second worker did not wait")
+            await admin.execute(
+                f"UPDATE {_TABLE} SET last_ndvi_mean=0.8, last_ndvi_date='2026-12-20'"
+                " WHERE field_id=$1",
+                field_id,
+            )
+        assert await waiting == 0
+        assert (await stored())[:2] == (0.8, date(2026, 12, 20))
+        images["ndvi"] = image(0.65, "2026-12-15")
+        images["ndvi", "2026-12-20"] = None
+        assert await scan() == 1
 
         # A newer boundary: raster's value of the earlier one is not of this field any more.
         await admin.execute(history, _TENANT_A, field_id, 2, polygon)

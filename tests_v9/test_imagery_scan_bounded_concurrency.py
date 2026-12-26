@@ -281,3 +281,113 @@ async def test_disabled_wait_is_counted_in_its_own_bucket(core_on_path, monkeypa
     assert waits["terminal"] == 0
     assert waits["timed_out"] == 0
     assert waits["unknown"] == 0
+
+
+# ─── القيم المعتمَدة بعد الكنسة: ما تجيب به خدمة الصور، وما يحدث حين لا تجيب ───
+
+
+def _image(**changed):
+    image = {
+        "real_data": True,
+        "field_id": "f1",
+        "index": "ndvi",
+        "grid": [[0.5, 0.5], [0.5, 0.5]],
+        "stats": {"mean": 0.5},
+        "grid_identity": {"geometry_revision": 3},
+        "indicator_product": {
+            "quality_gate_passed": True,
+            "estimated": False,
+            "provenance": {"acquisition_datetime": "2026-12-10T08:00:00Z"},
+        },
+    }
+    return {**image, **changed}
+
+
+def test_only_a_finite_observed_number_is_an_approved_mean(core_on_path):
+    from datetime import date
+
+    from api.raster_service_client import approved_field_mean
+
+    def mean(image):
+        return approved_field_mean(image, field_id="f1", index="ndvi")
+
+    assert mean(_image()) == (0.5, date(2026, 12, 10), 3)
+    product = _image()["indicator_product"]
+    for refused in (
+        _image(indicator_product={**product, "estimated": True}),
+        _image(indicator_product={**product, "quality_gate_passed": None}),
+        _image(indicator_product={**product, "provenance": {}}),
+        *(_image(stats={"mean": m}) for m in (float("nan"), float("inf"), True, None, "0.5")),
+        _image(stats=None),
+        None,
+    ):
+        assert mean(refused) is None, refused
+
+
+async def test_no_layer_is_silent_and_no_answer_is_counted(core_on_path, monkeypatch, caplog):
+    import httpx
+    from api import imagery_automation as imagery
+    from fastapi import HTTPException
+
+    worker = imagery.ImageryAutomation()
+    field = imagery.TrackedField(field_id="f1", bbox=[44, 15, 45, 16], tenant_id="t")
+    unreached: list[str] = []
+    silent = HTTPException(502, "x")
+    silent.__cause__ = httpx.ReadTimeout("no answer")
+
+    async def ask(error):
+        async def grid(*_args, **_kwargs):
+            raise error
+
+        monkeypatch.setattr(imagery, "get_indicator_grid", grid)
+        caplog.clear()
+        answer = await worker._approved_mean(field, "ndvi", "latest", unreached)
+        return answer, len(caplog.records), len(unreached)
+
+    assert await ask(HTTPException(424)) == ((True, None), 0, 0)
+    assert await ask(HTTPException(500, "secret-body")) == ((False, None), 1, 0)
+    assert "secret-body" not in caplog.text
+    assert await ask(silent) == ((False, None), 1, 1)
+    with pytest.raises(asyncio.CancelledError):
+        await ask(asyncio.CancelledError())
+
+
+async def test_the_pass_stops_asking_a_service_that_does_not_answer(
+    core_on_path, monkeypatch, caplog
+):
+    from api import imagery_automation as imagery
+
+    worker = imagery.ImageryAutomation()
+    worker._pool = object()  # reaching for the database would fail and say so
+    field = imagery.TrackedField(field_id="f1", bbox=[44, 15, 45, 16], tenant_id="t")
+    away = ["f"] * imagery._MAX_UNREACHED
+    assert await worker._save_approved_means(field, asyncio.Semaphore(1), away) is False
+    assert not caplog.records
+    worker._pool = None
+
+    # The later fields of the same pass see what the earlier ones met.
+    asked = []
+
+    async def unanswered(tf, semaphore, unreached):
+        async with semaphore:
+            if len(unreached) < imagery._MAX_UNREACHED:
+                asked.append(tf.field_id)
+                unreached.append(tf.field_id)
+            return False
+
+    async def nothing_found(**_kwargs):
+        return {"items": []}
+
+    monkeypatch.setattr(worker, "_save_approved_means", unanswered)
+    monkeypatch.setattr(imagery, "search_imagery_scenes", nothing_found)
+    for n in range(20):
+        worker._fields[f"f{n}"] = imagery.TrackedField(field_id=f"f{n}", bbox=[n, 15, n + 1, 16])
+    assert (await worker.scan_all())["values_saved"] == 0
+    assert len(asked) == imagery._MAX_UNREACHED
+
+    async def cancelled(*_args):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(worker, "_save_approved_means", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await worker.scan_all()
