@@ -129,6 +129,7 @@ DEC-003,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/
 DEC-003,api,POST /v1/approvals/approve @ services/ai_agronomist/main.py:236,2,applied
 DEC-003,api,POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42,2,applied
 DEC-003,api,POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:1017,3,applied
+DEC-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,2,applied
 DEC-003,api,POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2806,3,applied
 DEC-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:405,2,applied
 DEC-003,api,POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91,2,applied
@@ -715,6 +716,7 @@ FM-003,api,GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-servic
 FM-003,api,GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291,4,applied
 FM-003,api,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146,4,applied
 FM-003,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,4,applied
+FM-003,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:348,4,applied
 FM-003,api,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144,4,applied
 FM-003,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643,4,applied
 FM-003,api,GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881,4,applied
@@ -857,6 +859,9 @@ FM-003,api,POST /v1/fields/analytics/geoparquet/export @ services/raster-service
 FM-003,api,POST /v1/fields/{field_id}/baseline-comparisons @ services/vegetation-analysis-service/routers/baselines.py:35,4,applied
 FM-003,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,4,applied
 FM-003,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1151,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:369,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:456,4,applied
 FM-003,api,POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735,4,applied
 FM-003,api,POST /v1/fields/{field_id}/imagery-ingestion-requests @ services/raster-service/routers/follow_up.py:101,4,applied
 FM-003,api,POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284,4,applied
@@ -2157,8 +2162,8 @@ OPS-004,test,tests_v9/test_field_forms_sync_token.py,7,applied
 OPS-004,test,tests_v9/test_v204_field_forms_static.py,7,applied
 OPS-004,ui,frontend/src/components/ds/forms.test.tsx,2,applied
 OPS-004,ui,frontend/src/components/ds/forms.tsx,2,applied
-OPS-005,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:124,2,applied
-OPS-005,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:152,2,applied
+OPS-005,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:167,2,applied
+OPS-005,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:195,2,applied
 OPS-005,api,POST /v1/phase10/learning/feature-store/offline-dataset @ services/sahool-platform/api/phase10_continuous_learning.py:170,2,applied
 OPS-005,mobile,mobile/sahool_app/lib/core/offline/cache_backends.dart,2,applied
 OPS-005,mobile,mobile/sahool_app/lib/core/offline/cache_cipher.dart,2,applied
@@ -2563,6 +2568,7 @@ SAT-009,api,GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-servi
 SAT-009,api,GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291,5,applied
 SAT-009,api,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146,5,applied
 SAT-009,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,3,applied
+SAT-009,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:348,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881,3,applied
@@ -2591,8 +2597,8 @@ SAT-009,api,GET /v1/info/{layer_id} @ services/raster-service/routers/observabil
 SAT-009,api,GET /v1/jobs/{job_id} @ services/raster-service/routers/jobs.py:28,3,applied
 SAT-009,api,GET /v1/jobs/{job_id}/result @ services/raster-service/routers/jobs.py:58,3,applied
 SAT-009,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62,5,applied
-SAT-009,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:124,3,applied
-SAT-009,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:152,3,applied
+SAT-009,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:167,3,applied
+SAT-009,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:195,3,applied
 SAT-009,api,GET /v1/providers/status @ services/raster-service/routers/observability.py:300,3,applied
 SAT-009,api,GET /v1/slope/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:97,5,applied
 SAT-009,api,GET /v1/soil/properties @ services/raster-service/routers/soil_tiles.py:101,3,applied
@@ -2600,7 +2606,7 @@ SAT-009,api,GET /v1/soil/tilejson @ services/raster-service/routers/soil_tiles.p
 SAT-009,api,GET /v1/soil/tiles/{prop}/{depth}/{z}/{x}/{y}.png @ services/raster-service/routers/soil_tiles.py:38,5,applied
 SAT-009,api,GET /v1/stac @ services/raster-service/routers/stac.py:17,3,applied
 SAT-009,api,GET /v1/stac/collections @ services/raster-service/routers/stac.py:25,3,applied
-SAT-009,api,GET /v1/storage/stats @ services/raster-service/routers/storage.py:102,3,applied
+SAT-009,api,GET /v1/storage/stats @ services/raster-service/routers/storage.py:145,3,applied
 SAT-009,api,GET /v1/terrain/status @ services/raster-service/routers/terrain_tiles.py:46,3,applied
 SAT-009,api,GET /v1/terrain/tilejson @ services/raster-service/routers/terrain_tiles.py:111,5,applied
 SAT-009,api,GET /v1/tile-cache/stats @ services/raster-service/routers/observability.py:256,5,applied
@@ -2620,6 +2626,9 @@ SAT-009,api,POST /v1/cog/registry/preview @ services/raster-service/routers/imag
 SAT-009,api,POST /v1/fields/analytics/geoparquet/export @ services/raster-service/routers/fields.py:764,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1151,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:369,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:456,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/imagery-ingestion-requests @ services/raster-service/routers/follow_up.py:101,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284,3,applied
@@ -2642,10 +2651,10 @@ SAT-009,api,POST /v1/salinity/classify @ services/raster-service/routers/analysi
 SAT-009,api,POST /v1/sar/rvi @ services/raster-service/routers/analysis.py:127,3,applied
 SAT-009,api,POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:118,3,applied
 SAT-009,api,POST /v1/stac/mosaicjson @ services/raster-service/routers/stac.py:33,3,applied
-SAT-009,api,POST /v1/storage/cleanup @ services/raster-service/routers/storage.py:111,3,applied
+SAT-009,api,POST /v1/storage/cleanup @ services/raster-service/routers/storage.py:154,3,applied
 SAT-009,api,POST /v1/terrain/slope @ services/raster-service/routers/analysis.py:156,3,applied
-SAT-009,api,POST /v1/upload/drone @ services/raster-service/routers/storage.py:87,3,applied
-SAT-009,api,POST /v1/upload/raster @ services/raster-service/routers/storage.py:77,3,applied
+SAT-009,api,POST /v1/upload/drone @ services/raster-service/routers/storage.py:123,3,applied
+SAT-009,api,POST /v1/upload/raster @ services/raster-service/routers/storage.py:93,3,applied
 SAT-009,api,POST /v1/zones/classify @ services/raster-service/routers/analysis.py:33,3,applied
 SAT-009,mobile,mobile/sahool_app/lib/core/widgets/metric_tile.dart,2,applied
 SAT-009,mobile,mobile/sahool_app/lib/core/widgets/ops_tile.dart,2,applied
@@ -2713,6 +2722,8 @@ SAT-009,test,services/raster-service/test_container_healthcheck_status.py,3,appl
 SAT-009,test,services/raster-service/test_cors_preflight_tenant_order.py,3,applied
 SAT-009,test,services/raster-service/test_db_rehydrate.py,3,applied
 SAT-009,test,services/raster-service/test_display_grid_identity.py,3,applied
+SAT-009,test,services/raster-service/test_drone_quality.py,3,applied
+SAT-009,test,services/raster-service/test_drone_quality_record_pg.py,3,applied
 SAT-009,test,services/raster-service/test_element84_vrt_containment_runtime.py,3,applied
 SAT-009,test,services/raster-service/test_element84_vrt_defect_witnesses.py,3,applied
 SAT-009,test,services/raster-service/test_enterprise_imagery_best_practices.py,3,applied
