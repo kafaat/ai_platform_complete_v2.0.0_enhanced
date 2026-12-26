@@ -12,7 +12,7 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **8453**
+- Files scanned: **8457**
 - Ambiguous artifacts queued: **325**
 - Unmapped artifacts queued: **3985**
 
@@ -56,9 +56,9 @@
 | IRR-008 | irrigation | 4 | 1 | 2 | 14 | 0 | 0 | 5 | 5 |
 | IRR-009 | irrigation | 10 | 1 | 7 | 4 | 2 | 0 | 14 | 6 |
 | IRR-010 | irrigation | 3 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
-| OPS-001 | operations | 0 | 0 | 24 | 11 | 0 | 1 | 5 | 4 |
+| OPS-001 | operations | 0 | 0 | 24 | 12 | 0 | 1 | 5 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 10 | 1 | 0 | 9 | 6 |
-| OPS-003 | operations | 18 | 57 | 63 | 19 | 6 | 18 | 28 | 7 |
+| OPS-003 | operations | 18 | 57 | 63 | 19 | 6 | 18 | 29 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 10 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
