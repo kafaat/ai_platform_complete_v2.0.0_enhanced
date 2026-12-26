@@ -42,7 +42,10 @@ def test_terrain_masks_nodata_and_uses_circular_aspect_mean():
       mean of angles straddling 0/360 returns the opposite compass direction.
     """
     src = _TERRAIN.read_text(encoding="utf-8")
-    assert "masked=True" in src and ".filled(np.nan)" in src, "DEM nodata must be masked"
+    assert "dem = read_measured(src)" in src, "DEM nodata must be masked"
+    reader = _TERRAIN.with_name("tile_render.py").read_text(encoding="utf-8")
+    reader = reader.split("def read_measured(", 1)[1].split("\ndef ", 1)[0]
+    assert "masked=True" in reader and ".filled(np.nan)" in reader and "src.nodata" in reader
     # circular mean, not a bare av.mean() on aspect angles.
     assert "np.sin(ar)" in src and "np.cos(ar)" in src and "arctan2" in src
     assert "av.mean()" not in src, "linear mean of circular aspect is wrong"

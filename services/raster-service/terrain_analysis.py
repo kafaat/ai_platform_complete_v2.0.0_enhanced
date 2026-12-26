@@ -359,7 +359,9 @@ def compute_field_terrain(
     # صار يُرجِع computed=False (dem-resolution-unavailable) بدل المضيّ بانحدار خاطئ.
     px_x_m = px_y_m = float(pixel_size_m)
     try:
-        with rasterio.open(dem_path) as src:
+        # A thinned read would take the file's own overviews, whose averages may hold its value for
+        # "no data" (one such cell among heights of 100 m gave -2425 m).
+        with rasterio.open(dem_path, OVERVIEW_LEVEL="NONE") as src:
             # قراءة موحَّدة: تصحيح CRS (bbox lon/lat ⇒ src.crs قبل النافذة) + سقف حجم.
             # masked=True يحترم nodata (‑32768/‑9999…): بدونه يُحسَب الحارس كارتفاع حقيقيّ
             # فيفسد min/max/mean ويخترع تدرّجاً هائلاً عند حوافّ الفجوات ⇒ انحدار خاطئ.

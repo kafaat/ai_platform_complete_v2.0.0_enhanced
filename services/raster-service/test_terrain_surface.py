@@ -548,6 +548,7 @@ def test_a_mask_of_the_files_own_makes_no_height_of_the_no_data_value(
     heights = slope[:30, :30].copy()
     row, col = 15, 19  # one of the cells a thinned read keeps
     heights[row, col] = -9999.0
+    heights[row, col + 1] = np.inf
     path, ring = model(tmp_path / "d.tif", heights, unit="metre")
     with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(path, "r+") as ds:
         ds.nodata = -9999.0
@@ -562,7 +563,7 @@ def test_a_mask_of_the_files_own_makes_no_height_of_the_no_data_value(
     result = ask(path, ring)
     assert result["elevation_m"]["min"] >= 100.0
     if not thinned:
-        assert result["surface"]["rows_m"][row][col] is None
+        assert result["surface"]["rows_m"][row][col : col + 2] == [None, None]
     assert ta.compute_slope_aspect(path)["slope_deg"]["max"] < 20
     levels_seen = [f["properties"]["elevation_m"] for f in levels(path, ring)["features"]]
     assert levels_seen and min(levels_seen) >= 100.0
@@ -570,3 +571,37 @@ def test_a_mask_of_the_files_own_makes_no_height_of_the_no_data_value(
     x, y = tile_render._lonlat_to_tile(lon, lat, 15)
     tile, _ = terrain_render._dem_mercator_tile(path, 15, x, y)
     assert np.nanmin(tile) >= 100.0
+
+
+def test_a_thinned_read_takes_no_average_that_holds_the_no_data_value(tmp_path, monkeypatch):
+    path, ring = model(tmp_path / "d.tif", np.full((60, 60), 100.0), unit="metre")
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(path, "r+") as ds:
+        ds.nodata = -9999.0
+        heights = ds.read(1)
+        heights[30, 30] = -9999.0
+        ds.write(heights, 1)
+        ds.write_mask(np.full(heights.shape, 255, dtype="uint8"))
+    with rasterio.open(path, "r+") as ds:
+        ds.build_overviews([2], rasterio.enums.Resampling.average)
+    with rasterio.open(path) as ds:
+        assert ds.read(1, out_shape=(30, 30)).min() < -2000
+    read = tile_render.read_field_window
+    monkeypatch.setattr(
+        tile_render, "read_field_window", lambda *a, **k: read(*a, **{**k, "max_dim": 30})
+    )
+    assert ask(path, ring)["elevation_m"]["min"] == 100
+
+
+def test_the_no_data_value_is_compared_before_the_heights_are_rounded(tmp_path):
+    path, _ = model(tmp_path / "d.tif", np.zeros((4, 4)))
+    declared = 2**24 + 1  # float32 holds no such number: it becomes the height beside it
+    with rasterio.open(path) as ds:
+        profile = {**ds.profile, "dtype": "uint32", "nodata": declared}
+    heights = np.full((4, 4), declared - 1, dtype="uint32")
+    heights[1, 1] = declared
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(path, "w", **profile) as ds:
+        ds.write(heights, 1)
+        ds.write_mask(np.full((4, 4), 255, dtype="uint8"))
+    with rasterio.open(path) as ds:
+        read = tile_render.read_measured(ds)
+    assert np.isnan(read[1, 1]) and np.isfinite(read).sum() == 15
