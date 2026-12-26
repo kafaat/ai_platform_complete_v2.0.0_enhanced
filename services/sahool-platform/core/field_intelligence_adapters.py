@@ -435,6 +435,8 @@ def sensing_adapter(req) -> dict | None:
     # ``cloud_cover`` first, else the cloud percentage measured on the images that are used.
     if _is_number(data.get("cloud_cover"), 0, 100):
         out["cloud_cover"] = data["cloud_cover"]
+        # The caller speaks of now; the figure is of no image.
+        out["index_observations"]["cloud_cover"] = {"current": True}
     elif not evidence:
         if _is_number(data.get("cloud_pct"), 0, 100):
             out["cloud_cover"] = data["cloud_pct"]
