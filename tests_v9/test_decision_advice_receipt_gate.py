@@ -1346,7 +1346,28 @@ def test_the_age_limit_is_the_owners_and_off_by_default(monkeypatch, receipt_sig
         assert (refused.value.reason, refused.value.status_code) == (reason, 422)
 
 
-@pytest.mark.parametrize("limit", ["0", "-1", "1h", "1.5", " 60", "٦٠", "9999999999"])
+@pytest.mark.parametrize(
+    "limit",
+    [
+        "0",
+        "-1",
+        "1h",
+        "1.5",
+        " 60",
+        "٦٠",
+        "9999999999",
+        "irrigation=",
+        "irrigation=0",
+        "irrigation=60,",
+        "irrigation=60,irrigation=90",
+        "irrigation=60;soil=90",
+        "irigation=60",
+        "Irrigation=60",
+        "irrigation=60, soil=90",
+        "=60",
+        "60,90",
+    ],
+)
 def test_an_unreadable_age_limit_is_not_read_as_none(monkeypatch, receipt_signature_keys, limit):
     signed = contract.sign_configured_stamp(_stamp())
     monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", limit)
@@ -1354,6 +1375,112 @@ def test_an_unreadable_age_limit_is_not_read_as_none(monkeypatch, receipt_signat
         _check_signed(signed)
     assert refused.value.reason == "receipt_age_configuration_unavailable"
     assert refused.value.status_code == 503
+
+
+_BY_KIND = "irrigation=86400,soil=172800,pesticides=172800,other=604800"
+_H = 3600
+
+
+@pytest.mark.parametrize(
+    ("sources", "limit"),
+    [
+        ([{"decision_type": "irrigation"}], 24 * _H),
+        ([{"decision_type": " Irrigation_Plan "}], 24 * _H),
+        ([{"decision_type": "fungicide_application"}], 48 * _H),
+        ([{"decision_type": "soil_execution"}], 48 * _H),
+        ([{"decision_type": "crop_decision_candidate"}], 168 * _H),
+        ([{"decision_type": "energy_saving"}], 168 * _H),  # not listed: the general one
+        # A general type says nothing: the operation declared beside or inside it does.
+        ([{"decision_type": "recommendation"}], 168 * _H),
+        ([{"decision_type": "recommendation"}, {"category": "fertilizer"}], 48 * _H),
+        ([{"category": "irrigation"}, {"decision_type": "recommendation"}], 24 * _H),
+        ([{"decision_type": "recommendation"}, {"category": "from Monday"}], 168 * _H),
+        # Two named: the shorter. None, or one the policy does not know: the shortest.
+        ([{"action_type": "irrigation"}, {"decision_type": "soil_execution"}], 24 * _H),
+        ([{"decision_type": "crop_twin", "action_type": "open_the_gate"}], 24 * _H),
+        ([{"decision_type": "new_kind"}], 24 * _H),
+        ([{"decision_type": ["irrigation"]}], 24 * _H),
+        ([{"decision_type": None, "action_type": ""}], 24 * _H),
+        ([{}, None], 24 * _H),
+        # As ``beside`` arrives when a model was changed, or from the platform's own client.
+        ([{"sent": {"decision_type": "soil_execution"}, "stored": {}}], 48 * _H),
+        ([{"sent": {}, "stored": {"decision_type": "irrigation"}, "category": "soil"}], 24 * _H),
+        ([{"beside": {"sent": {"action_type": "fertilizer_rate"}}}], 48 * _H),
+    ],
+)
+def test_advice_lasts_as_long_as_its_operation_allows(
+    monkeypatch, receipt_signature_keys, sources, limit
+):
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", _BY_KIND)
+
+    def dated(age):
+        return _dated((datetime.now(UTC) - timedelta(seconds=age)).isoformat())
+
+    contract.check_advice_age(dated(limit - 60), *sources)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.check_advice_age(dated(limit + 60), *sources)
+    assert (refused.value.reason, refused.value.status_code) == ("receipt_expired", 422)
+
+
+def test_a_kind_without_a_general_limit_has_the_shortest(monkeypatch, receipt_signature_keys):
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "soil=172800,irrigation=86400")
+    two_days = _dated((datetime.now(UTC) - timedelta(hours=30)).isoformat())
+    contract.check_advice_age(two_days, {"decision_type": "soil_execution"})
+    for other in ("crop_twin", "recommendation", "energy_saving"):
+        with pytest.raises(contract.AdviceReceiptRefused):
+            contract.check_advice_age(two_days, {"decision_type": other})
+
+
+def test_a_shorter_general_limit_does_not_shorten_a_named_operation(
+    monkeypatch, receipt_signature_keys
+):
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "soil=172800,irrigation=3600,other=7200")
+    day_old = _dated((datetime.now(UTC) - timedelta(hours=24)).isoformat())
+    general, named = {"decision_type": "recommendation"}, {"operation_type": "fertilizer_rate"}
+    contract.check_advice_age(day_old, general, named)
+    # The same through the reader's own check: the kind is read beside the carrier and in it.
+    carrier = {contract.RECEIPT_ID_KEY: RECEIPT, contract.RECEIPT_KEY: day_old}
+    scope = {"tenant_id": TENANT, "field_id": FIELD, "beside": general}
+    contract.check_stamped_receipt({**carrier, **named}, **scope)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.check_stamped_receipt(carrier, **scope)
+    assert refused.value.reason == "receipt_expired"
+
+
+async def test_the_platform_refuses_by_kind_before_anything_is_stored(
+    platform, monkeypatch, receipt_signature_keys
+):
+    """The owner signs a stamp without knowing what cites it; the route's step knows."""
+    internal, client, posted, _ = platform
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", _BY_KIND)
+    age = timedelta(hours=30)
+
+    async def resolve(**_scope):
+        fields = {**_stamp(), "occurred_at": (datetime.now(UTC) - age).isoformat()}
+        return contract.signed_stamp(
+            **{k: v for k, v in fields.items() if k not in ("schema", "event_type", "verified_by")}
+        )
+
+    monkeypatch.setattr(internal, "resolve_advice_receipt", resolve)
+
+    async def record(kind):
+        await client.record_decision(
+            {
+                "field_id": FIELD,
+                "decision_type": kind,
+                "decision_value": {"advice_receipt_id": RECEIPT},
+            },
+            tenant_id=TENANT,
+        )
+
+    await record("soil_execution")
+    assert len(posted) == 1
+    with pytest.raises(HTTPException) as refused:
+        await record("irrigation")
+    assert refused.value.detail["reason"] == "receipt_expired" and len(posted) == 1
+    age = timedelta(days=8)  # older than every limit: the owner itself gives no stamp
+    with pytest.raises(contract.AdviceReceiptRefused):
+        await resolve()
 
 
 def test_an_age_limit_on_an_unsigned_date_is_not_accepted(monkeypatch):

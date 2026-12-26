@@ -700,7 +700,7 @@ def sign_configured_stamp(block: dict[str, Any]) -> dict[str, Any]:
 def signed_stamp(**fields: Any) -> dict[str, Any]:
     """``stamp`` with the owner's signature, where signing is configured."""
     block = stamp(**fields)
-    _check_age(block)
+    _check_age(block, None)  # what cites it is not known here: check_advice_age asks again
     return sign_configured_stamp(block)
 
 
@@ -748,15 +748,74 @@ def check_decision_receipt(payload: Any, carrier_key: str, *, tenant_id: str) ->
     return citation
 
 
-def _check_age(block: Mapping[str, Any]) -> None:
-    """The owner's limit on how old advice may be when it is acted on. No limit unless set."""
-    limit = os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "")
-    if not limit:
+_ANY_KIND = "other"
+
+
+def _age_limits() -> dict[str, int]:
+    """The owner's limits in seconds by kind of operation: one number for all, or a list such as
+    ``irrigation=86400,soil=172800,other=604800``. The kinds are the specialties of ADR-0052."""
+    from shared.security.specialty_authority import SPECIALTIES
+
+    raw = os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "")
+    if not raw:
+        return {}
+    limits: dict[str, int] = {}
+    for part in raw.split(",") if "=" in raw else [f"{_ANY_KIND}={raw}"]:
+        kind, _, seconds = part.partition("=")
+        if (
+            kind in limits
+            or kind not in SPECIALTIES | {_ANY_KIND}
+            or not re.fullmatch(r"[1-9][0-9]{0,8}", seconds)
+        ):
+            raise AdviceReceiptRefused(
+                UNAVAILABLE, "receipt_age_configuration_unavailable", status_code=503
+            )
+        limits[kind] = int(seconds)
+    return limits
+
+
+def _age_limit(limits: Mapping[str, int], *sources: Any) -> int:
+    """The limit for what ``sources`` say is being done; the shortest one where that is not clear.
+
+    A record may name its operation in more than one place, and the shortest of them holds.
+    """
+    from shared.security.specialty_authority import GENERIC_DECISION_TYPES, resolve_operation
+
+    shortest = min(limits.values())
+    general = limits.get(_ANY_KIND, shortest)
+    found, generic = set(), False
+    todo = [s for s in sources if isinstance(s, Mapping)]
+    for source in todo:
+        # ``beside`` arrives wrapped: KeepsUndeclaredKeys.beside, bind_advice_payload.
+        todo += [source[k] for k in ("sent", "stored", "beside") if isinstance(source.get(k), dict)]
+        for key in ("decision_type", "action_type", "operation_type", "category"):
+            named = source.get(key)
+            if named is None or named == "":
+                continue
+            kind = str(named).strip().lower()
+            known, specialty = resolve_operation(kind)
+            if kind in GENERIC_DECISION_TYPES:
+                generic = True
+            elif known:
+                found.add(limits.get(specialty or _ANY_KIND, general))
+            elif key != "category":  # a category is a free label; the others name an operation
+                return shortest
+    return min(found) if found else general if generic else shortest
+
+
+def check_advice_age(block: Mapping[str, Any], *sources: Any) -> None:
+    """Refuse advice older than the owner's limit for the operation that ``sources`` name."""
+    limits = _age_limits()
+    if limits:
+        _check_age(block, _age_limit(limits, *sources))
+
+
+def _check_age(block: Mapping[str, Any], limit: int | None) -> None:
+    """No limit unless the owner set one. ``None``: older than every one of them."""
+    limits = _age_limits()
+    if not limits:
         return
-    if not re.fullmatch(r"[1-9][0-9]{0,8}", limit):
-        raise AdviceReceiptRefused(
-            UNAVAILABLE, "receipt_age_configuration_unavailable", status_code=503
-        )
+    limit = max(limits.values()) if limit is None else limit
     try:
         occurred = datetime.fromisoformat(block["occurred_at"])
         age = (datetime.now(UTC) - occurred).total_seconds()  # a date without a zone raises
@@ -764,7 +823,7 @@ def _check_age(block: Mapping[str, Any]) -> None:
         raise AdviceReceiptRefused(UNVERIFIED, "receipt_time_invalid") from exc
     if age < -CLOCK_SKEW_S:
         raise AdviceReceiptRefused(UNVERIFIED, "receipt_time_in_the_future")
-    if age > int(limit):
+    if age > limit:
         raise AdviceReceiptRefused(UNVERIFIED, "receipt_expired")
 
 
@@ -837,5 +896,5 @@ def check_stamped_receipt(
         raise AdviceReceiptRefused(UNVERIFIED, "field_mismatch")
     require_validated(block.get("advisory_validation_status"))
     _check_configured_signature(block)
-    _check_age(block)
+    check_advice_age(block, carrier, beside)
     return citation

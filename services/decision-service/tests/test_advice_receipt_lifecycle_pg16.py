@@ -207,6 +207,19 @@ async def test_advice_that_became_too_old_takes_no_further_step(world, name):
 
 
 @pytest.mark.parametrize("name", STEPS)
+async def test_each_step_asks_for_the_age_of_the_stored_kind(world, name):
+    """The stored decision is an irrigation; its limit holds, not a longer one for others."""
+    await world.start(age_s=300)
+    await world.until(name)
+    before = await world.rows()
+    world.env.setenv(MAX_AGE, "irrigation=60,soil=3600,other=7200")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+    assert await world.rows() == before
+    world.env.setenv(MAX_AGE, "irrigation=3600,soil=60,other=60")
+    assert (out := await world.step(name))["status"] == "ok", out
+
+
+@pytest.mark.parametrize("name", STEPS)
 async def test_a_withdrawn_key_stops_what_it_signed(world, name):
     await world.start()
     await world.until(name)

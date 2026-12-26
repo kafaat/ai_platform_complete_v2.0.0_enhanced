@@ -247,7 +247,13 @@ Measured on `main` (c7701008):
     From then on a decision whose advice it signed takes none of the steps listed below.
   - **Age:** with `ADVICE_RECEIPT_MAX_AGE_SECONDS` set, the signature is required and advice older
     than the limit is refused, both when it is recorded and at each later step. An unreadable limit
-    answers 503. The value is the owner's to choose.
+    answers 503. The value is the owner's to choose. It is one number, or a list by kind of
+    operation (`irrigation=86400,soil=172800,pesticides=172800,other=604800`; the kinds are the
+    specialties of ADR-0052, `other` is the general limit). The kind is read from the type of the
+    decision, or from the operation it declares when its type is general. Where a record names two
+    kinds, the shorter limit holds; where it names none, or one that the policy does not know, the
+    shortest of the list. The advisor's own approve and resume name no operation, so the shortest
+    holds there. The numbers above are an example: the owner has approved none yet.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
@@ -270,6 +276,10 @@ Measured on `main` (c7701008):
   activity, a prescription, an outcome or a day of the water ledger only through a governed
   decision, or without the citation. The ledger is in the list because the next proposal to
   irrigate is computed from the balance a person states there, and it carries no citation.
+  **Two records of what was done are not in it:** an operation of the farm's book
+  (`POST /api/v1/farm-ledger/operations`), whose completed irrigation is projected to the day of
+  the ledger, and the as-applied record of a manual irrigation. Water that reached the field is
+  booked whatever the note beside it cites: refusing it would hide real consumption.
 - These, and no others, are never asked, and what they cite is dropped or kept as plain text, as
   before: a valve state `closed`; an execution request to `equipment`, written exactly so, that
   names a command and whose every command is one of `close`, `close_valve`, `off`, `stop` and
