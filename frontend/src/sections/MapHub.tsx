@@ -18,7 +18,7 @@
 // القيود: عربيّ-RTL، framer-motion للانتقالات، DS atoms/StateViews/ToastContainer،
 // صدق البيانات (لا قيم ملفّقة؛ الغائب «—»). البوّابات (RBAC/العلم) تبقى في App.
 // ═══════════════════════════════════════════════════════════════
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Layers, MapPin, Columns2, Square, Ruler, Crosshair, Box, Mountain,
   Search as SearchIcon, Trash2, Combine, Download, Upload,
@@ -369,7 +369,7 @@ function MapHubCore() {
   );
   const [imageryTs, setImageryTs] = useState(0); // cache-bust للبلاطات بعد معالجة Sentinel/COG
   const [selectedImageryDate, setSelectedImageryDate] = useState<string>('latest');
-  const [processingDate, setProcessingDate] = useState<string | null>(null); // PR2: تاريخ قيد المعالجة الصريحة
+  const [processingDates, setProcessingDates] = useState<ReadonlySet<string>>(() => new Set()); // PR2: تاريخ قيد المعالجة الصريحة
   const [availableImageryDates, setAvailableImageryDates] = useState<FieldImageryDateOption[]>([]);
   const [timelineImageryDates, setTimelineImageryDates] = useState<FieldImageryDateOption[]>([]);
   // نافذة شريط الصور التاريخيّ (بالأشهر). تُقاد بزرّ الفترة المختار (3/6/12/24) — فبدل
@@ -541,10 +541,20 @@ function MapHubCore() {
   const imageryRefreshKeyRef = useRef<string>('');
   // الحقل المعروض الآن (null بعد تفكيك المكوّن): ردٌّ متأخّر لحقلٍ آخر لا يكتب فوق حالته.
   const shownFieldRef = useRef<string | null>(null);
+  const imageryView = useRef({ activeIndicator, selectedImageryDate });
+  const datesRequest = useRef(0);
+  useLayoutEffect(() => {
+    imageryView.current = { activeIndicator, selectedImageryDate };
+  }, [selectedImageryDate, activeIndicator]);
   // Every run followed for one person on this page holds the same token. Leaving the page or the
   // account voids it, and so ends all of them.
   const backfillPollTokenRef = useRef(0);
-  useEffect(() => () => { backfillPollTokenRef.current += 1; }, [drawingOwnerScope]);
+  useLayoutEffect(() => {
+    setBackfillBusyFields(new Set());
+    setProcessingDates(new Set());
+    setBackfillStatus({});
+    return () => { backfillPollTokenRef.current += 1; };
+  }, [drawingOwnerScope, tenantId]);
   const twoYearTimeline = useMemo(() => summarizeTwoYearTimeline(timelineImageryDates), [timelineImageryDates]);
   const imageryTimelineScrollRef = useRef<HTMLDivElement>(null);
 
@@ -624,12 +634,16 @@ function MapHubCore() {
   // لا يُعرَض له ولا يُجهَّز ولا يُسترجَع عليه.
   const shownFor = JSON.stringify([fieldId, tenantId, drawingOwnerScope]);
   const [dataFor, setDataFor] = useState(shownFor);
-  if (dataFor !== shownFor) {
-    setDataFor(shownFor);
+  const [datesLayer, setDatesLayer] = useState(activeIndicator);
+  if (dataFor !== shownFor || datesLayer !== activeIndicator) {
+    setDatesLayer(activeIndicator);
     setAvailableImageryDates([]);
     setTimelineImageryDates([]);
     setSelectedImageryDate('latest');
     setCompareRightDate('latest');
+  }
+  if (dataFor !== shownFor) {
+    setDataFor(shownFor);
     setGeometryHistory([]);
     setContoursData(null);
     setContoursNote(null);
@@ -640,6 +654,7 @@ function MapHubCore() {
     // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
     if (!fieldId || mode !== '2d') return;
     let cancelled = false;
+    const request = ++datesRequest.current;
     // FINDING-006: نمرّر المؤشّر النشط كي يقصر الخادم التواريخ على ما له COG لهذا
     // المؤشّر تحديداً — فلا يُعرَض تاريخ «جاهز» لمؤشّر آخر فتظهر بلاطة شفّافة عند اختياره.
     const idx = activeIndicator && activeIndicator !== RAW_IMAGERY_INDEX_ID ? activeIndicator : undefined;
@@ -651,7 +666,7 @@ function MapHubCore() {
       fetchFieldImageryAvailableDates(fieldId, idx, 240, { includeProvider: true, months: timelineMonths }),
     ])
       .then(([dates, allDates]) => {
-        if (cancelled) return;
+        if (cancelled || request !== datesRequest.current) return;
         // تصفية دفاعيّة على العميل أيضاً: أبقِ التواريخ التي تملك المؤشّر النشط فعليّاً
         // (أو التي لا تحمل قائمة indices — لا نُخفي بلا دليل من الخادم).
         const filtered = idx
@@ -667,7 +682,7 @@ function MapHubCore() {
         });
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!cancelled && request === datesRequest.current) {
           setAvailableImageryDates([]);
           setTimelineImageryDates([]);
         }
@@ -756,7 +771,7 @@ function MapHubCore() {
   const overlayBlockedTitle = useCallback((id: OperationalOverlayId) => mapClutterBlockedTitle(isOverlayBlocked(id)), [isOverlayBlocked]);
 
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     shownFieldRef.current = selected?.id ?? null;
     return () => { shownFieldRef.current = null; };
   }, [selected?.id]);
@@ -932,11 +947,13 @@ function MapHubCore() {
     if (historicalBackfillBusy) return;
     const pollFieldId = selected.id;
     const fieldName = selected.name;
-    const stillShown = () => shownFieldRef.current === pollFieldId;
+    const stillShown = () => shownFieldRef.current === pollFieldId
+      && imageryView.current.activeIndicator === activeIndicator;
     // Another field may be on screen: the run is still followed, quietly, so that coming back finds
     // it as it is. Leaving the page or the account ends it.
     const owner = currentOwnerRef.current;
     const pollToken = backfillPollTokenRef.current;
+    const ended = () => backfillPollTokenRef.current !== pollToken || currentOwnerRef.current !== owner;
     // Kept for its own field and account whatever is on screen: a run that ends meanwhile is not
     // found "running" on return.
     const statusKey = JSON.stringify([owner, pollFieldId]);
@@ -988,6 +1005,7 @@ function MapHubCore() {
         dry_run: false,
       };
       const result = await runHistoricalImageryBackfill(pollFieldId, payload);
+      if (ended()) return;
       const scheduled = Number(result?.jobs_scheduled ?? result?.jobs_created ?? result?.selected_scenes ?? 0);
       // v10-F10/v20260706: المسار اللاتزامنيّ يُرجِع run_id. لا نكتفي برسالة "أُدرجت"؛
       // نستطلع حالة التشغيل من بوابة المنصّة ثم نعيد تحميل available-dates/timeline عند
@@ -1001,11 +1019,13 @@ function MapHubCore() {
       const refreshIndex =
         baseRefreshIndex && baseRefreshIndex !== RAW_IMAGERY_INDEX_ID ? baseRefreshIndex : undefined;
       const refreshImageryTimeline = async () => {
+        if (ended() || !stillShown()) return;
+        const request = ++datesRequest.current;
         const [dates, allDates] = await Promise.all([
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240).catch(() => [] as FieldImageryDateOption[]),
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true, months }).catch(() => [] as FieldImageryDateOption[]),
         ]);
-        if (!stillShown()) return;
+        if (ended() || !stillShown() || request !== datesRequest.current) return;
         if (Array.isArray(dates) && dates.length > 0) {
           setAvailableImageryDates([...dates].sort((a, b) => b.date.localeCompare(a.date)));
         }
@@ -1028,14 +1048,16 @@ function MapHubCore() {
         let lastStatus = 'planned';
         let transientErrors = 0;
         for (let attempt = 0; attempt < 80; attempt += 1) {
-          if (backfillPollTokenRef.current !== pollToken) break;
+          if (ended()) return;
           await sleep(attempt < 6 ? 2500 : 5000);
-          if (backfillPollTokenRef.current !== pollToken) break;
+          if (ended()) return;
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
+            if (ended()) return;
             transientErrors = 0;
           } catch (pollError) {
+            if (ended()) return;
             transientErrors += 1;
             if (transientErrors <= 5 && attempt < 79) {
               showStatus(`backfill #${runId}: تعذّر استطلاع الحالة مؤقتاً (${transientErrors}/5)؛ سنعيد المحاولة…`);
@@ -1051,6 +1073,7 @@ function MapHubCore() {
           // أعِد تحميل التواريخ تدريجياً أثناء المعالجة أيضاً، لأن بعض العناصر تُحفَظ قبل نهاية التشغيل.
           if (attempt % 2 === 1 || isTerminalBackfillStatus(lastStatus)) {
             await refreshImageryTimeline();
+            if (ended()) return;
           }
           if (isTerminalBackfillStatus(lastStatus)) {
             if (lastStatus === 'failed') {
@@ -1067,14 +1090,15 @@ function MapHubCore() {
         await refreshImageryTimeline();
       }
     } catch (e) {
+      if (ended()) return;
       const detail = asApiError(e).message || 'تعذّر تشغيل backfill التاريخي. تحقق من token raster-service أو حدود الحقل.';
       showStatus(detail);
       toastStore.add('error', `فشل تجهيز ${months} شهر تاريخية — ${fieldName}`, detail);
     } finally {
-      if (stillShown() && finalRefreshImageryTimeline) {
+      if (!ended() && stillShown() && finalRefreshImageryTimeline) {
         try { await finalRefreshImageryTimeline(); } catch { /* best-effort final sync */ }
       }
-      setBackfillBusyFields((busy) => {
+      if (!ended()) setBackfillBusyFields((busy) => {
         const left = new Set(busy);
         left.delete(pollFieldId);
         return left;
@@ -2336,8 +2360,8 @@ function MapHubCore() {
                         if (selectedImageryDate === 'latest' || !selected?.id) return null;
                         const opt = availableImageryDates.find((d) => d.date === selectedImageryDate);
                         if (!opt || opt.has_cog || !opt.scene_id) return null;
-                        const processing = `${selected.id}:${selectedImageryDate}`;
-                        const busy = processingDate === processing;
+                        const processing = JSON.stringify([selected.id, activeIndicator, selectedImageryDate]);
+                        const busy = processingDates.has(processing);
                         return (
                           <button
                             type="button"
@@ -2346,7 +2370,12 @@ function MapHubCore() {
                             onClick={async () => {
                               const sceneId = opt.scene_id;
                               if (!selected?.id || !sceneId) return;
-                              setProcessingDate(processing);
+                              const token = backfillPollTokenRef.current;
+                              const mine = () => token === backfillPollTokenRef.current
+                                && shownFieldRef.current === selected.id
+                                && imageryView.current.activeIndicator === activeIndicator
+                                && imageryView.current.selectedImageryDate === selectedImageryDate;
+                              setProcessingDates(current => new Set(current).add(processing));
                               try {
                                 const res = await processFieldImageryDate(selected.id, {
                                   date: selectedImageryDate,
@@ -2354,6 +2383,7 @@ function MapHubCore() {
                                   scene_id: sceneId,
                                   geometry: selected.geometry ?? undefined,
                                 });
+                                if (!mine()) return;
                                 if (res.reused_existing_job) {
                                   toastStore.add('success', 'جاهز',
                                     res.status === 'already_ready'
@@ -2365,9 +2395,14 @@ function MapHubCore() {
                                     'تُعالَج صورة هذا التاريخ لاتزامنيّاً؛ ستظهر عند الجهوزيّة.');
                                 }
                               } catch (e) {
+                                if (!mine()) return;
                                 toastStore.add('error', 'تعذّرت المعالجة', asApiError(e).message || 'تعذّرت جدولة معالجة هذا التاريخ.');
                               } finally {
-                                setProcessingDate((current) => (current === processing ? null : current));
+                                if (token === backfillPollTokenRef.current) setProcessingDates(current => {
+                                  const next = new Set(current);
+                                  next.delete(processing);
+                                  return next;
+                                });
                               }
                             }}
                             className="mt-2 w-full rounded-lg px-3 py-2 text-xs font-bold"
