@@ -160,7 +160,7 @@ def test_from_validated_raster_product_pulls_quality_envelope():
     [
         ({}, []),
         ({"cloud_pct": None}, ["cloud_not_accounted_for"]),
-        # Nothing records a check in place of the mask yet, so a drone image is refused too.
+        # A drone image without a reviewed inspection of its own (ADR-0061) is refused too.
         (
             {"cloud_pct": None, "source": "drone_orthomosaic"},
             ["cloud_not_accounted_for"],

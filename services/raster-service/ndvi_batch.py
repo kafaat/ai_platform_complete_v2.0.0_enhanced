@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from threading import Lock
 from typing import Annotated
 
 import db_persist
+import drone_quality
 import field_series
 import ndvi_revision
 import object_store
@@ -17,6 +19,7 @@ import raster_read_pool
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+logger = logging.getLogger("raster-service")
 FieldKey = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-zA-Z0-9_-]{1,50}$")]
 
 
@@ -43,6 +46,7 @@ SELECT DISTINCT ON (o.fid, a.acquisition_date)
     o.fid, o.owned, a.acquisition_date, a.scene_id, a.cog_uri,
     a.valid_pixel_ratio, a.coverage_ratio, a.cloud_pct,
     a.geometry_revision, a.field_geometry_hash, a.algorithm_version,
+    a.satellite = 'drone_orthomosaic' AS drone_image,
     a.provenance ->> 'field_coverage' AS field_coverage,
     CASE WHEN a.provenance #>> '{stats,cloud_mask_applied}' = 'true'
          THEN a.qa_mask_version END AS qa_mask_version
@@ -69,10 +73,28 @@ async def select_candidates(ids, tenant):
         now = datetime.now(UTC).date()
         await conn.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
         rows = await conn.fetch(_QUERY, ids, tenant, now - timedelta(days=45), now)
+        grouped = _layers_of(ids, tenant, rows)
+        images = [layer for layers in grouped.values() for layer in layers]
+        try:
+            records = await drone_quality.fetch(conn, tenant, images)
+        except Exception as exc:  # noqa: BLE001 - the satellite fields beside it have their answer
+            logger.warning("drone quality lookup failed: %s", type(exc).__name__)
+            records = None
+            for layer in filter(drone_quality.is_drone, images):
+                layer["_inspection_unasked"] = True
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(503, "raster_lookup_failed") from exc
     finally:
         await conn.close()
+    return {
+        fid: [await drone_quality.judged(records, layer) for layer in layers]
+        for fid, layers in grouped.items()
+    }
+
+
+def _layers_of(ids, tenant, rows):
     if {r["fid"] for r in rows} != set(ids) or any(r["owned"] is not True for r in rows):
         raise HTTPException(403, "field_ownership_required")
     grouped = {fid: [] for fid in ids}
@@ -176,6 +198,7 @@ def read_stats(layer, index, day, grid):
         return None
     if stats is None:
         return None
+    layer = drone_quality.after_read(layer)
     result = {
         "field_id": layer["field_id"],
         "date": layer["acquisition_date"],
@@ -186,6 +209,7 @@ def read_stats(layer, index, day, grid):
         "coverage_ratio": layer.get("coverage_ratio"),
         "field_coverage": layer.get("field_coverage"),
         "cloud_pct": layer.get("cloud_pct"),
+        **drone_quality.carried(layer),
     }
     result["indicator_product"] = raster_indicator_product.from_grid_response(
         result,
@@ -194,7 +218,7 @@ def read_stats(layer, index, day, grid):
             acquisition_datetime=layer["acquisition_date"],
             source_uri=layer["cog_url"],
             algorithm_version=layer.get("algorithm_version"),
-            qa_mask_version=layer.get("qa_mask_version"),
+            qa_mask_version=drone_quality.proof(layer) or layer.get("qa_mask_version"),
         ),
     )
     return result
@@ -302,6 +326,10 @@ async def observe(ids, tenant, read_resolved, validate):
         async with limit:
             for position, layer in enumerate(grouped[fid]):
                 day = layer["acquisition_date"]
+                if layer.get("_inspection_unasked"):
+                    # An older day must not stand in for it. The one reason the reader of this
+                    # batch knows: any other would cost it the whole answer.
+                    return {"point": None, "reason": field_series.UNREADABLE}
                 try:
                     if position == 0 and fid in first:
                         source, measured = first[fid]

@@ -13,10 +13,12 @@ import asyncio
 import logging
 import os
 import uuid
+from typing import Annotated
 
+import drone_quality
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from raster_security_context import require_service_token
+from raster_security_context import REQ_TENANT, require_service_token
 from raster_settings import OFFLINE_PACKS_DIR, RASTER_UPLOAD_MAX_BYTES, UPLOAD_DIR
 
 router = APIRouter()
@@ -73,14 +75,48 @@ async def _receive_georaster(file: UploadFile, raster_id: str, label: str) -> tu
     return path, size
 
 
+def _upload_tenant(stated: str | None) -> str:
+    """The tenant an upload is of: the request's header, the form, or both when they name the same
+    one, however it is written. Anything that is not a tenant's id is 422, before a file is stored."""
+    try:
+        named = {str(uuid.UUID(t)) for t in (REQ_TENANT.get() or None, stated) if t is not None}
+    except ValueError as e:
+        raise HTTPException(422, "tenant_id_invalid") from e
+    if not named:
+        raise HTTPException(422, "tenant_id_required")
+    if len(named) > 1:
+        raise HTTPException(403, "tenant_id_mismatch")
+    return named.pop()
+
+
 @router.post("/v1/upload/raster")
-async def upload_raster(file: UploadFile = File(...), x_agent_token: str = Header(None)):
-    """يرفع ملفّ راستر (GeoTIFF) ويُرجع raster_url داخليّاً."""
+async def upload_raster(
+    file: UploadFile = File(...),
+    tenant_id: Annotated[str | None, Form()] = None,
+    not_a_drone_image: Annotated[bool, Form()] = False,
+    x_agent_token: str = Header(None),
+):
+    """يرفع ملفّ راستر (GeoTIFF) ويُرجع raster_url داخليّاً.
+
+    ``not_a_drone_image`` with the tenant takes back an earlier upload of the same file to
+    ``/v1/upload/drone`` that was made by mistake (ADR-0061). The answer then says whether this
+    tenant had such an upload; it says nothing of any other's."""
     require_service_token(x_agent_token)
+    owner = _upload_tenant(tenant_id) if not_a_drone_image else None
     raster_id = f"ras_{uuid.uuid4().hex[:12]}"
     path, size = await _receive_georaster(file, raster_id, "raster_upload")
+    if not_a_drone_image:
+        try:
+            taken = await asyncio.to_thread(drone_quality.withdraw_upload, path, UPLOAD_DIR, owner)
+        except OSError as e:
+            os.remove(path)
+            raise HTTPException(500, "raster_upload_save_failed") from e
+        logger.warning("%s: tenant=%s says it is no drone image; taken=%s", raster_id, owner, taken)
     logger.info(f"raster uploaded: {raster_id} ({size} bytes)")
-    return {"raster_url": f"file://{path}"}
+    answer = {"raster_url": f"file://{path}"}
+    if not_a_drone_image:
+        answer["drone_upload"] = "withdrawn" if taken else "none_by_this_tenant"
+    return answer
 
 
 @router.post("/v1/upload/drone")
@@ -92,9 +128,16 @@ async def upload_drone(
 ):
     """يرفع أورثوموزاييك درون (RGB عادةً — مؤشّرات VARI/GLI/TGI)."""
     require_service_token(x_agent_token)
+    owner = _upload_tenant(tenant_id)
     raster_id = f"drone_{uuid.uuid4().hex[:12]}"
     path, _size = await _receive_georaster(file, raster_id, "drone_upload")
-    logger.info(f"drone uploaded: {raster_id} tenant={tenant_id}")
+    try:
+        # What tells later that the file is a drone's, whatever a request declares (ADR-0061).
+        await asyncio.to_thread(drone_quality.remember_upload, path, UPLOAD_DIR, owner)
+    except OSError as e:
+        os.remove(path)
+        raise HTTPException(500, "drone_upload_save_failed") from e
+    logger.info(f"drone uploaded: {raster_id} tenant={owner}")
     return {"raster_url": f"file://{path}"}
 
 

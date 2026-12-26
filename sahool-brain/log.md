@@ -13195,3 +13195,10 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - **هذا الحامل:** [#2102](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2102) (اقتراح الماء مربوط بإصدار قيد يومه، والمطر المسجَّل بعد رصيد اليوم يوقف الحقل) و[#2104](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2104) (صورة لا تُعرَف نسبة تغطيتها للحقل تُعرَض ولا تُعتمَد) و[#2105](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2105) (اختبارات للفجوات السبع التي سمّاها المختبر). لا هجرة ولا تبعيّة جديدة. [#2094](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2094) ليس فيه.
 - **قبل النشر:** لا تُنشَر `raster-service` من `main` قبل دخول [#2104](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2104).
 - **لا هجرة طُبِّقت ولا نشر بدأ:** أحدث نشر في Railway بعد دمج [#2103](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2103) ما زال نشر 2026-12-23T22:19:59Z.
+
+## 2026-12-26 — DRONE-IMAGE-QUALITY-RECORD-01: سجلّ جودة صورة الدرون
+
+- فحصٌ مسجَّل ومراجَع يحلّ محلّ قناع السحاب لصورة درون واحدة، ونسبة الـ60٪ باقية (قرار المالك 2026-12-26، ADR-0061، v336، الفرع `claude/drone-quality-review-20261226`). لا دمج ولا تطبيق هجرة ولا نشر، ولا أحد يحمل التخصّص الجديد.
+- بعد مراجعة مستقلّة (PASS_WITH_NOTES على `6cc5be02e`): ملفُّ درون مرفوع لا يُعالَج قمراً صناعيّاً، والدقّة والنظام المرجعيّ يقيسهما raster-service، والملفُّ الجانبيّ يرفض الصورة، وتعذّرُ سؤال السجلّ لا يأخذ جواب حقول القمر الصناعيّ. لم يُراجَع هذا ثانيةً. (DRONE-IMAGE-QUALITY-RECORD-01، ADR-0061)
+- بعد مراجعة `79b3f48cd`: بصمةُ الرفع لكلّ مستأجر وحده، ولها طريقُ سحب، واختباراتٌ للأعطال الباقية. (DRONE-IMAGE-QUALITY-RECORD-01، ADR-0061)
+- بعد مراجعة `50c6ad3ee`: لا يُقبَل رفعُ درون بلا مستأجر صحيح، وسحبُ البصمة يقول ما وجده لصاحبه وحده. (DRONE-IMAGE-QUALITY-RECORD-01، ADR-0061)

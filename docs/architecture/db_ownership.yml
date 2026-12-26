@@ -294,6 +294,13 @@ tables:
     writers: [rag-retrieval]
     readers: [sahool-platform]
     source: "migrations/v29_documents.sql"
+  drone_quality_events:
+    # ADR-0061 (v336): append-only quality records of drone images; written through raster-service's
+    # person routes under the verified JWT, and read by its evidence rule only.
+    owner: raster-service
+    writers: [raster-service]
+    readers: []
+    source: "migrations/v336_drone_quality_records.sql"
   drone_missions:
     owner: sahool-platform
     writers: [sahool-platform]
@@ -1353,7 +1360,8 @@ tables:
     source: "services/sahool-platform/storage/lite_store.py"
   user_specialty_events:
     # F180-N04 (v317, ADR-0052): append-only specialty grants keyed by the JWT sub; the platform's
-    # rbac router is the only writer (owner context, enforced by RLS) and the only reader.
+    # rbac router is the only writer (owner context, enforced by RLS) and the only reader in code.
+    # v336's trigger reads the session user's own events to prove an inspector's specialty (ADR-0061).
     owner: sahool-platform
     writers: [sahool-platform]
     readers: []
