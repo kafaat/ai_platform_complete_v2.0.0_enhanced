@@ -1,7 +1,10 @@
 # ADR-0061 — A reviewed inspection may stand in place of the cloud mask of one drone image
 
-- **Status:** The exception itself was decided by the owner on 2026-12-26. This form of it is proposed
-  and awaits their acceptance. Nothing here grants the specialty, applies v336 or deploys.
+- **Status:** Accepted. The owner decided the exception on 2026-12-26 and accepted this form of the
+  record the same day («نعم أعتمد نموذج سجل فحص الدرون كما هو»): kept by the server under the
+  inspector's verified identity, reviewed by a second person, not editable, and without a digital
+  signature. The acceptance is of the form only: it does not merge, apply v336, grant the specialty
+  or deploy.
 - **Date:** 2026-12-26
 - **Base:** `main` at `edf876f11`.
 - **Scope:** raster-service (`drone_quality.py`, `routers/drone_quality_records.py`, the shared
@@ -62,7 +65,7 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
    image without a mask stays refused, even with a record written for it directly in SQL.
 10. **What a tenant sent as a drone's is not processed for it as anything else.** `/v1/upload/drone`
    keeps the digest of each mosaic under that tenant (request header or form, which must
-   name the same tenant). A job
+   name the same tenant; an upload without a valid tenant UUID gets 422 and nothing is kept). A job
    of the same tenant that declares another source for the same bytes fails with
    `drone_upload_declared_as_another_source`, whatever the file is called and wherever it was copied
    or sent again. Another tenant's job neither fails for it nor shows that such an upload exists.
