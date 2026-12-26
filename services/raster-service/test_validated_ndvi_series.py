@@ -150,7 +150,7 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
     async def allow(field):
         pass
 
-    async def resolve(*args):
+    async def resolve(*args, **kwargs):
         return dict(layer)
 
     monkeypatch.setattr(fields, "_require_field_tenant", allow)
@@ -179,19 +179,21 @@ async def test_a_store_that_does_not_answer_is_not_a_field_without_imagery(monke
     monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
     monkeypatch.setattr(raster_security_context, "require_field_tenant", allow)
     monkeypatch.setattr(fields, "_require_field_tenant", allow)
-    with pytest.raises(HTTPException) as e:
-        await fields.field_timeseries("f", index="ndvi", dates="", grid=16, validated_ndvi=True)
-    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
-    archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
-    assert archive["available"] is False
+    for proven in (True, False):
+        with pytest.raises(HTTPException) as e:
+            await fields.field_timeseries(
+                "f", index="ndvi", dates="", grid=16, validated_ndvi=proven
+            )
+        assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
     # Nor may a day whose own lookup failed be skipped: the one before it would pass for current.
     with pytest.raises(HTTPException) as e:
         await fields.field_timeseries(
             "f", index="ndvi", dates="2026-12-01,2026-12-20", grid=16, latest=1, validated_ndvi=True
         )
     assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
-    archive = await fields.field_timeseries("f", index="ndvi", dates="2026-12-01", grid=16)
-    assert archive["available"] is False
+    with pytest.raises(HTTPException) as e:
+        await fields.field_timeseries("f", index="ndvi", dates="2026-12-01", grid=16)
+    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
 
 
 @pytest.mark.asyncio

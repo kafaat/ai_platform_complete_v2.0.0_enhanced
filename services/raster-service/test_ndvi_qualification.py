@@ -307,8 +307,8 @@ async def test_a_validated_series_asks_the_store_for_the_owner_and_the_days(loca
     proven = await fields.field_timeseries("f", validated_ndvi=True, **ask)
     archive = await fields.field_timeseries("f", **ask)
     assert [p["datetime"] for p in proven["points"]] == ["2026-01-02"]
-    assert [p["datetime"][:10] for p in archive["points"]] == ["2026-01-02", "2026-01-03"]
-    assert asked == [db_persist.field_owner_tenant, (TENANT, True), None, (TENANT, False)]
+    assert [p["datetime"][:10] for p in archive["points"]] == ["2026-01-02"]
+    assert asked == [db_persist.field_owner_tenant, (TENANT, True), None, (TENANT, True)]
 
 
 @pytest.mark.parametrize("bad", [-50, 180, True])
@@ -330,7 +330,7 @@ def test_bad_cloud_measurement_never_outranks_known_cover(bad):
 
 
 @pytest.mark.asyncio
-async def test_real_refused_connection_fails_only_the_required_read(local, monkeypatch):
+async def test_a_real_refused_connection_is_said_by_both_series(local, monkeypatch):
     import socket
 
     async def allow(*args, **kwargs):
@@ -343,11 +343,12 @@ async def test_real_refused_connection_fails_only_the_required_read(local, monke
         monkeypatch.setattr(
             db_persist, "DATABASE_URL", f"postgresql://nobody@127.0.0.1:{port}/none"
         )
-        with pytest.raises(HTTPException) as exc:
-            await fields.field_timeseries("f", index="ndvi", dates="", grid=16, validated_ndvi=True)
-        assert (exc.value.status_code, exc.value.detail) == (503, "raster_lookup_failed")
-        archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
-        assert archive["available"] is False
+        for proven in (True, False):
+            with pytest.raises(HTTPException) as exc:
+                await fields.field_timeseries(
+                    "f", index="ndvi", dates="", grid=16, validated_ndvi=proven
+                )
+            assert (exc.value.status_code, exc.value.detail) == (503, "raster_lookup_failed")
 
 
 @pytest.mark.parametrize("trouble", [ValueError("bad window"), IndexError("band"), OSError("read")])

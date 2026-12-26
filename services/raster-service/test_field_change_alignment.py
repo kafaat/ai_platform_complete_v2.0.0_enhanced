@@ -54,7 +54,7 @@ def _install(monkeypatch, grid_a: dict | None, grid_b: dict | None) -> None:
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
     by_date = {"2026-01-01": grid_a, "2026-02-01": grid_b}
 
-    async def fake_grid(field_id, index, date, grid):
+    async def fake_grid(field_id, index, date, grid, *, confirmed):
         return by_date[date]
 
     monkeypatch.setattr(fields, "_real_field_grid", fake_grid)
@@ -244,7 +244,7 @@ async def test_real_cogs_misregistered_by_origin_are_not_assessable(tmp_path, mo
         "2026-02-01": cog("b.tif", 400000, 0.2),
     }
 
-    async def real_grid(field_id, index, date, grid):
+    async def real_grid(field_id, index, date, grid, *, confirmed):
         return layer_lookup.grid_from_cog(layers[date], index, date, grid, store)
 
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)

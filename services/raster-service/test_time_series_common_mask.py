@@ -202,7 +202,7 @@ async def _route(monkeypatch, tmp_path, scenes, revisions=None, *, lookup=None, 
     async def allow_field(field_id: str, **kw):
         return None
 
-    async def real_grid(field_id, index, date, grid):
+    async def real_grid(field_id, index, date, grid, *, confirmed):
         return grids.get(date)
 
     async def saved_geometry(field_id, tenant_id=None):

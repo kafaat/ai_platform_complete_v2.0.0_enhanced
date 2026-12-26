@@ -91,21 +91,29 @@ class ValidatedIndicatorProduct(BaseModel):
         return self
 
 
-def as_replaced(payload: dict[str, Any]) -> dict[str, Any]:
-    """An answer from the version that a newer image of its day replaced and that is read only
-    because the newer one cannot be: for looking at. Its product passes no gate, here or in the
-    services that read the answer."""
+# Why an answer may be looked at and not decided on: it is the version that a newer image of its day
+# replaced, read only because the newer one cannot be; or the catalogue could not be asked whether
+# the image still stands.
+FOR_VIEWING = ("successor_unreadable", "image_unconfirmed")
+
+
+def for_viewing(payload: dict[str, Any], mark: str) -> dict[str, Any]:
+    """The answer with its mark. Its product passes no gate, here or in the services that read it."""
     product = payload.get("indicator_product")
     if isinstance(product, dict):
         payload = {**payload, "indicator_product": {**product, "quality_gate_passed": False}}
-    return {**payload, "successor_unreadable": True}
+    return {**payload, mark: True}
+
+
+def as_replaced(payload: dict[str, Any]) -> dict[str, Any]:
+    return for_viewing(payload, "successor_unreadable")
 
 
 def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
     """Return the validated envelope only when a real grid passed pixel quality."""
     if not isinstance(payload, dict) or payload.get("real_data") is not True:
         return None
-    if payload.get("successor_unreadable"):
+    if any(payload.get(mark) for mark in FOR_VIEWING):
         return None
     product = payload.get("indicator_product")
     if not isinstance(product, dict) or product.get("quality_gate_passed") is not True:

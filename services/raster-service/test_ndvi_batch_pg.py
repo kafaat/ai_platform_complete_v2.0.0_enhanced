@@ -662,6 +662,39 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
 
 
 @pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("fails", ["the database", "the image query"])
+def test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage(tmp_path, monkeypatch, fails):
+    """The owner is still known to this worker; only the images cannot be asked for."""
+    import raster_read_pool
+    import test_replaced_image as replaced
+
+    connect = raster_read_pool.connect
+
+    async def without_the_table(*args):
+        conn = await connect(*args)
+        await conn.execute("SET search_path = pg_catalog")
+        return conn
+
+    async def steps(conn, add, field, neighbour):
+        await add(field, replaced.DAY, 0.4, "first")
+        await replaced.healthy(field, 0.4)
+        replaced.made_here(field)
+        withdraw = """UPDATE raster_assets SET asset_status='stale'
+            WHERE field_id=$1 AND acquisition_date=$2"""
+        day = datetime.fromisoformat(replaced.DAY).date()
+        assert await conn.execute(withdraw, field, day) == "UPDATE 1"
+        with monkeypatch.context() as outage:
+            if fails == "the database":
+                outage.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+            else:
+                outage.setattr(raster_read_pool, "connect", without_the_table)
+            await replaced.unconfirmed(field, 0.4)
+        await replaced.withdrawn(field)
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
 @pytest.mark.parametrize("how", ["corrupt", "missing"])
 @pytest.mark.parametrize(
     "algorithm",
@@ -673,6 +706,11 @@ def test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file(
     """The row is pointed at a new file, as a reprocess does it, then withdrawn."""
     import test_cache_qualification as files
     import test_replaced_image as replaced
+    from routers import tiles
+
+    async def issued():
+        """The tile address given out for this worker's own copy."""
+        return (await tiles.get_tile("replaced-job", 14, 10205, 7547)).status_code
 
     async def steps(conn, add, field, neighbour):
         await add(field, replaced.DAY, 0.4, "first", algorithm)
@@ -684,7 +722,10 @@ def test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file(
             jsonb_set(provenance,'{current_cog_uri}',to_jsonb($2::text))
             WHERE field_id=$1 AND acquisition_date=$3"""
         day = datetime.fromisoformat(replaced.DAY).date()
+        assert await issued() == 200
         assert await conn.execute(change, field, path.as_uri(), day) == "UPDATE 1"
+        await replaced.refusal(issued(), 404, "طبقة غير موجودة")  # no field request has come
+        replaced.made_here(field)
         await replaced.healthy(field, 0.6)
         replaced.spoil(path, how)
         await replaced.named_unreadable(field, how)

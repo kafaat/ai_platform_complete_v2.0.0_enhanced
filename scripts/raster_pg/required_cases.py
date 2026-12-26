@@ -65,6 +65,38 @@ REQUIRED_CASES = {
         "test_ndvi_batch_pg",
         "test_the_catalogue_keeps_a_replaced_version_out_of_every_decision[missing]",
     ),
+    (
+        "test_ndvi_batch_pg",
+        "test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage[the database]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage[the image query]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:84c00a126afeca98ce81397ace61e2799217065d9f498c2aee2dcc968a83abe2-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:84c00a126afeca98ce81397ace61e2799217065d9f498c2aee2dcc968a83abe2-missing]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:a2063d674a84d174a4d52d311989930e4d3a3116e64987722e5a871caf2976e0-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:a2063d674a84d174a4d52d311989930e4d3a3116e64987722e5a871caf2976e0-missing]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[another-producer/1-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[another-producer/1-missing]",
+    ),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 }

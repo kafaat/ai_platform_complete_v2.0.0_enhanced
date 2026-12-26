@@ -948,7 +948,7 @@ async def field_indicator_observation_bundle(
     processing_versions: set[str] = set()
     for public_name in requested:
         internal = _normalize_index(public_name)
-        layer = await _resolve_field_layer(field_id, internal, date)
+        layer = await _resolve_field_layer(field_id, internal, date, confirmed=True)
         if layer is None:
             unavailable[public_name] = "product_unavailable"
             continue
@@ -1082,7 +1082,7 @@ async def field_prescription(
     await _require_field_tenant(field_id)  # T10: التوكن يُثبت الخدمة لا المستأجر
     import management_zones as mz
 
-    layer = await _resolve_field_layer(field_id, req.index, req.date)
+    layer = await _resolve_field_layer(field_id, req.index, req.date, confirmed=True)
     if layer is None:
         raise HTTPException(
             424,
@@ -1157,8 +1157,8 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
     """
     _require_service_token(x_agent_token)  # توكن خدمة إلزاميّ (مطابقة الشقيقات — منع كشف الحقول)
     await _require_field_tenant(field_id)  # T10: التوكن يُثبت الخدمة لا المستأجر
-    grid_a = await _real_field_grid(field_id, req.index, req.date_a, req.grid)
-    grid_b = await _real_field_grid(field_id, req.index, req.date_b, req.grid)
+    grid_a = await _real_field_grid(field_id, req.index, req.date_a, req.grid, confirmed=True)
+    grid_b = await _real_field_grid(field_id, req.index, req.date_b, req.grid, confirmed=True)
 
     if grid_a is None or grid_b is None:
         missing = [d for d, g in ((req.date_a, grid_a), (req.date_b, grid_b)) if g is None]
@@ -1231,8 +1231,8 @@ async def field_timeseries(
     """
     import db_persist
 
-    durable = validated_ndvi and bool(db_persist.DATABASE_URL)
-    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable else {}
+    durable = bool(db_persist.DATABASE_URL)
+    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable and validated_ndvi else {}
     await _require_field_tenant(field_id, **owner)  # تفويض: ملكيّة الحقل
     out_index = _display_index(index)
     index = _normalize_index(index)
@@ -1313,7 +1313,7 @@ async def field_tile(
             )
             key = _tile_cache_key(field_id, index, resolved_date, z, x, y, tenant, v=version)
             cache_path = key if cacheable else None  # remote, unrevisioned ⇒ no cache
-            headers = {**TENANT_PRIVATE_IMAGE_HEADERS, "X-Sahool-Tile-Date": resolved_date}
+            headers = TENANT_PRIVATE_IMAGE_HEADERS | field_series.tile_state(layer, resolved_date)
             headers["X-Sahool-Tile-Version"], no_cache = tile_response_version(
                 layer, index, date, v, version, cache_path
             )
@@ -1607,7 +1607,7 @@ async def field_tilejson(
         "bounds": bounds,
         "center": center,
         "source": "self-rendered",
-        "available": has_data,
+        **field_series.shown_state(has_data, layer),
         "resolved_date": resolved_date,
         "cache_version": resolved_version,
         "legend": __import__("tile_render").index_legend(index),

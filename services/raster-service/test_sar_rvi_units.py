@@ -84,6 +84,89 @@ def _rvi(monkeypatch, path):
     )
 
 
+def _radar_day(monkeypatch, tmp_path, **files):
+    """``/v1/indices`` for a day whose store rows are ``files``: a unit, or None for a file that
+    is not there, or "corrupt"."""
+    import db_persist
+    import ndvi_revision
+    from routers import observability
+
+    rows = {}
+    for index, state in files.items():
+        path = tmp_path / f"{index}.tif"
+        if state == "corrupt":
+            path.write_bytes(b"II*\0 this was a GeoTIFF")
+        elif state:
+            _sar_cog(path, VV, VH, (state, state))
+        rows[index] = {"cog_url": path.as_uri(), "acquisition_date": "2026-01-03"}
+
+    async def fetch(field, index, date=None, **kw):
+        if index in rows:
+            return dict(rows[index])
+        if kw.get("confirm_absence"):
+            raise ndvi_revision.NoReadyNativeAsset
+        return None
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", fetch)
+    monkeypatch.setattr(observability, "AGENT_TOKEN", "service")
+    monkeypatch.setattr(observability, "LAYERS", {})
+    monkeypatch.setattr(observability, "FIELD_LAYERS", {})
+    return asyncio.run(
+        observability.field_indices(
+            "f1", date="latest", indices="rvi", cloud_cover=None, x_agent_token="service"
+        )
+    )
+
+
+@pytest.mark.parametrize("rvi", [None, "corrupt"])
+def test_an_unreadable_rvi_image_leaves_the_radar_image_to_answer(monkeypatch, tmp_path, rvi):
+    answer = _radar_day(monkeypatch, tmp_path, rvi=rvi, sar="linear")
+    assert answer["rvi"] == pytest.approx(EXPECTED, abs=1e-4) and answer["real_data"] is True
+    assert "unavailable" not in answer
+
+
+@pytest.mark.parametrize(
+    "files", [{"rvi": None}, {"sar": None}, {"rvi": None, "sar": None}, {"sar": "corrupt"}]
+)
+def test_radar_images_that_cannot_be_read_are_named(monkeypatch, tmp_path, files):
+    answer = _radar_day(monkeypatch, tmp_path, **files)
+    assert (answer["rvi"], answer["real_data"]) == (None, False)
+    assert answer["unavailable"] == {"rvi": "raster_image_unreadable"}
+    assert "raster_image_unreadable" in answer["note"]
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_radar_image_the_store_cannot_confirm_gives_no_figure(monkeypatch, tmp_path, held):
+    """``held``: this worker has read it before, and it may have been withdrawn since."""
+    import db_persist
+    from fastapi import HTTPException
+    from routers import observability
+
+    async def down(*_a, required=False, **_k):
+        if required:
+            raise ConnectionError("store down")
+        return None
+
+    if held:
+        assert _radar_day(monkeypatch, tmp_path, rvi="linear")["rvi"] is not None
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", down)
+    monkeypatch.setattr(observability, "AGENT_TOKEN", "service")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            observability.field_indices(
+                "f1", date="latest", indices="rvi", cloud_cover=None, x_agent_token="service"
+            )
+        )
+    assert (exc.value.status_code, exc.value.detail) == (503, "raster_lookup_failed")
+
+
+def test_a_day_without_a_radar_image_names_none(monkeypatch, tmp_path):
+    answer = _radar_day(monkeypatch, tmp_path)
+    assert answer["rvi"] is None and "unavailable" not in answer
+
+
 def test_sar_cog_without_declared_unit_is_refused(monkeypatch, tmp_path):
     assert _rvi(monkeypatch, _sar_cog(tmp_path / "u.tif", VV, VH)) is None
 

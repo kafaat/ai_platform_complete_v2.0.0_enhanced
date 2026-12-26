@@ -429,6 +429,7 @@ async def rehydrate_field_layer_from_db(
     object_store_module: Any,
     unreadable_signed_uri: str | None = None,
     confirm_absence: bool = False,
+    confirmed: bool = False,
     required: bool = False,
 ) -> dict[str, Any] | None:
     """Restore a COG layer from ``raster_assets`` into in-memory layer maps.
@@ -439,6 +440,8 @@ async def rehydrate_field_layer_from_db(
 
     Without it such a layer is returned as ``image_unreadable``, unless an earlier version can stand
     in: the day has an image, and no older copy of it may answer in its place.
+
+    ``confirmed``: only the lookup must succeed; a missing file is still handled here.
 
     A layer returned in place of a newer image that cannot be read says ``successor_unreadable``,
     and so does every copy of it in memory, until the store names it for itself.
@@ -454,7 +457,7 @@ async def rehydrate_field_layer_from_db(
         )
         if confirm_absence:
             extra["confirm_absence"] = True
-        demand = {"required": True} if required else {}
+        demand = {"required": True} if required or confirmed else {}
         stands_in, unreadable = unreadable_signed_uri is not None, False
         asset = await db_persist.fetch_latest_asset(
             field_id, internal, date, tenant_id=tenant_id, **extra, **demand
@@ -529,6 +532,7 @@ async def rehydrate_field_layer_from_db(
                 for mark, holds in (
                     ("successor_unreadable", stands_in),
                     ("image_unreadable", unreadable),
+                    ("image_unconfirmed", False),  # the store has just named it
                 ):
                     row.pop(mark, None)
                     if holds:
@@ -537,7 +541,7 @@ async def rehydrate_field_layer_from_db(
     except ndvi_revision.NoReadyNativeAsset:
         raise
     except Exception as exc:  # noqa: BLE001
-        if required:
+        if required or confirmed:
             # Whatever stopped it, the store did not say that the day has no image.
             raise ConnectionError("raster lookup failed") from exc
         if logger:
@@ -555,15 +559,23 @@ async def resolve_field_layer(
     tenant_getter: Callable[[], str | None],
     logger: Any,
     object_store_module: Any,
+    confirmed: bool = False,
 ) -> dict[str, Any] | None:
     """Resolve a field layer with strict-date semantics: the store decides, memory only holds.
 
-    A copy in memory answers while the store still names its file, or while the store cannot be asked
-    (no database, an outage, no tenant to ask for): then with what this worker last knew. A store that
-    answers "none" is an answer: every copy it no longer holds is withdrawn here too.
+    A copy in memory answers while the store still names its file. A store that answers "none" is an
+    answer: every copy it no longer holds is withdrawn here too. While the store cannot be asked, what
+    this worker last knew is returned marked ``image_unconfirmed``: for looking at, never for a decision.
+
+    ``confirmed``: the caller decides on the answer, so only the store gives it; one that cannot be
+    asked raises ``ConnectionError``. Without a database, outside production, memory is the source.
     """
+    import db_persist
+    from raster_security_context import _ownership_source_expected
+
     internal = normalize_index(index)
     tenant_id = tenant_getter()
+    stored = _ownership_source_expected(db_persist)
     exact = bool(date and date != "latest")
     if exact:
         date = utc_day(date)
@@ -594,14 +606,19 @@ async def resolve_field_layer(
             logger=logger,
             object_store_module=object_store_module,
             **({"confirm_absence": True} if native or (mem is not None and tenant_id) else {}),
+            **({"confirmed": True} if confirmed and stored else {}),
         )
     except ndvi_revision.NoReadyNativeAsset:
         for day, row in copies():
             if not exact or day == date:
                 row["asset_status"] = "stale"
         return None
-    if durable is None:
-        return mem  # not an answer of the store
+    if durable is None:  # nothing for this tenant, or not an answer of the store
+        if stored and confirmed:
+            return None
+        if stored and mem is not None:
+            mem["image_unconfirmed"] = True
+        return mem
 
     # What this worker holds of the same product in another file was made before the file the store
     # names; a signed version beside a legacy one it names was rejected. Withdraw them, so a later
@@ -640,37 +657,43 @@ async def rvi_from_sar_cog(
     logger: Any,
     object_store_module: Any,
 ) -> float | None:
-    """Compute RVI from a dual-band SAR COG if one exists."""
-    layer = await resolve_field_layer(
-        field_id,
-        "rvi",
-        date,
-        layers=layers,
-        field_layers=field_layers,
-        tenant_getter=tenant_getter,
-        logger=logger,
-        object_store_module=object_store_module,
-    )
-    if layer is None:
+    """Compute RVI from the day's dual-band SAR COG, if one exists: the ``rvi`` layer, then ``sar``.
+
+    An image that cannot be read leaves the other to answer. With none to answer it raises
+    ``CogReadFailure``: None would read as a day without a radar image. The mean feeds decisions, so
+    a store that cannot be asked raises ``ConnectionError`` (``resolve_field_layer``).
+    """
+    unread = None
+    for index in ("rvi", "sar"):
         layer = await resolve_field_layer(
             field_id,
-            "sar",
+            index,
             date,
             layers=layers,
             field_layers=field_layers,
             tenant_getter=tenant_getter,
             logger=logger,
             object_store_module=object_store_module,
+            confirmed=True,
         )
-    if layer is None:
-        return None
+        if layer is None:
+            continue
+        try:
+            return _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
+        except CogReadFailure as exc:
+            unread = exc
+    if unread is not None:
+        raise unread
+    return None
+
+
+def _rvi_mean(field_id: str, path: str, logger: Any) -> float | None:
     try:
         import numpy as np
         import rasterio
         import sar_rvi
     except Exception:  # noqa: BLE001
         return None
-    path = object_store_module.to_gdal_path(layer["cog_url"])
     try:
         with rasterio.open(path) as src:
             if src.count < 2:
@@ -690,8 +713,8 @@ async def rvi_from_sar_cog(
             if src.nodata is not None:
                 vv = np.where(vv == src.nodata, np.nan, vv)
                 vh = np.where(vh == src.nodata, np.nan, vh)
-    except Exception:  # noqa: BLE001
-        return None
+    except Exception as exc:  # noqa: BLE001
+        raise CogReadFailure("radar image unreadable") from exc
     result = sar_rvi.compute_rvi(vv, vh, in_db=in_db)
     return result["rvi_mean"]
 

@@ -5,6 +5,7 @@ decision, may be made of it.
 """
 
 import asyncio
+import functools
 import sys
 from datetime import UTC, datetime, timedelta
 
@@ -153,6 +154,51 @@ async def named_unreadable(field, how="missing"):
     await refusal(series(field, latest=1, validated_ndvi=True), 503, UNREADABLE)
 
 
+async def tile(field, v=None):
+    return await fields.field_tile(field, 14, 10205, 7547, index="ndvi", date=DAY, v=v)
+
+
+async def undecided(field):
+    """The store cannot be asked: no decision is made of what this worker holds, or lacks."""
+    asked = [(prescription, DAY), (prescription, "latest"), (bundle,), (means,)]
+    asked += [(series,), (functools.partial(series, dates=DAY),)]  # what the platform reads
+    for ask, *day in [*asked, (change, OLDER, DAY)]:
+        await refusal(ask(field, *day), 503, "raster_lookup_failed")
+    with pytest.raises(HTTPException) as exc:  # by the owner's lookup, or by the images'
+        await series(field, latest=1, validated_ndvi=True)
+    assert exc.value.status_code == 503
+
+
+async def unconfirmed(field, mean):
+    """The store cannot be asked, and this worker holds an image of DAY: it is for looking at."""
+    await undecided(field)
+    for day in (DAY, "latest"):
+        shown = await grid(field, day)
+        assert shown["stats"]["mean"] == pytest.approx(mean) and shown["real_data"] is True
+        assert shown["image_unconfirmed"] is True
+        assert shown["indicator_product"]["quality_gate_passed"] is False
+    point = await pixel(field)
+    assert (point["value"], point["quality_reason"]) == (pytest.approx(mean), "image_unconfirmed")
+    described = await fields.field_tilejson(field, index="ndvi", date=DAY, v=None)
+    assert described["image_unconfirmed"] is True
+    answer = await tile(field, described["cache_version"])
+    assert answer.headers["X-Sahool-Tile-Unconfirmed"] == "1"
+    assert answer.headers["Cache-Control"] == "private, no-cache"
+
+
+async def confirmed_again(field, mean):
+    """The store answers: no mark is left on what it names."""
+    await healthy(field, mean)
+    for answer in (await grid(field), *(await series(field))["points"]):
+        assert "image_unconfirmed" not in answer
+    assert (await pixel(field))["quality_reason"] != "image_unconfirmed"
+    described = await fields.field_tilejson(field, index="ndvi", date=DAY, v=None)
+    assert "image_unconfirmed" not in described
+    answer = await tile(field, described["cache_version"])
+    assert "X-Sahool-Tile-Unconfirmed" not in answer.headers
+    assert "no-cache" not in answer.headers["Cache-Control"]
+
+
 async def withdrawn(field):
     """The store answers that DAY has no image: an older day is the latest, and DAY has none."""
     await refusal(prescription(field, DAY), 424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE")
@@ -241,6 +287,8 @@ def store(service, monkeypatch, tmp_path):
         return None
 
     async def dates(field, index, **kw):
+        if down:
+            raise ConnectionError("store down")
         return sorted({day for f, day in rows if f == field})
 
     async def owner(field, **kw):
@@ -293,7 +341,7 @@ def test_the_replaced_version_is_shown_and_never_decided_on(store, how, earlier)
         await check("replaced-f", "replaced-g", how)
         # The layer stays in memory for the time the store is down; what it is stays with it. TEST_ONLY
         store.down.append(True)
-        await refused_for_decisions("replaced-f")
+        await undecided("replaced-f")
         assert (await grid("replaced-f"))["successor_unreadable"] is True
         store.down.clear()
         files._write(newest, 0.7)
@@ -318,14 +366,15 @@ def test_the_worker_that_made_both_versions_knows_it_too(store):
         spoil(newest, "missing")
         await refused_for_decisions(field)
         store.down.append(True)
-        await refused_for_decisions(field)
+        await undecided(field)
         assert (await grid(field))["successor_unreadable"] is True
         # The newer version is withdrawn: the earlier one is the day's own again, in memory too. TEST_ONLY
         store.down.clear()
         store.withdraw(field, DAY)
         assert (await prescription(field, DAY))["real_data"] is True
         store.down.append(True)
-        assert (await prescription(field, DAY))["real_data"] is True
+        await undecided(field)
+        assert "successor_unreadable" not in await grid(field)
 
     asyncio.run(run())
 
@@ -377,8 +426,9 @@ def test_a_copy_in_memory_answers_only_while_the_store_names_its_file(store, how
         await named_unreadable(field, how)
         # Nor does the old value come back while the store is down. TEST_ONLY
         store.down.append(True)
+        await undecided(field)
         for day in (DAY, "latest"):
-            await refusal(prescription(field, day), 424, "RASTER_GRID_READ_FAILED")
+            await refusal(grid(field, day), 424, "RASTER_GRID_READ_FAILED")
         # Once the file is there again it is simply read, still without the store. TEST_ONLY
         files._write(path, 0.7)
         assert (await grid(field))["stats"]["mean"] == pytest.approx(0.7)
@@ -395,8 +445,8 @@ def test_a_copy_in_memory_answers_only_while_the_store_names_its_file(store, how
         store.down.clear()
         await withdrawn(field)
         store.down.append(True)
-        for asked in (prescription(field, DAY), grid(field)):
-            await refusal(asked, 424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE")
+        await undecided(field)
+        await refusal(grid(field), 424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE")
 
     asyncio.run(run())
 
@@ -415,10 +465,139 @@ def test_with_no_version_left_to_read_the_day_is_named_unreadable(store, how, ea
     asyncio.run(run())
 
 
-def test_the_mark_alone_refuses_a_product():
+@pytest.mark.parametrize("producer", ["legacy", "signed", "another"])
+def test_an_image_the_store_cannot_confirm_is_shown_and_never_decided_on(store, producer):
+    """It may have been withdrawn since: this worker has not heard, and cannot ask."""
+
+    async def run():
+        field = "replaced-outage"
+        store.down.append(True)
+        await undecided(field)  # with nothing in memory either, "no image" is not known. TEST_ONLY
+        store.down.clear()
+        store(field, OLDEST, 0.2, "oldest")
+        store(field, OLDER, 0.3, "older")
+        kind = "another/1" if producer == "another" else None
+        store(field, DAY, 0.4, "first", signed=producer == "signed", algorithm=kind)
+        await healthy(field, 0.4)
+        made_here(field)
+        for _ in (1, 2):
+            store.down.append(True)
+            await unconfirmed(field, 0.4)
+            store.down.clear()
+            await confirmed_again(field, 0.4)
+        # Withdrawn elsewhere, then the outage: the case the refusal is for.
+        store.withdraw(field, DAY)
+        store.down.append(True)
+        await unconfirmed(field, 0.4)
+        store.down.clear()
+        await withdrawn(field)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_without_a_configured_store_memory_is_the_source_outside_production(
+    service, monkeypatch, tmp_path, production
+):
+    """TEST_ONLY: a service with no database, as in development; in production it is an outage."""
+    path, field = tmp_path / "local.tif", "replaced-local"
+    files._write(path, 0.4)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "")
+    if production:
+        monkeypatch.setenv("SAHOOL_ENV", "production")
+
+    async def allowed(field, **kw):
+        return None
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allowed)
+    runtime._field_layers[field] = ["replaced-local-1"]
+    runtime._layers["replaced-local-1"] = dict(
+        field_id=field,
+        tenant_id=TENANT,
+        index="ndvi",
+        cog_url=path.as_uri(),
+        acquisition_date=DAY,
+        algorithm_version="another/1",
+        scene_id="s",
+        valid_pixel_ratio=0.9,
+    )
+
+    async def run():
+        if production:
+            await refusal(prescription(field, DAY), 503, "raster_lookup_failed")
+            await refusal(means(field), 503, "raster_lookup_failed")
+            assert (await grid(field))["image_unconfirmed"] is True
+        else:
+            assert (await prescription(field, DAY))["real_data"] is True
+            assert (await means(field))["ndvi"] == pytest.approx(0.4)
+            assert "image_unconfirmed" not in await grid(field)
+
+    asyncio.run(run())
+
+
+def test_without_a_tenant_to_ask_for_no_decision_rests_on_memory(store):
+    """A copy without an owner, for a caller without a tenant: the store holds no such row. TEST_ONLY"""
+
+    async def run():
+        field = "replaced-nobody"
+        store(field, DAY, 0.4, "own", algorithm="another/1")
+        await prescription(field, DAY)
+        made_here(field, tenant_id=None)
+        store.withdraw(field, DAY)
+        scope = security.REQ_TENANT.set(None)
+        try:
+            assert (await means(field))["ndvi"] is None
+            assert (await grid(field))["image_unconfirmed"] is True
+        finally:
+            security.REQ_TENANT.reset(scope)
+
+    asyncio.run(run())
+
+
+def test_only_what_the_store_replaced_is_withdrawn(store):
+    """The legacy file it names says nothing of another producer's image of the same observation."""
+
+    async def run():
+        field = "replaced-beside"
+        store(field, DAY, 0.4, "own")
+        await healthy_day(field)
+        made_here(field, algorithm_version="another/1", cog_url="file:///another.tif")
+        await healthy_day(field)
+        assert runtime._layers["replaced-job"]["asset_status"] == "ready"
+        # Its own producer's older file is replaced by the one named.
+        made_here(field, cog_url="file:///first.tif")
+        await healthy_day(field)
+        assert runtime._layers["replaced-job"]["asset_status"] == "stale"
+
+    async def healthy_day(field):
+        assert (await prescription(field, DAY))["field_mean"] == pytest.approx(0.4)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("producer", ["legacy", "signed", "another"])
+def test_a_native_image_is_described_by_the_store_and_another_by_its_maker(store, producer):
+    """The same file is named by both: a native one is proved by its row, not by a copy."""
+    kind = "another/1" if producer == "another" else None
+
+    async def run():
+        field = "replaced-same"
+        store(field, DAY, 0.4, "own", signed=producer == "signed", algorithm=kind)
+        await prescription(field, DAY)
+        made_here(field, cloud_pct=7.0)
+        layer = await runtime._resolve_field_layer(field, "ndvi", DAY)
+        copy = runtime._layers["replaced-job"]
+        assert (layer is copy) == (producer == "another")
+        assert layer["cloud_pct"] == (7.0 if producer == "another" else None)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("mark", ["successor_unreadable", "image_unconfirmed"])
+def test_the_mark_alone_refuses_a_product(mark):
     """Whatever the product claims of itself."""
     product = {"quality_gate_passed": True}
     answer = {"real_data": True, "indicator_product": product}
     assert raster_indicator_product.eligible_observation_product(answer) == product
-    answer["successor_unreadable"] = True
+    answer[mark] = True
     assert raster_indicator_product.eligible_observation_product(answer) is None

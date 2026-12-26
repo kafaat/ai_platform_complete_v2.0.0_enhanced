@@ -38,7 +38,7 @@ async def archived_days(
     بلا القاعدة يصبح الخطّ الزمنيّ فارغاً بعد إعادة التشغيل رغم وجود الصور. لا تُنشأ نقاط هنا.
 
     With ``required`` the store alone answers, and a store that does not answer is said so:
-    "no imagery" would advise a backfill. Otherwise the series goes on with what is cached.
+    "no imagery" would advise a backfill. Without a store the series goes on with what is cached.
     """
     seen: set[str] = set()
     for layer in () if required else cached_layers:
@@ -77,7 +77,7 @@ async def read_points(field_id, index, days, grid, latest, read, validated, befo
     async def point_of(day: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected, newest
         if not validated:
-            real = await read(field_id, index, day, grid)
+            real = await read(field_id, index, day, grid, confirmed=True)
             if real is not None:
                 return raster_field_runtime._timeseries_point(real, day)
             if raster_field_runtime.image_unreadable(field_id, index, day):
@@ -128,6 +128,18 @@ def no_grid(layer: dict | None) -> dict:
         "code": "RASTER_INDICATOR_PRODUCT_UNAVAILABLE",
         "message": "لا توجد شبكة مؤشر حقيقية موثقة لهذا الحقل/التاريخ",
     }
+
+
+def tile_state(layer: dict, day: str) -> dict:
+    """The headers of a tile that say which image it shows. A map draws a tile without reading them:
+    the TileJSON (``shown_state``) and the grid say the same in their answers."""
+    unconfirmed = {"X-Sahool-Tile-Unconfirmed": "1"} if layer.get("image_unconfirmed") else {}
+    return {"X-Sahool-Tile-Date": day, **unconfirmed}
+
+
+def shown_state(available: bool, layer: dict | None) -> dict:
+    unconfirmed = layer and layer.get("image_unconfirmed")
+    return {"available": available, **({"image_unconfirmed": True} if unconfirmed else {})}
 
 
 def unread_dates(field_id: str, index: str, missing: list[str]) -> dict:
