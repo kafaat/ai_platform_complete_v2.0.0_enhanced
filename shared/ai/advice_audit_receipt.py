@@ -733,13 +733,16 @@ def seal_body(body: dict[str, Any], carrier_key: str) -> dict[str, Any]:
     return {**body, carrier_key: {**carrier, RECEIPT_KEY: sign_configured_stamp(sealed)}}
 
 
-def _as_stored(payload: KeepsUndeclaredKeys, carrier_key: str) -> str:
-    """The record as decision-service would write it. It moves a typed provenance into the
-    decision value, so before and after that one step a record reads the same here."""
-    body = payload.model_dump(mode="json")
-    if provenance := body.pop("provenance", None):
-        body[carrier_key] = {**body[carrier_key], "decision_provenance": provenance}
-    return json.dumps(body, sort_keys=True)
+def _is_as_it_arrived(payload: KeepsUndeclaredKeys, carrier_key: str) -> bool:
+    """Is the record about to be stored the one that was sent? decision-service takes one step of
+    its own: it moves a typed provenance into the decision value."""
+    sent = type(payload).model_validate(payload.sent).model_dump(mode="json")
+    expected = [sent]
+    if provenance := sent.get("provenance"):
+        moved = {**sent[carrier_key], "decision_provenance": provenance}
+        expected.append({**sent, carrier_key: moved, "provenance": None})
+    stored = json.dumps(payload.model_dump(mode="json"), sort_keys=True)
+    return any(stored == json.dumps(body, sort_keys=True) for body in expected)
 
 
 def check_decision_receipt(payload: Any, carrier_key: str, *, tenant_id: str) -> AdviceCitation:
@@ -756,9 +759,8 @@ def check_decision_receipt(payload: Any, carrier_key: str, *, tenant_id: str) ->
     if citation.cited and os.getenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"):
         try:
             same = carrier[RECEIPT_KEY].get(BODY_DIGEST) == _body_digest(sent, carrier_key)
-            if same and isinstance(payload, KeepsUndeclaredKeys):  # what is stored is what was sent
-                arrived = type(payload).model_validate(sent)
-                same = _as_stored(arrived, carrier_key) == _as_stored(payload, carrier_key)
+            if same and isinstance(payload, KeepsUndeclaredKeys):
+                same = _is_as_it_arrived(payload, carrier_key)
         except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
             same = False  # what arrived is not a body the platform can have sealed
         if not same:

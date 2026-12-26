@@ -556,3 +556,7 @@ def test_the_seal_covers_the_record_that_is_stored(monkeypatch):
     refused(record, "decision_value", provenance=another)
     refused(record, "decision_value", provenance=None)
     refused(moved, "decision_value", provenance=another)
+    # The provenance inside the value counts beside the typed one as well.
+    for kept in (record, moved):
+        value = {**kept.decision_value, "decision_provenance": another.model_dump()}
+        refused(kept, "decision_value", decision_value=value)
