@@ -1,0 +1,58 @@
+name: A9 verify two fixed completion objects
+on:
+  push:
+    branches: [codex/a9-objects-ca78bd67]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.created && github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ca78bd6769dbedb6ae6a94526cbd87412e7284ee
+          persist-credentials: false
+          path: transport
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 5b41977387d8683623ce156e17719055e3d15dc8
+          persist-credentials: false
+          path: image
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: c26cde5cab807deac5b6ba7e4b35abbc2a2ce57b
+          persist-credentials: false
+          path: drone
+      - name: Verify fixed parents, bundles, trees and blobs
+        run: |
+          set -euo pipefail
+          verify_bundle() {
+            local dir=$1 parent=$2 tree=$3 commit=$4 blob=$5 digest=$6
+            local file="$PWD/transport/transfer/2130-2134/Completion_${parent:0:8}.bundle"
+            echo "$digest  $file" | sha256sum --check
+            test "$(git -C "$dir" rev-parse HEAD)" = "$parent"
+            git -C "$dir" bundle verify "$file"
+            git -C "$dir" fetch --no-tags "$file" "refs/heads/evidence/${parent:0:8}"
+            test "$(git -C "$dir" rev-parse FETCH_HEAD)" = "$commit"
+            test "$(git -C "$dir" show -s --format=%P "$commit")" = "$parent"
+            test "$(git -C "$dir" rev-parse "$commit^{tree}")" = "$tree"
+            test "$(git -C "$dir" rev-parse "$tree:execution-audit/generated/execution_dependency_audit.json")" = "$blob"
+            git -C "$dir" cat-file blob "$blob" > "$RUNNER_TEMP/$blob"
+          }
+          verify_bundle image 5b41977387d8683623ce156e17719055e3d15dc8 2c8c1b3fbab41947fe0199dcd18f7ccf9734a111 db2180114f00e19e4fbb5a923c11de030eccae66 28036495c6879d7ad00680befcaba2e7e9b8c97a 6b0847d5b847c54ecea485fe06220fb2849dcb938a762f0f92c4dbff7fcd1706
+          verify_bundle drone c26cde5cab807deac5b6ba7e4b35abbc2a2ce57b b1d308aa5be56e467a0bc9244476279a0d9eea74 fe5d807e45769cd9daa0c9714f0771ada6621421 75c09640c1c1f274df611eccb1823066b95d2492 8154e7fc9ccfb1416f2370e4c7fc53074cc1b8b60b26f89854c3e8a59ffc3deb
+      - name: Store only the two verified blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for blob in 28036495c6879d7ad00680befcaba2e7e9b8c97a 75c09640c1c1f274df611eccb1823066b95d2492; do
+            test "$(git hash-object "$RUNNER_TEMP/$blob")" = "$blob"
+            actual=$(base64 -w0 "$RUNNER_TEMP/$blob" | jq -Rs '{encoding:"base64",content:.}' | gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq .sha)
+            test "$actual" = "$blob"
+            echo "$actual"
+          done
