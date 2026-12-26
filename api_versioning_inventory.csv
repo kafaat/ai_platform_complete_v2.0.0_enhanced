@@ -629,7 +629,7 @@ sahool-platform,services/sahool-platform/api/routers/farms.py,105,GET,/api/v1/fa
 sahool-platform,services/sahool-platform/api/routers/farms.py,140,GET,/api/v1/farms/{farm_id}/fields,list_farm_fields,versioned
 sahool-platform,services/sahool-platform/api/routers/features.py,60,GET,/api/v1/features,get_features,versioned
 sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,604,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,versioned
-sahool-platform,services/sahool-platform/api/routers/field_completeness.py,55,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,versioned
+sahool-platform,services/sahool-platform/api/routers/field_completeness.py,56,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,533,POST,/api/v1/field-intelligence/analyze,field_intelligence_analyze,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,593,GET,/api/v1/field-intelligence/analyze/jobs/{job_id},field_intelligence_analyze_job_status,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,603,POST,/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel,field_intelligence_analyze_job_cancel,versioned
