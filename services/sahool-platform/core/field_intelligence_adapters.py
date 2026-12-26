@@ -264,7 +264,7 @@ def soil_signal_from_profile(profile) -> dict | None:
         if not isinstance(ec, dict):
             continue
         value = ec.get("value")
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if not _is_number(value, 0, math.inf):
             continue
         if ec.get("verification_required") is not False or not _is_ds_per_m(ec.get("unit")):
             continue
@@ -272,7 +272,18 @@ def soil_signal_from_profile(profile) -> dict | None:
         # a sensor's bulk EC (9 dS/m read as "critical" salinity) or a field meter is not ECe.
         if ec.get("selected_source") != "laboratory":
             continue
+        from core.salinity_policy import MAX_AGE_DAYS
+
+        # The profile may have been refreshed by a different analyte.
+        sampled = _instant(ec.get("observed_at"))
+        now = datetime.now(UTC)
+        current = (
+            sampled is not None
+            and sampled <= now
+            and (now.date() - sampled.date()).days < MAX_AGE_DAYS
+        )
         return {
+            "current": current,
             "ec_dsm": float(value),
             "sampled_at": ec.get("observed_at"),
             "source": "soil-service:/v1/fields/{field_id}/soil/profile",

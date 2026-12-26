@@ -299,3 +299,18 @@ def test_a_row_without_depth_is_not_bucketed_into_0_30():
     )
     assert snapshot.layers[0].properties["ph"].value == 7.2
     assert "nodepth" not in snapshot.evidence_ids
+
+
+@pytest.mark.parametrize("quality", ["accepted", "suspect", "uncalibrated"])
+def test_other_accepted_property_cannot_validate_lab_ec(quality):
+    snapshot = compose_snapshot(
+        tenant_id=TENANT,
+        field_id="f1",
+        observations=[
+            row(obs_id="lab-ph", prop="ph", value=7.0, source="laboratory"),
+            row(obs_id="lab-ec", prop="ec", value=9.0, source="laboratory", quality=quality),
+        ],
+    )
+    assert snapshot.quality_gate.passed
+    ec = snapshot.layers[0].properties["ec"]
+    assert ec.verification_required is (quality != "accepted")

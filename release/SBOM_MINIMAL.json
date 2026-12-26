@@ -25035,7 +25035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a615557cb5bed9f0ff8f2b36fb8efac6fdc0790105035100b52771421fed9e25"
+          "content": "a9aa91af1864bd6aef166334e811fc7f62128edcf00eb365cd7f78bb1335350d"
         }
       ],
       "name": "services/raster-service/layer_lookup.py",
@@ -25365,7 +25365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1a934038928bb6c52712169093bff0d2ad001174da3bf0ed9a2bba2bbcef32d0"
+          "content": "62961dad1ca3f12a82623da5465a2e30636c4b314babfdfb56b9a9ba4e257524"
         }
       ],
       "name": "services/raster-service/raster_indices_evidence.py",
@@ -26715,7 +26715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e7898f466a9f2b60cacc1da9bda6ccdce1f2faad9b3ef35c96f96a04e68a78c8"
+          "content": "bc587329b2ca29059a6a7f3fb1e023c6e45e56baac53309f620e0dced9a86ca6"
         }
       ],
       "name": "services/raster-service/test_indicator_observation_bundle.py",
@@ -29235,7 +29235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "afbbf4691a29db5fdafd263487623f3c0d007ac6448e692e08d8dbcf6d048e65"
+          "content": "d3beb671527aedd07131b497368f3eefeef9023f231fd2521dcb59dcdae8b2fa"
         }
       ],
       "name": "services/sahool-platform/api/evidence_policy.py",
@@ -34865,7 +34865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d837003ad8b9cf0e99df3d93bf129857ff9df21e0e8941d1e13c0caec2eb92dd"
+          "content": "b71f12f5775a93faa54cdc44bb5a2eab517f78fb6d4b0a6a2c15e502a201a3a0"
         }
       ],
       "name": "services/sahool-platform/core/field_intelligence_adapters.py",
@@ -34885,7 +34885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4add507e7d8ab93579d9ba34f6a5aed36e9cd65eae9f31710a1991c53416cccc"
+          "content": "9359934a9ff51e22942967e317b232869eeff2d05ae5b66fe3057b249da92033"
         }
       ],
       "name": "services/sahool-platform/core/field_intelligence_coordinator.py",
@@ -36619,6 +36619,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/_weather_service_routes.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f5f5af8e0406fe0ddb93253ca34ad7519712f7d77cb31686c72d3abe2d75f3ca"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_a9_signal_currency.py",
       "type": "file"
     },
     {
@@ -43245,7 +43255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "75436718cc6d85ad3cdfaa2e36b133c2297f938ea2ab7ae9adbb95921e6ff7f3"
+          "content": "d015ccc95d1b7f9bf2f402fe8282db7d5bb7d82aa04b19cc3d505f4dffb6ae4a"
         }
       ],
       "name": "services/soil-service/profile_composer.py",
@@ -43535,7 +43545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aef61d82e945236cd7967299870d8eead0871f15cbf53e06b459baedca3180d4"
+          "content": "b5f770e776295708a9cc46bd7bdb4538ed3ebf09e57c2c49259c572e9ca4b19b"
         }
       ],
       "name": "services/soil-service/test_canonical_soil_profile.py",

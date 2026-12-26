@@ -491,3 +491,17 @@ def test_a_share_below_the_limit_feeds_no_derived_truth_either(monkeypatch, inde
         own = {index: _seen(1, share)}
         _, state = _live_signals(monkeypatch, evidence=own, **{index: 0.4})
         assert (truth in state.operational_truths) is told
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", [10**400, -1, 101, "60", True, float("nan")])
+def test_bad_caller_cloud_keeps_measured_cloud(monkeypatch, bad):
+    signals, state = _live_signals(
+        monkeypatch,
+        ndvi=0.6,
+        cloud_cover=bad,
+        cloud_pct=99.0,
+        evidence={"ndvi": _cloudy(1, 4.0)},
+    )
+    assert signals["cloud_cover"].current
+    assert state.operational_truths["cloud_cover_pct"] == 4.0
