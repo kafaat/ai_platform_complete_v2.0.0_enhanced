@@ -1,0 +1,720 @@
+diff --git a/execution-audit/generated/execution_dependency_audit.json b/execution-audit/generated/execution_dependency_audit.json
+index 75c09640..074fb346 100644
+--- a/execution-audit/generated/execution_dependency_audit.json
++++ b/execution-audit/generated/execution_dependency_audit.json
+@@ -5,7 +5,7 @@
+ "runtime_verified":false,
+ "python_files_parsed":2514,
+ "route_handlers":1130,
+-"call_edges":159690,
++"call_edges":159703,
+ "registration_or_dynamic_import_edges":1216,
+ "unresolved_decorator_edges":2753,
+ "dead_code_candidates":709,
+@@ -258373,532 +258373,532 @@
+ "file":"services/raster-service/drone_quality.py",
+ "source":"is_drone",
+ "target":"get",
+-"line":62
++"line":67
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"is_drone",
+ "target":"get",
+-"line":62
++"line":67
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_marks",
+ "target":"str",
+-"line":72
++"line":77
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_marks",
+ "target":"strip",
+-"line":72
++"line":77
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_marks",
+ "target":"UUID",
+-"line":74
++"line":79
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_marks",
+ "target":"str",
+-"line":74
++"line":79
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_marks",
+ "target":"encode",
+-"line":77
++"line":82
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_marks",
+ "target":"hexdigest",
+-"line":77
++"line":82
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_marks",
+ "target":"join",
+-"line":77
++"line":82
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_marks",
+ "target":"sha256",
+-"line":77
++"line":82
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"remember_upload",
+ "target":"_marks",
+-"line":82
++"line":87
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"remember_upload",
+ "target":"makedirs",
+-"line":83
++"line":88
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"remember_upload",
+ "target":"_upload_mark",
+-"line":84
++"line":89
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"remember_upload",
+ "target":"join",
+-"line":84
++"line":89
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"remember_upload",
+ "target":"open",
+-"line":84
++"line":89
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"withdraw_upload",
+ "target":"_marks",
+-"line":91
++"line":96
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"withdraw_upload",
+ "target":"_upload_mark",
+-"line":91
++"line":96
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"withdraw_upload",
+ "target":"join",
+-"line":91
++"line":96
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"withdraw_upload",
+ "target":"replace",
+-"line":93
++"line":98
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"withdraw_upload",
+ "target":"time_ns",
+-"line":93
++"line":98
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"startswith",
+-"line":104
++"line":109
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"realpath",
+-"line":106
++"line":111
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"removeprefix",
+-"line":106
++"line":111
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"basename",
+-"line":107
++"line":112
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"fullmatch",
+-"line":107
++"line":112
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"_marks",
+-"line":110
++"line":115
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"listdir",
+-"line":110
++"line":115
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"getsize",
+-"line":113
++"line":118
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"_upload_mark",
+-"line":114
++"line":119
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"any",
+-"line":114
++"line":119
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"was_uploaded",
+ "target":"startswith",
+-"line":114
++"line":119
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_upload_mark",
+ "target":"getsize",
+-"line":118
++"line":123
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_upload_mark",
+ "target":"sha256",
+-"line":118
++"line":123
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_layer_key",
+ "target":"_key",
+-"line":126
++"line":131
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_layer_key",
+ "target":"get",
+-"line":127
++"line":132
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_layer_key",
+ "target":"get",
+-"line":127
++"line":132
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_layer_key",
+ "target":"get",
+-"line":127
++"line":132
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"fetch",
+ "target":"_layer_key",
+-"line":135
++"line":140
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"fetch",
+ "target":"is_drone",
+-"line":135
++"line":140
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"fetch",
+ "target":"fetchval",
+-"line":138
++"line":143
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"fetch",
+ "target":"list",
+-"line":140
++"line":145
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"fetch",
+ "target":"zip",
+-"line":140
++"line":145
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"fetch",
+ "target":"_key",
+-"line":142
++"line":147
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"fetch",
+ "target":"dict",
+-"line":142
++"line":147
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_refusal",
+ "target":"any",
+-"line":151
++"line":156
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_refusal",
+ "target":"get",
+-"line":151
++"line":156
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_refusal",
+ "target":"_hashed",
+-"line":162
++"line":170
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_refusal",
+ "target":"_unread",
+-"line":166
++"line":174
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"judged",
+ "target":"is_drone",
+-"line":172
++"line":180
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"judged",
+ "target":"_layer_key",
+-"line":176
++"line":184
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"judged",
+ "target":"get",
+-"line":176
++"line":184
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"judged",
+ "target":"to_thread",
+-"line":179
++"line":187
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"after_read",
+ "target":"get",
+-"line":192
++"line":200
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"after_read",
+ "target":"get",
+-"line":193
++"line":201
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"after_read",
+ "target":"is_drone",
+-"line":193
++"line":201
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"after_read",
+ "target":"_version",
+-"line":196
++"line":204
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"after_read",
+ "target":"_unread",
+-"line":198
++"line":206
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"carried",
+ "target":"is_drone",
+-"line":206
++"line":214
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"carried",
+ "target":"get",
+-"line":209
++"line":217
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"proof",
+ "target":"carried",
+-"line":214
++"line":222
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"proof",
+ "target":"get",
+-"line":214
++"line":222
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"proof",
+ "target":"get",
+-"line":215
++"line":223
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_unread",
+ "target":"isinstance",
+-"line":227
++"line":235
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_version",
+ "target":"version",
+-"line":233
++"line":241
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_version",
+ "target":"startswith",
+-"line":234
++"line":242
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_version",
+ "target":"open",
+-"line":237
++"line":245
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_version",
+ "target":"to_gdal_path",
+-"line":237
++"line":245
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_version",
+ "target":"len",
+-"line":238
++"line":246
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_version",
+ "target":"SideFiles",
+-"line":239
++"line":247
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_hashed",
+ "target":"_version",
+-"line":245
++"line":253
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_hashed",
+ "target":"move_to_end",
+-"line":248
++"line":256
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_hashed",
+ "target":"sha256",
+-"line":250
++"line":258
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_hashed",
+ "target":"_version",
+-"line":251
++"line":259
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_hashed",
+ "target":"OSError",
+-"line":252
++"line":260
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_hashed",
+ "target":"len",
+-"line":255
++"line":263
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/drone_quality.py",
+ "source":"_hashed",
+ "target":"popitem",
+-"line":256
++"line":264
+ },
+ {
+ "owner":"raster-service",
+@@ -343763,6 +343763,97 @@
+ },
+ {
+ "owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker",
++"target":"accepted_image",
++"line":1181
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker",
++"target":"readers",
++"line":1182
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker",
++"target":"set",
++"line":1182
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker",
++"target":"sql",
++"line":1183
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker",
++"target":"_geometry",
++"line":1190
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker",
++"target":"dumps",
++"line":1190
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker",
++"target":"sql",
++"line":1194
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker",
++"target":"_reason",
++"line":1196
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_without_matching_history_is_not_evidence",
++"target":"accepted_image",
++"line":1200
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_without_matching_history_is_not_evidence",
++"target":"sql",
++"line":1201
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_without_matching_history_is_not_evidence",
++"target":"_geometry",
++"line":1204
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_without_matching_history_is_not_evidence",
++"target":"dumps",
++"line":1204
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/test_drone_quality_record_pg.py",
++"source":"test_a_new_field_boundary_without_matching_history_is_not_evidence",
++"target":"_reason",
++"line":1206
++},
++{
++"owner":"raster-service",
+ "file":"services/raster-service/test_element84_vrt_containment_runtime.py",
+ "source":"_fail",
+ "target":"AssertionError",
