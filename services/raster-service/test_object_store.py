@@ -229,6 +229,10 @@ def test_operator_ca_precedence(monkeypatch):
     object_store.gdal_http_defaults()
     assert os.environ["GDAL_CURL_CA_BUNDLE"] == "worker.pem"
     monkeypatch.delenv("GDAL_CURL_CA_BUNDLE")
+    monkeypatch.setenv("CURL_CA_BUNDLE", "")  # set to nothing names no bundle
+    object_store.gdal_http_defaults()
+    assert os.environ["GDAL_CURL_CA_BUNDLE"] == "worker.pem"
+    monkeypatch.delenv("GDAL_CURL_CA_BUNDLE")
     monkeypatch.setenv("CURL_CA_BUNDLE", "curl.pem")
     object_store.gdal_http_defaults()
     assert os.environ["GDAL_CURL_CA_BUNDLE"] == "curl.pem"
