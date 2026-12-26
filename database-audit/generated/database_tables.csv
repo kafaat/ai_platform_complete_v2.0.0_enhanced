@@ -118,7 +118,7 @@ field_feature_store_candidate,v118_phase9_autonomous_farm_os.sql,124,True,True,T
 field_form_assignments,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_form_definitions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_form_versions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
-field_geometry_history,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,6,3
+field_geometry_history,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,8,3
 field_geometry_versions,v105_enterprise_imagery_best_practices.sql,110,True,True,True,True,True,,1,1,1,True,False,0,1
 field_indicators,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 field_irrigation_source_assignments,v214_field_irrigation_source_assignments.sql,218,True,True,True,True,True,,1,1,1,True,False,4,0
@@ -130,7 +130,7 @@ field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,
 field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,18,4
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,1,0
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,104,16
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,106,16
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -265,7 +265,7 @@ prescription_maps,v115_precision_agriculture_phase6.sql,121,True,True,True,True,
 prescriptions,v95_prescriptions.sql,100,True,True,True,True,True,,1,2,2,True,False,1,2
 processed_events,v93_processed_events.sql,98,False,False,False,False,False,,0,0,0,False,False,1,1
 processing_jobs,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,2,3
-raster_assets,v14_imagery_storage.sql,17,True,True,True,False,True,,1,1,1,False,True,24,17
+raster_assets,v14_imagery_storage.sql,17,True,True,True,False,True,,1,1,1,False,True,23,17
 raster_batch_jobs,v154_raster_product_identity_batch_leases.sql,159,True,True,True,True,True,,1,1,1,True,False,4,5
 raster_cache_invalidations,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,2,4
 raster_follow_up_requests,v236_raster_follow_up_requests.sql,232,True,True,True,True,True,,1,1,1,True,False,2,1
@@ -378,4 +378,4 @@ workflow_transitions,v9_odoo_bridge.sql,8,False,False,False,False,False,,0,0,0,F
 yield_map_ingestions,v215_yield_map_ingestion.sql,219,True,True,True,True,True,,1,1,1,True,False,1,2
 yield_map_records,v215_yield_map_ingestion.sql,219,True,True,True,True,True,,1,1,1,True,False,2,2
 yield_stability_maps,v115_precision_agriculture_phase6.sql,121,True,True,True,True,True,,1,1,1,True,False,0,0
-zonal_stats,v14_imagery_storage.sql,17,True,True,True,False,True,,1,1,1,False,True,2,0
+zonal_stats,v14_imagery_storage.sql,17,True,True,True,False,True,,1,1,1,False,True,0,0
