@@ -51,7 +51,8 @@ def _no_ec_candidates(monkeypatch):
 class _Conn:
     """conn وهميّ: imagery (NDVI) عبر fetchrow، tenant عبر fetchval، transaction لا-عمل."""
 
-    def __init__(self, *, ndvi_mean=None, ndvi_date=None):
+    def __init__(self, *, ndvi_mean=None, ndvi_date=None, image_date=None):
+        self._image_date = image_date
         self._ndvi = {"last_ndvi_mean": ndvi_mean, "last_ndvi_date": ndvi_date}
         self.executed = []
 
@@ -68,6 +69,8 @@ class _Conn:
     async def fetchval(self, sql, *a):
         if "FROM fields" in sql:
             return "t1"
+        if "SELECT last_image_date" in sql:
+            return self._image_date
         return None
 
     async def execute(self, sql, *a):
@@ -99,6 +102,28 @@ async def test_remote_sensing_honest_unavailable_when_absent(core_on_path):
     assert rs == {"available": False, "ndvi_mean": None, "ndvi_date": None, "source": None}
 
 
+@pytest.mark.asyncio
+async def test_the_age_of_an_ndvi_is_that_of_its_own_image(core_on_path):
+    """A newer image that was refused leaves the older value, which must not look fresh."""
+    from datetime import date, timedelta
+
+    from api.field_state_projection import recompute_field_state
+
+    today = date.today()
+    older = today - timedelta(days=40)
+    ages = {}
+    for name, conn in {
+        "refused": _Conn(ndvi_mean=0.62, ndvi_date=older, image_date=today),
+        "undated": _Conn(ndvi_mean=0.62, image_date=today),
+        "no_value": _Conn(ndvi_date=older, image_date=today),
+    }.items():
+        state = (await recompute_field_state(conn, "fld_1"))["state"]
+        ages[name] = state["inputs"]["ndvi_age_days"]
+    # An image without an approved value is no NDVI evidence, however new it is.
+    assert ages == {"refused": 40.0, "undated": None, "no_value": None}
+    assert (state["validity"], state["execution_mode"]) == ("insufficient", "human_review")
+
+
 def _patch_job_result(monkeypatch, result_payload):
     """P2 raster facade: ``_collect_ndvi_value`` يقرأ نتيجة المهمّة الفرعيّة عبر
     ``get_job_result`` (واجهة raster) بدل عميل httpx مُمرَّر. نُرقِّع الواجهة كما تستوردها
@@ -124,7 +149,11 @@ async def test_collect_ndvi_value_extracts_mean_from_subjob_result(core_on_path,
     ia = ImageryAutomation()
     tf = TrackedField(field_id="fld_1", bbox=[44.0, 15.0, 44.1, 15.1])
     calls = _patch_job_result(
-        monkeypatch, {"stats": {"mean": 0.62, "valid_pixels": 1500, "std": 0.1}}
+        monkeypatch,
+        {
+            "stats": {"mean": 0.62, "valid_pixels": 1500, "std": 0.1},
+            "evidence": {"sufficient": True},
+        },
     )
     await ia._collect_ndvi_value(tf, {"datetime": "2026-06-10T08:00:00Z"}, {"job_id": "jb1"})
     assert calls == ["jb1_ndvi"]
@@ -142,6 +171,36 @@ async def test_collect_ndvi_value_skips_when_no_valid_pixels(core_on_path, monke
     _patch_job_result(monkeypatch, {"stats": {"mean": 0.0, "valid_pixels": 0}})
     await ia._collect_ndvi_value(tf, {"datetime": "2026-06-10"}, {"job_id": "jb1"})
     assert tf.last_ndvi_mean is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "stated",
+    [
+        {"evidence": {"sufficient": False, "reasons": ["valid_pixel_share_below_minimum"]}},
+        {"evidence": {"sufficient": "true"}},
+        {"evidence": {}},
+        {"evidence": "sufficient"},
+        {},  # an older raster-service does not say
+    ],
+)
+async def test_an_image_that_is_not_approved_gives_no_value(core_on_path, monkeypatch, stated):
+    """One tenth of the field valid was enough for the mean to become the field's NDVI."""
+    from api import imagery_automation as mod
+
+    async def result(job_id, *, tenant_id=None):
+        return {"stats": {"mean": 0.55, "valid_pixels": 10, "nodata_pixels": 90}, **stated}
+
+    monkeypatch.setattr(mod, "get_job_result", result)
+    ia = mod.ImageryAutomation()
+    tf = mod.TrackedField(field_id="fld_1", bbox=[44.0, 15.0, 44.1, 15.1])
+    tf.last_ndvi_mean, tf.last_ndvi_date = 0.7, "2026-06-01"
+    image, body = {"datetime": "2026-06-10"}, {"job_id": "jb1"}
+    # Final, not to be asked again: the image will not become better.
+    assert await ia._collect_ndvi_value(tf, image, body) is True
+    assert await ia._collect_spectral_values(tf, image, body) is True
+    assert (tf.last_ndvi_mean, tf.last_ndvi_date) == (0.7, "2026-06-01")
+    assert (tf.last_ndmi_mean, tf.last_msi_mean) == (None, None)
 
 
 @pytest.mark.asyncio
@@ -164,3 +223,22 @@ def test_v54_migration_in_manifest_before_append_only():
     assert "v54_imagery_ndvi_value.sql" in lines
     assert lines.index("v54_imagery_ndvi_value.sql") < lines.index("v9_append_only_enforcement.sql")
     assert os.path.exists(os.path.join(ROOT, "migrations", "v54_imagery_ndvi_value.sql"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("age", [14, 15, None, -2, -1])
+async def test_only_current_ndvi_feeds_agronomic_truths(core_on_path, age):
+    from datetime import date, timedelta
+
+    from api.field_state_projection import recompute_field_state
+
+    today = date.today()
+    observed = None if age is None else today - timedelta(days=age)
+    conn = _Conn(ndvi_mean=0.62, ndvi_date=observed, image_date=today)
+    state = (await recompute_field_state(conn, "fld_1"))["state"]
+    # The stored measurement stays visible with its own date.
+    assert state["remote_sensing"]["ndvi_mean"] == 0.62
+    # It speaks for the crop of today under the same rule as ETc and the stress alert.
+    truths = state["agronomic"]["operational_truths"]
+    assert ("crop_vigor" in truths) is (age in (14, -1))
+    assert ("lai" in truths) is (age in (14, -1))

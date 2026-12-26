@@ -94,16 +94,24 @@ class ValidatedIndicatorProduct(BaseModel):
         return self
 
 
-def as_replaced(payload: dict[str, Any]) -> dict[str, Any]:
-    """An answer from the version that a newer image of its day replaced and that is read only
-    because the newer one cannot be: for looking at. Its product passes no gate, here or in the
-    services that read the answer."""
+# Why an answer may be looked at and not decided on: it is the version that a newer image of its day
+# replaced, read only because the newer one cannot be; or the catalogue could not be asked whether
+# the image still stands.
+FOR_VIEWING = ("successor_unreadable", "image_unconfirmed")
+
+
+def for_viewing(payload: dict[str, Any], mark: str) -> dict[str, Any]:
+    """The answer with its mark. Its product passes no gate, here or in the services that read it."""
     product = payload.get("indicator_product")
     if isinstance(product, dict):
-        reasons = [*(product.get("quality_gate_reasons") or []), "successor_unreadable"]
+        reasons = [*(product.get("quality_gate_reasons") or []), mark]
         product = {**product, "quality_gate_passed": False, "quality_gate_reasons": reasons}
         payload = {**payload, "indicator_product": product}
-    return {**payload, "successor_unreadable": True}
+    return {**payload, mark: True}
+
+
+def as_replaced(payload: dict[str, Any]) -> dict[str, Any]:
+    return for_viewing(payload, "successor_unreadable")
 
 
 def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
@@ -114,7 +122,7 @@ def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
     """
     if not isinstance(payload, dict) or payload.get("real_data") is not True:
         return None
-    if payload.get("successor_unreadable"):
+    if any(payload.get(mark) for mark in FOR_VIEWING):
         return None
     product = payload.get("indicator_product")
     if not isinstance(product, dict) or product.get("quality_gate_passed") is not True:
@@ -122,7 +130,12 @@ def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
     # Readers give a mask version only when the producer recorded that it was applied.
     provenance = product.get("provenance")
     mask = provenance.get("qa_mask_version") if isinstance(provenance, dict) else None
-    return None if refusal_reasons(payload, mask) else product
+    checks = dict(payload)
+    if isinstance(provenance, dict):
+        checks["source_format"] = provenance.get("source_format") or checks.get("source_format")
+    if checks.get("quality_score") is None:
+        checks["quality_score"] = product.get("quality_score")
+    return None if refusal_reasons(checks, mask) else product
 
 
 def _coerce_stats(raw: Any) -> IndicatorStats:
@@ -181,7 +194,10 @@ def from_grid_response(
         qscore = _maybe_float(payload.get("confidence"))
     prov = _coerce_provenance(provenance if provenance is not None else payload.get("provenance"))
     valid_ratio = _maybe_float(payload.get("valid_pixel_ratio")) if real else None
-    refused = refusal_reasons(payload, prov and prov.qa_mask_version) if real else []
+    checks = {**payload, "quality_score": qscore}
+    if prov and prov.source_format:
+        checks["source_format"] = prov.source_format
+    refused = refusal_reasons(checks, prov and prov.qa_mask_version) if real else []
     product = ValidatedIndicatorProduct(
         field_id=str(payload.get("field_id") or ""),
         index=str(payload.get("index") or ""),
@@ -230,6 +246,8 @@ def from_validated_raster_product(
             "index": index,
             "valid_pixel_ratio": valid_ratio,
             "field_coverage": vrp.get("field_coverage"),
+            "source_format": vrp.get("source_format"),
+            "quality_score": vrp.get("quality_score"),
             "cloud_pct": (vrp.get("pixel_qa") or {}).get("cloud_pct"),
         },
         (vrp.get("provenance") or {}).get("qa_mask_version"),

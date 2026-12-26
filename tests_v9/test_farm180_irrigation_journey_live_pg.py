@@ -1667,9 +1667,8 @@ async def test_one_decision_opens_the_valve_once_for_half_an_hour_at_most(farm):
     assert "execution_plan_already_exists" in json.dumps(again)
 
 
-async def test_a_zone_can_be_irrigated_but_never_settled(farm):
-    """FARM180-ZONE-RUN-NEVER-SETTLES-01: E is two zones, 30 and 20 ha. A plan for one zone
-    reserves and opens; its measured water is never booked, and the reservation stays held."""
+async def test_a_zone_without_area_never_reserves_or_opens(farm):
+    """FARM180-ZONE-RUN-NEVER-SETTLES-01: no area means no whole-field charge."""
     await farm.budget(SHARE_M3)
     zone = f"farm180-zone-{uuid.uuid4().hex[:8]}"
     for name in (zone, f"{zone}-b"):
@@ -1681,18 +1680,12 @@ async def test_a_zone_can_be_irrigated_but_never_settled(farm):
         )
     noon = _local_noon(1)
     _, req = await farm.prepared("E", mm=0.4, opened=noon, zones=[farm.fields["E"], zone])
-    answer = await farm.execute("E", req, zone=zone)
-    # 0.4 mm over the whole 50 ha, although the plan is for one zone: zones have no area here.
-    assert Decimal(answer["water_reservation"]["reserved_m3"]) == 200
-    assert await farm.dispatch() == 1
-    await farm.device_ack(req, noon)
-    await farm.closed("E", noon + 25 * MIN)
-    await farm.tick()
-    (item,) = [i for i in await farm.sweep() if i["command_id"] == req["command_id"]]
-    assert item["outcome"] == "unsettled" and item["reasons"] == ["PLAN_ZONE_AREA_UNKNOWN"]
-    assert await farm.booked(req) == []
-    used, reserved, _, _ = await farm.aquifer("E")
-    assert used == 0 and abs(reserved - 200) < ROUNDING
+    for named in (zone, None):
+        refused = await farm.execute("E", req, zone=named, expect=409)
+        assert "target_zone_mismatch" in json.dumps(refused)
+        assert await farm.dispatch() == 0
+        used, reserved, _, _ = await farm.aquifer("E")
+        assert used == reserved == 0
     # A plan for the zone alone does not even open the valve.
     _, alone = await farm.prepared("C", mm=0.3, opened=noon, zones=[zone])
     refused = await farm.execute("C", alone, zone=zone, expect=409)
@@ -2051,6 +2044,26 @@ async def test_an_old_proposal_does_not_come_back_with_its_balance(farm, monkeyp
         "water_ledger_day_already_requested"
     )
     assert await farm.dispatch() == 1
+
+
+@pytest.mark.parametrize("reserving", ["true", "false"])
+async def test_water_held_for_another_decision_stops_a_proposal_of_the_ledger(
+    farm, monkeypatch, reserving
+):
+    """The water is held for an ordinary decision, whose opening waits to be sent. Whether or not
+    the platform still reserves when the ledger's proposal is asked for, one opening is sent."""
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    now = dt.datetime.now(UTC)
+    _advice, ordinary = await farm.prepared("A", mm=A_DOSE_MM, opened=now - MIN)
+    proposal = await _authorized_proposal(farm)
+    await farm.execute("A", ordinary)
+    held = await farm.held_rows()
+    assert held > 0
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", reserving)
+    answer = await farm.execute("A", proposal, expect=409)
+    assert "AQUIFER_FIELD_WATER_ALREADY_HELD" in json.dumps(answer), answer
+    assert await farm.held_rows() == held and await farm.dispatch() == 1
 
 
 async def test_a_rejected_newest_proposal_is_no_promise_of_another(farm):

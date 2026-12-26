@@ -771,3 +771,32 @@ async def test_a_figure_the_record_does_not_accept_is_no_later_evidence(measured
     # It is refused before the reservation's log is read: there is no connection to read it with.
     outcome = {"aquifer_reservation_id": "0" * 32}
     assert await mod._measured_after_a_statement(None, "t", outcome, measured, quality) is None
+
+
+@pytest.mark.parametrize(
+    ("zones", "outer", "inner"),
+    [
+        (["f1", "north"], None, None),
+        (["f1", "north"], "north", None),
+        ([], "north", None),
+        ([], None, "north"),
+        (["f1", " f1 "], None, None),
+    ],
+)
+def test_unsettleable_zone_refused_before_any_water_write(zones, outer, inner):
+    command = {**OPEN, "payload": dict(OPEN["payload"])}
+    if outer:
+        command["zone_id"] = outer
+    if inner:
+        command["payload"]["zone_id"] = inner
+    with pytest.raises(mod.AutomaticReservationRefused, match="target_zone_mismatch"):
+        asyncio.run(
+            mod._hold_water(
+                None,
+                tenant_id=USER.tenant_id,
+                dispatch_authorization_id="a1",
+                request=_request(command),
+                plan={"field_id": "f1", "operation_type": "irrigation", "target_zone_ids": zones},
+                now=datetime.now(UTC),
+            )
+        )

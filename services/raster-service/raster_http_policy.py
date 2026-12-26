@@ -113,11 +113,17 @@ async def latest_points(dates: list[str], read_point, latest: int | None) -> lis
 
 
 def no_series(
-    field_id: str, index: str, dates: list[str], archived: int, rejected: int = 0
+    field_id: str,
+    index: str,
+    dates: list[str],
+    window: dict | None,
+    rejected: int = 0,
+    confirmed: bool = False,
 ) -> dict:
     """The honest empty answer. ``imagery_outside_window`` tells a caller that asked for a
     recent window that scenes exist but none is recent, which is not "never processed"; ``rejected`` counts the
-    observations read and refused as a current NDVI."""
+    observations read and refused as a current NDVI. ``absence_confirmed``: the store and every image
+    were read, and none waits for its publication, so a caller may withdraw a value it keeps; without it this answer proves nothing."""
     return {
         "field_id": field_id,
         "index": index,
@@ -125,7 +131,8 @@ def no_series(
         "real_data": False,
         "points": [],
         "requested_dates": dates,
-        "imagery_outside_window": archived > 0 and not dates,
+        "absence_confirmed": confirmed,
+        "imagery_outside_window": bool(window and window["archived_dates"]) and not dates,
         "note": "لا COG مقصوص للحقل في التواريخ المطلوبة — شغّل /process (لا قيم مؤشّر مخترعة)",
         **(
             {

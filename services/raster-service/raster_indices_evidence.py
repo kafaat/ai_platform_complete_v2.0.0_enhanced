@@ -42,6 +42,15 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
     coverage = payload.get("field_coverage")
     share = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
     reasons = []
+    quality = _number(payload.get("quality_score"))
+    if quality is not None and quality < MIN_QUALITY_SCORE:
+        reasons.append("quality_score_below_minimum")
+    # Drone imagery has no native QA mask. A numeric zero is not a recorded inspection.
+    if any(
+        str(payload.get(key) or "").lower() in {"drone", "drone_orthomosaic"}
+        for key in ("source_format", "satellite", "source", "provider")
+    ):
+        reasons.append("drone_inspection_unverified")
     if payload.get("index") not in RADAR_INDICES and cloud_is_unmasked(
         payload.get("cloud_pct"), mask
     ):
@@ -66,9 +75,9 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     field_ratio = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
     quality = _number(layer.get("quality_score"))
     reasons: list[str] = []
-    if quality is not None and quality < MIN_QUALITY_SCORE:
-        reasons.append("quality_score_below_minimum")
-    reasons += refusal_reasons(layer, layer.get("qa_mask_version"))
+    # A worker's own copy may name a mask that was asked for and never applied.
+    masked = layer.get("cloud_mask_applied") is True
+    reasons += refusal_reasons(layer, layer.get("qa_mask_version") if masked else None)
     if layer.get("successor_unreadable"):
         reasons.append("successor_unreadable")
     return {

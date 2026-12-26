@@ -110,6 +110,17 @@ describe('SatellitePage', () => {
     expect(st.compared.slice(-1)[0]).toEqual(['2026-02-10', '2026-03-10']);
   });
 
+  it('stops comparing a chosen date that is no longer on show', async () => {
+    st.ts = series(point('1-10', 0.4), point('2-10', 0.5), point('3-10', 0.6));
+    const page = () => <MemoryRouter><SatellitePage /></MemoryRouter>;
+    const { rerender } = render(page());
+    fireEvent.change(screen.getByLabelText(/من \(الأقدم\)/), { target: { value: '2026-02-10' } });
+    expect(st.compared.slice(-1)[0]).toEqual(['2026-02-10', '2026-03-10']);
+    st.ts = series(point('1-10', 0.4), point('2-10', 0.5, false), point('3-10', 0.6));
+    rerender(page());
+    expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-03-10']);
+  });
+
   it('measures the change of a date from the approved date before it', async () => {
     st.ts = series(point('1-10', 0.4), point('2-10', 0.1, false), point('3-10', 0.45));
     await show(<SatellitePage />);

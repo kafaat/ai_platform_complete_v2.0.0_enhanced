@@ -24,7 +24,7 @@ from typing import Annotated, ClassVar, Literal
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
-from api.api_models import ActivityCreateRequest, ActivitySummary
+from api.api_models import ActivityCreateRequest, ActivitySummary, KeepsUndeclaredKeys
 
 
 class FieldSummary(BaseModel):
@@ -607,7 +607,7 @@ def _finite_input(value):
 _Amount = Annotated[float, BeforeValidator(_finite_input), Field(ge=0, allow_inf_nan=False)]
 
 
-class ActivityWriteRequest(ActivityCreateRequest):
+class ActivityWriteRequest(KeepsUndeclaredKeys, ActivityCreateRequest):
     """جسم ``POST /api/v1/fields/{field_id}/activities`` (ACTIVITY-LIFECYCLE-CREATE-ONLY-01).
 
     بلا ``activity_id``: إنشاء كما كان (201، جسم ActivityCreateRequest حرفيّاً). مع

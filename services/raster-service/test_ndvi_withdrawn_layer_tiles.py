@@ -146,3 +146,30 @@ def test_withdrawn_layer_still_enforces_tenant_ownership_first(published_layer, 
     response = request_layer(fixture, path, tenant=FOREIGN)
     assert response.status_code == 403
     assert fixture.fetched == []
+
+
+@pytest.mark.parametrize(
+    ("layer", "asked"),
+    [
+        ({"cog_url": "file:///a.tif"}, "file:///a.tif"),
+        ({"raster_url": "file:///b.tif"}, "file:///b.tif"),
+        ({"cog_url": "file:///a.tif", "raster_url": "file:///b.tif"}, "file:///a.tif"),
+        ({"cog_url": "file:///a.tif", "tenant_id": None}, None),
+        ({}, None),
+    ],
+)
+def test_another_producers_layer_is_asked_for_under_the_file_it_names(monkeypatch, layer, asked):
+    """Under either key. One without a tenant or a file has no row, and is left alone."""
+    import raster_layer_publication as publication
+
+    files = []
+
+    async def row(_layer, sql, tenant, field, cog_uri):
+        assert (sql, tenant, field) == (publication._OWN_FILE, TENANT, FIELD)
+        files.append(cog_uri)
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    monkeypatch.setattr(publication, "_require_row", row)
+    layer = {"tenant_id": TENANT, "field_id": FIELD, "index": "ndmi", **layer}
+    asyncio.run(publication.require_native_layer_publication(layer, tenant_id=TENANT))
+    assert files == ([asked] if asked else [])

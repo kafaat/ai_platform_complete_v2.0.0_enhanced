@@ -319,11 +319,27 @@ def sensing_adapter(req) -> dict | None:
     )
     if not data:
         return None
-    # تمرير المؤشّرات المتاحة فقط (الغائب يُعلَن في المايسترو)
+    from core.agronomic_state_engine import MIN_FIELD_COVERAGE
+
+    # A legacy aggregate date or share must never vouch for a radar image. Keep
+    # legacy optical responses readable while rolling out per-index evidence.
+    evidence = data.get("evidence")
     out = {}
+    if isinstance(evidence, dict):
+        out["index_evidence"] = evidence
     for k in ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"):
-        if data.get(k) is not None:
-            out[k] = data[k]
+        if data.get(k) is None:
+            continue
+        if k == "rvi" or "evidence" in data:
+            item = evidence.get(k) if isinstance(evidence, dict) else None
+            if not isinstance(item, dict) or item.get("sufficient") is not True:
+                continue
+            share = item.get("field_valid_pixel_ratio")
+            if type(share) not in (int, float) or not MIN_FIELD_COVERAGE <= share <= 1:
+                continue
+            if k == "rvi" and not item.get("observed_at"):
+                continue
+        out[k] = data[k]
     out["resolution_m"] = data.get("resolution_m", 10.0)
     # Coverage of the field polygon by the presented values (raster ``field_valid_pixel_ratio``);
     # None when not measured. The grid-cell ``field_coverage`` counts the bounding box, so it

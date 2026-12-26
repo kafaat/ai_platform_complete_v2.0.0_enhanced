@@ -596,11 +596,12 @@ async def test_a_command_that_does_not_name_its_plan_could_never_be_settled(auto
     assert await _rows(ctx, authorization) == []
 
 
-async def test_a_zone_plan_resolves_its_field_from_the_owner_records(auto):
+async def test_a_zone_plan_still_needs_a_decision_field_for_settlement(auto):
     ctx = auto
     await _budget(ctx, "2500")
     authorization = ctx["owner"].authorize(None, target_zone_ids=[ctx["f1"]])
-    assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is False
+    assert await _refused(ctx, authorization) == (409, "target_zone_mismatch")
+    assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
 
 
 @pytest.mark.parametrize(

@@ -163,7 +163,7 @@ def test_from_validated_raster_product_pulls_quality_envelope():
         # Nothing records a check in place of the mask yet, so a drone image is refused too.
         (
             {"cloud_pct": None, "source": "drone_orthomosaic"},
-            ["cloud_not_accounted_for"],
+            ["drone_inspection_unverified", "cloud_not_accounted_for"],
         ),
         ({"cloud_pct": None, "index": "rvi"}, []),
         ({"field_coverage": {"valid_pixel_ratio": 0.6}}, []),

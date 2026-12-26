@@ -283,7 +283,7 @@ def test_warm_date_discovery_does_not_hide_another_workers_latest(monkeypatch):
 
     dates = []
 
-    async def grid(field, index, day, size):
+    async def grid(field, index, day, size, *, confirmed):
         dates.append(day)
         return {
             "field_id": field,
@@ -433,7 +433,7 @@ def test_local_ndvi_grid_reuse_binds_pixels_tenant_and_metadata(monkeypatch, tmp
             reads.append(True)
         return original(*args, **kwargs)
 
-    async def resolve(*args):
+    async def resolve(*args, **kwargs):
         return dict(layer)
 
     async def get(tenant="one"):

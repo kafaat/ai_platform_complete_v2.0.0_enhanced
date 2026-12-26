@@ -45,6 +45,7 @@ import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { acquisitionUtcDay } from '../lib/dates';
 import { changesBetweenApproved, isApproved } from '../lib/imageApproval';
 import { useLocation } from 'react-router';
+import UnreadableImages from '../components/UnreadableImages';
 
 // مبدّل الطبقات مدفوع بكتالوج المؤشّرات الخلفيّ (renderable=طبقة بلاطات مكانيّة)
 // لا بقائمة مُبرمَجة — مصدر حقيقة واحد للقابل للرسم (لا طبقة ميتة ولا مفقودة).
@@ -886,6 +887,7 @@ export default function SatellitePage() {
             لا توجد متوسّطات مؤشّر بعد — اضغط "تحليل الآن" لبدء تحليل صور Sentinel-2.
           </div>
         )}
+        {gridIndex === 'ndvi' && <UnreadableImages dates={tsData?.unreadable_dates} />}
       </div>
       )}
     </div>

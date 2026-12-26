@@ -924,6 +924,20 @@ async def _hold_water(
     from api.irrigation_source_binding import aquifer_allocation_blocker
 
     fields = await _plan_fields(conn, tenant_id, plan)
+    # Match the owner before holding any water. A label resolving to one parent
+    # does not supply the area needed to settle a sub-field opening.
+    if (
+        len(fields) == 1
+        and request.get("target_type") == "equipment"
+        and str(plan.get("operation_type") or "").strip().lower() == "irrigation"
+        and may_open_water(request.get("command_payload"))
+        and not automatic_run.whole_field_target(
+            plan.get("field_id"),
+            plan.get("target_zone_ids"),
+            _command_layers(request.get("command_payload")),
+        )
+    ):
+        raise AutomaticReservationRefused("target_zone_mismatch")
     planned_start, planned_end = (
         _instant(plan.get("planned_start")),
         _instant(plan.get("planned_end")),

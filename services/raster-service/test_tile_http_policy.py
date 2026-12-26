@@ -192,7 +192,7 @@ def _stub_timeseries(monkeypatch) -> list[str]:
 
     calls: list[str] = []
 
-    async def _grid(_fid, _index, date, _grid):
+    async def _grid(_fid, _index, date, _grid, *, confirmed):
         calls.append(date)
         return None
 

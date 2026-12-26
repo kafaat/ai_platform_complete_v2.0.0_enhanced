@@ -144,3 +144,56 @@ def test_sensing_adapter_uses_measured_cloud_and_polygon_coverage(monkeypatch):
     assert out["field_coverage"] == 0.9
     assert "ndvi" not in out
     assert out["evidence_insufficient_reasons"] == ["quality_score_below_minimum"]
+
+
+@pytest.mark.unit
+def test_live_radar_keeps_its_own_time_and_polygon_share(monkeypatch):
+    from types import SimpleNamespace
+
+    fic = _coordinator()
+    adapters = _load("fia_radar", "services/sahool-platform/core/field_intelligence_adapters.py")
+    req = SimpleNamespace(field_id="f", lat=15, lon=44, tenant_id="t")
+    optical = "2026-12-01T10:00:00Z"
+    radar = "2026-02-01T08:30:00Z"
+    data = {
+        "field_id": "f",
+        "real_data": True,
+        "ndvi": 0.30,
+        "rvi": 0.40,
+        "observed_at": optical,
+        "field_valid_pixel_ratio": 0.60,
+        "evidence": {
+            "ndvi": {"sufficient": True, "field_valid_pixel_ratio": 0.98, "observed_at": optical},
+            "rvi": {
+                "sufficient": True,
+                "field_valid_pixel_ratio": 0.60,
+                "observed_at": radar[:10],
+                "captured_at": radar,
+            },
+        },
+    }
+    monkeypatch.setattr(adapters, "get_indices_sync", lambda *a, **k: data)
+
+    def signals():
+        sensing = adapters.sensing_adapter(req)
+        collected = fic.CollectorResult(raw={"sensing": sensing})
+        return {s.source: s for s in fic.normalize_signals(collected)}
+
+    result = signals()
+    assert result["ndvi"].observed_at == optical
+    assert result["ndvi"].field_coverage == 0.98
+    assert result["rvi"].observed_at == radar
+    assert result["rvi"].field_coverage == 0.60
+    evidence = data["evidence"]["rvi"]
+    del evidence["captured_at"]
+    assert signals()["rvi"].observed_at == radar[:10]
+    evidence["sufficient"] = False
+    assert set(signals()) == {"ndvi"}
+    evidence["sufficient"] = True
+    for invalid in [None, False, 0.59, float("nan"), 1.1]:
+        evidence["field_valid_pixel_ratio"] = invalid
+        assert set(signals()) == {"ndvi"}
+    del data["evidence"]["rvi"]
+    assert set(signals()) == {"ndvi"}
+    del data["evidence"]
+    assert set(signals()) == {"ndvi"}

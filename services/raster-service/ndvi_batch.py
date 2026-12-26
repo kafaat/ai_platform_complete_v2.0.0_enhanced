@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from threading import Lock
 from typing import Annotated
@@ -41,10 +42,11 @@ WITH owners AS MATERIALIZED (
 )
 SELECT DISTINCT ON (o.fid, a.acquisition_date)
     o.fid, o.owned, a.acquisition_date, a.scene_id, a.cog_uri,
-    a.valid_pixel_ratio, a.coverage_ratio, a.cloud_pct,
+    a.valid_pixel_ratio, a.coverage_ratio, a.cloud_pct, a.quality_score, a.satellite AS source_format,
     a.geometry_revision, a.field_geometry_hash, a.algorithm_version,
-    a.provenance ->> 'field_coverage' AS field_coverage,
-    CASE WHEN a.provenance #>> '{stats,cloud_mask_applied}' = 'true'
+    CASE WHEN jsonb_typeof(a.provenance -> 'field_coverage') = 'object'
+         THEN a.provenance ->> 'field_coverage' END AS field_coverage,
+    CASE WHEN a.provenance #> '{stats,cloud_mask_applied}' = 'true'::jsonb
          THEN a.qa_mask_version END AS qa_mask_version
 FROM owners o
 LEFT JOIN raster_assets a
@@ -66,13 +68,18 @@ async def select_candidates(ids, tenant):
     if conn is None:
         raise HTTPException(503, "raster_store_unavailable")
     try:
+        return await candidates(conn, ids, tenant)
+    finally:
+        await conn.close()
+
+
+async def candidates(conn, ids, tenant):
+    try:
         now = datetime.now(UTC).date()
         await conn.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
         rows = await conn.fetch(_QUERY, ids, tenant, now - timedelta(days=45), now)
     except Exception as exc:
         raise HTTPException(503, "raster_lookup_failed") from exc
-    finally:
-        await conn.close()
     if {r["fid"] for r in rows} != set(ids) or any(r["owned"] is not True for r in rows):
         raise HTTPException(403, "field_ownership_required")
     grouped = {fid: [] for fid in ids}
@@ -99,6 +106,44 @@ async def select_candidates(ids, tenant):
 
 _summaries: OrderedDict[bytes, tuple] = OrderedDict()
 _summary_lock = Lock()
+# Prepared figures lie apart from the ones requests read: neither pushes the other out.
+_prepared: OrderedDict[str, tuple[bytes, dict[bytes, dict]]] = OrderedDict()
+_PREPARED_TENANTS = 16
+_reading: dict[bytes, tuple[Lock, int]] = {}  # images being read now, and how many need each
+_WAIT_SECONDS = 1.0
+
+
+@contextmanager
+def _one_reader(key):
+    """Requests that need the same unread image take turns, so that one opens it.
+
+    Nobody waits longer than ``_WAIT_SECONDS``: a reader that hangs on its disk must not hold the
+    few image threads with it. Whoever waited so long reads the image too.
+    """
+    if key is None:
+        yield
+        return
+    with _summary_lock:
+        turn, users = _reading.get(key) or (Lock(), 0)
+        _reading[key] = turn, users + 1
+    held = turn.acquire(timeout=_WAIT_SECONDS)
+    try:
+        yield
+    finally:
+        if held:
+            turn.release()
+        with _summary_lock:
+            turn, users = _reading.pop(key)
+            if users > 1:
+                _reading[key] = turn, users - 1
+
+
+def _live(key):
+    with _summary_lock:
+        if key in _summaries:
+            _summaries.move_to_end(key)
+            return dict(_summaries[key])
+    return None
 
 
 def _file_state(uri):
@@ -122,24 +167,12 @@ def _source_summary(layer, index, day, grid):
     raise OSError("asset replaced while it was read")
 
 
-def _read_summary(layer, index, day, grid):
-    """Cache only local, self-contained products after ownership and row selection."""
+def _measure(uri):
+    """The figures of the image's own pixels, and whether that one file is all they come from."""
     import indicator_grid
-    import layer_lookup
     import rasterio
-    from raster_security_context import REQ_TENANT
     from rasterio.enums import ColorInterp
 
-    uri = layer["cog_url"]
-    if not object_store.exists_locally(uri):
-        raise OSError("asset unavailable")
-    tenant = REQ_TENANT.get()
-    key = layer_lookup._local_cache_key(layer, index, day, grid, tenant)
-    if key is not None:
-        with _summary_lock:
-            if key in _summaries:
-                _summaries.move_to_end(key)
-                return dict(_summaries[key])
     with rasterio.open(object_store.to_gdal_path(uri)) as src:
         if src.crs is None:
             raise OSError("asset without georeferencing")
@@ -147,26 +180,49 @@ def _read_summary(layer, index, day, grid):
             # "No measurement" would let an older day answer for this one.
             raise OSError("asset with an unexpected band")
         stats = indicator_grid.source_pixel_stats(src, coalesce_small=True)
-        if src.driver != "GTiff" or len(src.files) != 1:
-            key = None
-    if stats["mean"] is None:
-        return None
-    # The key covers the directory too: another field's new file there forbids only the caching.
-    if key is not None and key == layer_lookup._local_cache_key(layer, index, day, grid, tenant):
-        with _summary_lock:
-            _summaries[key] = tuple(stats.items())
-            _summaries.move_to_end(key)
-            if len(_summaries) > 256:
-                _summaries.popitem(last=False)
-    return stats
+        return stats, src.driver == "GTiff" and len(src.files) == 1
+
+
+def _read_summary(layer, index, day, grid):
+    """Cache only local, self-contained products after ownership and row selection."""
+    import layer_lookup
+    from raster_security_context import REQ_TENANT
+
+    uri = layer["cog_url"]
+    if not object_store.exists_locally(uri):
+        raise OSError("asset unavailable")
+    tenant = REQ_TENANT.get()
+    key = layer_lookup._local_cache_key(layer, index, day, grid, tenant)
+    if key is not None and (found := _live(key)):
+        return found
+    ready = _prepared.get(tenant)
+    if ready:
+        found = ready[1].get(key or layer_lookup.stored_object_key(layer, index, day, grid, tenant))
+        if found:
+            return dict(found)
+    with _one_reader(key):
+        if key is not None and (found := _live(key)):
+            return found
+        stats, alone = _measure(uri)
+        if stats["mean"] is None:
+            return None
+        if (
+            key is not None
+            and alone
+            and key == layer_lookup._local_cache_key(layer, index, day, grid, tenant)
+        ):
+            with _summary_lock:
+                _summaries[key] = tuple(stats.items())
+                _summaries.move_to_end(key)
+                if len(_summaries) > 256:
+                    _summaries.popitem(last=False)
+        return stats
 
 
 def read_stats(layer, index, day, grid):
     """No map, downsampling or transformation. Keep the source pixel definition."""
     import layer_lookup
-    import raster_indicator_product
     import rasterio
-    from raster_validated_product import ProvenanceRecord
 
     try:
         stats = _source_summary(layer, index, day, grid)
@@ -174,14 +230,23 @@ def read_stats(layer, index, day, grid):
         if layer.get("_report_cog_io_failure"):
             raise layer_lookup.CogReadFailure(type(exc).__name__) from exc
         return None
-    if stats is None:
-        return None
+    return None if stats is None else measured(layer, index, day, stats)
+
+
+def measured(layer, index, day, stats):
+    """One image's figures with where they come from, as the checks of an observation need them."""
+    import raster_indicator_product
+    from raster_validated_product import ProvenanceRecord
+
     result = {
         "field_id": layer["field_id"],
         "date": layer["acquisition_date"],
         "index": index,
         "real_data": True,
         "stats": stats,
+        "source_format": layer.get("source_format"),
+        "quality_score": layer.get("quality_score"),
+        "grid_identity": {"geometry_revision": layer.get("geometry_revision")},
         "valid_pixel_ratio": layer.get("valid_pixel_ratio"),
         "coverage_ratio": layer.get("coverage_ratio"),
         "field_coverage": layer.get("field_coverage"),
@@ -201,27 +266,67 @@ def read_stats(layer, index, day, grid):
 
 
 def install_snapshot(tenant, secret, payload):
-    """Install verified rows at once. A read still recomputes the whole tenant-bound key."""
+    """Replace the tenant's prepared rows at once; 0 when these are the ones it already has.
+
+    A read still recomputes the whole tenant-bound key, so a changed image is read again.
+    """
+    import hashlib
+
     from geo_prepared import Snapshot
     from raster_security_context import REQ_TENANT
 
     if tenant != REQ_TENANT.get():
         raise ValueError("tenant context mismatch")
+    digest = hashlib.sha256(payload).digest()
+    with _summary_lock:
+        if tenant in _prepared and _prepared[tenant][0] == digest:
+            _prepared.move_to_end(tenant)
+            return 0
     ready = Snapshot(secret).restore(tenant, payload)
     if any(v != round(v, 4) for stats in ready.values() for v in stats.values()):
         raise ValueError("not native precision")
     with _summary_lock:
-        for key, stats in ready.items():
-            _summaries[key] = tuple(stats.items())
-            _summaries.move_to_end(key)
-        while len(_summaries) > 256:
-            _summaries.popitem(last=False)
+        _prepared[tenant] = digest, ready
+        _prepared.move_to_end(tenant)
+        if len(_prepared) > _PREPARED_TENANTS:
+            _prepared.popitem(last=False)
     return len(ready)
+
+
+def forget_snapshots(tenant=None):
+    """What the operator withdrew (one tenant), or everything when the reader closes."""
+    with _summary_lock:
+        _prepared.clear() if tenant is None else _prepared.pop(tenant, None)
+
+
+def prepared_entry(layer, known=(), blank=()):
+    """(key, figures, whether the image was opened) of one image for a snapshot.
+
+    Figures already ``known`` for this very image are kept; None: its pixels hold no measurement.
+    """
+    import layer_lookup
+    from raster_security_context import REQ_TENANT
+
+    args = (layer, "ndvi", layer["acquisition_date"], 16, REQ_TENANT.get())
+    key = layer_lookup._local_cache_key(*args)
+    stored = None if key else layer_lookup.stored_object_key(*args)
+    if not (key or stored):
+        raise ValueError("ineligible source")
+    key = key or stored
+    if key in blank:
+        return key, None, False
+    if key in known:
+        return key, known[key], False
+    stats, alone = _measure(layer["cog_url"])
+    if not stored and key != layer_lookup._local_cache_key(*args):
+        raise OSError("asset replaced while it was read")
+    if not alone:
+        raise ValueError("uncacheable source")
+    return key, stats if stats["mean"] is not None else None, True
 
 
 def export_snapshot(tenant, secret, layers):
     """For trusted preparation jobs, after the owner checks. Never accepts figures from a caller."""
-    import layer_lookup
     from geo_prepared import Snapshot
     from raster_security_context import REQ_TENANT
 
@@ -229,16 +334,9 @@ def export_snapshot(tenant, secret, layers):
         raise ValueError("invalid scope")
     entries = {}
     for layer in layers:
-        args = (layer, "ndvi", layer["acquisition_date"], 16)
-        key = layer_lookup._local_cache_key(*args, tenant)
-        if key is None:
-            raise ValueError("ineligible source")
-        stats = _source_summary(*args)
-        if not stats or key != layer_lookup._local_cache_key(*args, tenant):
+        key, stats, _ = prepared_entry(layer)
+        if stats is None:
             raise ValueError("unstable source")
-        with _summary_lock:
-            if key not in _summaries or dict(_summaries[key]) != stats:
-                raise ValueError("uncacheable source")
         entries[key] = stats
     return Snapshot(secret).build(tenant, entries)
 

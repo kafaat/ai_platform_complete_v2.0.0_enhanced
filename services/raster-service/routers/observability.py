@@ -17,7 +17,9 @@ import object_store
 import stac_search as stac_search_helpers
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse
-from layer_lookup import grid_from_cog, resolve_field_layer, rvi_from_sar_cog
+from field_series import UNREADABLE
+from layer_lookup import CogReadFailure, grid_from_cog, resolve_field_layer, rvi_from_sar_cog
+from raster_field_runtime import store_must_answer
 from raster_runtime_state import FIELD_LAYERS, JOBS, LAYERS
 from raster_security_context import REQ_TENANT, require_service_token
 from raster_settings import AGENT_TOKEN, EARTH_SEARCH_URL, UPLOAD_DIR
@@ -351,6 +353,8 @@ async def field_indices(
     from shared.gis.cloud_native_gis import parse_resolution_m
 
     requested = [i.strip() for i in indices.split(",") if i.strip()]
+    radar_names = raster_indices_evidence.RADAR_INDICES
+    requested = [i.lower() if i.lower() in radar_names else i for i in requested]
     observed_spacings: set[float | None] = set()
     out: dict = {
         "field_id": field_id,
@@ -361,38 +365,56 @@ async def field_indices(
         "resolution_m": None,
     }
     coverage_val = None
+    radar_observed_at = None
     for idx in requested:
         # rvi رادارية: تُحسب من COG ثنائي النطاق (VV/VH) لا band واحد
-        if idx == "rvi":
-            m = await rvi_from_sar_cog(
+        if idx in radar_names:  # ``sar`` names the image: its first band is power, not an index
+            with store_must_answer():
+                m, radar = await rvi_from_sar_cog(
+                    field_id,
+                    date,
+                    layers=LAYERS,
+                    field_layers=FIELD_LAYERS,
+                    tenant_getter=REQ_TENANT.get,
+                    logger=logger,
+                    object_store_module=object_store,
+                )
+            if radar is not None:
+                out.setdefault("evidence", {})[idx] = radar
+                if radar.get("unreadable"):
+                    out.setdefault("unavailable", {})[idx] = UNREADABLE
+                if not radar["sufficient"] and m is not None:
+                    out.setdefault("withheld_values", {})[idx] = m
+                    m = None
+            out[idx] = m
+            if m is not None:
+                observed_spacings.add(None)  # SAR helper returns a mean without grid metadata.
+                out["real_data"] = True
+                radar_observed_at = radar_observed_at or radar.get("observed_at")
+            continue
+        with store_must_answer():
+            layer = await resolve_field_layer(
                 field_id,
+                idx,
                 date,
                 layers=LAYERS,
                 field_layers=FIELD_LAYERS,
                 tenant_getter=REQ_TENANT.get,
                 logger=logger,
                 object_store_module=object_store,
+                confirmed=True,
             )
-            out["rvi"] = m
-            if m is not None:
-                observed_spacings.add(None)  # SAR helper returns a mean without grid metadata.
-                out["real_data"] = True
-            continue
-        layer = await resolve_field_layer(
-            field_id,
-            idx,
-            date,
-            layers=LAYERS,
-            field_layers=FIELD_LAYERS,
-            tenant_getter=REQ_TENANT.get,
-            logger=logger,
-            object_store_module=object_store,
-        )
-        real = grid_from_cog(layer, idx, date, 16, object_store) if layer is not None else None
+        try:
+            asked = layer and {**layer, "_report_cog_io_failure": True}
+            real = grid_from_cog(asked, idx, date, 16, object_store) if asked else None
+        except CogReadFailure:
+            real = None
+            out.setdefault("unavailable", {})[idx] = UNREADABLE
         if real is None:
             out[idx] = None
             continue
         evidence = raster_indices_evidence.assess_layer(layer)
+        evidence["observed_at"] = layer.get("acquisition_date") or real.get("date")
         out.setdefault("evidence", {})[idx] = evidence
         if not evidence["sufficient"]:
             # Withheld, not presented as usable: the measured mean stays visible beside its reasons.
@@ -414,11 +436,16 @@ async def field_indices(
             coverage_val = (
                 round(sum(v is not None for v in cells) / len(cells), 4) if cells else None
             )
+    out["observed_at"] = out["observed_at"] or radar_observed_at
     if len(observed_spacings) == 1:
         out["resolution_m"] = observed_spacings.pop()
     out["field_coverage"] = coverage_val
     evidence = out.get("evidence") or {}
-    clouds = [e["cloud_pct"] for e in evidence.values() if e["cloud_pct"] is not None]
+    clouds = [
+        e["cloud_pct"]
+        for i, e in evidence.items()
+        if i not in radar_names and e["cloud_pct"] is not None
+    ]
     out["cloud_pct"] = max(clouds) if clouds else None
     # Polygon-based coverage of the presented values (conservative minimum); the grid-cell
     # ``field_coverage`` above counts the bounding box and undercounts non-rectangular fields.
@@ -434,8 +461,12 @@ async def field_indices(
     out["evidence_insufficient_reasons"] = sorted(
         {r for e in evidence.values() for r in e["reasons"]}
     )
-    if out.get("withheld_values") and not out["real_data"]:
-        out["note"] = "evidence_insufficient: values withheld (low quality or field coverage)"
+    if evidence and not out["real_data"]:
+        out["note"] = "evidence_insufficient: no approved value, see the reasons"
+        if out.get("unavailable"):
+            out["note"] += f" ({UNREADABLE})"
+    elif out.get("unavailable") and not out["real_data"]:
+        out["note"] = f"{UNREADABLE}: an image exists and cannot be read"
     else:
         out["note"] = (
             None if out["real_data"] else "لا COG مقصوص للحقل — شغّل /process أوّلاً (لا قيم مخترعة)"
