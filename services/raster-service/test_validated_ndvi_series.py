@@ -1,0 +1,320 @@
+"""Verify QA is applied before selection and aggregation, not after latest=1."""
+
+import numpy as np
+import pytest
+import raster_field_runtime
+import rasterio
+from fastapi import HTTPException
+from raster_indicator_product import from_grid_response
+from raster_validated_product import ProvenanceRecord
+from rasterio.transform import from_origin
+from routers import fields
+
+TENANT = "00000000-0000-0000-0000-000000000001"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "gate",
+        "missing_pixels",
+        "scene",
+        "mean",
+        "coverage",
+        "identity",
+        "cloud",
+        "degraded",
+        "synthetic",
+        "other_ratio",
+    ],
+)
+async def test_validation_can_continue_to_older_observation(monkeypatch, failure):
+    seen = []
+
+    async def allow(field):
+        assert field == "f"
+
+    async def grid(field, index, day, size, *, required):
+        assert required
+        seen.append(day)
+        row = dict(
+            field_id=field,
+            index=index,
+            date=day,
+            real_data=True,
+            stats={"mean": 0.0},
+            valid_pixel_ratio=0.8,
+            coverage_ratio=1.0,
+        )
+        scene = "S2_" + day
+        if day == "2026-01-03":
+            if failure == "gate":
+                row["quality_gate_passed"] = False
+            elif failure == "missing_pixels":
+                del row["valid_pixel_ratio"]
+            elif failure == "scene":
+                scene = None
+            elif failure == "mean":
+                row["stats"]["mean"] = 17
+            elif failure == "coverage":
+                row["coverage_ratio"] = 0
+            elif failure == "cloud":
+                row["cloud_pct"] = 101
+            else:
+                row["field_id"] = "other"
+        if day == "2026-01-02":
+            row["date"] = "2026-01-03T01:00:00+03:00"
+        row["indicator_product"] = from_grid_response(
+            row, provenance=ProvenanceRecord(scene_id=scene)
+        )
+        if day == "2026-01-03" and failure == "other_ratio":
+            row["valid_pixel_ratio"] = 0.9  # not the share the product was measured on
+        elif day == "2026-01-03" and failure in ("degraded", "synthetic"):
+            row[failure] = True
+        return row
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    monkeypatch.setattr(fields, "_real_field_grid", grid)
+
+    async def get(dates, **kw):
+        return await fields.field_timeseries(
+            "f", index="ndvi", dates=dates, grid=16, validated_ndvi=True, **kw
+        )
+
+    days = "2026-01-01,2026-01-02,2026-01-03"
+    latest = await get(days, latest=1)
+    assert seen == ["2026-01-03", "2026-01-02"]
+    (point,) = latest["points"]
+    assert point["datetime"] == "2026-01-02" and point["mean"] == 0
+    assert point["quality_gate_passed"] is True
+    series = await get(days)
+    assert [p["datetime"] for p in series["points"]] == ["2026-01-01", "2026-01-02"]
+    failed = await get("2026-01-03")
+    assert failed["points"] == [] and failed["available"] is False
+    assert failed["reason"] == "NO_VALIDATED_NDVI_ASSET"
+
+
+@pytest.mark.asyncio
+async def test_validation_only_for_ndvi(monkeypatch):
+    async def allow(field):
+        pass
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    with pytest.raises(HTTPException) as e:
+        await fields.field_timeseries(
+            "f", index="ndmi", dates="2026-01-03", grid=16, validated_ndvi=True
+        )
+    assert e.value.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", [None, "valid_pixel_ratio", "scene_id"])
+async def test_a_stored_image_without_its_measurements_is_not_validated(
+    monkeypatch, tmp_path, missing
+):
+    """A real file through the real reader. The archive still shows it; the validated series, which
+    a decision may use, needs the share of valid pixels and the scene it was measured on."""
+    path = tmp_path / "ndvi.tif"
+    values = np.full((16, 16), 0.4, dtype="float32")
+    values[:4] = np.nan
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=16,
+        height=16,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32638",
+        transform=from_origin(500000, 1660000, 10, 10),
+        nodata=np.nan,
+    ) as target:
+        target.write(values, 1)
+    layer = {
+        "cog_url": f"file://{path}",
+        "acquisition_date": "2026-12-01",
+        "index": "ndvi",
+        "field_id": "f",
+        "tenant_id": TENANT,
+        "asset_status": "ready",
+        "geometry_revision": 1,
+        "scene_id": "S2A_x",
+        "valid_pixel_ratio": 0.75,
+    }
+    if missing:
+        layer[missing] = None
+
+    async def allow(field):
+        pass
+
+    async def resolve(*args):
+        return dict(layer)
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    monkeypatch.setattr(raster_field_runtime, "_resolve_field_layer", resolve)
+
+    async def points(validated):
+        answer = await fields.field_timeseries(
+            "f", index="ndvi", dates="2026-12-01", grid=16, validated_ndvi=validated
+        )
+        return [(p["mean"], p["valid_pixel_ratio"], p["scene_id"]) for p in answer["points"]]
+
+    stored = (0.4, layer["valid_pixel_ratio"], layer["scene_id"])
+    assert await points(False) == [stored]
+    assert await points(True) == ([] if missing else [stored])
+
+
+@pytest.mark.asyncio
+async def test_a_store_that_does_not_answer_is_not_a_field_without_imagery(monkeypatch):
+    """A real refused connection: the caller must retry, not order a backfill."""
+    import db_persist
+    import raster_security_context
+
+    async def allow(*args, **kw):
+        pass
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    monkeypatch.setattr(raster_security_context, "require_field_tenant", allow)
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    with pytest.raises(HTTPException) as e:
+        await fields.field_timeseries("f", index="ndvi", dates="", grid=16, validated_ndvi=True)
+    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
+    archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
+    assert archive["available"] is False
+    # Nor may a day whose own lookup failed be skipped: the one before it would pass for current.
+    with pytest.raises(HTTPException) as e:
+        await fields.field_timeseries(
+            "f", index="ndvi", dates="2026-12-01,2026-12-20", grid=16, latest=1, validated_ndvi=True
+        )
+    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
+    archive = await fields.field_timeseries("f", index="ndvi", dates="2026-12-01", grid=16)
+    assert archive["available"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_batch_whose_predecessor_lookup_fails_is_not_an_older_day(monkeypatch, tmp_path):
+    """The newest signed image is gone and the store no longer answers what preceded it."""
+    import db_persist
+    import field_series
+    import ndvi_batch
+    import ndvi_revision
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    layer = {
+        "tenant_id": "t",
+        "field_id": "f",
+        "index": "ndvi",
+        "algorithm_version": ndvi_revision.SIGNED_NATIVE,
+        "signed_ndvi_verified": True,
+        "acquisition_date": "2026-12-20",
+        "cog_url": (tmp_path / "gone.tif").as_uri(),
+    }
+
+    async def candidates(ids, tenant):
+        return {"f": [layer]}
+
+    monkeypatch.setattr(ndvi_batch, "select_candidates", candidates)
+    with pytest.raises(HTTPException) as e:
+        await ndvi_batch.observe(
+            ["f"], "t", raster_field_runtime.read_resolved_grid, field_series.validated_ndvi_point
+        )
+    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
+
+
+@pytest.mark.asyncio
+async def test_a_failed_lookup_is_told_only_to_who_asked(monkeypatch):
+    """Maps and archives go on without the store; whoever must know is told at every lookup."""
+    import db_persist
+    import layer_lookup
+    import ndvi_revision
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+
+    async def restore(date="2026-12-20", **asked):
+        return await layer_lookup.rehydrate_field_layer_from_db(
+            "f",
+            "ndvi",
+            date,
+            layers={},
+            field_layers={},
+            tenant_getter=lambda: "t",
+            logger=raster_field_runtime.logger,
+            object_store_module=raster_field_runtime.object_store,
+            **asked,
+        )
+
+    assert await db_persist.fetch_latest_asset("f", "ndvi", tenant_id="t") is None
+    assert await restore() is None
+    with pytest.raises(ConnectionError):
+        await restore(required=True)
+
+    # The store names an image whose file is gone, then stops answering what preceded it.
+    fetch, asked = db_persist.fetch_latest_asset, []
+
+    async def once(*args, **kw):
+        asked.append(kw)
+        if len(asked) % 2 == 0:
+            return await fetch(*args, **kw)
+        return {
+            "cog_url": "file:///nowhere/gone.tif",
+            "acquisition_date": "2026-12-20",
+            "algorithm_version": ndvi_revision.SIGNED_NATIVE,
+        }
+
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", once)
+    assert await restore() is None
+    assert [bool(kw.get("unreadable_signed_uri")) for kw in asked] == [False, True]
+    # Whoever must know gets the image named, for the reader to say that it is gone.
+    assert (await restore(required=True))["cog_url"] == "file:///nowhere/gone.tif"
+
+    async def refuses(*args, **kw):
+        raise ConnectionError("the object store")
+
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", refuses)
+    assert await restore() is None
+
+
+@pytest.mark.asyncio
+async def test_a_single_series_whose_predecessor_lookup_fails_is_not_an_older_day(
+    monkeypatch, tmp_path
+):
+    """The newest signed image cannot be read, and the store no longer answers what preceded it."""
+    import db_persist
+    import layer_lookup
+    import ndvi_revision
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    restore = layer_lookup.rehydrate_field_layer_from_db
+    layer = {
+        "field_id": "f",
+        "index": "ndvi",
+        "algorithm_version": ndvi_revision.SIGNED_NATIVE,
+        "signed_ndvi_verified": True,
+        "acquisition_date": "2026-12-20",
+        "cog_url": (tmp_path / "gone.tif").as_uri(),
+    }
+
+    async def newest(*args, **kw):
+        return await restore(*args, **kw) if kw.get("unreadable_signed_uri") else layer
+
+    monkeypatch.setattr(layer_lookup, "rehydrate_field_layer_from_db", newest)
+    with pytest.raises(ConnectionError):
+        await raster_field_runtime._real_field_grid("f", "ndvi", "2026-12-20", 16, required=True)
+
+
+@pytest.mark.asyncio
+async def test_a_fault_of_the_program_is_not_told_as_a_failed_lookup(monkeypatch):
+    import field_series
+    import ndvi_batch
+
+    async def candidates(ids, tenant):
+        return {"f": [{"acquisition_date": "2026-12-20"}]}
+
+    async def broken(*args, **kw):
+        raise TypeError("a fault of the program")
+
+    monkeypatch.setattr(ndvi_batch, "select_candidates", candidates)
+    with pytest.raises(ExceptionGroup) as e:
+        await ndvi_batch.observe(["f"], "t", broken, field_series.validated_ndvi_point)
+    assert e.value.subgroup(TypeError)

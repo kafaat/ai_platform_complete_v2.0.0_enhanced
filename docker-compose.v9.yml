@@ -1416,6 +1416,8 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       RASTER_SERVICE_URL: http://sahool-raster-service:8001
       INDICATORS_SERVICE_URL: http://sahool-indicators-service:8000
+      # Off by default; on only after RASTER_NDVI_BATCH_READ (alone it answers 503).
+      VEGETATION_NDVI_BATCH_READ: ${VEGETATION_NDVI_BATCH_READ:-0}
       VEGETATION_PREFER_CANONICAL_OBSERVATIONS: "1"
       VEGETATION_CANONICAL_SHADOW: "1"
       # W1-20: field-management-service (owner of field_tasks) stores the anomaly's ground-scouting
@@ -1763,6 +1765,10 @@ services:
       SAHOOL_ENV: ${SAHOOL_ENV:-production}
       SAHOOL_ALLOW_HS256_IN_PROD: ${SAHOOL_ALLOW_HS256_IN_PROD:-false}
       RASTER_ACTIVATION_GATE_ENFORCE: ${RASTER_ACTIVATION_GATE_ENFORCE:-0}
+      RASTER_NDVI_BATCH_READ: ${RASTER_NDVI_BATCH_READ:-0}
+      RASTER_READ_POOL_SIZE: ${RASTER_READ_POOL_SIZE:-0}
+      RASTER_NDVI_SNAPSHOT_DIR: ${RASTER_NDVI_SNAPSHOT_DIR:-}
+      RASTER_NDVI_SNAPSHOT_KEY_FILE: ${RASTER_NDVI_SNAPSHOT_KEY_FILE:-}
       ACTIVATION_ENVIRONMENT_ID: ${ACTIVATION_ENVIRONMENT_ID:-default}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       RASTER_UPLOAD_DIR: /data/rasters

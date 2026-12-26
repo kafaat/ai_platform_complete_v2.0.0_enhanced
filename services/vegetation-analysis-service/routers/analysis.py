@@ -13,6 +13,7 @@ import asyncio
 from datetime import date, timedelta
 
 import main
+import vegetation_runtime
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 router = APIRouter()
@@ -56,6 +57,8 @@ async def timeseries(
     real, reason = await main._real_timeseries_from_raster(
         field_id, "ndvi", days, tenant_id=tenant_id
     )
+    if real is not None and not real.get("points"):
+        real, reason = None, "NO_VALIDATED_NDVI_ASSET"
     if real is None:
         if main.VEGETATION_REAL_ONLY:
             raise HTTPException(424, detail=main._ndvi_unavailable_detail(field_id, reason))
@@ -79,6 +82,8 @@ async def timeseries(
         "monthly_composite": real.get("monthly_composite", []),
         "trend": real.get("trend"),
         "anomalies": real.get("anomalies", []),
+        # Days whose image could not be read: a gap in the curve, not a day without imagery.
+        "unreadable_dates": [d for d in real.get("unreadable_dates") or [] if isinstance(d, str)],
         "data_source": "raster-service",
         "real_data": True,
         "available": True,
@@ -159,11 +164,19 @@ async def all_fields(token: str = Depends(main.security)):
     # كلّ حقل يستدعي raster-service (HTTP، مهلة 15s)؛ الحلقة التسلسليّة تعني N جولات
     # متتابعة (أسوأ حالة N×15s). نُجريها بتزامن محدود (Semaphore=8) — نفس النتائج، زمن
     # جدار = أبطأ سلسلة لا مجموعها. الترتيب محفوظ عبر zip مع القائمة المُصفّاة.
-    valid = [
-        (fid, item)
-        for item in catalog
-        if (fid := str(item.get("id") or item.get("field_id") or "").strip())
-    ]
+    valid = []
+    for item in catalog:
+        primary, alternate = item.get("id"), item.get("field_id")
+        raw = primary or alternate
+        if vegetation_runtime.VEGETATION_NDVI_BATCH_READ:
+            if item.get("tenant_id", tenant_id) != tenant_id or (
+                primary is not None and alternate is not None and primary != alternate
+            ):
+                raise HTTPException(502, "field_catalog_identity_mismatch")
+            if not isinstance(raw, str) or not raw or raw != raw.strip():
+                raise HTTPException(502, "invalid_catalog_field")
+        if fid := str(raw or "").strip():
+            valid.append((fid, item))
     _sem = asyncio.Semaphore(8)
 
     async def _observe(fid: str):
@@ -171,7 +184,16 @@ async def all_fields(token: str = Depends(main.security)):
             observed, _reason = await main._current_ndvi_from_raster(fid, tenant_id=tenant_id)
             return observed
 
-    observed_all = await asyncio.gather(*[_observe(fid) for fid, _ in valid])
+    if vegetation_runtime.VEGETATION_NDVI_BATCH_READ:
+        observed_all = await vegetation_runtime.current_ndvi_batch(
+            [fid for fid, _ in valid], tenant_id
+        )
+    else:
+        async with vegetation_runtime.raster_batch(tenant_id):
+            # Wait for the children, including cancellations, before closing the pool.
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(_observe(fid)) for fid, _ in valid]
+            observed_all = [task.result() for task in tasks]
     fields_out = []
     for (fid, item), observed in zip(valid, observed_all, strict=True):
         value = observed.get("value") if observed else None

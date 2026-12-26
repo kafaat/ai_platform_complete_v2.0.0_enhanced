@@ -9,8 +9,10 @@ keeps public ``main._*`` compatibility wrappers small while avoiding importing
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable
 from math import isfinite
+from threading import Lock
 from typing import Any
 
 import ndvi_revision
@@ -40,14 +42,20 @@ def display_index(index: str | None) -> str:
     return key
 
 
-def _finite_rank(value: Any, *, lower_is_better: bool = False) -> float:
+def _finite_rank(value: Any) -> float:
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):
         return float("-inf")
     if not isfinite(number):
         return float("-inf")
-    return -number if lower_is_better else number
+    return number
+
+
+def _cloud_rank(value: Any) -> float:
+    """Less cloud ranks higher; a figure that is no percentage ranks with an unknown one."""
+    cloud = _finite_rank(value)
+    return -cloud if type(value) is not bool and 0 <= cloud <= 100 else float("-inf")
 
 
 def find_field_layer(
@@ -138,7 +146,7 @@ def find_field_layer(
         created = utc_instant(layer.get("created_at"))
         return (
             _finite_rank(layer.get("quality_score")),
-            _finite_rank(layer.get("cloud_pct"), lower_is_better=True),
+            _cloud_rank(layer.get("cloud_pct")),
             created is not None,
             created,
         )
@@ -150,12 +158,69 @@ class CogReadFailure(RuntimeError):
     """I/O/decode failed; distinct from reading valid all-NoData pixels."""
 
 
+def _local_cache_key(layer, index, date, grid, tenant):
+    """Only small, single-file, versioned field products. Called off the ASGI loop."""
+    import hashlib
+    import json
+    import os
+    import stat
+
+    uri = layer.get("cog_url", "")
+    if not (
+        tenant
+        and tenant == layer.get("tenant_id")
+        and layer.get("field_id")
+        and index == layer.get("index") == "ndvi"
+        and grid <= 16
+        and layer.get("asset_status") == "ready"
+        and layer.get("scene_id")
+        and layer.get("algorithm_version")
+        and type(layer.get("geometry_revision")) is int
+        and isinstance(uri, str)
+        and uri.startswith("file:///")
+        and uri.endswith(".tif")
+    ):
+        return None
+    path = uri[7:]
+    if path.startswith(("/vsi", "//")):
+        return None
+    try:
+        meta = os.lstat(path)
+        if not stat.S_ISREG(meta.st_mode) or not 0 < meta.st_size <= 1024 * 1024:
+            return None
+        # A newly created sidecar invalidates a prior self-contained TIFF.
+        parent = os.stat(os.path.dirname(path))
+        fingerprint = (
+            parent.st_dev,
+            parent.st_ino,
+            parent.st_mtime_ns,
+            meta.st_dev,
+            meta.st_ino,
+            meta.st_ctime_ns,
+            meta.st_mtime_ns,
+        )
+        descriptor = json.dumps([layer, date, grid, fingerprint], sort_keys=True, allow_nan=False)
+        with open(path, "rb") as stream:
+            payload = stream.read(meta.st_size + 1)
+        if len(payload) != meta.st_size:
+            return None
+        return hashlib.sha256(descriptor.encode() + b"\0" + payload).digest()
+    except (OSError, ValueError, TypeError, OverflowError):
+        return None
+
+
+_local_grids: OrderedDict[bytes, bytes] = OrderedDict()
+_grid_lock = Lock()
+
+
 def grid_from_cog(
     layer: dict[str, Any],
     index: str,
     date: str,
     grid: int,
     object_store_module: Any,
+    *,
+    cache_tenant: str | None = None,
 ) -> dict[str, Any] | None:
     """Read a COG and downsample it to a classified grid.
 
@@ -171,10 +236,22 @@ def grid_from_cog(
     except Exception:  # noqa: BLE001
         return None
 
+    import json
+
+    key = _local_cache_key(layer, index, date, grid, cache_tenant)
+    if key is not None:
+        with _grid_lock:
+            cached = _local_grids.get(key)
+            if cached is not None:
+                _local_grids.move_to_end(key)
+        if cached is not None:
+            return json.loads(cached)
     cog_url = layer["cog_url"]
     path = object_store_module.to_gdal_path(cog_url)
     try:
         with rasterio.open(path) as src:
+            if key and (src.driver != "GTiff" or len(src.files) != 1):
+                key = None
             thermal_unit = None
             if index == "lst":
                 from shared.contracts.remote_sensing.thermal import observation_unit
@@ -214,11 +291,9 @@ def grid_from_cog(
                 bbox = list(transform_bounds(src.crs, "EPSG:4326", *src.bounds))
             else:
                 bbox = list(src.bounds)
-    except (OSError, rasterio.errors.RasterioError) as exc:
+    except Exception as exc:  # noqa: BLE001
         if layer.get("_report_cog_io_failure"):
             raise CogReadFailure(type(exc).__name__) from exc
-        return None
-    except Exception:  # noqa: BLE001
         return None
 
     if not np.isfinite(arr).any():
@@ -292,6 +367,16 @@ def grid_from_cog(
         and result["indicator_product"].get("quality_gate_passed") is True
     ):
         result["signed_ndvi_verified"] = True
+    if key is not None and key == _local_cache_key(layer, index, date, grid, cache_tenant):
+        try:
+            encoded = json.dumps(result, allow_nan=False).encode()
+        except (ValueError, TypeError, OverflowError):
+            return result
+        if len(encoded) <= 32768:
+            with _grid_lock:
+                _local_grids[key] = encoded
+                if len(_local_grids) > 256:
+                    _local_grids.popitem(last=False)
     return result
 
 
@@ -307,8 +392,14 @@ async def rehydrate_field_layer_from_db(
     object_store_module: Any,
     unreadable_signed_uri: str | None = None,
     confirm_absence: bool = False,
+    required: bool = False,
 ) -> dict[str, Any] | None:
-    """Restore a COG layer from ``raster_assets`` into in-memory layer maps."""
+    """Restore a COG layer from ``raster_assets`` into in-memory layer maps.
+
+    ``required``: a lookup that could not be made raises ``ConnectionError``; None then means that
+    the store answered and holds no such layer. A file missing on this host is then left to the
+    reader, which names it unreadable instead of passing the day over.
+    """
     try:
         import db_persist
 
@@ -320,12 +411,13 @@ async def rehydrate_field_layer_from_db(
         )
         if confirm_absence:
             extra["confirm_absence"] = True
+        demand = {"required": True} if required else {}
         asset = await db_persist.fetch_latest_asset(
-            field_id, internal, date, tenant_id=tenant_id, **extra
+            field_id, internal, date, tenant_id=tenant_id, **extra, **demand
         )
         if not asset or not asset.get("cog_url"):
             return None
-        if not object_store_module.exists_locally(asset["cog_url"]):
+        if not required and not object_store_module.exists_locally(asset["cog_url"]):
             if logger:
                 logger.warning("raster_assets hit but COG missing on host: %s", asset["cog_url"])
             if (
@@ -391,6 +483,9 @@ async def rehydrate_field_layer_from_db(
     except ndvi_revision.NoReadyNativeAsset:
         raise
     except Exception as exc:  # noqa: BLE001
+        if required:
+            # Whatever stopped it, the store did not say that the day has no image.
+            raise ConnectionError("raster lookup failed") from exc
         if logger:
             logger.warning("DB rehydrate skipped (%s): %s", field_id, exc)
         return None

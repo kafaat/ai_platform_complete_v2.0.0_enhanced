@@ -378,7 +378,7 @@ def assess(
     valid: float | None = None
     if isinstance(valid_pct, bool) or not isinstance(valid_pct, (int, float)):
         deny_all(Reason("MISSING_VALID_PIXEL_PCT", "valid_pixel_pct", valid_pct, "0..100"))
-    elif not isfinite(float(valid_pct)) or not (0.0 <= float(valid_pct) <= 100.0):
+    elif not (0 <= valid_pct <= 100) or not isfinite(valid_pct):
         deny_all(Reason("OUT_OF_RANGE_VALID_PIXEL_PCT", "valid_pixel_pct", valid_pct, "0..100"))
     else:
         valid = float(valid_pct)

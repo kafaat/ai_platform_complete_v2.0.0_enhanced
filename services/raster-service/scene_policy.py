@@ -78,7 +78,7 @@ def parse_cloud_cover_pct(value: Any) -> float | None:
         return None
     try:
         pct = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if not math.isfinite(pct) or not 0.0 <= pct <= 100.0:
         return None
@@ -97,6 +97,8 @@ def _scene_cloud(d: dict) -> tuple[float | None, str]:
     aoi = parse_cloud_cover_pct(d.get("aoi_cloud_pct"))
     if aoi is not None:
         return aoi, "aoi_cloud_pct"
+    if d.get("aoi_cloud_pct") is not None:
+        return None, "invalid"
     if d.get("cloud_cover_known") is False:
         return None, "unknown"
     props = d.get("properties") or {}

@@ -94,9 +94,11 @@ def _require_service_token(x_agent_token: str | None = Header(None)) -> None:
     raster_security_context.require_service_token(x_agent_token, token)
 
 
-async def _require_field_tenant(field_id: str, *, hide_existence: bool = False) -> None:
-    main_mod = sys.modules.get("main")
-    owner_lookup = getattr(main_mod, "_field_owner", None)
+async def _require_field_tenant(
+    field_id: str, *, hide_existence: bool = False, owner_lookup=None
+) -> None:
+    if owner_lookup is None:
+        owner_lookup = getattr(sys.modules.get("main"), "_field_owner", None)
     await raster_security_context.require_field_tenant(
         field_id,
         hide_existence=hide_existence,
@@ -221,7 +223,11 @@ _display_index = layer_lookup.display_index
 
 
 def _grid_from_cog(layer: dict, index: str, date: str, grid: int) -> dict | None:
-    return layer_lookup.grid_from_cog(layer, index, date, grid, object_store)
+    if layer.get("_report_cog_io_failure") and not object_store.exists_locally(layer["cog_url"]):
+        raise layer_lookup.CogReadFailure("asset unavailable")
+    return layer_lookup.grid_from_cog(
+        layer, index, date, grid, object_store, cache_tenant=_REQ_TENANT.get()
+    )
 
 
 async def _resolve_field_layer(field_id: str, index: str, date: str) -> dict | None:
@@ -237,8 +243,16 @@ async def _resolve_field_layer(field_id: str, index: str, date: str) -> dict | N
     )
 
 
-async def read_resolved_grid(layer, field_id, index, date, grid, reader):
-    """Return the actual source alongside its grid, trying one predecessor only on COG I/O failure."""
+async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, required=False):
+    """Return the actual source alongside its grid, trying one predecessor only on COG I/O failure.
+
+    ``required``: the caller answers for the measurement. The predecessor's lookup must succeed (as in
+    ``rehydrate_field_layer_from_db``), and an image that cannot be read raises ``CogReadFailure``:
+    None would read as a day without a measurement. A predecessor stands in only with a measurement
+    of its own, marked ``successor_unreadable`` for the caller that then refuses it.
+    """
+    if required:
+        layer = {**layer, "_report_cog_io_failure": True}
     if not layer.get("signed_ndvi_verified"):
         return layer, await run_raster_io(reader, layer, index, date, grid)
     try:
@@ -246,7 +260,7 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader):
             reader, {**layer, "_report_cog_io_failure": True}, index, date, grid
         )
         return layer, result  # A successfully decoded NoData raster remains NoData.
-    except layer_lookup.CogReadFailure:
+    except layer_lookup.CogReadFailure as unread:
         prior = await layer_lookup.rehydrate_field_layer_from_db(
             field_id,
             "ndvi",
@@ -257,18 +271,53 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader):
             logger=logger,
             object_store_module=object_store,
             unreadable_signed_uri=layer["cog_url"],
+            **({"required": True} if required else {}),
         )
         if prior is None:
+            if required:
+                raise
             return layer, None
-        return prior, await run_raster_io(reader, prior, index, date, grid)
+        if required:
+            prior = {**prior, "_report_cog_io_failure": True}
+        result = await run_raster_io(reader, prior, index, date, grid)
+        if required:
+            if result is None:
+                raise layer_lookup.CogReadFailure(str(unread)) from unread
+            result = {**result, "successor_unreadable": True}
+        return prior, result
 
 
-async def _real_field_grid(field_id: str, index: str, date: str, grid: int) -> dict | None:
+async def _real_field_grid(
+    field_id: str,
+    index: str,
+    date: str,
+    grid: int,
+    *,
+    required: bool = False,
+) -> dict | None:
     # Same contract as layer_lookup.real_field_grid, but the COG read runs off the loop (R9).
-    layer = await _resolve_field_layer(field_id, index, date)
+    import db_persist
+
+    if required and db_persist.DATABASE_URL:
+        # A local layer may have been withdrawn or superseded by a different worker.
+        layer = await layer_lookup.rehydrate_field_layer_from_db(
+            field_id,
+            index,
+            date,
+            layers={},
+            field_layers={},
+            tenant_getter=_REQ_TENANT.get,
+            logger=logger,
+            object_store_module=object_store,
+            required=True,
+        )
+    else:
+        layer = await _resolve_field_layer(field_id, index, date)
     if layer is None:
         return None
-    _, result = await read_resolved_grid(layer, field_id, index, date, grid, _grid_from_cog)
+    _, result = await read_resolved_grid(
+        layer, field_id, index, date, grid, _grid_from_cog, required=required
+    )
     return result
 
 
@@ -423,14 +472,58 @@ def _process_backfill_scene_cdse(
     )
 
 
+def _field_revision_identity(layer: dict) -> tuple:
+    grid = layer.get("grid_identity")
+    grid = grid if isinstance(grid, dict) else {}
+    return (
+        layer.get("geometry_revision"),
+        layer.get("field_geometry_hash"),
+        grid.get("geometry_revision"),
+        grid.get("field_geometry_hash"),
+        layer.get("qa_mask_version"),
+    )
+
+
+def _versioned_field_asset(asset: dict, index: str | None) -> bool:
+    return bool(index == "ndvi" and asset.get("algorithm_version")) or any(
+        value is not None for value in _field_revision_identity(asset)
+    )
+
+
+def _local_tile_path(path: str) -> bool:
+    return bool(path) and "://" not in path and not path.startswith("/vsi")
+
+
+def _local_tile_stamp(path: str) -> list | None:
+    """Local raster and GDAL sidecars; an absent/unreadable source is uncacheable."""
+    import stat
+
+    stamp = []
+    for suffix in ("", ".msk", ".aux.xml", ".ovr", ".msk.ovr", ".ovr.msk"):
+        try:
+            meta = os.stat(path + suffix)
+        except FileNotFoundError:
+            if not suffix:
+                return None
+            continue
+        except OSError:
+            return None
+        if not stat.S_ISREG(meta.st_mode):
+            return None
+        stamp.append(
+            (suffix, meta.st_dev, meta.st_ino, meta.st_size, meta.st_mtime_ns, meta.st_ctime_ns)
+        )
+    return stamp
+
+
 def tile_asset_revision(
     layer: dict, cog_path: str, date: str, v: str | None
 ) -> tuple[str, str, bool]:
     """``(resolved_date, version, cacheable)`` for a resolved field tile asset.
 
     The cache key follows the resolved asset (URI, capture day, revision columns and, for a
-    local file, its inode/size/mtime), not the requested date. A remote asset without a
-    revision may be overwritten at the same URI, so it is not cacheable.
+    local file, its change stamps including masks and overviews), not the requested date.
+    A remote asset without a revision may be overwritten at the same URI, so it is not cacheable.
     """
     import hashlib
     import json
@@ -439,37 +532,51 @@ def tile_asset_revision(
 
     resolved_date = utc_day(layer.get("acquisition_date")) or date
     revision = [layer.get(key) for key in ("created_at", "processing_job_id", "data_available_at")]
-    local = "://" not in cog_path and not cog_path.startswith("/vsi")
-    if local:
-        try:
-            stat = os.stat(cog_path)
-            revision.extend((stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns))
-        except OSError:
-            pass
+    cacheable = any(revision)
+    if _local_tile_path(cog_path):
+        # A caller's stale v must not create another copy or override the file revision.
+        stamp = _local_tile_stamp(cog_path)
+        if stamp is None:
+            return resolved_date, "", False
+        cacheable = True
+        revision.append(stamp)
+        v = None
     identity = json.dumps(
-        [layer["cog_url"], resolved_date, *revision, layer.get("algorithm_version"), v], default=str
+        [
+            layer["cog_url"],
+            resolved_date,
+            *revision,
+            layer.get("algorithm_version"),
+            v,
+            *_field_revision_identity(layer),
+        ],
+        default=str,
     )
-    return resolved_date, hashlib.sha256(identity.encode()).hexdigest(), local or any(revision)
+    return resolved_date, hashlib.sha256(identity.encode()).hexdigest(), cacheable
 
 
 def tilejson_asset_version(layer: dict | None, date: str, v: str | None) -> tuple[str, str]:
-    """``(resolved_date, version)`` advertised by TileJSON for the resolved asset."""
+    """The resolved day and version; an unavailable local file has no version."""
     import hashlib
 
     from raster_available_dates import utc_day
 
     asset = layer or {}
     resolved_date = utc_day(asset.get("acquisition_date")) or date
-    if asset.get("index") == "ndvi" and asset.get("algorithm_version"):
+    path = object_store.to_gdal_path(asset.get("cog_url") or "")
+    if _local_tile_path(path):
+        return tile_asset_revision(asset, path, date, None)[:2]
+    if _versioned_field_asset(asset, asset.get("index")):
         from json import dumps
 
         version = dumps(
             [
                 asset.get("cog_url"),
-                asset["algorithm_version"],
+                asset.get("algorithm_version"),
                 asset.get("created_at"),
                 asset.get("processing_job_id"),
                 asset.get("data_available_at"),
+                *_field_revision_identity(asset),
             ],
             default=str,
         )
@@ -550,19 +657,24 @@ async def _common_mask_analysis(
 def tile_response_version(layer: dict, index: str, date: str, v, version: str, cache_path):
     """``(X-Sahool-Tile-Version, no_cache)`` for a rendered field tile.
 
-    A revised NDVI asset (one with an ``algorithm_version``) is identified by its TileJSON version,
+    An asset with field/mask identity or versioned NDVI uses its TileJSON version,
     and a client holding a different ``v`` must not reuse a cached copy; "latest", an unversioned
     request and an uncacheable tile are never cached either.
     """
-    authoritative = (
-        tilejson_asset_version(layer, date, None)[1]
-        if index == "ndvi" and layer.get("algorithm_version")
-        else None
-    )
+    authoritative = None
+    if _local_tile_path(object_store.to_gdal_path(layer.get("cog_url") or "")):
+        # Reuse the exact stamp used for the disk lookup, without a second stat.
+        authoritative = version
+    elif _versioned_field_asset(layer, index):
+        authoritative = tilejson_asset_version(layer, date, None)[1]
     no_cache = (
         date == "latest"
         or not v
         or cache_path is None
         or bool(authoritative and authoritative != v)
     )
-    return authoritative or v or version, no_cache
+    # Older, untyped layers echo an opaque caller version for compatibility.
+    # This never selects bytes or permits reuse of a stale response.
+    if v and not layer.get("index") and not _versioned_field_asset(layer, index):
+        return v, no_cache
+    return authoritative if authoritative is not None else (v or version), no_cache

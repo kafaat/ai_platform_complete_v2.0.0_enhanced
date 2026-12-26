@@ -95,7 +95,8 @@ def main():
                             "p50": p50,
                             "adoption_pass": None
                             if args.correctness_only
-                            else p95["new"] <= 0.8 * p95["old"],
+                            else all(d["correctness_pass"] for d in diffs)
+                            and p95["new"] <= 0.8 * p95["old"],
                             "correctness_pass": all(d["correctness_pass"] for d in diffs),
                         }
                     )
@@ -111,7 +112,11 @@ def main():
         elif args.experiment == "raster":
             import tempfile
 
+            import rasterio
+
             from .raster import benchmark_windows, compare_window
+
+            report.update(rasterio=rasterio.__version__, gdal=rasterio.__gdal_version__)
 
             for key in ("scenes", "fields"):
                 ids = [entry["id"] for entry in manifest[key]]

@@ -3416,6 +3416,23 @@
     },
     {
       "approval_required": false,
+      "capability_id": "raster-service.internal.ndvi.current-batch",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /internal/v1/ndvi/current-batch"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "raster-service",
+      "producer": "raster-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "raster-service.internal.observation-outbox",
       "consumers": [
         "frontend"
@@ -18165,7 +18182,7 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 858,
+    "capabilities": 859,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 101,
     "capabilities_idempotent": 82,
@@ -18176,9 +18193,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1208,
+    "route_rows": 1209,
     "ui_waivers": 55,
-    "unique_method_path": 1084
+    "unique_method_path": 1085
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18441,7 +18458,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "417d6959360c3e8d3c9fb6b7bc442737f52c9d5f8ae8e6a259637c42ad949ab0",
+  "fingerprint": "610a0daa965c650883f3c2650f883c49d636489e6b397163719f77bb536fec36",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18495,16 +18512,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1526,
+      "edge_count": 1533,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 888,
+        "READS": 892,
         "ROUTES_TO": 86,
-        "WRITES": 477
+        "WRITES": 480
       }
     },
     "u3_wiring_ownership": {

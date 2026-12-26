@@ -112,9 +112,12 @@ async def latest_points(dates: list[str], read_point, latest: int | None) -> lis
     return points[::-1] if latest else points
 
 
-def no_series(field_id: str, index: str, dates: list[str], archived: int) -> dict:
+def no_series(
+    field_id: str, index: str, dates: list[str], archived: int, rejected: int = 0
+) -> dict:
     """The honest empty answer. ``imagery_outside_window`` tells a caller that asked for a
-    recent window that scenes exist but none is recent, which is not "never processed"."""
+    recent window that scenes exist but none is recent, which is not "never processed"; ``rejected`` counts the
+    observations read and refused as a current NDVI."""
     return {
         "field_id": field_id,
         "index": index,
@@ -124,6 +127,14 @@ def no_series(field_id: str, index: str, dates: list[str], archived: int) -> dic
         "requested_dates": dates,
         "imagery_outside_window": archived > 0 and not dates,
         "note": "لا COG مقصوص للحقل في التواريخ المطلوبة — شغّل /process (لا قيم مؤشّر مخترعة)",
+        **(
+            {
+                "reason": "NO_VALIDATED_NDVI_ASSET",
+                "note": "لم يجتز أي رصد متاح شروط الجودة ونسب المشهد",
+            }
+            if rejected
+            else {}
+        ),
     }
 
 

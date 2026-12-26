@@ -32,6 +32,13 @@ def _block_mean_downsample(arr, grid: int):
     if rows == 0 or cols == 0:
         return np.full((0, 0), np.nan, dtype="float64"), 0, 0
 
+    # GDAL has already reduced most COGs to the display grid. Each block
+    # then contains exactly one sample; preserve non-finite cells as gaps.
+    if (rows, cols) == (h, w) and not np.ma.isMaskedArray(arr):
+        out = arr.astype("float64", copy=True)
+        out[~np.isfinite(out)] = np.nan
+        return out, rows, cols
+
     out = np.full((rows, cols), np.nan, dtype="float64")
     # حدود الكتل (تقسيم متساوٍ تقريبيّاً يغطّي كلّ البكسلات)
     r_edges = [int(round(i * h / rows)) for i in range(rows + 1)]
@@ -141,7 +148,7 @@ def _finite_stats(values) -> dict:
     }
 
 
-def source_pixel_stats(src, band: int = 1) -> dict:
+def source_pixel_stats(src, band: int = 1, *, coalesce_small: bool = False) -> dict:
     """إحصاء الحقل العلميّ من بكسلات المصدر **الأصليّة** الصالحة لـdataset rasterio مفتوح.
 
     يُقرأ كتلةً كتلةً (block_windows) فيبقى استهلاك الذاكرة محدوداً، ويحترم nodata
@@ -150,10 +157,18 @@ def source_pixel_stats(src, band: int = 1) -> dict:
     """
     import numpy as np
 
+    # One native-resolution read for small field chips only. Keep the same
+    # block iteration and summation order, including partial edge blocks.
+    chip = None
+    if coalesce_small and 0 < src.height * src.width <= 65536:
+        chip = src.read(band, masked=True).astype("float64").filled(np.nan)
     total, count = 0.0, 0
     lo, hi = float("inf"), float("-inf")
     for _, window in src.block_windows(band):
-        block = src.read(band, window=window, masked=True).astype("float64").filled(np.nan)
+        if chip is None:
+            block = src.read(band, window=window, masked=True).astype("float64").filled(np.nan)
+        else:
+            block = chip[window.toslices()]
         if src.nodata is not None:
             block = np.where(block == src.nodata, np.nan, block)
         finite = block[np.isfinite(block)]
