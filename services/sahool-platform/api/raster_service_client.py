@@ -908,6 +908,36 @@ async def newest_approved_ndvi(
     return mean, day, points[0].get("geometry_revision")
 
 
+async def approved_ndvi_points(
+    field_id: str, *, tenant_id: str, count: int, timeout_s: float = 20.0
+) -> list[dict[str, Any]]:
+    """The field's newest ``count`` NDVI points that raster approves today, newest first, each with
+    the scene and boundary it was measured on. ``[]``: raster approves none. An outage raises.
+
+    A point raster does not approve by name is an answer to another question, so it is refused."""
+    params = {"index": "ndvi", "validated_ndvi": "true", "latest": count}
+    answer = await raster_get_json(
+        f"/v1/fields/{field_id}/timeseries",
+        tenant_id=tenant_id,
+        params=params,
+        timeout_s=timeout_s,
+    )
+    points = answer.get("points")
+    if (answer.get("field_id"), answer.get("index")) != (field_id, "ndvi"):
+        raise ValueError("raster answered for something else")
+    if not isinstance(points, list):
+        raise ValueError("raster did not answer about approved images")
+    approved = []
+    for point in points:
+        if not isinstance(point, dict) or point.get("quality_gate_passed") is not True:
+            raise ValueError("raster showed an image without approving it")
+        mean, day = _finite_mean(point), date_type.fromisoformat(str(point.get("datetime"))[:10])
+        if mean is None:
+            raise ValueError("raster approved an image without a figure")
+        approved.append(point | {"mean": mean, "datetime": day.isoformat()})
+    return sorted(approved, key=lambda p: p["datetime"], reverse=True)[:count]
+
+
 def zoning_grid_metadata(quality: dict[str, Any]) -> dict[str, Any] | None:
     """Grid identity shared by every index grid that zoning may combine."""
     keys = ("grid_identity", "bbox", "scene_id", "acquisition_date")

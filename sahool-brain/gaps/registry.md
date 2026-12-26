@@ -11812,3 +11812,12 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الإصلاح:** الإشارة تحمل `current`، وتجيب عنه `current_ndvi` نفسها (14 يوماً). القيمة القديمة تبقى معروضةً بتاريخها ويُعلَن قِدَمها، ولا تدخل في حقيقةٍ زراعيّة، ولا ترتفع الثقة بإبعادها.
 - **ما خالفنا فيه الرقعة:** كانت تحذف القيمة قبل المحرّك، فيفقد حقلٌ بلا تحليل تربة كتلة `water` كلّها (ETc)، ويختفي إعلان القِدَم. كشف ذلك `test_recompute_uses_dual_forecast_when_enabled[15-False]` و`test_field_state_projection_forwards_observed_at_for_stale_downgrade`.
 - **يبقى:** ذكاء الحقل يأخذ تاريخاً واحداً لكلّ المؤشّرات (`core/field_intelligence_adapters.py`)، فقد يُقرأ مؤشّرٌ قديم بتاريخ غيره. وحقلٌ بلا NDVI ولا ملوحة قطّ لا يُحسَب له ETc في الإسقاط، وهذا سابقٌ لهذا التغيير.
+
+## NDVI-CARD-AND-BULLETIN-UNPROVEN-STATISTICS-01 — البطاقةُ والنشرةُ تعرضان NDVI من جدولٍ لا يُثبِت صورته
+- **الحالة:** open — أُصلِح على الفرع، ويُغلَق بعد دمجه. يحتاج #2109 أوّلاً.
+- **المصدر:** مراجعة المالك لخرائط `edf876f11` (WebGIS)، 2026-12-26، وأُعيد إنتاجه على الشجرة.
+- **العطل:** `services/sahool-platform/api/routers/field_intelligence.py` و`services/sahool-platform/api/routers/regional_bulletin.py` كانا يقرآن `zonal_stats`: جدولٌ لا يحمل مشهداً ولا حدود حقلٍ ولا حصّةً مقيسة. وكانت البطاقة تضع رقمه بجوار أحدث مشهدٍ من سؤالٍ آخر.
+- **الأثرُ اليوم:** لا كاتبَ لـ`zonal_stats` في المستودع، فالمعروضُ «مفقود» لا خطأ. ويصير خطأً يومَ يُكتَب فيه.
+- **الإصلاح:** البطاقة تسأل raster-service عن الصور التي تعتمدها اليوم (`approved_ndvi_points`)، على حدود الحقل الحاليّة وحدها، والمشهدُ المعروض هو مشهدُ الرقم نفسه. والنشرةُ تقرأ القيمة المعتمدة الحديثة من `imagery_automation_fields`. ولا يقرأ `zonal_stats` أحدٌ في المنصّة، ويحرس ذلك اختبار.
+- **يبقى:** مقارنةُ النشرة بالتاريخ محجوبةٌ وتقول السبب: لا سجلَّ قراءاتٍ معتمدة يُقرأ على مستوى المستأجر. وقيمةُ النشرة بعد تعديل حدود الحقل تبقى حتى المسح التالي.
+- **الشاهد:** `tests_v9/test_ndvi_readers_approved_images.py`، وعلى PostgreSQL في `tests_v9/test_imagery_automation_rls_live_pg.py`.
