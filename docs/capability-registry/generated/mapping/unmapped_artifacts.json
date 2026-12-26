@@ -6340,6 +6340,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_drone_inspection_gate.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_field_change_alignment.py",
     "kind": "tests"
   },
@@ -13253,10 +13257,6 @@
   },
   {
     "path": "tests_v9/test_field_delete_ledger_409_http_live_pg.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_field_intelligence_cloud.py",
     "kind": "tests"
   },
   {

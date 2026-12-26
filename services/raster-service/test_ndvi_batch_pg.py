@@ -68,7 +68,7 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             scene,
             value,
             age=2,
-            quality=80,
+            quality=0.80,
             algorithm="test-v1",
             cloud=0.0,
             mask=None,
@@ -134,6 +134,12 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await insert("unverified", 0.8, age=0, algorithm=ndvi_revision.SIGNED_NATIVE)
             await insert("cloud", -9999, age=1)
             await compare(None, None)
+            # A percentage is not a normalized quality score, even for an otherwise valid image.
+            await insert("invalid-score", 0.9, age=0, quality=99.0)
+            await compare(None, None)
+            await conn.execute(
+                "DELETE FROM raster_assets WHERE field_id=$1 AND scene_id='invalid-score'", fid
+            )
             await insert("boundary", -0.25, age=45)
             await compare("boundary", -0.25, age=45)
             uri = await insert("zero", 0)
@@ -158,13 +164,13 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                     cloud_pct=0.0,
                 ),
             )
-            await insert("replacement", 0.625, quality=95)
+            await insert("replacement", 0.625, quality=0.95)
             await compare("replacement", 0.625)
             # A cloud share below nothing is unknown: it does not outrank a measured one, which
             # would leave this day refused and an older one shown for it.
-            await insert("clean", 0.5, age=1, quality=95, cloud=5, mask="sentinel2_scl/1")
-            await insert("impossible", 0.9, age=1, quality=95, cloud=-50)
-            await insert("overfull", 0.9, age=1, quality=95, cloud=180)
+            await insert("clean", 0.5, age=1, quality=0.95, cloud=5, mask="sentinel2_scl/1")
+            await insert("impossible", 0.9, age=1, quality=0.95, cloud=-50)
+            await insert("overfull", 0.9, age=1, quality=0.95, cloud=180)
             await compare("clean", 0.5, age=1)
             # Newer, and cloudy with no mask on record: the last reading that can be trusted stays.
             await insert("covered", 0.7, age=0, cloud=100)
@@ -207,16 +213,16 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             # without a valid pixel is no image of its day. Both are newer rows of a newer day, and all
             # three name the mask that took their cloud out, so only the choice of row can fail here.
             scl = "sentinel2_scl/1"
-            await insert("scored", 0.4, age=0, quality=50, cloud=5, mask=scl)
+            await insert("scored", 0.4, age=0, quality=0.60, cloud=5, mask=scl)
             await insert("unscored", 0.9, age=0, quality=None, cloud=5, mask=scl)
-            await insert("sightless", 0.9, age=0, quality=99, cloud=5, mask=scl, share=0)
+            await insert("sightless", 0.9, age=0, quality=0.99, cloud=5, mask=scl, share=0)
             await compare("scored", 0.4, age=0)
             await conn.execute(
                 "DELETE FROM raster_assets WHERE field_id=$1 AND acquisition_date=$2", fid, today
             )
             # Two images equal in every respect: the list names the scene the map shows.
             for scene in ("earlier", "later"):
-                await insert(scene, 0.3, age=3, quality=90, cloud=2)
+                await insert(scene, 0.3, age=3, quality=0.90, cloud=2)
             day = (today - timedelta(days=3)).isoformat()
             shown = await db_persist.fetch_latest_asset(fid, "ndvi", day, tenant_id=tenant)
             listed = await db_persist.list_available_asset_dates(fid, tenant)
@@ -357,14 +363,14 @@ def test_batch_sql_rejects_misbound_rows_before_the_reader():
                      algorithm_version,valid_pixel_ratio,scene_id,quality_score)
                     VALUES ($1,$2,$3,'ndvi',$4,'file:///test.tif','test-v1',1,$5,$6)""",
                     [
-                        (field, owner, start, "ready", "first", 10),
-                        (field, owner, end, "ready", "last", 10),
-                        (field, owner, end, "ready", "worse", 1),
-                        (field, other, end, "ready", "foreign", 99),
-                        (field, owner, end, "stale", "withdrawn", 100),
-                        (orphan, owner, end, "ready", "no-owner", 98),
-                        (field, owner, start - timedelta(days=1), "ready", "old", 90),
-                        (field, owner, end + timedelta(days=1), "ready", "future", 90),
+                        (field, owner, start, "ready", "first", 0.80),
+                        (field, owner, end, "ready", "last", 0.80),
+                        (field, owner, end, "ready", "worse", 0.60),
+                        (field, other, end, "ready", "foreign", 0.99),
+                        (field, owner, end, "stale", "withdrawn", 1.0),
+                        (orphan, owner, end, "ready", "no-owner", 0.98),
+                        (field, owner, start - timedelta(days=1), "ready", "old", 0.90),
+                        (field, owner, end + timedelta(days=1), "ready", "future", 0.90),
                     ],
                 )
                 rows = await con.fetch(ndvi_batch._QUERY, [field, orphan], owner, start, end)
@@ -477,7 +483,7 @@ def test_the_job_prepares_every_named_tenant_and_only_its_own_fields(tmp_path, m
                   cloud_pct)
                 VALUES ($1::text,$2::uuid,$3::text,$4,'ndvi',$5,'test-v1',
                   '{"field_coverage":{"valid_pixel_ratio":1.0}}','ready',
-                  $1||$3||($2::uuid)::text,90,1,1,1,$1,0)""",
+                  $1||$3||($2::uuid)::text,0.90,1,1,1,$1,0)""",
                 field,
                 owner,
                 scene,
@@ -628,7 +634,7 @@ def test_prepared_figures_follow_the_owner_the_boundary_and_the_image(tmp_path, 
                   quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash,
                   cloud_pct)
                 VALUES ($1::text,$2::uuid,'s',$3,'ndvi',$4,'test-v1',
-                  '{"field_coverage":{"valid_pixel_ratio":1.0}}','ready',$1,90,1,1,1,$1,0)""",
+                  '{"field_coverage":{"valid_pixel_ratio":1.0}}','ready',$1,0.90,1,1,1,$1,0)""",
                 fid,
                 tenant,
                 day,
@@ -722,7 +728,7 @@ def _with_versions(tmp_path, monkeypatch, steps):
                   index_name,cog_uri,algorithm_version,qa_mask_version,provenance,asset_status,
                   product_identity_key,quality_score,valid_pixel_ratio,coverage_ratio,
                   geometry_revision,field_geometry_hash)
-                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,$7,$8::jsonb,'ready',$9,90,0.9,1,1,'g')""",
+                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,$7,$8::jsonb,'ready',$9,0.90,0.9,1,1,'g')""",
                 fid,
                 tenant,
                 scene,
@@ -809,7 +815,7 @@ def test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage(tmp_path, m
     async def steps(conn, add, field, neighbour):
         await add(field, replaced.DAY, 0.4, "first")
         await replaced.healthy(field, 0.4)
-        replaced.made_here(field)
+        replaced.made_here(field, quality_score=0.99)
         withdraw = """UPDATE raster_assets SET asset_status='stale'
             WHERE field_id=$1 AND acquisition_date=$2"""
         day = datetime.fromisoformat(replaced.DAY).date()
@@ -819,7 +825,7 @@ def test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage(tmp_path, m
                 outage.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
             else:
                 outage.setattr(raster_read_pool, "connect", without_the_table)
-            await replaced.unconfirmed(field, 0.4)
+            await replaced.unconfirmed(field, 0.4, ["image_unconfirmed"])
         await replaced.withdrawn(field)
 
     _with_versions(tmp_path, monkeypatch, steps)
@@ -846,7 +852,7 @@ def test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file(
     async def steps(conn, add, field, neighbour):
         await add(field, replaced.DAY, 0.4, "first", algorithm)
         await replaced.healthy(field, 0.4)
-        replaced.made_here(field)
+        replaced.made_here(field, quality_score=0.99)
         path = tmp_path / "rewritten.tif"
         files._write(path, 0.6)
         change = """UPDATE raster_assets SET cog_uri=$2::text, provenance=
@@ -856,13 +862,13 @@ def test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file(
         assert await issued() == 200
         assert await conn.execute(change, field, path.as_uri(), day) == "UPDATE 1"
         await replaced.refusal(issued(), 404, "طبقة غير موجودة")  # no field request has come
-        replaced.made_here(field)
+        replaced.made_here(field, quality_score=0.99)
         await replaced.healthy(field, 0.6)
         replaced.spoil(path, how)
         await replaced.named_unreadable(field, how)
         files._write(path, 0.7)
         await replaced.healthy(field, 0.7)
-        replaced.made_here(field)
+        replaced.made_here(field, quality_score=0.99)
         withdraw = "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1 AND cog_uri=$2"
         assert await conn.execute(withdraw, field, path.as_uri()) == "UPDATE 1"
         await replaced.withdrawn(field)
@@ -894,7 +900,7 @@ def test_an_older_radar_image_does_not_answer_for_the_latest(tmp_path, monkeypat
                   quality_score,valid_pixel_ratio,coverage_ratio)
                 SELECT $1::text,tenant_id,'s1-' || $2::text,$3,$2::text,$4,'radar/1',
                   '{"field_coverage":{"valid_pixel_ratio":1.0}}','ready',
-                  $5,90,1,1 FROM fields WHERE field_id=$1""",
+                  $5,0.90,1,1 FROM fields WHERE field_id=$1""",
                 field,
                 index,
                 datetime.fromisoformat(day).date(),

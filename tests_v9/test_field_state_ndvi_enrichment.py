@@ -280,7 +280,7 @@ async def test_only_current_ndvi_feeds_agronomic_truths(core_on_path, age):
     state = (await recompute_field_state(conn, "fld_1"))["state"]
     # The stored measurement stays visible with its own date.
     assert state["remote_sensing"]["ndvi_mean"] == 0.62
-    # It speaks for the crop of today under the same rule as ETc. Only alerts allow clock skew.
+    # The projection, ETc and alerts use the same date window.
     truths = state["agronomic"]["operational_truths"]
     assert ("crop_vigor" in truths) is (age == 14)
     assert ("lai" in truths) is (age == 14)

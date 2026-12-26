@@ -62,7 +62,7 @@ def test_the_shared_context_holds_only_the_callers_tenant_under_row_security():
         (f"p5_{tag}_b", mine, None, 0),
         (f"p5_{tag}_old", mine, 0.3, 15),
         (f"p5_{tag}_undated", mine, 0.3, None),
-        (f"p5_{tag}_tomorrow", mine, 0.4, -1),  # a day of clock difference
+        (f"p5_{tag}_tomorrow", mine, 0.4, -1),  # a future image cannot describe today
         (f"p5_{tag}_ahead", mine, 0.4, -2),
         (f"p5_{tag}_x", other, 0.2, 0),
     ]
@@ -130,7 +130,7 @@ def test_the_shared_context_holds_only_the_callers_tenant_under_row_security():
         f"p5_{tag}_b": None,
         f"p5_{tag}_old": None,
         f"p5_{tag}_undated": None,
-        f"p5_{tag}_tomorrow": 0.4,
+        f"p5_{tag}_tomorrow": None,
         f"p5_{tag}_ahead": None,
     }
 

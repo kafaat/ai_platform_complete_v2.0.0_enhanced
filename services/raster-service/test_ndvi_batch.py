@@ -532,3 +532,68 @@ def test_low_confidence_without_quality_is_withheld_by_all_readers(layer, tmp_pa
     assert grid["indicator_product"]["quality_score"] == 0.1
     assert assess_layer(layer)["reasons"] == ["quality_score_below_minimum"]
     assert field_series.validated_ndvi_point(grid, "one", DAY) is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"quality_score": bad, "confidence": 0.9}
+        for bad in (True, False, "0.1", float("nan"), float("inf"), 1.01, 10**400)
+    ]
+    + [{"confidence": bad} for bad in (True, "false", float("nan"), 1.01)]
+    + [{"provenance": {"provider": "drone"}}, {"valid_pixel_ratio": 10**400}]
+    + [{"quality_gate_passed": flag} for flag in (False, "false", 1, None)]
+    + [{alias: " DRONE-Orthomosaic "} for alias in ("provider", "satellite", "source")],
+)
+def test_malformed_evidence_cannot_be_promoted(layer, change):
+    from raster_indicator_product import eligible_observation_product, from_grid_response
+    from raster_indices_evidence import assess_layer
+
+    layer.update(change, real_data=True)
+    assert not assess_layer(layer)["sufficient"]
+    assert not from_grid_response(layer)["quality_gate_passed"]
+    assert not ndvi_batch.measured(layer, "ndvi", DAY, {})["indicator_product"][
+        "quality_gate_passed"
+    ]
+    legacy = {**layer, "indicator_product": {"quality_gate_passed": True}}
+    assert eligible_observation_product(legacy) is None
+
+
+@pytest.mark.parametrize("flag", ["false", 1, "true", False])
+def test_non_boolean_or_false_reality_never_claims_real_pixels(layer, flag):
+    from raster_indicator_product import from_grid_response
+    from raster_indices_evidence import assess_layer
+
+    layer.update(real_data=flag)
+    assert not assess_layer(layer)["sufficient"]
+    for product in (
+        from_grid_response(layer),
+        ndvi_batch.measured(layer, "ndvi", DAY, {})["indicator_product"],
+    ):
+        assert product["estimated"] and not product["real_data"]
+        assert not product["quality_gate_passed"]
+
+
+@pytest.mark.parametrize("confidence", ["NaN", "1e309", "false", "unknown", "1.01", "0.10", "0.75"])
+def test_stored_confidence_text_is_validated_before_batch_use(layer, confidence):
+    import asyncio
+    import json
+    from datetime import date
+    from unittest.mock import AsyncMock
+
+    conn = AsyncMock()
+    conn.fetch.return_value = [
+        dict(
+            layer,
+            fid="one",
+            owned=True,
+            acquisition_date=date.fromisoformat(DAY),
+            cog_uri=layer["cog_url"],
+            field_coverage=json.dumps(layer["field_coverage"]),
+            confidence=confidence,
+        )
+    ]
+    row = asyncio.run(ndvi_batch.candidates(conn, ["one"], TENANT))["one"][0]
+    grid = ndvi_batch.measured(row, "ndvi", DAY, {})
+    assert grid["indicator_product"]["quality_gate_passed"] is (confidence == "0.75")
+    json.dumps(grid, allow_nan=False)
