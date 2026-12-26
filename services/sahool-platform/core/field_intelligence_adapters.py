@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 import os
-from datetime import date, datetime
+from datetime import UTC, datetime
 
 from api.evidence_policy import current_ndvi
 from api.raster_service_client import (
@@ -310,6 +310,24 @@ def soil_adapter(req) -> dict | None:
 _INDICES = ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi")
 _RADAR = ("rvi", "sar")  # radar sees through cloud
 _FUSED_OPTICAL = ("ndvi", "ndre", "ndsi", "ndwi")  # what ``fuse_health`` weighs against it
+_LOWEST = dict.fromkeys(("ndvi", "ndre", "ndsi", "ndwi", "bsi"), -1.0) | {"rvi": 0.0}
+
+
+def _is_number(value: object, low: float, high: float) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and low <= value <= high
+
+
+def _approved(index: str, value: object, evidence: dict | None) -> bool:
+    """raster approved this very image, measured its share of the field, and the mean can be one.
+
+    How large the share must be is judged by the state, which names it in its refusal.
+    """
+    evidence = evidence or {}
+    return (
+        evidence.get("sufficient") is True
+        and _is_number(evidence.get("field_valid_pixel_ratio"), 0, 1)
+        and _is_number(value, _LOWEST.get(index, -math.inf), 1 if index in _LOWEST else math.inf)
+    )
 
 
 def _index_observation(evidence: dict | None) -> dict:
@@ -320,15 +338,25 @@ def _index_observation(evidence: dict | None) -> dict:
     """
     evidence = evidence or {}
     day = evidence.get("observed_at")
-    try:
-        taken = date.fromisoformat(day) if day else None
-    except (TypeError, ValueError):
-        taken = None
+    instant = evidence.get("acquisition_datetime")
+    taken = _instant(day)
+    # A day alone has no hour to be ahead of; ``current_ndvi`` says how far ahead it may be.
+    exact = _instant(instant) or (taken if len(str(day)) > 10 else None)
+    ahead = exact is not None and exact > datetime.now(UTC)
     return {
-        "observed_at": (evidence.get("acquisition_datetime") or day) if taken else None,
+        "observed_at": (instant or day) if taken else None,
         "field_coverage": evidence.get("field_valid_pixel_ratio"),
-        "current": current_ndvi(0.0, taken) is not None,
+        "current": not ahead and current_ndvi(0.0, taken and taken.date()) is not None,
     }
+
+
+def _instant(value: object) -> datetime | None:
+    """A day or a timestamp in UTC; one without a zone is raster's own, already in UTC."""
+    try:
+        read = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return read.astimezone(UTC) if read.tzinfo else read.replace(tzinfo=UTC)
 
 
 def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
@@ -376,7 +404,10 @@ def sensing_adapter(req) -> dict | None:
     out["observed_at"] = data.get("observed_at")
     evidence = data.get("evidence") or {}
     out["index_observations"] = {
-        k: _index_observation(evidence.get(k)) for k in _INDICES if k in out
+        k: (seen := _index_observation(evidence.get(k)))
+        | {"current": seen["current"] and _approved(k, out[k], evidence.get(k))}
+        for k in _INDICES
+        if k in out
     }
     # غطاء السحب — يُمرَّر ليُفعّل تحويل الوزن للرادار في fuse_health. Caller-supplied
     # ``cloud_cover`` first, else the cloud percentage measured on the images that are used.

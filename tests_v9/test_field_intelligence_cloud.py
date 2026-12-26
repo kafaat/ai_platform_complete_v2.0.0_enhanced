@@ -218,6 +218,73 @@ def test_an_index_that_is_not_of_today_feeds_no_truth_under_anothers_date(monkey
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "value,own",
+    [
+        (0.92, {"sufficient": False}),
+        (0.92, {"sufficient": "true"}),
+        (0.92, {"sufficient": None}),
+        (0.92, {"field_valid_pixel_ratio": None}),
+        (0.92, {"field_valid_pixel_ratio": "0.9"}),
+        (0.92, {"field_valid_pixel_ratio": 1.4}),
+        (0.92, {"acquisition_datetime": "2999-01-01T00:00:00+00:00"}),
+        (1.4, {}),
+        (-1.4, {}),
+        (float("nan"), {}),
+        ("0.92", {}),
+        (True, {}),
+    ],
+    ids=str,
+)
+def test_what_raster_did_not_approve_or_cannot_be_feeds_no_truth(monkeypatch, value, own):
+    signals, state = _live_signals(
+        monkeypatch, ndvi=value, rvi=0.42, evidence={"ndvi": _seen(1) | own, "rvi": _seen(1)}
+    )
+    assert "ndvi" not in signals or signals["ndvi"].current is False
+    assert state.operational_truths["crop_vigor"] == 0.42
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value,used", [(0.0, True), (1.0, True), (-0.01, False), (1.01, False)])
+def test_radar_vegetation_lies_between_zero_and_one(monkeypatch, value, used):
+    signals, _ = _live_signals(monkeypatch, rvi=value, evidence={"rvi": _seen(1)})
+    assert signals["rvi"].current is used
+
+
+@pytest.mark.unit
+def test_a_share_below_the_limit_is_refused_by_its_own_name(monkeypatch):
+    """The state names the share; the adapter doesn't hide it behind "not current"."""
+    signals, state = _live_signals(monkeypatch, ndvi=0.9, evidence={"ndvi": _seen(1, 0.55)})
+    assert signals["ndvi"].current
+    assert "crop_vigor" not in state.operational_truths
+    assert any("0.55" in m for m in state.missing_signals)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "stamp,ago,used",
+    [("T08:10:00Z", 14, True), ("T08:10:00+03:00", 1, True), ("T23:30:00-05:00", 15, True),
+     ("T08:10:00", 1, True), ("T08:10:00Z", 15, False)],
+)  # fmt: skip
+def test_a_full_timestamp_names_its_utc_day(monkeypatch, stamp, ago, used):
+    own = _seen(1) | {"observed_at": _day(ago) + stamp}
+    signals, _ = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
+    assert signals["ndvi"].current is used
+
+
+@pytest.mark.unit
+def test_an_hour_that_has_not_come_is_refused_and_a_day_alone_has_no_hour(monkeypatch):
+    soon = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    for own, used in (
+        ({"observed_at": soon}, False),
+        ({"acquisition_datetime": soon}, False),
+        ({"observed_at": _day(-1)}, True),
+    ):
+        signals, _ = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": _seen(1) | own})
+        assert signals["ndvi"].current is used, own
+
+
+@pytest.mark.unit
 def test_an_index_of_fourteen_days_is_still_of_today(monkeypatch):
     signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": _seen(14)})
     assert signals["ndvi"].current and state.operational_truths["crop_vigor"] == 0.5
