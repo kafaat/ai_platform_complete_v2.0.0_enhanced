@@ -1386,7 +1386,7 @@ _H = 3600
     [
         ([{"decision_type": "irrigation"}], 24 * _H),
         ([{"decision_type": " Irrigation_Plan "}], 24 * _H),
-        ([{"decision_type": "fungicide_application"}], 48 * _H),
+        ([{"decision_type": " Fungicide_Application "}], 48 * _H),
         ([{"decision_type": "soil_execution"}], 48 * _H),
         ([{"decision_type": "crop_decision_candidate"}], 168 * _H),
         ([{"decision_type": "energy_saving"}], 168 * _H),  # not listed: the general one
@@ -1481,6 +1481,56 @@ async def test_the_platform_refuses_by_kind_before_anything_is_stored(
     age = timedelta(days=8)  # older than every limit: the owner itself gives no stamp
     with pytest.raises(contract.AdviceReceiptRefused):
         await resolve()
+
+
+async def test_the_routes_that_keep_a_citation_say_what_it_is_for(
+    platform, monkeypatch, receipt_signature_keys
+):
+    """Their requests name no kind. Without one the shortest limit would refuse the advice."""
+    from api.routers import crop_twin, irrigation_plan
+    from core.canonical_schemas import UserRole, UserSchema
+
+    internal, *_ = platform
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "irrigation=172800,soil=3600,other=604800")
+    monkeypatch.setenv("CROP_TWIN_DIRECT_DECISION_ENABLED", "1")
+    monkeypatch.setattr(irrigation_plan, "_auto_persist_enabled", lambda: True)
+    user = UserSchema(user_id="7", tenant_id=TENANT, role=UserRole.OWNER, name_ar="u")
+    age = timedelta(hours=30)
+
+    async def resolve(**_scope):
+        return _dated((datetime.now(UTC) - age).isoformat())
+
+    class Accepted(Exception):
+        """The route went on with the citation."""
+
+    async def compose(*_args, **_kwargs):
+        raise Accepted
+
+    def compute(*_args, **_kwargs):
+        raise Accepted
+
+    monkeypatch.setattr(internal, "resolve_advice_receipt", resolve)
+    monkeypatch.setattr(crop_twin, "_compose_state", compose)
+    monkeypatch.setattr(irrigation_plan, "compute_irrigation_plan", compute)
+    cites = {"field_id": FIELD, "advice_receipt_id": RECEIPT}
+    crop = crop_twin.CropDecisionCandidateRequest(crop="wheat", days=[], submit=True, **cites)
+    plan = irrigation_plan.IrrigationPlanRequest(forecast=[{"et0_mm": 5.0, "kc": 1.0}], **cites)
+
+    async def asked():
+        for call in (
+            crop_twin.crop_decision_candidate_endpoint(req=crop, user=user),
+            irrigation_plan.irrigation_plan_endpoint(req=plan, user=user),
+        ):
+            try:
+                await call
+            except Accepted:
+                yield "accepted"
+            except HTTPException as refused:
+                yield refused.detail["reason"]
+
+    assert [said async for said in asked()] == ["accepted", "accepted"]
+    age = timedelta(hours=49)
+    assert [said async for said in asked()] == ["accepted", "receipt_expired"]
 
 
 def test_an_age_limit_on_an_unsigned_date_is_not_accepted(monkeypatch):

@@ -59,15 +59,25 @@ class World:
     def __init__(self, admin, owner, monkeypatch):
         self.admin, self.owner, self.env = admin, owner, monkeypatch
 
-    async def start(self, *, cites=True, age_s=300, valve=None, operation="irrigation", value=None):
+    async def start(
+        self,
+        *,
+        cites=True,
+        age_s=300,
+        valve=None,
+        operation="irrigation",
+        value=None,
+        kind="irrigation",
+        task="inspection",
+    ):
         """A stored candidate, written as the platform writes it: stamped, then sealed."""
         tag = uuid4().hex
         self.valve = valve  # the command for one, or none: a person's task
-        self.operation = operation if valve else "inspection"
+        self.operation = operation if valve else task
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
-            "decision_type": "irrigation",
+            "decision_type": kind,
             "field_id": "f-1",
             "created_by": "originator",
             "decision_value": {"candidate_lineage_id": f"lin_{tag}"} | (value or {}),
@@ -209,7 +219,7 @@ async def test_advice_that_became_too_old_takes_no_further_step(world, name):
 @pytest.mark.parametrize("name", STEPS)
 async def test_each_step_asks_for_the_age_of_the_stored_kind(world, name):
     """The stored decision is an irrigation; its limit holds, not a longer one for others."""
-    await world.start(age_s=300)
+    await world.start(age_s=300, valve="open_valve")
     await world.until(name)
     before = await world.rows()
     world.env.setenv(MAX_AGE, "irrigation=60,soil=3600,other=7200")
@@ -217,6 +227,58 @@ async def test_each_step_asks_for_the_age_of_the_stored_kind(world, name):
     assert await world.rows() == before
     world.env.setenv(MAX_AGE, "irrigation=3600,soil=60,other=60")
     assert (out := await world.step(name))["status"] == "ok", out
+
+
+_IRRIGATION_IS_SHORT = "irrigation=60,soil=1000,other=3600"
+
+
+@pytest.mark.parametrize("name", STEPS[1:])
+@pytest.mark.parametrize(
+    ("kind", "work"),
+    [
+        ("recommendation", {"valve": "open_valve"}),
+        ("soil_execution", {"valve": "open_valve"}),
+        ("recommendation", {"task": " irrigation "}),
+        # Names the policy does not know: the shortest limit, never the general one.
+        ("recommendation", {"task": "manual_watering"}),
+    ],
+)
+async def test_an_irrigation_under_another_decision_keeps_the_age_of_irrigation(
+    world, name, kind, work
+):
+    await world.start(kind=kind, **work)
+    await world.until(name)
+    before = await world.rows()
+    world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+    assert await world.rows() == before
+
+
+async def test_work_that_is_not_irrigation_keeps_its_own_age(world):
+    world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
+    for kind, task in (("recommendation", "soil_sampling"), ("recommendation", "other")):
+        await world.start(kind=kind, task=task)
+        for name in STEPS:
+            assert (out := await world.step(name))["status"] == "ok", (task, name, out)
+    await world.start(kind="recommendation", task="soil_sampling", age_s=1100)
+    await world.until("plan")
+    assert (await world.step("plan"))["reason"] == "receipt_expired"
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+async def test_a_command_that_opens_water_is_an_irrigation_whatever_its_plan_is_called(world, name):
+    await world.start(kind="recommendation", valve="open_valve", operation="soil_leaching")
+    await world.until(name)
+    world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
+    assert (await world.step(name))["reason"] == "receipt_expired"
+
+
+async def test_a_stop_waits_no_less_than_its_decision_allows(world):
+    """A plan to stop is no irrigation, and its name is unknown to the policy: neither may hold it."""
+    world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
+    await world.start(kind="recommendation", valve="close", operation="stop_irrigation")
+    for name in STEPS:
+        assert (out := await world.step(name))["status"] == "ok", (name, out)
 
 
 @pytest.mark.parametrize("name", STEPS)
