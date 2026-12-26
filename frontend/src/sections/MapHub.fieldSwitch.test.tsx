@@ -211,6 +211,8 @@ it('never offers to process an image of the field that was left', async () => {
   await settle();
   expect(screen.queryByTestId('btn-process-date')).not.toBeInTheDocument();
   expect(shownDates()).toEqual([]);
+  const offered = [...document.querySelectorAll('option')].map(option => option.value);
+  expect(offered.filter(value => DATES[A.field_id].includes(value))).toEqual([]);
   // Nor is that date said to be missing under the name of the field now shown.
   expect(titles()).not.toContain('التاريخ غير مُجهَّز');
 });
@@ -258,6 +260,7 @@ it('a boundary restored on one field never offers its revisions on another', asy
   fireEvent.click(screen.getByTestId('revert-geometry-4'));
   await switchTo(B);
   expect(offered()).toEqual([]);
+  expect(screen.getByText('سجلّ الحدود').parentElement!.parentElement).toHaveTextContent('سجلّ الحدود0');
   await act(async () => { arrive(); });
   await waitFor(() => expect(offered()).toEqual(['revert-geometry-2']));
   await act(async () => { restored({}); });
@@ -296,15 +299,15 @@ it('compares two dates of the field shown, not one of the field that was left', 
   expect(screen.getByTestId('compare-right-date')).toHaveValue('latest');
 });
 
-it('an account change clears the dates of the one before and asks again', async () => {
+it.each(['next-farm', 'map-switch'])('an account change (to %s) clears the dates of the one before and asks again', async tenant => {
   await visit();
   pick(DATES[A.field_id][1]);
   datesHeld = {};
   act(() => {
-    const user = { role: 'owner', tenant_id: 'next-farm', email: 'next-user@example.test' };
-    sessionStorage.setItem(STORAGE_KEYS.tenantId, 'next-farm');
+    const user = { role: 'owner', tenant_id: tenant, email: 'next-user@example.test' };
+    sessionStorage.setItem(STORAGE_KEYS.tenantId, tenant);
     sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
-    useAuthStore.setState({ user, tenantId: 'next-farm', token: 'session-2', isAuthenticated: true });
+    useAuthStore.setState({ user, tenantId: tenant, token: 'session-2', isAuthenticated: true });
   });
   await waitFor(() => expect(datesHeld![A.field_id]).toBeTruthy());
   expect(shownDates()).toEqual([]);
