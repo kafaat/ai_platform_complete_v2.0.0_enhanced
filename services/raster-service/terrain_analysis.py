@@ -203,11 +203,39 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
     }
 
 
+def _preview_surface(dem, dx, dy):
+    """Bound the preview, retaining holes. No inference across invalid source cells."""
+    import numpy as np
+
+    if not all(math.isfinite(v) and v > 0 for v in (dx, dy)):
+        return None
+    h, w = dem.shape
+    sy, sx = math.ceil(h / 48), math.ceil(w / 48)
+    rows, cols = h // sy, w // sx
+    if min(rows, cols) < 2:
+        return None
+    blocks = dem[: rows * sy, : cols * sx].reshape(rows, sy, cols, sx)
+    valid = np.isfinite(blocks).all(axis=(1, 3))
+    # Never triangulate a block touching an unmeasured cell.
+    if not (valid[1:, 1:] & valid[1:, :-1] & valid[:-1, 1:] & valid[:-1, :-1]).any():
+        return None
+    means = np.where(valid[:, None, :, None], blocks, 0).mean(axis=(1, 3), dtype="float64")
+    return {
+        "dx_m": dx * sx,
+        "dy_m": dy * sy,
+        "rows_m": [
+            [round(float(z), 3) if ok else None for z, ok in zip(line, mask, strict=True)]
+            for line, mask in zip(means, valid, strict=True)
+        ],
+    }
+
+
 def compute_field_terrain(
     dem_path: str | None,
     bbox: list[float] | None = None,
     pixel_size_m: float = 30.0,
     poly: list | None = None,
+    include_surface: bool = False,
 ) -> dict:
     """يحسب إحصاءات تضاريس حقل (ارتفاع + انحدار/اتّجاه) من DEM مقصوصٍ على bbox الحقل.
 
@@ -267,6 +295,19 @@ def compute_field_terrain(
                     "reason": "الحقل خارج تغطية DEM أو نافذة فارغة",
                 }
             dem, scale_x, scale_y = read
+            preview_allowed = (
+                include_surface
+                and bool(poly)
+                and src.crs
+                and (
+                    src.crs.to_epsg() == 4326
+                    or (src.crs.is_projected and src.crs.linear_units in ("metre", "meter"))
+                )
+                and src.transform.b == src.transform.d == 0
+                and src.transform.a > 0
+                and src.transform.e < 0
+                and (src.units[0] or "m").lower() in ("m", "meter", "metre")
+            )
             # صحّة CRS: لا نحسب الانحدار من درجات lat/lon مباشرة. حجم البكسل على الأرض
             # بالأمتار لكلّ محور: DEM مُسقَط (أمتار) ⇒ src.res مباشرةً؛ DEM جغرافيّ (درجات)
             # ⇒ y = res·111320، x = res·111320·cos(lat) (البكسل الأفقيّ أقصر بـcos(lat)).
@@ -353,6 +394,7 @@ def compute_field_terrain(
     return {
         "computed": True,
         "source": "dem",
+        **({"surface": _preview_surface(dem, px_x_m, px_y_m)} if preview_allowed else {}),
         "elevation_m": {
             "min": float(np.min(ev)) if ev.size else None,
             "max": float(np.max(ev)) if ev.size else None,

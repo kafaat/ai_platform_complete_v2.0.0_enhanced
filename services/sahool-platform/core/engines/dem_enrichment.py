@@ -250,6 +250,13 @@ _DEM_NOT_CONFIGURED_NOTE_AR = (
 )
 
 
+def terrain_preview(envelope: dict | None) -> dict | None:
+    """The measured surface of the field and the source it was read from, or nothing."""
+    if not envelope or not envelope.get("computed") or not envelope.get("surface"):
+        return None
+    return {"surface": envelope["surface"], "source": envelope.get("terrain_source")}
+
+
 def build_dem_auto_fill(computed: dict | None) -> dict:
     """مظروف ``dem_auto_fill`` لمسار تضاريس الحقل — يحفظ سبب رفض raster-service.
 
@@ -257,7 +264,10 @@ def build_dem_auto_fill(computed: dict | None) -> dict:
     حسابٌ ناجح ⇒ ``available=True``. رفضٌ يحمل ``source``/``reason`` غير «غير مُهيّأ» (مثل
     ``dem-no-valid-pixels``) ⇒ يُمرَّر المصدر والسبب كما هما وتُعرَض رسالتهما، لا رسالة
     «FIELD_DEM_PATH غير مُهيّأ» التي تُخفي أنّ DEM مُهيّأ لكنّه رفض الحقل.
+    والسطحُ (``surface``) لا يُكرَّر هنا؛ له مظروفُه ``terrain_preview``.
     """
+    if isinstance(computed, dict) and "surface" in computed:
+        computed = {key: value for key, value in computed.items() if key != "surface"}
     env = computed if isinstance(computed, dict) else None
     available = bool(env and env.get("computed"))
     source = env.get("source") if env else None
@@ -266,7 +276,8 @@ def build_dem_auto_fill(computed: dict | None) -> dict:
         note = "التضاريس محسوبة من نموذج ارتفاع حيّ (DEM) مقصوصٍ على الحقل."
     elif source and source != "dem-not-configured":
         note = (
-            f"تعذّرت التعبئة التلقائيّة من DEM ({source}): {reason or 'بلا سبب مُعلَن'}. "
+            f"تعذّرت التعبئة التلقائيّة من DEM ({source}): "
+            f"{env.get('user_message') or reason or 'بلا سبب مُعلَن'}. "
             "أدخِل elevation_m/slope_pct/aspect يدويّاً عبر PATCH /api/v1/fields/{field_id}."
         )
     else:

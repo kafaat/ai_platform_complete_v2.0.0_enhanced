@@ -1,0 +1,144 @@
+// سطح التضاريس على WebGL2 حقيقيّ (SwiftShader): يُرسَم، ويدور، ويتبدّل مع الحقل، ويعود بعد فقد السياق.
+// البيانات اصطناعيّة في طبقة HTTP. لا يقيس مطابقة البكسل على بطاقة رسوم حقيقيّة.
+import { test, expect, type Page } from '@playwright/test';
+import { seedAuthAndRoutes } from './support/seed';
+import { FIELDS } from './fixtures/fields';
+import { expectReadableText } from './support/readability';
+
+const [FIRST, SECOND, THIRD] = FIELDS.map((field) => field.field_id);
+const hill = (base: number, holes = false) => Array.from({ length: 24 }, (_, y) =>
+  Array.from({ length: 30 }, (_, x) => holes && x < 15 ? null
+    : base + 40 * Math.exp(-((x - 20) ** 2 + (y - 8) ** 2) / 30) + y));
+
+function terrain(id: string) {
+  if (id === THIRD) return { field_id: id, dem_auto_fill: { computed: { field_id: id, computed: false, source: 'dem-not-configured' } } };
+  const rows_m = id === FIRST ? hill(1200) : hill(300, true);
+  return {
+    field_id: id,
+    terrain_preview: { field_id: id, surface: { rows_m, dx_m: 30, dy_m: 30 }, source: { vertical_datum: 'EGM2008' } },
+    dem_auto_fill: { computed: { field_id: id, computed: true, source: 'dem', elevation_m: { min: 1, max: 9, mean: 5 } } },
+  };
+}
+
+const canvas = (page: Page) => page.getByRole('img', { name: 'شبكة ارتفاعات الحقل' });
+
+// ما يراه المستخدم: لقطة الرسم نفسه، لا قراءة من ذاكرة السياق (تُمحى بعد العرض).
+async function picture(page: Page) {
+  const shot = await canvas(page).screenshot();
+  return page.evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const board = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    board.drawImage(image, 0, 0);
+    const { data: px } = board.getImageData(0, 0, image.width, image.height);
+    let drawn = 0, high = 0, hash = 1;
+    for (let i = 0; i < px.length; i += 4) {
+      if (Math.abs(px[i + 1] - px[1]) > 40) drawn += 1;
+      if (px[i] > 120 && px[i] > px[i + 1] && px[i + 1] > px[i + 2]) high += 1;
+      hash = Math.imul(hash ^ (px[i] + 256 * px[i + 1] + 65536 * px[i + 2]), 16777619);
+    }
+    return { share: drawn / (px.length / 4), high, hash };
+  }, shot.toString('base64'));
+}
+
+async function openTerrain(page: Page, id: string) {
+  await page.goto('/fields/map-center', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId(`field-${id}`).first().click();
+  await page.getByTestId('btn-mode-3d').click();
+}
+
+test.beforeEach(async ({ page }) => {
+  await seedAuthAndRoutes(page);
+  await page.route((url) => /\/api\/v1\/fields\/[^/]+\/terrain$/.test(url.pathname), (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('include_surface')).toBe('true');
+    return route.fulfill({ json: terrain(url.pathname.split('/')[4]) });
+  });
+});
+
+test('السطح يُرسَم ويدور ويعود إلى ما كان @gating', async ({ page }) => {
+  await openTerrain(page, FIRST);
+  await expectReadableText(page.getByText(/المرجع EGM2008/));
+  await expectReadableText(page.getByText('الدوران', { exact: true }));
+  await expectReadableText(page.getByText(/الفراغات بلا قياس/));
+  const first = await picture(page);
+  expect(first.share).toBeGreaterThan(0.1);
+  await page.getByLabel('الدوران').fill('50');
+  expect((await picture(page)).hash).not.toBe(first.hash);
+  await page.getByLabel('الدوران').fill('-28');
+  expect((await picture(page)).hash).toBe(first.hash);
+  await page.getByLabel('الميل').fill('90');
+  expect((await picture(page)).hash).not.toBe(first.hash);
+});
+
+test('حقلٌ آخر يعرض سطحه وفجواته، وحقلٌ بلا نموذج لا يعرض مشهداً @gating', async ({ page }) => {
+  await openTerrain(page, FIRST);
+  await expect(page.getByText(/الارتفاع من 1200\.0/)).toBeVisible();
+  await page.getByLabel('الدوران').fill('0');
+  const whole = await picture(page);
+  await page.getByTestId(`field-${SECOND}`).first().click();
+  await expect(page.getByText(/الارتفاع من 300\./)).toBeVisible();
+  await expect(page.getByText(/الارتفاع من 1200/)).toHaveCount(0);
+  await expect(page.getByLabel('الدوران')).toHaveValue('-28');
+  await page.getByLabel('الدوران').fill('0');
+  const half = await picture(page);
+  expect(half.share).toBeGreaterThan(0.02);
+  expect(half.share).toBeLessThan(0.75 * whole.share);
+  // العودة إلى حقلٍ جوابُه محفوظ: سطحُه هو، بزاويته الابتدائيّة لا بزاوية ما قبله.
+  await page.getByTestId(`field-${FIRST}`).first().click();
+  await expect(page.getByText(/الارتفاع من 1200\.0/)).toBeVisible();
+  await expect(page.getByLabel('الدوران')).toHaveValue('-28');
+  await page.getByTestId(`field-${THIRD}`).first().click();
+  await expect(page.getByText(/غير مُهيّأ بعد على الخادم/)).toBeVisible();
+  await expect(canvas(page)).toHaveCount(0);
+});
+
+test('القريب المرتفع يحجب ما خلفه من الجهتين @gating', async ({ page }) => {
+  const rows_m = Array.from({ length: 24 }, (_, y) => Array.from({ length: 30 }, () => 1200 + Math.max(0, 300 - 100 * Math.abs(y - 3))));
+  await page.route(/\/terrain\?/, (route) => route.fulfill({ json: {
+    ...terrain(FIRST), terrain_preview: { field_id: FIRST, surface: { rows_m, dx_m: 30, dy_m: 30 } } } }));
+  await openTerrain(page, FIRST);
+  await expect(page.getByText(/المرجع غير محدّد/)).toBeVisible();
+  await page.getByLabel('الميل').fill('20');
+  await page.getByLabel('الدوران').fill('0');
+  const south = await picture(page);
+  await page.getByLabel('الدوران').fill('180');
+  const north = await picture(page);
+  expect(south.high).toBeGreaterThan(500);
+  expect(north.high / south.high).toBeGreaterThan(0.95);
+});
+
+test('فقد سياق الرسم يُعلَن ثمّ يعود السطح كما كان @gating', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openTerrain(page, FIRST);
+  await expect(page.getByText(/المرجع EGM2008/)).toBeVisible();
+  const before = await picture(page);
+  await canvas(page).evaluate((element) => {
+    const lose = (element as HTMLCanvasElement).getContext('webgl2')!.getExtension('WEBGL_lose_context')!;
+    (window as unknown as { back: () => void }).back = () => lose.restoreContext();
+    lose.loseContext();
+  });
+  await expect(page.getByText(/تعذّر رسم السطح/)).toBeVisible();
+  await page.evaluate(() => (window as unknown as { back: () => void }).back());
+  await expect(page.getByText(/المرجع EGM2008/)).toBeVisible();
+  expect((await picture(page)).hash).toBe(before.hash);
+  expect(errors).toEqual([]);
+});
+
+test('العرض الضيّق يبقي السطح ومقطع الرؤية داخل الشاشة @gating', async ({ page }) => {
+  await openTerrain(page, FIRST);
+  await expect(page.getByText(/المرجع EGM2008/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByText('تجربة خط الرؤية على التضاريس').click();
+  const verdict = page.getByTestId('terrain-sight');
+  await verdict.scrollIntoViewIfNeeded();
+  await expect(verdict).toBeInViewport();
+  await expectReadableText(verdict);
+  await expectReadableText(page.getByText(/لا تعتمد عليه لتوجيه طائرة/));
+  await page.getByLabel('ارتفاع الحاجز').fill('30');
+  await expect(verdict).toContainText('محجوب');
+  const box = (await canvas(page).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect((await picture(page)).share).toBeGreaterThan(0.1);
+});

@@ -13,7 +13,7 @@
 //   • رسم/قياس (turf) + دبابيس استكشاف دائمة (v94 — تُجلَب/تُحفَظ على الخادم، RLS).
 //   • درج تفاصيل الحقل المنزلق (تحرير + ملخّص الموسم) — FieldDetailDrawer.
 //   • إنشاء/استيراد حقل داخل المركز (AddFieldWithMap).
-//   • مبدّل وضع 2D / ملخص التضاريس (أرقام لا مشهد مجسّم) — مقسوم بالكود (React.lazy).
+//   • مبدّل وضع 2D / تضاريس الحقل (سطحٌ مقيس وأرقامه) — مقسوم بالكود (React.lazy).
 //
 // القيود: عربيّ-RTL، framer-motion للانتقالات، DS atoms/StateViews/ToastContainer،
 // صدق البيانات (لا قيم ملفّقة؛ الغائب «—»). البوّابات (RBAC/العلم) تبقى في App.
@@ -1836,7 +1836,7 @@ function MapHubCore() {
         <button type="button" className="map-workspace-options" aria-expanded={workspaceOptions}
           aria-controls="workspace-options" onClick={() => setWorkspaceOptions(open => !open)}>خيارات الخريطة</button>
         <div id="workspace-options" className="map-workspace-actions" data-expanded={workspaceOptions}>
-          {/* مبدّل وضع 2D / ملخص التضاريس */}
+          {/* مبدّل وضع 2D / تضاريس الحقل */}
           <div className="flex rounded-lg overflow-hidden" style={{ border: `1px solid ${T.line}` }}>
             <button
               type="button" onClick={() => setMode('2d')} data-testid="btn-mode-2d"
@@ -1850,7 +1850,7 @@ function MapHubCore() {
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
               style={{ background: mode === '3d' ? T.green : 'transparent', color: mode === '3d' ? '#fff' : T.muted }}
             >
-              <Mountain className="w-3.5 h-3.5" /> ملخص التضاريس
+              <Mountain className="w-3.5 h-3.5" /> تضاريس الحقل
             </button>
           </div>
           {mutateAllowed && (

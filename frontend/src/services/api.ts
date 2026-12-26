@@ -3134,7 +3134,15 @@ export interface FieldImageryDateOption {
 // إحصاءات تضاريس الحقل (ارتفاع/انحدار/اتّجاه + حصاد المياه) من DEM حقيقيّ عبر
 // المنصّة → raster-service. صدق: قد يعود `computed:false` بمصدره (لا DEM/لا bbox)
 // وتعرضه الواجهة كحالة صادقة بدل رقم مفبرك.
+export interface TerrainSurface {
+  rows_m: (number | null)[][];
+  dx_m: number;
+  dy_m: number;
+}
+
 export interface FieldTerrain {
+  surface?: TerrainSurface;
+  terrainSource?: { vertical_datum?: string; native_resolution_m?: number };
   computed: boolean;
   source?: string;
   reason?: string;
@@ -3199,11 +3207,17 @@ export const fetchFieldImageryTimeline = (fieldId: string, months = 24): Promise
     .then((r) => r.data as ImageryTimeline);
 
 export const fetchFieldTerrain = (fieldId: string): Promise<FieldTerrain> =>
-  kongApi.get(`/api/v1/fields/${fieldId}/terrain`).then((r) => {
+  kongApi.get(`/api/v1/fields/${fieldId}/terrain`, { params: { include_surface: true } }).then((r) => {
     // الخادم يُرجِع تفسير enrich_terrain + dem_auto_fill.computed (المظروف الخام من
     // حساب DEM الحيّ). نقرأ الكتلة المحسوبة؛ غيابها ⇒ computed=false صادق.
     const c = r.data?.dem_auto_fill?.computed;
-    return (c && typeof c === 'object' ? c : { computed: false }) as FieldTerrain;
+    const preview = r.data?.terrain_preview;
+    const valid = preview?.field_id === fieldId;
+    return {
+      ...(c && typeof c === 'object' && c.field_id === fieldId ? c : { computed: false }),
+      surface: valid ? preview.surface : undefined,
+      terrainSource: valid ? preview.source : undefined,
+    } as FieldTerrain;
   });
 
 export const fetchFieldImageryAvailableDates = (

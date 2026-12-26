@@ -2157,12 +2157,13 @@ export function useFieldImageryTimeline(
 // GET /api/v1/fields/{id}/terrain. مُفعَّل مع fieldId فقط. retry:false كي تُكشَف
 // حالة `computed:false` (لا DEM/لا bbox) فوراً وتُعرَض بصدق. المفتاح يضمّ المستأجِر.
 export function useFieldTerrain(fieldId?: string): UseQueryResult<FieldTerrain, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<FieldTerrain, Error>({
-    queryKey: ['field-terrain', tid, fieldId ?? 'none'],
-    queryFn:  () => fetchFieldTerrain(fieldId as string),
-    enabled:  !!fieldId,
-    staleTime:10 * 60_000,
+    queryKey: ['field-terrain', identity, fieldId ?? 'none'],
+    queryFn: () => fetchFieldTerrain(fieldId as string),
+    enabled: !!fieldId && !!identity,
+    staleTime: 0,
+    placeholderData: undefined,
     retry:    false,
   });
 }
