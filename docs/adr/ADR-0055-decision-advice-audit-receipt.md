@@ -235,8 +235,10 @@ Measured on `main` (c7701008):
     decision-service the platform signs the stamp again with the SHA-256 of the whole body
     (`body_sha256`). decision-service, once it has the public key, refuses a stamp that is not
     sealed or that is sealed for another body: a holder of the service token cannot move a stamp
-    to another decision. The platform itself still may cite one receipt in two decisions on a
-    field. **This version is deployed while the keys are off**, the platform first. With the keys
+    to another decision. The record it is about to store must also be the one that was sealed: a
+    value changed inside decision-service after the body arrived is refused the same way, and only
+    the move of a typed provenance into the decision value is expected. The platform itself still
+    may cite one receipt in two decisions on a field. **This version is deployed while the keys are off**, the platform first. With the keys
     already set neither order works: a new decision-service refuses the older platform's unsealed
     stamp (`receipt_sealed_for_another_body`), an older one refuses the sealed stamp
     (`receipt_signature_invalid`).
