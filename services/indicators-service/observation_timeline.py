@@ -206,6 +206,10 @@ def canonicalize_timeseries(
             -1
         ) <= value <= Decimal(1)
         reasons = quality_reasons(quality) + (() if in_range else ("indicator_out_of_range",))
+        if point.get("quality_gate_passed") is False:
+            # raster-service judges the image by more than these ratios (cloud without a mask,
+            # the share of the field itself) and only shows the ones it refuses.
+            reasons += ("raster_quality_gate_refused",)
         gate = (
             QualityGateStatus.NOT_EVALUATED
             if any(x.endswith("unavailable") for x in reasons)

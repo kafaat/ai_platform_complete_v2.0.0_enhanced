@@ -291,9 +291,12 @@ def test_scope_mismatch_or_unverified_grid_never_gets_signed_marker():
     assert raster.indicator_grid_from_payload(payload)[1]["source_pixel_mean"] == 0.6
     payload["stats_basis"] = "grid"
     assert "source_pixel_mean" not in raster.indicator_grid_from_payload(payload)[1]
-    for key, val in (("estimated", True), ("field_id", "wrong"), ("quality_gate_passed", False)):
+    for key, val in (("estimated", True), ("field_id", "wrong")):
         changed = {**payload, "indicator_product": {**product, key: val}}
         assert "signed_ndvi_verified" not in raster.indicator_grid_from_payload(changed)[1]
+    # An image raster refused gives no grid to read from at all.
+    refused = {**payload, "indicator_product": {**product, "quality_gate_passed": False}}
+    assert raster.indicator_grid_from_payload(refused) == (None, None)
 
 
 @pytest.mark.parametrize(

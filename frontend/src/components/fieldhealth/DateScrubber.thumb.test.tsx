@@ -43,6 +43,17 @@ describe('DateScrubber — فشل المصغّرة حالة صريحة (T6)', ()
   });
 });
 
+describe('DateScrubber — صورة لم تُعتمَد', () => {
+  it('قيمتها ظاهرة وموسومة «للعرض فقط»، والمعتمدة بلا وسم', () => {
+    const { unmount } = renderOne({ diagnosticOnly: true });
+    expect(screen.getByText('0.62')).toBeInTheDocument();
+    expect(screen.getByText('للعرض فقط')).toBeInTheDocument();
+    unmount();
+    renderOne({});
+    expect(screen.queryByText('للعرض فقط')).not.toBeInTheDocument();
+  });
+});
+
 describe('DateScrubber — وسم المنتَج المعروض (T7)', () => {
   it('مؤشّر ملوّن ⇒ اسم المؤشّر على المصغّرة', () => {
     renderOne({ thumbUrl: '/thumb.png', thumbProduct: 'ndmi' });

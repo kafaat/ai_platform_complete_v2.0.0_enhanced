@@ -1,4 +1,5 @@
 // SAHOOL v9.0 — src/hooks/useApi.ts — React Query hooks شاملة
+import { withoutRefusedZones } from '../lib/imageApproval';
 import {
   useQuery, useMutation, useQueryClient,
   UseQueryResult, UseMutationResult,
@@ -228,7 +229,10 @@ export interface IndicatorGridResponse {
     output_pixel_size_m: [number, number] | null;
     resampling_method: string | null;
   } | null;
-  indicator_product?: { provenance?: { scene_id?: string | null } | null } | null;
+  indicator_product?: {
+    provenance?: { scene_id?: string | null } | null;
+    quality_gate_passed?: boolean | null;
+  } | null;
   stats: { min: number; max: number; mean: number };
   zones: IndicatorGridZone[];
   source: string;
@@ -391,7 +395,7 @@ export function useIndicatorGrid(
     queryKey: QK.indicatorGrid(fieldId, index, date, grid),
     queryFn:  () => rasterApi
       .get(`/v1/fields/${fieldId}/indicator-grid`, { params: { index, date, grid } })
-      .then(r => r.data),
+      .then(r => withoutRefusedZones(r.data as IndicatorGridResponse)),
     staleTime: 10 * 60_000,
     enabled:   !!fieldId,
     retry:     false,
@@ -465,7 +469,10 @@ export function useFieldChange(
 // ── Time series (real per-date index means for a field) ────────────
 // stddev/cloudy_pct اختياريّان: raster-service يزوّدهما لكلّ تاريخ COG؛ مصدر
 // vegetation-service البديل لا يملكهما (فيبقيان undefined — لا قيم مُختلَقة).
-export interface TimeseriesPoint { datetime: string; mean: number; stddev?: number; cloudy_pct?: number }
+export interface TimeseriesPoint {
+  datetime: string; mean: number; stddev?: number; cloudy_pct?: number;
+  quality_gate_passed?: boolean; // false: shown for diagnosis, nothing is computed from it
+}
 
 export interface FieldTimeseriesResponse {
   field_id: string;

@@ -672,3 +672,12 @@ def test_there_is_no_ingest_route_raster_could_push_to():
     paths = {(m, r.path) for r in main.app.routes for m in getattr(r, "methods", ()) or ()}
     assert ("POST", "/internal/v1/observations") not in paths, paths
     assert "/internal/v1/observations" not in main.app.openapi()["paths"]
+
+
+def test_a_stored_fact_keeps_the_present_refusal_of_its_image():
+    """Stored before raster refused images like it: the value is the stored one, the refusal stays."""
+    refusal = {"quality_gate_passed": False, "quality_gate_reasons": ["cloud_not_accounted_for"]}
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE") | refusal
+    (merged,), stored = _merge([point], [_row()])
+    assert stored == 1 and merged["mean"] == pytest.approx(0.61)
+    assert {k: merged[k] for k in refusal} == refusal

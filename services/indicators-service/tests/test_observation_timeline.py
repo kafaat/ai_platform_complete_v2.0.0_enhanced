@@ -97,3 +97,25 @@ def test_timeline_algorithm_ref_carries_the_product_revision():
     assert len(ref(algorithm_version="a" * 300, qa_mask_version="q")) <= 256
     # A legacy point reporting no revision keeps the former wire value.
     assert ref() == "raster-timeseries-real-only"
+
+
+def test_an_image_raster_refused_is_never_published_as_measured():
+    """Its ratios may look clear: cloud without a mask says nothing about the pixels left in."""
+    clear = {"mean": 0.6, "valid_pixel_ratio": 0.9, "coverage_ratio": 0.95, "cloud_pct": 3.0}
+    gates = {}
+    for passed in (None, True, False):
+        (item,) = runtime.canonicalize_timeseries(
+            field_id="fld_demo",
+            tenant_id=UUID("11111111-1111-4111-8111-111111111111"),
+            season_id="sea_demo",
+            indicator_code="ndvi",
+            points=[
+                {"datetime": "2026-07-10", **clear}
+                | ({} if passed is None else {"quality_gate_passed": passed})
+            ],
+        )
+        gates[passed] = item.observation_quality
+    assert gates[None].gate_status == gates[True].gate_status
+    assert gates[None].gate_status.value == "passed"
+    assert gates[False].gate_status.value == "rejected"
+    assert "raster_quality_gate_refused" in gates[False].reason_codes

@@ -64,24 +64,32 @@ async def test_embedding_malformed_vectors_are_never_written(monkeypatch, vector
 
 @pytest.mark.parametrize(
     "ratio,expected",
-    [(None, False), (0, False), (0.2, True), (1, True), (True, False), (float("nan"), False)],
+    [
+        (None, False),
+        (0, False),
+        (0.2, False),
+        (0.6, True),
+        (1, True),
+        (True, False),
+        (float("nan"), False),
+    ],
 )
 def test_grid_quality_requires_measured_positive_pixels(monkeypatch, ratio, expected):
     monkeypatch.syspath_prepend(str(ROOT / "services/raster-service"))
     from raster_indicator_product import eligible_observation_product, from_grid_response
 
-    result = from_grid_response(
-        {
-            "field_id": "f",
-            "index": "ndvi",
-            "date": "2026-09-19",
-            "real_data": True,
-            "valid_pixel_ratio": ratio,
-        }
-    )
+    grid = {
+        "field_id": "f",
+        "index": "ndvi",
+        "date": "2026-09-19",
+        "real_data": True,
+        "valid_pixel_ratio": ratio,
+        "cloud_pct": 0.0,
+    }
+    result = from_grid_response(grid)
     assert result["quality_gate_passed"] is expected
     assert result["real_data"] is True  # a real file can still contain no observation
-    envelope = eligible_observation_product({"real_data": True, "indicator_product": result})
+    envelope = eligible_observation_product({**grid, "indicator_product": result})
     assert (envelope is not None) is expected
 
 

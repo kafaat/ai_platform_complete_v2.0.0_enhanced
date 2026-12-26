@@ -26,6 +26,7 @@ import math
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
+from raster_indices_evidence import refusal_reasons
 from raster_validated_product import ProvenanceRecord
 
 RASTER_SOURCE = "raster-service"
@@ -63,6 +64,8 @@ class ValidatedIndicatorProduct(BaseModel):
     quality_score: float | None = None
     valid_pixel_ratio: float | None = None
     quality_gate_passed: bool = False
+    # Why the figures are for display and diagnosis only; empty when the gate passed.
+    quality_gate_reasons: list[str] = Field(default_factory=list)
     provenance: ProvenanceRecord | None = None
 
     @model_validator(mode="after")
@@ -91,14 +94,35 @@ class ValidatedIndicatorProduct(BaseModel):
         return self
 
 
+def as_replaced(payload: dict[str, Any]) -> dict[str, Any]:
+    """An answer from the version that a newer image of its day replaced and that is read only
+    because the newer one cannot be: for looking at. Its product passes no gate, here or in the
+    services that read the answer."""
+    product = payload.get("indicator_product")
+    if isinstance(product, dict):
+        reasons = [*(product.get("quality_gate_reasons") or []), "successor_unreadable"]
+        product = {**product, "quality_gate_passed": False, "quality_gate_reasons": reasons}
+        payload = {**payload, "indicator_product": product}
+    return {**payload, "successor_unreadable": True}
+
+
 def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
-    """Return the validated envelope only when a real grid passed pixel quality."""
+    """Return the validated envelope only when a real grid passed pixel quality.
+
+    ``quality_gate_passed`` already answers for :func:`refusal_reasons`. They are asked again here
+    because an envelope may be older than those rules.
+    """
     if not isinstance(payload, dict) or payload.get("real_data") is not True:
+        return None
+    if payload.get("successor_unreadable"):
         return None
     product = payload.get("indicator_product")
     if not isinstance(product, dict) or product.get("quality_gate_passed") is not True:
         return None
-    return product
+    # Readers give a mask version only when the producer recorded that it was applied.
+    provenance = product.get("provenance")
+    mask = provenance.get("qa_mask_version") if isinstance(provenance, dict) else None
+    return None if refusal_reasons(payload, mask) else product
 
 
 def _coerce_stats(raw: Any) -> IndicatorStats:
@@ -144,6 +168,9 @@ def from_grid_response(
     labelled ``raster-service`` (non-estimated, quality gate passed); anything
     else is a ``simulation`` (estimated, quality gate not passed).  Provenance is
     taken only from what the payload/caller actually carries.
+
+    An image refused by :func:`refusal_reasons` keeps its figures and fails the gate:
+    prescriptions, the grid, the points of a series and other services read this one flag.
     """
     real = bool(payload.get("real_data"))
     src = RASTER_SOURCE if real else SIMULATION_SOURCE
@@ -152,8 +179,9 @@ def from_grid_response(
         qscore = _maybe_float(payload.get("quality_score"))
     if qscore is None:
         qscore = _maybe_float(payload.get("confidence"))
-    prov = provenance if provenance is not None else payload.get("provenance")
+    prov = _coerce_provenance(provenance if provenance is not None else payload.get("provenance"))
     valid_ratio = _maybe_float(payload.get("valid_pixel_ratio")) if real else None
+    refused = refusal_reasons(payload, prov and prov.qa_mask_version) if real else []
     product = ValidatedIndicatorProduct(
         field_id=str(payload.get("field_id") or ""),
         index=str(payload.get("index") or ""),
@@ -170,8 +198,10 @@ def from_grid_response(
             and valid_ratio is not None
             and 0 < valid_ratio <= 1
             and payload.get("quality_gate_passed") is not False
+            and not refused
         ),
-        provenance=_coerce_provenance(prov) if real else None,
+        quality_gate_reasons=refused,
+        provenance=prov if real else None,
     )
     return product.model_dump(mode="json")
 
@@ -195,6 +225,14 @@ def from_validated_raster_product(
     if not isinstance(vrp, dict):
         vrp = {}
     valid_ratio = _maybe_float(vrp.get("valid_pixel_ratio"))
+    refused = refusal_reasons(
+        {
+            "index": index,
+            "valid_pixel_ratio": valid_ratio,
+            "cloud_pct": (vrp.get("pixel_qa") or {}).get("cloud_pct"),
+        },
+        (vrp.get("provenance") or {}).get("qa_mask_version"),
+    )
     product = ValidatedIndicatorProduct(
         field_id=field_id,
         index=index,
@@ -206,7 +244,8 @@ def from_validated_raster_product(
         data_available_at=vrp.get("data_available_at"),
         quality_score=_maybe_float(vrp.get("quality_score")),
         valid_pixel_ratio=valid_ratio,
-        quality_gate_passed=(valid_ratio is not None and 0 < valid_ratio <= 1),
+        quality_gate_passed=not refused,
+        quality_gate_reasons=refused,
         provenance=_coerce_provenance(vrp.get("provenance")),
     )
     return product.model_dump(mode="json")

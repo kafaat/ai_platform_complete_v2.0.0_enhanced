@@ -337,6 +337,15 @@ def test_newest_is_by_acquisition_not_row_order_or_revision_number(tmp_path):
         "geometry_revision_mismatch",
         "geometry_revision_mismatch",
     ]
+    # The newest image the gate refused does not choose the boundary for the others.
+    refused = [scenes[0] | {"excluded_reason": "quality_gate_refused"}, scenes[3], scenes[4]]
+    rest = align_scenes_to_field_grid(refused)
+    assert rest["geometry_revision"] == 2
+    assert [s.get("excluded_reason") for s in rest["scenes"]] == [
+        "quality_gate_refused",
+        None,
+        None,
+    ]
     # A saved revision is authoritative even if the polygon cannot be loaded.
     saved = align_scenes_to_field_grid(scenes, None, 2)
     assert saved["geometry_revision"] == 2

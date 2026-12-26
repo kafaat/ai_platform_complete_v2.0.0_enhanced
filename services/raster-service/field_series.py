@@ -106,6 +106,16 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
     return points, rejected, {"unreadable_dates": unreadable[::-1]} if unreadable else {}
 
 
+def approved(points: list[dict]) -> list[dict]:
+    """What a trend or an anomaly may be drawn from; the others are only shown."""
+    return [p for p in points if p.get("quality_gate_passed") is not False]
+
+
+def why_unavailable(real: dict | None) -> str:
+    replaced = real and real.get("successor_unreadable")
+    return UNREADABLE if replaced else "product_quality_unavailable"
+
+
 def validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:
     """Reject before selecting the newest N points or aggregating a trend."""
     product = eligible_observation_product(real)
