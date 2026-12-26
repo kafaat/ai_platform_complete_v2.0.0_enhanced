@@ -29,7 +29,12 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from core.thresholds import SALINITY_CRITICAL_ECE
 
 # ── العتبات (⚠️ تقديريّة قابلة للمعايرة المحلّيّة — مُعلَنة لا مدفونة) ──────────────
 # ECe القويّة: فوقها يُعَدّ ملح التربة مؤثّراً فيستحقّ تفعيل مسار الملوحة (FAO-56 Ch.8،
@@ -41,6 +46,251 @@ ECW_STRONG = 1.5
 MAX_AGE_DAYS = 365
 # أدنى ثقة (٠..١) في التحليل ليُعتمَد. < هذا ⇒ غير موثوق.
 MIN_CONFIDENCE = 0.8
+# The surface layer: a sample taken from 0 cm and no deeper than this (FAO GSASmap maps 0-30 cm
+# apart from 30-100). For the agronomist to confirm.
+SURFACE_BOTTOM_CM = 30.0
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        number = None if isinstance(value, (bool, str)) or value is None else float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number is not None and math.isfinite(number) and number >= 0 else None
+
+
+def _interval(reading: dict) -> tuple[float, float] | None:
+    top, bottom = _finite(reading.get("depth_from_cm")), _finite(reading.get("depth_to_cm"))
+    return (top, bottom) if top is not None and bottom is not None and top < bottom else None
+
+
+def is_surface_reading(reading: dict) -> bool:
+    """A sample of the surface layer alone; one of unknown depth is not."""
+    depth = _interval(reading)
+    return depth is not None and depth[0] == 0 and depth[1] <= SURFACE_BOTTOM_CM
+
+
+def _is_answered(critical: dict, later: list[dict], old: bool) -> bool:
+    """Whether later readings of the same place measured the whole depth of a critical one.
+
+    A sample mixed over a thicker layer answers for a part of it only if that part could not
+    hide a critical value in its mean. A depth nobody recorded is answered once the surface and
+    what lies below it were measured, or by the surface alone when the critical one is old."""
+    depth = _interval(critical)
+    if depth is None:
+        surface = any(is_surface_reading(x) for x in later)
+        below = any((d := _interval(x)) and d[1] > SURFACE_BOTTOM_CM for x in later)
+        return surface and (old or below)
+    parts = []
+    for reading in later:
+        measured = _interval(reading)
+        if measured is None:
+            continue
+        top, bottom = max(depth[0], measured[0]), min(depth[1], measured[1])
+        if top >= bottom:
+            continue
+        mixed = (measured[1] - measured[0]) / (bottom - top)
+        if mixed <= 1 or reading["value"] * mixed < SALINITY_CRITICAL_ECE:
+            parts.append((top, bottom))
+    reached = depth[0]
+    for top, bottom in sorted(parts):
+        if top > reached:
+            break
+        reached = max(reached, bottom)
+    return reached >= depth[1]
+
+
+def salinity_by_depth(readings: list[dict], today: date) -> dict[str, Any]:
+    """The field's soil salinity from every EC reading it has: one rule for the stored state,
+    field intelligence, the ETc page, the advice and the alerts (owner, 2026-12-26).
+
+    A reading: ``value`` (dS/m), ``ece`` (saturated paste), ``accepted``, ``sampled_on`` (a day),
+    ``depth_from_cm``/``depth_to_cm`` and ``zone_id`` (None: not known, of the whole field); other
+    keys are passed through. A future day and a value that is no measurement are left out.
+
+    - ``surface``: the newest accepted ECe of the surface layer, within its age. A deeper layer,
+      or a sample of unknown depth, never stands in for it.
+    - ``status`` says why it is missing (``old``, ``other_extract``, ``unverified``,
+      ``unknown_depth``, ``missing``), or ``complete``, or ``conflicting`` when two samples of one
+      place and day disagree on a critical value (the higher one is taken), or ``unverified``
+      beside a surface when a higher reading of it still waits for its review.
+    - ``last_surface``: the newest accepted ECe of the surface when it is not the current one.
+    - ``critical``: the highest accepted critical ECe of ANY depth and place that no later one of
+      its own depth and place answers; ``current`` is False once it is past its age: a warning
+      that asks for a new measurement, never today's salinity.
+    - ``layers``: the newest accepted ECe of each depth and place, shallowest first.
+
+    Nothing here opens a valve or sets a leaching depth."""
+    known = [
+        r | {"value": value}
+        for r in readings
+        if (value := _finite(r.get("value"))) is not None
+        and (r.get("sampled_on") is None or r["sampled_on"] <= today)
+    ]
+    dated = [r for r in known if r.get("sampled_on") is not None]
+
+    def in_time(reading: dict) -> bool:
+        return (today - reading["sampled_on"]).days < MAX_AGE_DAYS
+
+    accepted = [r for r in dated if r.get("accepted")]
+    eces = [r for r in accepted if r.get("ece")]
+    at_surface = [r for r in accepted if is_surface_reading(r)]
+
+    surface = last = None
+    if at_surface:
+        day = max(r["sampled_on"] for r in at_surface)
+        newest = [r for r in at_surface if r["sampled_on"] == day]
+        found = max((r for r in newest if r.get("ece")), key=lambda r: r["value"], default=None)
+        if found is None:
+            status = "other_extract"
+        elif not in_time(found):
+            status = "old"
+        else:
+            surface = found
+            here = [
+                r["value"]
+                for r in newest
+                if r.get("ece") and r.get("zone_id") == found.get("zone_id")
+            ]
+            if min(here) < SALINITY_CRITICAL_ECE <= found["value"]:
+                status = "conflicting"
+            elif any(
+                r["value"] > found["value"] and r["sampled_on"] >= day
+                for r in dated
+                if not r.get("accepted") and r.get("ece") and is_surface_reading(r)
+            ):
+                status = "unverified"  # the accepted one governs; a higher one waits for review
+            else:
+                status = "complete"
+        if surface is None:
+            last = max(
+                (r for r in at_surface if r.get("ece")),
+                key=lambda r: (r["sampled_on"], r["value"]),
+                default=None,
+            )
+    elif any(is_surface_reading(r) for r in known):
+        status = "unverified"
+    elif any(_interval(r) is None and in_time(r) for r in eces):
+        status = "unknown_depth"
+    else:
+        status = "missing"
+
+    def answered(reading: dict) -> bool:
+        later = [
+            r
+            for r in eces
+            if r["sampled_on"] > reading["sampled_on"]
+            and r.get("zone_id") == reading.get("zone_id")
+        ]
+        return _is_answered(reading, later, not in_time(reading))
+
+    critical = max(
+        (r for r in eces if r["value"] >= SALINITY_CRITICAL_ECE and not answered(r)),
+        key=lambda r: (in_time(r), r["value"], r["sampled_on"]),
+        default=None,
+    )
+    layers: dict[tuple, dict] = {}
+    for reading in sorted(eces, key=lambda r: (r["sampled_on"], r["value"])):
+        layers[(_interval(reading), reading.get("zone_id"))] = reading
+    return {
+        "surface": surface,
+        "status": status,
+        "last_surface": last,
+        "critical": critical and critical | {"current": in_time(critical)},
+        "layers": sorted(
+            (r | {"current": in_time(r)} for r in layers.values()),
+            key=lambda r: (_interval(r) or (math.inf, math.inf), str(r.get("zone_id") or "")),
+        ),
+    }
+
+
+def root_zone_ece(layers: list[dict], root_depth_cm: float) -> dict[str, Any]:
+    """The depth-weighted mean of the current ``layers`` over the rooting depth: ``ece``, None
+    while a part of that depth is not measured, and ``covered_share`` of it. Where two samples
+    describe one depth the higher counts."""
+    current = [
+        (depth, r) for r in layers if r.get("current") and (depth := _interval(r)) is not None
+    ]
+    edges = {0.0, root_depth_cm, *(e for depth, _ in current for e in depth)}
+    cuts = sorted(e for e in edges if e <= root_depth_cm)
+    covered = total = 0.0
+    refs: list[str] = []
+    for top, bottom in zip(cuts, cuts[1:], strict=False):
+        here = [r for depth, r in current if depth[0] <= top and depth[1] >= bottom]
+        if here:
+            highest = max(here, key=lambda r: r["value"])
+            covered += bottom - top
+            total += highest["value"] * (bottom - top)
+            refs.append(str(highest.get("evidence_ref")))
+    share = covered / root_depth_cm if root_depth_cm > 0 else 0.0
+    return {
+        "ece": round(total / covered, 4) if share > 1 - 1e-9 else None,
+        "covered_share": round(share, 4),
+        "evidence_refs": list(dict.fromkeys(refs)),
+    }
+
+
+def critical_beside(surface_ece: float | None, critical: dict | None) -> dict | None:
+    """The standing critical ECe, when the surface's own class does not already say critical."""
+    shown = surface_ece is not None and float(surface_ece) >= SALINITY_CRITICAL_ECE
+    return None if shown else critical
+
+
+def ece_label(reading: dict | None) -> dict | None:
+    """One ECe with its own depth, place, day and source, as the state shows it."""
+    if not reading:
+        return None
+    depth = _interval(reading) or (None, None)
+    return {
+        "value_dsm": float(reading["value"]),
+        "depth_from_cm": depth[0],
+        "depth_to_cm": depth[1],
+        "zone_id": reading.get("zone_id"),
+        "sampled_on": reading["sampled_on"].isoformat(),
+        "current": reading["current"],
+        "source": reading.get("source"),
+        "evidence_ref": reading.get("evidence_ref"),
+    }
+
+
+def surface_evidence_ar(status: str | None, layers: list | None) -> str | None:
+    """What to ask for when the surface's salinity is not settled; nothing for a field that has
+    no salinity reading at all (that is a missing input, not a contradiction)."""
+    if status == "missing" and not layers:
+        return None
+    return SURFACE_EVIDENCE_AR.get(status or "")
+
+
+def _depth_ar(reading: dict) -> str:
+    depth = _interval(reading)
+    return f"في العمق {depth[0]:g}–{depth[1]:g} سم" if depth else "في عمقٍ غير مسجَّل"
+
+
+def critical_ece_ar(critical: dict) -> str:
+    """What is told of a critical ECe (a reading, or its ``ece_label``). It asks a person;
+    leaching needs the drainage, the water table and the sodium checked first."""
+    value = critical["value_dsm"] if "value_dsm" in critical else critical["value"]
+    where = f"ملوحة حرجة ({value:g} dS/m) {_depth_ar(critical)}"
+    if critical.get("current"):
+        return (
+            f"{where}: تلزم مراجعةٌ بشريّة قبل زيادة الريّ أو الغسيل؛ الغسيل يحتاج التحقّق من الصرف ومنسوب "
+            "الماء الأرضيّ والصوديوم."
+        )
+    return (
+        f"آخر قياسٍ معتمَد: {where}، ومضى عليه أكثر من حدّ العمر بلا قياسٍ بعده لعمقه: تلزم مراجعةٌ بشريّة "
+        "وعيّنةٌ جديدة بالعجينة المشبعة؛ حتى ذلك عامِل الملوحة كحرجة."
+    )
+
+
+#: What a person is asked to do when the surface has no current salinity but the field has some.
+SURFACE_EVIDENCE_AR = {
+    "missing": "لا قياسَ لملوحة سطح التربة (0–30 سم)؛ الطبقات الأعمق لا تعوّضه: اطلب تحليل السطح.",
+    "old": "قياس ملوحة سطح التربة تجاوز حدّ العمر: أعِد القياس.",
+    "unknown_depth": "تحليل ملوحةٍ بلا عمقٍ مسجَّل: تحقّق من عمق العيّنة أو أعِد القياس من السطح.",
+    "other_extract": "أحدث قياسٍ للسطح ليس بالعجينة المشبعة فلا يُقارَن بعتبات ECe: أعِد القياس بها.",
+    "unverified": "قياس ملوحة سطح التربة ينتظر المراجعة والاعتماد.",
+    "conflicting": "عيّنتان للسطح في اليوم نفسه مختلفتان في الملوحة الحرجة: أعِد القياس للحسم.",
+}
 
 
 @dataclass

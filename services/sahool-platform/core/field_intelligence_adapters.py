@@ -22,8 +22,7 @@ from api.raster_service_client import (
     get_provider_status_sync,
 )
 
-from core.salinity_policy import MAX_AGE_DAYS
-from core.thresholds import SALINITY_CRITICAL_ECE
+from core.salinity_policy import critical_beside, ece_label, salinity_by_depth
 
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
@@ -235,34 +234,76 @@ def _is_ds_per_m(unit) -> bool:
     return unit is None or str(unit).replace(" ", "").lower() in {"ds/m", "dsm-1", "ds·m-1"}
 
 
-def _answers(later: dict, earlier: dict) -> bool:
-    """A later reading of the whole depth of an earlier one: that one was not the last ECe there."""
-    bounds = [x[k] for x in (later, earlier) for k in ("depth_from_cm", "depth_to_cm")]
-    if later["accepted_at"] <= earlier["accepted_at"] or not all(
-        _is_number(x, 0, math.inf) for x in bounds
-    ):
-        return False
-    return bounds[0] <= bounds[2] and bounds[1] >= bounds[3]
+def _lab_ec_readings(layers: list, now: datetime) -> list[dict]:
+    """Every laboratory EC a profile carries, as ``core.salinity_policy`` reads them.
+
+    ``ec`` is ECe; ``ec_1_5``, ``ec_unspecified`` … are of another extract, or of one nobody
+    named, and are not compared with ECe thresholds. A sensor's bulk EC (9 dS/m read as
+    "critical" salinity) or a field meter is not ECe either."""
+    found: list[tuple[str, dict]] = []
+    for layer in layers:
+        props = layer.get("properties") if isinstance(layer, dict) else None
+        for name, ec in props.items() if isinstance(props, dict) else ():
+            if (name != "ec" and not str(name).startswith("ec_")) or not isinstance(ec, dict):
+                continue
+            chosen = ec | {
+                "source_type": ec.get("selected_source"),
+                "accepted": ec.get("verification_required") is False,
+            }
+            others = ec.get("alternatives")
+            # A profile that tells the day and place of each reading tells them of the selected
+            # one too; one composed before that has the selected value alone.
+            told = [
+                x
+                for x in (others if isinstance(others, list) else [])
+                if isinstance(x, dict) and "observed_at" in x
+            ]
+            for x in told or [chosen]:
+                sampled = _instant(x.get("observed_at"))
+                if (
+                    x.get("source_type") != "laboratory"
+                    or not _is_number(x.get("value"), 0, math.inf)
+                    or not _is_ds_per_m(x.get("unit"))
+                    or (sampled is not None and sampled > now)
+                ):
+                    continue
+                reading = {
+                    "value": x["value"],
+                    "ece": name == "ec",
+                    "accepted": x.get("accepted") is True,
+                    "sampled_on": sampled.date() if sampled else None,
+                    "sampled_at": x.get("observed_at"),
+                    "depth_from_cm": layer.get("depth_from_cm"),
+                    "depth_to_cm": layer.get("depth_to_cm"),
+                    "zone_id": x.get("zone_id"),
+                    "source": "laboratory",
+                    "evidence_ref": x.get("source_id"),
+                }
+                found.append((str(x.get("analysed_at") or ""), reading))
+    # The newest analysis of one sample is its value.
+    readings, seen = [], set()
+    for _, reading in sorted(found, key=lambda x: x[0], reverse=True):
+        sample = (reading["evidence_ref"], reading["ece"], reading["accepted"])
+        if reading["evidence_ref"] is None or sample not in seen:
+            seen.add(sample)
+            readings.append(reading)
+    return readings
 
 
 def soil_signal_from_profile(profile) -> dict | None:
-    """يستخرج إشارة EC من لقطة soil-service المحكومة (``soil-profile.v1``) — دالّة نقيّة.
+    """يستخرج إشارة ملوحة التربة من لقطة soil-service المحكومة (``soil-profile.v1``) — دالّة نقيّة.
 
     W1-01: كان ``soil_adapter`` يطلب ``/api/v1/soil/{field_id}`` الذي لا تُعلنه soil-service
     (٤٠٤ حتميّ ⇒ إشارة EC غائبة دائماً). المصدر القانونيّ الآن هو اللقطة نفسها التي يقرؤها
     ``canonical_field_state`` عبر ``resolve_canonical_soil_state``.
 
-    صدق (لا اختلاق): EC يُؤخذ من أضحل طبقة تحمله فقط حين يكون **ECe مختبريّاً**
-    (``selected_source="laboratory"``؛ EC الحسّاس موصليّةٌ كلّيّة لا ECe)، وبوحدة dS/m،
-    وبوّابة جودة اللقطة
-    ``passed=True`` (أي فيها دليلٌ مقبول). قيمة نموذجيّة (SoilGrids/نموذج) أو لقطة بلا دليل
-    مقبول ⇒ ``None``؛ فإشارة ``soil_ec`` عالية الثقة لا تُبنى على تقدير.
+    القاعدة قاعدةُ الحالة المحفوظة نفسُها (``core.salinity_policy.salinity_by_depth``):
+    ``ec_dsm`` ملوحةُ السطح الحاليّة وحدَها، وإلّا ``current=False`` فتُعلَن ناقصةً و``evidence_status``
+    يقول لماذا؛ لا تعوّضها طبقةٌ أعمق ولا عيّنةٌ بلا عمق. و``critical_ece`` القراءةُ الحرجة
+    المعتمَدة من أيّ عمقٍ إن لم يُظهرها صنفُ السطح: تطلب مراجعةً بشريّة (قرار المالك 2026-12-26).
 
-    وقياسٌ مخبريّ قديم أو بلا يوم أو غير مقبول (``verification_required``) أو بمستخلصٍ غير العجينة
-    المشبعة (``ec_1_5``) أو غير مُسمّى (``ec_unspecified``) في أضحل طبقة يُسلَّم
-    ``current=False`` فيُعلَن ناقصاً؛ ولا تُطمئن بدله طبقةٌ أعمق لا تصف سطح التربة، وإن كانت ملوحتُها
-    حرجةً سُمع تحذيرُها. وآخرُ ECe مقبولة لعمقها إن كانت حرجةً وبلغت حدّ العمر تُسلَّم في
-    ``last_critical_ece``: تطلب مراجعةً بشريّة (قرار المالك 2026-12-26) ولا تُحسَب قياساً حاليّاً.
+    صدق (لا اختلاق): ECe مختبريّ بوحدة dS/m فقط، وبوّابة جودة اللقطة ``passed=True`` (أي فيها دليلٌ
+    مقبول). قيمة نموذجيّة (SoilGrids/نموذج) أو لقطة بلا دليل مقبول ⇒ ``None``.
     """
     if not isinstance(profile, dict):
         return None
@@ -272,75 +313,29 @@ def soil_signal_from_profile(profile) -> dict | None:
     layers = profile.get("layers")
     if not isinstance(layers, list):
         return None
-
-    def _depth(layer):
-        value = layer.get("depth_from_cm")
-        return float(value) if isinstance(value, (int, float)) else float("inf")
-
-    # The laboratory's own readings: of the shallowest depth it has any for, and below it.
-    surface, below = [], []
-    for layer in sorted((x for x in layers if isinstance(x, dict)), key=_depth):
-        props = layer.get("properties")
-        for name, ec in props.items() if isinstance(props, dict) else ():
-            # ``ec`` is ECe; ``ec_1_5``, ``ec_unspecified`` … are of another extract, or of one
-            # nobody named, and are not compared with ECe thresholds.
-            if (name != "ec" and not str(name).startswith("ec_")) or not isinstance(ec, dict):
-                continue
-            # A sensor's bulk EC (9 dS/m read as "critical" salinity) or a field meter is not ECe.
-            if ec.get("selected_source") != "laboratory":
-                continue
-            value = ec.get("value")
-            if not _is_number(value, 0, math.inf) or not _is_ds_per_m(ec.get("unit")):
-                continue
-            # The profile may have been refreshed by a different analyte.
-            sampled = _instant(ec.get("observed_at"))
-            now = datetime.now(UTC)
-            in_time = (
-                name == "ec"
-                and sampled is not None
-                and sampled <= now
-                and (now.date() - sampled.date()).days < MAX_AGE_DAYS
-            )
-            reading = {
-                "in_time": in_time,
-                # The instant of an accepted ECe, old or not: which of two was the last.
-                "accepted_at": sampled
-                if name == "ec"
-                and ec.get("verification_required") is False
-                and sampled is not None
-                and sampled <= now
-                else None,
-                "current": in_time and ec.get("verification_required") is False,
-                "ec_dsm": float(value),
-                "sampled_at": ec.get("observed_at"),
-                "source": "soil-service:/v1/fields/{field_id}/soil/profile",
-                "selected_source": ec.get("selected_source"),
-                "profile_id": profile.get("profile_id"),
-                "profile_hash": profile.get("profile_hash"),
-                "depth_from_cm": layer.get("depth_from_cm"),
-                "depth_to_cm": layer.get("depth_to_cm"),
-            }
-            deeper = surface and _depth(layer) != _depth(surface[0])
-            (below if deeper else surface).append(reading)
-
-    def _highest(readings):
-        return max(readings, key=lambda x: (x["ec_dsm"], x["current"]), default=None)
-
-    # The highest speaks: one still to be verified is not hidden by a lower one beside it.
-    found = _highest([x for x in surface if x["in_time"]] or surface)
-    if found and not found["current"]:
-        # The subsoil does not reassure for a surface that is not known; a warning is heard from
-        # any depth, the surface's own included.
-        known = _highest([x for x in surface + below if x["current"]])
-        if known and known["ec_dsm"] >= SALINITY_CRITICAL_ECE:
-            found = known
-        else:
-            accepted = [x for x in surface + below if x["accepted_at"]]
-            old = _highest([x for x in accepted if not any(_answers(y, x) for y in accepted)])
-            if old and old["ec_dsm"] >= SALINITY_CRITICAL_ECE:
-                kept = ("ec_dsm", "sampled_at", "depth_from_cm", "depth_to_cm")
-                found = found | {"last_critical_ece": {k: old[k] for k in kept}}
-    return found and {k: v for k, v in found.items() if k not in ("in_time", "accepted_at")}
+    now = datetime.now(UTC)
+    readings = _lab_ec_readings(layers, now)
+    if not readings:
+        return None
+    found = salinity_by_depth(readings, now.date())
+    surface = found["surface"]
+    shown = surface or found["last_surface"] or {}
+    return {
+        "ec_dsm": float(shown["value"]) if shown else None,
+        "current": surface is not None,
+        "sampled_at": shown.get("sampled_at"),
+        "depth_from_cm": shown.get("depth_from_cm"),
+        "depth_to_cm": shown.get("depth_to_cm"),
+        "evidence_status": found["status"],
+        "critical_ece": ece_label(
+            critical_beside(surface["value"] if surface else None, found["critical"])
+        ),
+        "ece_layers": [ece_label(x) for x in found["layers"]],
+        "source": "soil-service:/v1/fields/{field_id}/soil/profile",
+        "selected_source": "laboratory",
+        "profile_id": profile.get("profile_id"),
+        "profile_hash": profile.get("profile_hash"),
+    }
 
 
 def soil_adapter(req) -> dict | None:

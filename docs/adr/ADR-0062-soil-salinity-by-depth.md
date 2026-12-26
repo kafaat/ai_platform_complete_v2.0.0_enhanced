@@ -1,0 +1,55 @@
+# ADR-0062 — A field's surface salinity comes from its surface, and a critical reading is heard from any depth
+
+- **Status:** Accepted by the owner on 2026-12-26 (the rule). Acceptance allows no merge, no
+  deployment, and no automatic irrigation or leaching.
+- **Date:** 2026-12-26
+- **Scope:** `services/sahool-platform/core/salinity_policy.py` (the rule) and its readers: the stored
+  field state, field intelligence and its alerts, dual ETc, the root-zone profile, irrigation advice,
+  recommendations, diagnosis, the season page; soil-service's profile; the actuator's sensor rules.
+- **Not in it:** root policies per crop, sample locations, salt movement, checks after leaching
+  (phase 2), and anything predictive (phase 3).
+
+## Context
+
+The stored state took the newest ECe of the field whatever its depth: a low reading of 30–60 cm hid a
+critical surface, and the other way round. Field intelligence took the shallowest layer and dropped a
+critical subsoil when the surface was low. The two therefore disagreed about the same samples. A
+sample with no recorded depth was published to soil-service as 0–30 cm. Irrigation advice said that
+the field had no laboratory EC even when it had one.
+
+## Decision
+
+1. **The surface speaks for the surface.** It is the newest accepted laboratory ECe of a layer that
+   starts at 0 and ends at 30 cm or less. Two samples of that day that disagree: the higher one.
+2. **A critical ECe (8 dS/m or more) is heard from any depth and place of the field.** It stands until
+   its own place and whole depth are measured again, lower. A mixed sample that spans more than that
+   depth answers only when it is too low to hide a critical part.
+3. **What was not measured is said**: `missing`, `old`, `unknown_depth`, `other_extract`,
+   `unverified`, `conflicting`. A deeper layer never stands in for the surface, and no depth is
+   invented. The legacy table recorded no depths, so its ECe is evidence of an unknown layer.
+4. **Each reading has its own age**, from its sampling day: 365 days or more is old. An old critical
+   reading asks a person to sample again; it is never counted as today's value.
+5. **One rule for every reader**, so the stored state, field intelligence and the alerts agree.
+6. **Root-zone ECe is another value**: the measured depths weighted over the crop's roots, or unknown.
+7. **Nothing opens a valve from salinity alone.** Advice under a standing critical ECe changes no
+   amount and waits for an expert; a person who asks for irrigation is told and decides. A sensor rule
+   on salinity may close a valve and never open one.
+
+## Alternatives
+
+- *The highest reading of any depth is the field's class.* One number, but the subsoil then rules
+  the surface index and the farmer cannot tell which layer to treat.
+- *The newest reading of the field.* This was the fault.
+- *Assume 0–30 cm when the depth is missing.* It invents the fact the decision rests on.
+
+## Consequences
+
+- A field whose only ECe is in the legacy table loses its class and asks for the depth; a critical
+  one still asks for a person.
+- Soil-service goes out before or with the platform. Profiles composed before it list only the
+  selected reading of a layer: rebuild each field's profile once, then recompute stored states. The
+  laboratory's evidence is not changed by either.
+- The surface limit of 30 cm is the owner's working value; an agronomist may narrow it in one place
+  (`SURFACE_BOTTOM_CM`).
+- The rule sees places only where the sampling plan recorded a zone. Two samples without one are one
+  place.

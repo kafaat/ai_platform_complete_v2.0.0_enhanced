@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -2562,6 +2563,13 @@ class _Reading(NamedTuple):
     closing: frozenset[str] = frozenset()
 
 
+_SALINITY_WORDS = {"ec", "ece", "tds", "conductivity", "salinity", "salt"}
+
+
+def _measures_salinity(sensor_type: str) -> bool:
+    return not _SALINITY_WORDS.isdisjoint(re.split(r"[^a-z]+", str(sensor_type).lower()))
+
+
 async def evaluate_rules(
     sensor_type: str,
     value: float,
@@ -2623,6 +2631,13 @@ async def evaluate_rules(
         # An OPEN to a device that this same reading closes is then not sent.
         closes = [row for row in rows if is_safe_direction(row["action_command"])]
         openings = [row for row in rows if not is_safe_direction(row["action_command"])]
+        if openings and _measures_salinity(sensor_type):
+            # Leaching needs drainage, the water's own quality, sodium and the water balance: a
+            # person decides it (owner, 2026-12-26). A rule may close on salinity, never open.
+            logger.warning(
+                "a salinity reading of %s opens nothing: %d rule(s) held", field_id, len(openings)
+            )
+            openings = []
         if openings_of is not None:
             return await _run_rules(
                 openings, sensor_type, value, tenant_id, field_id, reading=reading

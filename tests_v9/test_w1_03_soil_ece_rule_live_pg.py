@@ -9,6 +9,9 @@ Over HTTP into the platform app, on a migrated Postgres, every sample through
   The control field (same shape, ECe 1.0) stays ``auto``, so the escalation is the ECe's;
 - an older critical ECe and a newer EC 1:5: the ECe is unknown (not fed as current) but the
   critical prior is not dropped: ``human_review``, labelled ``ece_unknown_prior_critical``;
+- a low surface over a critical subsoil (approved at the same moment, in either order): the
+  surface is low, the subsoil asks a person; a deep sample alone answers for no surface;
+- a state stored before the rule is rebuilt by its next reading, from evidence left as it was;
 - a correction submission supersedes the approved ECe at once, so the persisted
   ``field_state`` is recomputed then, not only on the next review decision.
 """
@@ -89,8 +92,8 @@ async def _scenario(monkeypatch) -> dict:
 
     tenant = str(uuid.uuid4())
     tag = uuid.uuid4().hex[:8]
-    control, phonly, extract, corr = (
-        f"w103e-{k}-{tag}" for k in ("control", "phonly", "extract", "corr")
+    control, phonly, extract, corr, deep, below = (
+        f"w103e-{k}-{tag}" for k in ("control", "phonly", "extract", "corr", "deep", "below")
     )
     admin = await asyncpg.connect(ADMIN_DSN)
     role = None
@@ -115,7 +118,7 @@ async def _scenario(monkeypatch) -> dict:
 
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4, setup=setup)
     monkeypatch.setattr(main, "_DB_POOL", pool)
-    for field in (control, phonly, extract, corr):
+    for field in (control, phonly, extract, corr, deep, below):
         await admin.execute(
             "INSERT INTO fields (field_id, name, tenant_id, lat, lon) "
             "VALUES ($1, $1, $2::uuid, 15.3, 44.2)",
@@ -144,7 +147,9 @@ async def _scenario(monkeypatch) -> dict:
             timeout=120,
         ) as client:
 
-            async def approved_sample(field: str, sampled_on: date, results: dict) -> str:
+            async def approved_sample(
+                field: str, sampled_on: date, results: dict, depth=(0, 30), approve=True
+            ) -> str:
                 as_user("lab-tech")
                 made = await client.post(
                     "/api/v1/lab/samples",
@@ -153,8 +158,8 @@ async def _scenario(monkeypatch) -> dict:
                         "kind": "soil",
                         "latitude": 15.3,
                         "longitude": 44.2,
-                        "depth_cm_from": 0,
-                        "depth_cm_to": 30,
+                        "depth_cm_from": depth[0],
+                        "depth_cm_to": depth[1],
                         "sampled_on": sampled_on.isoformat(),
                     },
                 )
@@ -164,6 +169,8 @@ async def _scenario(monkeypatch) -> dict:
                     "/api/v1/lab/soil-results", json={"sample_id": sid, **results}
                 )
                 assert put.status_code == 200, put.text
+                if not approve:
+                    return sid
                 as_user("reviewer", UserRole.AGRONOMIST)
                 ok = await client.post(
                     f"/api/v1/lab/samples/{sid}/transition", json={"target_status": "approved"}
@@ -195,6 +202,56 @@ async def _scenario(monkeypatch) -> dict:
                 out[f"{name}_persisted"] = await admin.fetchrow(
                     "SELECT validity, execution_mode FROM field_state WHERE field_id=$1", field
                 )
+
+            # Two depths of one field, approved at the same moment by one reviewer's two requests.
+            both = [
+                await approved_sample(deep, _NEW, {"ec_dsm": value, **paste}, depth, False)
+                for value, depth in ((1.0, (0, 30)), (12.0, (30, 60)))
+            ]
+            await approved_sample(below, _NEW, {"ec_dsm": 1.0, **paste}, (30, 60))
+            as_user("reviewer", UserRole.AGRONOMIST)
+            answers = await asyncio.gather(
+                *(
+                    client.post(
+                        f"/api/v1/lab/samples/{sid}/transition", json={"target_status": "approved"}
+                    )
+                    for sid in both
+                )
+            )
+            assert [a.status_code for a in answers] == [200, 200], [a.text for a in answers]
+            as_user("viewer")
+            for name, field in (("deep", deep), ("below", below)):
+                out[f"{name}_state"] = (await client.get(f"/api/v1/fields/{field}/state")).json()
+
+            # A state stored by the earlier rule: the subsoil's ECe hidden behind the surface's.
+            evidence = (
+                "SELECT md5(string_agg(r::text, '|' ORDER BY r.result_id::text)) "
+                "FROM soil_lab_results r JOIN lab_samples s USING (tenant_id, sample_id) "
+                "WHERE s.field_id=$1"
+            )
+            before = await admin.fetchval(evidence, deep)
+            await admin.execute(
+                "UPDATE field_state SET execution_mode='auto', validity='valid' WHERE field_id=$1",
+                deep,
+            )
+            out["rebuilt_state"] = (await client.get(f"/api/v1/fields/{deep}/state")).json()
+            out["rebuilt_row"] = await admin.fetchval(
+                "SELECT execution_mode FROM field_state WHERE field_id=$1", deep
+            )
+            out["evidence_kept"] = before == await admin.fetchval(evidence, deep)
+
+            # What the farmer's screens say of it; without a place the season asks for no weather.
+            await admin.execute("UPDATE fields SET lat=NULL, lon=NULL WHERE field_id=$1", deep)
+            season = await client.get(f"/api/v1/fields/{deep}/season-workspace")
+            assert season.status_code == 200, season.text
+            out["deep_season"] = season.json()
+            for name, field in (("deep", deep), ("control", control)):
+                told = await client.post(
+                    "/api/v1/diagnose",
+                    json={"crop": "wheat", "symptoms": ["yellowing"], "field_id": field},
+                )
+                assert told.status_code == 200, told.text
+                out[f"{name}_diagnosis"] = told.json()
 
             # Correction: an approved critical ECe on a published sample, superseded by a
             # correction that still awaits review.
@@ -272,6 +329,45 @@ def test_newer_non_ece_extract_keeps_a_critical_prior_ece_escalated(scenario):
     assert soil["ece_unknown_prior_critical"] is True, soil
     assert state["execution_mode"] == "human_review", "a critical prior ECe must not fail open"
     assert scenario["extract_persisted"]["execution_mode"] == "human_review"
+
+
+def test_a_critical_subsoil_is_heard_over_a_low_surface(scenario):
+    """The owner, 2026-12-26: the surface answers for the surface, the warning is of any depth."""
+    state = scenario["deep_state"]
+    soil = state["soil_lab"]
+    assert (soil["ec_dsm"], soil["surface_status"]) == (1.0, "complete"), soil
+    assert state["agronomic"]["operational_truths"].get("salinity_class") == "low", state
+    critical = soil["critical_ece"]
+    assert (critical["value_dsm"], critical["depth_from_cm"], critical["current"]) == (
+        12.0,
+        30.0,
+        True,
+    ), critical
+    assert [x["value_dsm"] for x in soil["ece_layers"]] == [1.0, 12.0], soil
+    assert state["execution_mode"] == "human_review", state
+
+
+def test_the_season_and_the_diagnosis_speak_of_the_critical_subsoil(scenario):
+    recs = scenario["deep_season"]["recommendations"]["recommendations"]
+    (told,) = [r for r in recs if "ملوحة" in r["title_ar"]]
+    assert "12 dS/m" in told["detail_ar"] and "30–60 سم" in told["detail_ar"], told
+    notes = scenario["deep_diagnosis"].get("advisory_notes_ar") or []
+    assert any("إجهاد الملوحة" in n for n in notes), scenario["deep_diagnosis"]
+    assert "field_state" in scenario["control_diagnosis"], "the state must have been read"
+    assert not scenario["control_diagnosis"].get("advisory_notes_ar")
+
+
+def test_a_deep_sample_answers_for_no_surface(scenario):
+    soil = scenario["below_state"]["soil_lab"]
+    assert (soil["ec_dsm"], soil["surface_status"]) == (None, "missing"), soil
+    assert soil["critical_ece"] is None and len(soil["ece_layers"]) == 1, soil
+    assert "salinity_class" not in scenario["below_state"]["agronomic"]["operational_truths"]
+
+
+def test_a_state_of_the_earlier_rule_is_rebuilt_and_its_evidence_is_kept(scenario):
+    assert scenario["rebuilt_state"]["execution_mode"] == "human_review"
+    assert scenario["rebuilt_row"] == "human_review", "the stored state must be rebuilt too"
+    assert scenario["evidence_kept"] is True
 
 
 def test_correction_submission_recomputes_field_state(scenario):

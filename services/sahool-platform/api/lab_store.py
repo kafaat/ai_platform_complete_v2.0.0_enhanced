@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import uuid4
+
+from core.salinity_policy import is_surface_reading, salinity_by_depth
 
 from shared.soil_sampling_guidance import OLSEN_P_METHOD_CODES
 
@@ -890,12 +892,13 @@ async def soil_analyte_candidates(
     for v156, the raw legacy object otherwise), ``evidence_ref``
     (``soil_lab_results:<result_id>`` or ``soil_lab_tests:<test_id>``), ``method_code``
     (v156 only), ``legacy_status`` (the legacy row's ``status``, ``approved`` or
-    ``published``; None for v156) and ``age_days``. Reads under the caller's tenant RLS;
+    ``published``; None for v156), ``age_days``, the sample's depth interval (None for a legacy
+    row: its table never recorded one), ``zone_id`` and ``sample_id``. Reads under the caller's tenant RLS;
     ``tenant_id`` adds an explicit filter for callers that hold it.
     """
     return await conn.fetch(
         """SELECT sampled_on, sampled_on_source, result, evidence_ref, method_code,
-                  legacy_status,
+                  legacy_status, depth_from_cm, depth_to_cm, zone_id, sample_id,
                   EXTRACT(EPOCH FROM (now() - sampled_on)) / 86400.0 AS age_days
            FROM (
              SELECT COALESCE(s.sampled_on, s.created_at::date) AS sampled_on,
@@ -904,7 +907,9 @@ async def soil_analyte_candidates(
                     jsonb_build_object($2::text, r.value_json) AS result,
                     'soil_lab_results:' || r.result_id::text AS evidence_ref,
                     r.method_code, 1 AS source_priority, r.observed_at AS observed_at,
-                    NULL::text AS legacy_status
+                    NULL::text AS legacy_status, s.depth_cm_from AS depth_from_cm,
+                    s.depth_cm_to AS depth_to_cm,
+                    btrim(s.sampling_origin->>'zone_id') AS zone_id, s.sample_id
              FROM lab_samples s JOIN soil_lab_results r
                ON s.tenant_id=r.tenant_id AND s.sample_id=r.sample_id
              WHERE s.field_id=$1 AND s.kind='soil' AND s.status NOT IN ('rejected','cancelled')
@@ -913,7 +918,8 @@ async def soil_analyte_candidates(
              UNION ALL
              SELECT COALESCE(sampled_on, created_at::date),
                     CASE WHEN sampled_on IS NULL THEN 'legacy_created_at' ELSE 'sampled_on' END,
-                    result, 'soil_lab_tests:' || test_id, NULL, 0, updated_at, status
+                    result, 'soil_lab_tests:' || test_id, NULL, 0, updated_at, status,
+                    NULL, NULL, NULL, test_id
              FROM soil_lab_tests WHERE field_id=$1 AND status IN ('approved','published')
                AND result ?| $3::text[] AND ($4::uuid IS NULL OR tenant_id=$4::uuid)
            ) AS evidence
@@ -992,32 +998,46 @@ async def soil_ece_evidence(
     include_legacy: bool = True,
     legacy_published_only: bool = False,
 ) -> dict[str, Any]:
-    """The field's ECe evidence, one rule for every salinity reader.
+    """The field's ECe evidence by depth, one rule for every salinity reader
+    (``core.salinity_policy.salinity_by_depth``).
 
-    ``ece``: the newest approved EC reading when it is an ECe, else None. Samples with no EC
-    (pH-only, texture-only, ...) are not EC candidates, so they never hide an older ECe.
-    ``newer_other_extract``: the newest approved v156 EC when it is *not* an ECe (1:5, 1:2.5,
-    1:1, unspecified); it makes ``ece`` None because it may contradict an older ECe.
-    ``prior_ece``: the newest ECe older than that extract. It is not the current ECe, but a
-    reader must not drop what it says silently: a critical prior ECe still escalates.
+    ``ece``: the current ECe of the soil surface, else None: a deeper layer, or a sample of
+    unknown depth (every legacy row), never stands in for it. ``surface_status`` says why.
+    ``newer_other_extract``: the newest approved v156 EC of the surface when it is *not* an ECe
+    (1:5, 1:2.5, 1:1, unspecified); it makes ``ece`` None because it may contradict an older ECe.
+    ``prior_ece``: the newest ECe of the surface when it is not the current one (behind that
+    extract, or past its age).
+    ``critical_ece``: the critical ECe of any depth that no later one answers (``current`` False
+    past its age); a reader must not drop it silently.
+    ``unplaced_ece``: the newest current ECe of unknown depth, when the surface has none (and no
+    later reading of another extract): evidence that salinity was measured, not the surface's.
+    ``layers``: the newest ECe of each depth.
     ``include_legacy=False`` skips the frozen ``soil_lab_tests`` rows (callers that do not
     accept an approved-but-unpublished legacy row) and so drops published legacy rows too;
     ``legacy_published_only=True`` skips only the legacy rows that are not ``published``, so
-    a reader that accepts published legacy rows (season readiness) still sees a published
-    legacy ECe newer than a v156 extract, as ``field_state`` does."""
+    a reader that accepts published legacy rows (season readiness) still sees them."""
     rows = await soil_analyte_candidates(
-        conn, field_id=field_id, analyte="ec_dsm", tenant_id=tenant_id
+        conn, field_id=field_id, analyte="ec_dsm", tenant_id=tenant_id, limit=_EC_READINGS_MAX
     )
     return ece_evidence_from_candidates(
         rows, include_legacy=include_legacy, legacy_published_only=legacy_published_only
     )
 
 
+#: Every EC reading of a field, not the newest few: an old critical one of a depth nobody
+#: measured since is still heard.
+_EC_READINGS_MAX = 2000
+
+
 def ece_evidence_from_candidates(
-    rows, *, include_legacy: bool = True, legacy_published_only: bool = False
+    rows,
+    *,
+    include_legacy: bool = True,
+    legacy_published_only: bool = False,
+    today: date | None = None,
 ) -> dict[str, Any]:
     """``soil_ece_evidence`` over ``soil_analyte_candidates(analyte='ec_dsm')`` rows."""
-    ece = other = prior = None
+    readings, seen = [], set()
     for row in rows:
         if _skip_legacy(
             row, include_legacy=include_legacy, legacy_published_only=legacy_published_only
@@ -1026,19 +1046,46 @@ def ece_evidence_from_candidates(
         value = _candidate_value(row, "ec_dsm")
         if value is None:
             continue
-        if _is_ece(row):
-            if other is None:
-                ece = _analyte_reading(row, "ec_dsm", value)
-            else:
-                prior = _analyte_reading(row, "ec_dsm", value)
-            break
-        if other is None:
-            other = {
+        # The newest analysis of one sample is its value; the rows come newest first.
+        sample = (_row_get(row, "sample_id") or row["evidence_ref"], _is_ece(row))
+        if sample in seen:
+            continue
+        seen.add(sample)
+        readings.append(
+            {
                 **_analyte_reading(row, "ec_dsm", value),
+                "ece": _is_ece(row),
+                "accepted": True,
                 "extraction_method": row["method_code"] or "unspecified",
-                "ece": False,
+                **{k: _row_get(row, k) for k in ("depth_from_cm", "depth_to_cm", "zone_id")},
             }
-    return {"ece": ece, "newer_other_extract": other, "prior_ece": prior}
+        )
+    found = salinity_by_depth(readings, today or date.today())
+    other = None
+    if found["status"] == "other_extract":
+        other = next(r for r in readings if not r["ece"] and is_surface_reading(r))
+    unplaced = None
+    if found["surface"] is None:
+        unplaced = max(
+            (
+                r
+                for r in found["layers"]
+                if r["current"]
+                and r["depth_from_cm"] is None
+                and (other is None or r["sampled_on"] > other["sampled_on"])
+            ),
+            key=lambda r: r["sampled_on"],
+            default=None,
+        )
+    return {
+        "ece": found["surface"],
+        "surface_status": found["status"],
+        "newer_other_extract": other,
+        "prior_ece": found["last_surface"],
+        "critical_ece": found["critical"],
+        "unplaced_ece": unplaced,
+        "layers": found["layers"],
+    }
 
 
 async def latest_approved_soil_analyte(
@@ -1057,9 +1104,7 @@ async def latest_approved_soil_analyte(
     the frozen ``soil_lab_tests`` rows, so a legacy row the caller would reject does not
     hide an older approved v156 value.
 
-    ``ec_dsm`` is read as ECe (``soil_ece_evidence``): when the newest approved EC was not
-    measured on a saturated paste the ECe is unavailable (None). It does not fall back to an
-    older ECe, which the newer reading may contradict."""
+    ``ec_dsm`` is the current ECe of the soil surface (``soil_ece_evidence``), or None."""
     if analyte == "ec_dsm":
         reading = (
             await soil_ece_evidence(

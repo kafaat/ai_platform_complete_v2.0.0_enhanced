@@ -1,0 +1,517 @@
+"""The owner's rule for a field's soil salinity (2026-12-26): the surface answers for the surface,
+a critical reading is heard from any depth, and what was not measured is said to be missing.
+
+The stored state and field intelligence read different stores; every case here goes through both."""
+
+import asyncio
+import functools
+import importlib.util
+import itertools
+import random
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from core.salinity_policy import root_zone_ece, salinity_by_depth
+
+TODAY = datetime.now(UTC).date()
+SURFACE, DEEP, UNKNOWN = (0, 30), (30, 60), (None, None)
+
+
+def _r(value, depth=SURFACE, days=10, *, ece=True, accepted=True, zone=None):
+    return {
+        "value": value,
+        "ece": ece,
+        "accepted": accepted,
+        "sampled_on": None if days is None else TODAY - timedelta(days=days),
+        "depth_from_cm": depth[0],
+        "depth_to_cm": depth[1],
+        "zone_id": zone,
+    }
+
+
+@functools.lru_cache
+def _soil_service(name):
+    path = Path(__file__).resolve().parents[2] / "soil-service" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"salinity_soil_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _stored(readings):
+    """The stored state's evidence, from the rows its query returns (accepted ones only)."""
+    from api.lab_store import ece_evidence_from_candidates
+
+    rows = [
+        {
+            "sampled_on": r["sampled_on"],
+            "sampled_on_source": "sampled_on",
+            "result": {"ec_dsm": r["value"]},
+            "evidence_ref": f"soil_lab_results:r{i}",
+            "method_code": "saturated_paste" if r["ece"] else "soil_water_1_5",
+            "legacy_status": None,
+            "age_days": 0.0,
+            "depth_from_cm": r["depth_from_cm"],
+            "depth_to_cm": r["depth_to_cm"],
+            "zone_id": r["zone_id"],
+            "sample_id": f"s{i}",
+        }
+        for i, r in enumerate(readings)
+        if r["accepted"]
+    ]
+    return ece_evidence_from_candidates(sorted(rows, key=lambda x: x["sampled_on"], reverse=True))
+
+
+def _profile(readings):
+    """soil-service's own profile of the same readings, as it is sent to the platform."""
+    stored = []
+    for i, r in enumerate(readings):
+        # Typed and published today: the day of the sample is in its provenance.
+        stored.append(
+            {
+                "observation_id": f"o{i}",
+                "property": "ec" if r["ece"] else "ec_1_5",
+                "value_json": r["value"],
+                "unit": "dS/m",
+                "depth_from_cm": r["depth_from_cm"],
+                "depth_to_cm": r["depth_to_cm"],
+                "observed_at": datetime.now(UTC) - timedelta(minutes=1),
+                "received_at": datetime.now(UTC),
+                "source_type": "laboratory",
+                "source_id": f"s{i}",
+                "quality_status": "accepted" if r["accepted"] else "uncalibrated",
+                "confidence": 0.98 if r["accepted"] else 0.55,
+                "provenance": {
+                    "sampled_on": r["sampled_on"].isoformat(),
+                    "sampling_origin": {"zone_id": r["zone_id"]},
+                },
+            }
+        )
+    snapshot = _soil_service("profile_composer").compose_snapshot(
+        tenant_id="00000000-0000-0000-0000-000000000001", field_id="f1", observations=stored
+    )
+    return snapshot.model_dump(mode="json")
+
+
+def _state_of(readings, monkeypatch):
+    """``soil_lab`` of the stored field state, and its alerts."""
+    from api import field_state_projection as projection
+    from core.salinity_policy import ece_label
+
+    found = _stored(readings)
+    fresh = {
+        "soil_ec": found["ece"]["value"] if found["ece"] else None,
+        "soil_ec_critical": ece_label(found["critical_ece"]),
+    }
+    state = {"execution_mode": "auto", "validity": "valid", "confidence": 0.9}
+    projection._escalate_critical_ece_not_in_class(state, fresh)
+    ec = fresh["soil_ec"]
+    truths = {} if ec is None else {"salinity_class": "critical" if ec >= 8 else "low"}
+    if truths.get("salinity_class") == "critical":
+        state["execution_mode"] = "human_review"
+    state["agronomic"] = {"operational_truths": truths}
+    state["soil_lab"] = {
+        "surface_status": found["surface_status"],
+        "critical_ece": projection._critical_ece_not_in_class(fresh),
+        "ece_layers": [ece_label(r) for r in found["layers"]],
+    }
+    alerts = {a["alert_type"]: a for a in projection._derive_alerts_from_state(state)}
+    return truths.get("salinity_class"), state, alerts
+
+
+def _intelligence_of(readings):
+    from core.alert_engine import evaluate_alerts
+    from core.field_intelligence_adapters import soil_signal_from_profile
+    from core.field_intelligence_coordinator import FieldRequest, run_field_intelligence
+
+    usable = [r for r in readings if r["depth_from_cm"] is not None]
+    if not usable:
+        return None, None, {}
+    result = run_field_intelligence(
+        FieldRequest(field_id="f1", lat=15.0, lon=44.0, crop="wheat", tenant_id="t1"),
+        soil_fn=lambda _: soil_signal_from_profile(_profile(usable)),
+        sensing_fn=lambda _: {"ndvi": 0.7, "field_coverage": 1.0},
+    )
+    alerts = {a["code"]: a for a in evaluate_alerts(result.canonical_state)}
+    return result.canonical_state.operational_truths.get("salinity_class"), result, alerts
+
+
+# ── the owner's table ────────────────────────────────────────────────────────────────────
+
+TABLE = [
+    # readings, surface class, critical ECe the class does not show, evidence asked for
+    ([_r(12), _r(1, DEEP)], "critical", None, None),
+    ([_r(1), _r(12, DEEP)], "low", (12, True), None),
+    ([_r(12), _r(12, DEEP)], "critical", None, None),
+    ([_r(1), _r(1, DEEP)], "low", None, None),
+    ([_r(1, DEEP)], None, None, "missing"),
+    ([_r(12, DEEP)], None, (12, True), "missing"),
+    ([_r(1, days=400), _r(1, DEEP)], None, None, "old"),
+    ([_r(1, UNKNOWN), _r(1, DEEP)], None, None, "unknown_depth"),
+    # and what an old or an unplaced critical reading says
+    ([_r(12, days=400), _r(1, DEEP)], None, (12, False), "old"),
+    ([_r(12, UNKNOWN), _r(1, DEEP)], None, (12, True), "unknown_depth"),
+    ([_r(1), _r(12, DEEP, days=400)], "low", (12, False), None),
+]
+
+
+@pytest.mark.parametrize("readings, surface, critical, asked", TABLE)
+def test_the_owners_table_in_both_readers(readings, surface, critical, asked, monkeypatch):
+    from core.salinity_policy import SURFACE_EVIDENCE_AR
+
+    found = salinity_by_depth(readings, TODAY)
+    assert found["status"] == (asked or "complete")
+    kind, state, alerts = _state_of(readings, monkeypatch)
+    assert kind == surface
+    shown = state["soil_lab"]["critical_ece"]
+    assert (shown and (shown["value_dsm"], shown["current"])) == critical
+    review = surface == "critical" or critical is not None
+    assert (state["execution_mode"] == "human_review") is review
+    assert ("salinity_critical" in alerts) is review
+    if critical:
+        assert ("حدّ العمر" in alerts["salinity_critical"]["message_ar"]) is not critical[1]
+    told = alerts.get("salinity_evidence_incomplete")
+    assert (told and told["message_ar"]) == (SURFACE_EVIDENCE_AR[asked] if asked else None)
+
+    if any(r["depth_from_cm"] is None for r in readings):
+        return  # soil-service stores no laboratory sample without its depth (v156)
+    kind, result, alerts = _intelligence_of(readings)
+    assert kind == surface
+    truth = result.canonical_state.operational_truths.get("critical_ece")
+    assert (truth and (truth["value_dsm"], truth["current"])) == critical
+    assert ("salinity_critical" in alerts) is review
+    told = alerts.get("salinity_evidence_incomplete")
+    assert (told and told["message_ar"]) == (SURFACE_EVIDENCE_AR[asked] if asked else None)
+    if critical:
+        assert result.policy_decision["requires_human_review"] is True
+
+
+def test_nothing_measured_says_nothing_and_a_pending_reading_is_told():
+    assert salinity_by_depth([], TODAY)["status"] == "missing"
+    from core.salinity_policy import surface_evidence_ar
+
+    assert surface_evidence_ar("missing", []) is None
+    found = salinity_by_depth([_r(12, accepted=False)], TODAY)
+    assert (found["surface"], found["critical"], found["status"]) == (None, None, "unverified")
+    undated = salinity_by_depth([_r(12, days=None)], TODAY)
+    assert (undated["surface"], undated["critical"], undated["status"]) == (
+        None,
+        None,
+        "unverified",
+    )
+
+
+# ── age, extract, place ──────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("days, current", [(0, True), (364, True), (365, False), (366, False)])
+@pytest.mark.parametrize("depth", [SURFACE, DEEP, UNKNOWN])
+def test_each_reading_has_its_own_age(days, current, depth):
+    found = salinity_by_depth([_r(12, depth, days), _r(12, (60, 90), 5)], TODAY)
+    (own,) = [r for r in found["layers"] if r["depth_from_cm"] == depth[0]]
+    assert own["current"] is current
+    assert (found["surface"] is not None) is (depth == SURFACE and current)
+    assert found["critical"]["current"] is True, "the one that counts today speaks first"
+    alone = salinity_by_depth([_r(12, depth, days)], TODAY)["critical"]
+    assert alone["current"] is current
+
+
+def test_a_day_ahead_is_no_reading():
+    found = salinity_by_depth([_r(12, days=-1), _r(1, days=20)], TODAY)
+    assert (found["surface"]["value"], found["critical"]) == (1, None)
+
+
+@pytest.mark.parametrize("bad", [None, True, "12", -1, float("nan"), float("inf"), 10**400])
+def test_a_value_that_is_no_measurement_is_left_out(bad):
+    assert salinity_by_depth([_r(bad)], TODAY)["status"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "later, stands",
+    [
+        ([_r(1, DEEP, 5)], False),  # its own depth, measured again
+        ([_r(1, (0, 30), 5)], True),  # another depth is not an answer
+        ([_r(1, (30, 45), 5)], True),  # a part of it is not either
+        ([_r(1, (30, 45), 5), _r(1, (45, 60), 4)], False),  # its parts together are
+        ([_r(1, (30, 45), 5), _r(1, (46, 60), 4)], True),  # with a gap they are not
+        ([_r(1, (0, 90), 5)], False),  # 1 over 90 cm cannot hide 8 in a third of it
+        ([_r(3, (0, 90), 5)], True),  # 3 over 90 cm can
+        ([_r(1, DEEP, 10)], True),  # the same day answers for nothing
+        ([_r(1, DEEP, 5, accepted=False)], True),
+        ([_r(1, DEEP, 5, ece=False)], True),
+        ([_r(1, DEEP, 5, zone="b")], True),  # another place of the field
+        ([_r(9, DEEP, 5)], True),  # still critical, by its own newer value
+    ],
+)
+def test_a_critical_reading_stands_until_its_own_depth_and_place_answer(later, stands):
+    found = salinity_by_depth([_r(12, DEEP, 10), *later], TODAY)
+    assert (found["critical"] is not None) is stands
+
+
+def test_one_places_low_salinity_does_not_clear_anothers():
+    found = salinity_by_depth([_r(14, days=30, zone="a"), _r(2, days=5, zone="b")], TODAY)
+    assert (found["surface"]["value"], found["status"]) == (2, "complete")
+    assert (found["critical"]["value"], found["critical"]["zone_id"]) == (14, "a")
+    answered = salinity_by_depth(
+        [_r(14, days=30, zone="a"), _r(2, days=5, zone="b"), _r(3, days=4, zone="a")], TODAY
+    )
+    assert answered["critical"] is None
+
+
+def test_two_samples_of_one_place_and_day_that_disagree_take_the_higher():
+    found = salinity_by_depth([_r(2), _r(11)], TODAY)
+    assert (found["surface"]["value"], found["status"]) == (11, "conflicting")
+    assert salinity_by_depth([_r(2), _r(3)], TODAY)["status"] == "complete"
+
+
+def test_the_critical_of_unknown_depth_is_closed_by_a_measured_profile_or_by_age():
+    critical = _r(12, UNKNOWN, 20)
+    assert salinity_by_depth([critical, _r(1, days=5)], TODAY)["critical"]["value"] == 12
+    whole = [critical, _r(1, days=5), _r(1, DEEP, 5)]
+    assert salinity_by_depth(whole, TODAY)["critical"] is None
+    old = _r(12, UNKNOWN, 500)
+    assert salinity_by_depth([old, _r(1, days=5)], TODAY)["critical"] is None
+    assert salinity_by_depth([old, _r(1, DEEP, 5)], TODAY)["critical"]["current"] is False
+
+
+# ── against an independent reference ─────────────────────────────────────────────────────
+
+
+def _reference(readings):
+    """The same rule worked out another way: centimetre by centimetre, reading by reading."""
+    good = [r for r in readings if r["accepted"] and r["sampled_on"] <= TODAY]
+    ece = [r for r in good if r["ece"]]
+
+    def young(r):
+        return r["sampled_on"] > TODAY - timedelta(days=365)
+
+    def top_layer(r):
+        return r["depth_from_cm"] == 0 and r["depth_to_cm"] in range(1, 31)
+
+    surface = None
+    tops = sorted((r for r in good if top_layer(r)), key=lambda r: r["sampled_on"])
+    if tops:
+        last_day = [r for r in tops if r["sampled_on"] == tops[-1]["sampled_on"] and r["ece"]]
+        if last_day and young(last_day[0]):
+            surface = max(r["value"] for r in last_day)
+    standing = []
+    for r in ece:
+        if r["value"] < 8:
+            continue
+        after = [
+            x for x in ece if x["sampled_on"] > r["sampled_on"] and x["zone_id"] == r["zone_id"]
+        ]
+        if r["depth_from_cm"] is None:
+            low = any(top_layer(x) for x in after)
+            deep = any(x["depth_to_cm"] is not None and x["depth_to_cm"] > 30 for x in after)
+            closed = low and (deep or not young(r))
+        else:
+            mine = set(range(r["depth_from_cm"], r["depth_to_cm"]))
+            covered = set()
+            for x in after:
+                if x["depth_from_cm"] is None:
+                    continue
+                its = set(range(x["depth_from_cm"], x["depth_to_cm"]))
+                both = mine & its
+                # The most a part of a mixed sample can hold is the whole of its salt.
+                if both and (its <= mine or x["value"] * len(its) < 8 * len(both)):
+                    covered |= both
+            closed = covered >= mine
+        if not closed:
+            standing.append((young(r), r["value"]))
+    return surface, max(standing, default=None)
+
+
+def _summary(readings):
+    found = salinity_by_depth(readings, TODAY)
+    critical = found["critical"]
+    return (
+        found["surface"] and found["surface"]["value"],
+        critical and (critical["current"], critical["value"]),
+    )
+
+
+_DEPTHS = [(0, 15), (0, 20), (0, 30), (0, 60), (15, 30), (30, 60), (30, 45), (45, 60), (60, 90)]
+
+
+def _random_field(rng):
+    return [
+        _r(
+            rng.choice([1, 2, 3, 4, 7.9, 8, 9, 12, 20]),
+            rng.choice([*_DEPTHS, UNKNOWN]),
+            rng.choice([-3, 1, 1, 30, 200, 364, 365, 366, 500, 900]),
+            ece=rng.random() > 0.15,
+            accepted=rng.random() > 0.15,
+            zone=rng.choice([None, None, "a", "b"]),
+        )
+        for _ in range(rng.randint(1, 7))
+    ]
+
+
+def test_twenty_thousand_fields_of_many_depths_agree_with_the_reference():
+    rng = random.Random(20261226)
+    seen = {"surface": 0, "critical": 0, "old": 0}
+    for _ in range(20_000):
+        readings = _random_field(rng)
+        got, expected = _summary(readings), _reference(readings)
+        assert got == expected, readings
+        seen["surface"] += got[0] is not None
+        seen["critical"] += got[1] is not None
+        seen["old"] += got[1] is not None and not got[1][0]
+    assert min(seen.values()) > 1000, seen
+
+
+def test_the_order_of_arrival_changes_nothing():
+    rng = random.Random(7)
+    for _ in range(60):
+        readings = _random_field(rng)[:5]
+        results = {repr(_summary(list(p))) for p in itertools.permutations(readings)}
+        assert len(results) == 1, readings
+
+
+def test_six_thousand_ages_read_the_same_in_both_stores():
+    """The stored rows and soil-service's own profile of the same samples give one answer."""
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    rng = random.Random(365)
+    for _ in range(6_000):
+        readings = [
+            _r(
+                rng.choice([1, 5, 8, 12]),
+                rng.choice([SURFACE, SURFACE, DEEP, (0, 60)]),
+                rng.randint(0, 800),
+                ece=rng.random() > 0.2,
+                zone=rng.choice([None, "a"]),
+            )
+            for _ in range(rng.randint(1, 4))
+        ]
+        stored, heard = _stored(readings), soil_signal_from_profile(_profile(readings))
+        assert heard["current"] is (stored["ece"] is not None), readings
+        if heard["current"]:
+            assert heard["ec_dsm"] == stored["ece"]["value"], readings
+        assert heard["evidence_status"] == stored["surface_status"], readings
+        shown = stored["critical_ece"]
+        if stored["ece"] and stored["ece"]["value"] >= 8:
+            shown = None  # the class says it
+        both = [
+            x and (x["value_dsm"] if "value_dsm" in x else x["value"], x["current"])
+            for x in (shown, heard["critical_ece"])
+        ]
+        assert both[0] == both[1], readings
+
+
+# ── what reads it ────────────────────────────────────────────────────────────────────────
+
+
+def test_the_root_zone_is_its_measured_depths_weighted_or_unknown():
+    layers = salinity_by_depth([_r(2), _r(8, DEEP)], TODAY)["layers"]
+    assert root_zone_ece(layers, 60)["ece"] == 5
+    assert root_zone_ece(layers, 45)["ece"] == 4
+    assert root_zone_ece(layers, 30)["ece"] == 2
+    part = root_zone_ece(layers, 90)
+    assert (part["ece"], part["covered_share"]) == (None, 0.6667)
+    old = salinity_by_depth([_r(2), _r(8, DEEP, 400)], TODAY)["layers"]
+    assert root_zone_ece(old, 60)["ece"] is None
+    assert root_zone_ece(salinity_by_depth([_r(2, UNKNOWN)], TODAY)["layers"], 30)["ece"] is None
+
+
+def test_irrigation_advice_says_the_salinity_it_does_not_count():
+    from api.irrigation_recommendation_policy import (
+        LIMIT_CRITICAL_SOIL_SALINITY,
+        recommend_irrigation,
+        state_soil_salinity,
+    )
+
+    def advice(readings, *, by_a_person=False):
+        rec = recommend_irrigation(
+            et0_mm=6.0, crop="wheat", stage="mid", rain_recent_mm=0.0, forecast_rain_mm=0.0
+        )
+        before = {k: rec[k] for k in ("net_irrigation_mm", "gross_irrigation_mm")}
+        state_soil_salinity(rec, _stored(readings), by_a_person=by_a_person)
+        assert {k: rec[k] for k in before} == before, "no amount is changed, no leaching added"
+        assert rec["salinity_leaching_mm"] == 0
+        return rec
+
+    none = advice([])
+    assert "لا فحص EC مخبريّ" in none["rationale_ar"] and not none["requires_expert_review"]
+    low = advice([_r(1)])
+    assert "لا فحص EC مخبريّ" not in low["rationale_ar"] and "1 dS/m" in low["rationale_ar"]
+    assert LIMIT_CRITICAL_SOIL_SALINITY not in low["limitations"]
+    assert low["requires_expert_review"] is False
+    for readings in ([_r(12)], [_r(1), _r(12, DEEP)], [_r(12, days=500)]):
+        held = advice(readings)
+        assert held["requires_expert_review"] is True
+        assert LIMIT_CRITICAL_SOIL_SALINITY in held["limitations"]
+        assert "مراجعةٌ بشريّة" in held["rationale_ar"]
+        asked = advice(readings, by_a_person=True)
+        assert asked["requires_expert_review"] is False, "a person asks; the approval decides"
+        assert "مراجعةٌ بشريّة" in asked["rationale_ar"]
+    assert "لا قياسَ لملوحة سطح" in advice([_r(1, DEEP)])["rationale_ar"]
+
+
+def test_a_sample_whose_depth_is_not_recorded_is_not_published_as_the_surface(monkeypatch):
+    from api import soil_evidence_bridge as bridge
+
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-only")
+    for depth in ({}, {"depth_cm_from": 0}, {"depth_cm_from": None, "depth_cm_to": 30}):
+        with pytest.raises(RuntimeError, match="depth is not recorded"):
+            asyncio.run(
+                bridge.publish_soil_lab_evidence(
+                    tenant_id="t",
+                    field_id="f",
+                    sample={"sample_id": "s", "sampled_on": date(2026, 1, 1), **depth},
+                    results={"ec_dsm": 1.0},
+                )
+            )
+
+
+def test_the_newest_analysis_of_a_sample_is_its_value_in_both_stores():
+    from api.lab_store import ece_evidence_from_candidates
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    day = TODAY - timedelta(days=9)
+    row = {
+        "sampled_on": day,
+        "sampled_on_source": "sampled_on",
+        "method_code": "saturated_paste",
+        "age_days": 9.0,
+        "depth_from_cm": 0,
+        "depth_to_cm": 30,
+        "zone_id": None,
+        "sample_id": "s1",
+    }
+    rows = [  # the query gives the newest analysis first
+        {**row, "result": {"ec_dsm": 2.0}, "evidence_ref": "soil_lab_results:new"},
+        {**row, "result": {"ec_dsm": 12.0}, "evidence_ref": "soil_lab_results:first"},
+    ]
+    found = ece_evidence_from_candidates(rows)
+    assert (found["ece"]["value"], found["critical_ece"]) == (2.0, None)
+
+    def said(value, hour):
+        at = f"{day.isoformat()}T0{hour}:00:00+00:00"
+        return {
+            "value": value,
+            "unit": "dS/m",
+            "source_type": "laboratory",
+            "accepted": True,
+            "observed_at": day.isoformat(),
+            "analysed_at": at,
+            "source_id": "s1",
+        }
+
+    ec = {
+        "value": 12.0,
+        "unit": "dS/m",
+        "selected_source": "laboratory",
+        "verification_required": False,
+        "observed_at": day.isoformat(),
+        "alternatives": [said(12.0, 1), said(2.0, 5)],
+    }
+    layer = {"depth_from_cm": 0, "depth_to_cm": 30, "properties": {"ec": ec}}
+    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [layer]})
+    assert (soil["ec_dsm"], soil["critical_ece"]) == (2.0, None)
+    # A profile composed before each reading told its day has the selected value alone.
+    ec["alternatives"] = [{"observation_id": "x", "value": 2.0, "source_type": "laboratory"}]
+    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [layer]})
+    assert soil["ec_dsm"] == 12.0
