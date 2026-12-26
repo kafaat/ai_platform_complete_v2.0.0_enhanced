@@ -1,7 +1,9 @@
 # ADR-0058 — Automatic irrigation holds its aquifer water before the command and settles it by the as-applied record
 
-- **Status:** Proposed. It applies owner DECISION-01 (ADR-0046) to the automatic path. It is not
-  accepted until the owner approves it, it is merged, and a lab receipt covers the resulting tree.
+- **Status:** Accepted by the owner as a whole, §12 included, on 2026-12-25 at 19:34 UTC. It applies
+  owner DECISION-01 (ADR-0046) to the automatic path. Acceptance allows no deployment, no application
+  of a migration and no switching on: automatic irrigation stays on HOLD, and
+  `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` and `AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED` stay off.
 - **Date:** 2026-12-24
 - **Scope:** `services/sahool-platform/api/irrigation_automatic_reservation.py` (new) and
   `api/irrigation_authoritative_reservation.py` (the steps the manual path already did around the
@@ -180,7 +182,7 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
     it changes, and the count `held` of the pass. An opening still inside its window whose answer may
     yet come is not listed. This needs `AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED`, like the sweep.
 
-### 12. A person settles what no record can (PROPOSED: the owner has not accepted it yet)
+### 12. A person settles what no record can
 
 `POST /api/v1/irrigation/executions/reconcile` takes a `held_water` statement beside the `run_id` it took
 before: which plan, that the valve was checked and is closed, whether it had opened, how much flowed and
@@ -385,8 +387,8 @@ The other preconditions are in `.env.example`.
 - **One new platform module, by an exception that ends on 2027-02-28.** The owner approved keeping
   `irrigation_automatic_reservation.py` in the platform until then, on 2026-12-24 at 16:50 UTC:
   «نعم أوافق على إبقاء وحدة الحجز وعلى قبول ADR-0057», as the coordinating session relayed it; its
-  question named this module and this date. The approval covers that alone: this ADR stays
-  Proposed, and nothing is switched on or deployed by it. `platform_shrink_ratchet.json` lists the
+  question named this module and this date. That approval covered the exception alone, and nothing
+  is switched on or deployed by it. `platform_shrink_ratchet.json` lists the
   exception, and its guard fails after that date. The module writes the platform's own
   reservation tables inside its transaction. Two ways around it were looked at. Removing an unused
   module does not help: the ratchet forbids compensation. Pasting these 1,800 lines into

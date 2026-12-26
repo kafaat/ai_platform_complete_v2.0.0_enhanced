@@ -2394,15 +2394,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1251,
-    "method": "POST",
-    "path": "/internal/v1/ndvi/current-batch",
-    "function": "current_ndvi_batch"
-  },
-  {
-    "service": "raster-service",
-    "file": "services/raster-service/routers/fields.py",
-    "line": 1271,
+    "line": 1209,
     "method": "GET",
     "path": "/v1/fields/{field_id}/timeseries",
     "function": "field_timeseries"
@@ -2410,7 +2402,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1379,
+    "line": 1280,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png",
     "function": "field_tile"
@@ -2418,7 +2410,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1456,
+    "line": 1359,
     "method": "GET",
     "path": "/v1/fields/{field_id}/available-dates",
     "function": "field_available_dates"
@@ -2426,7 +2418,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1569,
+    "line": 1472,
     "method": "GET",
     "path": "/v1/fields/{field_id}/terrain",
     "function": "field_terrain"
@@ -2434,7 +2426,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1637,
+    "line": 1540,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tilejson",
     "function": "field_tilejson"
@@ -2650,7 +2642,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observation_feed.py",
-    "line": 99,
+    "line": 105,
     "method": "GET",
     "path": "/internal/v1/observation-outbox",
     "function": "list_pending_observations"
@@ -2658,7 +2650,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observation_feed.py",
-    "line": 131,
+    "line": 137,
     "method": "POST",
     "path": "/internal/v1/observation-outbox/acknowledgements",
     "function": "acknowledge_observations"
@@ -2666,10 +2658,18 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observation_feed.py",
-    "line": 152,
+    "line": 158,
     "method": "POST",
     "path": "/internal/v1/observation-outbox/requeue",
     "function": "requeue_observations"
+  },
+  {
+    "service": "raster-service",
+    "file": "services/raster-service/routers/observation_feed.py",
+    "line": 185,
+    "method": "POST",
+    "path": "/internal/v1/ndvi/current-batch",
+    "function": "current_ndvi_batch"
   },
   {
     "service": "raster-service",
@@ -6850,7 +6850,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/policy_learning.py",
-    "line": 34,
+    "line": 37,
     "method": "GET",
     "path": "/api/v1/policy-learning/threshold-suggestions",
     "function": "threshold_suggestions"
@@ -9178,7 +9178,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/analysis.py",
-    "line": 94,
+    "line": 96,
     "method": "GET",
     "path": "/v1/ndvi/current/{field_id}",
     "function": "current_ndvi"
@@ -9186,7 +9186,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/analysis.py",
-    "line": 157,
+    "line": 159,
     "method": "GET",
     "path": "/v1/all_fields",
     "function": "all_fields"
@@ -9194,7 +9194,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/analysis.py",
-    "line": 226,
+    "line": 227,
     "method": "GET",
     "path": "/v1/indicators/registry",
     "function": "indicators_registry"
@@ -9202,7 +9202,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/analysis.py",
-    "line": 233,
+    "line": 234,
     "method": "GET",
     "path": "/v1/indicators/registry/{name}",
     "function": "indicator_registry_item"
