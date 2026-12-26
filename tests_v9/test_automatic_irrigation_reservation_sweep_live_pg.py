@@ -4395,9 +4395,18 @@ async def _refuses_what_does_not_belong_together(feedback, monkeypatch, report):
         first, second = row["openings"]
         first["booking"]["water_ledger_event_digest"] = second["ledger_digest"]
 
+    def one_entry_for_both_openings(row):
+        first, second = row["openings"]
+        second["ledger_digest"] = first["ledger_digest"]
+        second["booking"]["water_ledger_event_digest"] = first["ledger_digest"]
+        row["events"][0]["payload"]["ledger_event_digest"] = openings_digest(
+            [first["ledger_digest"]] * 2
+        )
+
     assert judged(lambda *_: None)["opening_count"] == 2
-    with pytest.raises(ValueError, match="sealed execution evidence mismatch"):
-        print("booked", judged(lambda *_: None, booked_as_another_entry))
+    for after_sealing in (booked_as_another_entry, one_entry_for_both_openings):
+        with pytest.raises(ValueError, match="sealed execution evidence mismatch"):
+            print(after_sealing.__name__, judged(lambda *_: None, after_sealing))
     for alter in (
         started_later_than_its_receipt,
         one_run_twice,

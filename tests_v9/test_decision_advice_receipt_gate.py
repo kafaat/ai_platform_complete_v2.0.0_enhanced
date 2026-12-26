@@ -1540,13 +1540,15 @@ def test_an_age_limit_on_an_unsigned_date_is_not_accepted(monkeypatch):
     assert refused.value.status_code == 503
 
 
-def test_half_a_set_of_keys_signs_and_accepts_nothing(monkeypatch, receipt_signature_keys):
+def test_half_a_set_of_keys_accepts_nothing(monkeypatch, receipt_signature_keys):
     """The key before this one never stands alone, nor does a private key without its public one:
-    the service says its keys are unavailable, it does not fall back to an unsigned record."""
+    the reader says its keys are unavailable, it does not fall back to an unsigned record. A
+    private key alone still signs: it is whoever verifies that refuses."""
     signed = contract.sign_configured_stamp(_stamp())
     public = "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"
     monkeypatch.delenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED")
     monkeypatch.delenv(public)
+    assert contract.sign_configured_stamp(_stamp()) == signed
     for block in (signed, _stamp()):  # the private key alone
         with pytest.raises(contract.AdviceReceiptRefused) as refused:
             _check_signed(block)
