@@ -84,6 +84,12 @@ describe('OverlayMarkers — وضع العلامات التراكبيّة (صد�
     render(<DeviceOverlay markers={markers} />);
     expect(placed.map((p) => p.html.replace(/<[^>]*>/g, ''))).toEqual(['2', '']);
     expect(deviceGroups([at('4', 15.1, true), at('5', 15.1, true, 44.2)])).toHaveLength(2);
+    // موقع التركيب يُقال لصاحبه وحده، ولا يوصف حينها بأنّه تقريبيّ.
+    const [alone] = deviceGroups([{ ...at('6', 15.3, true), installed: true }]);
+    expect(alone.lines).toEqual(['جهاز 6 · soil · متصل · موقع التركيب المسجّل']);
+    const [mixed] = deviceGroups([{ ...at('6', 15.3, true), installed: true }, at('7', 15.3, true)]);
+    expect(mixed.lines[1]).toBe('جهاز 7 · soil · متصل');
+    expect(mixed.lines[2]).toContain('موضع تقريبي');
   });
 
   it('(د) DeviceOverlay بمصفوفة فارغة ⇒ لا علامة', () => {

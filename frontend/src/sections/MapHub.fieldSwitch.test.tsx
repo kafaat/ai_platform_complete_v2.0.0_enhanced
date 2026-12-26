@@ -717,3 +717,22 @@ it.each(['next-farm', 'map-switch'])('an account change (to %s) clears the dates
   await settle();
   expect(screen.queryByText(/تم تجهيز مهمة/)).not.toBeInTheDocument();
 });
+
+it('puts a device where it was installed, and one without a record at its field', async () => {
+  const device = { type: 'actuator', name: 'صمّام', online: true, last_seen_at: null };
+  answers['/api/v1/devices'] = async () => [
+    { ...device, device_id: 'placed', field_id: A.field_id, installation: { lat: 15.123, lon: 44.321, height_m: 2 } },
+    { ...device, device_id: 'refused', field_id: A.field_id, installation: null, installation_refused: true },
+    { ...device, device_id: 'nowhere', field_id: null, installation: null },
+  ];
+  await visit();
+  expect(map.shown.deviceMarkers).toEqual([]);
+  fireEvent.click(screen.getByTestId('btn-devices'));
+  await waitFor(() => expect(map.shown.deviceMarkers).toHaveLength(2));
+  const [placed, refused] = map.shown.deviceMarkers as Record<string, unknown>[];
+  expect(placed).toMatchObject({ id: 'placed', installed: true, lat: 15.123, lng: 44.321 });
+  expect(refused).toMatchObject({ id: 'refused', installed: false });
+  expect([refused.lat, refused.lng]).not.toEqual([15.123, 44.321]);
+  const asked = vi.mocked(kongApi.get).mock.calls.find(([path]) => path === '/api/v1/devices');
+  expect(asked?.[1]).toEqual({ params: { include_installation: true } });
+});

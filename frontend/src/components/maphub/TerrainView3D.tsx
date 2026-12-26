@@ -1,10 +1,11 @@
 // وضع «تضاريس الحقل» في مركز الخرائط: سطحُ الارتفاع المقيس داخل حدّ الحقل، وتحته أرقامه.
 // السطحُ شبكةٌ من نموذج الارتفاع نفسه (`include_surface`) بمقياسٍ واحد للأفق والرأس. فإن لم
-// تتوفّر بقي الملخّص بسببه. لا مبانٍ ولا أجهزة ولا حساب رؤية.
+// تتوفّر بقي الملخّص بسببه. لا مبانٍ. والجهاز يُعلَّم حين يكون له موقع تركيب مسجَّل.
 import TerrainSurfaceView from './TerrainSurfaceView';
 import { Mountain, Info } from 'lucide-react';
 import { T, RADIUS } from '../ds';
 import { useFieldTerrain } from '../../hooks/useApi';
+import type { Device } from '../../services/api';
 
 export interface TerrainView3DProps {
   fieldId?: string;
@@ -14,6 +15,7 @@ export interface TerrainView3DProps {
   slopePct?: number | null;
   aspect?: string | null;
   height?: number | string;
+  devices?: Device[];
 }
 
 function fmt(v: number | null | undefined, unit: string): string {
@@ -31,6 +33,7 @@ export default function TerrainView3D({
   slopePct,
   aspect,
   height = 460,
+  devices,
 }: TerrainView3DProps) {
   // إحصاءات محسوبة من DEM حقيقيّ (مقصوص على الحقل) حين تتوفّر؛ وإلّا نُبقي البيانات
   // الوصفيّة من workspace. صدق: لا نعرض رقماً لم يُرجِعه الخادم.
@@ -75,7 +78,8 @@ export default function TerrainView3D({
       }}
     >
       {surface ? (
-        <TerrainSurfaceView key={fieldId} surface={surface} datum={t?.terrainSource?.vertical_datum} />
+        <TerrainSurfaceView key={fieldId} surface={surface} datum={t?.terrainSource?.vertical_datum}
+          devices={devices?.filter((d) => d.field_id === fieldId)} />
       ) : (
         <>
           <Mountain style={{ width: 44, height: 44, color: '#5cbf6e' }} aria-hidden="true" />

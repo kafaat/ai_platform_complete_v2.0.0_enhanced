@@ -25,6 +25,8 @@ export interface DeviceMarker {
   name: string;
   dtype: string;
   online: boolean;
+  /** الموضع من سجلّ التركيب، لا نقطة الحقل. */
+  installed?: boolean;
 }
 
 export interface WeatherMarker {
@@ -72,8 +74,8 @@ function alertIcon(severity: string): L.DivIcon {
 const onlineAr = (online: boolean) => (online ? 'متصل' : 'غير متصل');
 
 /**
- * علامة واحدة لكلّ موضع: أجهزة الحقل تُرسَم عند نقطته الممثِّلة، فكانت علاماتها تتراكب ولا يُرى
- * إلّا آخرها. العلامة خضراء حين يتّصل الجميع فقط، والوسم يسمّي كلّ جهاز ويصرّح بأنّ الموضع تقريبيّ.
+ * علامة واحدة لكلّ موضع: أجهزة الحقل بلا موقع تركيب تُرسَم عند نقطته الممثِّلة، فكانت علاماتها
+ * تتراكب ولا يُرى إلّا آخرها. العلامة خضراء حين يتّصل الجميع فقط، والوسم يسمّي كلّ جهاز ومصدر موضعه.
  */
 export function deviceGroups(markers: DeviceMarker[]) {
   const places = new Map<string, DeviceMarker[]>();
@@ -88,8 +90,8 @@ export function deviceGroups(markers: DeviceMarker[]) {
     count: devices.length,
     online: devices.every((d) => d.online),
     lines: [
-      ...devices.map((d) => `${d.name} · ${d.dtype} · ${onlineAr(d.online)}`),
-      'موضع تقريبي: نقطة الحقل لا موقع الجهاز',
+      ...devices.map((d) => `${d.name} · ${d.dtype} · ${onlineAr(d.online)}${d.installed ? ' · موقع التركيب المسجّل' : ''}`),
+      ...(devices.every((d) => d.installed) ? [] : ['موضع تقريبي: نقطة الحقل لا موقع الجهاز']),
     ],
   }));
 }

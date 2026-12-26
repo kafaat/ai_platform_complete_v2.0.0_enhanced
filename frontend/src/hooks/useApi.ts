@@ -3029,11 +3029,12 @@ export function useLogMaintenance(
 // ── IoT Devices: أجهزة استشعار (حيّة، tenant-scoped + RBAC device:view) ──
 // لا fallback وهميّ: عند الخطأ (503 DB / 403 RBAC / انقطاع) يُرفض الاستعلام
 // لتعرض الواجهة حالة صادقة (StateViews) بدل قراءة مُلفَّقة.
-export function useDevices(): UseQueryResult<Device[]> {
+export function useDevices(installation = false): UseQueryResult<Device[]> {
+  const identity = useAuthSessionQueryIdentity();
   const tid = useAuthStore((s) => s.tenantId) ?? 'default';
   return useQuery<Device[]>({
-    queryKey:        QK.devices(tid),
-    queryFn:         () => listDevices(),
+    queryKey:        [...QK.devices(tid), identity, installation],
+    queryFn:         () => listDevices(installation),
     staleTime:       60_000,
     refetchInterval: 60_000, // online مُحتسَب خادميّاً ⇒ نُحدّث دوريّاً
     retry:           false,

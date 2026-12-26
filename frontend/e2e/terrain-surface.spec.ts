@@ -214,3 +214,45 @@ test.describe('باللمس', () => {
     }
   });
 });
+
+test('الجهاز المختار يُعلَّم على السطح ويختفي خلف المرتفع، ومن لا موقع له لا يُعلَّم @gating', async ({ page }) => {
+  const rows_m = Array.from({ length: 24 }, (_, y) => Array.from({ length: 30 }, () => 1200 + Math.max(0, 300 - 100 * Math.abs(y - 12))));
+  const lonlat = { first: [44, 15], east: [0.0003, 0], south: [0, -0.0003] };
+  await page.route(/\/terrain\?/, (route) => route.fulfill({ json: { ...terrain(FIRST), terrain_preview: {
+    field_id: FIRST, surface: { rows_m, dx_m: 30, dy_m: 30, vertical_unit: 'm', lonlat } } } }));
+  const device = (device_id: string, over = {}) => (
+    { device_id, field_id: FIRST, name: `صمّام ${device_id}`, type: 'actuator', online: true, last_seen_at: null, ...over });
+  await page.route(/\/api\/v1\/devices\?/, (route) => {
+    expect(new URL(route.request().url()).searchParams.get('include_installation')).toBe('true');
+    return route.fulfill({ json: [
+      device('north', { installation: { lat: 15 - 5 * 0.0003, lon: 44 + 14.5 * 0.0003, height_m: 2 } }),
+      device('unplaced', { installation: null, installation_refused: false }),
+      device('refused', { installation: null, installation_refused: true }),
+      device('elsewhere', { field_id: SECOND }),
+    ] });
+  });
+  await openTerrain(page, FIRST);
+  const choose = page.getByLabel('جهاز على السطح'), mark = page.getByRole('img', { name: 'موضع صمّام north' });
+  await expect(choose.locator('option')).toHaveCount(4);
+  await expect(mark).toHaveCount(0);
+  await choose.selectOption('north');
+  await expectReadableText(choose);
+  await page.getByLabel('الدوران').fill('0');
+  await page.getByLabel('الميل').fill('90');
+  await expectReadableText(page.getByText(/العلامة الحمراء عند ارتفاع 2 م/));
+  const [board, dot] = [(await canvas(page).boundingBox())!, (await mark.boundingBox())!];
+  // منظورٌ من فوق: عرض الشبكة 870 م وطولها 690 م، والجهاز على 5 من 23 خطوةً من الشمال.
+  const span = Math.hypot(870, 690, 302), unit = 1.94 * Math.min(board.width, board.height) / 2 / span;
+  expect(dot.x + dot.width / 2).toBeCloseTo(board.x + board.width / 2, 0);
+  expect(Math.abs(board.y + board.height / 2 - (dot.y + dot.height / 2) - (345 - 150) * unit)).toBeLessThan(2);
+  await page.getByLabel('الميل').fill('10');
+  await expect(page.getByText('تحجبه التضاريس من هذه الزاوية.')).toBeVisible();
+  await expect(mark).toHaveCount(0);
+  await page.getByLabel('الدوران').fill('180');
+  await expect(mark).toBeVisible();
+  await choose.selectOption('unplaced');
+  await expect(page.getByText(/لا موقع تركيب مسجَّلاً له/)).toBeVisible();
+  await choose.selectOption('refused');
+  await expectReadableText(page.getByText(/لا يطابق هذا الحقل أو حدوده/));
+  await expect(mark).toHaveCount(0);
+});

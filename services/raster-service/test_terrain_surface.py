@@ -481,3 +481,47 @@ def test_the_route_passes_the_question_and_the_source(registry, tmp_path, monkey
     if asked:
         assert result["terrain_source"]["vertical_datum"] == "EGM2008"
         assert 60 < result["surface"]["dx_m"] < 80
+
+
+def drawn_at(surface, lon, lat):
+    """Column and row of a place on the drawn points, from what the surface says of itself."""
+    at = surface["lonlat"]
+    steps = np.array([at["east"], at["south"]]).T
+    return np.linalg.solve(steps, np.array([lon, lat]) - at["first"])
+
+
+@pytest.mark.parametrize("crs", ["EPSG:32638", "EPSG:3857", "EPSG:4326"])
+@pytest.mark.parametrize("cell", [(0, 0), (31, 47), (99, 99), (12, 80)])
+def test_a_place_in_the_field_is_found_on_the_drawn_points(tmp_path, slope, crs, cell):
+    """Projected or in degrees: three model cells go into one drawn point, whose middle is 1.5."""
+    make = geographic if crs == "EPSG:4326" else model
+    path, ring = make(tmp_path / "d.tif", slope, crs=crs)
+    surface = ask(path, ring)["surface"]
+    assert surface["block"] == [3, 3]
+    row, col = cell
+    with rasterio.open(path) as src:
+        x, y = src.transform * (col + 0.5, row + 0.5)
+        (lon,), (lat,) = transform(src.crs, "EPSG:4326", [x], [y])
+    expected = [(col + 0.5) / 3 - 0.5, (row + 0.5) / 3 - 0.5]
+    assert drawn_at(surface, lon, lat) == pytest.approx(expected, abs=0.02)
+
+
+def test_the_place_follows_the_fields_own_window(tmp_path, slope):
+    """A field in one corner of the model: its first point is there, not at the model's corner."""
+    path, _ = model(tmp_path / "d.tif", slope)
+    ring = place(path, 60, 40, 20)
+    surface = ask(path, ring)["surface"]
+    assert surface["rows_m"][0][0] == 100 + 40 * 2 + 60
+    with rasterio.open(path) as src:
+        x, y = src.transform * (60.5, 40.5)
+        (lon,), (lat,) = transform(src.crs, "EPSG:4326", [x], [y])
+    assert surface["lonlat"]["first"] == pytest.approx([lon, lat], abs=1e-9)
+
+
+def test_a_model_too_curved_for_straight_steps_gives_no_places():
+    """A Mercator model over tens of degrees: straight steps would misplace a device."""
+    surface = {"block": [1, 1], "rows_m": [[0.0] * 10 for _ in range(10)]}
+    wide = rasterio.Affine(500_000, 0, 0, 0, -500_000, 8_000_000)
+    assert ta._lonlat_grid(wide, rasterio.crs.CRS.from_epsg(3857), surface) == {}
+    near = rasterio.Affine(30, 0, 4_900_000, 0, -30, 1_680_000)
+    assert ta._lonlat_grid(near, rasterio.crs.CRS.from_epsg(3857), surface)["lonlat"]

@@ -1302,7 +1302,7 @@ function MapHubCore() {
   // تنبيهات/أجهزة استعلامات React Query رخيصة مُخزَّنة — نُشغّلها دوماً (لا نُهدر
   // طلبات؛ مفعّل دائماً ويُعاد الاستخدام من الكاش). نُظهرها فقط حين التبديل مفعّل.
   const alertsQ = useAlerts({ status: 'active' });
-  const devicesQ = useDevices();
+  const devicesQ = useDevices(true);
   const equipmentQ = useEquipment();
   const tasksQ = useTasks();
 
@@ -1341,17 +1341,19 @@ function MapHubCore() {
     return { alertMarkers: markers, alertsUnplaceable: unplaceable };
   }, [alertsQ.data, fieldPointById, fieldNameById]);
 
-  // علامات الأجهزة: عند النقطة الممثِّلة لحقل الجهاز فقط. جهاز بلا field_id أو
-  // بحقلٍ بلا هندسة/نقطة = غير قابل للعرض ⇒ يُحتسَب، لا تُختلَق إحداثيّة.
+  // علامات الأجهزة: عند موقع التركيب المسجَّل إن قبله الخادم، وإلّا عند النقطة الممثِّلة
+  // لحقل الجهاز. جهاز بلا أيٍّ منهما غير قابل للعرض ⇒ يُحتسَب، لا تُختلَق إحداثيّة.
   const { deviceMarkers, devicesUnplaceable } = useMemo(() => {
     const list = devicesQ.data ?? [];
     const markers: DeviceMarker[] = [];
     let unplaceable = 0;
     for (const d of list) {
-      const pt = d.field_id ? fieldPointById.get(d.field_id) : undefined;
+      const at = d.installation;
+      const pt = at ? [at.lat, at.lon] : d.field_id ? fieldPointById.get(d.field_id) : undefined;
       if (!pt) { unplaceable += 1; continue; }
       markers.push({
         id: d.device_id,
+        installed: !!at,
         lat: pt[0], lng: pt[1],
         name: d.name,
         dtype: d.type,
@@ -2689,6 +2691,7 @@ function MapHubCore() {
                   elevationM={detailQ.data?.elevation_m ?? null}
                   slopePct={detailQ.data?.slope_pct ?? null}
                   aspect={detailQ.data?.aspect ?? null}
+                  devices={devicesQ.data}
                 />
               </Suspense>
             ) : compare ? (

@@ -2206,7 +2206,13 @@ export type DeviceType =
   | 'soil_moisture' | 'weather_station' | 'water_meter'
   | 'camera' | 'actuator' | 'other';
 
+/** موقع التركيب المسجَّل كما قبله الخادم داخل حدّ حقله. الارتفاع بالمتر فوق سطح الأرض. */
+export interface DeviceInstallation { lat: number; lon: number; height_m: number }
+
 export interface Device {
+  installation?: DeviceInstallation | null;
+  /** للجهاز سجلّ موقع لا يطابقه أو لا يقع في حقله، فلم يُرسَل. */
+  installation_refused?: boolean;
   device_id:         string;
   name:              string;
   type:              DeviceType;
@@ -2245,8 +2251,8 @@ export interface TelemetryRecordInput {
 }
 
 /** قائمة الأجهزة (device:view). online مُحتسَب على الخادم. */
-export const listDevices = (): Promise<Device[]> =>
-  kongApi.get<Device[]>('/api/v1/devices').then(r => (Array.isArray(r.data) ? r.data : []));
+export const listDevices = (installation = false): Promise<Device[]> =>
+  kongApi.get<Device[]>('/api/v1/devices', installation ? { params: { include_installation: true } } : undefined).then(r => (Array.isArray(r.data) ? r.data : []));
 
 /** تسجيل جهاز جديد (device:manage). */
 export const registerDevice = (payload: DeviceRegisterInput): Promise<Device> =>
@@ -3144,6 +3150,8 @@ export interface TerrainSurface {
   left_out?: [number, number];
   /** "m" حين يعلنها النموذج، وnull حين لا يعلن وحدة ارتفاعه. */
   vertical_unit?: string | null;
+  /** موضع أوّل نقطة [طول، عرض]، وخطوةٌ واحدة شرقاً وجنوباً بالدرجات. */
+  lonlat?: { first: [number, number]; east: [number, number]; south: [number, number] };
 }
 
 export interface FieldTerrain {

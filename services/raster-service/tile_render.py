@@ -123,6 +123,7 @@ def read_field_window(
     - يُعيد ``(arr, scale_x, scale_y)``: arr float32 بـ``NaN`` للـnodata، وscale = أبعاد
       النافذة ÷ أبعاد المخرَج (عامل التخفيض؛ 1.0 بلا تخفيض) كي يضبط المُستدعي حجم البكسل.
       يُعيد ``None`` عند فشل القراءة أو نافذة فارغة (لا تلفيق).
+      ومع ``cells`` عنصرٌ رابع: أفينُ المصفوفة المُعادة نفسها في ``src.crs``.
     """
     import numpy as np
     import rasterio
@@ -180,7 +181,8 @@ def read_field_window(
                 if field.any():
                     rows, cols = np.flatnonzero(field.any(1)), np.flatnonzero(field.any(0))
                     arr = arr[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
-        return arr, sx, sy
+                    eff_t *= rasterio.Affine.translation(int(cols[0]), int(rows[0]))
+        return (arr, sx, sy, eff_t) if cells else (arr, sx, sy)
     except Exception:  # noqa: BLE001
         return None
 

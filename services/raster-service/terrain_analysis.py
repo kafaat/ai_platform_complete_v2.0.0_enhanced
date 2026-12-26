@@ -276,6 +276,34 @@ def _preview_surface(dem, dx, dy):
     }
 
 
+def _lonlat_grid(affine, crs, surface: dict) -> dict:
+    """Where the drawn points stand on the earth: the first one and one step east and south.
+
+    A projected model is not a grid of degrees. The steps are kept only if they put every corner
+    and the middle within a tenth of a step of where the model has them.
+    """
+    import numpy as np
+    from rasterio.errors import RasterioError
+    from rasterio.warp import transform
+
+    sy, sx = surface["block"]
+    h, w = len(surface["rows_m"]), len(surface["rows_m"][0])
+    at = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), ((w - 1) / 2, (h - 1) / 2)]
+    xs, ys = zip(*(affine * ((i + 0.5) * sx, (j + 0.5) * sy) for i, j in at), strict=True)
+    try:
+        places = np.column_stack(transform(crs, "EPSG:4326", list(xs), list(ys))[:2])
+        first = places[0]
+        steps = np.array([(places[1] - first) / (w - 1), (places[2] - first) / (h - 1)])
+        off = np.linalg.solve(steps.T, (places - first).T).T - at
+        if not np.isfinite(off).all() or np.abs(off).max() > 0.1:
+            return {}
+    except (ValueError, ArithmeticError, np.linalg.LinAlgError, RasterioError):
+        return {}
+    return {
+        "lonlat": {"first": first.tolist(), "east": steps[0].tolist(), "south": steps[1].tolist()}
+    }
+
+
 def compute_field_terrain(
     dem_path: str | None,
     bbox: list[float] | None = None,
@@ -342,11 +370,12 @@ def compute_field_terrain(
                     "source": "field-outside-dem",
                     "reason": "الحقل خارج تغطية DEM أو نافذة فارغة",
                 }
-            dem, scale_x, scale_y = read
+            dem, scale_x, scale_y, affine = read
             calibrated = dem_calibration(src, dem)
             if isinstance(calibrated, dict):
                 return calibrated
             dem, vertical_unit = calibrated
+            crs = src.crs
             preview_allowed = (
                 include_surface
                 and scale_x == scale_y == 1  # a thinned read holds samples, not the model's cells
@@ -457,7 +486,15 @@ def compute_field_terrain(
     return {
         "computed": True,
         "source": "dem",
-        **({"surface": surface | {"vertical_unit": vertical_unit}} if surface else {}),
+        **(
+            {
+                "surface": surface
+                | {"vertical_unit": vertical_unit}
+                | _lonlat_grid(affine, crs, surface)
+            }
+            if surface
+            else {}
+        ),
         "elevation_m": {
             "min": float(np.min(ev)) if ev.size else None,
             "max": float(np.max(ev)) if ev.size else None,
