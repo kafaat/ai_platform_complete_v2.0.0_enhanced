@@ -226,12 +226,16 @@ class CanonicalFieldState:
         )
 
 
-def _signal_age_days(observed_at: str | None) -> float | None:
+def _signal_age_days(observed_at: str | None, *, image: bool = False) -> float | None:
     """عمر الإشارة بالأيّام (للثقة المعتمدة على الحداثة)."""
     if not observed_at:
         return None
     try:
         dt = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        # Raster days carry no acquisition hour. Keep the UTC calendar boundary used
+        # by the collector without inventing a midnight observation for confidence.
+        if image and len(observed_at) == 10:
+            return float((datetime.now(UTC).date() - dt.date()).days)
         # BLOCKER-02: طابع بلا منطقة زمنيّة (mobile/IoT) ⇒ naive؛ طرحه من now(UTC)
         # المُدرَكة يرفع TypeError (غير مُلتقَط) فيُسقِط محرّك الحالة. نفترض UTC.
         if dt.tzinfo is None:
@@ -511,7 +515,16 @@ def compose_field_state(
     # الرصد بعمره منذ observed_at، والتوقّع بعمره منذ forecast_at (توقّع لاحق ليس قديماً).
     # رصدٌ لاحق للحالة (عمر سالب) ليس حديثاً: يُعلَن future_observation أدناه.
     stale = [
-        s.source for s in received if (_signal_age_days(s.observed_at or s.forecast_at) or 0) > 14
+        s.source
+        for s in received
+        if (
+            _signal_age_days(
+                s.observed_at or s.forecast_at,
+                image=s.source in _IMAGE_SIGNALS or s.source == "cloud_cover",
+            )
+            or 0
+        )
+        > 14
     ]
     if stale:
         _downgrade = {"high": "medium", "medium": "low", "low": "low", "none": "none"}

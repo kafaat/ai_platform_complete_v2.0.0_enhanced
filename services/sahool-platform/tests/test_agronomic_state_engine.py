@@ -541,3 +541,37 @@ def test_the_whole_path_from_the_sensing_answer_applies_the_rule():
 
     assert set(_IMAGE_TRUTHS) <= run(0.60)
     assert not run(0.59) & set(_IMAGE_TRUTHS)
+
+
+@pytest.mark.parametrize(
+    "stamp, stale",
+    [
+        ("2026-12-12", False),
+        ("2026-12-11", True),
+        ("2026-12-12T12:00:00Z", False),
+        ("2026-12-12T11:59:59Z", True),
+        ("2026-12-12T15:00:00+03:00", False),
+    ],
+)
+def test_image_days_do_not_invent_midnight_for_confidence(monkeypatch, stamp, stale):
+    from datetime import UTC, datetime
+
+    from core import agronomic_state_engine as engine
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 26, 12, tzinfo=UTC)
+
+    monkeypatch.setattr(engine, "datetime", Clock)
+    signals = [
+        SignalInput(source="ndvi", value=0.8, observed_at=stamp, field_coverage=0.6),
+        SignalInput(source="cloud_cover", value=5.0, observed_at=stamp, field_coverage=0.6),
+    ]
+    state = compose_field_state("f", signals)
+    issues = [c["type"] for c in state.contradictions if isinstance(c, dict)]
+    assert ("stale_observation" in issues) is stale
+    assert state.confidence == ("low" if stale else "medium")
+    if len(stamp) == 10:
+        assert not state.signal_observations
+        assert "observed_at_refused" in issues
