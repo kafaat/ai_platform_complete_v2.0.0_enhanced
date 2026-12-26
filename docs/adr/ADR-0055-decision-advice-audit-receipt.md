@@ -285,6 +285,9 @@ Measured on `main` (c7701008):
     rounded to `1e-7` degree, about a centimetre); the same crops again; a planned season;
     notes, targets, a harvest and a simulated yield. A field that is changed back is the field the
     advice was about.
+  - The text is compared as it is written. **Another letter case of a crop, and one more point on
+    a straight edge of the boundary, void the advice** although the field is the same: advice is
+    asked for again, never followed wrongly.
   - **Advice stored before this version has no digest** and is refused as
     `field_state_not_recorded_with_advice`: nobody can show that its field is the same. The answer
     says to ask for new advice.
@@ -297,20 +300,29 @@ Measured on `main` (c7701008):
   - **A person's irrigation opens no execution request**, so the plan says it: `advice_check` of
     `GET /v1/execution-plans/{id}` holds what decision-service refuses today (age, signature, a
     withdrawn key) or the same question. The platform refuses to create, approve and start a manual
-    run on it, and so needs decision-service to answer at all three. **What was already irrigated is
-    always recorded**, with the reason among its `plan_violations` (ADR-0046).
+    run on it, and so needs decision-service to answer at all three. A check that is there but
+    cannot be read is `advice_field_check_unavailable` (503). **What was already irrigated is never
+    refused for its advice**: it is recorded with the reason among its `plan_violations` (ADR-0046).
+    A confirm still needs decision-service to give the plan: while it is down the answer is 409
+    `APPROVED_PLAN_RECHECK_UNAVAILABLE`, to be sent again.
   - An older decision-service sends no `advice_check`. The platform then looks for the decision among
     the newest 200 of the field (`GET /v1/decisions`): one that is seen to cite advice waits
-    (503); one that is not found, or a list that cannot be read, goes on as before.
+    (503); one that is not found, or a list the service refuses to give, goes on as before. An
+    answer that is not such a list stops the run (503), and at a confirm it is the recorded reason.
   - A device's CLOSE, whatever is requested under a plan to stop, and the stopping or cancelling of
     a manual run are never asked.
   - Not covered: advice for the farm as a whole, which names no field; a change between the request
-    and its claim by the adapter, or during a run; approval, plan and authorization of a decision,
-    which open nothing; other data of the field, such as a new soil analysis or its water balance
-    (the ledger's own proposals have their own check). A new PostGIS may write a boundary
-    differently: advice from before it is then refused, never passed.
-  - Order of rollout: the platform first, then decision-service, then the advisor. An older platform
-    passes the 409 on, and what cites advice waits. An older advisor hands nothing back, and the
+    and its claim by the adapter, which may be up to 3600 s by default
+    (`DECISION_EXECUTION_REQUEST_MAX_AGE_S`); a change during a manual run or after the last opening
+    of an automatic one (each later opening asks again, and a changed field ends the run);
+    approval, plan and authorization of a decision, which open nothing; other data of the field,
+    such as its `irrigation_efficiency_pct`, a new soil analysis or its water balance (the ledger's
+    own proposals have their own check). A new PostGIS may write a boundary differently: advice
+    from before it is then refused, never passed.
+  - Order of rollout: the platform first, then decision-service, then the advisor. **Until
+    decision-service is updated, an opening by a device or a task on cited advice is not checked for
+    its field at all**: only the older one's own refusals (age, signature) stand, and a person's
+    irrigation is held as said above. An older platform passes the 409 on, and what cites advice waits. An older advisor hands nothing back, and the
     platform's own reading is used. Advice of the day before the rollout has to be asked for again.
     `DECISION_SERVICE_TOKEN` must be at least 32 characters, or the platform cannot sign (503).
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
