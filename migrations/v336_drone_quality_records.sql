@@ -126,7 +126,6 @@ BEGIN
     THEN
         RAISE EXCEPTION 'drone_quality_author_is_not_the_session_user' USING ERRCODE = '42501';
     END IF;
-    NEW.recorded_at := clock_timestamp();
     IF NEW.record_event <> 'recorded' THEN
         -- Locks the record, so that a review and a withdrawal of it come one after the other.
         PERFORM pg_advisory_xact_lock(hashtextextended('drone_quality:' || NEW.record_id, 0));
@@ -146,6 +145,10 @@ BEGIN
             RAISE EXCEPTION 'drone_quality_record_withdrawn' USING ERRCODE = '23514';
         END IF;
     END IF;
+    -- Acquire the same read lock as the grant query before sampling the clock.
+    -- Either a pending withdrawal or a schema change can delay us past expiry.
+    LOCK TABLE public.user_specialty_events IN ACCESS SHARE MODE;
+    NEW.recorded_at := clock_timestamp();
     -- The newest event of each specialty says whether it is held now.
     SELECT max(newest.event_seq) INTO NEW.authority_event_seq
       FROM (SELECT DISTINCT ON (specialty) event_seq, action, expires_at
