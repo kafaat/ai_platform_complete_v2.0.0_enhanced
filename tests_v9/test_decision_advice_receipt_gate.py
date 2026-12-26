@@ -1122,13 +1122,24 @@ def test_keys_change_without_a_gap_and_the_old_one_can_be_withdrawn(
 
     old, new = receipt_signature_keys, Ed25519PrivateKey.generate()
     before = contract.sign_configured_stamp(_stamp())
-    # The new key first, beside the old one; then the platform signs with it.
+    # The new key first, beside the old one: the platform goes on signing with the old one,
+    # which every reader accepts, whether it has the new key yet or not.
     monkeypatch.setenv(
         "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", new.public_key().public_bytes_raw().hex()
     )
     previous = "ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY"
     monkeypatch.setenv(previous, old.public_key().public_bytes_raw().hex())
     _check_signed(before)
+    between = contract.sign_configured_stamp(_stamp())
+    assert between == before
+    # A key that is neither of the two signs nothing.
+    stranger = Ed25519PrivateKey.generate().private_bytes_raw().hex()
+    with monkeypatch.context() as wrong:
+        wrong.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", stranger)
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.sign_configured_stamp(_stamp())
+        assert refused.value.status_code == 503
+    # Then the platform signs with the new one.
     monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", new.private_bytes_raw().hex())
     after = contract.sign_configured_stamp(_stamp())
     _check_signed(after)
@@ -1137,6 +1148,12 @@ def test_keys_change_without_a_gap_and_the_old_one_can_be_withdrawn(
     with pytest.raises(contract.AdviceReceiptRefused) as refused:
         _check_signed(before)
     assert refused.value.reason == "receipt_signature_invalid"
+    # Withdrawn, the old one signs nothing either.
+    with monkeypatch.context() as late:
+        late.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", old.private_bytes_raw().hex())
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.sign_configured_stamp(_stamp())
+        assert refused.value.status_code == 503
     # The previous key alone is half a setting, not a way to accept what is not signed.
     monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
     monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")

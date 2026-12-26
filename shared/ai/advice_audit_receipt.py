@@ -497,7 +497,11 @@ def sign_configured_stamp(block: dict[str, Any]) -> dict[str, Any]:
 
         private = Ed25519PrivateKey.from_private_bytes(seed)
         pinned = _key_bytes("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
-        if pinned is not None and private.public_key().public_bytes_raw() != pinned:
+        # While keys change the platform still signs with the one before, until the last reader
+        # has the new one.
+        previous = _key_bytes("ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY")
+        own = private.public_key().public_bytes_raw()
+        if pinned is not None and own not in (pinned, previous):
             raise _signature_unavailable()
         signature = private.sign(message).hex()
     except (ValueError, ImportError) as exc:

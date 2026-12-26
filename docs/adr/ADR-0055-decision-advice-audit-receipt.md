@@ -232,12 +232,17 @@ Measured on `main` (c7701008):
   - **The stamp is sealed to one body.** When a decision or a dispatch command leaves for
     decision-service the platform signs the stamp again with the SHA-256 of the whole body
     (`body_sha256`). decision-service, once it has the public key, refuses a stamp that is not
-    sealed (so the platform that seals is deployed first) or that is sealed for another body: a
-    holder of the service token cannot move a stamp to another decision. The platform itself still
-    may cite one receipt in two decisions on a field.
-  - **Keys change without a gap:** give the readers and the platform the new public key with the old
-    one in `ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY`, then the platform the new private key. Once
-    the old one is taken away, decisions whose advice it signed take no further step.
+    sealed or that is sealed for another body: a holder of the service token cannot move a stamp
+    to another decision. The platform itself still may cite one receipt in two decisions on a
+    field. **This version is deployed while the keys are off**, the platform first. With the keys
+    already set neither order works: a new decision-service refuses the older platform's unsealed
+    stamp (`receipt_sealed_for_another_body`), an older one refuses the sealed stamp
+    (`receipt_signature_invalid`).
+  - **Keys change without a gap, in three steps.** (1) Every service, in any order: the new public
+    key, with the old one in `ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY`. The platform goes on
+    signing with the old private key, which it accepts beside either public key. (2) Once every
+    reader has both, the platform gets the new private key. (3) The old public key is taken away.
+    From then on a decision whose advice it signed takes none of the steps listed below.
   - **Age:** with `ADVICE_RECEIPT_MAX_AGE_SECONDS` set, the signature is required and advice older
     than the limit is refused, both when it is recorded and at each later step. An unreadable limit
     answers 503. The value is the owner's to choose.
@@ -246,11 +251,16 @@ Measured on `main` (c7701008):
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
   evidence and output, produce one event and one receipt. This is intended.
 - Downstream of a decision (review, execution plan, dispatch authorization, execution request)
-  is asked again: at approval, plan, authorization, execution request and the adapter's claim, the
+  is asked again: at approval, plan, authorization, execution request and the adapter's first claim, the
   stored decision's stamp is checked in the same transaction, so one recorded before this gate, one
   whose key was withdrawn and one past the age limit stop there. The body's seal is not computed
-  again: the row's evidence is kept by a trigger. A device's CLOSE is never asked. A command its
+  again: the row's evidence is kept by a trigger. A device's CLOSE is not asked when it is requested
+  or claimed. Before that there is no command to tell a CLOSE by: one that needs a new decision,
+  and whose decision cites advice, is asked at approval, plan and authorization like any other. A
+  CLOSE under an authorization that exists, a run's own included, is not held up. A command its
   adapter had already claimed is answered with no time left, so that it gets its receipt and opens
-  nothing. A verifier without its keys answers 503. Domain-owner writes that do not check a citation yet are listed in gap
+  nothing. A verifier without its keys answers 503, to a repeated claim as well. The platform's
+  notification queue (`dispatch_decisions` to a message for a person) does not ask again.
+  Domain-owner writes that do not check a citation yet are listed in gap
   `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`.
 - `events` is append-only. The live test uses fresh tenants and does not delete events.

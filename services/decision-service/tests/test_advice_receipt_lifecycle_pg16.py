@@ -58,10 +58,10 @@ class World:
     def __init__(self, admin, owner, monkeypatch):
         self.admin, self.owner, self.env = admin, owner, monkeypatch
 
-    async def start(self, *, cites=True, age_s=300, close=False):
+    async def start(self, *, cites=True, age_s=300, valve=None):
         """A stored candidate, written as the platform writes it: stamped, then sealed."""
         tag = uuid4().hex
-        self.close = close
+        self.valve = valve  # the command for one, or none: a person's task
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
@@ -113,11 +113,11 @@ class World:
                 review_id=self.review,
                 created_by="operator",
                 payload=SimpleNamespace(
-                    operation_type="irrigation" if self.close else "inspection",
+                    operation_type="irrigation" if self.valve else "inspection",
                     planned_start=None,
                     planned_end=None,
                     target_zone_ids=[],
-                    required_resources=[{"device_id": "valve-1"}] if self.close else [],
+                    required_resources=[{"device_id": "valve-1"}] if self.valve else [],
                     constraints={},
                     safety_conditions={},
                     weather_window_reference=None,
@@ -146,11 +146,12 @@ class World:
                     "target_id": "valve-1",
                     "operation_type": "irrigation",
                     "command_payload": {
-                        "command": "close",
-                        "payload": {"device_id": "valve-1", "field_id": "f-1"},
+                        "command": self.valve,
+                        "payload": {"device_id": "valve-1", "field_id": "f-1"}
+                        | ({"duration_sec": 60} if self.valve != "close" else {}),
                     },
                 }
-                if self.close
+                if self.valve
                 else {
                     "target_type": "task",
                     "target_id": "t-1",
@@ -175,7 +176,7 @@ class World:
                 tenant_id=TENANT,
                 execution_request_id=self.request,
                 adapter_id="adapter",
-                adapter_kind="equipment" if self.close else "task",
+                adapter_kind="equipment" if self.valve else "task",
                 delivery_token="t" * 32,
             )
         return out
@@ -235,11 +236,21 @@ async def test_a_decision_without_advice_is_not_asked(world):
 
 
 async def test_a_close_never_waits_for_the_state_of_advice(world):
-    await world.start(close=True)
+    await world.start(valve="close")
     await world.until("request")
     world.env.setenv(MAX_AGE, "60")
     for name in ("request", "claim"):
         assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+async def test_an_opening_is_asked_as_a_task_is(world, name):
+    await world.start(valve="open_valve")
+    await world.until(name)
+    before = await world.rows()
+    world.env.setenv(MAX_AGE, "60")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+    assert await world.rows() == before
 
 
 async def test_what_was_already_claimed_is_answered_with_no_time_left(world):
@@ -253,19 +264,25 @@ async def test_what_was_already_claimed_is_answered_with_no_time_left(world):
     assert again["delivery_attempt_id"] == first["delivery_attempt_id"]
 
 
-async def test_a_decision_stored_before_the_check_is_not_approved(world):
+@pytest.mark.parametrize(
+    "column,value,reason",
+    [
+        ("decision_value", {"advice_receipt_id": str(uuid4())}, "owner_verification_missing"),
+        ("created_by", "ai-agronomist", "receipt_id_missing"),  # said beside the value, not in it
+    ],
+)
+async def test_a_decision_stored_before_the_check_is_not_approved(world, column, value, reason):
     """It cites advice and carries no stamp: nobody ever looked at it."""
     await world.start(cites=False)
     await world.admin.execute("ALTER TABLE decision_record DISABLE TRIGGER USER")
+    new = f"{column} || $2::jsonb" if isinstance(value, dict) else "$2"
     await world.admin.execute(
-        "UPDATE decision_record SET decision_value = decision_value || $2::jsonb"
-        " WHERE decision_id = $1",
+        f"UPDATE decision_record SET {column} = {new} WHERE decision_id = $1",
         world.decision,
-        json.dumps({"advice_receipt_id": str(uuid4())}),
+        json.dumps(value) if isinstance(value, dict) else value,
     )
     await world.admin.execute("ALTER TABLE decision_record ENABLE TRIGGER USER")
-    out = await world.step("review")
-    assert out == {"status": "conflict", "reason": "owner_verification_missing"}
+    assert await world.step("review") == {"status": "conflict", "reason": reason}
 
 
 async def test_a_candidate_that_appears_between_the_two_statements_is_not_approved(world):
