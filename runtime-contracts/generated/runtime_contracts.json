@@ -1672,6 +1672,7 @@
           "services/raster-service/main.py",
           "services/raster-service/routers/analysis.py",
           "services/raster-service/routers/cdse_tiles.py",
+          "services/raster-service/routers/drone_quality_records.py",
           "services/raster-service/routers/fields.py",
           "services/raster-service/routers/follow_up.py",
           "services/raster-service/routers/imagery.py",
