@@ -24124,7 +24124,7 @@ index 2d14952..d103374 100644
  raster-service,GET,/v1/elevation/hillshade/{z}/{x}/{y}.png,hillshade_tile,services/raster-service/routers/terrain_tiles.py,83
  raster-service,GET,/v1/slope/{z}/{x}/{y}.png,slope_tile,services/raster-service/routers/terrain_tiles.py,97
 diff --git a/release/FILE_CHECKSUMS.sha256 b/release/FILE_CHECKSUMS.sha256
-index 161a151..13f9648 100644
+index 85a159f..552bf5d 100644
 --- a/release/FILE_CHECKSUMS.sha256
 +++ b/release/FILE_CHECKSUMS.sha256
 @@ -2040,14 +2040,14 @@ ba91549cc99920ece18abbc86771b72fde09df3420dcc04ea64097abcbae6a48  examples/custo

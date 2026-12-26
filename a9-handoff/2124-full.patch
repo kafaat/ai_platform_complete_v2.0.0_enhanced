@@ -164,14 +164,14 @@ index 3c803d3..622e2cf 100644
      "path": "/v1/offline/packs/{pack_name}",
      "handler": "download_offline_pack",
 diff --git a/capabilities/generated/capability_link_candidates.csv b/capabilities/generated/capability_link_candidates.csv
-index cccc8b5..343d563 100644
+index cccc8b5..85715c0 100644
 --- a/capabilities/generated/capability_link_candidates.csv
 +++ b/capabilities/generated/capability_link_candidates.csv
 @@ -129,6 +129,7 @@ DEC-003,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/
  DEC-003,api,POST /v1/approvals/approve @ services/ai_agronomist/main.py:236,2,applied
  DEC-003,api,POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42,2,applied
  DEC-003,api,POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:1017,3,applied
-+DEC-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:433,2,applied
++DEC-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,2,applied
  DEC-003,api,POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2806,3,applied
  DEC-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:405,2,applied
  DEC-003,api,POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91,2,applied
@@ -179,7 +179,7 @@ index cccc8b5..343d563 100644
  FM-003,api,GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291,4,applied
  FM-003,api,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146,4,applied
  FM-003,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,4,applied
-+FM-003,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:330,4,applied
++FM-003,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:348,4,applied
  FM-003,api,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144,4,applied
  FM-003,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643,4,applied
  FM-003,api,GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881,4,applied
@@ -187,9 +187,9 @@ index cccc8b5..343d563 100644
  FM-003,api,POST /v1/fields/{field_id}/baseline-comparisons @ services/vegetation-analysis-service/routers/baselines.py:35,4,applied
  FM-003,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,4,applied
  FM-003,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1151,4,applied
-+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:351,4,applied
-+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:433,4,applied
-+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:438,4,applied
++FM-003,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:369,4,applied
++FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,4,applied
++FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:456,4,applied
  FM-003,api,POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735,4,applied
  FM-003,api,POST /v1/fields/{field_id}/imagery-ingestion-requests @ services/raster-service/routers/follow_up.py:101,4,applied
  FM-003,api,POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284,4,applied
@@ -208,7 +208,7 @@ index cccc8b5..343d563 100644
  SAT-009,api,GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291,5,applied
  SAT-009,api,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146,5,applied
  SAT-009,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,3,applied
-+SAT-009,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:330,3,applied
++SAT-009,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:348,3,applied
  SAT-009,api,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144,3,applied
  SAT-009,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643,3,applied
  SAT-009,api,GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881,3,applied
@@ -236,9 +236,9 @@ index cccc8b5..343d563 100644
  SAT-009,api,POST /v1/fields/analytics/geoparquet/export @ services/raster-service/routers/fields.py:764,3,applied
  SAT-009,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,3,applied
  SAT-009,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1151,3,applied
-+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:351,3,applied
-+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:433,3,applied
-+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:438,3,applied
++SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:369,3,applied
++SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,3,applied
++SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:456,3,applied
  SAT-009,api,POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735,3,applied
  SAT-009,api,POST /v1/fields/{field_id}/imagery-ingestion-requests @ services/raster-service/routers/follow_up.py:101,3,applied
  SAT-009,api,POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284,3,applied
@@ -266,7 +266,7 @@ index cccc8b5..343d563 100644
  SAT-009,test,services/raster-service/test_element84_vrt_defect_witnesses.py,3,applied
  SAT-009,test,services/raster-service/test_enterprise_imagery_best_practices.py,3,applied
 diff --git a/capabilities/registry/capabilities.json b/capabilities/registry/capabilities.json
-index 3aeb31a..d7d8f77 100644
+index 3aeb31a..3c6d05e 100644
 --- a/capabilities/registry/capabilities.json
 +++ b/capabilities/registry/capabilities.json
 @@ -459,7 +459,7 @@
@@ -282,7 +282,7 @@ index 3aeb31a..d7d8f77 100644
          "GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291",
          "GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146",
          "GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149",
-+        "GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:330",
++        "GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:348",
          "GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144",
          "GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643",
          "GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881",
@@ -322,7 +322,7 @@ index 3aeb31a..d7d8f77 100644
          "POST /v1/approvals/approve @ services/ai_agronomist/main.py:236",
          "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
          "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:1017",
-+        "POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:433",
++        "POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451",
          "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2806",
          "POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:405",
          "POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91"
@@ -25420,7 +25420,7 @@ index 8500260..44128d1 100644
      "proxied_components": [
        "agriai-engine",
 diff --git a/release/FILE_CHECKSUMS.sha256 b/release/FILE_CHECKSUMS.sha256
-index 14e9a07..13f9648 100644
+index 14e9a07..552bf5d 100644
 --- a/release/FILE_CHECKSUMS.sha256
 +++ b/release/FILE_CHECKSUMS.sha256
 @@ -15,7 +15,7 @@ a97d7ed115228bfd79d9f48dacc30844ebc3f611384d7759c978c69cc435dd46  .github/depend
@@ -25457,7 +25457,7 @@ index 14e9a07..13f9648 100644
  fd06fee2b3da75fa5d4aba03793ef4ec9740e29152e0e9c55b93fd6871623c26  capabilities/generated/capability_certification_summary.json
  0cc1096faba89f3029595ac28a75a8c64cfd186b02e7ac682d687c09e516dc6f  capabilities/generated/capability_graph.json
 -eb2983554226fb2b6b0cd25cd76283fb91d3a7b87ba719f0acfadccd7b72b82c  capabilities/generated/capability_link_candidates.csv
-+f40d910db0ff5b8b947211b2e1d5d5cfc518725de3c4675ba787481fe586eb0b  capabilities/generated/capability_link_candidates.csv
++3beb6076176a4a3e2016f73516af96c1621896daede8e04f8c20d0bab2a13407  capabilities/generated/capability_link_candidates.csv
  977c49c3c1246419f79d84a0270ed9932cdeef7f7ea5e5e222901955318c4ae0  capabilities/generated/capability_registry.csv
  f071b4b66d1217402293725d7847329ac217d57e0bc87954c9592485b96be6f3  capabilities/generated/capability_runtime_evidence.csv
  35d3ba39bcf008b3329132ab1a0eb8d11c76eba926d23c123f8e4c2d61024b35  capabilities/generated/capability_runtime_evidence_summary.json
@@ -25465,7 +25465,7 @@ index 14e9a07..13f9648 100644
  147cdf5713fa1deeaca5bba1d0ae9a34db777f3f2eb27a1579b9d8fe00d7c41a  capabilities/generated/capability_traceability.csv
  57fdbd9c7337f86c787e6a1f82bbb9979f8b1587f82924a4cc130e62d8a84f45  capabilities/generated/capability_traceability_summary.json
 -1a7e7674dffa9dd2b7b154b4f29b7bf6b45fe6690dd655f22456a32914b47cec  capabilities/registry/capabilities.json
-+57b100a4f4c7558e54aca6052e582986d6eb6dff40e8edbc3ee9dd5f384a66da  capabilities/registry/capabilities.json
++7f6b55708df932ad6752ad9d6ab67e426b83a4be733494ab15771bed9efc069f  capabilities/registry/capabilities.json
  7af24690711d032836f9a75f3ff8fb20cbb5cd10b51c97f9b7105116e61a136b  capabilities/schema/capability-registry.schema.json
 -6d0f5cf521610f09a93ec35af65cd98aa59c6dda399518e7134b94248fa71b09  capability_inventory.generated.csv
 +b05ff590d6538c8989be67359de0ff120ccbd5fb603abd0e3fef73c0aee5477a  capability_inventory.generated.csv
