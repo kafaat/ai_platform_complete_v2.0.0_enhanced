@@ -26915,7 +26915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "936fda0a278a57c9a0c965f736c724f7e73a45a4eb91f545f59caf4be60de3ff"
+          "content": "9b96f9a0f88e08dd20cdece3a797745eac0e235d7c834db79d68ef17d34014c1"
         }
       ],
       "name": "services/raster-service/test_ndvi_batch_pg.py",
