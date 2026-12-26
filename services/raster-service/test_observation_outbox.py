@@ -86,15 +86,21 @@ def test_reported_cloud_without_its_mask_does_not_pass_the_gate(cloud, mask, pas
 
 @pytest.mark.parametrize(
     ("rectangle", "field", "passed"),
-    [(0.9, 0.59, False), (0.5, 0.6, True), (0.9, None, False), (1.0, None, False)],
+    [(0.9, 0.59, False), (0.5, 0.6, True)],
 )
 def test_an_observation_needs_sixty_percent_of_its_field(rectangle, field, passed):
     payload = _build(
         quality={"valid_pixel_ratio": rectangle},
-        field_coverage=field and {"valid_pixel_ratio": field},
+        field_coverage={"valid_pixel_ratio": field},
     )
     assert payload["quality_gate_passed"] is passed
     assert payload["stats"]["mean"] == 0.55  # still sent, to be shown
+
+
+@pytest.mark.parametrize("share", [None, {}, {"valid_pixel_ratio": None}])
+def test_an_image_whose_share_was_not_measured_is_no_observation_yet(share):
+    """Sent as refused it would hold the place of the same image processed again."""
+    assert _build(field_coverage=share) is None
 
 
 def test_unmeasured_quality_never_passes_the_gate_and_bad_numbers_are_dropped():
@@ -173,7 +179,14 @@ def test_raster_never_calls_indicators_service():
 
 
 # ── the publication path queues only after the asset is published ────────────────────────
-def _patch_db(monkeypatch, *, registry=True, promote=True, assets=None):
+def _patch_db(monkeypatch, *, registry=True, promote=True, assets=None, share=0.95):
+    import raster_field_coverage
+
+    async def measured(*_args):
+        return share and {"valid_pixel_ratio": share}
+
+    monkeypatch.setattr(raster_field_coverage, "for_published_asset", measured)
+
     async def insert_asset(**kwargs):
         if assets is not None:
             assets.append(kwargs)
@@ -251,16 +264,18 @@ def test_the_asset_row_stores_the_exact_payload_the_outbox_receives(monkeypatch)
 
 @pytest.mark.parametrize(("share", "passed"), [(0.59, False), (0.6, True)])
 def test_the_share_measured_at_publication_decides_what_is_sent(monkeypatch, share, passed):
-    import raster_field_coverage
-
-    async def measured(*_args):
-        return {"valid_pixel_ratio": share}
-
-    monkeypatch.setattr(raster_field_coverage, "for_published_asset", measured)
-    published = _patch_db(monkeypatch)
+    published = _patch_db(monkeypatch, share=share)
     stats = {"valid_pixels": 4, "nodata_pixels": 0, "mean": 0.55, "cloud_pct": 0.0}
     assert _persist(stats=stats) is True
     assert published[0]["quality_gate_passed"] is passed
+
+
+def test_an_asset_whose_share_was_not_measured_is_kept_but_not_sent(monkeypatch):
+    assets: list = []
+    published = _patch_db(monkeypatch, assets=assets, share=None)
+    assert _persist() is True, "it is still shown"
+    assert published == [] and assets[0]["provenance"]["field_coverage"] is None
+    assert observation_outbox.PROVENANCE_PAYLOAD_KEY not in assets[0]["provenance"]
 
 
 def test_an_asset_that_is_no_observation_stores_no_payload(monkeypatch):

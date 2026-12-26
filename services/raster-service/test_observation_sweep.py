@@ -30,6 +30,7 @@ def _payload(tenant=TENANT, scene="scene_1"):
         capture_datetime="2026-09-01T10:00:00Z",
         stats={"mean": 0.5},
         quality={"valid_pixel_ratio": 0.9},
+        field_coverage={"valid_pixel_ratio": 0.9},
         algorithm_version="a",
         qa_mask_version=None,
         product_identity_key=f"pik_{scene}",

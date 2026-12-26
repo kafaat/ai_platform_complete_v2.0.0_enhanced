@@ -12,6 +12,7 @@ Run locally with: RASTER_TEST_DATABASE_URL=postgresql://... pytest test_single_s
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 import uuid
@@ -187,3 +188,170 @@ def test_concurrent_enqueue_leaves_one_item_and_no_orphan_run(monkeypatch, worke
             await asyncio.wait_for(_cleanup(tenant_id), timeout=10)
 
         asyncio.run(cleanup_with_timeout())
+
+
+def test_an_image_from_before_its_share_was_recorded_is_processed_again(
+    monkeypatch, tmp_path
+) -> None:
+    """Such an image is never approved. A request to process it must therefore not be answered
+    "ready", and the image processed again must read back with the share measured on its field."""
+    import backfill_scan_worker
+    import db_persist
+    import numpy as np
+    import raster_quality
+    import rasterio
+    from imagery_product_identity import canonical_processing_version
+    from raster_api_models import ProcessRequest
+    from raster_asset_persistence import persist_raster_asset
+    from rasterio.transform import from_origin
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", DB_URL)
+    monkeypatch.setattr(raster_quality, "ALGORITHM_VERSION", canonical_processing_version())
+    monkeypatch.setenv("RASTER_READ_POOL_SIZE", "0")
+    tenant, field = str(uuid.uuid4()), f"fld_share_{uuid.uuid4().hex[:8]}"
+    boundary = {
+        "type": "Polygon",
+        "coordinates": [[[44, 15.96], [44.04, 15.96], [44.04, 16], [44, 16], [44, 15.96]]],
+    }
+    path = tmp_path / "ndvi.tif"
+    values = np.full((4, 4), 0.5, dtype="float32")
+    values[0] = np.nan  # a quarter of the field
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=4,
+        height=4,
+        count=1,
+        crs="EPSG:4326",
+        dtype="float32",
+        nodata=np.nan,
+        transform=from_origin(44, 16, 0.01, 0.01),
+    ) as dst:
+        dst.write(values, 1)
+
+    async def sql(query, *args, method="execute"):
+        conn = await _connect()
+        try:
+            await conn.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
+            return await getattr(conn, method)(query, *args)
+        finally:
+            await conn.close()
+
+    def process():
+        req = ProcessRequest(
+            field_id=field,
+            tenant_id=tenant,
+            scene_id=SCENE,
+            capture_datetime=DATE,
+            indicator=INDEX,
+            source_format="sentinel2_l2a",
+            bands={"red": 1, "nir": 2},
+            provider="element84",
+            raster_url="file:///scene.tif",
+            precomputed_index=True,
+            geometry_revision=1,
+        )
+        stats = {"valid_pixels": 12, "nodata_pixels": 4, "mean": 0.5, "min": 0.5, "max": 0.5}
+        assert persist_raster_asset(
+            req,
+            path.as_uri(),
+            {"spatial_sampling": {"output_pixel_size_m": 1000}},
+            [44, 15.96, 44.04, 16],
+            stats | {"cog": {"path": str(path)}, "cloud_pct": 0.0},
+            job_id="job_share",
+        )
+
+    def request():
+        return asyncio.run(
+            db_persist.enqueue_single_scene_process(
+                tenant_id=tenant,
+                field_id=field,
+                acquisition_date=DATE,
+                index_name=INDEX,
+                scene_id=SCENE,
+                geometry_revision=1,
+                clip_polygon_geojson=None,
+                provider="element84",
+            )
+        )
+
+    def ready(asked):
+        async def ask():
+            conn = await _connect()
+            try:
+                await conn.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
+                return await backfill_scan_worker._ready_asset(
+                    conn,
+                    tenant=tenant,
+                    field=field,
+                    index=INDEX,
+                    scene={"item_id": SCENE},
+                    scene_id=SCENE,
+                    acq=DATE,
+                    geom_rev=1,
+                    proc_ver=canonical_processing_version(),
+                    native=None,
+                    asked=asked,
+                )
+            finally:
+                await conn.close()
+
+        return asyncio.run(ask()) == 1
+
+    def store_share(expression):
+        asyncio.run(
+            sql(f"UPDATE raster_assets SET provenance={expression} WHERE field_id=$1", field)
+        )
+
+    try:
+        asyncio.run(
+            sql(
+                "INSERT INTO fields(field_id,tenant_id,name,geometry) VALUES($1,$2::uuid,'x',$3)",
+                field,
+                tenant,
+                json.dumps(boundary),
+            )
+        )
+        asyncio.run(
+            sql(
+                "INSERT INTO field_geometry_history(field_id,tenant_id,revision,geometry) "
+                "VALUES($1,$2::uuid,1,$3::jsonb)",
+                field,
+                tenant,
+                json.dumps(boundary),
+            )
+        )
+        first = request()
+        assert first["status"] == "planned", first
+        process()
+        asyncio.run(
+            sql("UPDATE backfill_run_items SET status='persisted' WHERE field_id=$1", field)
+        )
+        stored = asyncio.run(db_persist.fetch_latest_asset(field, INDEX, DATE, tenant))
+        assert stored["field_coverage"]["valid_pixel_ratio"] == 0.75, stored
+        assert request()["status"] == "already_ready"
+        assert ready(asked=True) and ready(asked=False)
+
+        store_share("provenance || '{\"field_coverage\": null}'")
+        assert ready(asked=False), "a scan does not come back to what cannot be measured"
+        assert not ready(asked=True), "a person's request does"
+
+        store_share("provenance - 'field_coverage'")
+        assert not ready(asked=True) and not ready(asked=False)
+        again = request()
+        assert again["status"] == "planned" and again["item_id"] == first["item_id"], again
+        process()
+        assert request()["status"] == "already_ready", "its share is recorded now"
+        assert ready(asked=True) and ready(asked=False)
+        assert (
+            asyncio.run(
+                sql(
+                    "SELECT count(*) FROM raster_assets WHERE field_id=$1", field, method="fetchval"
+                )
+            )
+            == 1
+        ), "the same row, processed again"
+    finally:
+        for table in ("raster_assets", "backfill_run_items", "backfill_runs"):
+            asyncio.run(sql(f"DELETE FROM {table} WHERE field_id=$1", field))
