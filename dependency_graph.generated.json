@@ -1,5 +1,5 @@
 {
-  "edge_count": 1541,
+  "edge_count": 1547,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:4877",
+      "evidence": "services/actuator-service/actuator_runtime.py:4879",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -1043,6 +1043,16 @@
     },
     {
       "evidence": "services/decision-service/tests/test_agronomic_lineage_integrity.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2462,6 +2472,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_single_scene_concurrent_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/cdse_recovery_store.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -3863,6 +3883,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/tasks.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://events",
+      "to": "db://events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_decision_bridge.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8342,16 +8372,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/fields.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://water_ledger",
-      "to": "db://water_ledger",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/irrigation_mpc.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8383,6 +8403,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/water_twin.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://water_ledger",
+      "to": "db://water_ledger",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_decision_bridge.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11632,6 +11662,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_single_scene_concurrent_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -11663,6 +11703,16 @@
     },
     {
       "evidence": "services/raster-service/test_raster_read_pool.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_single_scene_concurrent_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11813,6 +11863,16 @@
     },
     {
       "evidence": "services/raster-service/test_raster_read_pool.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_single_scene_concurrent_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15430,9 +15490,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 897,
+    "READS": 900,
     "ROUTES_TO": 86,
-    "WRITES": 483
+    "WRITES": 486
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15447,8 +15507,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1382,
-      "resolved": 1380,
+      "observed": 1388,
+      "resolved": 1386,
       "unresolved_component_paths": 0
     }
   }

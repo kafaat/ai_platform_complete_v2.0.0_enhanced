@@ -18,6 +18,7 @@ def _real_grid_payload() -> dict:
         "source": "sentinel2_l2a",
         "real_data": True,
         "valid_pixel_ratio": 0.93,
+        "field_coverage": {"valid_pixel_ratio": 0.97},
         "cloud_pct": 0.0,
         "confidence": 0.87,
     }
@@ -118,6 +119,7 @@ def test_from_validated_raster_product_pulls_quality_envelope():
         "quality_score": 0.82,
         "valid_pixel_ratio": 0.9,
         "pixel_qa": {"cloud_pct": 0.0},
+        "field_coverage": {"valid_pixel_ratio": 0.9},
         "provenance": {
             "schema": "sahool.raster_provenance/1",
             "scene_id": "SCENE-XYZ",
@@ -146,6 +148,11 @@ def test_from_validated_raster_product_pulls_quality_envelope():
         field_id="field_001", index="rvi", date="latest", stats={}, validated_raster_product=vrp
     )
     assert out["quality_gate_passed"] is True  # radar sees through cloud
+    del vrp["field_coverage"]
+    out = from_validated_raster_product(
+        field_id="field_001", index="rvi", date="latest", stats={}, validated_raster_product=vrp
+    )
+    assert out["quality_gate_reasons"] == ["valid_pixel_share_not_measured"]
 
 
 @pytest.mark.parametrize(
@@ -159,8 +166,16 @@ def test_from_validated_raster_product_pulls_quality_envelope():
             ["cloud_not_accounted_for"],
         ),
         ({"cloud_pct": None, "index": "rvi"}, []),
-        ({"valid_pixel_ratio": 0.6}, []),
-        ({"valid_pixel_ratio": 0.5999}, ["valid_pixel_share_below_minimum"]),
+        ({"field_coverage": {"valid_pixel_ratio": 0.6}}, []),
+        (
+            {"field_coverage": {"valid_pixel_ratio": 0.5999}},
+            ["valid_pixel_share_below_minimum"],
+        ),
+        # A full rectangle, or its "coverage", does not say how much of the field it covers.
+        (
+            {"valid_pixel_ratio": 1.0, "coverage_ratio": 1.0, "field_coverage": None},
+            ["valid_pixel_share_not_measured"],
+        ),
         # The share is the field's: its rectangle undercounts a slanted field, and a rectangle
         # cut to the scene's edge overcounts one the scene covers in part.
         ({"valid_pixel_ratio": 0.4, "field_coverage": {"valid_pixel_ratio": 0.95}}, []),
@@ -181,7 +196,7 @@ def test_from_validated_raster_product_pulls_quality_envelope():
         ),
         ({"valid_pixel_ratio": 0.0}, ["valid_pixel_share_below_minimum"]),
         (
-            {"valid_pixel_ratio": 0.1, "cloud_pct": 40.0},
+            {"field_coverage": {"valid_pixel_ratio": 0.1}, "cloud_pct": 40.0},
             ["cloud_not_accounted_for", "valid_pixel_share_below_minimum"],
         ),
     ],

@@ -22,6 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 pytestmark = pytest.mark.unit
 
 
+MEASURED = '{"field_coverage": {"valid_pixel_ratio": 0.9}}'
+UNMEASURED = '{"field_coverage": null}'
+
+
 @pytest.mark.parametrize("mode", ["backfill", "single_scene"])
 @pytest.mark.parametrize(
     "stored_version, expected_processed", [("prior/0", True), (None, True), ("canonical/9", False)]
@@ -29,6 +33,29 @@ pytestmark = pytest.mark.unit
 def test_ready_requires_the_canonical_processing_version(
     monkeypatch, mode, stored_version, expected_processed
 ):
+    _run_stored(monkeypatch, mode, stored_version, MEASURED, expected_processed)
+
+
+@pytest.mark.parametrize(
+    "mode, provenance, expected_processed",
+    [
+        ("backfill", None, True),
+        ("backfill", "{}", True),
+        # Recorded as not measurable: another scan would find the same and never end.
+        ("backfill", UNMEASURED, False),
+        ("single_scene", None, True),
+        ("single_scene", "{}", True),
+        ("single_scene", UNMEASURED, True),
+    ],
+)
+def test_an_image_without_its_share_of_the_field_is_processed_again(
+    monkeypatch, mode, provenance, expected_processed
+):
+    """It is never approved as it is, so "ready" would leave it refused for good."""
+    _run_stored(monkeypatch, mode, "canonical/9", provenance, expected_processed)
+
+
+def _run_stored(monkeypatch, mode, stored_version, provenance, expected_processed):
     import backfill_scan_worker as worker
     import imagery_product_identity
 
@@ -37,11 +64,11 @@ def test_ready_requires_the_canonical_processing_version(
     )
     db = sqlite3.connect(":memory:")
     db.execute(
-        "CREATE TABLE raster_assets (tenant_id TEXT, field_id TEXT, index_name TEXT, scene_id TEXT, acquisition_date TEXT, asset_status TEXT, geometry_revision INTEGER, algorithm_version TEXT)"
+        "CREATE TABLE raster_assets (tenant_id TEXT, field_id TEXT, index_name TEXT, scene_id TEXT, acquisition_date TEXT, asset_status TEXT, geometry_revision INTEGER, algorithm_version TEXT, provenance TEXT)"
     )
     db.execute(
-        "INSERT INTO raster_assets VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        ("tenant", "field", "ndvi", "scene", "2026-10-01", "ready", 2, stored_version),
+        "INSERT INTO raster_assets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("tenant", "field", "ndvi", "scene", "2026-10-01", "ready", 2, stored_version, provenance),
     )
     queries, writes, processed = [], [], []
 
@@ -56,7 +83,11 @@ def test_ready_requires_the_canonical_processing_version(
         async def fetchval(self, sql, *args):
             if sql.startswith("SELECT 1 FROM raster_assets"):
                 queries.append((sql, args))
-                executable = re.sub(r"::(?:uuid|text|date|int)\b", "", sql)
+                executable = sql.replace(
+                    "provenance #>> '{field_coverage,valid_pixel_ratio}'",
+                    "json_extract(provenance, '$.field_coverage.valid_pixel_ratio')",
+                )
+                executable = re.sub(r"::(?:uuid|text|date|int)\b", "", executable)
                 executable = re.sub(r"\$(\d+)", r"?\1", executable)
                 row = db.execute(executable, args).fetchone()
                 return row[0] if row else None
@@ -139,6 +170,7 @@ def test_ready_requires_the_canonical_processing_version(
         "field",
         "request_geometry",
         "catalogue_alias",
+        "share",
     ],
 )
 def test_native_ready_reuses_only_current_request_product(monkeypatch, mode, conflict, changed):
@@ -178,7 +210,11 @@ def test_native_ready_reuses_only_current_request_product(monkeypatch, mode, con
         "processing_job_id": "prior-job",
         "cog_uri": "s3://bucket/current-cog",
     }
-    provenance = {"current_cog_uri": row["cog_uri"], "stats": {"cdse_native_qa": receipt}}
+    provenance = {
+        "current_cog_uri": row["cog_uri"],
+        "field_coverage": {"valid_pixel_ratio": 0.9},
+        "stats": {"cdse_native_qa": receipt},
+    }
     if changed == "request":
         receipt["request_sha256"] = "old-request"
     elif changed == "algorithm":
@@ -196,7 +232,9 @@ def test_native_ready_reuses_only_current_request_product(monkeypatch, mode, con
     elif changed == "job":
         row["processing_job_id"] = None
     elif changed == "unknown":
-        provenance = {}
+        provenance = {"field_coverage": {"valid_pixel_ratio": 0.9}}
+    elif changed == "share":
+        del provenance["field_coverage"]
     elif changed == "local_processing":
         receipt["local_processing_version"] = "prior-local-processor"
     elif changed == "field":

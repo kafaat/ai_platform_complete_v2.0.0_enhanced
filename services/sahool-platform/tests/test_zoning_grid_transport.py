@@ -165,6 +165,7 @@ async def test_raster_reader_to_zoning_pack_keeps_real_affine_and_distinct_value
             "acquisition_date": DAY,
             "geometry_revision": 2,
             "valid_pixel_ratio": 1.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
             "cloud_pct": 0.0,
         }
         return layer_lookup.grid_from_cog(

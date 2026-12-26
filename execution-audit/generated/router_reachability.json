@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 4947,
+      "line": 4949,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 159,
+      "line": 160,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 76,
@@ -1297,7 +1297,7 @@
     },
     {
       "kind": "router",
-      "line": 164,
+      "line": 165,
       "module": "services.sahool-platform.api.routers.fields",
       "node_id": "services.sahool-platform.api.routers.fields:router",
       "route_count": 48,
@@ -1459,7 +1459,7 @@
     },
     {
       "kind": "router",
-      "line": 64,
+      "line": 63,
       "module": "services.sahool-platform.api.routers.irrigation_mpc",
       "node_id": "services.sahool-platform.api.routers.irrigation_mpc:router",
       "route_count": 6,
@@ -2071,7 +2071,7 @@
     },
     {
       "kind": "router",
-      "line": 60,
+      "line": 61,
       "module": "services.sahool-platform.api.routers.water_ledger",
       "node_id": "services.sahool-platform.api.routers.water_ledger:router",
       "route_count": 3,
@@ -3486,7 +3486,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "40b655d35c495f0b7d9688f74d9d80263442ef746c543af9217700ed2c1ad7da",
+  "inventory_sha256": "3c38ad6a40b596a9661355166d72b26b7dcfdd7a6fa8cef98dbc197a5e50abec",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -4602,7 +4602,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 164,
+      "line": 165,
       "module": "services.sahool-platform.api.routers.fields",
       "node_id": "services.sahool-platform.api.routers.fields:router",
       "route_count": 48,
@@ -4782,7 +4782,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 64,
+      "line": 63,
       "module": "services.sahool-platform.api.routers.irrigation_mpc",
       "node_id": "services.sahool-platform.api.routers.irrigation_mpc:router",
       "route_count": 6,
@@ -5462,7 +5462,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 60,
+      "line": 61,
       "module": "services.sahool-platform.api.routers.water_ledger",
       "node_id": "services.sahool-platform.api.routers.water_ledger:router",
       "route_count": 3,

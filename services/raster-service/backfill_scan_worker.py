@@ -115,6 +115,16 @@ def _native_request(scene, index, clip, is_landsat_thermal=False):
     return None
 
 
+#: An image from before its share of the field was recorded is never approved
+#: (``raster_indices_evidence``), so it is processed once more. One that recorded that the share could
+#: not be measured has the key with a null: processing it at every scan would end nowhere, so only a
+#: person's request for that image (``asked``) does it. A picture decides nothing and needs no share.
+_SHARE_RECORDED = "(index_name='truecolor' OR provenance -> 'field_coverage' IS NOT NULL)"
+_SHARE_MEASURED = (
+    "(index_name='truecolor' OR provenance #>> '{field_coverage,valid_pixel_ratio}' IS NOT NULL)"
+)
+
+
 async def _ready_asset(
     conn,
     *,
@@ -128,15 +138,18 @@ async def _ready_asset(
     proc_ver,
     native,
     thermal_key=None,
+    asked=False,
 ):
     if scene is None:
         return None
+    share = _SHARE_MEASURED if asked else _SHARE_RECORDED
     if index == "lst":
         if not thermal_key:
             return None
         return await conn.fetchval(
             "SELECT 1 FROM raster_assets WHERE tenant_id=$1::uuid AND field_id=$2 "
-            "AND product_identity_key=$3 AND asset_status='ready' AND cog_uri IS NOT NULL LIMIT 1",
+            "AND product_identity_key=$3 AND asset_status='ready' AND cog_uri IS NOT NULL "
+            f"AND {share} LIMIT 1",
             tenant,
             field,
             thermal_key,
@@ -160,7 +173,8 @@ async def _ready_asset(
             "AND provenance #>> '{stats,cdse_native_qa,algorithm_version}'=$5::text "
             "AND provenance #>> '{stats,cdse_native_qa,qa_mask_version}'=$6::text "
             "AND provenance #>> '{stats,cdse_native_qa,local_processing_version}'=$8::text "
-            "AND (provenance #>> '{stats,cdse_native_qa,native_valid_pixels}')::int>0 LIMIT 1",
+            "AND (provenance #>> '{stats,cdse_native_qa,native_valid_pixels}')::int>0 "
+            f"AND {share} LIMIT 1",
             tenant,
             field,
             index,
@@ -176,7 +190,7 @@ async def _ready_asset(
         "AND ($5::text::date IS NULL OR acquisition_date=$5::text::date) "
         "AND asset_status = 'ready' "
         "AND ($6::int IS NULL OR geometry_revision = $6::int) "
-        "AND algorithm_version=$7::text LIMIT 1",
+        f"AND algorithm_version=$7::text AND {share} LIMIT 1",
         tenant,
         field,
         index,
@@ -756,6 +770,7 @@ async def _process_single_scene_run(
                     proc_ver=proc_ver,
                     native=native,
                     thermal_key=_thermal_key(scene, index, run, clip),
+                    asked=True,
                 )
         if exists:
             async with pool.acquire() as conn:
