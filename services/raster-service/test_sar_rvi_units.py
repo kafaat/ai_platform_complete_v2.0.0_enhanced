@@ -97,7 +97,14 @@ def _rvi(monkeypatch, path, **images):
 
 
 def test_sar_cog_without_declared_unit_is_refused(monkeypatch, tmp_path):
-    assert _rvi(monkeypatch, _sar_cog(tmp_path / "u.tif", VV, VH)) == (None, None)
+    mean, evidence = _rvi(monkeypatch, _sar_cog(tmp_path / "u.tif", VV, VH))
+    assert mean is None
+    assert evidence["sufficient"] is False
+    assert evidence["reasons"] == ["radar_image_gives_no_mean"]
+
+
+def test_no_radar_image_has_no_evidence(monkeypatch):
+    assert _rvi(monkeypatch, None, other=None) == (None, None)
 
 
 def test_sar_cog_declared_linear_or_db_gives_the_same_rvi(monkeypatch, tmp_path):
@@ -118,6 +125,9 @@ OLD, NEW = "2026-07-16", "2026-07-23"
     ("rvi_day", "sar_day", "rvi_share", "sar_share", "answers", "sufficient"),
     [
         (OLD, NEW, 1.0, 1.0, "sar", True),
+        # One held in memory with its hour, the other from the store with its day alone.
+        (f"{NEW}T07:20:00Z", NEW, 0.2, 1.0, "sar", True),
+        (NEW, NEW, 1.0, 1.0, "rvi", True),
         (NEW, OLD, 1.0, 1.0, "rvi", True),
         # The newer image answers for the field even when it can't be approved.
         (OLD, NEW, 1.0, 0.2, "sar", False),
@@ -138,6 +148,24 @@ def test_the_newest_radar_image_answers_whatever_name_it_is_stored_under(
     )
     assert mean == pytest.approx(means[answers], abs=1e-4)
     assert evidence["sufficient"] is sufficient
+
+
+def test_the_other_image_of_the_day_answers_for_one_that_gives_no_mean(monkeypatch, tmp_path):
+    good = _sar_cog(tmp_path / "good.tif", VV, VH, ("linear", "linear"))
+    lost = str(tmp_path / "lost.tif")
+    mean, evidence = _rvi(monkeypatch, None, rvi=_image(lost, NEW), sar=_image(good, NEW))
+    assert mean == pytest.approx(EXPECTED, abs=1e-4) and evidence["sufficient"] is True
+    # An image of an older day does not: its mean would pass for today's.
+    mean, evidence = _rvi(monkeypatch, None, rvi=_image(good, OLD), sar=_image(lost, NEW))
+    assert mean is None and evidence["reasons"] == ["radar_image_gives_no_mean"]
+
+
+def test_a_radar_pair_has_no_grid_of_the_index(tmp_path):
+    """Its first band, the VV power, was read as the index."""
+    objects = SimpleNamespace(to_gdal_path=lambda url: url)
+    layer = _image(_sar_cog(tmp_path / "s.tif", VV, VH, ("linear", "linear")), NEW)
+    for name in ("rvi", "RVI"):
+        assert layer_lookup.grid_from_cog(layer, name, NEW, 4, objects) is None
 
 
 @pytest.mark.parametrize(
@@ -177,3 +205,48 @@ def test_a_radar_mean_needs_the_share_every_index_needs(monkeypatch, tmp_path, m
     else:
         assert result["rvi"] == pytest.approx(EXPECTED, abs=1e-4)
         assert result["field_valid_pixel_ratio"] == 1.0
+
+
+async def _with_ndvi(monkeypatch, radar, *, indices="ndvi,ndre,rvi"):
+    """/v1/indices with a good NDVI, an NDRE over a fifth of the field, and this radar image."""
+    from routers import observability
+
+    clear = {"quality_score": 0.95, "cloud_pct": 5.0, "qa_mask_version": "sentinel2_scl/1"}
+    optical = {
+        "ndvi": {**_image("ndvi", NEW), **clear},
+        "ndre": {**_image("ndre", NEW, 0.2), **clear},
+    }
+
+    async def resolve(_field, index, _date, **_k):
+        return {**optical, "sar": radar}.get(index)
+
+    def grid(layer, *_a):
+        return {"stats": {"mean": {"ndvi": 0.6, "ndre": 0.3}[layer["cog_url"]]}, "grid": [[0.6]]}
+
+    monkeypatch.setattr(observability, "AGENT_TOKEN", "test-token")
+    monkeypatch.setattr(observability, "resolve_field_layer", resolve)
+    monkeypatch.setattr(layer_lookup, "resolve_field_layer", resolve)
+    monkeypatch.setattr(observability, "grid_from_cog", grid)
+    return await observability.field_indices(
+        "f1", date="latest", indices=indices, cloud_cover=None, x_agent_token="test-token"
+    )
+
+
+async def test_a_withheld_radar_mean_leaves_the_other_indices_as_they_were(monkeypatch, tmp_path):
+    path = _sar_cog(tmp_path / "s.tif", VV, VH, ("linear", "linear"))
+    result = await _with_ndvi(monkeypatch, {**_image(path, NEW, 0.2), "cloud_pct": 80.0})
+    assert (result["ndvi"], result["ndre"], result["rvi"]) == (0.6, None, None)
+    assert set(result["evidence"]) == {"ndvi", "ndre", "rvi"}
+    assert result["withheld_values"] == {"ndre": 0.3, "rvi": pytest.approx(EXPECTED, abs=1e-4)}
+    # Cloud written on a radar image says nothing about the sky over the optical ones.
+    assert result["cloud_pct"] == 5.0 and result["field_valid_pixel_ratio"] == 1.0
+
+
+async def test_an_image_that_gives_no_mean_is_not_called_absent(monkeypatch, tmp_path):
+    lost = _image(str(tmp_path / "lost.tif"), NEW)
+    result = await _with_ndvi(monkeypatch, lost, indices="RVI")
+    assert result["rvi"] is None and result["real_data"] is False
+    assert result["evidence_insufficient_reasons"] == ["radar_image_gives_no_mean"]
+    assert result["note"].startswith("evidence_insufficient") and "withheld_values" not in result
+    absent = await _with_ndvi(monkeypatch, None, indices="rvi")
+    assert absent["evidence_sufficient"] is None and "COG" in absent["note"]

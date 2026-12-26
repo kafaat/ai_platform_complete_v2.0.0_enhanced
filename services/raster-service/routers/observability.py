@@ -351,6 +351,7 @@ async def field_indices(
     from shared.gis.cloud_native_gis import parse_resolution_m
 
     requested = [i.strip() for i in indices.split(",") if i.strip()]
+    requested = ["rvi" if i.lower() == "rvi" else i for i in requested]
     observed_spacings: set[float | None] = set()
     out: dict = {
         "field_id": field_id,
@@ -375,7 +376,7 @@ async def field_indices(
             )
             if radar is not None:
                 out.setdefault("evidence", {})["rvi"] = radar
-                if not radar["sufficient"]:
+                if not radar["sufficient"] and m is not None:
                     out.setdefault("withheld_values", {})["rvi"] = m
                     m = None
             out["rvi"] = m
@@ -423,7 +424,11 @@ async def field_indices(
         out["resolution_m"] = observed_spacings.pop()
     out["field_coverage"] = coverage_val
     evidence = out.get("evidence") or {}
-    clouds = [e["cloud_pct"] for e in evidence.values() if e["cloud_pct"] is not None]
+    clouds = [
+        e["cloud_pct"]
+        for i, e in evidence.items()
+        if i not in raster_indices_evidence.RADAR_INDICES and e["cloud_pct"] is not None
+    ]
     out["cloud_pct"] = max(clouds) if clouds else None
     # Polygon-based coverage of the presented values (conservative minimum); the grid-cell
     # ``field_coverage`` above counts the bounding box and undercounts non-rectangular fields.
@@ -439,7 +444,7 @@ async def field_indices(
     out["evidence_insufficient_reasons"] = sorted(
         {r for e in evidence.values() for r in e["reasons"]}
     )
-    if out.get("withheld_values") and not out["real_data"]:
+    if evidence and not out["real_data"]:
         out["note"] = "evidence_insufficient: values withheld (low quality or field coverage)"
     else:
         out["note"] = (

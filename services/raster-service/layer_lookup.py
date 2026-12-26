@@ -250,6 +250,8 @@ def grid_from_cog(
     path = object_store_module.to_gdal_path(cog_url)
     try:
         with rasterio.open(path) as src:
+            if normalize_index(index) == "rvi" and src.count > 1:
+                return None  # Band 1 of a radar pair is VV power, not the index.
             if key and (src.driver != "GTiff" or len(src.files) != 1):
                 key = None
             thermal_unit = None
@@ -610,7 +612,8 @@ async def rvi_from_sar_cog(
 
     The image is stored as ``rvi`` or as ``sar``. ``latest`` asks each for its own newest day, so
     the newer of the two answers: an older mean would pass for today's. The evidence is that of
-    every other index (``raster_indices_evidence.assess_layer``); (None, None) without a mean.
+    every other index (``raster_indices_evidence.assess_layer``), and says so when an image exists
+    and gives no mean. (None, None) without an image.
     """
     import raster_indices_evidence
 
@@ -631,13 +634,17 @@ async def rvi_from_sar_cog(
             found.append((layer, evidence))
     if not found:
         return None, None
-    # Of two images of one day, the approved one.
-    layer, evidence = max(
-        found,
-        key=lambda pair: (utc_day(pair[0].get("acquisition_date")) or "", pair[1]["sufficient"]),
-    )
-    mean = _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
-    return mean, evidence if mean is not None else None
+    days = [utc_day(layer.get("acquisition_date")) or "" for layer, _ in found]
+    newest = [pair for pair, day in zip(found, days, strict=True) if day == max(days)]
+    # Of two images of one day, the approved one, and the other if it can't be read.
+    newest.sort(key=lambda pair: not pair[1]["sufficient"])
+    for layer, evidence in newest:
+        mean = _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
+        if mean is not None:
+            return mean, evidence
+    evidence = newest[0][1]
+    reasons = [*evidence["reasons"], "radar_image_gives_no_mean"]
+    return None, {**evidence, "sufficient": False, "reasons": reasons}
 
 
 def _rvi_mean(field_id: str, path: str, logger: Any) -> float | None:

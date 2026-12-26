@@ -52,6 +52,17 @@ def test_partial_cog_hole_and_valid_zero(tmp_path):
     )
 
 
+def test_a_radar_pixel_is_valid_only_where_both_bands_are(tmp_path):
+    """The two bands of a radar image were not counted, so none could ever be approved."""
+    arr = np.full((2, 4, 4), 0.1, dtype="float32")
+    field = polygon(rectangle(0, 0, 4, 4))
+    whole = measure_field_coverage(raster(tmp_path / "whole.tif", arr, nodata=-9999), field, 1)
+    assert whole["valid_pixel_ratio"] == 1.0
+    arr[0, 0, 0], arr[1, 1, 1], arr[1, 0, 0] = -9999, np.nan, np.nan
+    gaps = measure_field_coverage(raster(tmp_path / "gaps.tif", arr, nodata=-9999), field, 1)
+    assert (gaps["valid_pixels"], gaps["field_pixels"]) == (14, 16)
+
+
 def test_alpha_and_multipolygon(tmp_path):
     arr = np.full((4, 4, 4), 255, dtype="uint8")
     arr[3, 0, 0] = 0

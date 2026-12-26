@@ -53,7 +53,7 @@ def measure_field_coverage(path, geometry, revision):
     if not geometry or geometry.get("type") not in {"Polygon", "MultiPolygon"}:
         return None
     with rasterio.open(path) as src:
-        if src.crs is None or src.count not in (1, 3, 4):
+        if src.crs is None or src.count not in (1, 2, 3, 4):
             return None
         geom = transform_geom("EPSG:4326", src.crs, geometry)
         field = geometry_window(src, [geom], boundless=True)
@@ -81,9 +81,10 @@ def measure_field_coverage(path, geometry, revision):
             x = int(overlap.col_off - window.col_off)
             y = int(overlap.row_off - window.row_off)
             inside_overlap = inside[y : y + int(overlap.height), x : x + int(overlap.width)]
-            if src.count == 1:
-                samples = src.read(1, window=overlap, masked=True)
-                valid = ~np.ma.getmaskarray(samples) & np.isfinite(samples.data)
+            if src.count <= 2:
+                # Two bands are a radar pair (VV, VH): a pixel without either gives no value.
+                samples = src.read(window=overlap, masked=True)
+                valid = (~np.ma.getmaskarray(samples) & np.isfinite(samples.data)).all(axis=0)
             else:
                 valid = source_valid_mask(src, overlap)
             valid_pixels += int((inside_overlap & valid).sum())
