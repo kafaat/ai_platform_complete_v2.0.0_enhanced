@@ -11955,3 +11955,18 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — أُصلح في الفرع نفسه، بلا دمج.
 - **المصدر:** حزمتا المالك R7 وGEO R9 R6، 2026-12-26.
 - **القياس:** `execution_dependency_audit.py` من 919 إلى 108 ميغابايت، و`router_reachability_guard.py` من 815 إلى 104 (ومن 12 إلى 4 ثوانٍ). والمخرجاتُ مطابقةٌ بايتاً ببايت قبل التعديل وبعده.
+## ADVISOR-AUDIT-REPORT-CONTRADICTION-01 — تقريرُ حفظٍ متناقض كان يُعرَض حفظاً مؤكَّداً
+
+- **الحالة:** open — أُصلح في الفرع `claude/audit-state-display-20261226`، بلا دمج ولا نشر.
+- **المصدر:** حزمة المالك Trust R3.4، 2026-12-26، على `edf876f11`.
+- **العطل:** الويبُ يسكت إن قال التقرير `persisted: true` ولو كانت حالتُه «فشل»، ويقول «لم يُحفَظ» لتقريرٍ فارغ. والجوّالُ يُسقِط التقرير المشوَّه فلا يقول شيئاً.
+- **العلاج:** المتناقضُ والناقص والمشوَّه «لم يتأكّد» (`frontend/src/lib/advisorEvidence.ts`، `mobile/sahool_app/lib/features/advisor/data/advisor_models.dart`). والخدمةُ اليوم لا ترسل متناقضاً، فهو حارسٌ للعرض.
+- **الشاهد:** `frontend/src/lib/advisorEvidence.test.ts`، و`mobile/sahool_app/test/features/advisor/advisor_models_test.dart`. اختباراتُ الجوّال لم تُشغَّل محلّيّاً: لا Flutter هنا.
+
+## GENERATED-SWEEP-CATALOG-ORDER-01 — الكتالوجُ كان يُولَّد قبل بعض مدخلاته
+
+- **الحالة:** open — أُصلح في الفرع نفسه، بلا دمج.
+- **المصدر:** حزمة المالك Trust R3.4، 2026-12-26.
+- **العطل:** ترتيبُ `scripts/ci/verify_all_generated.py` أبجديّ، فيُبنى `build_platform_catalog.py` من جردٍ ورسومٍ من الدورة السابقة، ويحتاج التوليدُ دوراتٍ أكثر ليستقرّ.
+- **العلاج:** الجردُ أوّلاً، ثمّ الكتالوجُ بعد الرسوم، ثمّ تجميدُ الحوافّ بعده.
+- **الشاهد:** `tests/architecture/test_verify_all_generated.py`. ولم يُشغَّل التوليدُ الكامل بهذا الترتيب بعد.
