@@ -24124,7 +24124,7 @@ index 2d14952..d103374 100644
  raster-service,GET,/v1/elevation/hillshade/{z}/{x}/{y}.png,hillshade_tile,services/raster-service/routers/terrain_tiles.py,83
  raster-service,GET,/v1/slope/{z}/{x}/{y}.png,slope_tile,services/raster-service/routers/terrain_tiles.py,97
 diff --git a/release/FILE_CHECKSUMS.sha256 b/release/FILE_CHECKSUMS.sha256
-index a9e67ab..d971b96 100644
+index cf66efd..80d59a2 100644
 --- a/release/FILE_CHECKSUMS.sha256
 +++ b/release/FILE_CHECKSUMS.sha256
 @@ -2040,14 +2040,14 @@ ba91549cc99920ece18abbc86771b72fde09df3420dcc04ea64097abcbae6a48  examples/custo
@@ -24149,13 +24149,13 @@ index a9e67ab..d971b96 100644
  f55bcf19bdd402d76925dce25c611e9883bf9cec0a98fb51b35aa439b049f521  export_openapi.py
  73070f875c102c725df3af57a6cd7aa04c1ef0ad00662e28e5a6c8fdc73539f8  firmware/esp32_mesh_gateway/cmd_auth_v2.h
 diff --git a/release/SAHOOL_RELEASE_MANIFEST_20260626.json b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
-index 4353015..2ca09d7 100644
+index 9353c34..511b204 100644
 --- a/release/SAHOOL_RELEASE_MANIFEST_20260626.json
 +++ b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
 @@ -133,5 +133,5 @@
      "bash scripts/chaos/run_chaos_tests.sh",
      "bash scripts/recovery/recovery_smoke.sh"
    ],
--  "total_size_bytes": 133421422
-+  "total_size_bytes": 133659652
+-  "total_size_bytes": 133421492
++  "total_size_bytes": 133659722
  }

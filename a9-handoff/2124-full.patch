@@ -25669,7 +25669,7 @@ index 8500260..44128d1 100644
      "proxied_components": [
        "agriai-engine",
 diff --git a/release/FILE_CHECKSUMS.sha256 b/release/FILE_CHECKSUMS.sha256
-index 14e9a07..d971b96 100644
+index 14e9a07..80d59a2 100644
 --- a/release/FILE_CHECKSUMS.sha256
 +++ b/release/FILE_CHECKSUMS.sha256
 @@ -15,7 +15,7 @@ a97d7ed115228bfd79d9f48dacc30844ebc3f611384d7759c978c69cc435dd46  .github/depend
@@ -25900,6 +25900,15 @@ index 14e9a07..d971b96 100644
  06bf515ecf2e6109ccbb9a7104e1b87f07280a25ba44e02801ec1b8348554fdc  route_residual_business_allowlist.generated.json
  ad8acd21211a4c18697151a342698f41ea3aa31cf30e242308a5e3b2649d4503  route_residual_classification.csv
  c744668310eabc195c31ae78e2791f5cae2e5092a4d98dc455ee689fe6686704  route_residual_classification.generated.json
+@@ -4133,7 +4136,7 @@ b4e6fc809f20b71f7b36efc44c2d75ce29271633e8ccc2a9522874aa843fe7fb  run_all.sh
+ ea76d74144ec4d66b6bf13c9084b8fe5e2b2ee2e0230667c960ba033eb205471  run_full_test_suite.ps1
+ 56533bec4535a5d26fd946a23ff197a8c344408ef17a2ef519ded5a6cecce82b  run_full_test_suite.sh
+ 08713df53893f0fa141f44a1159ae6cd80bf84004bcaad58589e4e1471470ca4  runtime-contracts/generated/RUNTIME_CONTRACTS_REPORT.md
+-9f71611d91714e61849077429b3b3a06f1428278a70f25efaeb91344b7498733  runtime-contracts/generated/runtime_contracts.json
++dc2df59783663f8090133aaf831916965a1857a7468ff9c434afb2a3ad8bfa22  runtime-contracts/generated/runtime_contracts.json
+ 5e39e3084d470c2c71f5310809261c18aed62f2476ada3934595eeb4d9bf61c8  runtime-contracts/generated/runtime_contracts_summary.json
+ 60945a4504f2cfba9ea237c0f0864300136ed66e2b1c2c4a541a7c3381e13461  runtime-verification/apply-ledger/README.md
+ 2857bd4ef9cf56402b90035d619eaa571ab692ced8f7f75611bb0c919a34ac62  runtime-verification/functional_probes/agriai-engine.json
 @@ -4162,7 +4165,7 @@ f4960c0aa8c6e1f295f50d7c6b302ad969ad584994fc9a2f7820f303485d574d  runtime-verifi
  3e32e77bad8364ab51a67ba16bb041786620db60bb0085f3ed2dfc042fb85e04  runtime-verification/production_readiness_probes.example.json
  19429147439f0a70a3622061785e19a1aca4a96385d3d93a804f3c2f96400afa  runtime-verification/service_identity_map.json
@@ -26132,7 +26141,7 @@ index 14e9a07..d971b96 100644
  398dd59b17f0df1481c0ec9300ab365f85b6e346da28fd9bea63611b015f363c  tests_v9/test_raster_pixel_qa_indicator_guard.py
  3f64c552893e0bda6a81051e690f87c56bfd56bb30d402e545095e06155d2673  tests_v9/test_raster_quality_columns_populated_v62_3b.py
 diff --git a/release/SAHOOL_RELEASE_MANIFEST_20260626.json b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
-index febaa78..2ca09d7 100644
+index febaa78..511b204 100644
 --- a/release/SAHOOL_RELEASE_MANIFEST_20260626.json
 +++ b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
 @@ -4,11 +4,11 @@
@@ -26163,7 +26172,7 @@ index febaa78..2ca09d7 100644
      "bash scripts/recovery/recovery_smoke.sh"
    ],
 -  "total_size_bytes": 133234522
-+  "total_size_bytes": 133659652
++  "total_size_bytes": 133659722
  }
 diff --git a/release/SBOM_MINIMAL.json b/release/SBOM_MINIMAL.json
 index 6435907..b51f0af 100644
@@ -26612,6 +26621,18 @@ index e37a9b5..9a651ec 100644
      "delegates_to_router_registry": false,
      "delegates_to_app_factory": true,
      "delegates_to_runtime_module": true,
+diff --git a/runtime-contracts/generated/runtime_contracts.json b/runtime-contracts/generated/runtime_contracts.json
+index c81a72d..250c185 100644
+--- a/runtime-contracts/generated/runtime_contracts.json
++++ b/runtime-contracts/generated/runtime_contracts.json
+@@ -1672,6 +1672,7 @@
+           "services/raster-service/main.py",
+           "services/raster-service/routers/analysis.py",
+           "services/raster-service/routers/cdse_tiles.py",
++          "services/raster-service/routers/drone_quality_records.py",
+           "services/raster-service/routers/fields.py",
+           "services/raster-service/routers/follow_up.py",
+           "services/raster-service/routers/imagery.py",
 diff --git a/runtime_capability_manifest.generated.json b/runtime_capability_manifest.generated.json
 index e6abb67..bb89240 100644
 --- a/runtime_capability_manifest.generated.json
