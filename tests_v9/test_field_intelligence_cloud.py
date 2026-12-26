@@ -236,8 +236,13 @@ def test_an_index_that_is_not_of_today_feeds_no_truth_under_anothers_date(monkey
         (0.92, {"acquisition_datetime": _day(400) + "T08:10:00+00:00"}),
         (0.92, {"observed_at": _day(40), "acquisition_datetime": _day(1) + "T08:10:00+00:00"}),
         (0.92, {"observed_at": "0001-01-01T00:00:00+05:00"}),
+        (0.92, {"observed_at": _day(5), "acquisition_datetime": _day(3) + "T08:10:00+00:00"}),
+        (0.92, {"observed_at": _day(1), "acquisition_datetime": _day(13) + "T08:10:00+00:00"}),
+        (10**400, {}),
+        (0.92, {"field_valid_pixel_ratio": 10**400}),
+        (0.92, {"cloud_pct": 10**400, "sufficient": False}),
     ],
-    ids=str,
+    ids=lambda case: str(case)[:60],
 )
 def test_what_raster_did_not_approve_or_cannot_be_feeds_no_truth(monkeypatch, value, own):
     signals, state = _live_signals(
@@ -257,7 +262,7 @@ def test_an_odd_entry_for_one_index_leaves_the_others_in_place(monkeypatch, own)
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("evidence", ["no images", ["ndvi"]], ids=["text", "list"])
+@pytest.mark.parametrize("evidence", ["no images", ["ndvi"], 7], ids=["text", "list", "number"])
 def test_an_odd_list_of_images_approves_none(monkeypatch, evidence):
     signals, state = _live_signals(monkeypatch, ndvi=0.9, observed_at=_day(1), evidence=evidence)
     assert signals["ndvi"].current is False and "crop_vigor" not in state.operational_truths
@@ -287,6 +292,13 @@ def test_an_unreadable_instant_leaves_the_day(monkeypatch, instant):
     signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
     assert (signals["ndvi"].current, signals["ndvi"].observed_at) == (True, _day(1))
     assert state.operational_truths["crop_vigor"] == 0.5
+
+
+@pytest.mark.unit
+def test_a_day_and_an_instant_a_time_zone_apart_are_of_one_image(monkeypatch):
+    own = _seen(3) | {"acquisition_datetime": _day(2) + "T01:10:00+00:00"}
+    signals, _ = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": own})
+    assert signals["ndvi"].current is True
 
 
 @pytest.mark.unit

@@ -314,9 +314,13 @@ _LOWEST = dict.fromkeys(("ndvi", "ndre", "ndsi", "ndwi", "bsi"), -1.0) | {"rvi":
 
 
 def _is_number(value: object, low: float, high: float) -> bool:
-    """A finite number within the limits; NaN is within none."""
-    number = isinstance(value, int | float) and not isinstance(value, bool)
-    return number and math.isfinite(value) and low <= value <= high
+    """A finite number within the limits; NaN is within none, nor is one too large to compute with."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return math.isfinite(value) and low <= value <= high
+    except OverflowError:
+        return False
 
 
 def _own(evidence: object, index: str) -> dict:
@@ -342,7 +346,7 @@ def _index_observation(evidence: dict) -> dict:
 
     The answer's own ``observed_at`` is that of its first index: the others may be weeks older.
     An index whose day is unknown, ahead or older than the platform's limit is not current, nor one
-    whose day and instant do not both hold.
+    whose day and instant are not of one image: they may lie a time zone apart, not more.
     """
     day = evidence.get("observed_at")
     instant = evidence.get("acquisition_datetime")
@@ -351,10 +355,11 @@ def _index_observation(evidence: dict) -> dict:
     at = _instant(instant)
     exact = at or (taken if len(str(day)) > 10 else None)
     ahead = exact is not None and exact > datetime.now(UTC)
+    apart = taken and at and abs((at.date() - taken.date()).days) > 1
     return {
         "observed_at": (instant if at else day) if taken else None,
         "field_coverage": evidence.get("field_valid_pixel_ratio"),
-        "current": not ahead
+        "current": not (ahead or apart)
         and all(current_ndvi(0.0, t and t.date()) is not None for t in (taken, at or taken)),
     }
 
@@ -411,6 +416,7 @@ def sensing_adapter(req) -> dict | None:
     out["field_coverage"] = data.get("field_valid_pixel_ratio")
     out["observed_at"] = data.get("observed_at")
     evidence = data.get("evidence") or {}
+    evidence = evidence if isinstance(evidence, dict) else {"": evidence}  # says nothing of any
     out["index_observations"] = {
         k: (seen := _index_observation(_own(evidence, k)))
         | {"current": seen["current"] and _approved(k, out[k], _own(evidence, k))}
