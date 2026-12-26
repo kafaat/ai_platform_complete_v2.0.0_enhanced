@@ -1205,14 +1205,17 @@ async def legacy_soil_lab_test_rows(conn, *, field_id: str, limit: int | None = 
 _ADVISOR_SOIL_ROWS_MAX = 256
 
 
-async def _advisor_soil_rows(conn, *, tenant_id: str, field_id: str) -> list:
+async def _advisor_soil_rows(
+    conn, *, tenant_id: str, field_id: str, limit: int | None = _ADVISOR_SOIL_ROWS_MAX + 1
+) -> list:
     """The latest approved result per zone and comparable measurement, for the advisor.
 
     ``latest_soil_4r_rows`` reads one sample, so a newer whole-field sample hid the result of
     a zone. Here a result is replaced only by a newer one that measures the same thing: same
     zone, analyte, method, unit and depth interval; the accepted spellings of the Olsen method
     are one method, and any other method text is compared as written. An undated sample never replaces a dated
-    one. Reads one row more than the limit so the caller can tell that some are missing.
+    one. Reads one row more than the advisor's limit so the caller can tell that some are missing;
+    ``limit=None`` reads all of them (``field_material_digest``: a change may be in any).
     """
     return await conn.fetch(
         """SELECT DISTINCT ON (btrim(s.sampling_origin->>'zone_id'), r.analyte,
@@ -1241,7 +1244,7 @@ async def _advisor_soil_rows(conn, *, tenant_id: str, field_id: str) -> list:
            LIMIT $3""",
         tenant_id,
         field_id,
-        _ADVISOR_SOIL_ROWS_MAX + 1,
+        limit,
         sorted(OLSEN_P_METHOD_CODES),
     )
 

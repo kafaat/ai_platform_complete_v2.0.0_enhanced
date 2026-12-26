@@ -27,6 +27,7 @@ from api.canonical_nutrient_ledger import (
 )
 from api.canonical_phenology_state import CanonicalPhenologyState, PhenologyObservation
 from api.canonical_salinity_state import CanonicalSalinityState
+from api.lab_store import _advisor_soil_rows
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 logger = logging.getLogger(__name__)
@@ -76,12 +77,25 @@ SELECT f.crop, f.irrigation_type,
 """
 
 
+_SOIL_MATERIAL = (
+    "result_id",
+    "zone_id",
+    "analyte",
+    "method_code",
+    "unit",
+    "depth_cm_from",
+    "depth_cm_to",
+    "sampled_on",
+)
+
+
 async def field_material_digest(conn: Any, *, tenant_id: str, field_id: str) -> str | None:
     """One digest of what advice about a field rests on, or ``None`` for a field that is not there.
 
-    Its boundary, crop and irrigation, and of its active season the id, crops (the first one leads),
-    cultivar, sowing date, irrigation and status. Two equal digests mean the same field; notes,
-    targets, yields and a planned season are not in it (ADR-0055).
+    Its boundary, crop and irrigation; of its active season the id, crops (the first one leads),
+    cultivar, sowing date, irrigation and status; and the approved soil results the advisor reads.
+    Two equal digests mean the same field; notes, targets, yields, a planned season and who approved
+    a result when are not in it (ADR-0055). A read that fails raises: it is no field without results.
     """
     row = await conn.fetchrow(_FIELD_MATERIAL_SQL, tenant_id, field_id)
     if row is None:
@@ -92,6 +106,15 @@ async def field_material_digest(conn: Any, *, tenant_id: str, field_id: str) -> 
 
     state = {key: said(value) for key, value in dict(row).items() if key != "crops"}
     state["crops"] = [said(crop) for crop in decode_jsonb(row["crops"], None) or []]
+    soil = [
+        {key: said(result[key]) for key in _SOIL_MATERIAL}
+        | {"value": decode_jsonb(result["value_json"], None)}
+        for result in await _advisor_soil_rows(
+            conn, tenant_id=tenant_id, field_id=field_id, limit=None
+        )
+    ]
+    # Sorted here: the order of the query is the collation's of this database.
+    state["soil"] = sorted(soil, key=lambda result: json.dumps(result, sort_keys=True))
     blob = json.dumps({"schema": "field_material_state.v1", **state}, sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()
 

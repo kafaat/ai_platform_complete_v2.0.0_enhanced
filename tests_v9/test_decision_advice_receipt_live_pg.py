@@ -24,6 +24,7 @@ import os
 import sys
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -799,6 +800,210 @@ def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
             assert r.status_code == 200, r.text[:300]
             status, detail = await f.carried_out(receipt)
             assert (status, detail["reason"]) == (409, CHANGED)
+
+    asyncio.run(run())
+
+
+class _Lab:
+    """Soil analyses of the field of ``w`` through the lab's routes, on the platform's own role."""
+
+    def __init__(self, w):
+        self.w = w
+
+    async def _post(self, path, body, *, tenant=None, user="live-owner"):
+        self.w.act_as(tenant or self.w.a, user)
+        r = await self.w.client.post(f"/api/v1/lab/{path}", json=body)
+        assert r.status_code == 200, r.text[:300]
+        return r.json()
+
+    async def sample(self, *, field=None, tenant=None, **values):
+        """A sample with a result nobody has approved yet."""
+        body = {"field_id": field or self.w.field, "kind": "soil", "latitude": 15.0}
+        body |= {"longitude": 44.0, "depth_cm_from": 0, "depth_cm_to": 30}
+        made = await self._post(
+            "samples", body | {"sampled_on": str(date.today() - timedelta(days=9))}, tenant=tenant
+        )
+        await self.result(made["sample_id"], tenant=tenant, **(values or {"ph": 7.1}))
+        return made["sample_id"]
+
+    async def result(self, sample, *, tenant=None, **values):
+        seen = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+        body = {"sample_id": sample, "observed_at": seen, **values}
+        await self._post("soil-results", body, tenant=tenant)
+
+    async def corrected(self, sample, **values):
+        """Another value for what is published: it takes its place, and waits for its own review."""
+        await self.set("lab_samples", sample, "status = 'published'")  # soil-service is not here
+        rows = await self.w.admin.fetch(
+            "SELECT analyte, result_id::text AS id FROM soil_lab_results"
+            " WHERE sample_id = $1 AND quality_status = 'approved'",
+            sample,
+        )
+        named = {row["analyte"]: row["id"] for row in rows}
+        await self.result(sample, supersedes_result_ids=named, correction_reason="typo", **values)
+
+    async def review(self, sample, target="approved", *, tenant=None):
+        path = f"samples/{sample}/transition"
+        await self._post(path, {"target_status": target}, tenant=tenant, user="a-reviewer")
+
+    async def approved(self, *, tenant=None, **named):
+        sample = await self.sample(tenant=tenant, **named)
+        await self.review(sample, tenant=tenant)
+        return sample
+
+    async def set(self, table, sample, change):
+        """What no route does in place, written past them by the schema owner."""
+        done = await self.w.admin.execute(
+            f"UPDATE {table} SET {change} WHERE sample_id = $1", sample
+        )
+        assert done != "UPDATE 0"
+
+
+@asynccontextmanager
+async def _lab_world(monkeypatch):
+    async with _world(monkeypatch) as w:
+        try:
+            yield w, _Field(w), _Lab(w)
+        finally:  # a result keeps its sample from being deleted with the field
+            for table in ("soil_lab_results", "lab_samples"):
+                await w.admin.execute(
+                    f"DELETE FROM {table} WHERE tenant_id = ANY($1::uuid[])", [w.a, w.b]
+                )
+
+
+def test_advice_is_void_once_the_approved_soil_results_of_its_field_changed(monkeypatch):
+    """The advisor reads them, so a result approved, corrected or withdrawn since is a change."""
+
+    async def run():
+        async with _lab_world(monkeypatch) as (w, f, lab):
+            receipt = (await w.advise("no analysis"))["receipt_id"]
+            sample = await lab.sample(ph=7.1)  # entered and not approved: no advice reads it
+            assert await f.verdict(receipt) is None
+            for others in ({"field": w.field2}, {"field": w.field_b, "tenant": w.b}):
+                await lab.approved(**others)
+                assert await f.verdict(receipt) is None, others
+            await lab.review(sample)
+            assert await f.verdict(receipt) == CHANGED
+
+            # Approved again, by another person or later, or published: the value is the same.
+            receipt = (await w.advise("analysed"))["receipt_id"]
+            await lab.review(sample)
+            await lab.set(
+                "soil_lab_results", sample, "approved_at = now(), approved_by = 'another'"
+            )
+            await lab.set("lab_samples", sample, "status = 'published', updated_at = now()")
+            assert await f.verdict(receipt) is None
+
+            # A correction takes the approved value away at once, and brings its own when approved.
+            await lab.corrected(sample, ph=6.2)
+            assert await f.verdict(receipt) == CHANGED
+            between = (await w.advise("being corrected"))["receipt_id"]
+            assert await f.verdict(between) is None
+            await lab.review(sample)
+            assert await f.verdict(between) == CHANGED
+
+            other = await lab.approved(ph=7.4)
+            receipt = (await w.advise("a second sample"))["receipt_id"]
+            await lab.corrected(other, ph=6.3)
+            await lab.review(other, "rejected")  # and with it the whole sample
+            assert await f.verdict(receipt) == CHANGED
+            other = await lab.approved(ph=7.5)
+            receipt = (await w.advise("measured again"))["receipt_id"]
+            other = await lab.approved(ph=7.5)  # the same number, and another measurement
+            assert await f.verdict(receipt) == CHANGED
+            for number, (table, change) in enumerate(
+                (
+                    ("soil_lab_results", "value_json = '6.4'"),
+                    # The first new unit also lets an older result of the old one be seen again.
+                    ("soil_lab_results", "unit = 'another'"),
+                    ("soil_lab_results", "unit = 'a third'"),
+                    ("soil_lab_results", "method_code = 'another'"),
+                    ("soil_lab_results", "analyte = 'another'"),
+                    ("lab_samples", "sampled_on = sampled_on - 1"),
+                    ("lab_samples", "depth_cm_from = 5"),
+                    ("lab_samples", "depth_cm_to = 60"),
+                    ("lab_samples", """sampling_origin = '{"zone_id": "z-1"}'"""),
+                    # Rejected after it was approved.
+                    ("soil_lab_results", "quality_status = 'rejected'"),
+                )
+            ):
+                receipt = (await w.advise(f"soil {number}"))["receipt_id"]
+                assert await f.verdict(receipt) is None, number
+                await lab.set(table, other, change)
+                assert await f.verdict(receipt) == CHANGED, number
+
+    asyncio.run(run())
+
+
+def test_the_order_and_the_number_of_soil_results_hide_nothing(monkeypatch):
+    async def run():
+        async with _lab_world(monkeypatch) as (w, f, _lab):
+            from api import persisted_canonical_repositories as repositories
+
+            # More of them than the advisor's own list holds; the last is behind all the others.
+            count = 300
+            await w.admin.execute(
+                "INSERT INTO lab_samples (sample_id, tenant_id, field_id, kind, latitude,"
+                " longitude, sampled_on, depth_cm_from, depth_cm_to, status, created_by,"
+                " sampling_origin) SELECT $1 || n, $2::uuid, $1, 'soil', 15, 44, CURRENT_DATE - 9,"
+                " 0, 30, 'approved', 'seed', jsonb_build_object('zone_id', 'z' || to_char(n, '0000'))"
+                " FROM generate_series(1, $3::int) n",
+                w.field,
+                w.a,
+                count,
+            )
+            await w.admin.execute(
+                "INSERT INTO soil_lab_results (result_id, tenant_id, sample_id, analyte, value_json,"
+                " quality_status, observed_at, approved_by, approved_at) SELECT gen_random_uuid(),"
+                " tenant_id, sample_id, 'ph', '7.1', 'approved', now() - interval '1 day', 'r', now()"
+                " FROM lab_samples WHERE tenant_id = $1::uuid",
+                w.a,
+            )
+            receipt = (await w.advise())["receipt_id"]
+            read = repositories._advisor_soil_rows
+
+            async def backwards(*args, **kwargs):  # as another collation of the database might
+                return list(reversed(await read(*args, **kwargs)))
+
+            with monkeypatch.context() as patched:
+                patched.setattr(repositories, "_advisor_soil_rows", backwards)
+                assert await f.verdict(receipt) is None
+            await w.admin.execute(
+                "UPDATE soil_lab_results SET value_json = '6.0' WHERE sample_id = $1",
+                f"{w.field}{count}",
+            )
+            assert await f.verdict(receipt) == CHANGED
+
+    asyncio.run(run())
+
+
+def test_soil_results_that_cannot_be_read_are_not_no_soil_results(monkeypatch):
+    async def run():
+        async with _world(monkeypatch) as w:
+            from api import persisted_canonical_repositories as repositories
+
+            f = _Field(w)
+            receipt = (await w.advise())["receipt_id"]
+            assert await f.verdict(receipt) is None
+
+            async def unreadable(conn, **_):
+                return await conn.fetch("SELECT no_such_column FROM soil_lab_results")
+
+            monkeypatch.setattr(repositories, "_advisor_soil_rows", unreadable)
+            assert await f.carried_out(receipt) == (503, "advice_field_check_unavailable")
+            status, _, stored = await w.record({"advice_receipt_id": receipt})
+            assert (status, stored) == (503, None)
+            # Nor is it advice about a field without analyses.
+            path = f"/internal/fields/{w.field}/state"
+            r = await w.client.get(
+                path,
+                params={"tenant_id": w.a, "ai_context": "true"},
+                headers=_signed(w.a, method="GET", path=path),
+            )
+            assert r.status_code == 503, r.text[:300]
+            body = {"tenant_id": w.a, "field_id": w.field, "question": "unread"}
+            r = await w.client.post(ADVICE_PATH, json=body, headers=_signed(w.a))
+            assert r.status_code == 503 and await w.events("unread") == 0, r.text[:300]
 
     asyncio.run(run())
 

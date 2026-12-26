@@ -2592,8 +2592,9 @@ async def _advised(farm, key) -> str:
     return answer.json()["receipt_id"]
 
 
-async def _cited(farm, key) -> str:
-    """A decision that cites advice about the field as it is now, stored by decision-service."""
+async def _cited(farm, key, receipt=None) -> str:
+    """A decision that cites this advice, or advice about the field as it is now, stored by
+    decision-service."""
     from api import decision_service_client
 
     recorded = await decision_service_client.record_decision(
@@ -2604,7 +2605,7 @@ async def _cited(farm, key) -> str:
             "decision_value": {
                 "candidate_lineage_id": f"cited-{uuid.uuid4().hex}",
                 "recommendation": {"should_irrigate": True, "target_refill_mm": B_GROSS_MM},
-                "advice_receipt_id": await _advised(farm, key),
+                "advice_receipt_id": receipt or await _advised(farm, key),
             },
             "created_by": "the-test",
         },
@@ -2735,6 +2736,54 @@ async def test_a_person_irrigates_on_advice_only_while_its_field_is_the_same(far
     await farm.manual(run, "stopped")
     confirmed = await farm.confirmed_by_hand(run, B_USED_M3)
     assert confirmed["plan_violations"] == [CHANGED]
+
+
+async def _analysed(farm, key):
+    """A soil sample of the field with its result, approved by another person than entered it."""
+    lab, seen = "/api/v1/lab", dt.datetime.now(UTC) - HOUR
+    where = {"field_id": farm.fields[key], "kind": "soil", "latitude": 15.0, "longitude": 44.0}
+    depth = {"sampled_on": str(seen.date()), "depth_cm_from": 0, "depth_cm_to": 30}
+    sample = (await farm.call("operator", "POST", f"{lab}/samples", where | depth))["sample_id"]
+    result = {"sample_id": sample, "ph": 7.9, "observed_at": seen.isoformat()}
+    await farm.call("operator", "POST", f"{lab}/soil-results", result)
+    path = f"{lab}/samples/{sample}/transition"
+    await farm.call("approver", "POST", path, {"target_status": "approved"})
+
+
+@pytest.mark.parametrize("recorded", [CHANGED, "advice_field_check_unavailable"])
+async def test_a_soil_result_approved_since_voids_advice_and_records_what_ran(
+    farm, advisor, monkeypatch, recorded
+):
+    from api import persisted_canonical_repositories as repositories
+    from fastapi import HTTPException
+
+    await farm.budget(SHARE_M3)
+    try:
+        receipt, ready = await _advised(farm, "A"), await _ready(farm, "A")
+        await _analysed(farm, "A")
+        with pytest.raises(HTTPException) as refused:
+            await _cited(farm, "A", receipt)
+        assert (refused.value.status_code, refused.value.detail["reason"]) == (422, CHANGED)
+        _void(await farm.execute("A", ready, expect=409))
+        assert await farm.dispatch() == 0
+
+        # Approved while the water of a person's run is on: it is stopped, and recorded as it was.
+        run = await farm.manual_plan(decided=await _cited(farm, "B"))
+        await farm.manual(run, "approved")
+        await farm.manual(run, "started")
+        await _analysed(farm, "B")
+        await farm.manual(run, "stopped")
+
+        async def unreadable(conn, **_):
+            return await conn.fetch("SELECT no_such_column FROM soil_lab_results")
+
+        if recorded != CHANGED:  # nor does a failed read refuse what ran
+            monkeypatch.setattr(repositories, "_advisor_soil_rows", unreadable)
+        confirmed = await farm.confirmed_by_hand(run, B_USED_M3)
+        assert confirmed["plan_violations"] == [recorded]
+    finally:  # a result keeps its sample from being deleted with the field
+        for table in ("soil_lab_results", "lab_samples"):
+            await farm.admin.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", farm.tenant)
 
 
 async def test_an_older_decision_service_stops_a_person_only_where_advice_is_cited(

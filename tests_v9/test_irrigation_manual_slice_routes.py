@@ -379,7 +379,7 @@ def test_an_older_decision_service_stops_only_what_is_known_to_cite_advice(
 NO_ANSWER = [
     # A check that is there and does not say both things, or says them in another shape.
     *(
-        ({"advice_check": check}, None)
+        ({"advice_check": check, "field_id": "fld-1"}, {"decisions": []})
         for check in (
             None,
             "ok",
