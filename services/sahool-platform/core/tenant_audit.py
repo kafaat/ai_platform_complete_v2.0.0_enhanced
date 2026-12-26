@@ -264,7 +264,8 @@ class DenialStore:
         """يوقف العامل ثمّ يُفرغ ما تبقّى مرّةً أخيرة (قبل إغلاق المسبح) ويفكّ الربط.
 
         المهلة لكلّ دفعة لا للإيقاف كلّه: مع قاعدة لا تجيب تنتهي الدفعة الجارية بعد
-        ``write_timeout`` ثمّ الإفراغ الأخير بعد مثلها. وما لم يُكتب بعدهما يُعدّ في ``dropped``.
+        ``write_timeout`` ثمّ الإفراغ الأخير بعد مثلها، ويُضيف كلُّ إفراغٍ سبقه إلى الانتظار
+        ومعه سجلّاتٌ معلَّقة مهلةً أخرى. وما لم يُكتب بعدهما يُعدّ في ``dropped``.
         """
         task = self._task
         if task is not None:
@@ -275,7 +276,7 @@ class DenialStore:
             self._task = None
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        await self._flush_apart()
+        await self._flush_apart(wait=True)
         if lost := len(self._pending):
             self.dropped += lost
             logger.warning("denial persistence: %d record(s) lost at shutdown", lost)
@@ -310,7 +311,7 @@ class DenialStore:
         except Exception:  # noqa: BLE001 — مسبح غير متاح ⇒ لا إفراغ الآن
             return None
 
-    async def flush(self) -> int:
+    async def flush(self, *, wait: bool = False) -> int:
         """يكتب كلّ المُعلَّق دفعاتٍ؛ يُعيد عدد الصفوف المكتوبة. لا يرفع أبداً.
 
         DATA-04: a failed batch goes back to the head of the queue and is retried on the next
@@ -320,11 +321,12 @@ class DenialStore:
         process and is not spooled to disk: a process exit still loses what is pending.
         A commit that lands after ``write_timeout`` is written again: the row carries no key.
 
-        An empty queue still waits for the write of another flush, whose records are in no queue:
-        ``stop`` must not close the pool under it.
+        ``wait``: with an empty queue, wait for the write of another flush, whose records are in
+        no queue. Only ``stop`` asks for it, so that the pool is not closed under that write.
+        Readers do not: each one waiting would retry a failed batch at once and use up its attempts.
         """
         pool = self._pool()
-        if pool is None:
+        if pool is None or not (wait or self._pending):
             return 0
         written = 0
         async with self._current_lock():
@@ -362,9 +364,9 @@ class DenialStore:
         self.written += written
         return written
 
-    async def _flush_apart(self) -> None:
+    async def _flush_apart(self, *, wait: bool = False) -> None:
         """إفراغٌ يُتمّ دفعته ولو أُلغي مَن ينتظره (طلبٌ انقطع): سجلّاتها ليست في الطابور."""
-        flushing = asyncio.ensure_future(self.flush())
+        flushing = asyncio.ensure_future(self.flush(wait=wait))
         self._flushes.add(flushing)  # الحلقة لا تحفظ إلّا مرجعاً ضعيفاً للمهمّة
         flushing.add_done_callback(self._flushes.discard)
         await asyncio.shield(flushing)

@@ -422,6 +422,31 @@ def test_a_stop_waits_for_a_write_that_another_flush_began(monkeypatch, started)
     asyncio.run(run())
 
 
+def test_readers_during_a_failing_write_do_not_use_up_its_attempts(monkeypatch):
+    """The queue is empty while the batch is being written: only a stop has to wait for it."""
+
+    async def run():
+        store, tries, answer = DenialStore(interval=3600.0), [], asyncio.Event()
+
+        async def refuse(_pool, batch):
+            tries.append(len(batch))
+            await answer.wait()
+            raise RuntimeError("database unavailable")
+
+        monkeypatch.setattr(store, "_write", refuse)
+        store.bind(object)
+        TenantAuditLog(store=store).record("permission", user_id="u", tenant_id=_TENANT)
+        readers = [asyncio.create_task(store.flush()) for _ in range(store.max_attempts + 1)]
+        while not tries:
+            await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        answer.set()
+        await asyncio.wait_for(asyncio.gather(*readers), 5)
+        assert tries == [1] and (store.dropped, store.stats()["pending"]) == (0, 1)
+
+    asyncio.run(run())
+
+
 def test_a_loop_that_closes_during_a_write_counts_its_records(monkeypatch):
     async def run():
         store, _, writing, _ = _held_store(monkeypatch)
@@ -431,7 +456,7 @@ def test_a_loop_that_closes_during_a_write_counts_its_records(monkeypatch):
         return store
 
     store = asyncio.run(run())  # closing the loop cancels the worker
-    assert (store.written, store.dropped) == (0, 1)
+    assert (store.written, store.dropped, store.stats()["pending"]) == (0, 1, 0)
 
 
 def test_a_reader_that_goes_away_takes_no_denial_with_it(monkeypatch):
