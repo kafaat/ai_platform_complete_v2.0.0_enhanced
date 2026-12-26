@@ -45,6 +45,14 @@
       "category": "D",
       "why": "ضبط أداء GDAL/curl (امتدادات مسموحة) بافتراضيّ آمن؛ object_store.py."
     },
+    "CURL_CA_BUNDLE": {
+      "category": "C",
+      "why": "ملفّ شهادات المشغّل لشبكةٍ خلف وكيل. تقرؤه gdal_http_defaults() في services/raster-service/object_store.py لتستعمل GDAL الشهاداتِ نفسها التي تستعملها بقيّة العمليّة. غيابه هو الوضع الطبيعيّ: تبقى الشهادات المدمجة، ولا يُعطَّل التحقّق في أيّ حال."
+    },
+    "SSL_CERT_FILE": {
+      "category": "C",
+      "why": "الاسم الثاني لملفّ شهادات المشغّل (يستعمله OpenSSL)، يُقرأ إن غاب CURL_CA_BUNDLE أو كان فارغاً. لا يُوضَع فارغاً في .env.example لأنّ تصديره فارغاً يُفرغ مخزن الشهادات فقد يُفشل اتّصالات TLS. services/raster-service/object_store.py."
+    },
     "FEATURE_AUTOMATION_RULES_ACTUATION": {
       "category": "A",
       "why": "راية تفعيل تنفيذ قواعد الأتمتة، معطَّلة افتراضاً؛ actuator_runtime.py."
