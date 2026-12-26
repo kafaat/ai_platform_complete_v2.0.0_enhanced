@@ -475,6 +475,47 @@ def test_the_timeline_serves_a_stored_point_only_at_raster_s_product_revision(sv
     assert _merge(reprocessed) == ([reprocessed], 0), "never the old algorithm's stored 0.61"
 
 
+def test_an_inspected_drone_image_is_a_new_revision_and_its_end_another(svc, monkeypatch):
+    """ADR-0061: raster offers the same product again when its inspection is reviewed, and once
+    more when that ends. Nothing stored is replaced, and what a reader gets is the revision
+    raster names now: the accepted one, or after a withdrawal the first, which was refused."""
+    main, _client = svc
+    store = main.observation_store
+    outbox, raster_app = _load_raster(monkeypatch)
+    tenant, field = _tenant(), f"fld_{uuid.uuid4().hex[:10]}"
+    record = f"drone-quality-record/{uuid.uuid4()}"
+    first = {"qa_mask_version": None, "quality_gate_passed": False, "cloud_pct": None}
+    accepted = first | {"qa_mask_version": record, "quality_gate_passed": True}
+    ended = first | {"qa_mask_version": f"{record}/withdrawn"}
+    _drain_env(monkeypatch, tenant)
+    for revision in (first, accepted, ended):
+        assert (
+            asyncio.run(outbox.publish(_payload(tenant, field, **revision, stats={"mean": 0.61})))
+            == "pending"
+        )
+    assert _cycle(main, raster_app) == {"tenants": {tenant: True}}
+    assert [r["status"] for r in _outbox(tenant)] == ["delivered"] * 3
+    rows = _rows(tenant, field)
+    assert len({r["observation_id"] for r in rows}) == 1 and len(rows) == 3
+    rows = asyncio.run(
+        store.observations_between(
+            tenant_id=uuid.UUID(tenant),
+            field_id=field,
+            indicator="ndvi",
+            start=datetime(2026, 10, 1, tzinfo=UTC),
+            end=datetime(2026, 11, 1, tzinfo=UTC),
+        )
+    )
+    identity = {"geometry_revision": 1, "algorithm_version": "2.1.0"}
+    for revision in (accepted, first):
+        found = store.match_bundle_item(
+            rows,
+            observation_id=rows[0]["observation_id"],
+            identity=identity | {"qa_mask_version": revision["qa_mask_version"]},
+        )
+        assert found["payload"]["quality_gate_passed"] is revision["quality_gate_passed"]
+
+
 _RASTER_URL = "http://raster.test"
 
 

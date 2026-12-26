@@ -4,6 +4,10 @@ A person's routes. The author is the verified JWT and nothing else; whether that
 inspector's specialty (``geospatial_quality``), or for a review the lab's (``geospatial_lab_review``),
 is decided by the database (v336) from the platform's grants. The image is chosen by its digest, and
 everything said about it is copied from what raster stored.
+
+An accepted image is offered to the canonical observation store again, in the transaction that
+makes it accepted, as a new revision of the same observation; what ends the acceptance, a
+withdrawal or a newer record of the image, offers a further one that says so (``_offer``, ``_end``).
 """
 
 from __future__ import annotations
@@ -19,9 +23,11 @@ import asyncpg
 import drone_quality
 import follow_up_runtime as runtime
 import object_store
+import observation_transaction as outbox
 import rasterio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from raster_indices_evidence import refusal_reasons
 from raster_pixel_processing import _ground_pixel_size_m
 
 from routers.follow_up import FieldId, authorize_follow_up_field
@@ -153,6 +159,94 @@ SELECT e.event_id::text AS event_id, e.record_event, e.record_id::text AS record
 """
 
 
+# The image a record is of, and the stored product it was published as.
+_RECORDED = """
+SELECT product_uri, index_name, capture_date::text AS day FROM drone_quality_events
+ WHERE tenant_id = $1::uuid AND field_id = $2 AND event_id = $3::uuid AND record_event = 'recorded'
+"""
+_PRODUCT = """
+SELECT cog_uri AS cog_url, field_id, index_name AS index, acquisition_date::text AS acquisition_date,
+       scene_id, geometry_revision, field_geometry_hash, satellite AS source_format,
+       provenance::text AS provenance
+  FROM raster_assets
+ WHERE tenant_id = $1::uuid AND field_id = $2 AND cog_uri = $3 AND index_name = $4
+   AND acquisition_date::text = $5 AND asset_status = 'ready'
+ ORDER BY id DESC LIMIT 1
+"""
+# What was offered for the accepted records of an image: of one record, or of all it had so far.
+_OFFERED = """
+SELECT o.payload::text FROM raster_observation_outbox o
+  JOIN drone_quality_events r
+    ON r.tenant_id = o.tenant_id AND r.field_id = o.field_id AND r.record_event = 'recorded'
+   AND o.payload ->> 'qa_mask_version' = 'drone-quality-record/' || r.event_id
+ WHERE o.tenant_id = $1::uuid AND o.field_id = $2
+"""
+_OF_RECORD = _OFFERED + " AND r.event_id = $3::uuid"
+_OF_OLDER = (
+    _OFFERED
+    + """ AND r.product_uri = $3 AND r.index_name = $4 AND r.capture_date::text = $5
+   AND NOT EXISTS (
+       SELECT 1 FROM drone_quality_events w WHERE w.tenant_id = r.tenant_id
+          AND w.record_id = r.event_id AND w.record_event = 'withdrawn')
+ ORDER BY o.id"""
+)
+
+
+async def _hold(conn, field_id, uri, index, day) -> None:
+    """One event at a time decides which record of an image is the newest."""
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        json.dumps(["drone_quality_image", field_id, uri, index, day]),
+    )
+
+
+async def _offer(conn, tenant, field_id, image) -> str | None:
+    """Offer the product again if its image is accepted now, by the rule every reader applies.
+
+    The payload is the one the product was published with; only the inspection and the verdict it
+    leads to are new. The revision names the record, as raster's own answers about the image do,
+    and it is what this returns; None when nothing was offered."""
+    product = await conn.fetchrow(_PRODUCT, tenant, field_id, *image)
+    if product is None:
+        return None
+    layer = dict(product)
+    provenance = json.loads(layer.pop("provenance") or "{}")
+    payload = provenance.get(outbox.PROVENANCE_PAYLOAD_KEY)
+    if (
+        not isinstance(payload, dict)
+        or payload.get("indicator") != layer["index"]
+        or outbox.payload_sha256(payload) != provenance.get(outbox.PROVENANCE_DIGEST_KEY)
+    ):
+        logger.warning("accepted drone image has no published observation field_id=%s", field_id)
+        return None
+    layer = await drone_quality.judged(await drone_quality.fetch(conn, tenant, [layer]), layer)
+    mask = drone_quality.proof(layer)
+    if mask is None:
+        verdict = drone_quality.carried(layer).get("drone_quality") or {}
+        if drone_quality.IMAGE_UNREADABLE in (verdict.get("reasons") or ()):
+            # Kept, the review could not be offered later: nobody can give it twice.
+            raise HTTPException(503, {"error": drone_quality.IMAGE_UNREADABLE})
+        return None
+    seen = {
+        "index": layer["index"],
+        "valid_pixel_ratio": payload.get("valid_pixel_ratio"),
+        "field_coverage": provenance.get("field_coverage"),
+        "drone_quality": layer["drone_quality"],
+    }
+    passed = not refusal_reasons(seen, mask)
+    accepted = {**payload, "qa_mask_version": mask, "quality_gate_passed": passed}
+    await outbox.enqueue_in_transaction(conn, accepted)
+    return mask
+
+
+async def _end(conn, how: str, query: str, *of) -> None:
+    """Offer a last revision of what was offered as accepted: it is no longer."""
+    for row in await conn.fetch(query, *of):
+        payload = json.loads(row["payload"])
+        payload["qa_mask_version"] += f"/{how}"
+        await outbox.enqueue_in_transaction(conn, {**payload, "quality_gate_passed": False})
+
+
 async def _run(person: VerifiedIdentity, work):
     """One transaction as this person. What the database refuses keeps its name; the rest is 503."""
     try:
@@ -261,7 +355,9 @@ async def record_inspection(field_id: FieldId, body: Inspection, person: Person)
         raise HTTPException(409, {"error": "valid_pixel_share_not_measured"})
 
     async def work(conn):
-        return await conn.fetchrow(
+        same = (image["cog_uri"], body.index, body.capture_date.isoformat())
+        await _hold(conn, field_id, *same)
+        row = await conn.fetchrow(
             _RECORD,
             person.tenant_id,
             person.user_id,
@@ -278,6 +374,9 @@ async def record_inspection(field_id: FieldId, body: Inspection, person: Person)
             image["pixel_height_m"],
             image["reference_system"],
         )
+        if row is not None:
+            await _end(conn, "superseded", _OF_OLDER, person.tenant_id, field_id, *same)
+        return row
 
     row = await _run(person, work)
     if row is None:
@@ -287,9 +386,19 @@ async def record_inspection(field_id: FieldId, body: Inspection, person: Person)
 
 async def _following(field_id, record_id, person, event, body):
     await authorize_follow_up_field(field_id, person.tenant_id)
+    of = (person.tenant_id, field_id, str(record_id))
+    accepts = event == "reviewed" and body.passed
+    image = await _run(person, lambda conn: conn.fetchrow(_RECORDED, *of)) if accepts else None
+    if image is not None:
+        try:  # hashed before the transaction: inside it the digest is then known
+            await asyncio.to_thread(drone_quality._hashed, image["product_uri"])
+        except Exception as exc:  # noqa: BLE001 - asked again inside, where it decides
+            logger.warning("drone image not read before its review: %s", type(exc).__name__)
 
     async def work(conn):
-        return await conn.fetchrow(
+        if image is not None:
+            await _hold(conn, field_id, *image)
+        row = await conn.fetchrow(
             _FOLLOWING,
             person.tenant_id,
             field_id,
@@ -300,8 +409,14 @@ async def _following(field_id, record_id, person, event, body):
             body.justification,
             getattr(body, "evidence", None),
         )
+        answer = dict(row)
+        if event == "reviewed":
+            mask = image and await _offer(conn, person.tenant_id, field_id, image)
+            return answer | {"observation_offered": bool(mask) and mask.endswith(of[-1])}
+        await _end(conn, "withdrawn", _OF_RECORD, *of)
+        return answer
 
-    return dict(await _run(person, work))
+    return await _run(person, work)
 
 
 @router.post("/v1/fields/{field_id}/drone-quality-records/{record_id}/review", status_code=201)

@@ -501,6 +501,219 @@ def test_a_pipeline_that_reports_no_cloud_does_not_publish_a_drone_measurement(f
     assert farm.sql(sent.format("quality_gate_passed"), farm.field) == "false"
 
 
+def _offers(farm):
+    """What the canonical store is offered of the field, oldest first."""
+    rows = farm.sql(
+        "SELECT json_agg(payload ORDER BY id)::text FROM raster_observation_outbox"
+        " WHERE field_id=$1",
+        farm.field,
+    )
+    return [(o["qa_mask_version"], o["quality_gate_passed"]) for o in json.loads(rows)], json.loads(
+        rows
+    )
+
+
+def test_an_inspection_reaches_the_canonical_store_and_so_does_its_withdrawal(farm):
+    farm.image()
+    assert _offers(farm)[0] == [(None, False)]
+    record = farm.record().json()["record_id"]
+    assert len(_offers(farm)[0]) == 1  # recorded is not reviewed
+    answer = farm.review(record)
+    assert (answer.status_code, answer.json()["observation_offered"]) == (201, True)
+    name = f"drone-quality-record/{record}"
+    grid = farm.client.get(
+        f"/v1/fields/{farm.field}/indicator-grid",
+        headers=farm.service,
+        params={"index": "ndvi", "date": DAY},
+    ).json()
+    product = grid["indicator_product"]["provenance"]
+    seen, offered = _offers(farm)
+    assert seen == [(None, False), (name, True)]
+    # indicators-service finds the row by what raster's own answer about the image names.
+    assert grid["grid_identity"]["geometry_revision"] == offered[1]["geometry_revision"]
+    for part in ("algorithm_version", "qa_mask_version"):
+        assert product[part] == offered[1][part], part
+    assert farm.follow(record, "withdrawal").status_code == 201
+    seen, offered = _offers(farm)
+    assert seen == [(None, False), (name, True), (f"{name}/withdrawn", False)]
+    changes = {"qa_mask_version", "quality_gate_passed"}
+    same = [{k: v for k, v in o.items() if k not in changes} for o in offered]
+    assert same[0] == same[1] == same[2]
+
+
+def test_a_newer_record_of_the_image_ends_the_acceptance_of_the_older_one(farm):
+    farm.image(scene="flight-2", index="savi")
+    other = farm.record(index="savi", scene_id="flight-2").json()["record_id"]
+    assert farm.review(other).json()["observation_offered"] is True
+    first = farm.accepted_image()
+    second = farm.record().json()["record_id"]
+    names = [f"drone-quality-record/{r}" for r in (other, first, second)]
+    ended = [(None, False), (names[0], True), (None, False), (names[1], True)]
+    ended += [(f"{names[1]}/superseded", False)]
+    assert _offers(farm)[0] == ended
+    _reason(farm, "drone_quality_record_not_reviewed")
+    assert farm.review(second).json()["observation_offered"] is True
+    assert farm.follow(second, "withdrawal").status_code == 201
+    third = farm.record().json()["record_id"]
+    ended += [(names[2], True), (f"{names[2]}/withdrawn", False)]
+    assert _offers(farm)[0] == ended
+    # A late review of a record that is no longer the newest offers nothing, and says so also
+    # when the newest is accepted.
+    fourth = farm.record().json()["record_id"]
+    assert farm.review(fourth).json()["observation_offered"] is True
+    assert farm.review(third).json()["observation_offered"] is False
+    assert _offers(farm)[0] == ended + [(f"drone-quality-record/{fourth}", True)]
+
+
+def _listed_again(farm, column, value):
+    """The accepted image's own row once more, with another ``column``."""
+    copied = "field_id,tenant_id,scene_id,acquisition_date,satellite,index_name,cog_uri,provenance"
+    copied += ",asset_status,geometry_revision,field_geometry_hash,product_identity_key"
+    shown = copied.replace(column, "$2").replace("product_identity_key", "$3")
+    kind = "::date" if column == "acquisition_date" else "::text"
+    farm.sql(
+        f"INSERT INTO raster_assets({copied}) SELECT {shown.replace('$2', '$2::text' + kind)}"
+        " FROM raster_assets WHERE field_id=$1 AND scene_id='flight-1' ORDER BY id LIMIT 1",
+        farm.field,
+        value,
+        f"listed as {value}",
+    )
+
+
+def test_a_record_ends_and_offers_nothing_of_another_flight_index_or_day(farm):
+    first = farm.accepted_image()
+    farm.image(scene="flight-2")
+    assert farm.record(scene_id="flight-2").status_code == 201
+    said = [(None, False), (f"drone-quality-record/{first}", True), (None, False)]
+    assert _offers(farm)[0] == said
+    before = (datetime.now(UTC).date() - timedelta(days=5)).isoformat()
+    _listed_again(farm, "index_name", "savi")
+    other = farm.record(index="savi").json()["record_id"]
+    _listed_again(farm, "acquisition_date", before)
+    assert farm.record(capture_date=before).status_code == 201
+    assert _offers(farm)[0] == said
+    # What the row carries was published as ndvi, so nothing is offered as savi.
+    assert farm.review(other).json()["observation_offered"] is False
+    again = farm.record().json()["record_id"]
+    assert farm.review(again).json()["observation_offered"] is True
+    said += [(f"drone-quality-record/{first}/superseded", False)]
+    said += [(f"drone-quality-record/{again}", True)]
+    assert _offers(farm)[0] == said
+
+
+def test_an_image_that_is_no_longer_current_is_not_offered(farm):
+    farm.image()
+    record = farm.record().json()["record_id"]
+    farm.sql("UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", farm.field)
+    assert farm.review(record).json()["observation_offered"] is False
+    assert _offers(farm)[0] == [(None, False)]
+
+
+def test_only_what_the_readers_accept_is_offered_as_accepted(farm):
+    farm.image(valid=30)
+    record = farm.record().json()["record_id"]
+    assert farm.review(record).json()["observation_offered"] is True
+    # Inspected, and still too small a share of the field.
+    assert _offers(farm)[0][-1] == (f"drone-quality-record/{record}", False)
+
+    farm.image(scene="flight-2", index="savi")
+    record = farm.record(index="savi", scene_id="flight-2").json()["record_id"]
+    refused = farm.review(record, passed=False)
+    assert (refused.status_code, refused.json()["observation_offered"]) == (201, False)
+
+    record = farm.record(index="savi", scene_id="flight-2").json()["record_id"]
+    stored = farm.sql(
+        "SELECT cog_uri FROM raster_assets WHERE field_id=$1 AND index_name='savi'", farm.field
+    )[7:]
+    kept = Path(stored).read_bytes()
+    Path(stored).write_bytes(kept + b"0")
+    late = farm.review(record)
+    assert (late.status_code, late.json()["observation_offered"]) == (201, False)
+    assert len(_offers(farm)[0]) == 3
+
+
+def test_a_review_is_kept_only_with_its_offer(farm, monkeypatch):
+    farm.image()
+    record = farm.record().json()["record_id"]
+    stored = Path(farm.sql("SELECT cog_uri FROM raster_assets WHERE field_id=$1", farm.field)[7:])
+    away = stored.with_suffix(".away")
+    stored.rename(away)
+    assert farm.review(record).status_code == 503
+    away.rename(stored)
+
+    async def down(conn, payload):
+        raise OSError("outbox down")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(drone_quality_records.outbox, "enqueue_in_transaction", down)
+        assert farm.review(record).status_code == 503
+    assert [e["record_event"] for e in farm.seen()["events"]] == ["recorded"]
+    assert farm.review(record).json()["observation_offered"] is True
+    with monkeypatch.context() as broken:
+        broken.setattr(drone_quality_records.outbox, "enqueue_in_transaction", down)
+        assert farm.follow(record, "withdrawal").status_code == 503
+    assert farm.readers() == (True, set())
+    assert farm.follow(record, "withdrawal").status_code == 201
+    assert _offers(farm)[0][-1] == (f"drone-quality-record/{record}/withdrawn", False)
+
+
+@pytest.mark.parametrize(
+    "change", ["- 'observation_payload'", '|| \'{"observation_payload_sha256":"0"}\'']
+)
+def test_an_image_published_before_its_payload_was_kept_is_accepted_and_not_offered(farm, change):
+    farm.image()
+    farm.sql(
+        f"UPDATE raster_assets SET provenance=provenance {change} WHERE field_id=$1", farm.field
+    )
+    answer = farm.review(farm.record().json()["record_id"])
+    assert (answer.status_code, answer.json()["observation_offered"]) == (201, False)
+    assert farm.readers() == (True, set())
+    assert _offers(farm)[0] == [(None, False)]
+
+
+def test_the_image_is_read_before_anything_is_locked(farm, monkeypatch):
+    farm.image()
+    record = farm.record().json()["record_id"]
+    drone_quality._digests.clear()
+    order, sha256, hold = [], drone_quality.object_store.sha256, drone_quality_records._hold
+
+    def read(*of):
+        order.append("read")
+        return sha256(*of)
+
+    async def held(*of):
+        order.append("lock")
+        await hold(*of)
+
+    monkeypatch.setattr(drone_quality.object_store, "sha256", read)
+    monkeypatch.setattr(drone_quality_records, "_hold", held)
+    assert farm.review(record).json()["observation_offered"] is True
+    assert order == ["read", "lock"]
+
+
+def test_a_newer_record_waits_for_a_review_under_way(farm, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    farm.image()
+    first = farm.record().json()["record_id"]
+    with ThreadPoolExecutor(1) as pool:
+        judged, begun = drone_quality.judged, []
+
+        async def meanwhile(records, layer):
+            if not begun:
+                begun.append(pool.submit(farm.record))
+                await asyncio.sleep(1.5)
+                assert not begun[0].done()
+            return await judged(records, layer)
+
+        with monkeypatch.context() as during:
+            during.setattr(drone_quality, "judged", meanwhile)
+            assert farm.review(first).json()["observation_offered"] is True
+        assert begun[0].result(timeout=20).status_code == 201
+    name = f"drone-quality-record/{first}"
+    assert _offers(farm)[0] == [(None, False), (name, True), (f"{name}/superseded", False)]
+
+
 def test_a_satellite_image_measured_clear_needs_no_inspection(farm):
     farm.image(source="sentinel2_l2a")
     assert farm.readers() == (False, {"cloud_not_accounted_for"})

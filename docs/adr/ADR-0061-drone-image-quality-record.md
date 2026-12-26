@@ -9,7 +9,7 @@
 - **Base:** `main` at `edf876f11`.
 - **Scope:** raster-service (`drone_quality.py`, `routers/drone_quality_records.py`, the shared
   evidence rule and its readers); migration v336; two names in `shared/security/specialty_authority.py`.
-- **Not in it:** a screen for the inspector, any platform route, the canonical observation store.
+- **Not in it:** a screen for the inspector, any platform route, a change in indicators-service.
 
 ## Context
 
@@ -84,6 +84,24 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
    `.withdrawn.<time>`, not deleted, and the tenant is logged. The first copy stays refused by its
    name. An operator can do the same by hand in the storage folder, under
    `drone_uploads/<SHA-256 of the tenant id>/<size>-<SHA-256 of the file>`.
+12. **The canonical observation store hears of it** (asked for in the owner's A9 report of 2026-12-26;
+   it was a limit of the first form). An image is offered to the store when it is published, before
+   anyone can have inspected it, so that offer is a refusal. A review that makes the image accepted
+   offers the same published payload again, in the review's own transaction, with
+   `drone-quality-record/<record id>` where the mask version stands and the verdict of the shared
+   rule. The store keeps both: another mask version is another revision of the same observation. That
+   name is also what raster's answers about the image carry, so indicators-service finds the accepted
+   row while the inspection holds, and the refused one before and after.
+   - A withdrawal offers a further revision, `…/withdrawn`, refused; so does a newer record of the
+     same image, `…/superseded`. They are copied from what was offered, without reading the image, so
+     nothing about the file can hold a withdrawal up.
+   - Offer and event are kept together or not at all. An image that cannot be read at that moment, or
+     an outbox that cannot be written, answers 503 and records no review; it can be sent again.
+   - Offered once per record: the outbox keeps one row per exact content. Events about one image wait
+     for each other, so a review cannot offer an image whose newer record is being written.
+   - The answer to a review says `observation_offered`. It is false for a failed review, a file that
+     changed, a record that is not the newest, an image no longer current, and an image published
+     before its payload was kept with it; the last is still accepted by raster's readers.
 
 ## What may change while an image is read
 
@@ -117,10 +135,13 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
 
 ## Limits
 
-- **The canonical observation store still refuses drone images.** An image is offered to it once,
-  when it is published, before anyone can have inspected it, and a stored observation is not
-  replaced. Consumers of that store see no drone measurement. indicators-service also has its own
-  rule that wants a cloud share. Changing this is a separate decision.
+- **An accepted drone image is stored, and still not used to infer change over time.** That rule
+  (`shared/contracts/remote_sensing/admission.py`) wants a measured cloud share, which a drone image
+  does not have, so indicators-service gives it as `not_evaluated`. Comparing a drone's camera with a
+  satellite's in one series is a question for an agronomist, and is not decided here.
+- What the store holds of an image whose field gets another boundary, or that is processed again, is
+  not ended there, as for every satellite image: raster names another revision and the old row is
+  not served. A reader of the table itself must ask for the newest row of the observation.
 - The record is about the stored index image, one per index, not about the original mosaic.
 - Beyond its own drone uploads, raster believes the `source_format` the calling service declared. It
   does not notice a mosaic that was saved again (other bytes), that came by another way (a remote
