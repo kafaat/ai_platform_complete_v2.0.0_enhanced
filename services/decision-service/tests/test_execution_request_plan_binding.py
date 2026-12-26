@@ -927,5 +927,7 @@ def test_a_person_sent_to_stop_is_not_the_opening_of_the_day(command):
     # An opening queued under a plan to stop before such requests were refused did open.
     opening = {"command_payload": json.dumps(_command("open_valve"))}
     assert counts("stop_irrigation", **opening)
+    for hidden in ({"cmd": "open"}, {"payload": {"command": "open"}}):
+        assert counts("stop_irrigation", command_payload=json.dumps(hidden))
     assert counts("stop_irrigation", **opening, target_type="equipment")
     assert counts("stop_irrigation", command_payload="{}", target_type="equipment")
