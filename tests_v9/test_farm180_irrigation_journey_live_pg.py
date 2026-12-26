@@ -2125,7 +2125,7 @@ async def test_the_comparison_is_of_one_tenant_one_field_and_one_plan(farm):
     req, other = await _authorized_proposal(farm), await _authorized_proposal(farm, "C")
     plan = await bridge._ledger_plan(req["plan_id"], tenant_id=farm.tenant)
 
-    async def said(plan=plan):
+    async def said(plan=plan, now=None):
         async with farm.admin.transaction():
             await farm.admin.execute(
                 "SELECT set_config('app.current_tenant', $1, true)", farm.tenant
@@ -2137,7 +2137,7 @@ async def test_the_comparison_is_of_one_tenant_one_field_and_one_plan(farm):
                     authorization_id=req["authorization_id"],
                     plan=plan,
                     device_id=req["device"],
-                    now=dt.datetime.now(UTC),
+                    now=now or dt.datetime.now(UTC),
                 )
             except AutomaticReservationRefused as exc:
                 return exc.detail["code"]
@@ -2169,6 +2169,41 @@ async def test_the_comparison_is_of_one_tenant_one_field_and_one_plan(farm):
             farm.fields["A"],
             _today(),
         )
+    # The next day, by its newest row: who stated what of it is another question (``created_at``).
+    figures, tomorrow = version["figures"], dt.datetime.now(UTC) + dt.timedelta(days=1)
+    lacks, raw = figures["deficit_mm"], figures["raw_mm"]
+    assert lacks > 1 and raw > 0
+    await farm._planted(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, created_by, created_at,"
+        " updated_at) SELECT tenant_id, field_id, ledger_date + 1, 'farm180-operator',"
+        " now() - interval '1 day', now() - interval '1 day'"
+        " FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields["A"],
+        _today(),
+    )
+    assert await said() == version["digest"]  # a day still ahead, with nothing to say
+    assert await said(now=tomorrow) == "water_ledger_later_day_open"
+    for depletion, deficit, its_raw, answer in (
+        (raw + lacks, lacks, raw, version["digest"]),
+        (raw + lacks, lacks, "NULL", version["digest"]),
+        (1, lacks, raw, "water_ledger_later_balance"),
+        (1, lacks, "NULL", "water_ledger_later_balance"),
+        (raw + lacks - 1, lacks, raw, "water_ledger_later_balance"),
+        (raw + lacks, lacks - 1, raw, "water_ledger_later_balance"),
+        (raw + lacks, lacks, raw + 5, "water_ledger_later_balance"),
+    ):
+        await farm._planted(
+            f"UPDATE water_ledger SET depletion_mm = {depletion}, deficit_mm = {deficit},"
+            f" raw_mm = {its_raw} WHERE field_id = $1 AND ledger_date > $2",
+            farm.fields["A"],
+            _today(),
+        )
+        assert await said() == answer, (depletion, deficit, its_raw)
+    await farm._planted(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
+        farm.fields["A"],
+        _today(),
+    )
     # An authorization of one proposal with the plan of another: the owner names the mistake.
     await _row(farm, "deficit_mm = deficit_mm - 5", "C")
     mixed = {**req, "plan_id": other["plan_id"], "decision_id": other["decision_id"]}
