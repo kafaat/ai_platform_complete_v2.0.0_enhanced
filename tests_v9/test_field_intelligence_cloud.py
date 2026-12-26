@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -144,3 +145,79 @@ def test_sensing_adapter_uses_measured_cloud_and_polygon_coverage(monkeypatch):
     assert out["field_coverage"] == 0.9
     assert "ndvi" not in out
     assert out["evidence_insufficient_reasons"] == ["quality_score_below_minimum"]
+
+
+def _day(ago):
+    return (datetime.now(UTC).date() - timedelta(days=ago)).isoformat()
+
+
+def _seen(ago, coverage=0.9):
+    return {"observed_at": _day(ago), "field_valid_pixel_ratio": coverage, "sufficient": True}
+
+
+def _live_signals(monkeypatch, **answer):
+    """raster's answer through the live adapter, as the coordinator sees it."""
+    adapters = _load("fia3", "services/sahool-platform/core/field_intelligence_adapters.py")
+    monkeypatch.setattr(adapters, "get_indices_sync", lambda *a, **k: answer)
+    fic = _coordinator()
+    raw = adapters.sensing_adapter(fic.FieldRequest("f1", lat=1, lon=1, tenant_id="t1"))
+    signals = fic.normalize_signals(fic.CollectorResult(raw={"sensing": raw}))
+    return {s.source: s for s in signals}, fic.compose_field_state("f1", signals)
+
+
+@pytest.mark.unit
+def test_each_index_carries_the_day_and_coverage_of_its_own_image(monkeypatch):
+    instant = _day(1) + "T08:10:00+00:00"
+    signals, state = _live_signals(
+        monkeypatch,
+        ndvi=0.5,
+        ndre=0.4,
+        rvi=0.7,
+        observed_at=_day(1),
+        field_valid_pixel_ratio=0.65,
+        evidence={
+            "ndvi": _seen(1, 0.95) | {"acquisition_datetime": instant},
+            "ndre": _seen(8, 0.8),
+            "rvi": _seen(3, 0.65),
+        },
+    )
+    assert {k: (s.observed_at, s.field_coverage, s.current) for k, s in signals.items()} == {
+        "ndvi": (instant, 0.95, True),
+        "ndre": (_day(8), 0.8, True),
+        "rvi": (_day(3), 0.65, True),
+    }
+    assert dict(state.signal_observations) == {"ndvi": instant}  # a day alone is no instant
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "own",
+    [
+        _seen(15),
+        _seen(-3),
+        _seen(1) | {"observed_at": None},
+        _seen(1) | {"observed_at": "latest"},
+        None,
+    ],
+    ids=["old", "ahead", "undated", "not a day", "no evidence"],
+)
+def test_an_index_that_is_not_of_today_feeds_no_truth_under_anothers_date(monkeypatch, own):
+    signals, state = _live_signals(
+        monkeypatch,
+        ndvi=0.92,
+        rvi=0.42,
+        observed_at=_day(0),
+        field_valid_pixel_ratio=0.9,
+        evidence={"rvi": _seen(1)} | ({"ndvi": own} if own else {}),
+    )
+    assert (signals["ndvi"].current, signals["rvi"].current) == (False, True)
+    assert state.operational_truths["crop_vigor_dominant"] == "sar"
+    assert "lai" not in state.operational_truths
+    assert "ndvi (not current)" in state.missing_signals
+    assert all(p.get("source") != "ndvi" for p in state.provenance)
+
+
+@pytest.mark.unit
+def test_an_index_of_fourteen_days_is_still_of_today(monkeypatch):
+    signals, state = _live_signals(monkeypatch, ndvi=0.5, evidence={"ndvi": _seen(14)})
+    assert signals["ndvi"].current and state.operational_truths["crop_vigor"] == 0.5

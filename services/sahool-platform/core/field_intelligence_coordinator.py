@@ -101,14 +101,17 @@ def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
     # rvi = مؤشّر الغطاء الراداري ([0,1]) — يُدمج كـSAR (مقاومة السحاب)
     for idx in ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"):
         if idx in sensing and sensing[idx] is not None:
+            # كلّ مؤشّر بتاريخ صورته وتغطيتها (المحوّل الحيّ)؛ وإلّا فبيانات المصدر المحقون.
+            own = sensing.get("index_observations", {}).get(idx, sensing)
             signals.append(
                 SignalInput(
                     source=idx,
                     value=sensing[idx],
                     confidence="medium",
-                    observed_at=sensing.get("observed_at"),
+                    observed_at=own.get("observed_at"),
                     spatial_resolution_m=sensing.get("resolution_m", 10.0),
-                    field_coverage=sensing.get("field_coverage"),
+                    field_coverage=own.get("field_coverage"),
+                    current=own.get("current", True),
                 )
             )
 

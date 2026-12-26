@@ -11839,3 +11839,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العلاج:** يومُ الصورة في دليلها، وفي `observed_at` حين يغيب الضوئيّ (`services/raster-service/layer_lookup.py`، `services/raster-service/routers/observability.py`)، والاسمُ `sar` مرفوضٌ في الثلاثة (`services/raster-service/tile_render.py`).
 - **يُعرَف:** مع مؤشّرٍ ضوئيّ يبقى `observed_at` يومَه، ويومُ الرادار في دليله وحده. والمنصّةُ لا تقرأ بعدُ يومَ كلّ مؤشّر.
 - **الشاهد:** `services/raster-service/test_sar_rvi_units.py`.
+
+## INTEL-INDEX-BORROWED-DATE-01 — ذكاء الحقل يعطي كلّ المؤشّرات تاريخ أوّل صورة
+
+- **الحالة:** open — أُصلح في فرع `claude/index-own-date-20261226`، ويُغلق بدمجه.
+- **المصدر:** تدقيق المالك A9، الجولة الثانية (2026-12-26)، وأُعيد إنتاجه: ستّة اختبارات تحمرّ على الشيفرة السابقة (`tests_v9/test_field_intelligence_cloud.py`).
+- **العطل:** `GET /v1/indices` يعيد متوسّطاتٍ من صورٍ مختلفة الأيّام وتاريخاً واحداً هو تاريخ أوّل مؤشّر، فكان مؤشّرٌ عمره أسابيع يدخل حالة الحقل بتاريخ صورة اليوم.
+- **الإصلاح:** دليلُ كلّ مؤشّر يحمل يومَ صورته ولحظتها (`services/raster-service/raster_indices_evidence.py`)، والمنصّة تأخذ التاريخ والتغطية منه؛ وما جُهل يومُه أو تجاوز 14 يوماً لا يغذّي حقيقة (`services/sahool-platform/core/field_intelligence_adapters.py`).
+- **شرط النشر:** raster-service قبل المنصّة، وإلّا بقيت مؤشّرات ذكاء الحقل غير معلومة اليوم فلا تُستعمَل.

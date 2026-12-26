@@ -632,9 +632,7 @@ async def rvi_from_sar_cog(
             object_store_module=object_store_module,
         )
         if layer is not None:
-            evidence = raster_indices_evidence.assess_layer({**layer, "index": index})
-            evidence["observed_at"] = utc_day(layer.get("acquisition_date"))
-            found.append((layer, evidence))
+            found.append((layer, raster_indices_evidence.assess_layer({**layer, "index": index})))
     if not found:
         return None, None
     days = [utc_day(layer.get("acquisition_date")) or "" for layer, _ in found]

@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import math
 import os
-from datetime import datetime
+from datetime import date, datetime
 
+from api.evidence_policy import current_ndvi
 from api.raster_service_client import (
     get_field_terrain_sync,
     get_indices_sync,
@@ -306,6 +307,28 @@ def soil_adapter(req) -> dict | None:
     return soil_signal_from_profile(profile)
 
 
+_INDICES = ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi")
+
+
+def _index_observation(evidence: dict | None) -> dict:
+    """When this index's own image was taken and how much of the field it shows.
+
+    The answer's own ``observed_at`` is that of its first index: the others may be weeks older.
+    An index whose day is unknown, ahead or older than the platform's limit is not current.
+    """
+    evidence = evidence or {}
+    day = evidence.get("observed_at")
+    try:
+        taken = date.fromisoformat(day) if day else None
+    except (TypeError, ValueError):
+        taken = None
+    return {
+        "observed_at": (evidence.get("acquisition_datetime") or day) if taken else None,
+        "field_coverage": evidence.get("field_valid_pixel_ratio"),
+        "current": current_ndvi(0.0, taken) is not None,
+    }
+
+
 def sensing_adapter(req) -> dict | None:
     """يجلب مؤشّرات الاستشعار → {ndvi, ndre, ...}. None عند التعذّر.
 
@@ -321,7 +344,7 @@ def sensing_adapter(req) -> dict | None:
         return None
     # تمرير المؤشّرات المتاحة فقط (الغائب يُعلَن في المايسترو)
     out = {}
-    for k in ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"):
+    for k in _INDICES:
         if data.get(k) is not None:
             out[k] = data[k]
     out["resolution_m"] = data.get("resolution_m", 10.0)
@@ -330,6 +353,10 @@ def sensing_adapter(req) -> dict | None:
     # is not a field coverage for non-rectangular fields and is not used to gate signals.
     out["field_coverage"] = data.get("field_valid_pixel_ratio")
     out["observed_at"] = data.get("observed_at")
+    evidence = data.get("evidence") or {}
+    out["index_observations"] = {
+        k: _index_observation(evidence.get(k)) for k in _INDICES if k in out
+    }
     # غطاء السحب — يُمرَّر ليُفعّل تحويل الوزن للرادار في fuse_health. Caller-supplied
     # ``cloud_cover`` first, else the cloud percentage measured on the field layers.
     cloud = data.get("cloud_cover")
