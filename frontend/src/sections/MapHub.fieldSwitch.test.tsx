@@ -410,3 +410,134 @@ it.each(['next-farm', 'map-switch'])('an account change (to %s) clears the dates
   await settle();
   expect(screen.queryByText(/تم تجهيز مهمة/)).not.toBeInTheDocument();
 });
+
+function changePerson() {
+  act(() => {
+    const user = { role: 'owner', tenant_id: 'map-switch', email: 'next-user@example.test' };
+    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+    useAuthStore.setState({ user, tenantId: 'map-switch', token: 'session-2', isAuthenticated: true });
+  });
+}
+
+it('ignores a late backfill answer for the same field after a change of person', async () => {
+  await visit();
+  fireEvent.click(prepare());
+  const old = backfills[A.field_id];
+  changePerson();
+  await settle();
+  const dates = vi.fn(async () => ({ dates: DATES[B.field_id] }));
+  answers[pathOf(A.field_id, 'available-dates')] = dates;
+  await act(async () => { old.resolve({ jobs_scheduled: 3 }); });
+  await settle();
+  expect(dates).not.toHaveBeenCalled();
+  expect(titles()).not.toContain(A.name_ar);
+  expect(shownDates()).toEqual(DATES[A.field_id]);
+});
+
+it('does not unlock the next person’s run when the old request ends on the same field', async () => {
+  await visit();
+  fireEvent.click(prepare());
+  const old = backfills[A.field_id];
+  changePerson();
+  await settle();
+  expect(prepare()).toBeEnabled();
+  fireEvent.click(prepare());
+  const current = backfills[A.field_id];
+  expect(current).not.toBe(old);
+  await act(async () => { old.reject(new Error('previous owner error')); });
+  await settle();
+  expect(prepare()).toBeDisabled();
+  expect(titles()).not.toContain(A.name_ar);
+  await act(async () => { current.resolve({ jobs_scheduled: 1 }); });
+  await waitFor(() => expect(prepare()).toBeEnabled());
+});
+
+it('keeps the new layer dates when a pending backfill refresh returns for the previous layer', async () => {
+  await visit();
+  const key = pathOf(A.field_id, 'available-dates');
+  const pending: Array<(reply: unknown) => void> = [];
+  fireEvent.click(prepare());
+  answers[key] = () => new Promise(resolve => { pending.push(resolve); });
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  expect(pending).toHaveLength(2);
+  const picker = screen.getByTestId('indicator-switcher').querySelector('select')!;
+  const layer = picker.value === 'ndvi' ? 'ndmi' : 'ndvi';
+  answers[key] = async () => ({ dates: DATES[B.field_id] });
+  fireEvent.change(picker, { target: { value: layer } });
+  await waitFor(() => expect(shownDates()).toEqual(DATES[B.field_id]));
+  const stale = vi.fn(async () => ({ dates: DATES[A.field_id] }));
+  answers[key] = stale;
+  await act(async () => { pending.forEach(resolve => resolve({ dates: DATES[A.field_id] })); });
+  await waitFor(() => expect(prepare()).toBeEnabled());
+  expect(shownDates()).toEqual(DATES[B.field_id]);
+  expect(stale).not.toHaveBeenCalled();
+});
+
+it('does not announce a previous account’s process-date result or unlock a new request', async () => {
+  const finishes: Array<(data: unknown) => void> = [];
+  answers[pathOf(A.field_id, 'imagery/process-date')] = () => new Promise(done => finishes.push(done));
+  await visit();
+  pick(DATES[A.field_id][0]);
+  fireEvent.click(await screen.findByTestId('btn-process-date'));
+  changePerson();
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  pick(DATES[A.field_id][0]);
+  const button = await screen.findByTestId('btn-process-date');
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await act(async () => { finishes[0]({ reused_existing_job: true, status: 'already_ready' }); });
+  expect(titles()).not.toContain('جاهز');
+  expect(button).toBeDisabled();
+  await act(async () => { finishes[1]({}); });
+  expect(button).toBeEnabled();
+});
+
+it('removes the previous scene immediately when the indicator changes, without scheduling it', async () => {
+  await visit();
+  pick(DATES[A.field_id][0]);
+  expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+  const picker = screen.getByTestId('indicator-switcher').querySelector('select')!;
+  datesHeld = {};
+  fireEvent.change(picker, { target: { value: picker.value === 'ndvi' ? 'ndmi' : 'ndvi' } });
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+  expect(shownDates()).toEqual([]);
+  expect(kongApi.post).not.toHaveBeenCalledWith(pathOf(A.field_id, 'imagery/process-date'), expect.anything());
+});
+
+it('offers a provider-only scene for explicit processing when the stored list is empty', async () => {
+  const previous = vi.mocked(kongApi.get).getMockImplementation()!;
+  vi.mocked(kongApi.get).mockImplementation(async (path, config) => {
+    if (path !== pathOf(A.field_id, 'available-dates')) return previous(path, config);
+    const provider = (config?.params as { include_provider?: boolean } | undefined)?.include_provider === true;
+    return { data: { dates: provider ? DATES[A.field_id].map(date => ({
+      date, has_cog: false, scene_id: `provider-${date}`, indices: [],
+    })) : [] } };
+  });
+  await visit();
+  const day = DATES[A.field_id][0];
+  pick(day);
+  await settle();
+  const button = screen.queryByTestId('btn-process-date');
+  expect(button).not.toBeNull();
+  const path = pathOf(A.field_id, 'imagery/process-date');
+  expect(kongApi.post).not.toHaveBeenCalledWith(path, expect.anything());
+  fireEvent.click(button!);
+  await settle();
+  expect(kongApi.post).toHaveBeenCalledWith(path, expect.objectContaining({
+    date: day, scene_id: `provider-${day}`,
+  }));
+});
+
+it('uses ndsi when explicitly processing a salinity scene', async () => {
+  await visit();
+  const picker = screen.getByTestId('indicator-switcher').querySelector('select')!;
+  fireEvent.change(picker, { target: { value: 'salinity' } });
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const day = DATES[A.field_id][0];
+  pick(day);
+  fireEvent.click(await screen.findByTestId('btn-process-date'));
+  await settle();
+  expect(kongApi.post).toHaveBeenCalledWith(
+    pathOf(A.field_id, 'imagery/process-date'), expect.objectContaining({ date: day, index: 'ndsi' }),
+  );
+});

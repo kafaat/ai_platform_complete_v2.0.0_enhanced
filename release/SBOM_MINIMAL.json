@@ -7945,7 +7945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9a402282954b3bc00583a7341be54c6a31423fd54ee20c5695f28e6225f71ab4"
+          "content": "d8b15746515398a2f0c39d58f2de7e4623e3727fd1b0649f0f893b6622ad2b9c"
         }
       ],
       "name": "frontend/src/sections/MapHub.fieldSwitch.test.tsx",
@@ -7955,7 +7955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f542f4bde9e89d4390360ea49ec2eac1a95cb787af1d37d33ee2d12480395c21"
+          "content": "4fe05d1d7e5f8ba6939b2b63d935fa7caf7889dfd8d993c60c910fb0518761b7"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",

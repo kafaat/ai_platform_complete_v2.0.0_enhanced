@@ -16278,8 +16278,10 @@
         "services/raster-service/db_persist.py",
         "services/raster-service/follow_up_runtime.py",
         "services/sahool-platform/api/imagery_automation.py",
+        "services/sahool-platform/api/routers/field_intelligence.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/market.py",
+        "services/sahool-platform/api/routers/regional_bulletin.py",
         "services/sahool-platform/api/routers/seasons.py"
       ],
       "code_writers": [
@@ -16718,6 +16720,7 @@
         "services/sahool-platform/api/routers/break_glass.py",
         "services/sahool-platform/api/routers/calibration.py",
         "services/sahool-platform/api/routers/crop_twin.py",
+        "services/sahool-platform/api/routers/devices.py",
         "services/sahool-platform/api/routers/drawing_features.py",
         "services/sahool-platform/api/routers/economics.py",
         "services/sahool-platform/api/routers/equipment.py",
@@ -16726,6 +16729,7 @@
         "services/sahool-platform/api/routers/farms.py",
         "services/sahool-platform/api/routers/field_ai_context.py",
         "services/sahool-platform/api/routers/field_completeness.py",
+        "services/sahool-platform/api/routers/field_intelligence.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/field_twin.py",
         "services/sahool-platform/api/routers/field_workspace_imagery.py",
@@ -20951,8 +20955,7 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_raster_read_pool.py",
-        "services/raster-service/test_single_scene_concurrent_pg.py",
-        "services/sahool-platform/api/routers/field_intelligence.py"
+        "services/raster-service/test_single_scene_concurrent_pg.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_element84_inventory_pg16.py",
@@ -24604,10 +24607,7 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [
-        "services/sahool-platform/api/routers/field_intelligence.py",
-        "services/sahool-platform/api/routers/regional_bulletin.py"
-      ],
+      "code_readers": [],
       "code_writers": [],
       "created_in": "v14_imagery_storage.sql",
       "has_tenant_id": true,
