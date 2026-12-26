@@ -165,6 +165,14 @@ def read_field_window(
             eff_t = wt * rasterio.Affine.scale(sx, sy)  # أفين المصفوفة المُخفَّضة
         if poly_lonlat:
             arr = mask_array_by_polygon(arr, eff_t, src.crs, poly_lonlat)
+            if cells:
+                # Edge cells whose centre is outside the field are no neighbours to measure
+                # against. By the boundary alone: unmeasured ground inside it stays a gap.
+                field = np.zeros(arr.shape, dtype="float32")
+                field = np.isfinite(mask_array_by_polygon(field, eff_t, src.crs, poly_lonlat))
+                if field.any():
+                    rows, cols = np.flatnonzero(field.any(1)), np.flatnonzero(field.any(0))
+                    arr = arr[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
         return arr, sx, sy
     except Exception:  # noqa: BLE001
         return None

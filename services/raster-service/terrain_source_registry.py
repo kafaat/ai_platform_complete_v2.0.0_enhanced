@@ -223,8 +223,9 @@ def _is_box(bbox: object) -> bool:
 
 
 def _opens(path: str) -> bool:
-    """Whether ``path`` is a georeferenced image. A yes is kept for that state of the file; a no is
-    asked again, or one moment without a free file handle would end terrain until a restart."""
+    """Whether ``path`` is a georeferenced image of heights in metres. A yes is kept for that
+    state of the file; a no is asked again, or one moment without a free file handle would end
+    terrain until a restart."""
     try:
         import rasterio
     except ImportError:  # nothing could be drawn from it here either
@@ -238,11 +239,17 @@ def _opens(path: str) -> bool:
 
 @lru_cache(maxsize=32)
 def _georeferenced(path: str, _mtime: int, _size: int) -> bool:
+    import numpy as np
     import rasterio
+    from terrain_analysis import dem_calibration
 
     with rasterio.open(path) as ds:
         if not (ds.count and ds.crs):
             raise ValueError(f"{path}: no georeferenced band")
+        # Every layer refuses such heights, so it serves none; a coarser source may.
+        if isinstance(refused := dem_calibration(ds, np.zeros(1)), dict):
+            logger.warning("terrain source %s: %s", path, refused["source"])
+            raise ValueError(f"{path}: {refused['source']}")
     return True
 
 

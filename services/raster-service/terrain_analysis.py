@@ -134,9 +134,13 @@ def _no_gradient_support_envelope() -> dict:
 _NOMINAL_PIXEL_TOLERANCE = 0.1
 
 
-# "m", "metres", "m a.s.l.", "metres above sea level", "m (EGM2008)": the datum may follow the unit.
-_METRES = re.compile(r"m(et(er|re)s?)?\.?(\s*(above\b.*|a\.?s\.?l\.?|\(.*\)))?")
-_NOT_DECLARED = {"unknown", "none", "n/a", "-"}
+# "m", "metres", "m a.s.l.", "metres above sea level", "m (EGM2008)": the datum may follow the unit,
+# and nothing else may: "m (feet)" and "m (x0.1)" are not metres.
+_DATUM = (
+    r"(a\.?m?\.?s\.?l\.?|msl|mean sea level|sea level|egm ?\d+|navd ?88|wgs ?84|geoid|ellipsoid)"
+)
+_METRES = re.compile(rf"m(et(er|re)s?)?\.?( ?\(?(above )?(the )?{_DATUM}( {_DATUM})?\)?)?")
+_NOT_DECLARED = {"unknown", "undefined", "none", "n/a", "-"}
 
 
 def dem_calibration(src, dem):
@@ -343,12 +347,6 @@ def compute_field_terrain(
             if isinstance(calibrated, dict):
                 return calibrated
             dem, vertical_unit = calibrated
-            # The cells at the edge whose centre is outside the field are no neighbours to measure
-            # against: kept, they left a small field without one slope.
-            inside = np.isfinite(dem)
-            if inside.any():
-                rows, cols = np.flatnonzero(inside.any(1)), np.flatnonzero(inside.any(0))
-                dem = dem[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
             preview_allowed = (
                 include_surface
                 and scale_x == scale_y == 1  # a thinned read holds samples, not the model's cells

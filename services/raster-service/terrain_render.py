@@ -231,7 +231,11 @@ def compute_field_contours(
                 b = transform_bounds("EPSG:4326", src_crs, *b)
             window = win_from_bounds(*b, transform=src.transform)
             # الجزء المقروء فعلاً، بخلايا كاملة: التحويل يصف الخلايا المقروءة لا النافذة المطلوبة.
-            window = whole_cells(window.intersection(Window(0, 0, src.width, src.height)))
+            try:
+                window = window.intersection(Window(0, 0, src.width, src.height))
+            except WindowError:
+                return {**empty, "source": "field-outside-dem"}
+            window = whole_cells(window)
             dem = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
             calibrated = dem_calibration(src, dem)
             if isinstance(calibrated, dict):
@@ -240,8 +244,6 @@ def compute_field_contours(
             wtransform = src.window_transform(window)
             if poly:  # قصّ على مضلّع الحقل (لا كنتور خارج الحدّ)
                 dem = mask_array_by_polygon(dem, wtransform, src_crs, poly)
-    except WindowError:
-        return {**empty, "source": "field-outside-dem"}
     except Exception:  # noqa: BLE001
         return {**empty, "source": "dem-read-failed"}
 

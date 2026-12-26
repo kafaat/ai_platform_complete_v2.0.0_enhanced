@@ -148,14 +148,30 @@ def test_web_mercator_is_measured_on_the_ground(tmp_path, slope):
 
 @pytest.mark.parametrize(
     ("unit", "said"),
-    [(u, "m") for u in ("m", "Meters", "m.", "m a.s.l.", "metres above sea level", "m (EGM2008)")]
-    + [("unknown", None), ("None", None)],
+    [
+        (u, "m")
+        for u in (
+            "m",
+            "Meters",
+            "m.",
+            "m a.s.l.",
+            "m amsl",
+            "metres above mean sea level",
+            "m (EGM2008)",
+        )
+    ]
+    + [("m above EGM96 geoid", "m"), ("m above the WGS84 ellipsoid", "m")]
+    + [(u, None) for u in ("unknown", "None", "undefined", "N/A")],
 )
 def test_a_metre_is_read_with_its_datum_and_no_unit_is_not_a_wrong_one(tmp_path, slope, unit, said):
     assert ask(*model(tmp_path / "d.tif", slope, unit=unit))["surface"]["vertical_unit"] == said
 
 
-@pytest.mark.parametrize("unit", ["ft", "dm", "mm", "m/s", "metric feet", "m*10", "DN"])
+@pytest.mark.parametrize(
+    "unit",
+    ["ft", "dm", "mm", "m/s", "metric feet", "m*10", "DN"]
+    + ["m (feet)", "m (US survey foot)", "m (dm)", "m (x0.1)", "m above datum, value in ft"],
+)
 def test_what_only_starts_like_a_metre_is_refused(tmp_path, slope, unit):
     path, _ = model(tmp_path / "d.tif", slope, unit=unit)
     assert ta.compute_slope_aspect(path)["source"] == "dem-vertical-unit-unsupported"
@@ -199,6 +215,35 @@ def test_a_field_of_two_or_three_cells_keeps_its_slope(tmp_path, cells):
     for col, row in SPOTS:
         slope_deg = ask(path, place(path, col, row, cells))["slope_deg"]
         assert slope_deg["mean"] == pytest.approx(16.7, abs=0.01), (col, row)
+
+
+def test_edge_cells_whose_centre_is_outside_are_left_out_on_every_side(tmp_path):
+    z = np.arange(400.0).reshape(20, 20)
+    path, _ = model(tmp_path / "d.tif", z)
+    with rasterio.open(path) as src:
+        # From 0.6 of a cell past the lines 4, 5 to 0.4 past the lines 12, 14: no centre is held.
+        corners = [
+            src.transform * at for at in ((4.6, 5.6), (12.4, 5.6), (12.4, 14.4), (4.6, 14.4))
+        ]
+        lons, lats = transform(src.crs, "EPSG:4326", *zip(*corners, strict=True))
+    ring = [list(at) for at in zip(lons, lats, strict=True)]
+    rows = ask(path, ring + ring[:1])["surface"]["rows_m"]
+    assert np.array_equal(rows, z[6:14, 5:12])
+
+
+@pytest.mark.parametrize("lost", ["east half", "north row", "west column", "south-east"])
+def test_unmeasured_ground_at_the_edge_stays_a_gap(tmp_path, lost):
+    z = np.arange(400.0).reshape(20, 20)
+    at = {
+        "east half": np.s_[:, 10:],
+        "north row": np.s_[0],
+        "west column": np.s_[:, 0],
+        "south-east": np.s_[15:, 15:],
+    }
+    z[at[lost]] = np.nan
+    rows = ask(*model(tmp_path / "d.tif", z))["surface"]["rows_m"]
+    assert (len(rows), len(rows[0])) == (20, 20)
+    assert np.array_equal([[v is None for v in row] for row in rows], np.isnan(z))
 
 
 def test_the_window_is_the_models_own_cells(tmp_path):
@@ -266,6 +311,13 @@ def test_a_contour_lies_where_its_height_is(tmp_path, col):
         xs, ys = transform("EPSG:4326", src.crs, lons, lats)
         cols = [(~src.transform * at)[0] for at in zip(xs, ys, strict=True)]
     assert cols == pytest.approx([15.5] * len(cols), abs=0.01)
+
+
+def test_contours_do_not_call_a_covered_field_outside(tmp_path, slope):
+    """A model stored from its south edge is not read, but the field does lie on it."""
+    assert (
+        levels(*geographic(tmp_path / "d.tif", slope, flip=(1, -1)))["source"] == "dem-read-failed"
+    )
 
 
 def test_contours_of_a_field_beside_the_model_say_so(tmp_path, slope):

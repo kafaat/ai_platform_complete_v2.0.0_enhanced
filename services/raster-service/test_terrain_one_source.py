@@ -26,7 +26,7 @@ CENTRE = (45.009, 15.509)
 WORLD = [-180.0, -85.0, 180.0, 85.0]
 
 
-def dem(path, box=AREA, step=3.0):
+def dem(path, box=AREA, step=3.0, unit=None):
     n = 60
     res = (box[2] - box[0]) / n
     rows, cols = np.mgrid[0:n, 0:n]
@@ -42,6 +42,7 @@ def dem(path, box=AREA, step=3.0):
         transform=from_origin(box[0], box[3], res, res),
     ) as ds:
         ds.write((1200 + rows * step + cols).astype("float32"), 1)
+        ds.units = (unit,)
     return str(path)
 
 
@@ -164,6 +165,15 @@ def test_an_image_that_says_no_place_is_not_called_configured(registry, tmp_path
         ds.write(np.ones((8, 8), "float32"), 1)
     registry(glo30(str(nowhere)))
     assert answers() == all_are(False)
+
+
+def test_a_model_not_in_metres_is_not_called_configured(registry, tmp_path):
+    """Every layer refuses it, so neither status nor TileJSON may promise one."""
+    registry(glo30(dem(tmp_path / "a.tif", unit="ft")))
+    assert answers() == all_are(False)
+    assert asyncio.run(tt.terrain_status())["reason"] == "terrain_source_not_servable"
+    registry(glo30(dem(tmp_path / "b.tif", unit="m")), fine(dem(tmp_path / "c.tif", unit="ft")))
+    assert answers() == all_are(True)
 
 
 def test_a_moment_without_file_handles_does_not_end_terrain(registry, tmp_path, monkeypatch):
