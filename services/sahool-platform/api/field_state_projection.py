@@ -34,6 +34,7 @@ from .canonical_water_stress import (
     stale_ledger_water_stress,
     water_stress_spectral_inputs,
 )
+from .evidence_policy import DEFAULT_MAX_NDVI_AGE_DAYS
 from .feature_registry import is_enabled
 from .field_operational_state import resolve_field_state
 from .field_readiness import compute_field_readiness
@@ -993,6 +994,16 @@ async def recompute_field_state(
             state["water"] = water
             # ETc-dual canonical (إغلاق خلف feature flag، default off): العلم off ⇒ single كما
             # هو؛ on + مدخلات ⇒ etc من النهج المزدوج بنفس ET0 الكنسيّ؛ on + نقص ⇒ single + سبب.
+            # A recent scene does not refresh an older or undated NDVI measurement.
+            # Without a current observation, the existing FAO-56 engine uses crop age.
+            observed_on = fresh.get("ndvi_date")
+            ndvi_for_dual = (
+                fresh.get("ndvi_mean")
+                if isinstance(observed_on, date)
+                and not isinstance(observed_on, datetime)
+                and 0 <= (as_of - observed_on).days <= DEFAULT_MAX_NDVI_AGE_DAYS
+                else None
+            )
             _apply_canonical_etc_dual(
                 water,
                 crop_id,
@@ -1000,7 +1011,7 @@ async def recompute_field_state(
                 et0_mm,
                 dual_weather_payload,
                 field_lat,
-                fresh.get("ndvi_mean"),
+                ndvi_for_dual,
                 day_of_year=as_of.timetuple().tm_yday,
             )
             # الملوحة الكنسيّة (H5-residual، خلف feature flag، default off): الملوحة قرار
