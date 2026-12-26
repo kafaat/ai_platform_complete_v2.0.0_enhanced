@@ -588,10 +588,13 @@ class _RainChainChanged(Exception):
 def _water_deficit_dedup_key(tenant_id: object, field_id: str, day: object, result: dict) -> str:
     """W2-02: one decision.water_deficit event per field and day — but a blocked outcome
     (``blocked:lineage_missing`` …) keeps its own key, so a later hourly run whose candidate
-    is recorded is not dropped by ON CONFLICT behind the morning's block."""
+    is recorded is not dropped by ON CONFLICT behind the morning's block. A recorded proposal has
+    the key of its decision: a balance that moved is proposed again on the same day."""
     key = f"water-deficit:{tenant_id}:{field_id}:{day}"
     status = str(result.get("status") or "")
-    return f"{key}:{status}" if status.startswith("blocked") else key
+    if status.startswith("blocked"):
+        return f"{key}:{status}"
+    return f"{key}:{result['decision_id']}" if "ledger_version" in result else key
 
 
 async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> int:
@@ -1157,9 +1160,13 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             continue  # الإنسان سيّد الدفتر — كُتِب القيد بعد قراءتنا.
                         processed += 1
                     # Governed bridge: candidate creation is deterministic and default-off.
-                    from api.water_decision_bridge import bridge_enabled, process_water_deficit
+                    from api.water_decision_bridge import (
+                        bridge_enabled,
+                        last_proposal,
+                        process_water_deficit,
+                    )
 
-                    applied_hold = None
+                    applied_hold = previous = None
                     if bridge_enabled():
                         # A person may have corrected the row since it was stored above. Any write
                         # changes its ``xmin``: the figures held here are then no longer the row's,
@@ -1190,7 +1197,14 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                 conn, field_id, entry
                             )
                             applied_hold = await applied_water_hold(conn, field_id, applied_status)
-                        # A correction made while the service below is being asked is not seen here.
+                            previous = await last_proposal(
+                                conn,
+                                tenant_id=str(row["tenant_id"]),
+                                field_id=field_id,
+                                ledger_date=today,
+                            )
+                        # A correction made while the service below is being asked is not seen here;
+                        # the version the proposal keeps is compared before its depth is executed.
                         entry = {**entry, "applied_water_status": applied_status}
                     bridge_result = await process_water_deficit(
                         tenant_id=str(row["tenant_id"]),
@@ -1205,8 +1219,13 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         # W2-02: the season's crop and cultivar for the AC-1 lineage.
                         crop=row["field_crop"],
                         cultivar_id=row["cultivar"],
+                        previous=previous,
                     )
-                    if bridge_result.get("status") not in {"disabled", "below_threshold"}:
+                    if bridge_result.get("status") not in {
+                        "disabled",
+                        "below_threshold",
+                        "already_proposed",
+                    }:
                         async with conn.transaction():
                             await _set_tenant(conn, row["tenant_id"])
                             await conn.execute(

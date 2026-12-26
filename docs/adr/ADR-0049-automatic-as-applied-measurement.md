@@ -101,8 +101,8 @@ The first version could book the wrong water, and the same water twice, as measu
   - Released by booking, or by a ledger day that is an **anchor**: its balance does not rest on the
     days before it, and today's balance rests on it. A worker's anchor releases water that ended on a
     day before it (opened + 30 min when no CLOSE is confirmed). A person's releases water that ended
-    by its day **and** before it was stated: an entry may be dated tomorrow, and water between the two
-    is not in it. `created_at` is that time. The same depletion sent again, as an outbox does, does
+    by its day **and** before it was stated: an entry may be dated tomorrow (no later: the ledger
+    refuses a figure of a later day), and water between the two is not in it. `created_at` is that time. The same depletion sent again, as an outbox does, does
     not move it. An anchor is:
     - a bootstrap row, or a zero **of the worker** (an upper bound of zero is exact), unless its own
       inputs show that it was computed from another start or it rests on an unknown one;
@@ -188,7 +188,7 @@ The first version could book the wrong water, and the same water twice, as measu
       holding all their water at the switch, 5 of them wrongly. This rule states 21 and the broad one
       6, none wrongly.
     - **What still needs a new balance:** an older balance with irrigation on its day whose order was
-      not kept; irrigation reported after a person's balance of that day, or onto an older balance on
+      not kept; irrigation or rain reported after a person's balance of that day or after a balance dated ahead of it, or irrigation onto an older balance on
       a computed day; water that came after a balance and that no computed day holds (unmeasured, not
       booked, or a farm record); a day computed from estimates over a day whose own balance was later
       withdrawn; a computed day whose capacity, ETc or rain was not stored, when the days before it

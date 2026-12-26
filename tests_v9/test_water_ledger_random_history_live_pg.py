@@ -1506,6 +1506,40 @@ async def test_archive_rain_reaches_today_over_a_skipped_day_in_the_same_pass(
             await live.forget(field)
 
 
+async def test_a_balance_corrected_while_the_archive_answers_is_in_the_rebuilt_days(monkeypatch):
+    """The worker waits for the weather outside its transaction. The days it rebuilds then start
+    from what a person has said meanwhile, not from what it read before it asked."""
+    from api import weather_service_client as weather
+
+    async with Live(monkeypatch) as live:
+        field = Rain(live, 25.0, 0.0, 4, True)
+        archive, said = weather.get_weather_historical, []
+
+        async def slow(*args, **kwargs):
+            if not said:
+                said.append(field.first + _DAY)
+                field.model.stated[said[0]] = (12.0, field.now)
+                await field.post(said[0], depletion_mm=12.0)
+            return await archive(*args, **kwargs)
+
+        try:
+            await field.run()
+            before = (await field.rows())[field.first + 2 * _DAY]["depletion_mm"]
+            monkeypatch.setattr(weather, "get_weather_historical", slow)
+            field.now = field.midnight(4) + 60 * _MIN
+            await live.set_clock(field)
+            await field.worker()
+            assert said, "the archive was not asked"
+            rows = await field.rows()
+            rained = rows[field.first + 2 * _DAY]
+            assert rained["depletion_mm"] == pytest.approx(12.0 + rained["etc_mm"], abs=0.02)
+            assert rained["depletion_mm"] != pytest.approx(before, abs=1)
+            _status, _held, off = await field.reads()
+            assert abs(off) <= _ROUNDING_MM, off
+        finally:
+            await live.forget(field)
+
+
 class Upgraded(Older):
     """The platform is upgraded at 20:00 of the last day, whose total a person gave at 12:00."""
 

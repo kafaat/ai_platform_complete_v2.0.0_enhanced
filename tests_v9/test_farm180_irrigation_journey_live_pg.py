@@ -26,6 +26,7 @@ FARM180_JOURNEY_CERTIFICATION_REQUIRED=1 turns every skip into a failure.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import functools
 import json
@@ -1006,6 +1007,15 @@ async def test_the_product_turns_the_advised_net_depth_into_gross_volume(farm):
     path = f"/api/v1/fields/{farm.fields['A']}/irrigation-recommendation"
     body = {"submit_to_decision": True, "manual_execution": declared}
     headers = {"Authorization": f"Bearer {farm.token('agronomist', farm.tenant)}"}
+    # Water a person stated for tomorrow, before its balance is known: no full dose on top of it.
+    await _stated(farm, days_ago=-1, irrigation_mm=60.0)
+    response = await farm.platform.post(path, json=body, headers=headers)
+    assert (response.status_code, "manual_canonical_water" in response.text) == (409, True)
+    await farm._planted(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
+        farm.fields["A"],
+        _today(),
+    )
     response = await farm.platform.post(path, json=body, headers=headers)
     if response.status_code == 500:
         raise GapStillOpen(response.text)
@@ -1687,3 +1697,823 @@ async def test_a_zone_can_be_irrigated_but_never_settled(farm):
     _, alone = await farm.prepared("C", mm=0.3, opened=noon, zones=[zone])
     refused = await farm.execute("C", alone, zone=zone, expect=409)
     assert "target_zone_mismatch" in json.dumps(refused)
+
+
+# ── 11. the deficit the platform proposes by itself, and the ledger row it was read from ─────
+async def _ledger_ages(farm):
+    """Time passes: what a person stated is older than the next decision."""
+    await farm._planted(
+        "UPDATE water_ledger SET created_at = created_at - interval '1 hour',"
+        " updated_at = updated_at - interval '1 hour' WHERE tenant_id = $1::uuid",
+        farm.tenant,
+    )
+
+
+async def _proposals(farm, key="A") -> list[dict]:
+    """What the daily worker's bridge proposed for the field, oldest first."""
+    rows = await farm.admin.fetch(
+        "SELECT payload FROM events WHERE tenant_id = $1::uuid AND entity_id = $2"
+        " AND event_type = 'decision.water_deficit' ORDER BY occurred_at",
+        farm.tenant,
+        farm.fields[key],
+    )
+    return [json.loads(row["payload"]) for row in rows]
+
+
+async def _worker_proposes(farm, key="A", policy="water-deficit.v1") -> dict:
+    """One pass of the real worker with the bridge on; the field's newest proposal."""
+    from api.phase_runtime_workers import run_water_ledger_once
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("WATER_DEFICIT_POLICY_VERSION", policy)
+        mp.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "true")
+        mp.setenv("WATER_DEFICIT_DECISION_THRESHOLD_MM", "1")
+        assert await run_water_ledger_once(farm.jobs_pool) > 0
+    newest = (await _proposals(farm, key))[-1]
+    assert newest["status"] == "candidate_created", newest
+    return newest
+
+
+async def _authorized_proposal(farm, key="A", **worker) -> dict:
+    """The bridge's proposal, approved, planned and authorized by people."""
+    decision = (await _worker_proposes(farm, key, **worker))["decision_id"]
+    now = dt.datetime.now(UTC)
+    return await farm.authorize(
+        key,
+        decision,
+        await farm.review(decision),
+        mm=A_DOSE_MM,
+        start=now - MIN,
+        end=now + HOUR,
+    )
+
+
+async def _row(farm, sql, key="A", days_ago=0):
+    """A change of the field's day that is not made through the platform's own routes."""
+    await farm._planted(
+        f"UPDATE water_ledger SET {sql} WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields[key],
+        _today() - dt.timedelta(days=days_ago),
+    )
+
+
+async def _stated(farm, key="A", days_ago=0, **entry):
+    """A person's entry on the field's day, through the platform's route."""
+    day = (_today() - dt.timedelta(days=days_ago)).isoformat()
+    path = f"/api/v1/fields/{farm.fields[key]}/water-ledger"
+    await farm.call("operator", "POST", path, {"ledger_date": day, **entry})
+
+
+async def _hold(farm) -> list[tuple[str, str]]:
+    from api.water_ledger_auto import applied_water_facts
+
+    async with farm.jobs_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT set_config('app.current_tenant', $1, true)", farm.tenant)
+        facts = await applied_water_facts(conn, farm.fields["A"])
+    reasons = (facts["applied_water_hold"] or {"reasons": []})["reasons"]
+    return [(reason["code"], reason["ledger_date"]) for reason in reasons]
+
+
+@pytest.mark.parametrize("computed", [False, True])
+async def test_rain_on_a_day_a_later_balance_was_stated_before_holds_the_field(farm, computed):
+    """Tomorrow's balance, stated this morning, does not know what fell this evening."""
+    today = _today().isoformat()
+    await farm._planted("DELETE FROM water_ledger WHERE tenant_id = $1::uuid", farm.tenant)
+    await _stated(farm, days_ago=1, depletion_mm=55)
+    if computed:
+        await farm.next_morning()
+    await _stated(farm, days_ago=-1, depletion_mm=60)
+    assert await _hold(farm) == []
+    await _stated(farm, rain_mm=60)
+    await farm.next_morning()
+    assert await _hold(farm) == [("rain_not_in_balance", today)]
+    await _stated(farm, days_ago=-1, depletion_mm=5)
+    assert await _hold(farm) == []
+
+
+async def test_rain_stated_after_a_balance_holds_the_field_until_a_new_one(farm):
+    """The next day starts from the balance alone, so rain put on its day later is in no figure."""
+
+    async def hold():
+        return await _hold(farm)
+
+    yesterday = (_today() - dt.timedelta(days=1)).isoformat()
+    await farm._planted("DELETE FROM water_ledger WHERE tenant_id = $1::uuid", farm.tenant)
+    await _stated(
+        farm, days_ago=1, depletion_mm=40, rain_mm=5
+    )  # said together: the balance knew it
+    await farm.next_morning()
+    before = (await farm.ledger("A", 0))["depletion_mm"]
+    assert "rain_reported_after_balance" not in {code for code, _day in await hold()}
+    await _stated(farm, days_ago=1, rain_mm=30)
+    await farm.next_morning()
+    assert (await farm.ledger("A", 0))["depletion_mm"] == before  # counted by nobody
+    assert ("rain_reported_after_balance", yesterday) in await hold()
+    await _stated(farm, depletion_mm=20)
+    assert await hold() == []
+
+
+def _named(answer) -> tuple[str, str]:
+    """The name of a refusal and its words for a person."""
+    assert set(answer["detail"]) >= {"code", "message_ar"}, answer
+    return answer["detail"]["code"], answer["detail"]["message_ar"]
+
+
+async def _decision_db(farm, sql, *args):
+    conn = await asyncpg.connect(farm.decision_dsn)
+    try:
+        async with conn.transaction():
+            await conn.execute("SET LOCAL session_replication_role = replica")
+            assert (await conn.execute(sql, *args)).endswith(" 1")
+    finally:
+        await conn.close()
+
+
+async def test_a_proposal_runs_only_while_its_ledger_row_is_the_one_it_was_read_from(farm):
+    """Every way the row can stop being that one refuses by its own name, with nothing reserved
+    and nothing sent. Put back, with only rounding and a label changed, the same request runs."""
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    req = await _authorized_proposal(farm)
+    role = await farm.app_pool.fetchval("SELECT current_user")
+    kept = json.dumps((await _decision_value(farm, req["decision_id"])).get("ledger_version"))
+
+    async def refused(code, expect=409):
+        name, words = _named(await farm.execute("A", req, expect=expect))
+        assert name == code and any("\u0600" <= c <= "\u06ff" for c in words), (name, words)
+        assert await farm.held_rows() == 0 and await farm.dispatch() == 0
+
+    async def version_is(value):
+        await _decision_db(
+            farm,
+            "UPDATE decision_record SET decision_value = CASE WHEN $2::jsonb IS NULL"
+            " THEN decision_value - 'ledger_version'"
+            " ELSE decision_value || jsonb_build_object('ledger_version', $2::jsonb) END"
+            " WHERE decision_id = $1",
+            req["decision_id"],
+            value,
+        )
+
+    for change, back, code in (
+        (
+            "depletion_mm = depletion_mm - 5, deficit_mm = deficit_mm - 5",
+            "depletion_mm = depletion_mm + 5, deficit_mm = deficit_mm + 5",
+            "water_ledger_row_changed",
+        ),
+        ("raw_mm = raw_mm - 1", "raw_mm = raw_mm + 1", "water_ledger_row_changed"),
+        ("taw_mm = taw_mm + 1", "taw_mm = taw_mm - 1", "water_ledger_row_changed"),
+        (
+            "confidence = confidence / 2",
+            "confidence = confidence * 2",
+            "water_ledger_row_changed",
+        ),
+        (
+            "decision = replace(decision, 'irrigation_unobserved', 'irrigation_volume_untracked')",
+            "decision = replace(decision, 'irrigation_volume_untracked', 'irrigation_unobserved')",
+            "water_ledger_row_changed",
+        ),
+        (
+            f"tenant_id = '{farm.other}'",
+            f"tenant_id = '{farm.tenant}'",
+            "water_ledger_row_not_found",
+        ),
+    ):
+        await _row(farm, change)
+        await refused(code)
+        await _row(farm, back)
+    # Gone altogether: only the next pass of the worker would write the day again.
+    await _row(farm, "ledger_date = ledger_date - 300")
+    await refused("water_ledger_row_not_found")
+    await _row(farm, "ledger_date = ledger_date + 300", days_ago=300)
+    # The day before it changed and this one was not recomputed: it is known to be wrong, though its
+    # own figures are the same.
+    await _row(farm, "depletion_mm = depletion_mm + 3", days_ago=1)
+    answer = await farm.execute("A", req, expect=409)
+    assert _named(answer)[0] == "water_ledger_day_held"
+    reasons = answer["detail"]["applied_water_hold"]["reasons"]
+    assert "ledger_day_not_recomputed" in {reason["code"] for reason in reasons}, reasons
+    assert await farm.held_rows() == 0 and await farm.dispatch() == 0
+    await _row(farm, "depletion_mm = depletion_mm - 3", days_ago=1)
+    # A later day, stated before the decision, needs less water than the proposal gives.
+    await farm._planted(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, deficit_mm,"
+        " created_by, created_at, updated_at) SELECT tenant_id, field_id, ledger_date + 1, 1, 0,"
+        " 'farm180-operator', now() - interval '1 day', now() - interval '1 day'"
+        " FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields["A"],
+        _today(),
+    )
+    await refused("water_ledger_balance_ahead")
+    # Water stated for tomorrow before the decision, which no balance holds.
+    for figure in ("irrigation_mm", "rain_mm"):
+        await _row(farm, f"depletion_mm = NULL, deficit_mm = NULL, {figure} = 60", days_ago=-1)
+        await refused("water_ledger_water_ahead")
+        await _row(farm, f"{figure} = 0", days_ago=-1)
+    # A dry balance for tomorrow, then rain put on the same day: the balance does not know it.
+    dry = "depletion_mm = 100, deficit_mm = 99, rain_mm = 60, rain_provenance = "
+    dry += "jsonb_build_object('stated_at', now())"
+    await _row(farm, dry, days_ago=-1)
+    await refused("water_ledger_day_held")
+    await _row(
+        farm,
+        "depletion_mm = NULL, deficit_mm = NULL, rain_mm = 0, rain_provenance = NULL",
+        days_ago=-1,
+    )
+    # Water with no balance on a day that is further off is a mistyped date, not tomorrow's water.
+    await farm._planted(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm, created_by,"
+        " created_at, updated_at) SELECT tenant_id, field_id, ledger_date + 2, 60,"
+        " 'farm180-operator', now() - interval '1 day', now() - interval '1 day'"
+        " FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields["A"],
+        _today(),
+    )
+    # Zero is how a person takes it back, and it stops nothing: the same request runs below.
+    # Could not look is not "unchanged".
+    await farm.admin.execute(f'REVOKE SELECT ON water_ledger FROM "{role}"')
+    try:
+        await refused("water_ledger_check_unavailable", expect=503)
+    finally:
+        await farm.admin.execute(f'GRANT SELECT ON water_ledger TO "{role}"')
+    # A decision made before proposals kept their row's version, and one whose version was edited.
+    await version_is(None)
+    await refused("water_ledger_version_missing")
+    await version_is(kept.replace('"field_id": "', '"field_id": "x'))
+    await refused("water_ledger_version_missing")
+    await version_is(kept)
+
+    await _row(
+        farm,
+        "depletion_mm = depletion_mm + 0.01, deficit_mm = deficit_mm + 0.01, updated_at = now(),"
+        " stage = 'other', decision = decision || ';depletion_fraction_default'",
+    )
+    answer = await farm.execute("A", req)
+    assert answer["water_reservation"]["reservation_ids"] and await farm.held_rows() > 0
+    path, body, person = req["steps"][-1]
+    # The command exists: who asks again learns so, whatever became of the row since.
+    await _row(farm, "depletion_mm = 1, deficit_mm = 0")
+    assert (await farm.call(person, "POST", path, body))["replay"] is True
+    again = await farm.call(
+        person, "POST", path, {**body, "idempotency_key": "another"}, expect=409
+    )
+    assert "execution_request_already_exists" in json.dumps(again), again
+    assert await farm.dispatch() == 1
+
+
+async def _decision_value(farm, decision_id) -> dict:
+    conn = await asyncpg.connect(farm.decision_dsn)
+    try:
+        return json.loads(
+            await conn.fetchval(
+                "SELECT decision_value::text FROM decision_record WHERE decision_id = $1",
+                decision_id,
+            )
+        )
+    finally:
+        await conn.close()
+
+
+async def test_a_persons_correction_stops_the_old_proposal_and_brings_a_new_one(farm):
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    old = await _authorized_proposal(farm)
+    # The same balance, rounding aside, is the same proposal: no second one for a person to read.
+    await _row(farm, "depletion_mm = depletion_mm + 0.005", days_ago=1)
+    await _worker_proposes(farm)
+    assert len(await _proposals(farm)) == 1
+
+    # A person states yesterday's balance and changes nothing: today's figures stand, yet the
+    # proposal did not know the statement.
+    await _stated(farm, days_ago=1, depletion_mm=64.005, decision="seen at noon")
+    code, _ = _named(await farm.execute("A", old, expect=409))
+    assert code == "field_water_stated_since"
+    # Then it is corrected, which the days after it follow at once.
+    await _stated(farm, days_ago=1, depletion_mm=50)
+    code, _ = _named(await farm.execute("A", old, expect=409))
+    assert code == "water_ledger_row_changed"
+    # The next pass proposes the smaller deficit.
+    new = await _worker_proposes(farm)
+    assert new["decision_id"] != old["decision_id"] and len(await _proposals(farm)) == 2
+    code, _ = _named(await farm.execute("A", old, expect=409))
+    assert code == "water_ledger_row_changed"
+    # It came within a minute of the statement, which it cannot be proven to have known. So the
+    # pass after it proposes once more, though the balance is the same.
+    await _ledger_ages(farm)
+    await farm._planted(
+        "UPDATE events SET occurred_at = occurred_at - interval '1 hour'"
+        " WHERE tenant_id = $1::uuid AND event_type = 'decision.water_deficit'",
+        farm.tenant,
+    )
+    third = await _authorized_proposal(farm)
+    values = [await _decision_value(farm, d) for d in (new["decision_id"], third["decision_id"])]
+    assert third["decision_id"] not in (old["decision_id"], new["decision_id"])
+    assert values[0]["ledger_version"]["digest"] == values[1]["ledger_version"]["digest"]
+    assert await farm.held_rows() == 0
+    assert (await farm.execute("A", third))["water_reservation"]["reservation_ids"]
+    code, _ = _named(await farm.execute("A", old, expect=409))
+    assert code == "water_ledger_row_changed"
+
+    # A balance stated for today is the person's day: the worker proposes nothing on it.
+    await _stated(farm, "C", depletion_mm=30)
+    held = len(await _proposals(farm, "C"))
+    await _worker_proposes(farm)
+    assert len(await _proposals(farm, "C")) == held
+
+
+@pytest.mark.parametrize("reserving", ["true", "false"])
+async def test_an_old_proposal_does_not_come_back_with_its_balance(farm, monkeypatch, reserving):
+    """The balance goes up and comes back: the first proposal holds the figures of the third. One
+    proposal of the day waters the field, whether or not water is reserved for it."""
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", reserving)
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+
+    async def at(yesterday):  # known an hour ago: no proposal is refused for the statement itself
+        await _stated(farm, days_ago=1, depletion_mm=yesterday)
+        await _ledger_ages(farm)
+        return await _authorized_proposal(farm)
+
+    first, second, third = await at(64), await at(67), await at(64)
+    fourth = await _authorized_proposal(farm, policy="another-policy")  # the balance stands still
+    assert len({req["decision_id"] for req in (first, second, third, fourth)}) == 4
+    for old, why in (
+        (first, "water_ledger_proposal_superseded"),
+        (second, "water_ledger_row_changed"),
+        (third, "water_ledger_proposal_superseded"),
+    ):
+        assert _named(await farm.execute("A", old, expect=409))[0] == why
+        assert await farm.held_rows() == 0
+    await farm.execute("A", fourth)
+    fifth = await _authorized_proposal(farm)
+    code, words = _named(await farm.execute("A", fifth, expect=409))
+    assert code == "water_ledger_day_already_requested" and "انتظِر" not in words
+    assert _named(await farm.execute("A", first, expect=409))[0] == (
+        "water_ledger_day_already_requested"
+    )
+    assert await farm.dispatch() == 1
+
+
+async def test_a_rejected_newest_proposal_is_no_promise_of_another(farm):
+    """The older one stays refused, and while the balance stands still nothing new is proposed."""
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    old = await _authorized_proposal(farm)
+    newest = await _worker_proposes(farm, policy="another-policy")
+    await farm.review(newest["decision_id"], action="reject")
+    code, words = _named(await farm.execute("A", old, expect=409))
+    assert code == "water_ledger_proposal_superseded" and "انتظِر" not in words
+    assert "وقد لا يصدر اقتراحٌ آخر" in words
+    held = len(await _proposals(farm))
+    await _worker_proposes(farm, policy="another-policy")
+    assert len(await _proposals(farm)) == held
+
+
+@pytest.mark.parametrize("reserving", ["true", "false"])
+async def test_a_refusal_met_after_the_check_has_its_words_too(farm, monkeypatch, reserving):
+    """A newer proposal is recorded, or carried out, between the platform's check and the request:
+    decision-service alone sees it. What the late one held is given back."""
+    from api import decision_service_client
+
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", reserving)
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    late = await _authorized_proposal(farm)
+    ask, held = decision_service_client.create_execution_request, []
+
+    async def holding():
+        return await farm.admin.fetchval(
+            "SELECT count(*) FROM irrigation_resource_reservations"
+            " WHERE tenant_id = $1::uuid AND state = 'reserved'",
+            farm.tenant,
+        )
+
+    async def meanwhile(*args, **kwargs):
+        monkeypatch.setattr(decision_service_client, "create_execution_request", ask)
+        held.append(await holding())
+        newer = await _authorized_proposal(farm, policy="another-policy")
+        if reserving == "false":  # else the field's water is held for the late one
+            await farm.execute("A", newer)
+        return await ask(*args, **kwargs)
+
+    monkeypatch.setattr(decision_service_client, "create_execution_request", meanwhile)
+    code, words = _named(await farm.execute("A", late, expect=409))
+    assert (
+        code
+        == {
+            "true": "water_ledger_proposal_superseded",
+            "false": "water_ledger_day_already_requested",
+        }[reserving]
+    )
+    assert (held[0] > 0) is (reserving == "true") and await holding() == 0
+    assert "لم تحجز ماءً" not in words and "ما حجزته" in words
+
+
+async def test_a_task_is_checked_whatever_its_command_is_called(farm, monkeypatch):
+    """A person reads the whole task, not its command alone."""
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    req = await _authorized_proposal(farm)
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", "false")  # else none is taken
+    await _row(farm, "deficit_mm = deficit_mm - 5")
+    body = {
+        "dispatch_authorization_id": req["authorization_id"],
+        "execution_plan_id": req["plan_id"],
+        "decision_id": req["decision_id"],
+        "target_type": "task",
+        "target_id": req["device"],
+        "operation_type": req["operation"],
+        "command_payload": {
+            "instruction": "irrigate",
+            "max_irrigation_mm": 3,
+            "command": "close",
+            "field_id": farm.fields["A"],
+        },
+        "idempotency_key": "task",
+    }
+    path = f"/api/v1/dispatch-authorizations/{req['authorization_id']}/execute"
+    answer = await farm.call("operator", "POST", path, body, expect=409)
+    assert _named(answer)[0] == "water_ledger_row_changed"
+    assert await farm.held_rows() == 0
+    body |= {"target_type": "equipment", "idempotency_key": "valve"}
+    body["command_payload"] = {
+        "device_id": req["device"],
+        "command": "close",
+        "field_id": farm.fields["A"],
+    }
+    await farm.call("operator", "POST", path, body)
+
+
+async def test_a_refusal_does_not_deny_the_water_an_earlier_attempt_holds(farm, monkeypatch):
+    """The first attempt holds water and gets no answer: its request may exist, so it is kept."""
+    from api import decision_service_client
+    from fastapi import HTTPException
+
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    req = await _authorized_proposal(farm)
+
+    async def no_answer(*_args, **_kwargs):
+        raise HTTPException(502, "decision-service")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(decision_service_client, "create_execution_request", no_answer)
+        await farm.execute("A", req, expect=503)
+    held = await farm.held_rows()
+    assert held > 0
+    await _row(farm, "deficit_mm = deficit_mm - 5")
+    code, words = _named(await farm.execute("A", req, expect=409))
+    assert code == "water_ledger_row_changed" and await farm.held_rows() == held
+    assert "لم يُحجَز ماءٌ" not in words and "محاولةٌ سابقة" in words
+
+
+async def test_a_correction_being_written_is_waited_for(farm):
+    """The field's ledger is locked for the comparison, as it is for every correction."""
+    from api.water_ledger_compute import lock_field_ledger
+
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    req = await _authorized_proposal(farm)
+    person = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"])
+    try:
+        async with person.transaction():
+            await lock_field_ledger(person, farm.fields["A"])
+            await person.execute(
+                "UPDATE water_ledger SET deficit_mm = deficit_mm - 5"
+                " WHERE field_id = $1 AND ledger_date = $2",
+                farm.fields["A"],
+                _today(),
+            )
+            asked = asyncio.create_task(farm.execute("A", req, expect=409))
+            await asyncio.sleep(1)
+            assert not asked.done()
+    finally:
+        await person.close()
+    assert _named(await asked)[0] == "water_ledger_row_changed"
+
+
+async def test_the_comparison_is_of_one_tenant_one_field_and_one_plan(farm):
+    """Asked past the row security, and with versions that are whole but of something else."""
+    from api import water_decision_bridge as bridge
+    from api.irrigation_automatic_reservation import AutomaticReservationRefused
+    from api.water_ledger_compute import ledger_timezone
+
+    from shared import water_ledger_version as versions
+
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    req, other = await _authorized_proposal(farm), await _authorized_proposal(farm, "C")
+    plan = await bridge._ledger_plan(req["plan_id"], tenant_id=farm.tenant)
+
+    async def said(plan=plan, now=None):
+        async with farm.admin.transaction():
+            await farm.admin.execute(
+                "SELECT set_config('app.current_tenant', $1, true)", farm.tenant
+            )
+            try:
+                return await bridge._require_current_row(
+                    farm.admin,
+                    tenant_id=farm.tenant,
+                    authorization_id=req["authorization_id"],
+                    plan=plan,
+                    device_id=req["device"],
+                    now=now or dt.datetime.now(UTC),
+                )
+            except AutomaticReservationRefused as exc:
+                return exc.detail["code"]
+
+    version = plan["ledger_version"]
+    assert await said() == version["digest"]
+    for identity in ({"tenant_id": farm.other}, {"field_id": farm.fields["C"]}):
+        figures = version["figures"] | identity
+        whole = version | {"figures": figures, "digest": versions._digest(figures)}
+        assert versions.readable_version(whole)
+        assert await said(plan | {"ledger_version": whole}) == "water_ledger_version_missing"
+    # Row security would hide this row too; the question does not lean on it.
+    await _row(farm, f"tenant_id = '{farm.other}'")
+    assert await said() == "water_ledger_row_not_found"
+    await _row(farm, f"tenant_id = '{farm.tenant}'")
+    # A later balance that does not say what the field needs confirms nothing.
+    for deficit in ("NULL", "'NaN'"):
+        await farm._planted(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, deficit_mm,"
+            " created_by, created_at, updated_at) SELECT tenant_id, field_id, ledger_date + 1, 1,"
+            f" {deficit}, 'farm180-operator', now() - interval '1 day', now() - interval '1 day'"
+            " FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            farm.fields["A"],
+            _today(),
+        )
+        assert await said() == "water_ledger_balance_ahead"
+        assert await said(now=dt.datetime.now(UTC) + dt.timedelta(days=1)) == (
+            "water_ledger_later_balance"
+        )
+        await farm._planted(
+            "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
+            farm.fields["A"],
+            _today(),
+        )
+    # The next day, by its newest row: who stated what of it is another question (``created_at``).
+    figures, tomorrow = version["figures"], dt.datetime.now(UTC) + dt.timedelta(days=1)
+    lacks, raw = figures["deficit_mm"], figures["raw_mm"]
+    assert lacks > 1 and raw > 0
+    await farm._planted(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, created_by, created_at,"
+        " updated_at) SELECT tenant_id, field_id, ledger_date + 1, 'farm180-operator',"
+        " now() - interval '1 day', now() - interval '1 day'"
+        " FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields["A"],
+        _today(),
+    )
+    assert await said() == version["digest"]  # a day still ahead, with nothing to say
+    assert await said(now=tomorrow) == "water_ledger_later_day_open"
+    for depletion, deficit, its_raw, answer in (
+        (raw + lacks, lacks, raw, version["digest"]),
+        (raw + lacks, lacks, "NULL", version["digest"]),
+        (1, lacks, raw, "water_ledger_later_balance"),
+        (1, lacks, "NULL", "water_ledger_later_balance"),
+        (raw + lacks - 1, lacks, raw, "water_ledger_later_balance"),
+        (raw + lacks, lacks - 1, raw, "water_ledger_later_balance"),
+        (raw + lacks, lacks, raw + 5, "water_ledger_later_balance"),
+    ):
+        await farm._planted(
+            f"UPDATE water_ledger SET depletion_mm = {depletion}, deficit_mm = {deficit},"
+            f" raw_mm = {its_raw} WHERE field_id = $1 AND ledger_date > $2",
+            farm.fields["A"],
+            _today(),
+        )
+        assert await said(now=tomorrow) == answer, (depletion, deficit, its_raw)
+        ahead = answer.replace("later_balance", "balance_ahead")
+        assert await said() == ahead, (depletion, deficit, its_raw)
+    # A dry balance written for a day still ahead never speaks for the day that has begun.
+    await farm._planted(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, deficit_mm,"
+        " raw_mm, created_by, created_at, updated_at) SELECT tenant_id, field_id, ledger_date + 2,"
+        f" {raw + lacks}, {lacks}, {raw}, 'farm180-operator',"
+        " now() - interval '1 day', now() - interval '1 day'"
+        " FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields["A"],
+        _today(),
+    )
+    for its_figures, answer in (
+        ("depletion_mm = NULL, deficit_mm = NULL", "water_ledger_later_day_open"),
+        ("depletion_mm = 1, deficit_mm = 0", "water_ledger_later_balance"),
+        (f"depletion_mm = {raw + lacks}, deficit_mm = {lacks}", version["digest"]),
+    ):
+        await farm._planted(
+            f"UPDATE water_ledger SET {its_figures}, raw_mm = {raw}"
+            " WHERE field_id = $1 AND ledger_date = $2::date + 1",
+            farm.fields["A"],
+            _today(),
+        )
+        assert await said(now=tomorrow) == answer, its_figures
+    # A day begins at the field's midnight (Aden, three hours before UTC's).
+    await farm._planted(
+        "UPDATE water_ledger SET depletion_mm = NULL, deficit_mm = NULL"
+        " WHERE field_id = $1 AND ledger_date > $2",
+        farm.fields["A"],
+        _today(),
+    )
+    midnight = dt.datetime.combine(
+        _today() + dt.timedelta(days=1), dt.time(), ZoneInfo(ledger_timezone())
+    )
+    assert await said(now=midnight - dt.timedelta(minutes=1)) == version["digest"]
+    assert await said(now=midnight) == "water_ledger_later_day_open"
+    await farm._planted(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
+        farm.fields["A"],
+        _today(),
+    )
+    # An authorization of one proposal with the plan of another: the owner names the mistake.
+    await _row(farm, "deficit_mm = deficit_mm - 5", "C")
+    mixed = {**req, "plan_id": other["plan_id"], "decision_id": other["decision_id"]}
+    answer = await farm.execute("A", mixed, expect=409)
+    assert "execution_plan_id_mismatch" in json.dumps(answer), answer
+
+
+@pytest.mark.parametrize("figure", ["NaN", "Infinity"])
+async def test_a_figure_that_is_no_number_is_refused_by_name(farm, figure):
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    req = await _authorized_proposal(farm)
+    for column in ("deficit_mm", "depletion_mm", "confidence"):
+        kept = await farm.admin.fetchval(
+            f"SELECT {column} FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            farm.fields["A"],
+            _today(),
+        )
+        await _row(farm, f"{column} = '{figure}'")
+        code, words = _named(await farm.execute("A", req, expect=409))
+        assert code == "water_ledger_row_unreadable" and words, column
+        assert await farm.held_rows() == 0
+        await _row(farm, f"{column} = {kept!r}")
+    await farm.execute("A", req)
+
+
+async def test_decision_service_asks_for_the_platforms_word_and_never_for_a_close(farm):
+    """The routes of decision-service, called without the platform: no opening of such a decision
+    is requested on the caller's word, nor on another version's. A CLOSE always is."""
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    await _ledger_ages(farm)
+    req = await _authorized_proposal(farm)
+    value = await _decision_value(farm, req["decision_id"])
+    digest = (value.get("ledger_version") or {}).get("digest")
+    path = f"/v1/dispatch-authorizations/{req['authorization_id']}/execute"
+
+    def body(verb):
+        payload = {"execution_plan_id": req["plan_id"]}
+        if verb == "open":
+            payload["duration_sec"] = 600
+        return {
+            "dispatch_authorization_id": req["authorization_id"],
+            "execution_plan_id": req["plan_id"],
+            "decision_id": req["decision_id"],
+            "target_type": "equipment",
+            "target_id": req["device"],
+            "operation_type": "irrigation",
+            "command_payload": {
+                "device_id": req["device"],
+                "command": verb,
+                "field_id": farm.fields["A"],
+                "payload": payload,
+            },
+            "idempotency_key": f"direct-{verb}",
+        }
+
+    async def asked(verb="open", said=None, *, key=None, service="sahool-platform", signed=None):
+        query = "" if said is None else f"?ledger_version={said}"
+        headers = {"X-Tenant-Id": farm.tenant, "X-Requested-By": "someone"}
+        if key:
+            headers |= tenant_assertion_headers(
+                key=key,
+                key_id="current",
+                service=service,
+                tenant_id=farm.tenant,
+                method="POST",
+                path=path + (query if signed is None else f"?ledger_version={signed}"),
+            )
+        answer = await farm.http.post(path + query, json=body(verb), headers=headers)
+        return answer.status_code, answer.json().get("detail")
+
+    token = os.environ["DECISION_SERVICE_TOKEN"]
+    assert await asked() == (409, "water_ledger_check_required")
+    assert await asked(said=digest) == (403, "water_ledger_check_invalid")
+    assert await asked(said=digest, key="k" * 48) == (403, "water_ledger_check_invalid")
+    assert await asked(said=digest, key=token, service="edge") == (
+        403,
+        "water_ledger_check_invalid",
+    )
+    assert await asked(said=digest, key=token, signed="0" * 64) == (
+        403,
+        "water_ledger_check_invalid",
+    )
+    assert await asked(said="0" * 64, key=token) == (409, "water_ledger_check_required")
+    assert await farm.dispatch() == 0
+    # The ledger says something else by now, and the valve may still be closed.
+    await _row(farm, "depletion_mm = 1, deficit_mm = 0")
+    assert (await asked("close"))[0] == 200
+    assert await farm.dispatch() == 1
+
+
+async def test_a_queued_opening_waits_for_a_balance_that_can_be_read_and_dies_with_a_new_one(farm):
+    """Between the request and the valve the balance may still be corrected."""
+    from api.irrigation_runtime_orchestrator import automatic_irrigation_preopen
+    from fastapi import HTTPException
+
+    await farm.budget(SHARE_M3)
+    now = dt.datetime.now(UTC)
+    source = farm.ctx["source"]
+    await farm.admin.execute(
+        "UPDATE irrigation_water_sources SET maximum_allowed_ec_ds_m = 3 WHERE id = $1", source
+    )
+    await farm.call(
+        "agronomist",
+        "POST",
+        f"/api/v1/irrigation/water-sources/{source}/quality-samples",
+        {
+            "sampled_at": (now - HOUR).isoformat(),
+            "quality": "certified",
+            "ec_ds_m": "1.2",
+            "laboratory": "Synthetic Lab",
+            "report_ref": "farm180-ledger",
+        },
+        expect=201,
+    )
+    await _ledger_ages(farm)
+    req = await _authorized_proposal(farm)
+    await farm.execute("A", req)
+
+    deficit = await farm.admin.fetchval(
+        "SELECT deficit_mm FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields["A"],
+        _today(),
+    )
+
+    async def preopen(**named):
+        asked = {
+            "execution_request_id": req["command_id"],
+            "dispatch_authorization_id": req["authorization_id"],
+            "execution_plan_id": req["plan_id"],
+        }
+        return await automatic_irrigation_preopen(
+            actor=farm._user(),
+            field_id=farm.fields["A"],
+            device_id=req["device"],
+            duration_ms=1_800_000,
+            **(asked | named),
+        )
+
+    verdict = await preopen()
+    assert (verdict["allowed"], verdict["reason"]) == (True, None), verdict
+    await _row(farm, "deficit_mm = deficit_mm - 1")
+    verdict = await preopen()
+    assert (verdict["allowed"], verdict["reason"]) == (
+        False,
+        "water_ledger_decision_not_current",
+    )
+    await _row(farm, "deficit_mm = deficit_mm + 1")
+    assert (await preopen())["allowed"] is True
+    await _row(farm, "deficit_mm = 'NaN'")
+    assert (await preopen())["reason"] == "water_ledger_decision_not_current"
+    await _row(farm, f"deficit_mm = {deficit!r}")
+    # What the bridge once announced is no record of what is being opened.
+    await farm._planted(
+        "DELETE FROM events WHERE tenant_id = $1::uuid AND event_type = 'decision.water_deficit'",
+        farm.tenant,
+    )
+    assert (await preopen())["allowed"] is True
+    await _row(farm, "deficit_mm = deficit_mm - 1")
+    assert (await preopen())["reason"] == "water_ledger_decision_not_current"
+    await _row(farm, f"deficit_mm = {deficit!r}")
+    with pytest.raises(HTTPException) as unknown:  # an actuator that does not name the plan
+        await preopen(execution_plan_id=None)
+    assert (unknown.value.status_code, unknown.value.detail) == (503, "water_preopen_unavailable")
+    with pytest.MonkeyPatch.context() as mp:  # the plan's owner does not answer
+        mp.setenv("DECISION_SERVICE_URL", "http://127.0.0.1:1")
+        with pytest.raises(HTTPException) as unknown:
+            await preopen()
+    assert (unknown.value.status_code, unknown.value.detail) == (503, "water_preopen_unavailable")
+    await _stated(farm, depletion_mm=20)
+    assert (await preopen())["reason"] == "water_ledger_decision_not_current"
+
+
+async def test_a_queued_opening_of_a_superseded_proposal_is_not_opened(farm):
+    """Requested while it was the newest; a newer one was recorded before its valve opened."""
+    from api.water_decision_bridge import ledger_opening_blocker
+
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    req = await _authorized_proposal(farm)
+    await farm.execute("A", req)
+
+    async def blocked():
+        return await ledger_opening_blocker(
+            actor=farm._user(),
+            field_id=farm.fields["A"],
+            device_id=req["device"],
+            dispatch_authorization_id=req["authorization_id"],
+            execution_plan_id=req["plan_id"],
+        )
+
+    assert await blocked() is None
+    await _worker_proposes(farm, policy="another-policy")
+    assert await blocked() == "water_ledger_decision_not_current"

@@ -19,6 +19,7 @@ import pytest_asyncio
 from test_migration_033_pg16 import OTHER, TENANT
 from test_migration_033_pg16 import database as database
 
+from shared import water_ledger_version as ledger_versions
 from shared.automatic_irrigation_run import (
     FLAG,
     RECHECKED_KEYS,
@@ -801,3 +802,237 @@ async def test_the_table_too_has_room_for_one_request_without_a_number(world):
     await _write_close(world.admin, plan, plan.device)
     with pytest.raises(asyncpg.UniqueViolationError):
         await _write_close(world.admin, plan, plan.device)
+
+
+# ── a day of the water ledger waters its field once ─────────────────────────────────────────
+async def proposal(world, *, deficit=22.13, day="2026-12-26", field="f-1"):
+    """What the platform's daily bridge proposes from one ledger row, approved and authorized."""
+    version = ledger_versions.ledger_version(
+        tenant_id=TENANT,
+        field_id=field,
+        ledger_date=day,
+        applied_water_status="recorded",
+        row={"depletion_mm": 60.0, "deficit_mm": deficit, "taw_mm": 120.0, "raw_mm": 40.0},
+    )
+    value = {
+        "source_type": ledger_versions.SOURCE_TYPE,
+        "ledger_date": day,
+        ledger_versions.KEY: version,
+    }
+    plan = await world.plan(
+        field=field, device=f"valve-{field}", operation="irrigation", value=value
+    )
+    plan.word = version["digest"]
+    return plan
+
+
+async def ask_for(plan, command="open", *, word=True, target="equipment", key="x"):
+    said = {"device_id": plan.device, "field_id": plan.field}
+    if command == "open":
+        said["duration_sec"] = DURATION
+    return await persistence.create_execution_request(
+        tenant_id=TENANT,
+        dispatch_authorization_id=plan.auth,
+        requested_by="operator",
+        payload=SimpleNamespace(
+            execution_plan_id=plan.plan,
+            decision_id=plan.decision,
+            target_type=target,
+            target_id=plan.device,
+            operation_type="irrigation",
+            command_payload={"command": command, "payload": said},
+            idempotency_key=f"{plan.auth}:{command}:{key}",
+        ),
+        ledger_version=plan.word if word else None,
+    )
+
+
+async def day_of(world, plan):
+    return (await world.state(plan))["ledger_day"]
+
+
+async def test_only_the_newest_proposal_of_a_ledger_day_is_requested(world):
+    """The balance went up and came back: the first proposal holds the figures of the third."""
+    old = await proposal(world)
+    assert await day_of(world, old) == {"newer_decision_id": None, "requested_decision_id": None}
+    # Another day, another field and a decision of another kind say nothing about this one.
+    await proposal(world, day="2026-12-27")
+    await proposal(world, field="f-2")
+    ordinary = await world.plan(operation="irrigation", value={"ledger_date": "2026-12-26"})
+    assert await day_of(world, ordinary) is None
+    assert (await day_of(world, old))["newer_decision_id"] is None
+    middle, new = await proposal(world, deficit=25.13), await proposal(world)
+    assert new.word == old.word
+    for plan in (old, middle):
+        assert (await day_of(world, plan))["newer_decision_id"] == new.decision
+        assert await ask_for(plan) == refused("water_ledger_proposal_superseded")
+    # Its valve may still be closed, and that waters nothing.
+    assert (await ask_for(old, "close"))["status"] == "ok"
+    assert (await ask_for(new))["status"] == "ok"
+    assert (await ask_for(new))["replay"] is True
+
+
+async def test_a_rejected_newest_proposal_still_stops_the_older_ones(world):
+    """A person said no to the day's newest figure; an older figure is not the way around it."""
+    old, new = await proposal(world), await proposal(world, deficit=25.13)
+    await world.admin.execute(
+        "UPDATE decision_record SET review_state = 'rejected' WHERE decision_id = $1", new.decision
+    )
+    assert (await day_of(world, old))["newer_decision_id"] == new.decision
+    assert await ask_for(old) == refused("water_ledger_proposal_superseded")
+
+
+async def test_of_two_proposals_of_one_instant_one_is_the_newest(world):
+    one, two = await proposal(world), await proposal(world)
+    await world.admin.execute(
+        "UPDATE decision_record SET created_at = now() WHERE decision_id = ANY($1::text[])",
+        [one.decision, two.decision],
+    )
+    last, first = sorted((one, two), key=lambda plan: plan.decision, reverse=True)
+    assert (await day_of(world, last))["newer_decision_id"] is None
+    assert (await day_of(world, first))["newer_decision_id"] == last.decision
+    assert await ask_for(first) == refused("water_ledger_proposal_superseded")
+    assert (await ask_for(last))["status"] == "ok"
+
+
+async def test_a_proposal_made_before_versions_were_kept_is_one_of_its_day(world):
+    """It names its day beside the version it does not have."""
+    kept = await proposal(world)
+    before = await world.plan(
+        operation="irrigation",
+        value={"source_type": ledger_versions.SOURCE_TYPE, "ledger_date": "2026-12-26"},
+    )
+    assert (await day_of(world, kept))["newer_decision_id"] == before.decision
+    assert await ask_for(kept) == refused("water_ledger_proposal_superseded")
+
+
+async def test_another_tenants_proposals_are_not_of_this_day(world):
+    """Asked past the row security, which hides them as well."""
+    own = await proposal(world)
+    await world.admin.execute(
+        "INSERT INTO decision_record(decision_id,tenant_id,decision_type,stage,field_id,"
+        "decision_value,review_state,candidate_lineage_id) SELECT 'd-other',$2::uuid,"
+        "decision_type,stage,field_id,decision_value,review_state,'d-other'"
+        " FROM decision_record WHERE decision_id = $1",
+        own.decision,
+        OTHER,
+    )
+    assert 2 == await world.admin.fetchval("SELECT count(*) FROM decision_record")
+    day = await persistence._ledger_day(world.admin, tenant_id=TENANT, decision_id=own.decision)
+    assert day == {"newer_decision_id": None, "requested_decision_id": None}
+
+
+async def window_closes(world, plan, end):
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        await world.admin.execute(
+            f"UPDATE decision_execution_plans SET planned_end = {end} WHERE execution_plan_id = $1",
+            plan.plan,
+        )
+
+
+@pytest.mark.parametrize(
+    "became", ["queued", "delivering", "accepted", "failed", "accepted_and_unsent"]
+)
+async def test_a_ledger_day_that_was_watered_is_not_watered_again(world, became):
+    first = await proposal(world)
+    request = await ask_for(first)
+    if became == "delivering":  # in the actuator's hands, and it may open after the window too
+        assert (await world.claim(request))["status"] == "ok"
+        await window_closes(world, first, "now() - interval '2 minutes'")
+    elif became == "accepted_and_unsent":  # the two contradict each other: it is taken as sent
+        await receipt_of(world, request, "accepted")
+    elif became != "queued":
+        await world.delivered(request, status=became)  # failed, and nothing says it was not sent
+    again = await proposal(world, deficit=18.0)
+    assert await day_of(world, again) == {
+        "newer_decision_id": None,
+        "requested_decision_id": first.decision,
+    }
+    assert await ask_for(again) == refused("water_ledger_day_already_requested")
+
+
+async def receipt_of(world, request, status):
+    """The adapter's receipt, which says that it sent nothing."""
+    assert (await world.claim(request))["status"] == "ok"
+    out = await persistence.record_execution_receipt(
+        tenant_id=TENANT,
+        execution_request_id=request["execution_request_id"],
+        adapter_id="actuator",
+        delivery_token="t" * 32,
+        receipt_id="r-unsent",
+        receipt_status=status,
+        receipt_payload={"reason": ledger_versions.NOT_CURRENT, "nothing_sent": True},
+    )
+    assert out["status"] == "ok", out
+
+
+@pytest.mark.parametrize("end", ["now() - interval '30 seconds'", "NULL"])
+async def test_a_request_that_may_still_be_handed_out_keeps_its_ledger_day(world, end):
+    """Another instance's clock may be behind this one's, and a window without an end stays open."""
+    first = await proposal(world)
+    await ask_for(first)
+    await window_closes(world, first, end)
+    assert await ask_for(await proposal(world)) == refused("water_ledger_day_already_requested")
+
+
+@pytest.mark.parametrize("proof", ["nothing_sent", "window_closed"])
+async def test_a_request_that_sent_nothing_leaves_its_ledger_day_open(world, proof):
+    first = await proposal(world)
+    request = await ask_for(first)
+    if proof == "nothing_sent":
+        await receipt_of(world, request, "failed")
+    else:  # nobody is handed a request after the window of its plan
+        await window_closes(world, first, "now() - interval '2 minutes'")
+        assert await world.claim(request) == refused("plan_expired")
+    assert (await ask_for(await proposal(world)))["status"] == "ok"
+
+
+@pytest.mark.parametrize("target", ["task", "equipment "])
+async def test_only_a_valves_own_close_needs_no_word(world, target):
+    """A person given a task reads its whole text, whatever its command is called."""
+    plan = await proposal(world)
+    assert await ask_for(plan, "close", word=False, target=target) == refused(
+        "water_ledger_check_required"
+    )
+    assert (await ask_for(plan, "close", word=False))["status"] == "ok"
+
+
+async def held_before_its_outbox(world, database, plan):
+    """The request of ``plan``, written and not committed; and what lets it go on."""
+    gate = await database.app_connection()
+    hold = gate.transaction()
+    await hold.start()
+    await gate.execute("LOCK TABLE decision_outbox_events IN EXCLUSIVE MODE")
+    asked = asyncio.create_task(ask_for(plan))
+    await blocked_by(world, gate.get_server_pid())
+    return gate, hold, asked
+
+
+async def test_two_proposals_of_a_day_asked_for_at_once_water_it_once(world, database):
+    """The first is asked for while it is the newest. The second is recorded, and asked for, before
+    the first request can be seen: on two connections, one waits for the other."""
+    first = await proposal(world)
+    gate, hold, asked = await held_before_its_outbox(world, database, first)
+    try:
+        second = asyncio.create_task(ask_for(await proposal(world, deficit=25.13)))
+        await blocked_by(world, gate.get_server_pid(), waiting=2)
+    finally:
+        await hold.rollback()
+        await gate.close()
+    assert (await asked)["status"] == "ok"
+    assert await second == refused("water_ledger_day_already_requested")
+    assert 1 == await world.admin.fetchval("SELECT count(*) FROM decision_execution_requests")
+
+
+async def test_a_retry_without_the_word_learns_of_the_request_it_waited_for(world, database):
+    plan = await proposal(world)
+    gate, hold, asked = await held_before_its_outbox(world, database, plan)
+    try:
+        retry = asyncio.create_task(ask_for(plan, word=False))
+        await blocked_by(world, gate.get_server_pid(), waiting=2)
+    finally:
+        await hold.rollback()
+        await gate.close()
+    assert (await asked)["replay"] is False
+    assert (await retry)["replay"] is True
