@@ -21,6 +21,7 @@ describe('MapHub imagery date wiring regression', () => {
 
   it('fetches available CDSE dates and passes the selected date into both map engines and compare maps', () => {
     expect(api).toContain('fetchFieldImageryAvailableDates');
+    expect(api).toContain('readFieldImageryAvailableDates');
     expect(mapHub).toContain('data-testid="imagery-date-switcher"');
     expect(mapHub).toContain('selectedImageryDate === \'latest\' ? null : selectedImageryDate');
     expect(mapHub).toContain('imageryDate={imageryDate ?? null}');

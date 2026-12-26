@@ -1480,6 +1480,39 @@ def test_a_list_of_records_leaves_out_the_other_farm(monkeypatch, path, kind, fl
 
 
 @FLAGS
+def test_a_devices_surveyed_place_is_told_inside_its_own_field_only(monkeypatch, flag):
+    async def case(w, ids):
+        await w.admin.execute(
+            "UPDATE fields SET geometry = $2::jsonb WHERE field_id = ANY($1)",
+            list(w.field.values()), SQUARE,
+        )  # fmt: skip
+        spots = {"a": (44.005, 15.005), "b": (44.5, 15.005)}
+        for key, (lon, lat) in spots.items():
+            place = {"tenant_id": str(w.tenant), "device_id": ids["dev"][key], "verified": True}
+            place |= {"field_id": w.field[key], "crs": "EPSG:4326", "lon": lon, "lat": lat}
+            await w.admin.execute(
+                "UPDATE iot_devices SET metadata = jsonb_build_object('installation', $2::jsonb)"
+                " WHERE device_id = $1",
+                ids["dev"][key], json.dumps(place | {"height_m": 2}),
+            )  # fmt: skip
+        path = "/api/v1/devices"
+        for who, seen in SEEN.items():
+            assert "installation" not in (await w.ask(who, "GET", path)).text
+            rows = await w.ok(who, "GET", path + "?include_installation=true")
+            told = {r["device_id"]: (r["installation"], r["installation_refused"]) for r in rows}
+            expected = {
+                "a": ({"lon": 44.005, "lat": 15.005, "height_m": 2}, False),
+                "b": (None, True),
+                "none": (None, False),
+                "nowhere": (None, False),
+            }
+            for key, one in ids["dev"].items():
+                assert told.get(one) == (expected[key] if key in seen or not flag else None), who
+
+    _records_run(monkeypatch, flag, case)
+
+
+@FLAGS
 def test_one_record_is_read_on_a_granted_farm_only(monkeypatch, flag):
     async def case(w, ids):
         nothing = {

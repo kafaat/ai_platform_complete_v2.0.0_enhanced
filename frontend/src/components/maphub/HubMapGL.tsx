@@ -46,7 +46,7 @@ import { PivotPlacementControl } from './PivotPlacementControl';
 import type { DrawFeature } from './drawing';
 // أنواع فقط (تُمحى وقت الترجمة) — لا يدخل Leaflet هذه الحزمة المقسومة.
 import type { ScoutPin } from './HubMap';
-import type { AlertMarker, DeviceMarker, WeatherMarker, OperationalMarker } from './OverlayMarkers';
+import { deviceGroups, type AlertMarker, type DeviceMarker, type WeatherMarker, type OperationalMarker } from './OverlayMarkers';
 import { OpenMeteoAttribution } from '../OpenMeteoAttribution';
 
 const YEMEN_CENTER: [number, number] = [44.0, 15.0]; // [lng, lat] — MapLibre
@@ -204,7 +204,6 @@ function webglSupported(): boolean {
 }
 
 // ── علامات التراكب (DOM بسيط — نُحاكي قصد OverlayMarkers بصريّاً بلا Leaflet) ──
-const onlineAr = (online: boolean) => (online ? 'متصل' : 'غير متصل');
 
 function alertColor(severity: string): string {
   const s = severity.toLowerCase();
@@ -225,12 +224,14 @@ function alertEl(m: AlertMarker): HTMLElement {
   return el;
 }
 
-function deviceEl(m: DeviceMarker): HTMLElement {
+function deviceEl(g: ReturnType<typeof deviceGroups>[number]): HTMLElement {
   const el = document.createElement('div');
-  el.title = `${m.name} · ${m.dtype} · ${onlineAr(m.online)}`;
+  el.title = g.lines.join('\n');
+  if (g.count > 1) el.textContent = String(g.count);
   el.style.cssText =
-    `width:14px;height:14px;border-radius:50%;background:${m.online ? '#22c55e' : '#94a3b8'};`
-    + 'border:2px solid #0d1611;box-shadow:0 1px 3px rgba(0,0,0,.6);cursor:default';
+    `width:14px;height:14px;border-radius:50%;background:${g.online ? '#22c55e' : '#94a3b8'};`
+    + 'border:2px solid #0d1611;box-shadow:0 1px 3px rgba(0,0,0,.6);cursor:default;'
+    + 'color:#0d1611;font-size:10px;font-weight:900;line-height:14px;text-align:center';
   return el;
 }
 
@@ -612,7 +613,7 @@ export default function HubMapGL({
       overlayMarkersRef.current.push(mk);
     };
     for (const a of alertMarkers) add(alertEl(a), a.lat, a.lng);
-    for (const d of deviceMarkers) add(deviceEl(d), d.lat, d.lng);
+    for (const g of deviceGroups(deviceMarkers)) add(deviceEl(g), g.lat, g.lng);
     for (const o of operationalMarkers) add(operationalEl(o), o.lat, o.lng);
     if (weatherMarker) add(weatherEl(weatherMarker), weatherMarker.lat, weatherMarker.lng);
   }, [alertMarkers, deviceMarkers, operationalMarkers, weatherMarker, ready]);

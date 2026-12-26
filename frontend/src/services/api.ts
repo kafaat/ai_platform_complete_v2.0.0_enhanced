@@ -83,6 +83,9 @@ export {
 } from './api/auth';
 // إعادة التصدير أعلاه لا تربط الأسماء في نطاق هذه الوحدة — الواجهة تستخدمها داخليّاً.
 import { asApiError } from './api/auth';
+
+/** هل رُفض الوصول (401/403)؟ يختلف عن تعذّر القراءة: ما قُرئ قبله لا يُعرَض بعده. */
+export const accessDenied = (cause: unknown): boolean => [401, 403].includes(asApiError(cause).response?.status ?? 0);
 import { getAccessToken } from '../lib/authStorage';
 export type {
   LoginPayload,
@@ -2209,7 +2212,13 @@ export type DeviceType =
   | 'soil_moisture' | 'weather_station' | 'water_meter'
   | 'camera' | 'actuator' | 'other';
 
+/** موقع التركيب المسجَّل كما قبله الخادم داخل حدّ حقله. الارتفاع بالمتر فوق سطح الأرض. */
+export interface DeviceInstallation { lat: number; lon: number; height_m: number }
+
 export interface Device {
+  installation?: DeviceInstallation | null;
+  /** للجهاز سجلّ موقع لا يطابقه أو لا يقع في حقله، فلم يُرسَل. */
+  installation_refused?: boolean;
   device_id:         string;
   name:              string;
   type:              DeviceType;
@@ -2248,8 +2257,8 @@ export interface TelemetryRecordInput {
 }
 
 /** قائمة الأجهزة (device:view). online مُحتسَب على الخادم. */
-export const listDevices = (): Promise<Device[]> =>
-  kongApi.get<Device[]>('/api/v1/devices').then(r => (Array.isArray(r.data) ? r.data : []));
+export const listDevices = (installation = false): Promise<Device[]> =>
+  kongApi.get<Device[]>('/api/v1/devices', installation ? { params: { include_installation: true } } : undefined).then(r => (Array.isArray(r.data) ? r.data : []));
 
 /** تسجيل جهاز جديد (device:manage). */
 export const registerDevice = (payload: DeviceRegisterInput): Promise<Device> =>
@@ -3137,10 +3146,27 @@ export interface FieldImageryDateOption {
 // إحصاءات تضاريس الحقل (ارتفاع/انحدار/اتّجاه + حصاد المياه) من DEM حقيقيّ عبر
 // المنصّة → raster-service. صدق: قد يعود `computed:false` بمصدره (لا DEM/لا bbox)
 // وتعرضه الواجهة كحالة صادقة بدل رقم مفبرك.
+export interface TerrainSurface {
+  rows_m: (number | null)[][];
+  dx_m: number;
+  dy_m: number;
+  /** خلايا النموذج المجموعة في كلّ نقطة [صفوف، أعمدة]. */
+  block?: [number, number];
+  /** خلايا كاملة خارج الرسم على الحافّتين [جنوب، شرق]. */
+  left_out?: [number, number];
+  /** "m" حين يعلنها النموذج، وnull حين لا يعلن وحدة ارتفاعه. */
+  vertical_unit?: string | null;
+  /** موضع أوّل نقطة [طول، عرض]، وخطوةٌ واحدة شرقاً وجنوباً بالدرجات. */
+  lonlat?: { first: [number, number]; east: [number, number]; south: [number, number] };
+}
+
 export interface FieldTerrain {
+  surface?: TerrainSurface;
+  terrainSource?: { vertical_datum?: string; native_resolution_m?: number };
   computed: boolean;
   source?: string;
   reason?: string;
+  user_message?: string;
   elevation_m?: { min: number | null; max: number | null; mean: number | null };
   slope_deg?: { min: number; max: number; mean: number };
   flat_pct?: number;
@@ -3201,14 +3227,21 @@ export const fetchFieldImageryTimeline = (fieldId: string, months = 24): Promise
     .then((r) => r.data as ImageryTimeline);
 
 export const fetchFieldTerrain = (fieldId: string): Promise<FieldTerrain> =>
-  kongApi.get(`/api/v1/fields/${fieldId}/terrain`).then((r) => {
+  kongApi.get(`/api/v1/fields/${fieldId}/terrain`, { params: { include_surface: true } }).then((r) => {
     // الخادم يُرجِع تفسير enrich_terrain + dem_auto_fill.computed (المظروف الخام من
     // حساب DEM الحيّ). نقرأ الكتلة المحسوبة؛ غيابها ⇒ computed=false صادق.
     const c = r.data?.dem_auto_fill?.computed;
-    return (c && typeof c === 'object' ? c : { computed: false }) as FieldTerrain;
+    const preview = r.data?.terrain_preview;
+    const valid = preview?.field_id === fieldId;
+    return {
+      ...(c && typeof c === 'object' && c.field_id === fieldId ? c : { computed: false }),
+      surface: valid ? preview.surface : undefined,
+      terrainSource: valid ? preview.source : undefined,
+    } as FieldTerrain;
   });
 
-export const fetchFieldImageryAvailableDates = (
+/** The dates of a field's images; a failed read rejects, so that nobody takes it for "none". */
+export const readFieldImageryAvailableDates = (
   fieldId: string,
   index?: string,
   limit = 240,
@@ -3251,7 +3284,11 @@ export const fetchFieldImageryAvailableDates = (
         } as FieldImageryDateOption;
       })
       .filter(Boolean) as FieldImageryDateOption[];
-  }).catch(() => []);
+  });
+
+export const fetchFieldImageryAvailableDates = (
+  ...asked: Parameters<typeof readFieldImageryAvailableDates>
+): Promise<FieldImageryDateOption[]> => readFieldImageryAvailableDates(...asked).catch(() => []);
 
 
 export type ImageryBackfillPreset = 'auto_12_months' | 'extended_3_years' | 'research_5_years' | 'custom';

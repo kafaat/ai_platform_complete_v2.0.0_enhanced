@@ -25,6 +25,10 @@ export interface DeviceMarker {
   name: string;
   dtype: string;
   online: boolean;
+  /** الموضع من سجلّ التركيب، لا نقطة الحقل. */
+  installed?: boolean;
+  /** له سجلّ تركيب لا يطابق حقله أو حدوده، فلم يُؤخَذ به. */
+  refused?: boolean;
 }
 
 export interface WeatherMarker {
@@ -69,11 +73,36 @@ function alertIcon(severity: string): L.DivIcon {
   });
 }
 
-function deviceIcon(online: boolean): L.DivIcon {
+const onlineAr = (online: boolean) => (online ? 'متصل' : 'غير متصل');
+
+/**
+ * علامة واحدة لكلّ موضع: أجهزة الحقل بلا موقع تركيب تُرسَم عند نقطته الممثِّلة، فكانت علاماتها
+ * تتراكب ولا يُرى إلّا آخرها. العلامة خضراء حين يتّصل الجميع فقط، والوسم يسمّي كلّ جهاز ومصدر موضعه.
+ */
+export function deviceGroups(markers: DeviceMarker[]) {
+  const places = new Map<string, DeviceMarker[]>();
+  for (const m of markers) {
+    const place = `${m.lat},${m.lng}`;
+    places.set(place, [...(places.get(place) ?? []), m]);
+  }
+  return [...places].map(([key, devices]) => ({
+    key,
+    lat: devices[0].lat,
+    lng: devices[0].lng,
+    count: devices.length,
+    online: devices.every((d) => d.online),
+    lines: [
+      ...devices.map((d) => `${d.name} · ${d.dtype} · ${onlineAr(d.online)}${d.installed ? ' · موقع التركيب المسجّل' : d.refused ? ' · سجلّ موقعه لا يطابق حقله' : ''}`),
+      ...(devices.every((d) => d.installed) ? [] : ['موضع تقريبي: نقطة الحقل لا موقع الجهاز']),
+    ],
+  }));
+}
+
+function deviceIcon(online: boolean, count: number): L.DivIcon {
   const color = online ? '#22c55e' : '#94a3b8';
   return L.divIcon({
     className: 'sahool-device-marker',
-    html: `<div style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid #0d1611;box-shadow:0 1px 3px rgba(0,0,0,.6)"></div>`,
+    html: `<div style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid #0d1611;box-shadow:0 1px 3px rgba(0,0,0,.6);color:#0d1611;font-size:10px;font-weight:900;line-height:14px;text-align:center">${count > 1 ? count : ''}</div>`,
     iconSize: [14, 14],
     iconAnchor: [7, 7],
   });
@@ -108,8 +137,6 @@ export function OperationalOverlay({ markers }: { markers: OperationalMarker[] }
   return <>{markers.map((m) => <Marker key={`ops-${m.kind}-${m.id}`} position={[m.lat, m.lng]} icon={operationalIcon(m.kind, m.status)} zIndexOffset={OPERATIONAL_Z}><Tooltip direction="top" offset={[0, -8]}><span dir="rtl">{m.title}{m.subtitle ? ` · ${m.subtitle}` : ''}</span></Tooltip></Marker>)}</>;
 }
 
-const onlineAr = (online: boolean) => (online ? 'متصل' : 'غير متصل');
-
 export function AlertOverlay({ markers }: { markers: AlertMarker[] }) {
   if (!markers.length) return null;
   return <>{markers.map((m) => <Marker key={`alert-${m.id}`} position={[m.lat, m.lng]} icon={alertIcon(m.severity)} zIndexOffset={ALERT_Z}><Tooltip direction="top" offset={[0, -8]}><span dir="rtl">{m.title}{m.fieldName ? ` · ${m.fieldName}` : ''}</span></Tooltip></Marker>)}</>;
@@ -117,7 +144,7 @@ export function AlertOverlay({ markers }: { markers: AlertMarker[] }) {
 
 export function DeviceOverlay({ markers }: { markers: DeviceMarker[] }) {
   if (!markers.length) return null;
-  return <>{markers.map((m) => <Marker key={`device-${m.id}`} position={[m.lat, m.lng]} icon={deviceIcon(m.online)} zIndexOffset={DEVICE_Z}><Tooltip direction="top" offset={[0, -6]}><span dir="rtl">{m.name} · {m.dtype} · {onlineAr(m.online)}</span></Tooltip></Marker>)}</>;
+  return <>{deviceGroups(markers).map((g) => <Marker key={`device-${g.key}`} position={[g.lat, g.lng]} icon={deviceIcon(g.online, g.count)} zIndexOffset={DEVICE_Z}><Tooltip direction="top" offset={[0, -6]}><div dir="rtl">{g.lines.map((line, i) => <div key={i}>{line}</div>)}</div></Tooltip></Marker>)}</>;
 }
 
 export function WeatherOverlay({ marker }: { marker: WeatherMarker | null }) {

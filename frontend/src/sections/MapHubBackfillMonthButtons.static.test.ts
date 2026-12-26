@@ -27,6 +27,7 @@ describe('MapHub historical imagery month buttons', () => {
 
   it('widens the timeline window to the chosen months after a backfill', () => {
     expect(source).toContain('setTimelineMonths(months);');
-    expect(source).toContain('{ includeProvider: true, months: timelineMonths }');
+    expect(source).toContain('includeProvider: true, months }');
+    expect(source).toContain('idx: datesIndex, months: timelineMonths,');
   });
 });
