@@ -511,9 +511,45 @@ def decision_replay_mismatch(existing: Any, payload: Any) -> str | None:
     return None
 
 
+def _require_persisted_advice_receipt(carrier_key: str, *, tenant_id: str, payload: Any) -> None:
+    """Apply ADR-0055 before a direct persistence call can touch the database."""
+    from shared.ai.advice_audit_receipt import check_decision_receipt
+
+    check_decision_receipt(payload, carrier_key, tenant_id=tenant_id)
+
+
+def _stored_advice_refusal(advice_source: Any, *, tenant_id: str) -> dict[str, Any] | None:
+    """Why the decision as it is stored may not take its next step, or ``None`` (ADR-0055).
+
+    The receipt was checked when the record arrived. Since then its age limit may have passed or
+    a key been withdrawn, and a decision older than the check was never looked at. ``advice_source``
+    is ``to_jsonb`` of the ``decision_record`` row read in the caller's own transaction. The body
+    seal is not computed again: a trigger keeps the row's evidence as it arrived, and PostgreSQL
+    may write a number in another way than the platform did.
+
+    A verifier without its keys raises (503), so that nobody takes it for a verdict.
+    """
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused, check_stamped_receipt
+
+    record = _jsonish(advice_source)
+    try:
+        check_stamped_receipt(
+            record["decision_value"],
+            tenant_id=tenant_id,
+            field_id=record["field_id"],
+            beside={key: value for key, value in record.items() if key != "decision_value"},
+        )
+    except AdviceReceiptRefused as exc:
+        if exc.status_code >= 500:
+            raise
+        return {"status": "conflict", "reason": exc.reason}
+    return None
+
+
 async def persist_decision_record(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
+    _require_persisted_advice_receipt("decision_value", tenant_id=tenant_id, payload=payload)
     # WX-10.7: a candidate carries operational review state in dedicated columns (not jsonb).
     is_candidate = payload.stage == "candidate"
     review_state = "pending_approval" if is_candidate else None
@@ -664,6 +700,7 @@ async def persist_decision_record(
 async def persist_dispatch_decision(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
+    _require_persisted_advice_receipt("command", tenant_id=tenant_id, payload=payload)
     conn = await _connect()
     try:
         async with conn.transaction():
@@ -1900,12 +1937,19 @@ async def review_decision(
             # separation-of-duties switch says. It touches no other decision.
             if action == "approve":
                 sealed = await conn.fetchrow(
-                    "SELECT created_by, decision_value FROM decision_record "
+                    "SELECT created_by, decision_value, to_jsonb(d) AS advice_source "
+                    "FROM decision_record d "
                     "WHERE decision_id = $1 AND tenant_id = $2::uuid AND stage = 'candidate'",
                     decision_id,
                     tenant_id,
                 )
-                refusal = sealed and automatic_approval_refusal(
+                # A candidate committed after this statement would be seen by the update below:
+                # approved without either check. What was not read here is not approved here.
+                if sealed is None:
+                    return {"status": "not_found"}
+                if refused := _stored_advice_refusal(sealed["advice_source"], tenant_id=tenant_id):
+                    return refused
+                refusal = automatic_approval_refusal(
                     sealed["decision_value"],
                     creator=sealed["created_by"],
                     reviewer=reviewed_by,
@@ -3166,7 +3210,8 @@ async def create_execution_plan(
                 """
                 SELECT d.decision_id, d.tenant_id, d.review_state, d.candidate_lineage_id, d.field_id,
                        d.decision_type, d.decision_value, d.decision_value_digest,
-                       r.review_id, r.new_state, r.approved_decision_value_digest
+                       r.review_id, r.new_state, r.approved_decision_value_digest,
+                       to_jsonb(d) AS advice_source
                   FROM decision_record d
                   JOIN decision_reviews r
                     ON r.tenant_id=d.tenant_id AND r.decision_id=d.decision_id
@@ -3213,6 +3258,8 @@ async def create_execution_plan(
                 return {"status": "conflict", "reason": "decision_version_unbound"}
             if approved != source["decision_value_digest"]:
                 return {"status": "conflict", "reason": "decision_version_mismatch"}
+            if refused := _stored_advice_refusal(source["advice_source"], tenant_id=tenant_id):
+                return refused
             violation = _plan_operation_violation(source, operation_type, payload)
             if violation:
                 return {"status": "conflict", "reason": violation}
@@ -3540,7 +3587,8 @@ async def authorize_dispatch(
                 """
                 SELECT p.execution_plan_id, p.decision_id, p.review_id,
                        p.candidate_lineage_id, p.status AS plan_state, p.planned_end,
-                       d.review_state, r.new_state, r.reviewed_by
+                       d.review_state, r.new_state, r.reviewed_by,
+                       to_jsonb(d) AS advice_source
                   FROM decision_execution_plans p
                   JOIN decision_record d
                     ON d.tenant_id=p.tenant_id AND d.decision_id=p.decision_id
@@ -3566,6 +3614,8 @@ async def authorize_dispatch(
                 return {"status": "conflict", "reason": "candidate_lineage_mismatch"}
             if _plan_expired(source.get("planned_end"), datetime.now(UTC)):
                 return {"status": "conflict", "reason": "plan_expired"}
+            if refused := _stored_advice_refusal(source["advice_source"], tenant_id=tenant_id):
+                return refused
             # Separation of duties: the reviewer who approved the decision may not authorize it.
             if separation_of_duties_violation(source.get("reviewed_by"), authorized_by):
                 return {"status": "forbidden", "reason": "separation_of_duties_violation"}
@@ -3914,6 +3964,12 @@ def _opens_water(layers: list[dict[str, Any]]) -> bool:
 
     commands = _layer_values(layers, ("command", "cmd"))
     return not commands or not all(is_safe_direction(c) for c in commands)
+
+
+def _acts(target_type: str, layers: list[dict[str, Any]]) -> bool:
+    """Everything but a device's CLOSE, which must never wait for the state of some advice or of
+    the ledger. A person reads a task whole: a command named close says nothing of its rest."""
+    return target_type != "equipment" or _opens_water(layers)
 
 
 def _execution_request_max_age_s() -> float:
@@ -4480,18 +4536,13 @@ async def _ledger_day(conn: Any, *, tenant_id: str, decision_id: str) -> dict[st
 def _may_have_moved_water(request: Any, *, now: datetime) -> bool:
     """False only for a valve's CLOSE, a request the adapter proves it never sent, and one that was
     still queued when its plan's window closed: nobody is handed that one any more."""
-    if _only_closes_a_valve(request["target_type"], _command_layers(request["command_payload"])):
+    if not _acts(request["target_type"], _command_layers(request["command_payload"])):
         return False
     if request["status"] == "queued":
         end = _as_utc(request["planned_end"])
         return end is None or (now - end).total_seconds() <= PLAN_START_SKEW_S
     receipt = _request_receipt(request) or {}
     return not (request["status"] == receipt.get("status") == "failed" and receipt["nothing_sent"])
-
-
-def _only_closes_a_valve(target_type: Any, layers: list[dict[str, Any]]) -> bool:
-    """A task is read by a person, whole: a command named close says nothing of the rest of it."""
-    return target_type == "equipment" and not _opens_water(layers)
 
 
 async def _ledger_opening_refusal(
@@ -4558,7 +4609,8 @@ async def create_execution_request(
                           p.status AS plan_state,d.review_state,d.field_id AS decision_field_id,
                           d.decision_type,d.decision_value,
                           p.operation_type AS plan_operation_type,p.target_zone_ids,
-                          p.required_resources,p.constraints,p.planned_start,p.planned_end
+                          p.required_resources,p.constraints,p.planned_start,p.planned_end,
+                          to_jsonb(d) AS advice_source
                      FROM decision_dispatch_authorizations a
                      JOIN decision_execution_plans p ON p.tenant_id=a.tenant_id AND p.execution_plan_id=a.execution_plan_id
                      JOIN decision_record d ON d.tenant_id=a.tenant_id AND d.decision_id=a.decision_id
@@ -4588,7 +4640,11 @@ async def create_execution_request(
                 return {"status": "conflict", "reason": violation}
             run_opening = None
             layers = _command_layers(payload.command_payload)
-            if not _only_closes_a_valve(payload.target_type, layers) and (
+            if _acts(payload.target_type, layers) and (
+                refused := _stored_advice_refusal(auth["advice_source"], tenant_id=tenant_id)
+            ):
+                return refused
+            if _acts(payload.target_type, layers) and (
                 refusal := await _ledger_opening_refusal(
                     conn, tenant_id=tenant_id, auth=auth, vouched=ledger_version
                 )
@@ -4957,7 +5013,11 @@ async def claim_execution_request(
                 if run_over and not prior:
                     return {"status": "conflict", "reason": run_over}
             plan = await conn.fetchrow(
-                "SELECT planned_start, planned_end FROM decision_execution_plans WHERE tenant_id=$1::uuid AND execution_plan_id=$2",
+                """SELECT p.planned_start, p.planned_end, to_jsonb(d) AS advice_source
+                     FROM decision_execution_plans p
+                     JOIN decision_record d
+                       ON d.tenant_id=p.tenant_id AND d.decision_id=p.decision_id
+                    WHERE p.tenant_id=$1::uuid AND p.execution_plan_id=$2""",
                 tenant_id,
                 request["execution_plan_id"],
             )
@@ -4967,6 +5027,11 @@ async def claim_execution_request(
                 return {"status": "conflict", "reason": "plan_expired"}
             if _plan_not_started(plan["planned_start"], now):
                 return {"status": "conflict", "reason": "plan_not_started"}
+            if _acts(request["target_type"], _command_layers(request["command_payload"])):
+                refused = _stored_advice_refusal(plan["advice_source"], tenant_id=tenant_id)
+                if refused and not prior:
+                    return refused
+                run_over = run_over or (refused and refused["reason"])
             # What the adapter must know and cannot: a CLOSE asked for later, and how much of the
             # plan's window is left. A duration that fitted when the request was created need not
             # fit any more; seconds left, not a time, so that its clock does not matter.

@@ -281,7 +281,7 @@ class _Resp:
         self._payload = payload
         self._bad = bad_json
 
-    def json(self):
+    def json(self, **kwargs):
         if self._bad:
             raise ValueError("not json")
         return self._payload

@@ -62,6 +62,7 @@ def _plan(**overrides):
         "constraints": {"max_irrigation_mm": 12.0},
         "planned_start": NOW - timedelta(minutes=5),
         "planned_end": NOW + timedelta(hours=2),
+        "advice_source": {"field_id": "f1", "decision_value": {}},
     }
     plan.update(overrides)
     return plan
@@ -294,6 +295,7 @@ class _AuthorizeConn:
             "planned_end": planned_end,
             "review_state": "approved",
             "new_state": "approved",
+            "advice_source": {"field_id": "f1", "decision_value": {}},
         }
         self.inserted = False
 

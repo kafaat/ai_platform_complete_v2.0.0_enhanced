@@ -346,7 +346,7 @@ class _Resp:
         self._payload = payload
         self.status_code = status_code
 
-    def json(self):
+    def json(self, **kwargs):
         return self._payload
 
 
@@ -434,7 +434,7 @@ async def test_an_answer_nested_beyond_the_parser_leaves_an_audit(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
 
     class TooDeep(_Resp):
-        def json(self):
+        def json(self, **kwargs):
             return json.loads('{"content":' + "[" * 200_000)
 
     class Client(_MalformedThenAnswer):
@@ -459,3 +459,105 @@ async def _generate(fetched, audits):
         audit_saver=audits.append,
         timestamp="2026-12-23T00:00:00Z",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")], ids=str)
+async def test_decoded_nonfinite_messages_input_returns_serializable_refusal(monkeypatch, number):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("AI_PROVIDER", "anthropic")
+    monkeypatch.setenv("AI_MODEL", "claude-sonnet-4-5")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    answers = [
+        _messages_data(NO_REQUIRED, {"zones": [{"rate": number}]}),
+        {"stop_reason": "end_turn", "content": [{"type": "text", "text": "بلا نتيجة الأداة"}]},
+    ]
+    sent = []
+
+    class Client(_MalformedThenAnswer):
+        async def post(self, endpoint, headers=None, json=None):
+            # Real httpx rejects NaN/Infinity when serializing request JSON.
+            G.httpx.Request("POST", "https://example.invalid", json=json)
+            sent.append(json)
+            return _Resp(answers.pop(0))
+
+    monkeypatch.setattr(G.httpx, "AsyncClient", Client)
+    fetched, audits = [], []
+    gen = await _generate(fetched, audits)
+    assert fetched == [] and answers == []
+    assert gen is not None and gen.text == "بلا نتيجة الأداة"
+    assert gen.tool_calls[0]["reason"] == "tool_arguments_malformed"
+    assert [a["result"]["reason"] for a in audits] == ["tool_arguments_malformed"]
+    assert len(sent) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"a1","name":"generate_productivity_zones","input":{"zone_count":2,"zone_count":9}}]}',
+        b'{"stop_reason":"end_turn","stop_reason":"tool_use","content":[{"type":"tool_use","id":"a1","name":"generate_productivity_zones","input":{}}]}',
+        b'{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"a1","name":"generate_productivity_zones","input":{},"input":{}}]}',
+    ],
+    ids=["nested-argument", "ambiguous-stop", "duplicate-input"],
+)
+async def test_raw_messages_duplicate_keys_fail_closed_and_leave_audit(monkeypatch, raw):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("AI_PROVIDER", "anthropic")
+    monkeypatch.setenv("AI_MODEL", "claude-sonnet-4-5")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    answers = [
+        G.httpx.Response(200, content=raw),
+        G.httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": "answer"}],
+            },
+        ),
+    ]
+
+    class Client(_MalformedThenAnswer):
+        async def post(self, endpoint, headers=None, json=None):
+            return answers.pop(0)
+
+    monkeypatch.setattr(G.httpx, "AsyncClient", Client)
+    fetched, audits = [], []
+    assert await _generate(fetched, audits) is None
+    assert fetched == [] and len(answers) == 1
+    (audit,) = audits
+    assert audit["outcome"] == "malformed_tool_call"
+    assert audit["tenant_id"] == "tenant-1"
+    assert audit["tool"] == "unreadable_provider_answer"
+
+
+def test_arguments_nested_too_deeply_are_not_echoed_to_the_provider():
+    deep: dict = {}
+    for _ in range(200):
+        deep = {"a": deep}
+    call = G._provider_call("a1", NO_REQUIRED, deep, complete=True)
+    assert call["params"] == {} and call[G.tool_governance.ARGUMENTS_MALFORMED_MARKER]
+
+
+@pytest.mark.asyncio
+async def test_a_key_given_twice_in_a_later_answer_runs_no_second_tool(monkeypatch):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("AI_PROVIDER", "anthropic")
+    monkeypatch.setenv("AI_MODEL", "claude-sonnet-4-5")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    one = '{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"a1","name":"%s",%s}]}'
+    answers = [
+        G.httpx.Response(200, content=one % (NO_REQUIRED, '"input":{}')),
+        G.httpx.Response(200, content=one % (NO_REQUIRED, '"input":{},"input":{}')),
+    ]
+
+    class Client(_MalformedThenAnswer):
+        async def post(self, endpoint, headers=None, json=None):
+            return answers.pop(0)
+
+    monkeypatch.setattr(G.httpx, "AsyncClient", Client)
+    fetched, audits = [], []
+    gen = await _generate(fetched, audits)
+    assert len(fetched) == 1 and answers == []
+    assert gen is not None and not gen.text and gen.stop_reason == "provider_error"
+    assert audits[-1]["outcome"] == "malformed_tool_call"
