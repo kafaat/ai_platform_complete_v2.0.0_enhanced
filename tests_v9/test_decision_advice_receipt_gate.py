@@ -411,6 +411,14 @@ def test_a_batch_shares_one_bound_and_one_part_leaves_room_for_the_rest():
     assert room.values >= 0
 
 
+def test_a_part_far_over_the_bound_does_not_overdraw_what_the_rest_share():
+    room = contract.ScanRoom(values=1_000, chars=10_000, plain=100)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"v": [1] * 5_000}, room=room)
+    assert refused.value.reason == contract.BODY_TOO_LARGE
+    _refuse_unbound({"note": "مشاهدة", "count": 3}, room=room)
+
+
 def test_a_domain_write_has_a_larger_bound_and_it_is_a_bound():
     _refuse_unbound({"v": [""] * (contract.DOMAIN_MAX_VALUES - 3)})
     _refuse_unbound({"v": "x" * (contract.DOMAIN_MAX_CHARS - 100)})

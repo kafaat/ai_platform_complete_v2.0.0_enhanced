@@ -189,10 +189,10 @@ class ScanRoom:
         return ScanRoom(self.values // 2, self.chars // 2, self.plain // 2)
 
     def take(self, part: ScanRoom, left: ScanRoom) -> None:
-        """Take what was used of ``part``, of which ``left`` is left."""
-        self.values -= part.values - left.values
-        self.chars -= part.chars - left.chars
-        self.plain -= part.plain - left.plain
+        """Take what was used of ``part``, of which ``left`` is left: below zero, all of it."""
+        self.values -= part.values - max(left.values, 0)
+        self.chars -= part.chars - max(left.chars, 0)
+        self.plain -= part.plain - max(left.plain, 0)
 
 
 def domain_room() -> ScanRoom:
