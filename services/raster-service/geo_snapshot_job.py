@@ -28,7 +28,7 @@ from uuid import UUID
 import db_persist
 import field_series
 import ndvi_batch
-from geo_prepared import Snapshot
+from geo_prepared import Snapshot, check
 from raster_security_context import REQ_TENANT
 
 _log = logging.getLogger("raster-service.prepared")
@@ -106,6 +106,7 @@ def _field(rows, fid, known, blank):
             if stats is None:
                 blank.add(key)
                 continue
+            check(stats)  # one entry that no snapshot may hold would refuse the whole snapshot
             entries[key] = stats
             day = layer["acquisition_date"]
             measured = ndvi_batch.measured(layer, "ndvi", day, stats)
@@ -114,6 +115,7 @@ def _field(rows, fid, known, blank):
     except Exception as exc:  # noqa: BLE001 — one image never stops the other fields
         seen["unprepared"] += 1
         seen[type(exc).__name__] += 1
+        _log.warning("NDVI snapshots: field %s is left out: %s", fid, type(exc).__name__)
     return entries, seen
 
 

@@ -5,6 +5,7 @@ Claiming a tenant and choosing its rows are PostgreSQL's part: test_ndvi_batch_p
 
 import asyncio
 import logging
+import os
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,7 @@ import object_store
 import pytest
 import raster_field_runtime as runtime
 import rasterio
-from geo_prepared import Snapshot
+from geo_prepared import MAX_BYTES, Snapshot
 from raster_security_context import REQ_TENANT
 from test_geo_cold import _image, _row, _store
 
@@ -131,9 +132,61 @@ def test_a_field_or_tenant_that_fails_stops_no_other(tmp_path, images, monkeypat
     assert _held(store, tenant) == [0.5] and _held(store, last) == [0.7]
     assert store._fetch(down) is None and store._fetch(busy) is None
     assert (total["tenants_failed"], total["busy"], total["unprepared"]) == (1, 1, 2)
-    (line,) = [r for r in caplog.records if r.name == job._log.name]
+    *left_out, line = [r for r in caplog.records if r.name == job._log.name]
+    assert [r.getMessage() for r in left_out] == [
+        "NDVI snapshots: field broken is left out: RasterioIOError",
+        "NDVI snapshots: field gone is left out: ValueError",
+    ]
     assert line.levelname == "WARNING" and "ConnectionError=1" in line.getMessage()
-    assert "canary" not in caplog.text and str(images) not in line.getMessage()
+    assert "canary" not in caplog.text
+    assert not any(str(images) in r.getMessage() for r in (*left_out, line))
+
+
+@pytest.mark.parametrize("value", [1.2, -1.5])
+@pytest.mark.parametrize("cells", [1, 16])
+def test_an_image_with_impossible_values_costs_only_its_own_field(
+    tmp_path, images, monkeypatch, caplog, value, cells
+):
+    tenant, store = str(uuid4()), _store(tmp_path)
+    rows = {n: [_field(images, tenant, n, v)] for n, v in (("a", 0.1), ("bad", 0.2), ("c", 0.3))}
+    path = images / "bad-2026-10-02.tif"
+    with rasterio.open(path, "r+") as dst:
+        figures = dst.read(1)
+        figures.flat[:cells] = value
+        dst.write(figures, 1)
+    _rows(monkeypatch, {tenant: rows})
+    for total in _passes(store, [tenant], 2):
+        assert (total["fields"], total["unprepared"], total["tenants_failed"]) == (3, 1, 0)
+        assert _held(store, tenant) == [0.1, 0.3]
+    assert "field bad is left out: ValueError" in caplog.text
+
+
+def test_one_tenant_has_a_limited_time_and_the_next_has_its_own(
+    tmp_path, images, monkeypatch, caplog
+):
+    slow, tenant = str(uuid4()), str(uuid4())
+    store = _store(tmp_path)
+    _rows(monkeypatch, {slow: {}, tenant: {"f": [_field(images, tenant, "f", 0.5)]}})
+    ready, limits = job._claimed, []
+
+    @asynccontextmanager
+    async def claimed(asked):
+        if asked == slow:
+            await asyncio.sleep(20)  # a database that does not answer
+        async with ready(asked) as claim:
+            yield claim
+
+    def timeout(seconds):
+        limits.append(seconds)
+        return real(0.2)
+
+    real = asyncio.timeout
+    monkeypatch.setattr(job, "_claimed", claimed)
+    monkeypatch.setattr(job.asyncio, "timeout", timeout)
+    (total,) = _passes(store, [slow, tenant])
+    assert limits == [120, 120]
+    assert (total["tenants_failed"], total["TimeoutError"], total["fields"]) == (1, 1, 1)
+    assert store._fetch(slow) is None and _held(store, tenant) == [0.5]
 
 
 def test_the_days_a_request_would_pass_over_are_prepared_with_the_one_it_takes(
@@ -149,6 +202,34 @@ def test_the_days_a_request_would_pass_over_are_prepared_with_the_one_it_takes(
     first, again = _passes(store, [tenant], 2)
     assert _held(store, tenant) == [0.5, 0.8]
     assert (first["opened"], again["opened"]) == (3, 0), "an empty image is not opened every pass"
+
+
+def test_an_image_of_more_than_one_mebibyte_is_left_to_the_requests(tmp_path, images, monkeypatch):
+    import layer_lookup
+
+    tenant, store = str(uuid4()), _store(tmp_path)
+    rows = {n: [_field(images, tenant, n, v)] for n, v in (("fits", 0.1), ("large", 0.2))}
+    for name, size in (("fits", 1024 * 1024), ("large", 1024 * 1024 + 1)):
+        os.truncate(images / f"{name}-2026-10-02.tif", size)
+        row = rows[name][0]
+        key = layer_lookup._local_cache_key(row, "ndvi", row["acquisition_date"], 16, tenant)
+        assert bool(key) is (name == "fits")
+    _rows(monkeypatch, {tenant: rows})
+    (total,) = _passes(store, [tenant])
+    assert _held(store, tenant) == [0.1] and total["unprepared"] == 1
+
+
+def test_a_snapshot_file_of_more_than_its_size_is_not_taken(tmp_path):
+    tenant, store = str(uuid4()), _store(tmp_path)
+    path = store.root / f"{tenant}.ndvi"
+    path.touch(0o600)
+    for size, taken in ((MAX_BYTES, True), (MAX_BYTES + 1, False), (MAX_BYTES + 9, False)):
+        os.truncate(path, size)
+        if taken:
+            assert len(store._fetch(tenant)) == size
+        else:
+            with pytest.raises(ValueError, match="invalid private file"):
+                store._fetch(tenant)
 
 
 def test_what_does_not_fit_is_left_to_the_requests(tmp_path, images, monkeypatch):

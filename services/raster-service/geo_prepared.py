@@ -7,6 +7,19 @@ import math
 MAX_BYTES = 131072
 
 
+def check(stats):
+    """Raises ``ValueError`` for figures no snapshot may hold."""
+    if type(stats) is not dict or set(stats) != {"min", "mean", "max"}:
+        raise ValueError("invalid statistics")
+    if (
+        not all(
+            type(v) in (float, int) and -1 <= v <= 1 and math.isfinite(v) for v in stats.values()
+        )
+        or not stats["min"] <= stats["mean"] <= stats["max"]
+    ):
+        raise ValueError("invalid range")
+
+
 class Snapshot:
     def __init__(self, secret: bytes):
         if type(secret) is not bytes or len(secret) < 32:
@@ -30,16 +43,7 @@ class Snapshot:
         for key, stats in entries.items():
             if type(key) is not bytes or len(key) != 32:
                 raise ValueError("invalid key")
-            if type(stats) is not dict or set(stats) != {"min", "mean", "max"}:
-                raise ValueError("invalid statistics")
-            if (
-                not all(
-                    type(v) in (float, int) and -1 <= v <= 1 and math.isfinite(v)
-                    for v in stats.values()
-                )
-                or not stats["min"] <= stats["mean"] <= stats["max"]
-            ):
-                raise ValueError("invalid range")
+            check(stats)
             rows[key.hex()] = stats
         data = json.dumps(rows, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
         return self._tag(tenant, data) + data
