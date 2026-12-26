@@ -144,7 +144,7 @@ medium,sahool-platform,function,suggest_best_fit_plane,services/sahool-platform/
 medium,sahool-platform,function,parse_survey_points_csv,services/sahool-platform/api/earthworks.py,1003,0,review_before_delete,False,False,False
 medium,sahool-platform,function,grid_from_survey_points,services/sahool-platform/api/earthworks.py,1061,0,review_before_delete,False,False,False
 medium,sahool-platform,class,EventReplay,services/sahool-platform/api/event_replay.py,613,0,review_before_delete,False,False,False
-medium,sahool-platform,function,ndvi_evidence_entry,services/sahool-platform/api/evidence_policy.py,123,0,review_before_delete,False,False,False
+medium,sahool-platform,function,ndvi_evidence_entry,services/sahool-platform/api/evidence_policy.py,137,0,review_before_delete,False,False,False
 medium,sahool-platform,function,highest_severity,services/sahool-platform/api/failure_modes.py,355,0,review_before_delete,False,False,False
 medium,sahool-platform,function,insert_tenant_grants,services/sahool-platform/api/farm_scope.py,266,0,review_before_delete,False,False,False
 medium,sahool-platform,function,monitoring_summary,services/sahool-platform/api/field_cameras.py,144,0,review_before_delete,False,False,False
@@ -206,7 +206,7 @@ medium,sahool-platform,function,generate_block_assignments,services/sahool-platf
 medium,sahool-platform,function,verify_assignment,services/sahool-platform/api/trial_randomization.py,150,0,review_before_delete,False,False,False
 medium,sahool-platform,function,heat_stress_index,services/sahool-platform/api/weather_analytics.py,54,0,review_before_delete,False,False,False
 medium,sahool-platform,function,get_wind_grid,services/sahool-platform/api/weather_service_client.py,1139,0,review_before_delete,False,False,False
-medium,sahool-platform,function,economic_context_from_ledger,services/sahool-platform/core/agronomic_state_engine.py,741,0,review_before_delete,False,False,False
+medium,sahool-platform,function,economic_context_from_ledger,services/sahool-platform/core/agronomic_state_engine.py,759,0,review_before_delete,False,False,False
 medium,sahool-platform,function,explain_anwa_principle_ar,services/sahool-platform/core/anwa_calendar.py,120,0,review_before_delete,False,False,False
 medium,sahool-platform,function,fields_in_farm_for_user,services/sahool-platform/core/authorization.py,415,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_trace_tree,services/sahool-platform/core/correlation.py,116,0,review_before_delete,False,False,False
@@ -223,7 +223,7 @@ medium,sahool-platform,class,BusinessUnitType,services/sahool-platform/core/farm
 medium,sahool-platform,class,ProductionUnitType,services/sahool-platform/core/farm_operations_ledger.py,33,0,review_before_delete,False,False,False
 medium,sahool-platform,function,fetch_season_revenue,services/sahool-platform/core/farm_operations_ledger.py,1088,0,review_before_delete,False,False,False
 medium,sahool-platform,function,utc_now_iso,services/sahool-platform/core/field_event_sourcing.py,78,0,review_before_delete,False,False,False
-medium,sahool-platform,function,make_candidate_evaluator,services/sahool-platform/core/field_intelligence_coordinator.py,546,0,review_before_delete,False,False,False
+medium,sahool-platform,function,make_candidate_evaluator,services/sahool-platform/core/field_intelligence_coordinator.py,603,0,review_before_delete,False,False,False
 medium,sahool-platform,function,state_explanation_ar,services/sahool-platform/core/field_lifecycle.py,119,0,review_before_delete,False,False,False
 medium,sahool-platform,class,ConfidenceComposer,services/sahool-platform/core/guardrails.py,283,0,review_before_delete,False,False,False
 medium,sahool-platform,function,evaluate_harvest_feedback,services/sahool-platform/core/harvest_feedback.py,48,0,review_before_delete,False,False,False
