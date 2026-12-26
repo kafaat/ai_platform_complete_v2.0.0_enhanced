@@ -1543,7 +1543,7 @@ def test_an_age_limit_on_an_unsigned_date_is_not_accepted(monkeypatch):
 def test_half_a_set_of_keys_accepts_nothing(monkeypatch, receipt_signature_keys):
     """The key before this one never stands alone, nor does a private key without its public one:
     the reader says its keys are unavailable, it does not fall back to an unsigned record. A
-    private key alone still signs: it is whoever verifies that refuses."""
+    private key alone still signs: whoever verifies without the current public key refuses."""
     signed = contract.sign_configured_stamp(_stamp())
     public = "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"
     monkeypatch.delenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED")
