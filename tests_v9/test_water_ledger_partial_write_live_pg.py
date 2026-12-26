@@ -968,6 +968,24 @@ async def test_a_note_on_today_does_not_stop_todays_balance(monkeypatch):
         assert row["depletion_mm"] is not None and row["soil_moisture_pct"] == 20.0
 
 
+async def test_figures_without_water_or_balance_on_today_give_way_to_the_worker(monkeypatch):
+    """As on a day the worker had already computed: the registry names what it writes over."""
+    said = {"et0_mm": 1.0, "kc": 0.11, "etc_mm": 0.11, "deficit_mm": 77.0, "confidence": 0.99}
+    after = []
+    for worker_first in (False, True):
+        async with Live(monkeypatch) as live:
+            if worker_first:
+                await live.worker()
+            await live.post(decision="do not irrigate", rain_mm=3.0, **said)
+            assert (await live.today_row())["deficit_mm"] == 77.0
+            await live.worker()
+            row = await live.today_row()
+            assert row["created_by"] != live.farmer
+            assert not [key for key, value in said.items() if row[key] == value]
+            after.append((row["decision"], row["rain_mm"], *(row[key] for key in said)))
+    assert after[0] == after[1] and "do not irrigate" not in after[0][0]
+
+
 @pytest.mark.parametrize("stated", [{"irrigation_mm": 5.0}, {"depletion_mm": 12.0}])
 async def test_a_day_opened_with_its_water_or_balance_stays_the_persons(monkeypatch, stated):
     async with Live(monkeypatch) as live:
