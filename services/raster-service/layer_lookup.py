@@ -605,22 +605,20 @@ async def rvi_from_sar_cog(
     tenant_getter: Callable[[], str | None],
     logger: Any,
     object_store_module: Any,
-) -> float | None:
-    """Compute RVI from a dual-band SAR COG if one exists."""
-    layer = await resolve_field_layer(
-        field_id,
-        "rvi",
-        date,
-        layers=layers,
-        field_layers=field_layers,
-        tenant_getter=tenant_getter,
-        logger=logger,
-        object_store_module=object_store_module,
-    )
-    if layer is None:
+) -> tuple[float | None, dict[str, Any] | None]:
+    """RVI of the field's newest dual-band SAR COG, and whether that image may be approved.
+
+    The image is stored as ``rvi`` or as ``sar``. ``latest`` asks each for its own newest day, so
+    the newer of the two answers: an older mean would pass for today's. The evidence is that of
+    every other index (``raster_indices_evidence.assess_layer``); (None, None) without a mean.
+    """
+    import raster_indices_evidence
+
+    found = []
+    for index in ("rvi", "sar"):
         layer = await resolve_field_layer(
             field_id,
-            "sar",
+            index,
             date,
             layers=layers,
             field_layers=field_layers,
@@ -628,15 +626,27 @@ async def rvi_from_sar_cog(
             logger=logger,
             object_store_module=object_store_module,
         )
-    if layer is None:
-        return None
+        if layer is not None:
+            evidence = raster_indices_evidence.assess_layer({**layer, "index": index})
+            found.append((layer, evidence))
+    if not found:
+        return None, None
+    # Of two images of one day, the approved one.
+    layer, evidence = max(
+        found,
+        key=lambda pair: (utc_day(pair[0].get("acquisition_date")) or "", pair[1]["sufficient"]),
+    )
+    mean = _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
+    return mean, evidence if mean is not None else None
+
+
+def _rvi_mean(field_id: str, path: str, logger: Any) -> float | None:
     try:
         import numpy as np
         import rasterio
         import sar_rvi
     except Exception:  # noqa: BLE001
         return None
-    path = object_store_module.to_gdal_path(layer["cog_url"])
     try:
         with rasterio.open(path) as src:
             if src.count < 2:

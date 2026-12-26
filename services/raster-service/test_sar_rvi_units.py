@@ -66,9 +66,21 @@ def _sar_cog(path, vv, vh, units=None):
     return str(path)
 
 
-def _rvi(monkeypatch, path):
-    async def resolve(*_a, **_k):
-        return {"cog_url": path}
+def _image(path, day, share=1.0):
+    """A radar layer as the store gives it: no cloud share and no mask, ``share`` of the field."""
+    return {
+        "cog_url": path,
+        "acquisition_date": day,
+        "valid_pixel_ratio": share,
+        "field_coverage": {"valid_pixel_ratio": share},
+    }
+
+
+def _rvi(monkeypatch, path, **images):
+    """The mean and its evidence; ``path`` alone stands under both names of a radar image."""
+
+    async def resolve(_field, index, _date, **_k):
+        return images.get(index) if images else _image(path, "2026-07-23")
 
     monkeypatch.setattr(layer_lookup, "resolve_field_layer", resolve)
     return asyncio.run(
@@ -85,14 +97,83 @@ def _rvi(monkeypatch, path):
 
 
 def test_sar_cog_without_declared_unit_is_refused(monkeypatch, tmp_path):
-    assert _rvi(monkeypatch, _sar_cog(tmp_path / "u.tif", VV, VH)) is None
+    assert _rvi(monkeypatch, _sar_cog(tmp_path / "u.tif", VV, VH)) == (None, None)
 
 
 def test_sar_cog_declared_linear_or_db_gives_the_same_rvi(monkeypatch, tmp_path):
-    linear = _rvi(monkeypatch, _sar_cog(tmp_path / "l.tif", VV, VH, ("linear", "linear")))
-    db = _rvi(
+    linear, _ = _rvi(monkeypatch, _sar_cog(tmp_path / "l.tif", VV, VH, ("linear", "linear")))
+    db, evidence = _rvi(
         monkeypatch,
         _sar_cog(tmp_path / "d.tif", 10 * np.log10(VV), 10 * np.log10(VH), ("dB", "dB")),
     )
     assert linear == pytest.approx(EXPECTED, abs=1e-4)
     assert db == pytest.approx(EXPECTED, abs=1e-4)
+    assert evidence["sufficient"] is True
+
+
+OLD, NEW = "2026-07-16", "2026-07-23"
+
+
+@pytest.mark.parametrize(
+    ("rvi_day", "sar_day", "rvi_share", "sar_share", "answers", "sufficient"),
+    [
+        (OLD, NEW, 1.0, 1.0, "sar", True),
+        (NEW, OLD, 1.0, 1.0, "rvi", True),
+        # The newer image answers for the field even when it can't be approved.
+        (OLD, NEW, 1.0, 0.2, "sar", False),
+        (NEW, NEW, 1.0, 0.2, "rvi", True),
+        (NEW, NEW, 0.2, 1.0, "sar", True),
+    ],
+)
+def test_the_newest_radar_image_answers_whatever_name_it_is_stored_under(
+    monkeypatch, tmp_path, rvi_day, sar_day, rvi_share, sar_share, answers, sufficient
+):
+    units = ("linear", "linear")
+    means = {"rvi": EXPECTED, "sar": round(4 * 0.03 / 0.13, 4)}
+    mean, evidence = _rvi(
+        monkeypatch,
+        None,
+        rvi=_image(_sar_cog(tmp_path / "rvi.tif", VV, VH, units), rvi_day, rvi_share),
+        sar=_image(_sar_cog(tmp_path / "sar.tif", 0.1, 0.03, units), sar_day, sar_share),
+    )
+    assert mean == pytest.approx(means[answers], abs=1e-4)
+    assert evidence["sufficient"] is sufficient
+
+
+@pytest.mark.parametrize(
+    ("measured", "reasons"),
+    [
+        ({}, []),
+        (
+            {"valid_pixel_ratio": 0.2, "field_coverage": {"valid_pixel_ratio": 0.2}},
+            ["valid_pixel_share_below_minimum"],
+        ),
+        ({"field_coverage": None}, ["valid_pixel_share_not_measured"]),
+        ({"successor_unreadable": True}, ["successor_unreadable"]),
+    ],
+)
+def test_a_radar_mean_needs_the_share_every_index_needs(monkeypatch, tmp_path, measured, reasons):
+    """It was served as real data from an image over a fifth of the field."""
+    from routers import observability
+
+    path = _sar_cog(tmp_path / "s.tif", VV, VH, ("linear", "linear"))
+
+    async def resolve(_field, index, _date, **_k):
+        return {**_image(path, NEW), **measured} if index == "sar" else None
+
+    monkeypatch.setattr(observability, "AGENT_TOKEN", "test-token")
+    monkeypatch.setattr(layer_lookup, "resolve_field_layer", resolve)
+    result = asyncio.run(
+        observability.field_indices(
+            "f1", date="latest", indices="rvi", cloud_cover=None, x_agent_token="test-token"
+        )
+    )
+    assert result["evidence_insufficient_reasons"] == reasons
+    assert result["evidence_sufficient"] is result["real_data"] is (not reasons)
+    if reasons:
+        assert result["rvi"] is None and result["field_valid_pixel_ratio"] is None
+        assert result["withheld_values"] == {"rvi": pytest.approx(EXPECTED, abs=1e-4)}
+        assert result["note"].startswith("evidence_insufficient")
+    else:
+        assert result["rvi"] == pytest.approx(EXPECTED, abs=1e-4)
+        assert result["field_valid_pixel_ratio"] == 1.0
