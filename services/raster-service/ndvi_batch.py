@@ -43,6 +43,7 @@ WITH owners AS MATERIALIZED (
 SELECT DISTINCT ON (o.fid, a.acquisition_date)
     o.fid, o.owned, a.acquisition_date, a.scene_id, a.cog_uri,
     a.valid_pixel_ratio, a.coverage_ratio, a.cloud_pct, a.quality_score, a.satellite AS source_format,
+    a.provenance #>> '{stats,confidence}' AS confidence,
     a.geometry_revision, a.field_geometry_hash, a.algorithm_version,
     CASE WHEN jsonb_typeof(a.provenance -> 'field_coverage') = 'object'
          THEN a.provenance ->> 'field_coverage' END AS field_coverage,
@@ -97,8 +98,14 @@ async def candidates(conn, ids, tenant):
             signed_ndvi_verified=r["algorithm_version"] == ndvi_revision.SIGNED_NATIVE,
             field_coverage=db_persist._jsonish_text(r["field_coverage"]),
         )
-        for name in ("valid_pixel_ratio", "cloud_pct", "coverage_ratio"):
-            if layer[name] is not None:
+        for name in (
+            "valid_pixel_ratio",
+            "cloud_pct",
+            "coverage_ratio",
+            "quality_score",
+            "confidence",
+        ):
+            if layer.get(name) is not None:
                 layer[name] = float(layer[name])
         grouped[r["fid"]].append(layer)
     return grouped
@@ -246,6 +253,7 @@ def measured(layer, index, day, stats):
         "stats": stats,
         "source_format": layer.get("source_format"),
         "quality_score": layer.get("quality_score"),
+        "confidence": layer.get("confidence"),
         "grid_identity": {"geometry_revision": layer.get("geometry_revision")},
         "valid_pixel_ratio": layer.get("valid_pixel_ratio"),
         "coverage_ratio": layer.get("coverage_ratio"),

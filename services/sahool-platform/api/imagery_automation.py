@@ -443,6 +443,16 @@ class ImageryAutomation:
                         int(tf.check_errors),
                     )
                     if saved is not None:
+                        # v311 compares revisions with <>. On the first binding of a legacy
+                        # NULL revision it preserves the old mean. Clear it under the same CAS.
+                        if (
+                            tf.needs_reconciliation
+                            and tf.tracking_revision is not None
+                            and means.last_ndvi_mean is None
+                        ):
+                            await self._execute_as_imagery_caller(
+                                conn, _WRITE_VEGETATION, tf.field_id, None, None
+                            )
                         await self._write_indicators(conn, means)
         except Exception as e:  # noqa: BLE001
             self._persist_failures += 1

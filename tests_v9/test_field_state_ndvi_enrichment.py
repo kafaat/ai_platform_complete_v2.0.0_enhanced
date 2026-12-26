@@ -226,6 +226,48 @@ def test_v54_migration_in_manifest_before_append_only():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("value", [True, False, float("nan"), float("inf"), -1.01, 1.01])
+async def test_invalid_stored_ndvi_cannot_supply_a_current_observation(core_on_path, value):
+    from datetime import date
+
+    from api.field_state_projection import recompute_field_state
+
+    conn = _Conn(ndvi_mean=value, ndvi_date=date.today(), image_date=date.today())
+    state = (await recompute_field_state(conn, "fld_1"))["state"]
+    assert state["inputs"]["ndvi_age_days"] is None
+    assert (state.get("remote_sensing") or {}).get("ndvi_mean") is None
+
+
+@pytest.mark.asyncio
+async def test_reconciling_a_legacy_geometry_clears_unbound_ndvi_only_after_cas(core_on_path):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from api import imagery_automation as ia
+
+    automation = ia.ImageryAutomation()
+    pool = MagicMock()
+    conn = _Conn()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    automation.set_pool(pool)
+    field = ia.TrackedField(
+        "fld_1",
+        [44, 15, 44.1, 15.1],
+        geometry_version=1,
+        tracking_revision=0,
+        needs_reconciliation=True,
+    )
+    conn.fetchval = AsyncMock(side_effect=[None, 1, 2])
+    writer = AsyncMock()
+    automation._execute_as_imagery_caller = writer
+    with pytest.raises(ia.ImageryTrackingConflict):
+        await automation._persist_field(field)
+    writer.assert_not_awaited()
+    assert await automation._persist_field(field)
+    assert await automation._persist_field(field)
+    writer.assert_awaited_once_with(conn, ia._WRITE_VEGETATION, field.field_id, None, None)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("age", [14, 15, None, -2, -1])
 async def test_only_current_ndvi_feeds_agronomic_truths(core_on_path, age):
     from datetime import date, timedelta
@@ -238,7 +280,7 @@ async def test_only_current_ndvi_feeds_agronomic_truths(core_on_path, age):
     state = (await recompute_field_state(conn, "fld_1"))["state"]
     # The stored measurement stays visible with its own date.
     assert state["remote_sensing"]["ndvi_mean"] == 0.62
-    # It speaks for the crop of today under the same rule as ETc and the stress alert.
+    # It speaks for the crop of today under the same rule as ETc. Only alerts allow clock skew.
     truths = state["agronomic"]["operational_truths"]
-    assert ("crop_vigor" in truths) is (age in (14, -1))
-    assert ("lai" in truths) is (age in (14, -1))
+    assert ("crop_vigor" in truths) is (age == 14)
+    assert ("lai" in truths) is (age == 14)

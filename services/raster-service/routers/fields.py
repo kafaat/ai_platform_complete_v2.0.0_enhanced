@@ -1582,17 +1582,10 @@ async def field_tilejson(
         round((bounds[1] + bounds[3]) / 2.0, 6),
         14,
     ]
-    # TileJSON is fetched by JS, but the returned tiles are loaded later as <img>
-    # requests and cannot rely on axios headers. Propagate the tenant hint from the
-    # already-validated request into the tile URL so restart/DB rehydration keeps
-    # working for MapLibre/Leaflet consumers.
+    # Tile requests lack axios headers. Carry the validated tenant hint in the URL.
     from urllib.parse import urlencode
 
-    qs_params: dict[str, str] = {
-        "index": out_index,
-        "date": resolved_date,
-        "resolved_date": resolved_date,
-    }
+    qs_params = {"index": out_index, "date": resolved_date, "resolved_date": resolved_date}
     req_tenant = _REQ_TENANT.get()
     if req_tenant:
         qs_params["tid"] = req_tenant

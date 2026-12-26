@@ -155,11 +155,15 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
         async with conn.transaction():  # SAVEPOINT
             row = await conn.fetchrow(
                 "SELECT last_ndvi_mean, last_ndvi_date "
-                "FROM imagery_automation_fields WHERE field_id = $1",
+                "FROM imagery_automation_fields i JOIN fields f "
+                "ON f.field_id = i.field_id AND f.tenant_id = i.tenant_id "
+                "AND f.geometry_version = i.geometry_version WHERE i.field_id = $1",
                 field_id,
             )
             if row:
-                ndvi_mean = row["last_ndvi_mean"]
+                value = row["last_ndvi_mean"]
+                if type(value) in (int, float) and -1 <= value <= 1:
+                    ndvi_mean = value
                 ndvi_date = row["last_ndvi_date"]
     except Exception:  # noqa: BLE001 — v54 غير مطبّقة بعد ⇒ تخطٍّ آمن
         ndvi_mean = None
@@ -758,7 +762,8 @@ def _compose_agronomic(
                     source="ndvi",
                     value=float(ndvi_mean),
                     observed_at=_to_observed_at_iso(ndvi_observed_at),
-                    current=current_ndvi(ndvi_mean, ndvi_observed_at, today) is not None,
+                    current=current_ndvi(ndvi_mean, ndvi_observed_at, today, allow_clock_skew=False)
+                    is not None,
                 )
             )
         if soil_ec is not None:

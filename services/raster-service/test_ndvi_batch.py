@@ -498,6 +498,7 @@ def test_a_reading_that_fails_lets_the_next_one_try(first_reading, tmp_path, lay
         (0.95, 0.59, "sentinel2_l2a", 0.0, False),
         (0.95, 0.80, "drone_orthomosaic", 0.0, False),
         (0.95, 0.80, "drone_orthomosaic", False, False),
+        (0.95, 0.80, " DRONE-Orthomosaic ", 0.0, False),
         (0.95, 0.80, "sentinel2_l2a", False, False),
     ],
 )
@@ -518,3 +519,16 @@ def test_same_image_same_quality_gate(layer, tmp_path, score, share, source, clo
     assert bool(point) is allowed
     if point:
         assert point["geometry_revision"] == layer["geometry_revision"]
+
+
+def test_low_confidence_without_quality_is_withheld_by_all_readers(layer, tmp_path):
+    from raster_indices_evidence import assess_layer
+
+    _write(tmp_path / "field.tif", [0.4] * 4)
+    layer.update(
+        quality_score=None, confidence=0.1, field_coverage={"valid_pixel_ratio": 1.0}, cloud_pct=0.0
+    )
+    grid = _read(layer)
+    assert grid["indicator_product"]["quality_score"] == 0.1
+    assert assess_layer(layer)["reasons"] == ["quality_score_below_minimum"]
+    assert field_series.validated_ndvi_point(grid, "one", DAY) is None

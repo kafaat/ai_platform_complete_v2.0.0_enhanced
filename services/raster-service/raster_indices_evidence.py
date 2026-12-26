@@ -28,6 +28,11 @@ def _number(value: Any) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
+def _quality(payload: dict[str, Any]) -> float | None:
+    score = _number(payload.get("quality_score"))
+    return score if score is not None else _number(payload.get("confidence"))
+
+
 def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
     """Why an image may be shown but not approved as a measurement of its field.
 
@@ -42,12 +47,13 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
     coverage = payload.get("field_coverage")
     share = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
     reasons = []
-    quality = _number(payload.get("quality_score"))
+    quality = _quality(payload)
     if quality is not None and quality < MIN_QUALITY_SCORE:
         reasons.append("quality_score_below_minimum")
     # Drone imagery has no native QA mask. A numeric zero is not a recorded inspection.
     if any(
-        str(payload.get(key) or "").lower() in {"drone", "drone_orthomosaic"}
+        str(payload.get(key) or "").strip().lower().replace("-", "_")
+        in {"drone", "drone_orthomosaic"}
         for key in ("source_format", "satellite", "source", "provider")
     ):
         reasons.append("drone_inspection_unverified")
@@ -73,7 +79,7 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     """
     coverage = layer.get("field_coverage")
     field_ratio = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
-    quality = _number(layer.get("quality_score"))
+    quality = _quality(layer)
     reasons: list[str] = []
     # A worker's own copy may name a mask that was asked for and never applied.
     masked = layer.get("cloud_mask_applied") is True

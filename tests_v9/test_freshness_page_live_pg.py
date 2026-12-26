@@ -273,9 +273,16 @@ async def test_dual_etc_uses_owned_ndvi_date_under_rls(weather_rows, monkeypatch
     await conn.executemany(
         "INSERT INTO imagery_automation_fields"
         " (field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north,"
-        " last_image_date, last_ndvi_date, last_ndvi_mean)"
-        " VALUES ($1, $2, 44, 15, 44.1, 15.1, $3, $4, $5)",
+        " last_image_date, last_ndvi_date, last_ndvi_mean, geometry_version)"
+        " VALUES ($1, $2, 44, 15, 44.1, 15.1, $3, $4, $5, 1)",
         [*rows, (foreign, foreign_tenant, today, today, 0.91)],
+    )
+    await conn.executemany(
+        "INSERT INTO imagery_automation_fields"
+        " (field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north,"
+        " last_ndvi_date, last_ndvi_mean, geometry_version)"
+        " VALUES ($1, $2, 44, 15, 44.1, 15.1, $3, 0.61, $4)",
+        [(prefix + "011", tenant, today, None), (prefix + "012", tenant, today, 999)],
     )
     # Non-vacuous RLS control: the foreign measurement exists before role switch.
     assert await conn.fetchval(
@@ -283,6 +290,14 @@ async def test_dual_etc_uses_owned_ndvi_date_under_rls(weather_rows, monkeypatch
     ) == pytest.approx(0.91)
     await conn.execute(f"SET LOCAL ROLE {role}")
     await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant))
+
+    for suffix in ("011", "012"):
+        field_id = prefix + suffix
+        assert await conn.fetchval(
+            "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id=$1", field_id
+        ) == pytest.approx(0.61)
+        fresh = await projection.gather_field_freshness(conn, field_id)
+        assert fresh["ndvi_mean"] is None
 
     payload = {
         "temp_max_c": 34.0,

@@ -178,7 +178,7 @@ def test_one_tenant_has_a_limited_time_and_the_next_has_its_own(
 
     def timeout(seconds):
         limits.append(seconds)
-        return real(0.2)
+        return real(0.2 if len(limits) == 1 else seconds)  # Only the stalled claim expires.
 
     real = asyncio.timeout
     monkeypatch.setattr(job, "_claimed", claimed)

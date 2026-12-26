@@ -2776,6 +2776,7 @@ async def test_the_same_authorization_id_in_two_tenants_is_two_reservations(auto
         **mine,
         "tenant_id": str(other["tenant"]),
         "field_id": other["f1"],
+        "target_zone_ids": [other["f1"]],
     }
     other["owner"] = ctx["owner"]
     out = await _execute(other, authorization)

@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 160,
+      "line": 162,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 76,
@@ -235,7 +235,7 @@
     },
     {
       "kind": "router",
-      "line": 52,
+      "line": 53,
       "module": "services.field-management-service.fm_scouting_drafts",
       "node_id": "services.field-management-service.fm_scouting_drafts:reviewer_router",
       "route_count": 1,
@@ -244,7 +244,7 @@
     },
     {
       "kind": "router",
-      "line": 51,
+      "line": 52,
       "module": "services.field-management-service.fm_scouting_drafts",
       "node_id": "services.field-management-service.fm_scouting_drafts:router",
       "route_count": 2,
@@ -262,7 +262,7 @@
     },
     {
       "kind": "router",
-      "line": 39,
+      "line": 42,
       "module": "services.field-management-service.fm_task_inspection",
       "node_id": "services.field-management-service.fm_task_inspection:router",
       "route_count": 7,
@@ -514,7 +514,7 @@
     },
     {
       "kind": "router",
-      "line": 31,
+      "line": 33,
       "module": "services.raster-service.routers.observability",
       "node_id": "services.raster-service.routers.observability:router",
       "route_count": 8,
@@ -1207,7 +1207,7 @@
     },
     {
       "kind": "router",
-      "line": 29,
+      "line": 30,
       "module": "services.sahool-platform.api.routers.field_completeness",
       "node_id": "services.sahool-platform.api.routers.field_completeness:router",
       "route_count": 1,
@@ -1747,7 +1747,7 @@
     },
     {
       "kind": "router",
-      "line": 63,
+      "line": 64,
       "module": "services.sahool-platform.api.routers.prescriptions",
       "node_id": "services.sahool-platform.api.routers.prescriptions:router",
       "route_count": 3,
@@ -1801,7 +1801,7 @@
     },
     {
       "kind": "router",
-      "line": 61,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.recommendations",
       "node_id": "services.sahool-platform.api.routers.recommendations:router",
       "route_count": 8,
@@ -1999,7 +1999,7 @@
     },
     {
       "kind": "router",
-      "line": 49,
+      "line": 50,
       "module": "services.sahool-platform.api.routers.sync",
       "node_id": "services.sahool-platform.api.routers.sync:router",
       "route_count": 3,
@@ -2071,7 +2071,7 @@
     },
     {
       "kind": "router",
-      "line": 61,
+      "line": 62,
       "module": "services.sahool-platform.api.routers.water_ledger",
       "node_id": "services.sahool-platform.api.routers.water_ledger:router",
       "route_count": 3,
@@ -2098,7 +2098,7 @@
     },
     {
       "kind": "router",
-      "line": 52,
+      "line": 53,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -2332,7 +2332,7 @@
     },
     {
       "kind": "router",
-      "line": 17,
+      "line": 18,
       "module": "services.soil-service.routers.p4_workflow",
       "node_id": "services.soil-service.routers.p4_workflow:router",
       "route_count": 7,
@@ -2565,7 +2565,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 102,
+  "include_edge_count": 105,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2676,6 +2676,15 @@
       "target": null
     },
     {
+      "expression": "module.build_router(lambda: TENANT, None)",
+      "line": 142,
+      "module": "services/field-management-service/tests/test_advice_domain_owner_guards.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.field-management-service.tests.test_advice_domain_owner_guards:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "fm_task_authority.build_router(lambda: TENANT, connect)",
       "line": 562,
       "module": "services/field-management-service/tests/test_field_task_routes_unit.py",
@@ -2758,7 +2767,7 @@
     },
     {
       "expression": "observation_feed.router",
-      "line": 49,
+      "line": 55,
       "module": "services/raster-service/test_ndvi_batch.py",
       "prefix": null,
       "resolved": false,
@@ -2803,12 +2812,21 @@
     },
     {
       "expression": "fields.router",
-      "line": 175,
+      "line": 184,
       "module": "services/raster-service/test_timeseries_recent_window_bounds.py",
       "prefix": null,
       "resolved": false,
       "source": "services.raster-service.test_timeseries_recent_window_bounds:<dynamic-source>",
       "target": null
+    },
+    {
+      "expression": "fields.router",
+      "line": 513,
+      "module": "services/raster-service/test_validated_ndvi_series.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_validated_ndvi_series:<dynamic-source>",
+      "target": "services.raster-service.routers.fields:router"
     },
     {
       "expression": "phase9_autonomous_router",
@@ -3387,6 +3405,15 @@
       "target": null
     },
     {
+      "expression": "api.router",
+      "line": 323,
+      "module": "services/soil-service/test_soil_execution_authority.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.soil-service.test_soil_execution_authority:<dynamic-source>",
+      "target": "services.soil-service.routers.p4_workflow:router"
+    },
+    {
       "expression": "router",
       "line": 26,
       "module": "services/soil-service/test_soil_p1_spatial_ingest.py",
@@ -3486,7 +3513,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "3c38ad6a40b596a9661355166d72b26b7dcfdd7a6fa8cef98dbc197a5e50abec",
+  "inventory_sha256": "e4624f5adf6101decd270019a9139cc7a035b866fb36529ece29a6695a4d9cab",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -3752,7 +3779,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 31,
+      "line": 33,
       "module": "services.raster-service.routers.observability",
       "node_id": "services.raster-service.routers.observability:router",
       "route_count": 8,
@@ -4502,7 +4529,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 29,
+      "line": 30,
       "module": "services.sahool-platform.api.routers.field_completeness",
       "node_id": "services.sahool-platform.api.routers.field_completeness:router",
       "route_count": 1,
@@ -5102,7 +5129,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 63,
+      "line": 64,
       "module": "services.sahool-platform.api.routers.prescriptions",
       "node_id": "services.sahool-platform.api.routers.prescriptions:router",
       "route_count": 3,
@@ -5162,7 +5189,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 61,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.recommendations",
       "node_id": "services.sahool-platform.api.routers.recommendations:router",
       "route_count": 8,
@@ -5382,7 +5409,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 49,
+      "line": 50,
       "module": "services.sahool-platform.api.routers.sync",
       "node_id": "services.sahool-platform.api.routers.sync:router",
       "route_count": 3,
@@ -5462,7 +5489,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 61,
+      "line": 62,
       "module": "services.sahool-platform.api.routers.water_ledger",
       "node_id": "services.sahool-platform.api.routers.water_ledger:router",
       "route_count": 3,
@@ -5492,7 +5519,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 52,
+      "line": 53,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -5682,7 +5709,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 17,
+      "line": 18,
       "module": "services.soil-service.routers.p4_workflow",
       "node_id": "services.soil-service.routers.p4_workflow:router",
       "route_count": 7,
@@ -5897,7 +5924,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 91,
+  "unresolved_include_count": 94,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5930,6 +5957,14 @@
       "module": "services.field-management-service.main",
       "source": "services.field-management-service.main:app",
       "target_expression": "_build_task_authority_router(_require_tenant, lambda: _connect())"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/field-management-service/tests/test_advice_domain_owner_guards.py",
+      "line": 142,
+      "module": "services.field-management-service.tests.test_advice_domain_owner_guards",
+      "source": null,
+      "target_expression": "module.build_router(lambda: TENANT, None)"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6006,7 +6041,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_ndvi_batch.py",
-      "line": 49,
+      "line": 55,
       "module": "services.raster-service.test_ndvi_batch",
       "source": null,
       "target_expression": "observation_feed.router"
@@ -6046,8 +6081,16 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_timeseries_recent_window_bounds.py",
-      "line": 175,
+      "line": 184,
       "module": "services.raster-service.test_timeseries_recent_window_bounds",
+      "source": null,
+      "target_expression": "fields.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_validated_ndvi_series.py",
+      "line": 513,
+      "module": "services.raster-service.test_validated_ndvi_series",
       "source": null,
       "target_expression": "fields.router"
     },
@@ -6538,6 +6581,14 @@
       "module": "services.soil-service.test_reclamation_drainage_readback",
       "source": null,
       "target_expression": "routes.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/soil-service/test_soil_execution_authority.py",
+      "line": 323,
+      "module": "services.soil-service.test_soil_execution_authority",
+      "source": null,
+      "target_expression": "api.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

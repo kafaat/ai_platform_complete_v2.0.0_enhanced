@@ -240,6 +240,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/UnreadableImages.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/UnreadableImages.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/agrozones/AgroZonesPanel.tsx",
     "kind": "web"
   },
@@ -2065,6 +2073,10 @@
   },
   {
     "path": "frontend/src/sections/AgronomicTimelinePage.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/AlertSystemPage.test.tsx",
     "kind": "web"
   },
   {
@@ -5456,6 +5468,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_advice_decision_owner_guards.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_advice_receipt_gate.py",
     "kind": "tests"
   },
@@ -6068,10 +6084,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/raster-service/geo_summary_store.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/raster-service/gis_boundaries_read.py",
     "kind": "backend"
   },
@@ -6352,11 +6364,11 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_geo_prepared.py",
+    "path": "services/raster-service/test_geo_review.py",
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_geo_review.py",
+    "path": "services/raster-service/test_geo_snapshot_identity.py",
     "kind": "tests"
   },
   {
@@ -6393,10 +6405,6 @@
   },
   {
     "path": "services/raster-service/test_landsat_st_uncertainty.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/raster-service/test_layer_lookup_chronology.py",
     "kind": "tests"
   },
   {
@@ -6521,10 +6529,6 @@
   },
   {
     "path": "services/raster-service/test_router_no_main_import_static.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/raster-service/test_sar_rvi_units.py",
     "kind": "tests"
   },
   {
@@ -9012,6 +9016,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_advice_domain_write_guards.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_agri_fertilizer.py",
     "kind": "tests"
   },
@@ -9485,10 +9493,6 @@
   },
   {
     "path": "services/sahool-platform/tests/test_equipment_intelligence_wiring.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
     "kind": "tests"
   },
   {
@@ -13616,10 +13620,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_imagery_automation_item_id_and_bands_20261015.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_imagery_dates_no_truncation_v29_6.py",
     "kind": "tests"
   },
@@ -13633,10 +13633,6 @@
   },
   {
     "path": "tests_v9/test_imagery_quality_metadata_v57_5.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_imagery_scan_bounded_concurrency.py",
     "kind": "tests"
   },
   {

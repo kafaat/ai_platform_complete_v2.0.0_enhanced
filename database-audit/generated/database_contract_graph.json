@@ -20934,6 +20934,7 @@
         "services/indicators-service/tests/test_observation_store.py",
         "services/raster-service/backfill_scan_worker.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/geo_snapshot_job.py",
         "services/raster-service/ndvi_batch.py",
         "services/raster-service/ndvi_revision.py",
         "services/raster-service/ndvi_revision_inventory.py",
