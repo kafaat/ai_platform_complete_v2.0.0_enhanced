@@ -88,19 +88,26 @@ def test_signed_exact_body_replays_same_identity_despite_header(signed_body, mon
 
 @pytest.mark.unit
 @pytest.mark.parametrize(("kind", "key"), [("record", "decision_value"), ("dispatch", "command")])
-def test_another_body_or_another_tenant_is_another_identity(signed_body, kind, key):
+def test_another_body_advice_or_tenant_is_another_identity(signed_body, kind, key):
     model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
     body = signed_body(kind)
     stamp = body[key][receipts.RECEIPT_KEY]
-    other = {**body, key: {**body[key], receipts.RECEIPT_KEY: {**stamp, "body_sha256": "b" * 64}}}
+
+    def with_stamp(**change):
+        return {**body, key: {**body[key], receipts.RECEIPT_KEY: {**stamp, **change}}}
 
     def identity(tenant, what):
         return persistence.signed_advice_identity(
             tenant_id=tenant, payload=model(**what), carrier_key=key
         )
 
-    ids = {identity(TENANT, body), identity(TENANT, other), identity(str(uuid4()), body)}
-    assert None not in ids and len(ids) == 3
+    ids = {
+        identity(TENANT, body),
+        identity(TENANT, with_stamp(body_sha256="b" * 64)),
+        identity(TENANT, with_stamp(event_id=str(uuid4()))),  # the same words, advised again
+        identity(str(uuid4()), body),
+    }
+    assert None not in ids and len(ids) == 4
 
 
 @pytest.mark.unit

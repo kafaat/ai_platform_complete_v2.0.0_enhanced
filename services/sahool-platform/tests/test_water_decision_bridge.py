@@ -769,6 +769,8 @@ def test_a_balance_written_ahead_is_not_answered_by_waiting():
         {"ledger_date": "not-a-date"},
         {"ledger_date": "20261226"},
         {"deficit_mm": "20"},
+        {"depletion_mm": "80"},
+        {"confidence": "0.8"},
         {"deficit_mm": True},
         {"deficit_mm": -1},
         {"confidence": 1.1},
@@ -788,7 +790,14 @@ def test_a_rehashed_but_semantically_invalid_version_is_not_readable(change):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "change",
-    [{"deficit_mm": True}, {"deficit_mm": -1}, {"confidence": 1.1}],
+    [
+        {"deficit_mm": "20"},
+        {"depletion_mm": "80"},
+        {"confidence": "0.8"},
+        {"deficit_mm": True},
+        {"deficit_mm": -1},
+        {"confidence": 1.1},
+    ],
 )
 def test_a_version_never_promotes_malformed_owner_figures(change):
     with pytest.raises(ValueError):
@@ -804,6 +813,8 @@ def test_a_version_never_promotes_malformed_owner_figures(change):
         ({"max_irrigation_mm": True}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": "20"}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": 0}, "water_ledger_plan_depth_unproven"),
+        ({"max_amount_mm": "20"}, "water_ledger_plan_depth_unproven"),
+        ({"max_irrigation_mm": 3, "max_amount_mm": "3"}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": float("inf")}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": 20, "max_amount_mm": None}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": 500}, "water_ledger_plan_depth_exceeds_deficit"),

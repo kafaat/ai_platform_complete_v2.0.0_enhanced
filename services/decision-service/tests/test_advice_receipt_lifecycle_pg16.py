@@ -549,6 +549,14 @@ async def test_a_signed_dispatch_sent_again_is_one_row_and_keeps_its_state(world
     assert await send(plain) == refused
     world.env.delenv(VERIFY)
     assert await send(plain) == refused
+    # Either half of the seal is enough to know that the row was signed.
+    for gone in ("owner_signature", "body_sha256"):
+        await world.admin.execute(
+            "UPDATE dispatch_decisions SET command = $1::jsonb #- $2::text[]",
+            json.dumps(body["command"]),
+            ["advice_audit_receipt", gone],
+        )
+        assert await send(plain) == refused, gone
     assert await stored() == (["completed"], 1)
 
 

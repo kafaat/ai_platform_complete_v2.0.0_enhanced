@@ -1140,6 +1140,74 @@ def test_unversioned_anchor_is_explicitly_unchecked_on_historical_reconciliation
     assert updates[DAY]["confidence"] <= 0.4
 
 
+_RECORD = {
+    "calibration_id": "cal-1",
+    "product_type": PRODUCT_TYPE,
+    "status": "approved",
+    "payload": {"slope": 1.5, "offset": 0.1},
+}
+_READING = {
+    "observation_id": "obs-1",
+    "source_id": "probe",
+    "unit": "%",
+    "quality_status": "accepted",
+    "value": 21.5,
+    "depth_from_cm": 0.0,
+    "depth_to_cm": 30.0,
+    "observed_at": READ_AT,
+}
+
+
+def _versioned_start():
+    from api.water_ledger_inputs import _calibration_revision, _observation_revision
+
+    return replace(
+        START,
+        calibration_id="cal-1",
+        calibration_revision=_calibration_revision(_RECORD),
+        observation_revision=_observation_revision(_READING),
+    )
+
+
+@pytest.mark.parametrize(
+    ("reading", "records", "expected"),
+    [
+        ({}, [_RECORD], (None, False)),
+        # Evidence that is gone or says something else withdraws the start ...
+        ({}, [], ("calibration_revision_missing", False)),
+        ({}, [{**_RECORD, "calibration_id": "cal-2"}], ("calibration_revision_missing", False)),
+        ({}, [{**_RECORD, "status": "retired"}], ("calibration_revision_changed", False)),
+        ({"value": 21.6}, [_RECORD], ("observation_revision_changed", False)),
+        ({"depth_from_cm": 10.0}, [_RECORD], ("observation_revision_changed", False)),
+        ({"depth_to_cm": 20.0}, [_RECORD], ("observation_revision_changed", False)),
+        ({"quality_status": "suspect"}, [_RECORD], ("observation_revision_changed", False)),
+        # ... and evidence that could not be read leaves it, not checked.
+        ({"unread": True}, [_RECORD], (None, True)),
+    ],
+)
+def test_a_start_is_withdrawn_by_evidence_that_changed_not_by_a_failed_read(
+    reading, records, expected
+):
+    from api.water_ledger_inputs import _revision_refusal
+
+    assert _revision_refusal(_versioned_start(), {**_READING, **reading}, records) == expected
+
+
+def test_a_start_whose_revision_could_not_be_read_says_so():
+    start = _versioned_start()
+    anchored = _entry(0, start=57.0, anchored=True)
+    anchored["decision"] = anchored["decision"].replace(
+        START.note(), ";".join(start.evidence_notes())
+    )
+    assert measured_start(anchored) == start
+    rows = [_entry(-1, start=50.0), anchored]
+    updates, _ = _rebuild(rows, {}, withdrawn={DAY: Withdrawal(None, unread=True)})
+    said = updates[DAY]["decision"]
+    assert "calibrated_sensor_not_checked:calibration_revision_unread" in said
+    assert "calibration_revision_unrecorded" not in said
+    assert measured_start(updates[DAY]) == start  # which calibration it was is kept
+
+
 def test_a_revision_is_of_the_content_not_of_its_key_order_or_time_zone():
     from api.water_ledger_inputs import _calibration_revision, _observation_revision
 

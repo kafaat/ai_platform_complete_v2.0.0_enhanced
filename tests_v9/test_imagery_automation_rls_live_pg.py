@@ -935,8 +935,22 @@ async def test_publication_requires_a_raster_artifact(monkeypatch, status, uri, 
         )
         separator = "&" if "?" in _APP_DSN else "?"
         monkeypatch.setattr(db, "DATABASE_URL", f"{_APP_DSN}{separator}search_path={schema}")
-        waiting = await db.has_unpublished_asset("r15", "ndvi", tenant_id=_TENANT_A)
-        assert waiting is expected
+
+        async def waiting(field="r15", index="ndvi", tenant=_TENANT_A, **window) -> bool:
+            return await db.has_unpublished_asset(field, index, tenant_id=tenant, **window)
+
+        assert await waiting() is expected
+        # Of this field, index, tenant and window only; the end of a window is not in it.
+        assert not await waiting(field="other")
+        assert not await waiting(index="ndmi")
+        assert not await waiting(tenant=_TENANT_B)
+        assert await waiting(since="2026-12-01", before="2026-12-02") is expected
+        assert not await waiting(since="2026-12-02")
+        assert not await waiting(before="2026-12-01")
+        # An image without one valid pixel is never published; one not measured may yet be.
+        for ratio, counts in ((0.0, False), (None, expected)):
+            await admin.execute(f"UPDATE {schema}.raster_assets SET valid_pixel_ratio = $1", ratio)
+            assert await waiting() is counts, ratio
     finally:
         try:
             await admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
