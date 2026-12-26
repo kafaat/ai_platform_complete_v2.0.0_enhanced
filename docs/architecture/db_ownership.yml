@@ -1142,7 +1142,7 @@ tables:
   raster_assets:
     owner: raster-service
     writers: [raster-service]
-    readers: [sahool-platform]
+    readers: []
     source: "migrations/v14_imagery_storage.sql"
   raster_batch_jobs:
     owner: raster-service
@@ -1521,7 +1521,7 @@ tables:
   zonal_stats:
     owner: raster-service
     writers: [raster-service]
-    readers: [sahool-platform]
+    readers: []
     source: "migrations/v14_imagery_storage.sql"
   soil_observations:
     owner: soil-service

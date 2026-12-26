@@ -18,7 +18,7 @@ import logging
 import os
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
@@ -267,15 +267,42 @@ async def _persist_evidence_graph_rows(
         _logger.warning("evidence graph normalize skipped for %s: %s", field_id, exc)
 
 
-# NDVI history (zonal_stats) + أحدث مشهد (raster_assets) لتغذية أقسام البطاقة — RLS.
-_CARD_NDVI_SQL = (
-    "SELECT mean FROM zonal_stats WHERE field_id = $1 AND index_name = 'ndvi' "
-    "ORDER BY stat_date DESC LIMIT 24"
-)
-_CARD_SCENE_SQL = (
-    "SELECT scene_id, acquisition_date, cloud_pct FROM raster_assets "
-    "WHERE field_id = $1 ORDER BY acquisition_date DESC NULLS LAST LIMIT 1"
-)
+# The boundary the field has today: a figure measured inside an older one is of another area.
+_CARD_BOUNDARY_SQL = "SELECT MAX(revision) FROM field_geometry_history WHERE field_id = $1"
+
+
+async def _card_boundary(user: UserSchema, field_id: str) -> int | None:
+    from api.platform_runtime import _DB_POOL, tenant_connection
+
+    if _DB_POOL is None:
+        return None
+    async with tenant_connection(user) as conn:
+        return await conn.fetchval(_CARD_BOUNDARY_SQL, field_id)
+
+
+async def _card_ndvi_signals(user: UserSchema, field_id: str) -> dict:
+    """NDVI of the card: only images raster-service approves today, on the field's own boundary.
+
+    The card used to average ``zonal_stats``, which records neither the scene, the boundary nor
+    the measured share of the field, next to the newest scene of an unrelated query.
+    """
+    from core.field_intelligence_card import card_signals_from_approved_points
+
+    from api.evidence_policy import current_ndvi
+    from api.raster_service_client import approved_ndvi_points
+
+    try:
+        revision = await _card_boundary(user, field_id)
+        if revision is None:
+            return {"ndvi_unavailable": "field_boundary_unavailable"}
+        points = await approved_ndvi_points(field_id, tenant_id=user.tenant_id, count=24)
+    except Exception as exc:  # noqa: BLE001 — تغذية اختياريّة؛ فشلها لا يكسر التحليل.
+        _logger.warning("card signal fetch failed for %s: %s", field_id, exc)
+        return {"ndvi_unavailable": "approved_images_unavailable"}
+    points = [p for p in points if p.get("geometry_revision") == revision]
+    day = date.fromisoformat(points[0]["datetime"]) if points else None
+    current = current_ndvi(points[0]["mean"], day) if points else None
+    return card_signals_from_approved_points(points, current)
 
 
 async def _fetch_card_signals(
@@ -287,14 +314,11 @@ async def _fetch_card_signals(
     صراحةً (سلوك ما قبل التغذية دون تغيير) — لا اختلاق ولا انحدار.
     """
     from core.field_intelligence_card import (
-        card_signals_from_db_rows,
         provider_status_signal,
         soil_baseline_signal,
         terrain_signal,
         weather_window_signal,
     )
-
-    from api.platform_runtime import _DB_POOL, tenant_connection
 
     signals: dict = {}
     # PERF-01: the four adapters below do synchronous HTTP. Each runs in a worker thread so a
@@ -366,17 +390,7 @@ async def _fetch_card_signals(
         except Exception as exc:  # noqa: BLE001 — تغذية اختياريّة.
             _logger.warning("weather window fetch failed for %s: %s", field_id, exc)
 
-    if _DB_POOL is None:
-        return signals
-    try:
-        async with tenant_connection(user) as conn:
-            ndvi_rows = await conn.fetch(_CARD_NDVI_SQL, field_id)
-            scene = await conn.fetchrow(_CARD_SCENE_SQL, field_id)
-        signals.update(
-            card_signals_from_db_rows([dict(r) for r in ndvi_rows], dict(scene) if scene else None)
-        )
-    except Exception as exc:  # noqa: BLE001 — تغذية اختياريّة؛ فشلها لا يكسر التحليل.
-        _logger.warning("card signal fetch failed for %s: %s", field_id, exc)
+    signals.update(await _card_ndvi_signals(user, field_id))
     return signals
 
 

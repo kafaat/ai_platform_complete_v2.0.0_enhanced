@@ -106,15 +106,25 @@ def _aggregate_group(
     scenes = [s for s in (_num(f.get("scene_count")) for f in fields) if s is not None]
     mean_scenes = sum(scenes) / len(scenes) if scenes else 0.0
     dist = _condition_distribution(fields, thresholds)
+    current = [n for n in (_num(f.get("ndvi_current")) for f in fields) if n is not None]
     return {
         "status": "published",
         "field_count": n_fields,
+        "fields_with_current_ndvi": len(current),
         "fields_with_history": len(anomalies),
         "mean_ndvi_anomaly": mean_anomaly,
         "condition": classify_condition(mean_anomaly, thresholds),
         "condition_distribution": dist,
-        "confidence": _confidence(n_fields, mean_scenes, min_fields),
+        # Of the condition: nothing is known about it where no field could be compared.
+        "confidence": _confidence(n_fields, mean_scenes, min_fields) if anomalies else 0.0,
     }
+
+
+def _mean_current_ndvi(fields: list[dict[str, Any]], min_fields: int) -> float | None:
+    """Mean of the fields' current NDVI, of a governorate only: beside the figures of its districts
+    a subtraction would give those of the few left. ``None`` when fewer than the floor have one."""
+    values = [n for n in (_num(f.get("ndvi_current")) for f in fields) if n is not None]
+    return round(sum(values) / len(values), 4) if len(values) >= min_fields else None
 
 
 def _condition_distribution(
@@ -176,6 +186,8 @@ def build_regional_bulletin(
     for gov in sorted(by_gov):
         gov_fields = by_gov[gov]
         gov_agg = _aggregate_group(gov_fields, k, th)
+        if gov_agg["status"] == "published":
+            gov_agg["mean_ndvi_current"] = _mean_current_ndvi(gov_fields, k)
         governorates.append(
             {"governorate": gov, **gov_agg, **_district_breakdown(gov_fields, k, th)}
         )
@@ -184,6 +196,7 @@ def build_regional_bulletin(
     # combined size, so the governorates get the same complementary suppression as districts.
     _complementary_suppression(governorates, gov_sizes, k)
     published_count = sum(1 for g in governorates if g["status"] == "published")
+    compared = any(g.get("fields_with_history") for g in governorates)
 
     return {
         "schema": "sahool.regional_bulletin/1",
@@ -200,8 +213,12 @@ def build_regional_bulletin(
         "note_ar": (
             "نشرة تجميعيّة على نمط GEOGLAM — المجموعات دون أرضيّة الخصوصيّة مكتومة بلا أرقام، "
             "وتُكتَم مجموعة مجاورة عند الحاجة كي لا يُستنتَج المكتوم بالطرح؛ لا معرّفات حقول؛ "
+        )
+        + (
             "التصنيف من شذوذ NDVI مقابل المتوسّط التاريخيّ لكلّ المشاهد المخزَّنة (وسم الفترة لا "
             "يرشّح زمنيّاً بعد)؛ لا تخمين للمجموعة الفارغة."
+            if compared
+            else "لا تصنيف في هذه النشرة: لا متوسّط تاريخيّ يُقارَن به، ووسم الفترة لا يرشّح زمنيّاً."
         ),
     }
 

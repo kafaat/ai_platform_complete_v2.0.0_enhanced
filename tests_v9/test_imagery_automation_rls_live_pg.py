@@ -892,6 +892,111 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
 
 
 @pytest.mark.asyncio
+async def test_the_bulletin_and_the_card_read_only_what_raster_approved(monkeypatch):
+    """The bulletin shows a field's approved, recent NDVI to its own tenant, and nothing else.
+
+    ``zonal_stats`` holds rows no image stands behind: they must not reach a reader.
+    """
+    from datetime import date, timedelta
+
+    from api import platform_runtime
+    from api.routers.field_intelligence import _card_boundary
+    from api.routers.regional_bulletin import _BULLETIN_SQL, regional_bulletin
+    from core.canonical_schemas import UserRole, UserSchema
+
+    def ago(days):
+        return date.today() - timedelta(days=days)
+
+    names = ("recent", "last-day", "too-old", "undated", "unscanned", "foreign")
+    ids = {name: _field_id(f"bulletin-{name}") for name in names}
+    values = {
+        "recent": (0.6, ago(2)),
+        "last-day": (0.5, ago(14)),
+        "too-old": (0.4, ago(15)),
+        "undated": (0.3, None),
+        "foreign": (0.9, ago(1)),
+    }
+    polygon = '{"type":"Polygon","coordinates":[[[44,15],[44.001,15],[44.001,15.001],[44,15]]]}'
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    app = await asyncpg.create_pool(_APP_DSN, min_size=0, max_size=2)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", app)
+    try:
+        for name, field_id in ids.items():
+            tenant = _TENANT_B if name == "foreign" else _TENANT_A
+            await admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, gov, geometry)"
+                " VALUES ($1,$1,$2::uuid,'Ibb',$3)",
+                field_id,
+                tenant,
+                polygon,
+            )
+            for revision in (1, 2):
+                await admin.execute(
+                    "INSERT INTO field_geometry_history (tenant_id, field_id, revision, geometry)"
+                    " VALUES ($1::uuid,$2,$3,$4)",
+                    tenant,
+                    field_id,
+                    revision,
+                    polygon,
+                )
+            await admin.execute(
+                "INSERT INTO zonal_stats (field_id, tenant_id, index_name, stat_date, mean)"
+                " VALUES ($1,$2::uuid,'ndvi',$3,0.99)",
+                field_id,
+                tenant,
+                ago(0),
+            )
+            if name in values:
+                await admin.execute(
+                    f"INSERT INTO {_TABLE} (field_id, tenant_id, bbox_west, bbox_south, bbox_east,"
+                    " bbox_north, last_ndvi_mean, last_ndvi_date)"
+                    " VALUES ($1,$2::uuid,44,15,45,16,$3,$4)",
+                    field_id,
+                    tenant,
+                    *values[name],
+                )
+
+        async def seen(tenant):
+            user = UserSchema("bulletin-reader", tenant, UserRole.OWNER, "reader")
+            async with platform_runtime.tenant_connection(user) as conn:
+                rows = await conn.fetch(_BULLETIN_SQL, None)
+            revision = await _card_boundary(user, ids["recent"])
+            names_by_id = {field_id: name for name, field_id in ids.items()}
+            found = {
+                names_by_id[r["field_id"]]: r["ndvi_current"]
+                for r in rows
+                if r["field_id"] in names_by_id
+            }
+            return found, revision
+
+        shown, revision = await seen(_TENANT_A)
+        assert shown == {
+            "recent": pytest.approx(0.6),
+            "last-day": pytest.approx(0.5),
+            "too-old": None,
+            "undated": None,
+            "unscanned": None,
+        }
+        assert revision == 2
+        shown, revision = await seen(_TENANT_B)
+        assert shown == {"foreign": pytest.approx(0.9)}
+        assert revision is None, "another tenant's boundary was read"
+        user = UserSchema("bulletin-reader", _TENANT_A, UserRole.OWNER, "reader")
+        said = await regional_bulletin(period=None, min_fields_privacy=5, user=user)
+        assert said["ndvi_basis"]["current"] == "raster_approved_and_recent"
+        assert said["ndvi_basis"]["history"] == "unavailable"
+        assert [(g["status"], g["fields_with_current_ndvi"]) for g in said["governorates"]] == [
+            ("published", 2)
+        ]
+    finally:
+        await app.close()
+        every = list(ids.values())
+        for table in ("zonal_stats", _TABLE):
+            await admin.execute(f"DELETE FROM {table} WHERE field_id = ANY($1::text[])", every)
+        await admin.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "uri", "expected"),
     [

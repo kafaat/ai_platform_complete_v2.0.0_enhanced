@@ -309,33 +309,29 @@ def weather_window_signal(forecast: dict[str, Any] | None) -> dict[str, Any]:
     return out if has_metric else {}
 
 
-def card_signals_from_db_rows(
-    ndvi_rows: list[dict[str, Any]] | None,
-    scene_row: dict[str, Any] | None,
+def card_signals_from_approved_points(
+    points: list[dict[str, Any]], current: float | None
 ) -> dict[str, Any]:
-    """يبني إشارات البطاقة (ndvi_current/ndvi_history/latest_scene) من صفوف DB.
+    """إشارات البطاقة من قراءات NDVI التي اعتمدتها raster-service، الأحدث أوّلاً.
 
-    ``ndvi_rows`` صفوف ``zonal_stats`` مُرتّبة تنازليّاً بالتاريخ (الأحدث أوّلاً)، كلٌّ
-    ``{mean, stat_date}``. ``scene_row`` أحدث صفّ ``raster_assets`` للحقل. منطق صرف
-    قابل للاختبار (الجلب المُقيَّد بالمستأجِر يبقى في الراوت). **صدق:** لا بيانات ⇒ إشارات
-    فارغة (لا اختلاق) فتبقى أقسام البطاقة ``missing`` صراحةً.
+    The scene shown is the one the newest figure was measured on: the two used to come from two
+    unrelated reads. ``current`` is that figure while it still speaks for today, else ``None``.
     """
-    signals: dict[str, Any] = {}
-    means = [
-        _num(r.get("mean"))
-        for r in (ndvi_rows or [])
-        if isinstance(r, dict) and _num(r.get("mean")) is not None
-    ]
-    if means:
-        signals["ndvi_current"] = means[0]  # الأحدث (الصفوف تنازليّة بالتاريخ)
-        signals["ndvi_history"] = means  # كامل السلسلة (متوسّطها = الأساس التاريخيّ)
-    if isinstance(scene_row, dict) and scene_row.get("scene_id"):
+    if not points:
+        return {"ndvi_unavailable": "no_approved_image"}
+    newest = points[0]
+    signals: dict[str, Any] = {"ndvi_history": [p["mean"] for p in points]}
+    if current is None:
+        signals["ndvi_unavailable"] = "newest_approved_image_not_current"
+    else:
+        signals["ndvi_current"] = current
+    if newest.get("scene_id"):
         signals["latest_scene"] = {
-            "scene_id": scene_row.get("scene_id"),
-            "acquisition_date": scene_row.get("acquisition_date"),
-            "provider": scene_row.get("provider"),
-            "cloud_cover": scene_row.get("cloud_pct"),
-            "cog_ready": scene_row.get("has_cog"),
+            "scene_id": newest["scene_id"],
+            "acquisition_date": newest["datetime"],
+            "geometry_revision": newest.get("geometry_revision"),
+            "cloud_cover": newest.get("cloud_pct"),
+            "cog_ready": True,
         }
     return signals
 
@@ -347,6 +343,7 @@ def assemble_field_intelligence_card(
     provider_status: Any = None,
     ndvi_current: Any = None,
     ndvi_history: Any = None,
+    ndvi_unavailable: str | None = None,
     water_deficit: Any = None,
     soil_baseline: Any = None,
     weather_window: Any = None,
@@ -375,10 +372,11 @@ def assemble_field_intelligence_card(
                 "provider": latest_scene.get("provider"),
                 "cloud_cover": latest_scene.get("cloud_cover"),
                 "cog_ready": latest_scene.get("cog_ready"),
+                "geometry_revision": latest_scene.get("geometry_revision"),
             }
         )
         if isinstance(latest_scene, dict) and latest_scene.get("scene_id")
-        else _missing("no_scene_supplied")
+        else _missing(ndvi_unavailable or "no_scene_supplied")
     )
     sections["provider_status"] = (
         _present({"providers": provider_status})
@@ -386,7 +384,13 @@ def assemble_field_intelligence_card(
         else _missing("no_provider_status_supplied")
     )
     sections["field_condition"] = _field_condition(truths)
-    sections["ndvi_vs_historical"] = _ndvi_vs_historical(cur_ndvi, ndvi_history)
+    # Without an approved figure of today the comparison is withheld with its reason: the analysis'
+    # own NDVI may be of another image than the history it would be measured against.
+    sections["ndvi_vs_historical"] = (
+        _missing(ndvi_unavailable)
+        if ndvi_unavailable
+        else _ndvi_vs_historical(cur_ndvi, ndvi_history)
+    )
     sections["water_deficit"] = (
         _present({"value": _num(wd)})
         if _num(wd) is not None
