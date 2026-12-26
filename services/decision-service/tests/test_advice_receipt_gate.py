@@ -331,7 +331,7 @@ def test_direct_persistence_keeps_verified_and_non_advice_paths(monkeypatch, kin
 def test_signature_policy_enforced_at_http_boundary(client, monkeypatch, kind):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    from shared.ai.advice_audit_receipt import sign_configured_stamp
+    from shared.ai.advice_audit_receipt import seal_body, sign_configured_stamp
 
     owner = Ed25519PrivateKey.generate()
     monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "1")
@@ -340,8 +340,6 @@ def test_signature_policy_enforced_at_http_boundary(client, monkeypatch, kind):
         "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", owner.public_key().public_bytes_raw().hex()
     )
     signed = sign_configured_stamp(_stamp())
-    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
-
     http, record, dispatch = client
     if kind == "record":
         path, key, write = "/v1/decisions/record", "decision_value", record
@@ -349,11 +347,21 @@ def test_signature_policy_enforced_at_http_boundary(client, monkeypatch, kind):
     else:
         path, key, write = "/v1/dispatch/decisions", "command", dispatch
         body = {"field_id": FIELD, "recommendation_id": "rec-1", "action_type": "irrigation"}
-    for invalid in [_stamp(), {**signed, "payload_hash": "b" * 64}]:
+    body[key] = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": signed}
+    sealed = seal_body(body, key)
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+    # Not signed, changed after signing, and signed but not for a body.
+    for invalid in [_stamp(), {**signed, "payload_hash": "b" * 64}, signed]:
         body[key] = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": invalid}
         assert http.post(path, headers=_headers(), json=body).status_code == 422
         write.assert_not_awaited()
-    body[key] = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": signed}
+    # The seal is for one body: a changed, an added or a missing word is another one.
+    for other in [{"decision_id": "another"}, {"valid_until": "2027-01-01T00:00:00Z"}]:
+        answer = http.post(path, headers=_headers(), json={**sealed, **other})
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["detail"]["reason"] == "receipt_sealed_for_another_body"
+        write.assert_not_awaited()
+    body = sealed
     assert http.post(path, headers=_headers(), json=body).status_code == 200
     write.assert_awaited_once()
     monkeypatch.delenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
@@ -472,3 +480,23 @@ def test_direct_persistence_copied_carrier_preserves_same_valid_stamp(monkeypatc
     )
     with pytest.raises(OSError):  # past the receipt check, at the database that is not there
         asyncio.run(write(tenant_id=TENANT, payload=payload, decision_id="test-id"))
+
+
+def test_a_later_step_that_cannot_check_its_receipt_answers_503(client, monkeypatch):
+    """Raised inside persistence, where no route catches it."""
+    import main
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    refused = AdviceReceiptRefused(
+        "UNAVAILABLE", "receipt_signature_configuration_unavailable", status_code=503
+    )
+    monkeypatch.setattr(main, "claim_execution_request", AsyncMock(side_effect=refused))
+    http, _, _ = client
+    answer = http.post(
+        "/v1/execution-requests/req-1/claim",
+        headers={**_headers(), "X-Adapter-Id": "a"},
+        json={"adapter_id": "a", "adapter_kind": "task", "delivery_token": "t" * 32},
+    )
+    assert answer.status_code == 503, answer.text
+    assert answer.json()["detail"]["reason"] == refused.reason

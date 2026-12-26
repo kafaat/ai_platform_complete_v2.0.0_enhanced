@@ -197,7 +197,7 @@ Measured on `main` (c7701008):
 
 ## Consequences and limits
 
-- **A receipt is not bound to the decision's content.** It proves that this advice was given for
+- **A receipt does not say that the decision follows the advice.** It proves that this advice was given for
   this tenant and field. It does not prove that the decision follows it: a decision for 999 mm can
   cite advice that said 12 mm. The reviewer sees both.
 - **A receipt is not bound to the person who asked.** It is checked for the tenant and the field.
@@ -205,8 +205,8 @@ Measured on `main` (c7701008):
   decide on advice that the agronomist asked for, and the caller's own right to record the
   decision is checked separately. The fingerprint does include the caller, so two people asking
   the same question get two receipts.
-- **A receipt has no age limit.** Advice from an earlier month still verifies. Freshness is not
-  checked here.
+- **A receipt has no age limit unless the owner sets one** (`ADVICE_RECEIPT_MAX_AGE_SECONDS`, empty
+  today). Until then advice from an earlier month still verifies.
 - **Undeclared advice cannot be detected.** A caller that copies advice into a decision without
   naming the advisor or the receipt is recorded as any other decision. That includes an advisor
   reply whose `audit_event` holds no receipt and no event type (the audit call failed).
@@ -229,15 +229,39 @@ Measured on `main` (c7701008):
     200, and decision-service refuses the copy sent to it: 422 when only the readers have the key,
     503 when only the platform signs. The copy is then missing there. A platform that has the
     public key without the private one refuses before it stores anything.
-  - The signature covers the receipt, not the decision that cites it or its age: the same receipt
-    can still be cited by a second decision on the same field. One public key at a time: rotation
-    has the same gap in service as switching on.
+  - **The stamp is sealed to one body.** When a decision or a dispatch command leaves for
+    decision-service the platform signs the stamp again with the SHA-256 of the whole body
+    (`body_sha256`). decision-service, once it has the public key, refuses a stamp that is not
+    sealed or that is sealed for another body: a holder of the service token cannot move a stamp
+    to another decision. The platform itself still may cite one receipt in two decisions on a
+    field. **This version is deployed while the keys are off**, the platform first. With the keys
+    already set neither order works: a new decision-service refuses the older platform's unsealed
+    stamp (`receipt_sealed_for_another_body`), an older one refuses the sealed stamp
+    (`receipt_signature_invalid`).
+  - **Keys change without a gap, in three steps.** (1) Every service, in any order: the new public
+    key, with the old one in `ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY`. The platform goes on
+    signing with the old private key, which it accepts beside either public key. (2) Once every
+    reader has both, the platform gets the new private key. (3) The old public key is taken away.
+    From then on a decision whose advice it signed takes none of the steps listed below.
+  - **Age:** with `ADVICE_RECEIPT_MAX_AGE_SECONDS` set, the signature is required and advice older
+    than the limit is refused, both when it is recorded and at each later step. An unreadable limit
+    answers 503. The value is the owner's to choose.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
   evidence and output, produce one event and one receipt. This is intended.
 - Downstream of a decision (review, execution plan, dispatch authorization, execution request)
-  inherits the gate through the decision id. A decision recorded before this change was never
-  checked. Domain-owner writes that do not check a citation yet are listed in gap
+  is asked again: at approval, plan, authorization, execution request and the adapter's first claim, the
+  stored decision's stamp is checked in the same transaction, so one recorded before this gate, one
+  whose key was withdrawn and one past the age limit stop there. The body's seal is not computed
+  again: the row's evidence is kept by a trigger. A device's CLOSE is not asked when it is requested
+  or claimed. Before that there is no command to tell a CLOSE by: one that needs a new decision,
+  and whose decision cites advice, is asked at approval, plan and authorization like any other. A
+  CLOSE under an authorization nothing was requested on yet, or under a run's own, is not held up;
+  a closing decision that cites no advice is never asked, so close without a citation. A command its
+  adapter had already claimed is answered with no time left, so that it gets its receipt and opens
+  nothing. A verifier without its keys answers 503, to a repeated claim as well. The platform's
+  notification queue (`dispatch_decisions` to a message for a person) does not ask again.
+  Domain-owner writes that do not check a citation yet are listed in gap
   `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`.
 - `events` is append-only. The live test uses fresh tenants and does not delete events.
