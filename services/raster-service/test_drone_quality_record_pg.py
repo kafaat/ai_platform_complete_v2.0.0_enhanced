@@ -718,6 +718,8 @@ def test_the_observation_of_another_product_is_not_offered(farm, key, value, cap
         "jsonb_set(provenance, '{observation_payload,valid_pixel_ratio}', '1e5000')",
         "jsonb_set(provenance, '{observation_payload,valid_pixel_ratio}', '0.5')",
         "provenance - 'observation_payload_sha256'",
+        "jsonb_set(provenance, '{observation_payload}', "
+        "(repeat('[', 14000) || repeat(']', 14000))::jsonb)",
     ],
 )
 def test_a_review_is_kept_where_what_was_said_of_the_image_cannot_be_read(farm, stored, caplog):
@@ -733,6 +735,21 @@ def test_a_review_is_kept_where_what_was_said_of_the_image_cannot_be_read(farm, 
     kept = "SELECT passed FROM drone_quality_events WHERE record_id=$1::uuid"
     assert farm.sql(kept, record) is True
     assert _offers(farm)[0] == [(None, False)]
+
+
+def test_a_share_no_number_holds_is_no_share(farm):
+    """Intact by its digest, and still no measure of the field: kept, and not a passed gate."""
+    farm.image()
+    record = farm.record().json()["record_id"]
+    _say_of_the_image(farm, valid_pixel_ratio=10**310)
+    farm.sql(
+        "UPDATE raster_assets SET provenance = provenance - 'field_coverage' WHERE field_id=$1",
+        farm.field,
+    )
+    answer = farm.review(record)
+    assert answer.status_code == 201, answer.text
+    assert farm.sql("SELECT passed FROM drone_quality_events WHERE record_id=$1::uuid", record)
+    assert not any(passed for _, passed in _offers(farm)[0])
 
 
 def _say_of_the_image(farm, **changes):

@@ -27,7 +27,11 @@ RADAR_INDICES = frozenset({"rvi", "sar"})  # radar sees through cloud
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        number = float(value)
+    except OverflowError:  # a whole number no float holds: JSON sets no limit
+        return None
+    return number if math.isfinite(number) else None
 
 
 def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:

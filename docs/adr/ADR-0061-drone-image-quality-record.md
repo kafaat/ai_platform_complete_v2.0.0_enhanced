@@ -109,7 +109,9 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
      for each other, so a review cannot offer an image whose newer record is being written.
    - The answer to a review says `observation_offered`. It is false for a failed review, a file that
      changed, a record that is not the newest, an image no longer current, and an image published
-     before its payload was kept with it; the last is still accepted by raster's readers. It is also
+     before its payload was kept with it; the last is still accepted by raster's readers. The same
+     holds where the stored observation was altered or cannot be read: the review is kept, and only a
+     new record with a new review offers the image after the row is repaired. It is also
      false when the stored observation is of another product or day than the row it is kept with (the
      service's log says so): a scene processed again with a corrected capture day keeps the old day
      on its row (RASTER-REPROCESS-KEEPS-OLD-CAPTURE-DAY-01).

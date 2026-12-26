@@ -234,8 +234,8 @@ def _said(stored: str | None) -> tuple:
         digest = provenance[outbox.PROVENANCE_DIGEST_KEY]
         if outbox.payload_sha256(payload) == digest:
             return provenance, payload
-    except (KeyError, TypeError, ValueError):
-        pass  # not an object, without these keys, or with a number no digest is made of
+    except (KeyError, TypeError, ValueError, RecursionError):
+        pass  # not an object, without these keys, too deep, or with a number no digest is made of
     return {}, None
 
 
