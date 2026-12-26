@@ -52,6 +52,7 @@ class World:
         operation="automatic_irrigation",
         value=None,
         depth_limits=None,
+        zones=(),
     ):
         """An approved, authorized plan as 003 and 004 store one."""
         tag = uuid4().hex
@@ -90,15 +91,16 @@ class World:
         await self.admin.execute(
             "INSERT INTO decision_execution_plans(execution_plan_id,tenant_id,decision_id,review_id,"
             "candidate_lineage_id,operation_type,status,idempotency_key,request_hash,created_by,"
-            "required_resources,constraints,planned_start,planned_end)"
+            "required_resources,constraints,planned_start,planned_end,target_zone_ids)"
             " VALUES($1,$2::uuid,$3,$3,$3,$4,'planned',$1,$1,'p',$5::jsonb,$6::jsonb,"
-            " now() - interval '3 hours', now() + interval '3 hours')",
+            " now() - interval '3 hours', now() + interval '3 hours', $7::jsonb)",
             run.plan,
             TENANT,
             run.decision,
             operation,
             json.dumps([{"device_id": device}]),
             json.dumps(signed),
+            json.dumps(list(zones)),
         )
         await self.admin.execute(
             "INSERT INTO decision_dispatch_authorizations(dispatch_authorization_id,tenant_id,"
@@ -821,6 +823,7 @@ async def proposal(
     field="f-1",
     depth_limits=None,
     operation="irrigation",
+    zones=(),
 ):
     """What the platform's daily bridge proposes from one ledger row, approved and authorized."""
     version = ledger_versions.ledger_version(
@@ -846,6 +849,7 @@ async def proposal(
         operation=operation,
         value=value,
         depth_limits=depth_limits,
+        zones=zones,
     )
     plan.word = version["digest"]
     return plan
@@ -977,10 +981,13 @@ async def test_a_ledger_day_that_was_watered_is_not_watered_again(world, became)
     assert await ask_for(again) == refused("water_ledger_day_already_requested")
 
 
-@pytest.mark.parametrize("command", ["close", None])
-async def test_a_person_sent_to_stop_waits_for_nothing_and_opens_no_day(world, command):
+@pytest.mark.parametrize(
+    "told", [{"command": "close"}, {}, {"command": "close", "zone_id": "North block"}]
+)
+async def test_a_person_sent_to_stop_waits_for_nothing_and_opens_no_day(world, told):
     """An older proposal of the day, no word of the platform and no depth: a stop asks for none."""
-    stop = await proposal(world, operation="stop_irrigation", depth_limits={})
+    zones = ["f-1", told["zone_id"]] if "zone_id" in told else []
+    stop = await proposal(world, operation="stop_irrigation", depth_limits={}, zones=zones)
     new = await proposal(world)
     out = await persistence.create_execution_request(
         tenant_id=TENANT,
@@ -992,7 +999,7 @@ async def test_a_person_sent_to_stop_waits_for_nothing_and_opens_no_day(world, c
             target_type="task",
             target_id=stop.device,
             operation_type="stop_irrigation",
-            command_payload={"command": command, "field_id": stop.field},
+            command_payload={"field_id": stop.field, **told},
             idempotency_key="stop",
         ),
     )

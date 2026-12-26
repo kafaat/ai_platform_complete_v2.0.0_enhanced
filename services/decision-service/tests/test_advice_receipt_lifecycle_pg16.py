@@ -75,6 +75,7 @@ class World:
         self.valve = valve  # the command for one, or none: a person's task
         self.operation = operation if valve else task
         self.told = {}  # what a person's task names as a command
+        self.zones = []
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
@@ -134,7 +135,7 @@ class World:
                     operation_type=self.operation,
                     planned_start=None,
                     planned_end=None,
-                    target_zone_ids=[],
+                    target_zone_ids=self.zones,
                     required_resources=[{"device_id": "valve-1"}] if self.valve else [],
                     constraints=self.plan_constraints,
                     safety_conditions={},
@@ -352,6 +353,83 @@ async def test_a_close_never_waits_for_the_state_of_advice(world):
     world.env.setenv(MAX_AGE, "60")
     for name in ("request", "claim"):
         assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+@pytest.mark.parametrize(
+    ("told", "zones"),
+    [
+        ({}, []),
+        ({"command": "close"}, []),
+        ({"action": "stop", "field_id": "f-1"}, []),
+        ({"command": "close", "zone_id": "North block"}, ["North block"]),
+    ],
+)
+async def test_a_person_sent_to_stop_never_waits_for_the_state_of_advice(world, told, zones):
+    """The safe stop of a person is no less urgent than a valve's."""
+    await world.start(task="stop_irrigation")
+    world.zones = zones
+    world.told = told
+    await world.until("request")
+    world.env.setenv(MAX_AGE, "60")
+    for name in ("request", "claim"):
+        assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+@pytest.mark.parametrize("told", [{"instruction": "stop"}, {"amount_mm": 1}])
+async def test_a_stop_that_says_more_waits_as_any_task_does(world, name, told):
+    await world.start(task="stop_irrigation")
+    world.told = told
+    await world.until(name)
+    world.env.setenv(MAX_AGE, "60")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+@pytest.mark.parametrize(
+    ("told", "opens"),
+    [
+        ({"action": "open_valve"}, True),
+        ({"steps": [{"command": "open"}]}, True),
+        ({"command": {"name": "open_valve"}}, True),
+        ({"action": "close"}, False),
+        ({"note": "take three samples"}, False),
+    ],
+)
+async def test_a_task_that_tells_to_open_has_the_age_of_irrigation(world, name, told, opens):
+    await world.start(kind="recommendation", task="soil_sampling")
+    world.told = told
+    await world.until(name)
+    world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
+    out = await world.step(name)
+    if opens:
+        assert out == {"status": "conflict", "reason": "receipt_expired"}
+    else:
+        assert out["status"] == "ok", out
+
+
+async def test_an_opening_stored_before_the_rule_is_not_handed_over(world):
+    await world.start(task="stop_irrigation")
+    world.told = {"action": "open_valve"}
+    await world.until("request")
+    with world.env.context() as before:
+        before.setattr(persistence, "_opens_under_a_closing_plan", lambda *_: False)
+        assert (await world.step("request"))["status"] == "ok"
+    refused = {"status": "conflict", "reason": "closing_plan_opens_nothing"}
+    assert await world.step("claim") == refused
+
+
+async def test_an_opening_handed_over_before_the_rule_has_no_window_left(world):
+    """Its adapter still gets an answer, to close the request, but none that lets it open."""
+    await world.start(task="stop_irrigation")
+    world.told = {"action": "open_valve"}
+    with world.env.context() as before:
+        before.setattr(persistence, "_opens_under_a_closing_plan", lambda *_: False)
+        await world.until("claim")
+        assert (await world.step("claim"))["status"] == "ok"
+    again = await world.step("claim")
+    assert again["status"] == "ok" and again["replay"] is True, again
+    assert again["plan_window_remaining_s"] == 0
 
 
 @pytest.mark.parametrize("name", ["request", "claim"])

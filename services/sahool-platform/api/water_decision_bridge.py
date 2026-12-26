@@ -313,6 +313,10 @@ _REFUSED_AR = {
         "صدر اقتراحٌ أحدث لهذا الحقل في اليوم نفسه، فلا يُنفَّذ هذا. راجِع الأحدث."
         " وإن كان مرفوضاً فهذا يبقى موقوفاً، وقد لا يصدر اقتراحٌ آخر لهذا اليوم."
     ),
+    ledger_versions.STOP_SAYS_MORE: (
+        "مهمّة الإيقاف تحمل أمرَ فتحٍ أو نصّاً أو كمّيّة، ولا يُعرف أنّها إيقافٌ فقط."
+        " أعِد إرسالها بأمر الإيقاف وحده فتمضي فوراً."
+    ),
     ledger_versions.DAY_REQUESTED: "نُفِّذ أو طُلب تنفيذ اقتراحٍ آخر لهذا الحقل في اليوم نفسه.",
     "field_irrigated_by_hand_since": "رُوي الحقل يدويّاً أو بدأ ريّه بعد هذا الاقتراح.",
     "field_valve_opened_by_another_command": "فُتح صمّام الحقل بأمرٍ آخر بعد هذا الاقتراح.",
@@ -327,7 +331,7 @@ _COULD_NOT_LOOK_AR = (
 #: proposed again, whatever a person made of the newest proposal.
 _OF_THE_DAY = {ledger_versions.SUPERSEDED, ledger_versions.DAY_REQUESTED}
 #: The next proposal would meet the same refusal, so waiting for it is no advice either.
-_NOT_FOR_THE_NEXT = _OF_THE_DAY | {AHEAD_BALANCE, AHEAD_WATER}
+_NOT_FOR_THE_NEXT = _OF_THE_DAY | {AHEAD_BALANCE, AHEAD_WATER, ledger_versions.STOP_SAYS_MORE}
 
 
 def _refusal(code: str, *, attempt: str = _THIS_ATTEMPT_AR, **facts: Any) -> Exception:
@@ -517,7 +521,11 @@ async def checked_ledger_version(
     from api.decision_service_client import can_sign_ledger_version
     from api.irrigation_automatic_reservation import AutomaticReservationRefused, may_open_water
     from api.platform_runtime import tenant_connection
-    from shared.actuation_killswitch import command_layers, sends_a_person_to_stop
+    from shared.actuation_killswitch import (
+        command_layers,
+        is_safe_direction,
+        sends_a_person_to_stop,
+    )
 
     # A task is read by a person, whole: a command named close says nothing of the rest of it.
     if request.get("target_type") == "equipment" and not may_open_water(
@@ -537,10 +545,13 @@ async def checked_ledger_version(
             return None  # not this plan's, or it exists: the owner refuses or replays
         if sends_a_person_to_stop(
             plan.get("operation_type"),
+            plan.get("target_zone_ids"),
             request.get("target_type"),
             command_layers(request.get("command_payload")),
         ):
             return None
+        if request.get("target_type") == "task" and is_safe_direction(plan.get("operation_type")):
+            raise _refusal(ledger_versions.STOP_SAYS_MORE)
         if not can_sign_ledger_version():
             raise unavailable
         async with tenant_connection(user) as conn:
