@@ -150,7 +150,7 @@ OLD, NEW = "2026-07-16", "2026-07-23"
     ("rvi_day", "sar_day", "rvi_share", "sar_share", "answers", "sufficient"),
     [
         (OLD, NEW, 1.0, 1.0, "sar", True),
-        # One held in memory with its hour, the other from the store with its day alone.
+        # TEST_ONLY: one held in memory with its hour, the other from the store with its day alone.
         (f"{NEW}T07:20:00Z", NEW, 0.2, 1.0, "sar", True),
         (NEW, NEW, 1.0, 1.0, "rvi", True),
         (NEW, OLD, 1.0, 1.0, "rvi", True),
