@@ -55,6 +55,7 @@ from api.irrigation_state_guard import (
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.platform_runtime import UserSchema, tenant_connection
 from api.water_decision_bridge import ledger_opening_blocker
+from api.water_ledger_compute import last_entry_day
 from api.weather_service_client import get_hourly_etc_product
 from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_killswitch import is_safe_direction
@@ -522,8 +523,9 @@ async def _domain_changed_since_snapshot(
         changed.append("season")
     ledger = await conn.fetchrow(
         "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm "
-        "FROM water_ledger WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
+        "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 ORDER BY ledger_date DESC LIMIT 1",
         field_id,
+        last_entry_day(),
     )
     if _rowdict(ledger) != evidence.get("ledger"):
         changed.append("water_ledger")

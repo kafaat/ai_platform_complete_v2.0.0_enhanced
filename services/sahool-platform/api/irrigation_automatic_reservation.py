@@ -192,6 +192,7 @@ SELECT 2, u.other, u.plan_id, CASE WHEN u.known_at IS NULL THEN 'unbooked' ELSE 
                            WHERE l.field_id = r.field_id AND l.depletion_mm IS NOT NULL
                              AND l.created_by IS DISTINCT FROM $4
                              AND COALESCE(l.decision, '') <> ALL($5::text[])
+                             AND l.ledger_date <= (now() AT TIME ZONE $7)::date + 1
                              AND l.created_at >= x.ended) END AS known_at
           FROM as_applied_irrigation_runs r
           JOIN LATERAL (
@@ -217,7 +218,8 @@ SELECT 2, s.other, s.plan_id, CASE WHEN s.known_at IS NULL THEN 'unbooked' ELSE 
                    AND l.created_by IS DISTINCT FROM $4
                    AND COALESCE(l.decision, '') <> ALL($5::text[])
                    AND l.created_at >= e.occurred_at
-                   AND l.ledger_date >= (upper(r.active_interval) AT TIME ZONE $7)::date) AS known_at
+                   AND l.ledger_date BETWEEN (upper(r.active_interval) AT TIME ZONE $7)::date
+                                         AND (now() AT TIME ZONE $7)::date + 1) AS known_at
           FROM irrigation_resource_reservations r
           JOIN irrigation_resource_reservation_events e
             ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
@@ -293,6 +295,7 @@ SELECT EXISTS (
        > $4::float8 * COALESCE((SELECT l.et0_mm FROM water_ledger l
                                  WHERE l.field_id = $2 AND l.et0_mm IS NOT NULL
                                    AND l.ledger_date >= ($3::timestamptz)::date - 1
+                                   AND l.ledger_date <= $5::date
                                  ORDER BY l.ledger_date DESC LIMIT 1), 0)
 """
 # The field's opened runs whose volume no balance has booked.
@@ -318,6 +321,7 @@ SELECT l.ledger_date, l.depletion_mm::float8 AS depletion_mm, l.created_at AS st
   FROM water_ledger l
  WHERE l.field_id = $1 AND l.depletion_mm IS NOT NULL AND l.created_at < $2
    AND l.ledger_date >= ($2::timestamptz AT TIME ZONE $3)::date
+   AND l.ledger_date <= (now() AT TIME ZONE $3)::date + 1
    AND l.created_by IS DISTINCT FROM $4 AND COALESCE(l.decision, '') <> ALL($5::text[])
  ORDER BY l.ledger_date DESC LIMIT 1
 """
@@ -1331,12 +1335,15 @@ async def effective_rain_since(
     conn: Any, *, tenant_id: str, field_id: str, decided_at: Any
 ) -> bool:
     """Whether it rained on the field, enough to count, since the decision was made."""
+    from api.water_ledger_compute import last_entry_day
+
     return await conn.fetchval(
         _EFFECTIVE_RAIN_SINCE_SQL,
         UUID(tenant_id),
         field_id,
         _instant(decided_at) - _PLAN_CLOCK_SKEW,  # decision-service's clock
         automatic_run.EFFECTIVE_RAIN_ET0_SHARE,
+        last_entry_day(),
     )
 
 

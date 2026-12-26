@@ -46,7 +46,8 @@ LATEST_LEDGER_ROW_SQL = (
     "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, taw_mm, raw_mm,"
     " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
     " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
-    " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1"
+    " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"
+    " ORDER BY ledger_date DESC LIMIT 1"
 )
 
 LIMIT_DEPLETION_UPPER_BOUND = "applied_water_unknown_depletion_is_upper_bound"
@@ -56,9 +57,9 @@ LIMIT_NOT_DUE_UNPROVEN = "not_due_unproven_forecast_rain"
 
 async def fetch_latest_ledger_row(conn, field_id: str):
     """The field's newest ledger row, aged against the ledger's own day boundary."""
-    from api.water_ledger_compute import ledger_timezone
+    from api.water_ledger_compute import last_entry_day, ledger_timezone
 
-    return await conn.fetchrow(LATEST_LEDGER_ROW_SQL, field_id, ledger_timezone())
+    return await conn.fetchrow(LATEST_LEDGER_ROW_SQL, field_id, ledger_timezone(), last_entry_day())
 
 
 def unknown_applied_water_state(

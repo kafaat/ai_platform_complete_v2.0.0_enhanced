@@ -477,6 +477,13 @@ def ledger_today() -> _dt.date:
     return _dt.datetime.now(ZoneInfo(ledger_timezone())).date()
 
 
+def last_entry_day() -> _dt.date:
+    """The latest day an entry may be dated: tomorrow, for a balance measured after the evening's
+    water. Whoever reads the field's newest day reads up to it. A row dated later is a mistyped
+    date from before the route refused it, and says nothing of the field."""
+    return ledger_today() + _dt.timedelta(days=1)
+
+
 async def lock_field_ledger(conn, field_id: str) -> None:
     """Hold the field's ledger until the transaction ends. Taken before a write that goes on into
     other days: each starts from its own day, so two of them could wait for each other."""
