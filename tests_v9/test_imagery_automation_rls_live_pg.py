@@ -889,3 +889,47 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
             await admin.execute(f"DROP ROLE {role}")
         finally:
             await admin.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "uri", "expected"),
+    [
+        ("failed", None, False),
+        ("pending", None, False),
+        ("failed", "s3://test/scene.tif", True),
+        ("pending", "s3://test/scene.tif", True),
+        ("ready", "s3://test/scene.tif", False),
+    ],
+)
+async def test_publication_requires_a_raster_artifact(monkeypatch, status, uri, expected):
+    """R15: a processing failure without a COG is not a publication backlog."""
+    from importlib import import_module
+
+    db = import_module("services.raster-service.db_persist")
+    conn = await asyncpg.connect(_APP_DSN)
+
+    async def connect():
+        return conn
+
+    try:
+        # Shadow only this connection's table. Exercise the real predicate and parameter types.
+        await conn.execute(
+            """CREATE TEMP TABLE raster_assets (
+                field_id text, index_name text, tenant_id uuid, asset_status text,
+                cog_uri text, valid_pixel_ratio double precision, acquisition_date date
+            )"""
+        )
+        await conn.execute(
+            """INSERT INTO pg_temp.raster_assets
+               VALUES ('r15', 'ndvi', $1::uuid, $2, $3, 0.9, DATE '2026-12-01')""",
+            _TENANT_A,
+            status,
+            uri,
+        )
+        monkeypatch.setattr(db, "_connect", connect)
+        waiting = await db.has_unpublished_asset("r15", "ndvi", tenant_id=_TENANT_A)
+        assert waiting is expected
+    finally:
+        if not conn.is_closed():
+            await conn.close()
