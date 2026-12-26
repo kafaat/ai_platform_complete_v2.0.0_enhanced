@@ -210,6 +210,8 @@ async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(m
         await admin.execute(
             f"GRANT SELECT ON fields, field_geometry_history, imagery_automation_fields TO {role}"
         )
+        # As the platform's own role has it: the projection is read FOR SHARE of the field.
+        await admin.execute(f"GRANT UPDATE ON fields TO {role}")
         await admin.execute(
             "GRANT EXECUTE ON FUNCTION public.write_imagery_tracking_snapshot("
             "varchar, uuid, bigint, bigint, double precision[], varchar, date, varchar, integer, integer)"
@@ -536,6 +538,11 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         await admin.execute(f"GRANT SELECT ON field_geometry_history, {_TABLE} TO {role}")
         await admin.execute(f"GRANT sahool_r27_call_platform TO {role}")
         await admin.execute(
+            "GRANT EXECUTE ON FUNCTION public.write_imagery_tracking_snapshot(varchar, uuid,"
+            " bigint, bigint, double precision[], varchar, date, varchar, integer, integer)"
+            f" TO {role}"
+        )
+        await admin.execute(
             "INSERT INTO fields (field_id, name, tenant_id, geometry) VALUES ($1,$1,$2::uuid,$3)",
             field_id,
             _TENANT_A,
@@ -758,11 +765,80 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         shown["ndmi"] = image(0.22, ago(11))
         shown["msi"] = image(0.72, ago(9), index="msi")
 
+        # A figure that is no number is replaced like any other.
+        await admin.execute(f"UPDATE {_TABLE} SET last_ndvi_mean='NaN' WHERE field_id=$1", field_id)
+        assert await scan() == 1
+        assert (await stored())[:2] == (0.82, ago(1))
+
+        # A new scene's own values, computed while another worker stored or withdrew the field's:
+        # with raster away afterwards, nothing would correct them.
+        scenes = iter(range(9))
+        approved = await stored()
+        during, redraw, computed = None, False, (0.3, 0.31, 0.32)
+
+        async def one_scene(**_kwargs):
+            return {"items": [{"id": f"S2-{next(scenes)}", "datetime": f"{ago(0)}T08:00:00Z"}]}
+
+        async def batch(tracked, _image):
+            for index, value in zip(("ndvi", "ndmi", "msi"), computed, strict=True):
+                setattr(tracked, f"last_{index}_mean", value)
+                setattr(tracked, f"last_{index}_date", ago(0).isoformat())
+            if during:
+                await admin.execute(f"UPDATE {_TABLE} SET {during} WHERE field_id=$1", field_id)
+            if redraw:
+                await admin.execute(history, _TENANT_A, field_id, 3, polygon)
+            return True
+
+        monkeypatch.setattr(imagery, "search_imagery_scenes", one_scene)
+        monkeypatch.setattr(worker, "_trigger_indicators", batch)
+        kept_ndvi, kept_shown = dict(ndvi), dict(shown)
+        shown |= dict.fromkeys(("ndvi", "ndmi", "msi"), HTTPException(status_code=502))
+        during = "last_ndvi_mean=NULL, last_ndvi_date=NULL, last_ndmi_mean=0.9"
+        await worker.scan_all(min_hours_since_last_capture=0)
+        withdrawn = (None, None, 0.9, approved[3], 0.32, ago(0))
+        assert await stored() == withdrawn, "a withdrawn or newer value was written over"
+        # A scene older than the stored image gives no value, and the same figure stored
+        # meanwhile for another day is a newer one too.
+        await admin.execute(
+            f"UPDATE {_TABLE} SET last_msi_date=$2, last_msi_mean=0.5 WHERE field_id=$1",
+            field_id,
+            ago(-1),
+        )
+        during = f"last_ndmi_date='{ago(1)}'"
+        await worker.scan_all(min_hours_since_last_capture=0)
+        assert (await stored())[2:] == (0.9, ago(1), 0.5, ago(-1))
+        during = None
+        await admin.execute(
+            f"UPDATE {_TABLE} SET last_msi_date=$2, last_msi_mean=0.4 WHERE field_id=$1",
+            field_id,
+            ago(1),
+        )
+        # Nothing changed meanwhile: the scene's values are the field's.
+        await worker.scan_all(min_hours_since_last_capture=0)
+        assert await stored() == (0.3, ago(0), 0.31, ago(0), 0.32, ago(0))
+        monkeypatch.setattr(imagery, "search_imagery_scenes", nothing_found)
+        shown.clear()
+        shown |= kept_shown
+        ndvi.clear()
+        ndvi |= kept_ndvi
+        await admin.execute(
+            f"UPDATE {_TABLE} SET last_ndvi_mean=$2, last_ndvi_date=$3, last_ndmi_mean=$4,"
+            " last_ndmi_date=$5, last_msi_mean=$6, last_msi_date=$7 WHERE field_id=$1",
+            field_id,
+            *approved,
+        )
+
         # A newer boundary: raster's value of the earlier one is not of this field any more.
         await admin.execute(history, _TENANT_A, field_id, 2, polygon)
         ndvi[ago(0)] = point(0.9)
         assert await scan() == 0
         assert (await stored())[:2] == (0.82, ago(1))
+        # Nor are a scene's own, when the boundary is redrawn while they are computed.
+        kept, redraw = await stored(), True
+        shown |= dict.fromkeys(("ndvi", "ndmi", "msi"), HTTPException(status_code=502))
+        monkeypatch.setattr(imagery, "search_imagery_scenes", one_scene)
+        await worker.scan_all(min_hours_since_last_capture=0)
+        assert next(scenes) == 4 and await stored() == kept
     finally:
         if pool is not None:
             await pool.close()

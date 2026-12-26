@@ -147,6 +147,8 @@ class TrackedField:
     geometry_version: int | None = None
     tracking_revision: int | None = None
     needs_reconciliation: bool = False
+    # What the field's stored means were before this scene's own were asked for.
+    means_before: dict | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -215,7 +217,23 @@ _WRITE_VEGETATION = (
 # whole time limit. The fields are asked in another order every pass, so the same slow ones do not
 # keep the others out.
 _MAX_UNREACHED = 5
-_NDVI_COLUMNS = ("last_ndvi_mean", "last_ndvi_date")
+
+
+def _stored_since(before, row, index: str) -> bool:
+    """Was the index stored, or withdrawn, after ``before`` was read? A day does not order two
+    computations of that day, so an answer asked for earlier does not replace what is there."""
+    if row[f"last_{index}_date"] != before[f"last_{index}_date"]:
+        return True
+    had, now = before[f"last_{index}_mean"], row[f"last_{index}_mean"]
+    return had != now and not (had != had and now != now)  # a stored NaN equals itself
+
+
+async def _lock_means(conn, tf: TrackedField) -> None:
+    """Two workers: the later one reads what the earlier one stored."""
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"imagery-means:{tf.tenant_id}:{tf.field_id}",
+    )
 
 
 class ImageryAutomation:
@@ -380,12 +398,34 @@ class ImageryAutomation:
             *bbox,
         )
 
+    async def _still_current_means(self, conn, tf: TrackedField) -> TrackedField:
+        """``tf`` without the means that another worker stored or withdrew while its scene was
+        being computed, or that are of an older image than the stored one."""
+        before = tf.means_before
+        if before is None:
+            return tf
+        await _lock_means(conn, tf)
+        row = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
+        kept = replace(tf)
+        for index in ("ndvi", "ndmi", "msi"):
+            day, had = _coerce_pg_date(getattr(tf, f"last_{index}_date")), None
+            if row is not None and row["revision"] == before["revision"]:
+                had = row[f"last_{index}_date"]
+                if not _stored_since(before, row, index) and (
+                    had is None or (day is not None and day >= had)
+                ):
+                    continue
+            setattr(kept, f"last_{index}_mean", None)
+            setattr(kept, f"last_{index}_date", None)
+        return kept
+
     async def _persist_field(self, tf: TrackedField) -> bool:
         if self._pool is None:
             return True
         try:
             async with self._pool.acquire() as conn:
                 async with self._tenant_write_transaction(conn, tf.tenant_id):
+                    means = await self._still_current_means(conn, tf)
                     saved = await conn.fetchval(
                         "SELECT public.write_imagery_tracking_snapshot("
                         "$1::varchar,$2::text::uuid,$3::bigint,$4::bigint,$5::float8[],"
@@ -402,7 +442,7 @@ class ImageryAutomation:
                         int(tf.check_errors),
                     )
                     if saved is not None:
-                        await self._write_indicators(conn, tf)
+                        await self._write_indicators(conn, means)
         except Exception as e:  # noqa: BLE001
             self._persist_failures += 1
             self._last_persist_error = f"refresh:{tf.field_id}:{e}"
@@ -1005,28 +1045,19 @@ class ImageryAutomation:
                         found[index] = mean
                 async with self._pool.acquire() as conn:
                     async with self._tenant_write_transaction(conn, tf.tenant_id):
-                        # Two workers: the later one reads what the earlier one stored.
-                        await conn.execute(
-                            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                            f"imagery-means:{tf.tenant_id}:{tf.field_id}",
-                        )
+                        await _lock_means(conn, tf)
                         row = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
                         if row is None:
                             return False
                         # A value stored since the question was asked is not the one refused.
-                        asked_about = answered and all(row[c] == before[c] for c in _NDVI_COLUMNS)
+                        asked_about = answered and not _stored_since(before, row, "ndvi")
                         newer = TrackedField(field_id=tf.field_id, bbox=tf.bbox)
                         for index, (mean, day, revision) in found.items():
                             had = row[f"last_{index}_date"]
                             if revision is None or revision != row["revision"]:
                                 continue
-                            # Nor is the answer newer than it: a day does not order two
-                            # computations of that day. The next pass asks again.
-                            if any(
-                                row[c] != before[c]
-                                for c in (f"last_{index}_mean", f"last_{index}_date")
-                            ):
-                                continue
+                            if _stored_since(before, row, index):
+                                continue  # the next pass asks again
                             if had is not None and (
                                 (day < had and not (index == "ndvi" and asked_about))
                                 or (day == had and mean == row[f"last_{index}_mean"])
@@ -1165,6 +1196,12 @@ class ImageryAutomation:
                     last_image_date=capture_time.isoformat() if capture_time else None,
                     new_images_found=tf.new_images_found + 1,
                 )
+                if self._pool is not None and tf.tenant_id:
+                    async with self._pool.acquire() as conn:
+                        async with self._tenant_write_transaction(conn, tf.tenant_id):
+                            snapshot.means_before = await read_ndvi_projection_state(
+                                conn, tf.tenant_id, field_id
+                            )
                 processed = await self._trigger_indicators(snapshot, newest)
                 if processed is False and tf.pending_scene_attempts < _scene_max_attempts():
                     tf.check_errors += 1
