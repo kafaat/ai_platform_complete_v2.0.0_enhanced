@@ -206,7 +206,7 @@ def compute_field_contours(
         from rasterio.windows import Window
         from rasterio.windows import from_bounds as win_from_bounds
         from terrain_analysis import dem_calibration
-        from tile_render import mask_array_by_polygon, whole_cells
+        from tile_render import mask_array_by_polygon, read_measured, whole_cells
     except Exception:  # noqa: BLE001
         return {**empty, "source": "runtime-libs-missing"}
 
@@ -236,7 +236,7 @@ def compute_field_contours(
             except WindowError:
                 return {**empty, "source": "field-outside-dem"}
             window = whole_cells(window)
-            dem = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+            dem = read_measured(src, window=window)
             calibrated = dem_calibration(src, dem)
             if isinstance(calibrated, dict):
                 return {**empty, **calibrated}

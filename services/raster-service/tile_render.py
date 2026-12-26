@@ -107,6 +107,19 @@ def whole_cells(window):
     return Window(col, row, right - col, bottom - row)
 
 
+def read_measured(src, **read):
+    """Band 1 as float32, ``NaN`` where nothing was measured: outside the file's mask, and where
+    the value is the one declared for "no data". A file's own mask silences that declaration, so a
+    cell of -9999 it calls valid would be a height."""
+    import numpy as np
+
+    band = src.read(1, masked=True, **read)
+    values = band.astype("float32").filled(np.nan)
+    if src.nodata is not None:
+        values[band.data == src.nodata] = np.nan
+    return values
+
+
 def read_field_window(
     src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lonlat=None, cells: bool = False
 ):
@@ -151,7 +164,7 @@ def read_field_window(
             return None
         wt = src.window_transform(window)  # أفين النافذة في src.crs
         if win_w <= max_dim and win_h <= max_dim:
-            arr = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+            arr = read_measured(src, window=window)
             sx = sy = 1.0
             eff_t = wt
             if cells and poly_lonlat and max(asked.width, asked.height) <= max_dim:
@@ -164,11 +177,7 @@ def read_field_window(
         else:
             out_w = int(min(max_dim, math.ceil(win_w)))
             out_h = int(min(max_dim, math.ceil(win_h)))
-            arr = (
-                src.read(1, window=window, out_shape=(out_h, out_w), masked=True)
-                .astype("float32")
-                .filled(np.nan)
-            )
+            arr = read_measured(src, window=window, out_shape=(out_h, out_w))
             sx, sy = win_w / out_w, win_h / out_h
             eff_t = wt * rasterio.Affine.scale(sx, sy)  # أفين المصفوفة المُخفَّضة
         if poly_lonlat:

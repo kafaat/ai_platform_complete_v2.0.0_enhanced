@@ -183,6 +183,7 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
         import numpy as np
         import rasterio
         from raster_pixel_processing import _ground_pixel_size_m
+        from tile_render import read_measured
     except ImportError:
         return {"computed": False, "reason": "numpy/rasterio غير متوفّر — يُحسب في التشغيل"}
 
@@ -194,7 +195,7 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
         with rasterio.open(dem_path) as src:
             # masked=True يحترم nodata من بيانات DEM الوصفيّة (مثل -32768/-9999): بدونه
             # يُعامَل الحارس كارتفاعٍ حقيقيّ (isfinite لا يمسكه) فيفسد الإحصاء ويخترع تدرّجاً.
-            dem = src.read(1, masked=True).astype("float32").filled(np.nan)
+            dem = read_measured(src)
             calibrated = dem_calibration(src, dem)
             if isinstance(calibrated, dict):
                 return calibrated

@@ -212,3 +212,24 @@ async def test_grounding_text_uses_each_spectral_index_date_and_quality(monkeypa
     assert "NDRE=0.4 (تاريخ الالتقاط: 2026-11-18؛ الجودة: degraded)" in text
     assert "NDMI=-0.2 (تاريخ الالتقاط: 2026-11-08؛ الجودة: unknown)" in text
     assert "MSI=1.2 (تاريخ الالتقاط: غير معروف؛ الجودة: unknown)" in text
+
+
+@pytest.mark.asyncio
+async def test_the_pack_carries_no_scene_per_product(monkeypatch):
+    """They double a row, and the pack drops weather and image days to stay within its size."""
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from api.routers import field_ai_context
+
+    day = {"date": date.today().isoformat(), "has_cog": True, "scene_id": "A", "cloud_pct": 4.0}
+    scenes = {"scene_by_index": {"ndvi": {"scene_id": "A"}}, "provider_scene": {"scene_id": "P"}}
+
+    async def dates(_field_id, *, tenant_id, index, limit):
+        return {"dates": [day | scenes, day["date"]]}
+
+    async def grid(_field_id, _tenant_id):
+        return None, None, None
+
+    monkeypatch.setattr(field_ai_context, "get_available_dates", dates)
+    monkeypatch.setattr(field_ai_context, "_optional_ndvi_grid", grid)
+    timeline, _ = await field_ai_context._optional_imagery_timeline("field", "tenant", 730)
+    assert timeline["per_indicator"]["ndvi"]["dates"] == [day, day["date"]]

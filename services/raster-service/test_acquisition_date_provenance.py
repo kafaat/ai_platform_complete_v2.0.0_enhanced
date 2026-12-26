@@ -602,3 +602,20 @@ def test_provider_scene_requires_identity_and_never_uses_another_products_id(rev
     )
     assert record["scene_id"] == "ready"
     assert record["ready_indices"] == {"ndvi"}
+
+
+def test_the_scenes_of_one_day_say_nothing_of_the_next():
+    by_date, add = _accumulator()
+    add("2026-10-15", idx="ndvi", scene_id="clear", cloud_pct=1)
+    add("2026-10-16", idx="ndvi", scene_id="cloudy", cloud_pct=60)
+    add("2026-10-15", scene_id="first", has_cog=False, cloud_pct=1)
+    add("2026-10-16", scene_id="second", has_cog=False, cloud_pct=60)
+    later = by_date["2026-10-16"]
+    assert later["scene_by_index"]["ndvi"]["scene_id"] == "cloudy"
+    assert later["provider_scene"]["scene_id"] == "second"
+
+
+def test_a_ready_image_that_names_no_product_is_not_a_scene_to_prepare():
+    by_date, add = _accumulator()
+    add("2026-10-15", scene_id="made", has_cog=True)
+    assert by_date["2026-10-15"]["provider_scene"] is None

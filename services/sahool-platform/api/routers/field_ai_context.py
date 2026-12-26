@@ -367,6 +367,14 @@ async def _optional_imagery_timeline(
             for item in dates:
                 d = item.get("date") if isinstance(item, dict) else str(item)
                 if d and d[:10] >= since.isoformat():
+                    if isinstance(item, dict):
+                        # For the map's button, and as large as the rest of the row: in a pack of
+                        # limited size they would push out other days and the weather.
+                        item = {
+                            k: v
+                            for k, v in item.items()
+                            if k not in ("scene_by_index", "provider_scene")
+                        }
                     filtered.append(item)
             per_indicator[indicator] = {
                 "available": True,

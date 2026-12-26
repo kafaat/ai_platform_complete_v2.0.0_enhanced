@@ -1203,6 +1203,22 @@ it.each([true, false])('a newer stored rejection supersedes an older ready strip
   expect(screen.getByTestId('btn-process-date')).toBeEnabled();
 });
 
+it('stored days asked for earlier do not replace those asked for later', async () => {
+  const [chosen, other] = DATES[A.field_id];
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  for (const [layer, held] of [['ndmi', 2], ['ndre', 4], ['ndmi', 6]] as const) {
+    showLayer(layer);
+    await waitFor(() => expect(dates.held).toHaveLength(held));
+  }
+  const ready = { has_cog: true, indices: ['ndmi'], ready_indices: ['ndmi'] };
+  await act(async () => { dates.held[4].answer([day(chosen, ready)]); dates.held[5].fail(); });
+  await act(async () => { dates.held[0].answer([day(other, ready)]); dates.held[1].fail(); });
+  await settle();
+  expect(shownDates()).toEqual([chosen]);
+});
+
 it('an answer asked for without a layer does not say that the raw image is ready', async () => {
   const [chosen] = DATES[A.field_id];
   await visit();

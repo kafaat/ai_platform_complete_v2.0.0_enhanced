@@ -538,3 +538,35 @@ def test_a_place_in_a_long_field_is_found_where_the_two_steps_differ(tmp_path, s
         (lon,), (lat,) = transform(src.crs, "EPSG:4326", [x], [y])
     expected = [(col + 0.5) / block[1] - 0.5, (row + 0.5) / block[0] - 0.5]
     assert drawn_at(surface, lon, lat) == pytest.approx(expected, abs=0.02)
+
+
+@pytest.mark.parametrize("thinned", [False, True])
+def test_a_mask_of_the_files_own_makes_no_height_of_the_no_data_value(
+    tmp_path, slope, monkeypatch, thinned
+):
+    """The file declares -9999 as "no data" and, by a mask inside it, calls such a cell valid."""
+    heights = slope[:30, :30].copy()
+    row, col = 15, 19  # one of the cells a thinned read keeps
+    heights[row, col] = -9999.0
+    path, ring = model(tmp_path / "d.tif", heights, unit="metre")
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(path, "r+") as ds:
+        ds.nodata = -9999.0
+        ds.write_mask(np.full(heights.shape, 255, dtype="uint8"))
+    with rasterio.open(path) as ds:
+        assert ds.read_masks(1)[row, col] == 255 and ds.read(1)[row, col] == -9999.0
+    if thinned:
+        read = tile_render.read_field_window
+        monkeypatch.setattr(
+            tile_render, "read_field_window", lambda *a, **k: read(*a, **{**k, "max_dim": 7})
+        )
+    result = ask(path, ring)
+    assert result["elevation_m"]["min"] >= 100.0
+    if not thinned:
+        assert result["surface"]["rows_m"][row][col] is None
+    assert ta.compute_slope_aspect(path)["slope_deg"]["max"] < 20
+    levels_seen = [f["properties"]["elevation_m"] for f in levels(path, ring)["features"]]
+    assert levels_seen and min(levels_seen) >= 100.0
+    lon, lat = np.mean(ring, axis=0)
+    x, y = tile_render._lonlat_to_tile(lon, lat, 15)
+    tile, _ = terrain_render._dem_mercator_tile(path, 15, x, y)
+    assert np.nanmin(tile) >= 100.0

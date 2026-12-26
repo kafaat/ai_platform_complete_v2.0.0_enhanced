@@ -63,10 +63,11 @@ const fieldsOf = (value: unknown): Fields | undefined =>
 
 // The scene a product of the day comes from, whole or not at all: its name, hour and cloud are never
 // put together from two scenes.
-function sceneOf(day: FieldImageryDateOption, product: string, ready: boolean): Fields | undefined {
+// `named`: only a scene that has its name; without it the figures are the image's own all the same.
+function sceneOf(day: FieldImageryDateOption, product: string, ready: boolean, named = true): Fields | undefined {
   const usable = (scene: Fields | undefined) => {
     const taken = scene?.acquisition_datetime;
-    return typeof scene?.scene_id === 'string' && scene.scene_id.trim() !== '' &&
+    return (!named || (typeof scene?.scene_id === 'string' && scene.scene_id.trim() !== '')) &&
       (taken == null || (typeof taken === 'string' && acquisitionUtcDay(taken) === day.date)) ? scene : undefined;
   };
   if (day.scene_by_index === undefined && day.provider_scene === undefined) {
@@ -94,7 +95,7 @@ export function bindImageryScene(
   const ready = !!now.has_cog && dayServesLayer(layer, now);
   const told = sceneOf(now, product, ready);
   const known = before && sceneOf(before, product, ready);
-  const scene = told ?? known;
+  const scene = told ?? known ?? (ready ? sceneOf(now, product, ready, false) : undefined);
   const same = scene && known?.scene_id === scene.scene_id ? known : undefined;
   const text = (name: string) => [scene?.[name], same?.[name]].find((v) => typeof v === 'string') as string | undefined ?? null;
   // The figures of one answer belong together: they are taken from the first that has any.

@@ -106,8 +106,12 @@ describe('bindImageryScene — a product shows the scene it comes from', () => {
     ['ndmi', { provider_scene: scene('P', null, 1, { acquisition_datetime: '2026-05-21T12:00:00Z' }) }, NONE],
     ['constructor', { provider_scene: null }, NONE],
     // An image already made never takes the provider's scene for its own.
-    ['truecolor', { scene_by_index: { truecolor: scene(null, '08:00', 15) } }, NONE],
-    ['truecolor', { scene_by_index: { truecolor: scene('  ', '08:00', 15) } }, NONE],
+    // Without the name of its scene it still has its own hour and cloud.
+    ['truecolor', { scene_by_index: { truecolor: scene(null, '08:00', 15) } }, [null, '08:00', 15]],
+    ['truecolor', { scene_by_index: { truecolor: scene(null, null, 15, { acquisition_datetime: '2026-05-21T12:00:00Z' }) } }, NONE],
+    ['truecolor', { scene_by_index: {} }, NONE],
+    ['truecolor', { ready_indices: [], provider_scene: null, scene_by_index: { truecolor: scene(null, '08:00', 15) } }, NONE],
+    ['truecolor', { scene_by_index: { truecolor: scene('  ', '08:00', 15) } }, ['  ', '08:00', 15]],
     ['truecolor', { ready_indices: [], scene_by_index: { truecolor: scene(null, '08:00', 15) } }, ['P', '12:00', 1]],
     ['truecolor', { scene_by_index: { truecolor: scene('B', '08:00', 150) } }, ['B', '08:00', null]],
   ])('%s of %o', (layer, more, expected) => {
