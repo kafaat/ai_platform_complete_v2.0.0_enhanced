@@ -64,7 +64,7 @@ detection_provenance,v239_detection_provenance.sql,236,True,True,True,True,True,
 device_commands_log,v20_automation_tables.sql,24,True,True,False,False,True,,0,0,0,False,True,5,2
 device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,5,1
 digital_twin_scenarios,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
-dispatch_decisions,v66_dispatch_decisions.sql,71,True,True,False,False,True,,0,0,0,False,True,9,5
+dispatch_decisions,v66_dispatch_decisions.sql,71,True,True,False,False,True,,0,0,0,False,True,10,6
 distributed_raster_jobs,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
 documents,v29_documents.sql,33,True,True,False,False,True,,0,0,0,False,True,2,1
 drawing_features,v230_drawing_features.sql,227,True,True,True,True,True,,1,1,1,True,False,2,1

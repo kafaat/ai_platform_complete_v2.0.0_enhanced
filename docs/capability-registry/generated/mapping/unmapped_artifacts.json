@@ -5572,6 +5572,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_signed_advice_replay.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_sod_single_operator_self_approval.py",
     "kind": "tests"
   },
@@ -13260,10 +13264,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_field_intelligence_cloud.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_field_intelligence_endpoints.py",
     "kind": "tests"
   },
@@ -13289,6 +13289,10 @@
   },
   {
     "path": "tests_v9/test_field_recommendations_projection_rollback_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_field_share_between_raster_and_field_state.py",
     "kind": "tests"
   },
   {

@@ -1,5 +1,5 @@
 {
-  "edge_count": 1547,
+  "edge_count": 1549,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -1123,6 +1123,16 @@
     },
     {
       "evidence": "services/decision-service/persistence.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://dispatch_decisions",
+      "to": "db://dispatch_decisions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11032,6 +11042,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://dispatch_decisions",
+      "to": "db://dispatch_decisions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -15490,9 +15510,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 900,
+    "READS": 901,
     "ROUTES_TO": 86,
-    "WRITES": 486
+    "WRITES": 487
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15507,8 +15527,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1388,
-      "resolved": 1386,
+      "observed": 1390,
+      "resolved": 1388,
       "unresolved_component_paths": 0
     }
   }

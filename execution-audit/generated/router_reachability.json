@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 162,
+      "line": 163,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 76,
@@ -3504,7 +3504,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "82a93823be96cf0a3141266435f9c5b7223e34c4ffa5dab60374c2f7d7f0b4ac",
+  "inventory_sha256": "1e9f2d5d82f275b594c9364d7ce9e94409016bcba1a1e11698f9a6b699a6e230",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
