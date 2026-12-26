@@ -15,8 +15,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 TEXT_EXTENSIONS = {
@@ -71,12 +72,19 @@ def _read_text(path: Path) -> str:
         return path.read_text(encoding="utf-8", errors="ignore")
 
 
-def _find_patterns(repo: Path, roots: list[str], patterns: list[str]) -> list[Match]:
+def _find_patterns(
+    repo: Path,
+    roots: list[str],
+    patterns: list[str],
+    *,
+    read_text: Callable[[Path], str] = _read_text,
+    iter_files: Callable[[Path], Iterable[Path]] = _iter_files,
+) -> list[Match]:
     matches: list[Match] = []
     for root_name in roots:
         root = repo / root_name
-        for file_path in _iter_files(root):
-            text = _read_text(file_path)
+        for file_path in iter_files(root):
+            text = read_text(file_path)
             for pattern in patterns:
                 if pattern in text:
                     line = text[: text.index(pattern)].count("\n") + 1
@@ -129,6 +137,14 @@ def run_gate(repo: Path, manifest_path: Path) -> tuple[bool, dict]:
     rows: list[dict] = []
     failures: list[str] = []
 
+    # Reuse source bytes and directory traversal only within this gate invocation.
+    # A subsequent invocation always takes a fresh snapshot of the checkout.
+    read_text = cache(_read_text)
+
+    @cache
+    def iter_files(root: Path) -> tuple[Path, ...]:
+        return tuple(_iter_files(root))
+
     seen_contracts: set[str] = set()
     for service in manifest["services"]:
         name = service["service"]
@@ -147,7 +163,9 @@ def run_gate(repo: Path, manifest_path: Path) -> tuple[bool, dict]:
             roots = [str(item) for item in evidence.get("roots") or []]
             patterns = [str(item) for item in evidence.get("patterns") or []]
             missing_roots = [item for item in roots if not _path_exists(repo, item)]
-            matches = _find_patterns(repo, roots, patterns)
+            matches = _find_patterns(
+                repo, roots, patterns, read_text=read_text, iter_files=iter_files
+            )
             matched_patterns = sorted({match.pattern for match in matches})
             missing_patterns = sorted(set(patterns) - set(matched_patterns))
             if not roots:
