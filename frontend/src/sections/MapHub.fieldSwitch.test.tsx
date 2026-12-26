@@ -522,6 +522,51 @@ it('says that a run was followed no further, not that it still runs', async () =
   expect(prepare()).toBeEnabled();
 });
 
+it('a failure of the last question alone does not say that the run failed', async () => {
+  await visit();
+  const told = vi.spyOn(toastStore, 'add');
+  answers[pathOf(A.field_id, 'imagery/backfill/7')] = async () => {
+    polls.push(A.field_id);
+    if (polls.length === 80) throw new Error('late');
+    return { status: 'running' };
+  };
+  vi.useFakeTimers();
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+  for (let minute = 0; minute < 8; minute += 1) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  }
+  expect(polls).toHaveLength(80);
+  expect(told).toHaveBeenLastCalledWith('info', `توقّفت متابعة backfill #7 — ${A.name_ar}`, expect.any(String));
+});
+
+it('a run that ends while its asker has left the page is still told to them', async () => {
+  await visit();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let answer!: (data: unknown) => void;
+  answers[pathOf(A.field_id, 'imagery/backfill/7')] = () => new Promise(done => { answer = done; });
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  cleanup();
+  await act(async () => { answer({ status: 'completed' }); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+  expect(titles()).toContain(`اكتمل backfill #7 — ${A.name_ar}`);
+});
+
+it('a history that cannot be read after a restore does not say that the restore failed', async () => {
+  const history = pathOf(A.field_id, 'geometry/history?limit=8');
+  answers[history] = async () => ({ revisions: [{ revision: 9 }, { revision: 4 }] });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await visit();
+  const button = await screen.findByTestId('revert-geometry-4');
+  answers[history] = async () => { throw new Error('no history'); };
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.getByTestId('revert-geometry-4')).toBeEnabled());
+  expect(titles()).toContain('تم استرجاع الحدود');
+  expect(titles()).not.toContain('تعذّر استرجاع الحدود');
+});
+
 it.each(['a run', 'a boundary'])('asks nothing in the next person\'s name once %s was answered', async what => {
   const history = pathOf(A.field_id, 'geometry/history?limit=8');
   answers[history] = async () => ({ revisions: [{ revision: 9 }, { revision: 4 }] });

@@ -737,9 +737,10 @@ function MapHubCore() {
       await refetch();
       if (!mine()) return;
       setImageryTs(Date.now());
-      const res = await kongApi.get(`/api/v1/fields/${fieldId}/geometry/history?limit=8`);
+      // الحدود استُرجعت: تعذّر قراءة السجلّ بعدها لا يقول إنّ الاسترجاع تعذّر.
+      const res = await kongApi.get(`/api/v1/fields/${fieldId}/geometry/history?limit=8`).catch(() => null);
       // سجلّ هذا الحقل لا يُكتَب على حقلٍ انتقل إليه المستخدم: زرّ الاسترجاع يعمل على المعروض.
-      if (currentFieldRef.current !== fieldId || !mine()) return;
+      if (!res || currentFieldRef.current !== fieldId || !mine()) return;
       setGeometryHistory(Array.isArray(res.data?.revisions) ? res.data.revisions : []);
     } catch (e) {
       if (!mine()) return;
@@ -1046,11 +1047,11 @@ function MapHubCore() {
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
-            if (ended()) return;
+            if (!mine()) return;
             transientErrors = 0;
           } catch (pollError) {
             transientErrors += 1;
-            if (transientErrors <= 5 && attempt < 79) {
+            if (transientErrors <= 5) {
               showStatus(`backfill #${runId}: تعذّر استطلاع الحالة مؤقتاً (${transientErrors}/5)؛ سنعيد المحاولة…`);
               continue;
             }
