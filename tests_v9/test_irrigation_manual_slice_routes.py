@@ -151,6 +151,9 @@ def _bound_state(**kw) -> dict:
     return base
 
 
+UNSAID = object()  # a key that an older decision-service does not send
+
+
 def _install(monkeypatch, conn: FakeConn, *, state=None, raises: int | None = None):
     @contextlib.asynccontextmanager
     async def _tc(_user):
@@ -162,13 +165,14 @@ def _install(monkeypatch, conn: FakeConn, *, state=None, raises: int | None = No
         calls.append((plan_id, tenant_id))
         if raises:
             raise HTTPException(status_code=raises, detail="down")
-        return {
+        said = {
             **_bound_state(
                 planned_start=conn.row["valid_from"].isoformat(),
                 planned_end=conn.row["valid_until"].isoformat(),
             ),
             **(state or {}),
         }
+        return {key: value for key, value in said.items() if value is not UNSAID}
 
     monkeypatch.setattr(route, "tenant_connection", _tc)
     monkeypatch.setattr(route, "get_execution_plan_state", _plan_state)
@@ -326,6 +330,21 @@ def test_a_run_goes_ahead_only_while_the_advice_behind_it_holds(monkeypatch, cur
     assert _go(conn, target)["state"] == target
 
 
+OLDER = {"advice_check": UNSAID, "field_id": "fld-1"}
+
+
+def _older(monkeypatch, answer):
+    """The list of decisions of a decision-service that says nothing of advice with the plan."""
+
+    async def decisions(path, *, params=None, tenant_id=None):
+        assert (path, params["field_id"], tenant_id) == ("/v1/decisions", "fld-1", TENANT)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(decision_service_client, "decision_get_json", decisions)
+
+
 @pytest.mark.parametrize(("current", "target"), FORWARD)
 @pytest.mark.parametrize(
     ("listed", "refused"),
@@ -342,15 +361,9 @@ def test_an_older_decision_service_stops_only_what_is_known_to_cite_advice(
 ):
     """It does not say with the plan what it would refuse, so its list of decisions is read."""
 
-    async def decisions(path, *, params=None, tenant_id=None):
-        assert (path, params["field_id"], tenant_id) == ("/v1/decisions", "fld-1", TENANT)
-        if isinstance(listed, Exception):
-            raise listed
-        return {"decisions": listed}
-
-    monkeypatch.setattr(decision_service_client, "decision_get_json", decisions)
+    _older(monkeypatch, listed if isinstance(listed, Exception) else {"decisions": listed})
     conn = FakeConn(_row(current))
-    _install(monkeypatch, conn, state={"advice_check": None, "field_id": "fld-1"})
+    _install(monkeypatch, conn, state=OLDER)
     if not refused:
         assert _go(conn, target)["state"] == target
         return
@@ -361,6 +374,56 @@ def test_an_older_decision_service_stops_only_what_is_known_to_cite_advice(
         "advice_field_check_unavailable",
     )
     assert conn.executed == []
+
+
+NO_ANSWER = [
+    # A check that is there and does not say both things, or says them in another shape.
+    *(
+        ({"advice_check": check}, None)
+        for check in (
+            None,
+            "ok",
+            {},
+            {"refusal": None},
+            {"question": None},
+            {"refusal": "", "question": None},
+            {"refusal": 7, "question": None},
+            {"refusal": None, "question": {}},
+            {"refusal": None, "question": {"receipt_id": "r"}},
+        )
+    ),
+    # An older service whose list of decisions is not the list it should be.
+    *(
+        (OLDER, listed)
+        for listed in (
+            json.JSONDecodeError("not JSON", "<html>", 0),
+            {"value": []},
+            {"decisions": None},
+            {"decisions": ["dec_1"]},
+            {"decisions": [{"decision_id": "dec_1", "decision_value": "{not json"}]},
+            {"decisions": [{"decision_id": "dec_1", "decision_value": ["mm", 12]}]},
+        )
+    ),
+]
+
+
+@pytest.mark.parametrize(("state", "listed"), NO_ANSWER)
+def test_an_answer_that_cannot_be_read_is_not_a_yes(monkeypatch, state, listed):
+    """No water runs on it, a run is stopped as ever, and one that ran is recorded with the reason."""
+    _older(monkeypatch, listed)
+    for current, target in FORWARD:
+        conn = FakeConn(_row(current))
+        _install(monkeypatch, conn, state=state)
+        with pytest.raises(HTTPException) as refused:
+            _go(conn, target)
+        said = (refused.value.status_code, refused.value.detail)
+        assert said == (503, "advice_field_check_unavailable") and conn.executed == []
+    conn = FakeConn(_row("started"))
+    calls = _install(monkeypatch, conn, state=state)
+    assert _go(conn, "stopped")["state"] == "stopped" and calls == []
+    conn = FakeConn(_row("stopped"))
+    _install(monkeypatch, conn, state=state)
+    assert _confirm(conn).plan_violations == ["advice_field_check_unavailable"]
 
 
 # ── confirm: re-check against the executed window, actor + deviation recorded ───────────

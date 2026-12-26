@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -16,10 +17,12 @@ import migration_runner as runner
 import persistence
 import pytest
 import pytest_asyncio
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_migration_033_pg16 import OTHER, TENANT
 from test_migration_033_pg16 import database as database
 
 from shared import water_ledger_version as ledger_versions
+from shared.ai import advice_audit_receipt as receipts
 from shared.automatic_irrigation_run import (
     FLAG,
     RECHECKED_KEYS,
@@ -114,6 +117,7 @@ class World:
         key=None,
         tenant=TENANT,
         outer=None,
+        word=None,
         **inner,
     ):
         """The execute route. ``number`` is written as the platform writes it: in the payload."""
@@ -137,6 +141,7 @@ class World:
             dispatch_authorization_id=run.auth,
             requested_by="runner",
             payload=payload,
+            field_unchanged=word,
         )
 
     async def claim(self, request):
@@ -298,6 +303,32 @@ async def test_an_ended_run_never_opens_again(world):
     # Its valve may still be closed under the same authorization, after an opening too.
     closing = await world.ask(run, command="close")
     assert closing["status"] == "ok" and (await world.claim(closing))["status"] == "ok"
+
+
+async def test_each_opening_on_advice_asks_for_its_field_again(world, monkeypatch):
+    """An opening already asked for is told so; it answers for itself and not for the next one."""
+    owner, advice = Ed25519PrivateKey.generate(), str(uuid4())
+    monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", owner.private_bytes_raw().hex())
+    monkeypatch.setenv(
+        "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", owner.public_key().public_bytes_raw().hex()
+    )
+    stamp = receipts.signed_stamp(
+        event_id=advice,
+        tenant_id=TENANT,
+        field_id="f-1",
+        payload_hash="a" * 64,
+        occurred_at=datetime.now(UTC).isoformat(),
+        advisory_validation_status="verified",
+    )
+    cites = {"advice_receipt_id": advice, "advice_audit_receipt": stamp}
+    run = await world.plan(value=cites)
+    for number in (1, 2, 3):
+        asked = await world.ask(run, number)
+        assert asked.get("reason") == receipts.FIELD_UNCHECKED, (number, asked)
+        assert asked["question"] == {"receipt_id": advice, "field_id": "f-1"}
+        await world.delivered(await world.ask(run, number, word=advice))
+        again = await world.ask(run, number, key=uuid4().hex)
+        assert again["status"] == "conflict" and "question" not in again, again
 
 
 async def test_a_run_is_not_ended_at_an_opening_it_has_left_behind(world):

@@ -379,7 +379,7 @@ _ASKS_THE_PLAN = frozenset(
 async def _decision_cites_advice(state: dict[str, Any], tenant_id: str) -> bool:
     """Whether the plan's decision is known to cite advice, from a decision-service too old to say
     so with the plan. It lists the newest 200 decisions of a field; one it does not list, or a list
-    that cannot be read, tells nothing."""
+    it does not give, tells nothing. An answer that is no such list raises."""
     from fastapi import HTTPException
 
     from api.decision_service_client import decision_get_json
@@ -390,11 +390,11 @@ async def _decision_cites_advice(state: dict[str, Any], tenant_id: str) -> bool:
         listed = await decision_get_json("/v1/decisions", tenant_id=tenant_id, params=params)
     except HTTPException:
         return False
-    for decision in listed.get("decisions") or []:
-        if decision.get("decision_id") == state.get("decision_id"):
-            value = decision.get("decision_value")
+    for decision in listed["decisions"]:
+        if decision["decision_id"] == state.get("decision_id"):
+            value = decision["decision_value"]
             value = json.loads(value) if isinstance(value, str) else value
-            return isinstance(value, dict) and value.get(RECEIPT_KEY) is not None
+            return value is not None and value.get(RECEIPT_KEY) is not None
     return False
 
 
@@ -408,15 +408,17 @@ async def _advice_refusal(conn: Any, state: dict[str, Any], tenant_id: str) -> s
     from api.decision_service_client import asked_advice_refusal
     from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE
 
-    check = state.get("advice_check")
-    if not isinstance(check, dict):
-        return CHECK_UNAVAILABLE if await _decision_cites_advice(state, tenant_id) else None
-    if check.get("refusal") or not check.get("question"):
-        return check.get("refusal")
     try:
+        if "advice_check" not in state:
+            return CHECK_UNAVAILABLE if await _decision_cites_advice(state, tenant_id) else None
+        refusal, question = (state["advice_check"][key] for key in ("refusal", "question"))
+        if refusal is not None:
+            return refusal if isinstance(refusal, str) and refusal else CHECK_UNAVAILABLE
+        if question is None:
+            return None
         async with conn.transaction():
-            return await asked_advice_refusal(conn, check["question"], tenant_id)
-    except Exception:  # noqa: BLE001 -- whatever went wrong, the field was not compared
+            return await asked_advice_refusal(conn, question, tenant_id)
+    except Exception:  # noqa: BLE001 -- whatever went wrong, nobody said that the advice holds
         return CHECK_UNAVAILABLE
 
 

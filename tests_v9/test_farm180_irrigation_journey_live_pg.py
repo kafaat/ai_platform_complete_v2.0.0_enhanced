@@ -2568,10 +2568,8 @@ def advisor(monkeypatch):
     monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", AGENT_KEY)
 
 
-async def _cited(farm, key) -> str:
-    """A decision that cites advice about the field as it is now, stored by decision-service."""
-    from api import decision_service_client
-
+async def _advised(farm, key) -> str:
+    """The receipt of advice about the field as it is now."""
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
     path, field = "/internal/events/ai-advice", farm.fields[key]
@@ -2591,15 +2589,22 @@ async def _cited(farm, key) -> str:
         },
     )
     assert answer.status_code == 200 and answer.json()["receipt_id"], answer.text[:600]
+    return answer.json()["receipt_id"]
+
+
+async def _cited(farm, key) -> str:
+    """A decision that cites advice about the field as it is now, stored by decision-service."""
+    from api import decision_service_client
+
     recorded = await decision_service_client.record_decision(
         {
-            "field_id": field,
+            "field_id": farm.fields[key],
             "decision_type": "irrigation",
             "stage": "candidate",
             "decision_value": {
                 "candidate_lineage_id": f"cited-{uuid.uuid4().hex}",
                 "recommendation": {"should_irrigate": True, "target_refill_mm": B_GROSS_MM},
-                "advice_receipt_id": answer.json()["receipt_id"],
+                "advice_receipt_id": await _advised(farm, key),
             },
             "created_by": "the-test",
         },
@@ -2656,6 +2661,40 @@ async def test_an_opening_on_advice_goes_out_only_while_its_field_is_the_same(fa
     # No CLOSE waits for the state of any advice.
     await farm.close_request("A")
     assert await farm.dispatch() == 1
+
+
+async def test_a_run_on_advice_ends_at_the_first_opening_after_its_field_changed(
+    pivots, advisor, monkeypatch
+):
+    """Each opening asks for itself: the ones before it are no answer for the field as it is now."""
+    from api import decision_service_client
+
+    farm, record = pivots, decision_service_client.record_decision
+    await farm.budget(farm.PIVOT_M3 + 10)
+    receipt = await _advised(farm, "A")
+
+    async def citing(payload, **named):  # the run is proposed on that advice
+        value = payload["decision_value"] | {"advice_receipt_id": receipt}
+        return await record(payload | {"decision_value": value}, **named)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(decision_service_client, "record_decision", citing)
+        _, req = await farm.sealed("A")
+    assert (await _decision_value(farm, req["decision_id"]))["advice_receipt_id"] == receipt
+    await farm.execute("A", req, duration=farm.OPENING_SEC)
+    await farm.a_night_ago(req)
+    step = dt.timedelta(seconds=farm.OPENING_SEC + farm.SOAK_SEC)
+    for number in (1, 2):
+        assert await farm.dispatch() == 1, number
+        await farm.opening("A", req, number, farm.first_opening + (number - 1) * step, 116.0)
+        if number == 1:
+            assert await farm.runner() == {"opening_asked": 1}
+    await _crop(farm, "A", "maize")
+    assert await farm.runner() == {"ended": 1}
+    state = await farm.rt._read_plan_state(req["plan_id"], tenant_id=farm.tenant)
+    run = state["automatic_run"]
+    assert (run["end_reason"], len(run["openings"])) == (CHANGED, 2)
+    assert await farm.dispatch() == 0 and await farm.runner() == {}
 
 
 async def test_a_person_irrigates_on_advice_only_while_its_field_is_the_same(farm, advisor):
