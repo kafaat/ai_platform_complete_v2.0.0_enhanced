@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -208,3 +210,27 @@ def mock_market_data() -> dict:
     FIX: كانت مفقودة ⇒ اختبارات Market MCP تُخطئ بـ'fixture not found'.
     """
     return {"crop": "wheat", "market": "sanaa"}
+
+
+# ── Tests that report instead of asserting ───────────────────────────────
+def _judged(test):
+    """Fail a test whose returned report holds a "✗".
+
+    ~150 tests here return a list of ("✓" | "✗", message) for their own runner (``run_all``).
+    Pytest ignores a returned value, so under pytest, and so in CI, none of them could fail.
+    """
+
+    @functools.wraps(test)
+    def run(*args, **kwargs):
+        report = test(*args, **kwargs)
+        if isinstance(report, list):
+            failed = [line[1] for line in report if isinstance(line, tuple) and line[0] == "✗"]
+            assert not failed, "\n".join(map(str, failed))
+
+    return run
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if isinstance(item, pytest.Function) and not inspect.iscoroutinefunction(item.obj):
+            item.obj = _judged(item.obj)

@@ -1647,6 +1647,15 @@ def test_automation_persistence():
     search = AsyncMock(return_value={"items": [scene]})
     process = AsyncMock(return_value=True)
 
+    tenant = "00000000-0000-4000-8000-000000000001"
+    bounds = [44.3, 16.78, 44.36, 16.81]
+    west, south, east, north = bounds
+    geometry = {
+        "type": "Polygon",
+        "coordinates": [
+            [[west, south], [east, south], [east, north], [west, north], [west, south]]
+        ],
+    }
     r = []
     # pool وهمي مشترك — يربط args بأسماء الأعمدة (لا بالترتيب) لمقاومة تغيّر
     # المخطّط (Contract Stabilization، مراجعة الهشاشة). يحلّل INSERT(col,...).
@@ -1673,42 +1682,100 @@ def test_automation_persistence():
             return s
 
         async def execute(s, q, *a):
+            if "set_config('app.current_tenant'" in q:
+                s.tenant = a[0]
+                return
             if "INSERT" not in q:
                 return
             cols = _parse_insert_cols(q)
             # خرائط args→أسماء (مقاومة لتغيّر الترتيب)
             named = dict(zip(cols, a, strict=False)) if cols else {}
-            if "imagery_automation_fields" in q:
-                s.st["imgf"][a[0]] = named
-            elif "weather_automation_locations" in q:
+            if "weather_automation_locations" in q:
                 s.st["wloc"].setdefault(a[0], named)
             elif "weather_automation_cache" in q:
                 # cache: المفتاح location_key، القيمة data (ثاني عمود)
                 s.st["wc"][a[0]] = named.get("weather_data", a[1] if len(a) > 1 else None)
 
-        async def fetchrow(s, q, key):
+        async def fetchrow(s, q, key, *args):
+            if "JOIN public.imagery_automation_fields i" in q:
+                assert "f.tenant_id = $1::uuid AND f.field_id = $2" in q
+                assert "i.tenant_id = f.tenant_id" in q and "FOR SHARE OF f" in q
+                if (key, *args) != (tenant, "jawf") or s.tenant != tenant:
+                    return None
+                tracked = s.st["imgf"].get("jawf")
+                if not tracked or tracked["tenant_id"] != key:
+                    return None
+                return dict(
+                    revision=tracked["geometry_version"],
+                    last_image_date=tracked["last_image_date"],
+                    last_image_id=tracked["last_image_id"],
+                    last_ndvi_date=None,
+                    last_ndvi_mean=None,
+                    last_ndmi_date=None,
+                    last_ndmi_mean=None,
+                    last_msi_date=None,
+                    last_msi_mean=None,
+                )
+            if "FROM fields f LEFT JOIN imagery_automation_fields" in q:
+                assert "f.tenant_id = $2::uuid" in q
+                if (key, *args) != ("jawf", tenant) or s.tenant != tenant:
+                    return None
+                if key in s.st["imgf"]:
+                    return s.st["imgf"][key]
+                return dict(
+                    field_id=key,
+                    tenant_id=tenant,
+                    geometry=geometry,
+                    geometry_version=1,
+                    tracked_geometry_version=None,
+                    tracking_revision=None,
+                    bbox_west=None,
+                    bbox_south=None,
+                    bbox_east=None,
+                    bbox_north=None,
+                    new_images_found=None,
+                    check_errors=None,
+                )
             assert "FROM weather_automation_locations" in q
             return s.st["wloc"].get(key)
 
+        async def fetchval(s, q, *args):
+            assert "write_imagery_tracking_snapshot" in q
+            key, owner, version, revision, bbox, scene_id, captured, job, images, errors = args
+            old = s.st["imgf"].get(key, {})
+            if (key, owner, s.tenant, version, revision) != (
+                "jawf",
+                tenant,
+                tenant,
+                1,
+                old.get("tracking_revision"),
+            ):
+                return None
+            assert bbox == bounds
+            saved = 0 if revision is None else revision + 1
+            s.st["imgf"][key] = dict(
+                field_id=key,
+                tenant_id=owner,
+                geometry=geometry,
+                geometry_version=version,
+                tracked_geometry_version=version,
+                tracking_revision=saved,
+                bbox_west=bbox[0],
+                bbox_south=bbox[1],
+                bbox_east=bbox[2],
+                bbox_north=bbox[3],
+                last_image_id=scene_id,
+                last_image_date=captured,
+                last_indicator_job=job,
+                new_images_found=images,
+                check_errors=errors,
+            )
+            return saved
+
         async def fetch(s, q, *a):
             if "FROM imagery_automation_fields" in q:
-                # مطابقة بالاسم — لا يكسرها تغيّر ترتيب الأعمدة
-                return [
-                    {
-                        "field_id": nv.get("field_id", k),
-                        "tenant_id": nv.get("tenant_id"),
-                        "bbox_west": nv.get("bbox_west"),
-                        "bbox_south": nv.get("bbox_south"),
-                        "bbox_east": nv.get("bbox_east"),
-                        "bbox_north": nv.get("bbox_north"),
-                        "last_image_id": nv.get("last_image_id"),
-                        "last_image_date": nv.get("last_image_date"),
-                        "last_indicator_job": nv.get("last_indicator_job"),
-                        "new_images_found": nv.get("new_images_found"),
-                        "check_errors": nv.get("check_errors"),
-                    }
-                    for k, nv in s.st["imgf"].items()
-                ]
+                assert "f.tenant_id = i.tenant_id" in q
+                return list(s.st["imgf"].values())
             if "FROM weather_automation_locations" in q and "JOIN" not in q:
                 return [
                     {
@@ -1748,8 +1815,10 @@ def test_automation_persistence():
         # صور دائمة + لا إعادة معالجة
         ia = ImageryAutomation()
         ia.set_pool(pool)
-        await ia.register_field_persistent("jawf", [44.3, 16.78, 44.36, 16.81])
+        await ia.register_field_persistent("jawf", bounds, tenant_id=tenant)
+        assert pool.st["imgf"]["jawf"]["tracking_revision"] == 0
         await ia.scan_all()
+        assert pool.st["imgf"]["jawf"]["tracking_revision"] == 1
         if pool.st["imgf"]["jawf"].get("last_image_id") == "S2_001":
             r.append(("✓", "صور: حفظ last_image_id في القاعدة"))
         ia2 = ImageryAutomation()
@@ -1766,6 +1835,8 @@ def test_automation_persistence():
     with (
         patch.object(_wsc, "current_reading", wfc),
         patch.object(imagery, "search_imagery_scenes", search),
+        patch.object(imagery, "newest_approved_ndvi", AsyncMock(return_value=None)),
+        patch.object(ImageryAutomation, "_shown_mean", AsyncMock(return_value=None)),
         patch.object(ImageryAutomation, "_trigger_indicators", process),
     ):
         asyncio.run(run())
@@ -2414,7 +2485,21 @@ def test_dependency_consistency():
         main = os.path.join(d, "main.py")
         if not (os.path.exists(req) and os.path.exists(main)):
             continue
-        reqs = open(req).read().lower()
+        # A service may take shared pins through ``-r``, which pip follows.
+        reqs, files, seen = "", [req], set()
+        while files:
+            path = os.path.normpath(files.pop())
+            if path in seen:
+                continue
+            seen.add(path)
+            with open(path, encoding="utf-8") as listed:
+                text = listed.read()
+            reqs += text.lower()
+            files += [
+                os.path.join(os.path.dirname(path), line.split()[1])
+                for line in text.splitlines()
+                if line.startswith("-r ")
+            ]
         try:
             tree = ast.parse(open(main, encoding="utf-8").read())
         except Exception:
@@ -4683,7 +4768,9 @@ def test_router_tatweel_fix():
 
 
 def test_exception_hygiene():
-    """حملة exception hygiene: لا silent failures في كود الإنتاج."""
+    """لا silent failures في كود الإنتاج: التقاطٌ عامّ يُبتلَع بلا سجلّ ولا سبب مكتوب.
+
+    An exception caught by its own name and passed is a decision about that case, not this."""
     import os
     import re
 
@@ -4700,7 +4787,8 @@ def test_exception_hygiene():
                 continue  # اختبارات: pass مقبول
             lines = open(path, encoding="utf-8", errors="ignore").readlines()
             for i, line in enumerate(lines):
-                if re.match(r"\s*except.*:\s*$", line) and i + 1 < len(lines):
+                broad = r"\s*except(\s+\(?\s*(Base)?Exception\b.*)?\s*:\s*$"
+                if re.match(broad, line) and i + 1 < len(lines):
                     nxt = lines[i + 1].strip()
                     if nxt == "pass":  # pass صرف بلا تعليق/logging
                         prod_silent.append(f"{os.path.basename(path)}:{i + 1}")
@@ -5850,7 +5938,8 @@ def test_entityid_text_and_tenant_isolation():
     # ② عزل InMemoryWorkflowStore لكلّ مستأجر (#٤): فحص مصدر (api.main يستورد
     # FastAPI الثقيل ⇒ غير مناسب للـrunner الخفيف؛ الحارس السلوكيّ في pytest).
     base = os.path.join(os.path.dirname(__file__), "..")
-    with open(os.path.join(base, "services/sahool-platform/api/main.py"), encoding="utf-8") as _f:
+    runtime = os.path.join(base, "services/sahool-platform/api/platform_runtime.py")
+    with open(runtime, encoding="utf-8") as _f:
         main_src = _f.read()
     # المفرد المشترك القديم أُزيل، وحلّ محلّه قاموس لكلّ مستأجر يُفهرَس بـtenant.
     if "_INMEM_WORKFLOW_STORE = None" not in main_src and "_INMEM_WORKFLOW_STORES" in main_src:
@@ -5891,13 +5980,19 @@ def test_rbac_platform_enforcement():
 
     # ② فحص مصدر: طبقة HTTP تربط الفرض فعليّاً + تطبّع الأدوار عبر الحدود
     base = os.path.join(os.path.dirname(__file__), "..")
-    with open(os.path.join(base, "services/sahool-platform/api/main.py"), encoding="utf-8") as _f:
+    api = os.path.join(base, "services/sahool-platform/api")
+    with open(os.path.join(api, "platform_runtime.py"), encoding="utf-8") as _f:
         main_src = _f.read()
+    routers_src = ""
+    for name in sorted(os.listdir(os.path.join(api, "routers"))):
+        if name.endswith(".py"):
+            with open(os.path.join(api, "routers", name), encoding="utf-8") as _f:
+                routers_src += _f.read()
     if "def require_permission(" in main_src and "from core.authorization import" in main_src:
         r.append(("✓", "RBAC طبقة HTTP: require_permission موصول بمحرّك الصلاحيات"))
     else:
         r.append(("✗", "RBAC طبقة HTTP: لا require_permission (الفجوة المعياريّة لم تُسدّ)"))
-    if "Depends(require_permission(Permission." in main_src:
+    if "Depends(require_permission(Permission." in routers_src:
         r.append(("✓", "RBAC طبقة HTTP: نقاط حسّاسة مُبوّبة بالصلاحية"))
     else:
         r.append(("✗", "RBAC طبقة HTTP: لا نقطة مُبوّبة (require_permission غير مستخدَم)"))
