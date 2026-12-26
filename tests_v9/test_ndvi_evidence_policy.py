@@ -107,3 +107,31 @@ def test_resolve_field_state_has_no_ndvi_value_param():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+@pytest.mark.parametrize("age", [-1, 0, 14, 15, None])
+def test_decision_and_projection_use_same_observation_window(age):
+    from datetime import date, timedelta
+
+    from api.evidence_policy import current_ndvi
+
+    today = date(2026, 12, 26)
+    observed = None if age is None else today - timedelta(days=age)
+    expected = age in (0, 14)
+    assert (current_ndvi(0.0, observed, today) == 0.0) is expected
+    scene = dict(_FULL, ndvi_age_days=age, max_age_days=90)
+    result = classify_ndvi_evidence(ndvi_mean=0.0, **scene)
+    assert (result["role"] == EVIDENCE_DECISION_BLOCKING) is expected
+
+
+@pytest.mark.parametrize("mean", [True, -1.01, 1.01, float("nan"), float("inf"), "0.5"])
+def test_unusable_mean_is_never_an_observation(mean):
+    result = classify_ndvi_evidence(ndvi_mean=mean, **_FULL)
+    assert result["role"] == EVIDENCE_INFORMATIONAL
+    assert result["ndvi_mean"] is None
+
+
+@pytest.mark.parametrize("cloud", [None, False, -1, float("nan"), "0"])
+def test_unknown_or_invalid_cloud_cannot_promote_evidence(cloud):
+    result = classify_ndvi_evidence(ndvi_mean=0.5, **dict(_FULL, cloud_pct=cloud))
+    assert result["role"] == EVIDENCE_SUPPORTING
