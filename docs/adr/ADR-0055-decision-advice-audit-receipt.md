@@ -284,8 +284,9 @@ Measured on `main` (c7701008):
   2,048 values or 262,144 characters. A thread would hold the same GIL. Measured over HTTP on a
   shared machine, the slowest close beside one request at a bound: 50 operations of 199,000
   strings, 9.1 s before and 0.46 s now, of which 0.4 to 0.5 s is reading 70 MB of JSON (the same
-  with the check left out); a direct request, 72 to 368 ms before and 13 to 99 ms now (9 to 117 ms
-  with the check left out). The check itself takes up to 1 s of the large request's own time.
+  with the check left out); a direct request, 72 to 368 ms before and 10 to 99 ms now on a quiet
+  machine. On a busy one single closes took up to 232 ms, and up to 217 ms with the check left
+  out: that is the reading of the body and the machine, not the check. The check itself takes up to 1 s of the large request's own time.
 - The routes this covers, and the domain writes that still do not check, are listed in gap
   `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`, with the citations the scan does not see.
 - `events` is append-only. The live test uses fresh tenants and does not delete events.
