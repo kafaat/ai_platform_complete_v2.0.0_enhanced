@@ -527,3 +527,17 @@ it('offers a provider-only scene for explicit processing when the stored list is
     date: day, scene_id: `provider-${day}`,
   }));
 });
+
+it('uses ndsi when explicitly processing a salinity scene', async () => {
+  await visit();
+  const picker = screen.getByTestId('indicator-switcher').querySelector('select')!;
+  fireEvent.change(picker, { target: { value: 'salinity' } });
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const day = DATES[A.field_id][0];
+  pick(day);
+  fireEvent.click(await screen.findByTestId('btn-process-date'));
+  await settle();
+  expect(kongApi.post).toHaveBeenCalledWith(
+    pathOf(A.field_id, 'imagery/process-date'), expect.objectContaining({ date: day, index: 'ndsi' }),
+  );
+});

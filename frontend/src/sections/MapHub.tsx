@@ -2397,7 +2397,7 @@ function MapHubCore() {
                               try {
                                 const res = await processFieldImageryDate(selected.id, {
                                   date: selectedImageryDate,
-                                  index: indicatorActive,
+                                  index: indicatorActive === 'salinity' ? 'ndsi' : indicatorActive,
                                   scene_id: sceneId,
                                   geometry: selected.geometry ?? undefined,
                                 });
