@@ -3,12 +3,12 @@
 - **Status:** Accepted. The owner decided the exception on 2026-12-26 and accepted this form of the
   record the same day («نعم أعتمد نموذج سجل فحص الدرون كما هو»): kept by the server under the
   inspector's verified identity, reviewed by a second person, not editable, and without a digital
-  signature. The acceptance is of the form only: it does not merge, apply v336, grant the specialty
-  or deploy.
+  signature. Later that day the owner decided that the lab has a specialty of its own («نعم أوافق على
+  تخصص مستقل للمختبر لمراجعة صور الدرون»). Neither merges, applies v336, grants a specialty or deploys.
 - **Date:** 2026-12-26
 - **Base:** `main` at `edf876f11`.
 - **Scope:** raster-service (`drone_quality.py`, `routers/drone_quality_records.py`, the shared
-  evidence rule and its readers); migration v336; one name in `shared/security/specialty_authority.py`.
+  evidence rule and its readers); migration v336; two names in `shared/security/specialty_authority.py`.
 - **Not in it:** a screen for the inspector, any platform route, the canonical observation store.
 
 ## Context
@@ -47,12 +47,15 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
 4. **The person is the verified caller.** Gateways already pass the user's JWT to raster-service on
    `/api/raster/`, and raster verifies it itself. `X-User-Id` and the body never name the author, and
    a service token alone cannot record.
-5. **Authority is a grant that is held now.** `geospatial_quality` joins the specialties of ADR-0052
-   (v317). The table's trigger looks for the grant and writes which one it was.
-6. **The review is another person's**, a holder of the same specialty, given once with its own
-   evidence. Without it the image stays refused.
+5. **Authority is a grant that is held now.** `geospatial_quality` (the inspector) and
+   `geospatial_lab_review` (the lab's reviewer) join the specialties of ADR-0052 (v317). Neither stands
+   in for the other. The table's trigger looks for the grant and writes which one it was.
+6. **The review is another person's, and the lab's:** only a holder of `geospatial_lab_review` gives
+   it, once, with its own evidence. Without it the image stays refused. Another inspector is refused
+   with `drone_quality_lab_specialty_required`.
 7. **Append-only.** UPDATE, DELETE and TRUNCATE are refused to everyone, the table's owner included.
-   A correction is a new record and the newest one decides. The recorder, or any holder, may withdraw.
+   A correction is a new record and the newest one decides. The recorder, or any
+   holder of either specialty, may withdraw.
 8. **The verdict is asked of the database on every read** and is not kept in memory, so a withdrawal
    takes effect on the next read. Not being able to ask is a refusal named
    `drone_quality_record_not_read`, and the validated series returns 503. In the NDVI batch only the
@@ -134,6 +137,9 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
   again, is not noticed. This, and the `.vrt` above, need write access to the disk of raster-service.
 - An image without a scene id, a known boundary revision or a measured share cannot be recorded.
 - raster checks that the field belongs to the tenant. It does not check the person's farm scope.
+- One person may be granted both specialties. They still cannot review their own record, but two such
+  people could review each other's. Whom to grant is the owner's decision.
+- The system proves that the reviewer holds the lab's specialty, not where they work.
 - Losing the specialty later does not undo a record; withdrawing it does.
 - Tiles and thumbnails do not use the evidence rule. They show a drone image as before.
 - On S3, GDAL serves a file it read earlier from its own memory. If somebody overwrites an object
@@ -149,13 +155,8 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
 
 1. Apply v336. Before it, a drone image is refused as today, with `drone_quality_record_not_read`.
 2. Deploy raster-service.
-3. An owner of the tenant grants `geospatial_quality` to two people, the inspector and the lab's
-   reviewer. **There is no route or screen for this today:** `grant_specialty`
+3. An owner of the tenant grants `geospatial_quality` to the inspector and
+   `geospatial_lab_review` to the lab's reviewer, two different people. **There is no route or screen for this today:** `grant_specialty`
    (`services/sahool-platform/api/routers/rbac.py`) exists and is called by nothing. Granting needs a
    script or a separate approved change; neither is built here. v317 refuses a grant to oneself.
 4. There is no screen: the inspector and the reviewer use the raster-service routes.
-
-## Open question for the owner
-
-Should the lab have a specialty of its own? Today the reviewer is any other holder of the same
-specialty. The system proves "another person", not "a person of the lab".

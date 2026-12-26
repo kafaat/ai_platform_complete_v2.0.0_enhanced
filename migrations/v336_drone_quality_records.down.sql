@@ -1,5 +1,5 @@
 -- v336 rollback. Not listed in MANIFEST.txt (forward-only manifest, as for every *.down.sql).
--- Refused while a quality record or a grant of its specialty exists: neither is ever dropped, and
+-- Refused while a quality record or a grant of its two specialties exists: neither is ever dropped, and
 -- v317's list has no room for the grant. With v336 gone raster-service refuses every drone image.
 BEGIN;
 SET LOCAL lock_timeout = '15s';
@@ -15,8 +15,9 @@ BEGIN
     IF recorded THEN
         RAISE EXCEPTION 'v336 rollback refused: drone quality records exist';
     END IF;
-    IF EXISTS (SELECT 1 FROM user_specialty_events WHERE specialty = 'geospatial_quality') THEN
-        RAISE EXCEPTION 'v336 rollback refused: the geospatial_quality specialty was granted';
+    IF EXISTS (SELECT 1 FROM user_specialty_events 
+                WHERE specialty IN ('geospatial_quality', 'geospatial_lab_review')) THEN
+        RAISE EXCEPTION 'v336 rollback refused: a drone quality specialty was granted';
     END IF;
 END $$;
 DROP TABLE IF EXISTS drone_quality_events;

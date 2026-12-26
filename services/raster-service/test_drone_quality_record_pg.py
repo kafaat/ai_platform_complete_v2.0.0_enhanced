@@ -33,6 +33,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_U
 SECRET = uuid4().hex + uuid4().hex
 SERVICE = "drone-quality-service-token"
 DAY = (datetime.now(UTC).date() - timedelta(days=3)).isoformat()
+LAB = "geospatial_lab_review"
 CHECKS = ("cloud_and_shadow", "spatial_resolution", "calibration", "georeferencing")
 CHECKS += ("spectral_bands",)
 # 0.36 ha near Al Bayda; the orthomosaic covers it at 0.5 m.
@@ -93,15 +94,16 @@ class Farm:
 
         return asyncio.run(run())
 
-    def grant(self, user, action="grant", expires=None):
+    def grant(self, user, action="grant", expires=None, specialty="geospatial_quality"):
         self.sql(
             "INSERT INTO user_specialty_events(tenant_id,user_id,specialty,action,actor_user_id,"
-            "reason,expires_at) VALUES($1::uuid,$2,'geospatial_quality',$3,'the-owner',"
+            "reason,expires_at) VALUES($1::uuid,$2,$5,$3,'the-owner',"
             "'certificate shown to the owner',$4)",
             self.tenant,
             user,
             action,
             expires,
+            specialty,
             user="the-owner",
             role="owner",
         )
@@ -295,8 +297,8 @@ def client(tmp_path, monkeypatch):
 @pytest.fixture
 def farm(client, tmp_path):
     farm = Farm(client, tmp_path)
-    for user in ("inspector", "reviewer"):
-        farm.grant(user)
+    farm.grant("inspector")
+    farm.grant("reviewer", specialty=LAB)
     return farm
 
 
@@ -412,7 +414,7 @@ def test_a_record_speaks_for_its_own_image_only(farm, client, tmp_path):
     stranger.grant("inspector")
     record = farm.seen()["events"][0]["event_id"]
     assert stranger.seen()["events"] == []
-    stranger.grant("reviewer")
+    stranger.grant("reviewer", specialty=LAB)
     assert stranger.follow(record, "withdrawal").status_code == 404
     assert farm.record(field=stranger.field, product_sha256="0" * 64).status_code == 404
     assert farm.readers() == (True, set())
@@ -955,7 +957,11 @@ def test_the_specialty_must_be_held_when_the_record_is_made(farm):
     farm.grant("left", action="revoke")
     assert farm.record("left").status_code == 403
     made = farm.record()
-    assert farm.review(made.json()["record_id"], user="left").status_code == 403
+    farm.grant("late", expires=datetime.now(UTC) - timedelta(seconds=1), specialty=LAB)
+    farm.grant("left", specialty=LAB)
+    farm.grant("left", action="revoke", specialty=LAB)
+    for lost in ("late", "left"):
+        assert farm.review(made.json()["record_id"], user=lost).status_code == 403
     assert farm.review(made.json()["record_id"]).status_code == 201
     # Losing it later does not undo what was recorded while it was held; a withdrawal does.
     farm.grant("inspector", action="revoke")
@@ -965,9 +971,34 @@ def test_the_specialty_must_be_held_when_the_record_is_made(farm):
     _reason(farm, "drone_quality_record_withdrawn")
 
 
+def test_the_lab_reviews_and_does_not_inspect_and_the_inspectors_do_not_review(farm):
+    farm.image()
+    refused = farm.record("reviewer")
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == {"error": "drone_quality_specialty_required"}
+    record = farm.record().json()["record_id"]
+    farm.grant("colleague")
+    refused = farm.review(record, user="colleague")
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == {"error": "drone_quality_lab_specialty_required"}
+    _reason(farm, "drone_quality_record_not_reviewed")
+    # A person may hold both; losing one leaves the other.
+    farm.grant("colleague", specialty=LAB)
+    farm.grant("colleague", action="revoke")
+    assert farm.record("colleague").status_code == 403
+    assert farm.review(record, user="colleague").status_code == 201
+    assert farm.readers() == (True, set())
+    # Either may take a record back.
+    assert farm.follow(record, "withdrawal").status_code == 201
+    second = farm.record().json()["record_id"]
+    farm.grant("another")
+    assert farm.follow(second, "withdrawal", "another").status_code == 201
+
+
 def test_the_review_is_another_persons_and_given_once(farm):
     farm.image()
-    farm.grant("Inspector")
+    for same in ("inspector", "Inspector"):
+        farm.grant(same, specialty=LAB)
     record = farm.record().json()["record_id"]
     for same in ("inspector", "Inspector"):
         refused = farm.review(record, user=same)

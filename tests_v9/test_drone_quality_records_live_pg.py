@@ -44,6 +44,7 @@ APP = (
     or "postgresql://sahool_app_test:app_test_password@127.0.0.1:5433/sahool_test"
 )
 T1, T2 = str(uuid.uuid4()), str(uuid.uuid4())
+LAB = "geospatial_lab_review"
 CHECKS = ("cloud_and_shadow", "spatial_resolution", "calibration", "georeferencing")
 CHECKS += ("spectral_bands",)
 IMAGE = {
@@ -121,8 +122,8 @@ class Live:
             f'GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO "{self.app_role}"'
         )
         self.app = await asyncpg.connect(_db(APP, self.name))
-        for user in ("inspector", "reviewer"):
-            await self.grant(user)
+        await self.grant("inspector")
+        await self.grant("reviewer", specialty=LAB)
         return self
 
     async def __aexit__(self, *_exc):
@@ -143,13 +144,14 @@ class Live:
             role,
         )
 
-    async def grant(self, user, tenant=T1):
+    async def grant(self, user, tenant=T1, specialty="geospatial_quality"):
         await self.session(self.app, tenant, "the-owner", "owner")
         await self.app.execute(
             "INSERT INTO user_specialty_events(tenant_id,user_id,specialty,action,actor_user_id,"
-            "reason) VALUES($1::uuid,$2,'geospatial_quality','grant','the-owner','shown to me')",
+            "reason) VALUES($1::uuid,$2,$3,'grant','the-owner','shown to me')",
             tenant,
             user,
+            specialty,
         )
 
     async def event(self, kind="recorded", *, user="inspector", session=None, **changes):
@@ -231,7 +233,7 @@ def test_nothing_recorded_is_ever_changed_by_anyone():
 def test_another_tenant_sees_and_writes_nothing():
     async def body(live):
         record = await live.event()
-        await live.grant("reviewer", T2)
+        await live.grant("reviewer", T2, LAB)
         await live.session(live.app, T2, "reviewer")
         count = "SELECT count(*) FROM drone_quality_events"
         assert await live.app.fetchval(count) == 0
@@ -247,7 +249,7 @@ def test_another_tenant_sees_and_writes_nothing():
         )
         assert tuple(flags) == (True, True)
         # The guard compares the tenant itself: no policy hides anything from a superuser.
-        await live.grant("elsewhere", T2)
+        await live.grant("elsewhere", T2, LAB)
         review = (
             "INSERT INTO drone_quality_events(tenant_id,field_id,record_event,record_id,"
             "actor_user_id,recorded_at,passed,justification,evidence)"
@@ -302,6 +304,15 @@ def test_the_table_itself_refuses_a_false_author_or_an_incomplete_record():
             record,
         )
         assert named == "inspector"
+        # Of a review, the lab's grant, though its author also holds the inspector's, given later.
+        await live.grant("reviewer")
+        review = await live.event("reviewed", user="reviewer", record_id=record)
+        named = await live.admin.fetchval(
+            "SELECT s.specialty FROM drone_quality_events e JOIN user_specialty_events s"
+            " ON s.event_seq = e.authority_event_seq WHERE e.event_id = $1::uuid",
+            review,
+        )
+        assert named == LAB
 
     _run(body)
 
@@ -376,16 +387,24 @@ def test_the_migration_applies_twice_goes_down_and_comes_up_again():
     _run(body)
 
     async def empty(live):
-        await live.admin.execute(
+        down = _sql("v336_drone_quality_records.down.sql")
+        forget = (
             "SET session_replication_role = replica; DELETE FROM user_specialty_events;"
             "RESET session_replication_role"
         )
-        down = _sql("v336_drone_quality_records.down.sql")
+        for alone in ("geospatial_quality", LAB):
+            await live.admin.execute(forget)
+            await live.grant("inspector", specialty=alone)
+            with pytest.raises(asyncpg.RaiseError, match="specialty was granted"):
+                await live.admin.execute(down)
+            await live.admin.execute("ROLLBACK")
+        await live.admin.execute(forget)
         for _ in range(2):
             await live.admin.execute(down)
         assert await live.admin.fetchval("SELECT to_regclass('drone_quality_events')") is None
-        with pytest.raises(asyncpg.CheckViolationError):
-            await live.grant("inspector")
+        for name in ("geospatial_quality", LAB):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await live.grant("inspector", specialty=name)
         # As in production, where new tables come with every privilege for the application.
         await live.admin.execute(
             f'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO "{live.app_role}"'

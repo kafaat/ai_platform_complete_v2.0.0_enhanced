@@ -1,8 +1,9 @@
 """Quality records of drone images (ADR-0061): record, review, withdraw, read.
 
 A person's routes. The author is the verified JWT and nothing else; whether that person holds the
-``geospatial_quality`` specialty is decided by the database (v336) from the platform's grants. The
-image is chosen by its digest, and everything said about it is copied from what raster stored.
+inspector's specialty (``geospatial_quality``), or for a review the lab's (``geospatial_lab_review``),
+is decided by the database (v336) from the platform's grants. The image is chosen by its digest, and
+everything said about it is copied from what raster stored.
 """
 
 from __future__ import annotations

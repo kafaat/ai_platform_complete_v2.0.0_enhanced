@@ -5,7 +5,8 @@
 --
 -- One row per event of one record, as in v321:
 --   recorded  a person who holds the 'geospatial_quality' specialty inspected the image
---   reviewed  another holder of it, for the lab, passed or refused that inspection (once)
+--   reviewed  another person, who holds the lab's own specialty 'geospatial_lab_review', passed or
+--             refused that inspection (once)
 --   withdrawn the record no longer counts (once)
 -- Nothing is updated or deleted; a correction is a new record, and the newest record decides.
 --
@@ -15,13 +16,14 @@
 --
 -- Enforced here, not only in Python:
 --   * tenant isolation both ways, forced; the author is the session's user;
---   * the author of a record or a review holds the specialty now, by v317's own events. The event
---     that proves it is kept (authority_event_seq): who granted it, when and why is read there;
+--   * the author of a record holds the inspector's specialty now, and of a review the lab's, by
+--     v317's own events; neither stands in for the other. The event that proves it is kept
+--     (authority_event_seq): who granted it, when and why is read there;
 --   * the reviewer is not the recorder; no review after a withdrawal;
 --   * the image is a drone image, and a passed record has five passed checks;
 --   * UPDATE, DELETE and TRUNCATE are refused by trigger for every role, the owner included.
 --
--- Adds one name to v317's list of specialties. Nobody holds it until an owner grants it, so
+-- Adds two names to v317's list of specialties. Nobody holds either until an owner grants it, so
 -- applying this file changes no behaviour. Rollback: v336_drone_quality_records.down.sql.
 BEGIN;
 SET LOCAL lock_timeout = '15s';
@@ -31,7 +33,7 @@ ALTER TABLE user_specialty_events
 ALTER TABLE user_specialty_events
     ADD CONSTRAINT user_specialty_events_specialty_check
         CHECK (specialty IN ('water_quality', 'soil', 'irrigation', 'pesticides', 'energy',
-                             'geospatial_quality'));
+                             'geospatial_quality', 'geospatial_lab_review'));
 
 CREATE TABLE IF NOT EXISTS drone_quality_events (
     event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -115,7 +117,10 @@ CREATE OR REPLACE FUNCTION drone_quality_event_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     recorder text;
-    held record;
+    needed text[] := CASE NEW.record_event
+        WHEN 'recorded' THEN ARRAY['geospatial_quality']
+        WHEN 'reviewed' THEN ARRAY['geospatial_lab_review']
+        ELSE ARRAY['geospatial_quality', 'geospatial_lab_review'] END;  -- a withdrawal: either
 BEGIN
     IF NEW.actor_user_id IS DISTINCT FROM NULLIF(current_setting('app.current_user_id', true), '')
     THEN
@@ -141,17 +146,21 @@ BEGIN
             RAISE EXCEPTION 'drone_quality_record_withdrawn' USING ERRCODE = '23514';
         END IF;
     END IF;
-    SELECT event_seq, action, expires_at INTO held FROM user_specialty_events
-     WHERE tenant_id = NEW.tenant_id AND user_id = NEW.actor_user_id
-       AND specialty = 'geospatial_quality'
-     ORDER BY event_seq DESC LIMIT 1;
-    IF FOUND AND held.action = 'grant'
-       AND (held.expires_at IS NULL OR held.expires_at > NEW.recorded_at) THEN
-        NEW.authority_event_seq := held.event_seq;
-    ELSIF NEW.record_event = 'withdrawn' AND recorder = NEW.actor_user_id THEN
-        NEW.authority_event_seq := NULL;  -- a recorder may always take back their own record
-    ELSE
-        RAISE EXCEPTION 'drone_quality_specialty_required' USING ERRCODE = '42501';
+    -- The newest event of each specialty says whether it is held now.
+    SELECT max(newest.event_seq) INTO NEW.authority_event_seq
+      FROM (SELECT DISTINCT ON (specialty) event_seq, action, expires_at
+              FROM user_specialty_events
+             WHERE tenant_id = NEW.tenant_id AND user_id = NEW.actor_user_id
+               AND specialty = ANY (needed)
+             ORDER BY specialty, event_seq DESC) AS newest
+     WHERE newest.action = 'grant'
+       AND (newest.expires_at IS NULL OR newest.expires_at > NEW.recorded_at);
+    -- A recorder may always take back their own record.
+    IF NEW.authority_event_seq IS NULL
+       AND NOT (NEW.record_event = 'withdrawn' AND recorder = NEW.actor_user_id) THEN
+        RAISE EXCEPTION '%', CASE NEW.record_event
+            WHEN 'reviewed' THEN 'drone_quality_lab_specialty_required'
+            ELSE 'drone_quality_specialty_required' END USING ERRCODE = '42501';
     END IF;
     RETURN NEW;
 END

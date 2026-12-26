@@ -1,9 +1,10 @@
 """The recorded inspection that may stand in place of a cloud mask for a drone image (ADR-0061).
 
 A drone camera has no cloud mask, so its image is refused as evidence. An officer who holds the
-``geospatial_quality`` specialty may record an inspection of ONE stored image and another holder,
-for the lab, reviews it (``drone_quality_events``, v336). Such a record replaces the proof of the
-mask and nothing else: the share of the field is raster's own measurement and keeps its 60 %.
+``geospatial_quality`` specialty may record an inspection of ONE stored image, and another person
+reviews it for the lab under the lab's own ``geospatial_lab_review`` (``drone_quality_events``, v336).
+Such a record replaces the proof of the mask and nothing else: the share of the field is raster's own
+measurement and keeps its 60 %.
 
 The verdict is asked of the database on every read, so that a withdrawal takes effect at once, and
 is never kept with the layer in memory (DOC_ONLY: that cache is of layers, not of verdicts). Not
