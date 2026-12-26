@@ -48,6 +48,12 @@ FORBIDDEN_KEYS = {
     "fertilizer_rate",
     "pesticide_application",
     "seed_rate",
+    "sowing_depth",
+    "sowing_depth_mm",
+    "seed_depth",
+    "seed_depth_mm",
+    "target_depth_mm",
+    "recommended_depth_mm",
 }
 
 

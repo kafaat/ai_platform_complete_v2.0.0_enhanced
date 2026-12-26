@@ -30,6 +30,12 @@ FORBIDDEN_DECISION_KEYS: frozenset[str] = frozenset(
         "irrigation_schedule",
         "pesticide_application",
         "seed_rate",
+        "seed_depth",
+        "seed_depth_mm",
+        "sowing_depth",
+        "sowing_depth_mm",
+        "target_depth_mm",
+        "recommended_depth_mm",
     }
 )
 

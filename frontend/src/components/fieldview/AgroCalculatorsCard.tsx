@@ -5,7 +5,7 @@ import {
   usePostharvestMoistureCheck, useCoffeeSiteSuitability,
 } from '../../hooks/useApi';
 import {
-  buildGerminationParams, buildStorageCheckParams, buildSowingDepthParams,
+  buildGerminationParams, buildStorageCheckParams, buildCropSowingDepthParams,
   buildMoistureCheckParams, buildCoffeeSiteParams,
   moistureStatusColor, coffeeRatingColor,
 } from '../../lib/agroCalculators';
@@ -49,6 +49,9 @@ function NumInput({ id, label, value, onChange, width = 'w-20', step = '0.1', pl
   );
 }
 
+const SELECT_CLASS = 'px-2 py-0.5 rounded-lg text-[11px]';
+const SELECT_STYLE = { border: `1px solid ${T.line}`, background: '#0f172a', color: T.ink };
+
 function LocalError({ error }: { error: string | null }) {
   if (!error) return null;
   return <div className="text-[10px]" style={{ color: '#fdba74' }}>{error}</div>;
@@ -78,11 +81,14 @@ export default function AgroCalculatorsCard({ cropLabel, enabled = true }: Props
   const storQ = useSeedStorageCheck(storBuilt.params);
 
   // 3) عمق البذر
-  const [seedSize, setSeedSize] = useState('');
-  const [precision, setPrecision] = useState(false);
+  const [depthCrop, setDepthCrop] = useState('');
+  const [moistureFrom, setMoistureFrom] = useState('');
+  const [moistureTo, setMoistureTo] = useState('');
+  const [texture, setTexture] = useState<'sand' | 'loam' | 'silt' | 'clay' | 'unknown'>('unknown');
+  const [risk, setRisk] = useState<'unknown' | 'clear' | 'adverse'>('unknown');
   const depthBuilt = useBuilt(
-    () => buildSowingDepthParams({ seedSizeMm: seedSize, precision }),
-    seedSize.trim() !== '',
+    () => buildCropSowingDepthParams({ cropId: depthCrop, moistureFrom, moistureTo, soilTexture: texture, risk }),
+    depthCrop !== '',
   );
   const depthQ = useSeedSowingDepth(depthBuilt.params);
 
@@ -163,25 +169,46 @@ export default function AgroCalculatorsCard({ cropLabel, enabled = true }: Props
           <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: T.muted }}>
             <Ruler className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
             <span className="font-bold" style={{ color: T.ink }}>عمق البذر:</span>
-            <NumInput id="agro-depth-size" label="حجم البذرة (مم)" value={seedSize} onChange={setSeedSize} />
-            <label htmlFor="agro-depth-precision" className="inline-flex items-center gap-1 cursor-pointer">
-              <input
-                id="agro-depth-precision"
-                type="checkbox"
-                checked={precision}
-                onChange={(e) => setPrecision(e.target.checked)}
-              />
-              زراعة دقيقة
-            </label>
-            {depthQ.data && (depthQ.data.supported ? (
-              <span style={{ color: T.ink }}>{depthQ.data.advice_ar}</span>
-            ) : (
-              <span style={{ color: T.faint }}>{depthQ.data.message_ar}</span>
-            ))}
+            <label htmlFor="agro-depth-crop">المحصول</label>
+            <select id="agro-depth-crop" className={SELECT_CLASS} style={SELECT_STYLE} value={depthCrop} onChange={(e) => {
+              setDepthCrop(e.target.value); setMoistureFrom(''); setMoistureTo(''); setTexture('unknown'); setRisk('unknown');
+            }}>
+              <option value="">اختر</option>
+              <option value="wheat">قمح</option><option value="barley">شعير</option>
+              <option value="maize">ذرة شامية</option><option value="sorghum">ذرة رفيعة</option>
+              <option value="millet">دخن</option><option value="sesame">سمسم</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="agro-depth-texture">النسيج (للسياق، لا يغيّر النطاق)</label>
+            <select id="agro-depth-texture" className={SELECT_CLASS} style={SELECT_STYLE} value={texture} onChange={(e) => { setTexture(e.target.value as typeof texture); setRisk('unknown'); }}>
+              <option value="unknown">غير معلوم</option><option value="sand">رملي</option>
+              <option value="loam">مزيجي</option><option value="silt">غريني</option><option value="clay">طيني</option>
+            </select>
+            <NumInput id="agro-depth-from" label="بداية الرطوبة المناسبة (مم)" value={moistureFrom} onChange={(v) => { setMoistureFrom(v); setRisk('unknown'); }} />
+            <NumInput id="agro-depth-to" label="نهاية الرطوبة المناسبة (مم)" value={moistureTo} onChange={(v) => { setMoistureTo(v); setRisk('unknown'); }} />
+            <label htmlFor="agro-depth-risk">تقييم يدوي للمخاطر</label>
+            <select id="agro-depth-risk" className={SELECT_CLASS} style={SELECT_STYLE} value={risk} onChange={(e) => setRisk(e.target.value as typeof risk)}>
+              <option value="unknown">غير مكتمل</option><option value="clear">لا مخاطر معروفة (تقييم يدوي)</option>
+              <option value="adverse">توجد مخاطر</option>
+            </select>
           </div>
           <LocalError error={depthBuilt.error} />
-          {depthQ.data?.supported && depthQ.data.note_ar && (
-            <div className="text-[10px]" style={{ color: T.faint }}>{depthQ.data.principle_ar} · {depthQ.data.note_ar}</div>
+          {depthBuilt.params && depthQ.isError && <div role="alert">تعذّر حساب النطاق.</div>}
+          {depthBuilt.params && depthQ.data && (
+            <div className="text-[11px]" style={{ color: T.ink }}>
+              {depthQ.data.message_ar}
+              {depthQ.data.reference_range_mm && (
+                <div>النطاق المرجعي: {depthQ.data.reference_range_mm.min}–{depthQ.data.reference_range_mm.max} مم</div>
+              )}
+              {depthQ.data.candidate_range_mm && depthQ.data.status === 'advisory_candidate' &&
+                depthQ.data.operational_eligible === false && (
+                <div>تقاطع استرشادي: {depthQ.data.candidate_range_mm.min}–{depthQ.data.candidate_range_mm.max} مم</div>
+              )}
+              {depthQ.data.source && <div>المصدر: {depthQ.data.source}</div>}
+              {depthQ.data.source_scope && <div>{depthQ.data.source_scope}</div>}
+              <div>لا يُستخدم للتحكم بالآلة؛ يلزم تأهيل الحقل والصنف.</div>
+            </div>
           )}
         </div>
 

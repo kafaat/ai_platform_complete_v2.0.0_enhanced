@@ -15,6 +15,9 @@ api/seed_and_practices.py — اختيار البذور المحسّنة + ال�
 
 from __future__ import annotations
 
+from shared.agronomy.numeric_validation import NumericInputError, finite_number
+from shared.agronomy.sowing_depth import screen_depth
+
 
 # ════════════════════════════════════════════════════════════════
 # أ. معايير اختيار البذور المحسّنة
@@ -252,24 +255,85 @@ def storage_check(temp_f: float, humidity_pct: float) -> dict:
 
 
 def sowing_depth(seed_size_mm: float, precision: bool = False) -> dict:
-    """عمق البذر المناسب: ~5× حجم البذرة (أو 2× للزراعة الدقيقة)."""
-    if seed_size_mm <= 0:
-        return {"supported": False, "message_ar": "أدخل حجم بذرة صحيحاً (مم)."}
+    """Legacy size heuristic for compatibility only; not a prescription."""
+    try:
+        seed_size_mm = finite_number(seed_size_mm, "seed_size_mm")
+    except NumericInputError:
+        return {
+            "supported": False,
+            "operational_eligible": False,
+            "message_ar": "أدخل حجم بذرة منتهياً (مم).",
+        }
+    if not 0 < seed_size_mm <= 100 or not isinstance(precision, bool):
+        return {
+            "supported": False,
+            "operational_eligible": False,
+            "message_ar": "أدخل حجم بذرة صحيحاً (أكبر من صفر وحتى 100 مم).",
+        }
     factor = 2 if precision else 5
     depth = seed_size_mm * factor
     return {
         "supported": True,
         "seed_size_mm": seed_size_mm,
+        "status": "legacy_educational",
+        "operational_eligible": False,
         "recommended_depth_mm": round(depth, 1),
         "factor": factor,
         "advice_ar": (
-            f"ابذر على عمق ~{round(depth, 1)} مم ({factor}× حجم البذرة"
+            f"حساب تعليمي قديم: ~{round(depth, 1)} مم ({factor}× حجم البذرة"
             + (" — زراعة دقيقة)." if precision else ").")
         ),
         "principle_ar": (
-            "العمق المثالي ~5× حجم البذرة (2× للزراعة الدقيقة). العميق جدّاً "
+            "هذه قاعدة قديمة تقريبية؛ الزراعة الدقيقة لا تعني تقليل العمق البيولوجي. العميق جدّاً "
             "يعيق الظهور، والضحل جدّاً يجفّف البذرة."
         ),
         "note_ar": "يتأثّر بنوع التربة والرطوبة — التربة الرمليّة تتحمّل عمقاً أكبر قليلاً.",
-        "disclaimer_ar": "إرشاد عامّ — راجع توصية المحصول المحدّد.",
+        "disclaimer_ar": "حساب تعليمي غير مؤهّل للتشغيل؛ استخدم نطاق المحصول الموثّق.",
+    }
+
+
+def crop_sowing_depth(
+    crop_id: str,
+    *,
+    variety_id: str | None = None,
+    moisture_from_mm: float | None = None,
+    moisture_to_mm: float | None = None,
+    soil_texture: str = "unknown",
+    seedbed_risk: str = "unknown",
+) -> dict:
+    """Resolve reference cards on the server; never trust a caller's interval."""
+    from core.crop_cards.loader import load_crop_card, load_variety_card
+
+    crop = load_crop_card(crop_id)
+    block = crop.get("establishment") if isinstance(crop, dict) else None
+    variety_status = "not_requested"
+    if variety_id is not None:
+        variety = load_variety_card(variety_id)
+        if not isinstance(variety, dict) or variety.get("parent_crop_id") != crop_id:
+            block = None
+            variety_status = "unknown_or_mismatched"
+        elif "establishment" in variety:
+            # A malformed explicit override must not silently fall back.
+            block = variety["establishment"]
+            variety_status = "variety_reference"
+        else:
+            variety_status = "crop_reference_only"
+    result = screen_depth(
+        block,
+        moisture_from_mm=moisture_from_mm,
+        moisture_to_mm=moisture_to_mm,
+        soil_texture=soil_texture,
+        seedbed_risk=seedbed_risk,
+    )
+    if variety_status == "crop_reference_only" and result["status"] == "advisory_candidate":
+        result.update(
+            status="reference_only",
+            candidate_range_mm=None,
+            message_ar="لا يوجد نطاق موثّق للصنف؛ نطاق المحصول مرجع عام فقط.",
+        )
+    return {
+        **result,
+        "crop_id": crop_id,
+        "variety_id": variety_id,
+        "variety_status": variety_status,
     }
