@@ -469,7 +469,21 @@ async def test_execution_feedback_consumes_bound_metered_delivery_not_agronomic_
                 report = await router.execution_feedback_endpoint(user=live._user())
                 assert report["totals"]["executed"] == 0, change
                 await _planted(live, truth + back + " WHERE run_id = $1::uuid", delivery["run_id"])
-            report = await router.execution_feedback_endpoint(user=live._user())
-            assert report["totals"]["executed"] == 1
+            # The booking names another entry of the water ledger than its row does.
+            booked = await live.admin.fetchval(
+                "SELECT ledger_event_digest FROM irrigation_water_ledger_reconciliations"
+                " WHERE run_id = $1::uuid",
+                delivery["run_id"],
+            )
+            for digest, executed in (("0" * 64, 0), (booked, 1)):
+                await _planted(
+                    live,
+                    "UPDATE irrigation_water_ledger_reconciliations SET ledger_event_digest = $2"
+                    " WHERE run_id = $1::uuid",
+                    delivery["run_id"],
+                    digest,
+                )
+                report = await router.execution_feedback_endpoint(user=live._user())
+                assert report["totals"]["executed"] == executed, digest
         finally:
             await live.admin.execute("DELETE FROM seasons WHERE season_id=$1", live.season_id)

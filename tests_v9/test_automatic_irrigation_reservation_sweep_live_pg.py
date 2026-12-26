@@ -10,6 +10,7 @@ reservation, the producer or the settlement. Budgets are synthetic and no valve 
 from __future__ import annotations
 
 import asyncio
+import copy
 import datetime as dt
 import json
 import os
@@ -4247,6 +4248,7 @@ async def test_execution_feedback_reads_complete_sealed_run_without_writing(
             assert (await report())["loop_status"] == "execution_unknown", table
         finally:
             await well._planted(f"UPDATE {table} SET {back}{of_run}", booking_id)
+    await _refuses_what_does_not_belong_together(feedback, monkeypatch, report)
     # The owner's answer is about another tenant, or about another field.
     owner_state = feedback.get_execution_plan_state
     for key in ("tenant_id", "field_id"):
@@ -4304,3 +4306,74 @@ async def test_execution_feedback_reads_complete_sealed_run_without_writing(
     assert old["provenance"]["decision_window_may_be_truncated"] is False
     monkeypatch.setattr(feedback, "_MAX_DECISIONS", 1)
     assert (await whole())["provenance"]["decision_window_may_be_truncated"] is True
+
+
+async def _refuses_what_does_not_belong_together(feedback, monkeypatch, report):
+    """The run as it was read, altered and sealed again: every digest holds, the run does not."""
+    from api.canonical_as_applied_irrigation import (
+        CanonicalAsAppliedIrrigationTruth,
+        as_applied_truth_to_water_ledger_event,
+        fixed_block_truth_digest,
+    )
+    from api.irrigation_closed_loop_learning import openings_digest
+
+    check, read = feedback.sealed_delivery, []
+
+    def keep(row, *args, **kw):
+        read.append(({k: json.loads(v) if isinstance(v, str) else v for k, v in row.items()}, args))
+        return check(row, *args, **kw)
+
+    with monkeypatch.context() as reading:
+        reading.setattr(feedback, "sealed_delivery", keep)
+        await report()
+    (as_read,) = read
+
+    def judged(alter):
+        row, (decision, tenant, state) = copy.deepcopy(as_read)
+        alter(row, state)
+        for opening in row["openings"]:
+            truth, booking = opening["truth_row"], opening["booking"]
+            snapshot = truth["snapshot"]
+            snapshot["actual_end_at"] = truth["actual_end_at"]
+            snapshot["as_applied_digest"] = fixed_block_truth_digest(snapshot)
+            truth["as_applied_digest"] = booking["as_applied_digest"] = snapshot[
+                "as_applied_digest"
+            ]
+            booking["truth"], booking["observed_at"] = snapshot, snapshot["actual_end_at"]
+            event = as_applied_truth_to_water_ledger_event(
+                CanonicalAsAppliedIrrigationTruth(**snapshot)
+            )
+            opening["ledger_digest"] = event["ledger_event_digest"]
+            booking["water_ledger_event_digest"] = event["ledger_event_digest"]
+        row["events"][0]["payload"]["ledger_event_digest"] = openings_digest(
+            [opening["ledger_digest"] for opening in row["openings"]]
+        )
+        return check(row, decision, tenant, state, max_openings=64)
+
+    def moved(value, seconds):
+        return (dt.datetime.fromisoformat(value) + dt.timedelta(seconds=seconds)).isoformat()
+
+    def another_receipt(row, _state):
+        row["openings"][0]["truth_row"]["snapshot"]["source_receipt_digests"] = ["0" * 64]
+
+    def one_request_twice(_row, state):
+        first, second = state["automatic_run"]["openings"]
+        second["execution_request_id"] = first["execution_request_id"]
+
+    def overlapping(row, _state):
+        first, second = (opening["truth_row"] for opening in row["openings"])
+        first["actual_end_at"] = moved(second["actual_start_at"], 1)
+
+    def ended_before_its_last_opening(row, state):
+        end = row["openings"][-1]["truth_row"]["actual_end_at"]
+        state["automatic_run"]["ended_at"] = moved(end, -1)
+
+    assert judged(lambda *_: None)["opening_count"] == 2
+    for alter in (
+        another_receipt,
+        one_request_twice,
+        overlapping,
+        ended_before_its_last_opening,
+    ):
+        with pytest.raises(ValueError, match="sealed execution evidence mismatch"):
+            print(alter.__name__, judged(alter))
