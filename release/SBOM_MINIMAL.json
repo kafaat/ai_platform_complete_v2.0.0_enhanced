@@ -32925,7 +32925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8fe2aa78641f423c1668934b74e04f96114e657ff449b496ba0fb1c7f65af3ab"
+          "content": "1265cd65d93090e2ea3090baba173f21628d4add1ee08638e8d597569bab75ef"
         }
       ],
       "name": "services/sahool-platform/core/agronomic_state_engine.py",
@@ -36855,7 +36855,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2044a8435f3608bcc9731027bbe634b66041ca02b98ec20f606bb1b4ef5a6266"
+          "content": "477967a7ab1e783ac955fa991b933668d985cee63bf343d3cc424644c5451403"
         }
       ],
       "name": "services/sahool-platform/tests/test_agronomic_state_engine.py",

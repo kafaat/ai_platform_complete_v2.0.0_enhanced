@@ -32,7 +32,7 @@
       "raw": 3776
     },
     "test_dependency_files": 2431,
-    "test_dependency_edges": 8341,
+    "test_dependency_edges": 8342,
     "test_dependency_bounded_files": 1394,
     "test_dependency_unresolved_relations": 27
   },
@@ -10234,7 +10234,7 @@
           "score": 9
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:783",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:785",
           "score": 9
         },
         {
@@ -12546,7 +12546,7 @@
           "score": 13
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:783",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:785",
           "score": 10
         },
         {
@@ -25119,11 +25119,11 @@
           "score": 8
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:783",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:785",
           "score": 8
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/tests/test_agronomic_state_engine.py:322",
+          "value": "field.canonical_state_computed @ services/sahool-platform/tests/test_agronomic_state_engine.py:323",
           "score": 8
         },
         {
@@ -71465,7 +71465,12 @@
         {
           "source": "services/sahool-platform/core/agronomic_state_engine.py",
           "kind": "import",
-          "line": 8
+          "line": 9
+        },
+        {
+          "source": "services/sahool-platform/core/field_intelligence_coordinator.py",
+          "kind": "import",
+          "line": 532
         }
       ],
       "unresolved": []
