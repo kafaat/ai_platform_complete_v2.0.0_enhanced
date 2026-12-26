@@ -2723,7 +2723,7 @@
       "function": "field_imagery_timeline_facade",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/imagery/timeline",
-      "line": 82,
+      "line": 94,
       "target_owner": "raster-service",
       "owner_type": "bff-facade-to-raster",
       "route_key": "api/routers/field_workspace_imagery.py::GET /api/v1/fields/{field_id}/imagery/timeline::field_imagery_timeline_facade"

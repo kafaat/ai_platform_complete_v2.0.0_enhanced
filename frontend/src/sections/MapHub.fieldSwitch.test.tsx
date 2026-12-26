@@ -1147,3 +1147,89 @@ it('a run that ends under the raw image reads the dates of every layer', async (
   await waitFor(() => expect(shownDates()).toEqual(['2026-03-01']));
   expect(dates.held).toEqual([]);
 });
+
+it.each([
+  { indices: ['ndvi'], ready_indices: ['ndvi'], ready: false },
+  { indices: ['ndvi', 'truecolor'], ready_indices: ['ndvi'], ready: false },
+  { indices: ['truecolor'], ready_indices: [], ready: false },
+  { indices: [], ready_indices: undefined, ready: false },
+  { indices: ['ndvi', 'truecolor'], ready_indices: ['truecolor'], ready: true },
+])('raw imagery readiness depends on the products stored for the day ($indices)', async ({ indices, ready_indices, ready }) => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('truecolor');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  const stored = [day(chosen, { has_cog: true, indices, ready_indices })];
+  await act(async () => { dates.held[0].answer(stored); dates.held[1].answer(stored); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  pick(chosen);
+  await settle();
+  if (ready) {
+    expect(screen.queryByTestId('btn-process-date')).toBeNull();
+    expect(titles()).not.toContain('التاريخ غير مُجهَّز');
+  } else {
+    expect(screen.getByTestId('btn-process-date')).toBeEnabled();
+    expect(titles()).toContain('التاريخ غير مُجهَّز');
+  }
+});
+
+it.each([true, false])('the newer strip decides readiness (%s) if the stored read failed', async ready => {
+  const [chosen] = DATES[A.field_id];
+  const { own, run } = await runEndsWhileALayerIsRead(chosen);
+  await act(async () => { own.forEach(read => read.answer([day(chosen, { has_cog: !ready })])); });
+  await act(async () => { run[0].fail(); run[1].answer([day(chosen, { has_cog: ready })]); });
+  await settle();
+  if (ready) expect(screen.queryByTestId('btn-process-date')).toBeNull();
+  else expect(screen.getByTestId('btn-process-date')).toBeEnabled();
+});
+
+it.each([true, false])('a newer stored rejection supersedes an older ready strip when the strip refresh fails (stored days read before: %s)', async readBefore => {
+  const [chosen] = DATES[A.field_id];
+  const { own, run } = await runEndsWhileALayerIsRead(chosen);
+  const ready = [day(chosen, { has_cog: true, ready_indices: ['ndmi'] })];
+  await act(async () => {
+    if (readBefore) own[0].answer(ready); else own[0].fail();
+    own[1].answer(ready);
+  });
+  await act(async () => {
+    run[0].answer([day(chosen, { has_cog: true, indices: ['ndvi', 'ndmi'], ready_indices: ['ndvi'] })]);
+    run[1].fail();
+  });
+  await settle();
+  expect(screen.getByTestId('btn-process-date')).toBeEnabled();
+});
+
+it('an answer asked for without a layer does not say that the raw image is ready', async () => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  showLayer('truecolor');
+  await settle();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('__none__');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  showLayer('truecolor');
+  await waitFor(() => expect(dates.held).toHaveLength(4));
+  const stored = [day(chosen, { has_cog: true, indices: ['ndvi'], ready_indices: ['ndvi'] })];
+  await act(async () => { dates.held[0].answer(stored); dates.held[1].answer(stored); });
+  await settle();
+  expect(shownDates()).toEqual([]);
+  await act(async () => { dates.held[2].answer(stored); dates.held[3].answer(stored); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  pick(chosen);
+  expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+});
+
+it('the picture of a day is of a product that is ready', async () => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  const stored = day(chosen, { has_cog: true, indices: ['ndvi', 'truecolor'], ready_indices: ['ndvi'] });
+  layerDates({ ndvi: [stored] });
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  expect(screen.getByTestId('imagery-thumb-img').getAttribute('src')).toContain('index=ndvi');
+});

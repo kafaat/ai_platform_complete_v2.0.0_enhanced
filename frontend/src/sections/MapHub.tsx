@@ -372,8 +372,19 @@ function MapHubCore() {
   const [imageryTs, setImageryTs] = useState(0); // cache-bust للبلاطات بعد معالجة Sentinel/COG
   const [selectedImageryDate, setSelectedImageryDate] = useState<string>('latest');
   const [processingImages, setProcessingImages] = useState<ReadonlySet<string>>(() => new Set()); // PR2: صور قيد المعالجة الصريحة
-  const [availableImageryDates, setAvailableImageryDates] = useState<FieldImageryDateOption[]>([]);
-  const [timelineImageryDates, setTimelineImageryDates] = useState<FieldImageryDateOption[]>([]);
+  const [preparedDays, setAvailableImageryDates] = useState<FieldImageryDateOption[]>([]);
+  const [stripDays, setTimelineImageryDates] = useState<FieldImageryDateOption[]>([]);
+  const [unreadyDays, setUnreadyDays] = useState<Set<string>>(() => new Set());
+  const [newerList, setNewerList] = useState<'prepared' | 'strip'>('prepared');
+  // A partial refresh can leave one list older: the newer one speaks for the days both know, also
+  // when it says that a day is not ready for this layer.
+  const [availableImageryDates, timelineImageryDates] = useMemo(() => {
+    const stripWins = newerList === 'strip';
+    const newer = new Map((stripWins ? stripDays : preparedDays).map(d => [d.date, d]));
+    const merged = (stripWins ? preparedDays : stripDays).map(d =>
+      !stripWins && unreadyDays.has(d.date) ? { ...d, has_cog: false } : newer.get(d.date) ?? d);
+    return stripWins ? [merged, stripDays] : [preparedDays, merged];
+  }, [preparedDays, stripDays, newerList, unreadyDays]);
   // نافذة شريط الصور التاريخيّ (بالأشهر). تُقاد بزرّ الفترة المختار (3/6/12/24) — فبدل
   // سحب 24 شهراً دائماً، يعرض الشريط تواريخ المزوّد ضمن الفترة المطلوبة فقط.
   const [timelineMonths, setTimelineMonths] = useState<number>(24);
@@ -634,18 +645,19 @@ function MapHubCore() {
   const datesIndex = activeIndicator && activeIndicator !== RAW_IMAGERY_INDEX_ID ? activeIndicator : undefined;
   // What the dates on screen must answer for: this field, person, layer and window of months.
   const datesWanted = {
-    key: JSON.stringify([shownFor, datesIndex, timelineMonths]), fieldId, idx: datesIndex, months: timelineMonths,
+    key: JSON.stringify([shownFor, activeIndicator, timelineMonths]), layer: activeIndicator,
+    fieldId, idx: datesIndex, months: timelineMonths,
   };
   const datesWantedRef = useRef(datesWanted);
   datesWantedRef.current = datesWanted;
-  const [datesOf, setDatesOf] = useState(datesIndex);
+  const [datesOf, setDatesOf] = useState(activeIndicator);
   const [datesRead, setDatesRead] = useState(false);
   // An answer asked for earlier never replaces one asked for later. Each list has its own place in
   // that order, as one of the two reads may fail.
   const datesAskedRef = useRef(0);
   const datesShownRef = useRef({ prepared: 0, timeline: 0 });
-  if (dataFor !== shownFor || datesOf !== datesIndex) {
-    setDatesOf(datesIndex);
+  if (dataFor !== shownFor || datesOf !== activeIndicator) {
+    setDatesOf(activeIndicator);
     setDatesRead(false);
     setAvailableImageryDates([]);
     setTimelineImageryDates([]);
@@ -662,6 +674,8 @@ function MapHubCore() {
   }
   const readImageryDates = useCallback(async () => {
     const { key, fieldId: field, idx, months } = datesWantedRef.current;
+    // Raw requests list every capture day. Only the requested product makes it ready.
+    const layer = datesWantedRef.current.layer;
     if (!field) return;
     const asked = ++datesAskedRef.current;
     let denied = false;
@@ -686,12 +700,19 @@ function MapHubCore() {
       return;
     }
     const newestFirst = (list: FieldImageryDateOption[]) => [...list].sort((a, b) => b.date.localeCompare(a.date));
-    // تصفية دفاعيّة على العميل أيضاً: أبقِ التواريخ التي تملك المؤشّر النشط فعليّاً
-    // (أو التي لا تحمل قائمة indices — لا نُخفي بلا دليل من الخادم).
-    const forLayer = (d: FieldImageryDateOption) => !idx || !d.indices?.length || d.indices.includes(processedIndexOf(idx));
+    const forLayer = (d: FieldImageryDateOption) => {
+      if (!layer) return true;
+      const product = processedIndexOf(layer);
+      if (d.ready_indices) return d.ready_indices.includes(product);
+      // A legacy unfiltered response cannot attribute readiness across products.
+      if (layer === RAW_IMAGERY_INDEX_ID) return d.indices?.length === 1 && d.indices[0] === product;
+      return !d.indices?.length || d.indices.includes(product);
+    };
     const prepared = dates && newestFirst(dates.filter(forLayer));
     if (prepared && asked > shown.prepared) {
       shown.prepared = asked;
+      if (asked >= shown.timeline) setNewerList('prepared');
+      setUnreadyDays(new Set((dates ?? []).filter(d => !forLayer(d)).map(d => d.date)));
       setAvailableImageryDates(prepared);
       setDatesRead(true);
     }
@@ -703,6 +724,7 @@ function MapHubCore() {
       return;
     }
     shown.timeline = asked;
+    if (asked > shown.prepared) setNewerList('strip');
     setTimelineImageryDates(timeline);
     setSelectedImageryDate((prev) => (
       prev === 'latest' || timeline.some((d) => d.date === prev) ? prev : 'latest'));
@@ -711,7 +733,7 @@ function MapHubCore() {
     // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
     if (!fieldId || mode !== '2d') return;
     void readImageryDates();
-  }, [fieldId, mode, datesIndex, timelineMonths, tenantId, drawingOwnerScope, readImageryDates]);
+  }, [fieldId, mode, activeIndicator, timelineMonths, tenantId, drawingOwnerScope, readImageryDates]);
 
   // V8-05 PR2 — الثابت (invariant): اختيار المؤشّر/التاريخ **بلا أثر جانبيّ**. لا معالجة
   // تُطلَق من الاختيار إطلاقاً (لا «latest» ولا تاريخ محدَّد). التصيير يأتي من COG جاهز
@@ -2330,7 +2352,8 @@ function MapHubCore() {
                                   يختفي: يعرض حالة «قيد المعالجة» بدل مساحة فارغة. */}
                               {selected && (() => {
                                 // T7: المنتَج نفسه يبني الرابط ويُوسَم على المصغّرة.
-                                const thumbIndex = d.indices?.includes('truecolor') ? 'truecolor' : (d.indices?.[0] ?? activeIndicator ?? 'ndvi');
+                                const products = d.ready_indices ?? d.indices;
+                                const thumbIndex = products?.includes('truecolor') ? 'truecolor' : (products?.[0] ?? activeIndicator ?? 'ndvi');
                                 return (
                                 <ImageryTimelineThumb
                                   src={

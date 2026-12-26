@@ -467,3 +467,52 @@ def test_t4_registry_product_date_is_the_same_utc_day_as_the_asset(monkeypatch):
         db_persist.insert_raster_registry_entry(product_date="2026-13-45", **kwargs)
     )
     assert seen == [], "تاريخ منتَج غير صالح لا يُكتب مقصوصاً"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_ready_indices_match_the_contributing_asset_not_the_scene_or_day(reverse):
+    from raster_available_dates import select_available_dates
+
+    by_date, add = _accumulator()
+    assets = [("truecolor", False), ("ndvi", True), ("ndvi", False), ("evi", True)]
+    for idx, ready in reversed(assets) if reverse else assets:
+        add("2026-10-15", idx=idx, has_cog=ready, scene_id="shared")
+    add("2026-10-14", idx="ndvi", has_cog=False)
+    add("2026-10-13", has_cog=False)
+    mixed, pending, catalogue = select_available_dates(by_date, cutoff=None, limit=3)
+    assert mixed["indices"] == ["evi", "ndvi", "truecolor"]
+    assert mixed["ready_indices"] == ["evi", "ndvi"]
+    assert mixed["has_cog"] is True
+    assert pending["ready_indices"] == catalogue["ready_indices"] == []
+    assert pending["has_cog"] is catalogue["has_cog"] is False
+
+
+def test_available_dates_uses_only_explicit_product_readiness(monkeypatch):
+    from types import SimpleNamespace
+
+    import db_persist
+    from routers import fields
+
+    async def authorize(field_id, *, hide_existence):
+        assert field_id == "F" and hide_existence
+
+    async def stored(field_id, *, tenant_id, indices, limit):
+        assert field_id == "F" and tenant_id == "t" and indices is None
+        return [
+            {"date": "2026-10-12", "index_name": "ndvi", "has_cog": True},
+            {"date": "2026-10-12", "index_name": "truecolor", "has_cog": False},
+            {"date": "2026-10-11", "index_name": "ndvi"},
+            {"date": "2026-10-11", "index_name": "truecolor", "has_cog": "false"},
+        ]
+
+    monkeypatch.setattr(fields, "_require_field_tenant", authorize)
+    monkeypatch.setattr(fields, "_REQ_TENANT", SimpleNamespace(get=lambda: "t"))
+    monkeypatch.setattr(fields, "_field_layers", {})
+    monkeypatch.setattr(db_persist, "list_available_asset_dates", stored)
+    payload = asyncio.run(
+        fields.field_available_dates("F", index=None, limit=10, include_provider=False, months=1)
+    )
+    mixed, unknown = payload["dates"]
+    assert mixed["ready_indices"] == ["ndvi"]
+    assert mixed["indices"] == ["ndvi", "truecolor"]
+    assert unknown["has_cog"] is False and unknown["ready_indices"] == []

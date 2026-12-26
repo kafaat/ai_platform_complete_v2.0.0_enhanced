@@ -16,6 +16,7 @@ export interface PersistedCogDate {
   date: string;
   has_cog?: boolean;
   indices?: string[];
+  ready_indices?: string[];
 }
 
 export function persistedCogIndexName(indicatorId: string | null | undefined): string | null {
@@ -31,10 +32,11 @@ export function dateHasPersistedCog(
 ): boolean {
   const needle = persistedCogIndexName(indicatorId);
   if (!needle) return false;
-  const hasIndicatorCog = (d: PersistedCogDate) =>
-    !!d.has_cog &&
-    Array.isArray(d.indices) &&
-    d.indices.some((i) => String(i).toUpperCase() === needle);
+  const hasIndicatorCog = (d: PersistedCogDate) => {
+    const products = d.ready_indices ?? d.indices;
+    return !!d.has_cog && Array.isArray(products) &&
+      products.some((i) => String(i).toUpperCase() === needle);
+  };
   if (!date || date === 'latest') return dates.some(d => acquisitionUtcDay(d.date) && hasIndicatorCog(d));
   const day = acquisitionUtcDay(date);
   return !!day && dates.some(d => acquisitionUtcDay(d.date) === day && hasIndicatorCog(d));

@@ -79,6 +79,18 @@ async def field_imagery_available_dates_facade(
         raise _db_unavailable("تواريخ صور الأقمار للحقل", exc) from exc
 
 
+def _products(row: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """The products stored for a day, and those of them whose image is ready.
+
+    A day can hold one product ready and another waiting. Only an older raster answer says nothing
+    of it, and there every product of a ready day counts; an empty list means none is."""
+    products = [str(value) for value in (row.get("indices") or []) if value]
+    ready = row.get("ready_indices", products)
+    if row.get("has_cog") is not True or not isinstance(ready, list):
+        return products, []
+    return products, [product for product in products if product in ready]
+
+
 @router.get("/api/v1/fields/{field_id}/imagery/timeline")
 async def field_imagery_timeline_facade(
     field_id: str,
@@ -110,8 +122,8 @@ async def field_imagery_timeline_facade(
             date_str = str(row.get("date") or "")[:10]
             if len(date_str) != 10 or date_str < cutoff:
                 continue
-            has_cog = bool(row.get("has_cog"))
-            indices = [str(value) for value in (row.get("indices") or []) if value]
+            has_cog = row.get("has_cog") is True
+            products, indices = _products(row)
             # سياسة المصغّرة: truecolor فقط إن كان محفوظاً لهذا التاريخ، وإلّا أوّل مؤشّر
             # محفوظ — فلا مصغّرة truecolor فارغة لتاريخ له مؤشّر تحليليّ فقط. وتاريخ
             # المزوّد المعلّق (has_cog=false / بلا مؤشّرات) لا يعرض مصغّرة إطلاقاً.
@@ -125,7 +137,8 @@ async def field_imagery_timeline_facade(
                     "cloud_pct": row.get("cloud_pct"),
                     "clear_pct": row.get("clear_pct"),
                     "quality_label": row.get("quality_label"),
-                    "indices": indices,
+                    "indices": products,
+                    "ready_indices": indices,
                     "thumbnail_index": thumbnail_index,
                     "scene_id": row.get("scene_id"),
                     "acquisition_datetime": row.get("acquisition_datetime"),

@@ -103,6 +103,7 @@ def create_date_accumulator(*, display_index, high_quality_clear_pct, min_clear_
                 "date": d,
                 "has_cog": False,
                 "indices": set(),
+                "ready_indices": set(),
                 # عقد سحابة صريح مزدوج القيمة (AOI-CLOUD-CONTRACT):
                 #  • scene_cloud_pct — سحابة المشهد كاملاً من كتالوج STAC.
                 #  • aoi_cloud_pct — السحابة فوق مضلّع الحقل (AOI-clipped)؛ NULL=«لم يُحسب»
@@ -123,9 +124,14 @@ def create_date_accumulator(*, display_index, high_quality_clear_pct, min_clear_
             },
         )
         rec["contributors"] += 1
-        rec["has_cog"] = bool(rec["has_cog"] or has_cog)
+        has_cog = has_cog is True
+        rec["has_cog"] = rec["has_cog"] or has_cog
         if idx:
-            rec["indices"].add(display_index(idx))
+            product = display_index(idx)
+            rec["indices"].add(product)
+            # A ready sibling product can share the same day and scene identifier.
+            if has_cog:
+                rec["ready_indices"].add(product)
         scenes = scenes_by_date.setdefault(d, {})
         order = rec["contributors"]
         sid = str(scene_id) if scene_id else None
@@ -185,8 +191,13 @@ def select_available_dates(
     for rec in by_date.values():
         if cutoff is not None and rec["date"] < cutoff:
             continue
-        rec["indices"] = sorted(rec["indices"])
-        dates.append(rec)
+        dates.append(
+            {
+                **rec,
+                "indices": sorted(rec["indices"]),
+                "ready_indices": sorted(rec["ready_indices"]),
+            }
+        )
     dates.sort(key=lambda r: r["date"], reverse=True)
     return dates[:limit]
 

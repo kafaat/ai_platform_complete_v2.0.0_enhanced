@@ -1512,6 +1512,36 @@ def test_a_devices_surveyed_place_is_told_inside_its_own_field_only(monkeypatch,
     _records_run(monkeypatch, flag, case)
 
 
+def test_a_device_that_fell_silent_while_the_list_waited_is_told_offline(monkeypatch):
+    async def case(w):
+        from api.routers.devices import _DEVICE_ONLINE_WINDOW_MIN as window
+
+        device = f"beat-{w.tag}"
+        await _put(w, "iot_devices", device_id=device, name="d", type="other")
+        # The last heartbeat counts for two more seconds.
+        ends = await w.admin.fetchval(
+            "UPDATE iot_devices SET last_seen_at = clock_timestamp() + interval '2 s'"
+            " - make_interval(mins => $2) WHERE device_id = $1"
+            " RETURNING last_seen_at + make_interval(mins => $2)",
+            device, window,
+        )  # fmt: skip
+
+        async def online() -> bool:
+            rows = await w.ok("owner", "GET", "/api/v1/devices")
+            return next(row["online"] for row in rows if row["device_id"] == device)
+
+        assert await online() is True
+        async with w.admin.transaction():
+            await w.admin.execute("LOCK TABLE iot_devices IN ACCESS EXCLUSIVE MODE")
+            asked = asyncio.create_task(online())
+            await _until_it_waits(w, asked)
+            assert await w.admin.fetchval("SELECT clock_timestamp() < $1", ends)
+            await w.admin.execute("SELECT pg_sleep_until($1::timestamptz + interval '50 ms')", ends)
+        assert await asked is False
+
+    _run(monkeypatch, "on", case)
+
+
 def test_a_boundary_is_read_once_per_field_and_as_it_is_now(monkeypatch):
     async def case(w):
         import asyncpg
