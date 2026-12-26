@@ -705,6 +705,36 @@ def test_the_observation_of_another_product_is_not_offered(farm, key, value, cap
     assert farm.sql(count, other.field) == 0
 
 
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "NULL",
+        "'null'",
+        "'[]'",
+        "'\"text\"'",
+        "'7'",
+        "provenance || '{\"observation_payload\": []}'",
+        'provenance || \'{"observation_payload": "text"}\'',
+        "jsonb_set(provenance, '{observation_payload,valid_pixel_ratio}', '1e5000')",
+        "jsonb_set(provenance, '{observation_payload,valid_pixel_ratio}', '0.5')",
+        "provenance - 'observation_payload_sha256'",
+    ],
+)
+def test_a_review_is_kept_where_what_was_said_of_the_image_cannot_be_read(farm, stored, caplog):
+    """The person's verdict stands; what nobody can read is offered to no one."""
+    farm.image()
+    record = farm.record().json()["record_id"]
+    farm.sql(
+        f"UPDATE raster_assets SET provenance = ({stored})::jsonb WHERE field_id=$1", farm.field
+    )
+    answer = farm.review(record)
+    assert (answer.status_code, answer.json().get("observation_offered")) == (201, False)
+    assert "is missing or altered" in caplog.text
+    kept = "SELECT passed FROM drone_quality_events WHERE record_id=$1::uuid"
+    assert farm.sql(kept, record) is True
+    assert _offers(farm)[0] == [(None, False)]
+
+
 def _say_of_the_image(farm, **changes):
     stored = "SELECT (provenance->'observation_payload')::text FROM raster_assets WHERE field_id=$1"
     said = json.loads(farm.sql(stored, farm.field)) | changes

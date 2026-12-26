@@ -224,6 +224,21 @@ def _is_of(payload, layer, tenant: str, field_id: str) -> bool:
     )
 
 
+def _said(stored: str | None) -> tuple:
+    """A product's provenance, and the observation it was published with if that is intact.
+
+    The column holds any JSON. What cannot be read is no reason to lose a person's review."""
+    try:
+        provenance = json.loads(stored or "{}")
+        payload = provenance[outbox.PROVENANCE_PAYLOAD_KEY]
+        digest = provenance[outbox.PROVENANCE_DIGEST_KEY]
+        if outbox.payload_sha256(payload) == digest:
+            return provenance, payload
+    except (KeyError, TypeError, ValueError):
+        pass  # not an object, without these keys, or with a number no digest is made of
+    return {}, None
+
+
 async def _offer(conn, tenant, field_id, image) -> str | None:
     """Offer the product again if its image is accepted now, by the rule every reader applies.
 
@@ -234,12 +249,9 @@ async def _offer(conn, tenant, field_id, image) -> str | None:
     if product is None:
         return None
     layer = dict(product)
-    provenance = json.loads(layer.pop("provenance") or "{}")
-    payload = provenance.get(outbox.PROVENANCE_PAYLOAD_KEY)
-    digest = provenance.get(outbox.PROVENANCE_DIGEST_KEY)
-    known = isinstance(payload, dict) and outbox.payload_sha256(payload) == digest
-    if not known or not _is_of(payload, layer, tenant, field_id):
-        why = "is of another product or day" if known else "is missing or altered"
+    provenance, payload = _said(layer.pop("provenance"))
+    if payload is None or not _is_of(payload, layer, tenant, field_id):
+        why = "is of another product or day" if payload is not None else "is missing or altered"
         logger.warning("observation of an accepted drone image %s field_id=%s", why, field_id)
         return None
     layer = await drone_quality.judged(await drone_quality.fetch(conn, tenant, [layer]), layer)
