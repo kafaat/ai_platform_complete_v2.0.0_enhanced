@@ -83,6 +83,9 @@ export {
 } from './api/auth';
 // إعادة التصدير أعلاه لا تربط الأسماء في نطاق هذه الوحدة — الواجهة تستخدمها داخليّاً.
 import { asApiError } from './api/auth';
+
+/** هل رُفض الوصول (401/403)؟ يختلف عن تعذّر القراءة: ما قُرئ قبله لا يُعرَض بعده. */
+export const accessDenied = (cause: unknown): boolean => [401, 403].includes(asApiError(cause).response?.status ?? 0);
 import { getAccessToken } from '../lib/authStorage';
 export type {
   LoginPayload,

@@ -44,3 +44,29 @@ it('a list read without the places does not answer for one with them', async () 
   const { result } = renderHook(() => [useDevices(), useDevices(true)], { wrapper });
   await waitFor(() => expect(result.current.map(read => read.data?.[0].device_id)).toEqual(['plain', 'placed']));
 });
+
+const refusal = (status: number) => Object.assign(new Error('no'), { isAxiosError: true, response: { status } });
+
+it.each([[401, []], [403, []], [503, [{ device_id: 'placed' }]]])(
+  'after a refusal (%s) the places read before are gone for a return to the page too', async (status, left) => {
+    signIn(17);
+    const get = vi.spyOn(kongApi, 'get').mockResolvedValueOnce({ data: [{ device_id: 'placed' }] });
+    const first = renderHook(() => useDevices(true), { wrapper });
+    await waitFor(() => expect(first.result.current.data).toEqual([{ device_id: 'placed' }]));
+    for (const answer of [status, 503]) {
+      get.mockRejectedValueOnce(refusal(answer));
+      expect(await act(() => first.result.current.refetch())).toMatchObject({ isError: true, data: left });
+    }
+    first.unmount();
+    get.mockReturnValue(new Promise(() => {}));
+    expect(renderHook(() => useDevices(true), { wrapper }).result.current.data).toEqual(left);
+  });
+
+it('a refusal of the plain list says so, and leaves the list as it was', async () => {
+  signIn(17);
+  const get = vi.spyOn(kongApi, 'get').mockResolvedValueOnce({ data: [{ device_id: 'plain' }] });
+  const { result } = renderHook(() => useDevices(), { wrapper });
+  await waitFor(() => expect(result.current.data).toEqual([{ device_id: 'plain' }]));
+  get.mockRejectedValueOnce(refusal(403));
+  expect(await act(() => result.current.refetch())).toMatchObject({ isError: true, data: [{ device_id: 'plain' }] });
+});

@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import type { WaterLedgerPeriod } from '../lib/seasonWaterEvidence';
 import {
-  kongApi, indicatorsApi, vegetationApi,
+  accessDenied, kongApi, indicatorsApi, vegetationApi,
   weatherApi, soilApi, authApi, rasterApi,
   fetchSoilProfileSnapshot, fetchSoilClosedLoop, fetchSoilProfileHistory,
   fetchMpcCapabilities, type MpcCapabilities,
@@ -3032,9 +3032,16 @@ export function useLogMaintenance(
 export function useDevices(installation = false): UseQueryResult<Device[]> {
   const identity = useAuthSessionQueryIdentity();
   const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const client = useQueryClient();
+  const queryKey = [...QK.devices(tid), identity, installation];
   return useQuery<Device[]>({
-    queryKey:        [...QK.devices(tid), identity, installation],
-    queryFn:         () => listDevices(installation),
+    queryKey,
+    // Access taken away: the places read before are kept nowhere, so neither a later failure of
+    // another kind nor a return to the page shows them. Only a reading that succeeds does.
+    queryFn:         () => listDevices(installation).catch((cause: unknown) => {
+      if (installation && accessDenied(cause)) client.setQueryData(queryKey, []);
+      throw cause;
+    }),
     staleTime:       60_000,
     refetchInterval: 60_000, // online مُحتسَب خادميّاً ⇒ نُحدّث دوريّاً
     retry:           false,

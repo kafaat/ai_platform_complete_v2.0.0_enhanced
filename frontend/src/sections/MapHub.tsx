@@ -32,7 +32,7 @@ import { MAP_ENGINE } from '../lib/featureFlags';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { useFieldDetail, useAlerts, useDevices, useWeatherForecast, useEquipment, useTasks, useCurrentNDVI, useFieldSoilMoisture, useSoilNRecommendation, useFieldPrescriptions, useFieldPhenology, useFieldStageActions, useFieldWaterEfficiency, useSeasons, useFarmLedgerSummary, useSeasonProfitability, useSeasonVariance, useSeasonEconomicState, useActivities } from '../hooks/useApi';
 import { fieldRepresentativePoint, geomToPolygon } from '../lib/geo';
-import { kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, readFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
+import { accessDenied, kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, readFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
 import { toastStore } from '../services/websocket';
 import { useAuthStore, UNAUTH_TENANT_KEY } from '../hooks/useAuth';
 import { getAccessToken, getAuthScope } from '../lib/authStorage';
@@ -166,7 +166,6 @@ function withoutIdempotency<T extends Record<string, unknown>>(source: T): Omit<
 // كلّ المؤشّرات التي يحسبها raster-service (CDSE INDEX_EXPR) مع لوحة DS موجودة.
 // ('moisture' المكافئ لـNDMI مُستثنى تفادياً للتكرار.)
 const RAW_IMAGERY_INDEX_ID = 'truecolor';
-const accessDenied = (cause: unknown) => [401, 403].includes(asApiError(cause).response?.status ?? 0);
 const CORE_TIMELINE_THUMBNAIL_INDEX_IDS = new Set([
   RAW_IMAGERY_INDEX_ID, 'ndvi', 'ndre', 'ndmi', 'msavi', 'ndwi', 'salinity',
 ]);
@@ -677,6 +676,8 @@ function MapHubCore() {
     const shown = datesShownRef.current;
     if (denied) {
       if (asked > Math.max(shown.prepared, shown.timeline)) {
+        // The refusal is the newest word on both lists: an answer asked for before it adds nothing.
+        datesShownRef.current = { prepared: asked, timeline: asked };
         setAvailableImageryDates([]);
         setTimelineImageryDates([]);
       }
@@ -1328,11 +1329,7 @@ function MapHubCore() {
   // طلبات؛ مفعّل دائماً ويُعاد الاستخدام من الكاش). نُظهرها فقط حين التبديل مفعّل.
   const alertsQ = useAlerts({ status: 'active' });
   const devicesQ = useDevices(true);
-  // Access taken away while the page is open: what was read before is not shown again until a later
-  // reading succeeds, also when the next one fails for another reason.
-  const devicesRefusedAt = useRef(-1);
-  if (accessDenied(devicesQ.error)) devicesRefusedAt.current = devicesQ.dataUpdatedAt;
-  const devices = devicesRefusedAt.current === devicesQ.dataUpdatedAt ? undefined : devicesQ.data;
+  const devices = devicesQ.data;
   const equipmentQ = useEquipment();
   const tasksQ = useTasks();
 

@@ -912,6 +912,58 @@ it('an earlier reading does not make a prepared day unprepared', async () => {
   expect(shownDates()).toEqual([chosen]);
 });
 
+it('a refusal is the last word on the readings asked before it', async () => {
+  const [chosen] = DATES[A.field_id];
+  const { own, run } = await runEndsWhileALayerIsRead(chosen);
+  await act(async () => { own[0].answer([day(chosen)]); own[1].answer([day(chosen)]); });
+  expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+  expect(document.querySelector(`option[value="${chosen}"]`)).not.toBeNull();
+  await act(async () => { run.forEach(read => read.fail(403)); });
+  await waitFor(() => expect(shownDates()).toEqual([]));
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+  // Nor does a list of days to choose from, filled by the prepared ones, still name it.
+  expect(document.querySelector(`option[value="${chosen}"]`)).toBeNull();
+});
+
+it('an answer asked before a refusal and given after it brings nothing back', async () => {
+  const [chosen] = DATES[A.field_id];
+  const { own, run } = await runEndsWhileALayerIsRead(chosen);
+  await act(async () => { run.forEach(read => read.fail(403)); });
+  await act(async () => { own.forEach(read => read.answer([day(chosen)])); });
+  await settle();
+  expect(shownDates()).toEqual([]);
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+});
+
+it('another window of months is read anew, and the answer for the last one is dropped', async () => {
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  fireEvent.click(screen.getByTestId('imagery-backfill-month-options').querySelector('button')!); // three months
+  await waitFor(() => expect(dates.held).toHaveLength(4));
+  expect(dates.held.map(read => read.months)).toEqual([undefined, 24, undefined, 3]);
+  const [prepared, timeline, ...anew] = dates.held;
+  await act(async () => { prepared.answer([day('2024-12-30')]); timeline.answer([day('2024-12-30')]); });
+  await settle();
+  expect(shownDates()).toEqual([]);
+  await act(async () => { anew.forEach(read => read.answer([day('2026-04-09')])); });
+  await waitFor(() => expect(shownDates()).toEqual(['2026-04-09']));
+});
+
+it('a day prepared for another index is not taken as prepared for the layer shown', async () => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  pick(chosen);
+  layerDates({ ndmi: [day(chosen, { has_cog: true, indices: ['ndvi'] })] });
+  toastStore.getAll().forEach(toast => toastStore.remove(toast.id));
+  showLayer('ndmi');
+  await waitFor(() => expect(titles()).toBe('التاريخ غير مُجهَّز'));
+});
+
 it('a refusal of an earlier reading clears nothing of a later one', async () => {
   const [chosen] = DATES[A.field_id];
   const { own, run } = await runEndsWhileALayerIsRead(chosen);
