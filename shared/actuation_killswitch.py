@@ -65,16 +65,70 @@ def opens_water(layers: Iterable[Mapping[str, Any]]) -> bool:
     return not commands or not all(is_safe_direction(c) for c in commands)
 
 
+#: Where a command is named to a person. The actuator reads the first two, on two layers only.
+TOLD_COMMAND_KEYS = ("command", "cmd", "action")
+#: What a task to stop may hold beside its command: which valve, field and plan it is about.
+_STOP_TASK_NAMES = frozenset(
+    {"device_id", "device", "valve_id", "field_id", "zone_id", "decision_id"}
+    | {"execution_plan_id", "dispatch_authorization_id"}
+)
+
+
+def told_commands(task: Any) -> list[Any]:
+    """Every command a person's task names, however deep: a person reads all of it."""
+    told, left = [], [("", task)]
+    while left:
+        key, value = left.pop()
+        if isinstance(value, Mapping):
+            left.extend(value.items())
+        elif isinstance(value, list):
+            left.extend((key, item) for item in value)
+        elif str(key).strip().lower() in TOLD_COMMAND_KEYS and value not in (None, ""):
+            told.append(value)
+    return told
+
+
+def tells_to_open(target_type: Any, layers: list[Mapping[str, Any]]) -> bool:
+    """Does the request name a command that may open water? For a device one that names nothing
+    may; a person's task that names none tells of its plan only."""
+    if target_type == "equipment":
+        return opens_water(layers)
+    return not all(is_safe_direction(c) for c in told_commands(layers[0] if layers else {}))
+
+
+def _says_only_stop(task: Mapping[str, Any], *, stop_named: bool) -> bool:
+    for key, value in task.items():
+        if value is None:
+            continue
+        if key == "payload" and isinstance(value, Mapping):
+            clear = _says_only_stop(value, stop_named=stop_named)
+        elif key in TOLD_COMMAND_KEYS:
+            clear = is_safe_direction(value)
+        elif key == "duration_sec":  # beside a named close it is the envelope of a device
+            clear = stop_named and not isinstance(value, Mapping | list | str)
+        else:
+            # A name is one word; "valve 3, open it first" is not.
+            clear = key in _STOP_TASK_NAMES and len(str(value).split()) == 1
+            clear = clear and not isinstance(value, Mapping | list)
+        if not clear:
+            return False
+    return True
+
+
 def sends_a_person_to_stop(
     plan_operation: Any, target_type: Any, layers: list[Mapping[str, Any]]
 ) -> bool:
-    """A task under an approved plan to stop, which names no opening: "go and stop the irrigation".
-    Like a device's CLOSE it waits for nothing. Without such a plan a task is read whole."""
-    named = any(layer.get(name) is not None for layer in layers for name in ("command", "cmd"))
+    """A task under an approved plan to stop that says nothing else: "go and stop the irrigation".
+    Like a device's CLOSE it waits for nothing: not for the ledger, nor for the state of advice.
+
+    Nobody here can judge free text, a quantity or a field it does not know, so a task that holds
+    one is read as any other task is. Without it the same stop goes out at once.
+    """
+    task = layers[0] if layers else {}
     return (
         target_type == "task"
         and is_safe_direction(plan_operation)
-        and not (named and opens_water(layers))
+        and _says_only_stop(task, stop_named=bool(told_commands(task)))
     )
 
 

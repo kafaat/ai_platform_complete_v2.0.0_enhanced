@@ -354,6 +354,37 @@ async def test_a_close_never_waits_for_the_state_of_advice(world):
         assert (out := await world.step(name))["status"] == "ok", (name, out)
 
 
+@pytest.mark.parametrize("told", [{}, {"command": "close"}, {"action": "stop", "field_id": "f-1"}])
+async def test_a_person_sent_to_stop_never_waits_for_the_state_of_advice(world, told):
+    """The safe stop of a person is no less urgent than a valve's."""
+    await world.start(task="stop_irrigation")
+    world.told = told
+    await world.until("request")
+    world.env.setenv(MAX_AGE, "60")
+    for name in ("request", "claim"):
+        assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+@pytest.mark.parametrize("told", [{"instruction": "stop"}, {"amount_mm": 1}])
+async def test_a_stop_that_says_more_waits_as_any_task_does(world, name, told):
+    await world.start(task="stop_irrigation")
+    world.told = told
+    await world.until(name)
+    world.env.setenv(MAX_AGE, "60")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+@pytest.mark.parametrize("told", [{"action": "open_valve"}, {"steps": [{"command": "open"}]}])
+async def test_a_task_that_tells_to_open_has_the_age_of_irrigation(world, name, told):
+    await world.start(kind="recommendation", task="inspection")
+    world.told = told
+    await world.until(name)
+    world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+
+
 @pytest.mark.parametrize("name", ["request", "claim"])
 async def test_an_opening_is_asked_as_a_task_is(world, name):
     await world.start(valve="open_valve")

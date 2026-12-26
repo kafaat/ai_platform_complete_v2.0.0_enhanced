@@ -268,8 +268,9 @@ Measured on `main` (c7701008):
     general decision is held to the age of irrigation when the plan is an irrigation or the command
     opens water, and to the shortest age when the policy does not know the plan's operation. A plan
     to stop adds no limit of its own when it is named `stop_irrigation`, `stop`, `close`,
-    `close_valve` or `off`; under another name it is held like any plan. A task whose command is
-    not a CLOSE is held to the age of irrigation. A device's CLOSE is asked nothing. Give a list only once
+    `close_valve` or `off`; under another name it is held like any plan. A task that names a
+    command which is not a CLOSE is held to the age of irrigation. A device's CLOSE is asked nothing, nor is a
+    person's task to stop (see the item on a plan to stop, below). Give a list only once
     all three services run a version that reads it: an older one answers 503 to it. The numbers
     above are an example: the owner has approved none yet.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
@@ -313,9 +314,17 @@ Measured on `main` (c7701008):
   by this: a new plan to stop whose own body cites advice. It is sent again without the citation.
   The name does bind what follows: under a plan whose operation is one of the five,
   decision-service refuses an opening with 409 `closing_plan_opens_nothing`, a device's or one a
-  person is told to do. Of a person's task only `command` or `cmd` is read: one that says it in
-  another field or in its title is stored and moves no valve, and one that names a command
-  outside the five (`inspect`, `shut_off`) is refused as an opening would be.
+  person is told to do. Of a person's task every `command`, `cmd` and `action` is read, at any depth: one that
+  names a command outside the five (`open_valve`, `inspect`, `shut_off`) is refused as an opening would be.
+- **A person's task to stop is asked nothing when a stop is all it says**, under a plan to stop: neither the
+  age or state of the advice, at the request and at the claim, nor the water ledger. It may hold one of the
+  five words as `command`, `cmd` or `action`, or none; what it is about (`device_id`, `device`, `valve_id`,
+  `field_id`, `zone_id`, `decision_id`, `execution_plan_id`, `dispatch_authorization_id`), each as one word;
+  the same inside `payload`; and `duration_sec` beside a named close. A task that holds anything else (a free
+  text, `amount_mm`, a list, a key not listed here) may tell a person to open, and no code can judge that. It
+  is then asked for the state of the advice as any task is, and where the plan rests on a day of the water
+  ledger it is refused with 409 `water_ledger_stop_task_says_more`, whose words say how it passes: send the
+  stop alone. Where no ledger is asked it is stored, and moves no valve.
 - A rejected pest escalation that cites advice is recorded as a rejection of what it names, without
   the fields that cite, so that a later approval of the same workflow does not carry them on.
 - These writes had no bound before, so theirs is wider: 200,000 values, 5,000,000 characters and
