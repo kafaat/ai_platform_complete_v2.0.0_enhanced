@@ -1226,6 +1226,71 @@ async def test_a_confidence_is_not_let_in_by_what_stands_beside_it(monkeypatch, 
         assert (after and dict(after)) == (before and dict(before))
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"confidence": 0.9, "deficit_mm": None},
+        {"confidence": None, "deficit_mm": 77.0},
+        {"deficit_mm": 0.0},
+        {"deficit_mm": 77.0, "depletion_mm": None},
+    ],
+    ids=str,
+)
+async def test_one_given_figure_is_enough_to_refuse_an_entry_without_a_balance(monkeypatch, body):
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        for stated in (False, True):
+            if stated and "depletion_mm" not in body:
+                break  # on a stated day these are allowed
+            if stated:
+                await live.post(depletion_mm=12.0)
+            before = await live.today_row()
+            with pytest.raises(HTTPException) as refused:
+                await live.post(**body)
+            assert refused.value.detail["error"] == "figure_without_balance"
+            after = await live.today_row()
+            assert (after and dict(after)) == (before and dict(before))
+
+
+async def test_an_empty_figure_is_refused_only_for_itself(monkeypatch):
+    """The worker's row has a deficit and no confidence: an empty confidence erases nothing."""
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        await live.admin.execute(
+            "UPDATE water_ledger SET confidence = NULL WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today(),
+        )
+        await live.post(confidence=None)
+        with pytest.raises(HTTPException) as refused:
+            await live.post(deficit_mm=None)
+        assert refused.value.detail["error"] == "figure_without_balance"
+
+
+async def test_a_deficit_on_a_past_day_needs_a_balance_too(monkeypatch):
+    """The worker computes a past day no more: the figure would stay in the season's sum."""
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        day = _today() - _dt.timedelta(days=3)
+        req = live.router.WaterLedgerUpsertRequest(
+            ledger_date=day.isoformat(), deficit_mm=77.0, stage="flowering"
+        )
+        with pytest.raises(HTTPException) as refused:
+            await live.router.upsert_water_ledger(
+                req=req, field_id=live.field_id, user=_user(live.tenant, live.farmer)
+            )
+        assert refused.value.detail["error"] == "figure_without_balance"
+        assert not await live.admin.fetchval(
+            "SELECT count(*) FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            day,
+        )
+
+
 async def test_a_confidence_is_judged_by_what_the_day_holds_when_its_turn_comes(monkeypatch):
     """Another writer holds the field and states the balance; the confidence waits for it."""
     _platform()
