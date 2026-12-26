@@ -1,12 +1,12 @@
 diff --git a/execution-audit/generated/.audit.sha256 b/execution-audit/generated/.audit.sha256
-index 3794b0cf..30113db9 100644
+index 3794b0c..30113db 100644
 --- a/execution-audit/generated/.audit.sha256
 +++ b/execution-audit/generated/.audit.sha256
 @@ -1 +1 @@
 -39a346eba6cf506e8b358de3a996467ba8875c59ea0a600f136f3ea8b1ae0c73
 +fcfe0f435a3f96595e54cfe79f7587a7e53ad37a85935c640e162fda40f1ee76
 diff --git a/execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md b/execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
-index 6d1a65d3..a67d5b38 100644
+index 6d1a65d..a67d5b3 100644
 --- a/execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
 +++ b/execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
 @@ -4,11 +4,11 @@
@@ -25,7 +25,7 @@ index 6d1a65d3..a67d5b38 100644
  - Duplicate function groups: **72**
  - Automatic deletions: **0**
 diff --git a/execution-audit/generated/dead_code_candidates.csv b/execution-audit/generated/dead_code_candidates.csv
-index d1ac0a83..91b81b48 100644
+index d1ac0a8..91b81b4 100644
 --- a/execution-audit/generated/dead_code_candidates.csv
 +++ b/execution-audit/generated/dead_code_candidates.csv
 @@ -144,7 +144,7 @@ medium,sahool-platform,function,suggest_best_fit_plane,services/sahool-platform/
@@ -47,7 +47,7 @@ index d1ac0a83..91b81b48 100644
  medium,sahool-platform,class,ConfidenceComposer,services/sahool-platform/core/guardrails.py,283,0,review_before_delete,False,False,False
  medium,sahool-platform,function,evaluate_harvest_feedback,services/sahool-platform/core/harvest_feedback.py,48,0,review_before_delete,False,False,False
 diff --git a/execution-audit/generated/execution_audit_summary.json b/execution-audit/generated/execution_audit_summary.json
-index 12f0d677..00ff53bd 100644
+index 12f0d67..00ff53b 100644
 --- a/execution-audit/generated/execution_audit_summary.json
 +++ b/execution-audit/generated/execution_audit_summary.json
 @@ -2,11 +2,11 @@
@@ -66,7 +66,7 @@ index 12f0d677..00ff53bd 100644
    "duplicate_function_groups": 72,
    "route_owners": 27,
 diff --git a/execution-audit/generated/execution_dependency_audit.json b/execution-audit/generated/execution_dependency_audit.json
-index b373050f..e156c731 100644
+index b373050..e156c73 100644
 --- a/execution-audit/generated/execution_dependency_audit.json
 +++ b/execution-audit/generated/execution_dependency_audit.json
 @@ -3,11 +3,11 @@
@@ -4114,7 +4114,7 @@ index b373050f..e156c731 100644
  "decorated_route":false,
  "has_registration_decorator":false,
 diff --git a/release/FILE_CHECKSUMS.sha256 b/release/FILE_CHECKSUMS.sha256
-index 9624fc21..e836ad6c 100644
+index 379129b..81f6a9c 100644
 --- a/release/FILE_CHECKSUMS.sha256
 +++ b/release/FILE_CHECKSUMS.sha256
 @@ -2039,12 +2039,12 @@ ba91549cc99920ece18abbc86771b72fde09df3420dcc04ea64097abcbae6a48  examples/custo
@@ -4136,13 +4136,13 @@ index 9624fc21..e836ad6c 100644
  e47ab8c74a1cb16dcdd2d45c5c2491f83a4424ac7067f2c6e67d2b7d65760761  execution-audit/generated/route_handlers.csv
  846f5c8c433471c5afd090957e7cc54c19f2e6a8fbcc96ef08054741951570bc  execution-audit/generated/router_reachability.json
 diff --git a/release/SAHOOL_RELEASE_MANIFEST_20260626.json b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
-index e149ee5d..83249295 100644
+index d9b45a8..4942acb 100644
 --- a/release/SAHOOL_RELEASE_MANIFEST_20260626.json
 +++ b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
 @@ -133,5 +133,5 @@
      "bash scripts/chaos/run_chaos_tests.sh",
      "bash scripts/recovery/recovery_smoke.sh"
    ],
--  "total_size_bytes": 133729511
-+  "total_size_bytes": 133745103
+-  "total_size_bytes": 133729580
++  "total_size_bytes": 133745172
  }

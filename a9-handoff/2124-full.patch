@@ -360,6 +360,255 @@ index d49caad..80fc3a7 100644
  raster-tiler-service,service,raster-tiler-service,remote-sensing-truth,stateless_compute,services/raster-tiler-service,,raster-tiler-service,0,True,True
  realtime-agent,worker,sahool-realtime-agent,realtime-voice-experimental,stateless_compute,services/realtime-agent,sahool-realtime-agent,sahool-realtime-agent,0,True,True
  realtime-session,service,sahool-realtime-session,realtime-control-plane-experimental,operational_coordination,services/realtime-session,sahool-realtime-session,sahool-realtime-session,0,True,True
+diff --git a/decision-lineage/generated/DECISION_LINEAGE_REPORT.md b/decision-lineage/generated/DECISION_LINEAGE_REPORT.md
+index 0ad8fb2..27b3fe1 100644
+--- a/decision-lineage/generated/DECISION_LINEAGE_REPORT.md
++++ b/decision-lineage/generated/DECISION_LINEAGE_REPORT.md
+@@ -15,16 +15,16 @@
+ 
+ | Order | Stage | Primary owner | Evidence files |
+ |---:|---|---|---:|
+-| 1 | `evidence` | `sahool-platform` | 1051 |
++| 1 | `evidence` | `sahool-platform` | 1056 |
+ | 2 | `candidate` | `sahool-platform` | 674 |
+ | 3 | `decision` | `sahool-platform` | 258 |
+-| 4 | `review` | `sahool-platform` | 539 |
++| 4 | `review` | `sahool-platform` | 547 |
+ | 5 | `plan` | `decision-service` | 74 |
+-| 6 | `authorization` | `sahool-platform` | 353 |
++| 6 | `authorization` | `sahool-platform` | 354 |
+ | 7 | `request` | `decision-service` | 65 |
+ | 8 | `receipt` | `decision-service` | 69 |
+ | 9 | `outcome` | `sahool-platform` | 81 |
+-| 10 | `learning` | `sahool-platform` | 522 |
++| 10 | `learning` | `sahool-platform` | 525 |
+ 
+ ## Remaining static gaps
+ 
+diff --git a/decision-lineage/generated/decision_lineage_graph.json b/decision-lineage/generated/decision_lineage_graph.json
+index 2370a37..3e858af 100644
+--- a/decision-lineage/generated/decision_lineage_graph.json
++++ b/decision-lineage/generated/decision_lineage_graph.json
+@@ -9,7 +9,7 @@
+       "kind": "lineage_stage",
+       "stage": "evidence",
+       "order": 1,
+-      "evidence_count": 1051,
++      "evidence_count": 1056,
+       "owners": [
+         "actuator-service",
+         "agriai-engine",
+@@ -127,6 +127,7 @@
+         "migrations/v331_harvest_reconciliation.sql",
+         "migrations/v334_as_applied_evidence_append_only.down.sql",
+         "migrations/v334_as_applied_evidence_append_only.sql",
++        "migrations/v336_drone_quality_records.sql",
+         "migrations/v78_decision_record.sql",
+         "migrations/v79_outcome_record.sql",
+         "migrations/v86_calibration_evidence_trigger.sql",
+@@ -306,6 +307,7 @@
+         "services/raster-service/change_detection.py",
+         "services/raster-service/db_persist.py",
+         "services/raster-service/dem_quality.py",
++        "services/raster-service/drone_quality.py",
+         "services/raster-service/eo_season.py",
+         "services/raster-service/field_series.py",
+         "services/raster-service/follow_up_runtime.py",
+@@ -336,6 +338,7 @@
+         "services/raster-service/raster_processing_runtime.py",
+         "services/raster-service/router_registry.py",
+         "services/raster-service/routers/analysis.py",
++        "services/raster-service/routers/drone_quality_records.py",
+         "services/raster-service/routers/fields.py",
+         "services/raster-service/routers/observability.py",
+         "services/raster-service/routers/observation_feed.py",
+@@ -352,6 +355,8 @@
+         "services/raster-service/test_change_detection_grid.py",
+         "services/raster-service/test_cloud_mask_strategies.py",
+         "services/raster-service/test_clp_encoding_contract.py",
++        "services/raster-service/test_drone_quality.py",
++        "services/raster-service/test_drone_quality_record_pg.py",
+         "services/raster-service/test_eo_season.py",
+         "services/raster-service/test_field_change_alignment.py",
+         "services/raster-service/test_field_product_ownership_pg.py",
+@@ -2094,7 +2099,7 @@
+       "kind": "lineage_stage",
+       "stage": "review",
+       "order": 4,
+-      "evidence_count": 539,
++      "evidence_count": 547,
+       "owners": [
+         "actuator-service",
+         "ai_agronomist",
+@@ -2185,6 +2190,8 @@
+         "migrations/v331_harvest_reconciliation.down.sql",
+         "migrations/v331_harvest_reconciliation.sql",
+         "migrations/v333_harvest_farm_snapshot.sql",
++        "migrations/v336_drone_quality_records.down.sql",
++        "migrations/v336_drone_quality_records.sql",
+         "migrations/v50_soil_lab_tests.sql",
+         "migrations/v51_review_round2_fixes.sql",
+         "migrations/v53_field_state_projection.sql",
+@@ -2302,15 +2309,20 @@
+         "services/rag-retrieval/reindex_manifest.py",
+         "services/raster-service/backfill_admission_policy.py",
+         "services/raster-service/cloud_native_catalog.py",
++        "services/raster-service/drone_quality.py",
+         "services/raster-service/ndvi_revision_inventory.py",
++        "services/raster-service/observation_outbox.py",
+         "services/raster-service/raster_backfill_admission.py",
++        "services/raster-service/raster_indices_evidence.py",
+         "services/raster-service/raster_scene_model.py",
+         "services/raster-service/routers/cdse_tiles.py",
++        "services/raster-service/routers/drone_quality_records.py",
+         "services/raster-service/routers/fields.py",
+         "services/raster-service/routers/imagery.py",
+         "services/raster-service/routers/stac.py",
+         "services/raster-service/stac_search.py",
+         "services/raster-service/test_cloud_native_catalog.py",
++        "services/raster-service/test_drone_quality_record_pg.py",
+         "services/raster-service/test_geo_review.py",
+         "services/raster-service/test_imagery_source_gate_no_bypass_static.py",
+         "services/raster-service/test_ndvi_revision_inventory.py",
+@@ -2318,6 +2330,7 @@
+         "services/raster-service/test_persisted_thumbnail_path.py",
+         "services/raster-service/test_poly_clip.py",
+         "services/raster-service/test_raster_crs_window.py",
++        "services/raster-service/test_raster_indicator_product.py",
+         "services/raster-service/test_raster_publication_gate.py",
+         "services/raster-service/test_registry_writes_owner_api.py",
+         "services/raster-service/test_router_query_direct_call.py",
+@@ -2763,7 +2776,7 @@
+       "kind": "lineage_stage",
+       "stage": "authorization",
+       "order": 6,
+-      "evidence_count": 353,
++      "evidence_count": 354,
+       "owners": [
+         "actuator-service",
+         "ai_agronomist",
+@@ -2897,6 +2910,7 @@
+         "services/raster-service/test_cdse_durable_diagnostics.py",
+         "services/raster-service/test_cdse_recovery.py",
+         "services/raster-service/test_cors_preflight_tenant_order.py",
++        "services/raster-service/test_drone_quality_record_pg.py",
+         "services/raster-service/test_imagery_source_gate_no_bypass_static.py",
+         "services/raster-service/test_ndvi_publication_pg.py",
+         "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
+@@ -3430,7 +3444,7 @@
+       "kind": "lineage_stage",
+       "stage": "learning",
+       "order": 10,
+-      "evidence_count": 522,
++      "evidence_count": 525,
+       "owners": [
+         "actuator-service",
+         "agriai-engine",
+@@ -3491,6 +3505,7 @@
+         "migrations/v318_event_identity_and_trace_threads.sql",
+         "migrations/v330_season_learning_refresh.sql",
+         "migrations/v331_harvest_reconciliation.sql",
++        "migrations/v336_drone_quality_records.sql",
+         "migrations/v46_lifecycle_event_sync.sql",
+         "migrations/v49_zone_key_recommendation_outcomes.sql",
+         "migrations/v51_review_round2_fixes.sql",
+@@ -3606,6 +3621,7 @@
+         "services/raster-service/observation_outbox.py",
+         "services/raster-service/raster_pixel_processing.py",
+         "services/raster-service/routers/analysis.py",
++        "services/raster-service/routers/drone_quality_records.py",
+         "services/raster-service/routers/fields.py",
+         "services/raster-service/routers/follow_up.py",
+         "services/raster-service/salinity_calibration.py",
+@@ -3613,6 +3629,7 @@
+         "services/raster-service/stac_search.py",
+         "services/raster-service/stac_vrt.py",
+         "services/raster-service/test_cdse_maintenance_retry.py",
++        "services/raster-service/test_drone_quality_record_pg.py",
+         "services/raster-service/test_element84_vrt_defect_witnesses.py",
+         "services/raster-service/test_local_tile_revision.py",
+         "services/raster-service/test_ndvi_revision_resolution.py",
+@@ -4089,7 +4106,7 @@
+         "services/sahool-platform/api/canonical_root_zone_profile.py",
+         "services/sahool-platform/api/canonical_salinity_state.py"
+       ],
+-      "source_evidence_count": 1051,
++      "source_evidence_count": 1056,
+       "target_evidence_count": 674,
+       "static_supported": true,
+       "runtime_verified": false
+@@ -4314,7 +4331,7 @@
+         "services/sahool-platform/tests/test_r09_learning_label_integrity.py"
+       ],
+       "source_evidence_count": 258,
+-      "target_evidence_count": 539,
++      "target_evidence_count": 547,
+       "static_supported": true,
+       "runtime_verified": false
+     },
+@@ -4374,7 +4391,7 @@
+         "services/sahool-platform/tests/test_water_decision_bridge.py",
+         "shared/test_marketplace_plugin_runtime.py"
+       ],
+-      "source_evidence_count": 539,
++      "source_evidence_count": 547,
+       "target_evidence_count": 74,
+       "static_supported": true,
+       "runtime_verified": false
+@@ -4439,7 +4456,7 @@
+         "shared/iot_execution_runtime.py"
+       ],
+       "source_evidence_count": 74,
+-      "target_evidence_count": 353,
++      "target_evidence_count": 354,
+       "static_supported": true,
+       "runtime_verified": false
+     },
+@@ -4494,7 +4511,7 @@
+         "services/vegetation-analysis-service/routers/outcomes.py",
+         "services/vegetation-analysis-service/test_post_execution_bridge.py"
+       ],
+-      "source_evidence_count": 353,
++      "source_evidence_count": 354,
+       "target_evidence_count": 65,
+       "static_supported": true,
+       "runtime_verified": false
+@@ -4631,7 +4648,7 @@
+         "services/vegetation-analysis-service/test_post_execution_bridge.py"
+       ],
+       "source_evidence_count": 81,
+-      "target_evidence_count": 522,
++      "target_evidence_count": 525,
+       "static_supported": true,
+       "runtime_verified": false
+     }
+@@ -4641,5 +4658,5 @@
+     "unsupported_relations": []
+   },
+   "complete_static_chain": true,
+-  "content_sha256": "8e2e1f8efffb1b33df72a32b6258e26eee770f1103539e49cca846d7be40d770"
++  "content_sha256": "cea29f458d810446de271e60956cd4f812068a395d251843c405c8a0d3d3b72d"
+ }
+diff --git a/decision-lineage/generated/decision_lineage_nodes.csv b/decision-lineage/generated/decision_lineage_nodes.csv
+index bd890ba..d826f1e 100644
+--- a/decision-lineage/generated/decision_lineage_nodes.csv
++++ b/decision-lineage/generated/decision_lineage_nodes.csv
+@@ -1,11 +1,11 @@
+ id,order,stage,primary_owner,evidence_count,runtime_verified
+-stage:evidence,1,evidence,sahool-platform,1051,false
++stage:evidence,1,evidence,sahool-platform,1056,false
+ stage:candidate,2,candidate,sahool-platform,674,false
+ stage:decision,3,decision,sahool-platform,258,false
+-stage:review,4,review,sahool-platform,539,false
++stage:review,4,review,sahool-platform,547,false
+ stage:plan,5,plan,decision-service,74,false
+-stage:authorization,6,authorization,sahool-platform,353,false
++stage:authorization,6,authorization,sahool-platform,354,false
+ stage:request,7,request,decision-service,65,false
+ stage:receipt,8,receipt,decision-service,69,false
+ stage:outcome,9,outcome,sahool-platform,81,false
+-stage:learning,10,learning,sahool-platform,522,false
++stage:learning,10,learning,sahool-platform,525,false
 diff --git a/docs/architecture/PLATFORM_CATALOG.generated.md b/docs/architecture/PLATFORM_CATALOG.generated.md
 index 24efca6..e85479e 100644
 --- a/docs/architecture/PLATFORM_CATALOG.generated.md
@@ -25420,7 +25669,7 @@ index 8500260..44128d1 100644
      "proxied_components": [
        "agriai-engine",
 diff --git a/release/FILE_CHECKSUMS.sha256 b/release/FILE_CHECKSUMS.sha256
-index 14e9a07..552bf5d 100644
+index 14e9a07..d971b96 100644
 --- a/release/FILE_CHECKSUMS.sha256
 +++ b/release/FILE_CHECKSUMS.sha256
 @@ -15,7 +15,7 @@ a97d7ed115228bfd79d9f48dacc30844ebc3f611384d7759c978c69cc435dd46  .github/depend
@@ -25481,6 +25730,20 @@ index 14e9a07..552bf5d 100644
  cd4c7bd088d9739a0908379a896eecf773a632958941a417befe7d7d2627e403  config/ai-model-runtimes/jais-natural-farmer.json
  d056501d4d815c4e7e35d3a72aeb440470a51b8cd354cbf0aa9bb227de088580  config/coverage-live-integration.rc
  d5ed4467173e81168c205e1ddcd29849d6b0fc2dbdae6a2676a8d4c1c9183fcb  config/endpoint_ui_coverage.json
+@@ -1220,10 +1220,10 @@ c69574be43634a4289449fed040c7c07c3e769d42cd0c9ea8da13485cca035a9  database-audit
+ 8a5d3c4dc71ed96ced59f6e28e212db661bbf9773f707e487c42bf197a5b2df3  database-audit/generated/database_contract_graph.json
+ fc0d9ec9fafff091dd8a3922c54a2eea057b78ee2f728cdca34091c953629b24  database-audit/generated/database_contract_summary.json
+ ce6880acd295906b76c02e226b7026456618b8d7e116381453dd218099f4b56f  database-audit/generated/database_tables.csv
+-842e4f62cc7511fb303b346fe31e1f3fff730dbdfe1a5cd3cfb07e21da63cea9  decision-lineage/generated/DECISION_LINEAGE_REPORT.md
++4f9b9ff63158d4c5501fdcae875e433075b31710873a616b379c90f501e9c529  decision-lineage/generated/DECISION_LINEAGE_REPORT.md
+ 87168dc090682d71fd66bcd403fafe7310caa7cf0dddf39ede9bf0c1d0254814  decision-lineage/generated/decision_lineage_edges.csv
+-99cddf676166a2267c76102c8deab4e42ddb831dcd15e84e96b8cb994e35dddc  decision-lineage/generated/decision_lineage_graph.json
+-b7dabafd7a2d6793a910559c925d00532bff1bc9e0a6a5d28199c27c4df38ed1  decision-lineage/generated/decision_lineage_nodes.csv
++4b589a47627a802a84e7b9930d47aa4511e16574992c9be0120c67c134ee840a  decision-lineage/generated/decision_lineage_graph.json
++d3a08391dd338c8b18a9dc2e8cba16376a95ef3c9316fb885488a6309123abad  decision-lineage/generated/decision_lineage_nodes.csv
+ 3fa43790c1398e7f61ba5c42e3c4a11284b6499e011b66286a30f29c631fadb9  decision-lineage/generated/decision_lineage_summary.json
+ cd093b2f7ab1d02dcc98f060b0d9bef7d3fea0c0fd41704fa845f1180ec9b82b  dependency_conflicts.csv
+ 1fe250094de28f936a8c004d5272ae56ab8409a2f5067bf18c72f28e728c3624  dependency_conflicts.generated.json
 @@ -1327,7 +1327,7 @@ f4194ce89558921c10fab6541347cb26e5b59e57e5b717c69e152e7f2ce42890  docs/adr/ADR-0
  07f1d373578ddaa776838ed1ad187c3af9dcd0e7e4f832ed8565c740880e4acc  docs/adr/ADR-0049-automatic-as-applied-measurement.md
  be0aae865b8b44f1afaf38e9103c06c80f7d7bb232a4e0a86a6f0d434270b9cd  docs/adr/ADR-0050-outbox-event-identity-and-outage-survival.md
@@ -25869,7 +26132,7 @@ index 14e9a07..552bf5d 100644
  398dd59b17f0df1481c0ec9300ab365f85b6e346da28fd9bea63611b015f363c  tests_v9/test_raster_pixel_qa_indicator_guard.py
  3f64c552893e0bda6a81051e690f87c56bfd56bb30d402e545095e06155d2673  tests_v9/test_raster_quality_columns_populated_v62_3b.py
 diff --git a/release/SAHOOL_RELEASE_MANIFEST_20260626.json b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
-index febaa78..22f4fe1 100644
+index febaa78..2ca09d7 100644
 --- a/release/SAHOOL_RELEASE_MANIFEST_20260626.json
 +++ b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
 @@ -4,11 +4,11 @@
@@ -25900,7 +26163,7 @@ index febaa78..22f4fe1 100644
      "bash scripts/recovery/recovery_smoke.sh"
    ],
 -  "total_size_bytes": 133234522
-+  "total_size_bytes": 133658615
++  "total_size_bytes": 133659652
  }
 diff --git a/release/SBOM_MINIMAL.json b/release/SBOM_MINIMAL.json
 index 6435907..b51f0af 100644
