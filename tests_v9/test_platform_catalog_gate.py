@@ -848,3 +848,30 @@ def test_imported_model_cache_is_scoped_to_one_scan(tmp_path, monkeypatch):
     assert len(resolved) == 3  # the two route files, and the shared model once
     models.write_text("class Request:\n    idempotency_key: str = ''\n", encoding="utf-8")
     assert required() == [False, False]
+
+
+def test_two_services_with_a_model_file_of_one_name_keep_their_own_models(tmp_path, monkeypatch):
+    mod = _load_compiler()
+    routes = []
+    for service, field in (("one", "idempotency_key: str"), ("two", "idempotency_key: str = ''")):
+        api = tmp_path / "services" / service / "api"
+        api.mkdir(parents=True)
+        (api / "models.py").write_text(f"class Request:\n    {field}\n", encoding="utf-8")
+        (api / "routes.py").write_text(
+            "from api.models import Request\n\n"
+            "async def create(request: Request):\n"
+            "    return await call(request.model_dump())\n",
+            encoding="utf-8",
+        )
+        routes.append(
+            {
+                "method": "POST",
+                "path": f"/{service}",
+                "function": "create",
+                "file": f"services/{service}/api/routes.py",
+                "line": 3,
+            }
+        )
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    found = mod.scan_route_governance(routes)
+    assert [bool(row["idempotency"]) for row in found.values()] == [True, False]
