@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api import farm_scope
-from api.api_models import DecisionRecordRequest
+from api.api_models import DecisionRecordRequest, KeepsUndeclaredKeys, refuse_unbound_advice
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.decision_service_client import (
     AdviceChecked,
@@ -491,7 +491,7 @@ class OutcomeActualIn(BaseModel):
     actual_water_used_mm: float | None = None
 
 
-class OutcomeRecordRequest(BaseModel):
+class OutcomeRecordRequest(KeepsUndeclaredKeys):
     """مدخلات إدامة نتيجة قرار: المُخطَّط + المرصود، مربوطان بـdecision_id (نَسَب).
 
     `decision_id` يربط القياس بالقرار المُدام (إن وُجد) — وإن غاب يُسَكّ (قياس مستقلّ).
@@ -515,11 +515,11 @@ async def record_outcome(
     يُغلق P0-1 (إدامة النتيجة): يجعل أثر القرار يتراكم كدليل ميدانيّ — الأساس الذي يبني
     عليه evidence_registry لاحقاً. + حدث OUTCOME_MEASURED. 503 عند تعذّر القاعدة. مسار
     كتابة (يتطلّب Postgres). الصدق: القياس نقيّ (measure_outcome)؛ success الناقص ⇒ NULL.
-
     لاتكرار (cluster-safe عبر القاعدة): مع idempotency_key، إعادة POST لا تُدرِج عيّنة
     ثانية (ON CONFLICT) — فلا يتضخّم sample_count الذي يحرس عتبة field_verified (سلامة
     حلقة التعلّم). الإعادة تُعيد القياس القائم (replayed=true) بلا حدث جديد.
     """
+    refuse_unbound_advice(req)
     planned = req.planned.model_dump()
     metrics = measure_outcome(planned, req.actual.model_dump())
     success = _derive_success(metrics["metrics"])

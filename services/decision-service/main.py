@@ -116,6 +116,7 @@ from shared.ai.advice_audit_receipt import (
     AdviceReceiptRefused,
     KeepsUndeclaredKeys,
     check_decision_receipt,
+    refuse_unbound_advice,
 )
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
@@ -416,7 +417,7 @@ class DispatchDecisionIn(KeepsUndeclaredKeys):
     created_by: str | None = None
 
 
-class OutcomeRecordIn(BaseModel):
+class OutcomeRecordIn(KeepsUndeclaredKeys):
     outcome_id: str | None = None
     decision_id: str
     field_id: str | None = None
@@ -429,7 +430,7 @@ class OutcomeRecordIn(BaseModel):
     idempotency_key: str | None = None
 
 
-class RecommendationOutcomeIn(BaseModel):
+class RecommendationOutcomeIn(KeepsUndeclaredKeys):
     recommendation_id: str | None
     decision_id: str | None = None
     field_id: str | None = None
@@ -935,7 +936,7 @@ async def review_queue(
     }
 
 
-class DecisionReviewIn(BaseModel):
+class DecisionReviewIn(KeepsUndeclaredKeys):
     """WX-10.7 reviewer/policy action on a pending_approval candidate."""
 
     action: str  # "approve" | "reject"
@@ -1031,6 +1032,8 @@ async def review_candidate(
     reviewed_by = _signed_reviewer(request, tenant, x_reviewed_by)
     if payload.action not in ("approve", "reject"):
         raise HTTPException(status_code=422, detail="action must be 'approve' or 'reject'")
+    if payload.action == "approve":  # a rejection never depends on this check
+        refuse_unbound_advice(payload, producer=reviewed_by)
     if not payload.candidate_lineage_id:
         raise HTTPException(status_code=422, detail="candidate_lineage_id is required")
     if not payload.idempotency_key:
@@ -1101,7 +1104,7 @@ async def review_candidate(
     raise HTTPException(status_code=409, detail=result.get("reason", "review conflict"))
 
 
-class ExecutionPlanIn(BaseModel):
+class ExecutionPlanIn(KeepsUndeclaredKeys):
     """WX-10.9 non-executing plan derived from one approved decision."""
 
     review_id: str
@@ -1132,6 +1135,7 @@ async def build_execution_plan(
     created_by = (x_created_by or "").strip()
     if not created_by:
         raise HTTPException(status_code=400, detail="X-Created-By is required")
+    refuse_unbound_advice(payload, producer=created_by)
     if not payload.review_id or not payload.candidate_lineage_id or not payload.idempotency_key:
         raise HTTPException(
             status_code=422,
@@ -1294,6 +1298,7 @@ async def record_outcome(
     payload: OutcomeRecordIn, x_tenant_id: str | None = Header(default=None)
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
+    refuse_unbound_advice(payload)
     oid = payload.outcome_id or "out_" + uuid4().hex[:16]
     if sor_enabled():
         persisted = await persist_outcome_record(tenant_id=tenant, payload=payload, outcome_id=oid)
@@ -1321,6 +1326,7 @@ async def record_recommendation_outcome(
     payload: RecommendationOutcomeIn, x_tenant_id: str | None = Header(default=None)
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
+    refuse_unbound_advice(payload)
     if sor_enabled():
         try:
             persisted = await persist_recommendation_outcome(tenant_id=tenant, payload=payload)
@@ -2457,7 +2463,7 @@ async def ingest_execution_receipt(
     raise HTTPException(status_code=409, detail=result.get("reason", "receipt conflict"))
 
 
-class ExecutionOutcomeVerificationIn(BaseModel):
+class ExecutionOutcomeVerificationIn(KeepsUndeclaredKeys):
     execution_plan_id: str
     dispatch_authorization_id: str
     decision_id: str
@@ -2498,6 +2504,7 @@ async def verify_terminal_execution_outcome(
     verified_by = (x_verified_by or "").strip()
     if not verified_by:
         raise HTTPException(status_code=400, detail="X-Verified-By is required")
+    refuse_unbound_advice(payload, producer=verified_by)
     if payload.verification_state not in {"verified_success", "verified_failure"}:
         raise HTTPException(
             status_code=422,

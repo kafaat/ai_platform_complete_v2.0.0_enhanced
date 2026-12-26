@@ -90,7 +90,9 @@ Measured on `main` (c7701008):
    never turned into text), and there is no recursion. A body deeper than 100 levels, with more
    than 20,000 values, or with more than 500,000 characters of text (after folding) is refused
    with `body_too_large_to_check`, whether or not it cites advice, because an unfinished search
-   proves nothing. A route that searched the body and bound the receipt marks its payload
+   proves nothing. A number cites nothing unless it stands under a key that names a receipt, so
+   numbers, and lists of them such as a polygon's points, have their own bound of 1,000,000. The
+   bytes of a photo sent as a base64 data URI are not text either. A route that searched the body and bound the receipt marks its payload
    (`AdviceChecked`), and the client does not search it or look it up again.
 5. **The owner resolves the receipt before anything is stored.** `bind_advice_payload` runs in
    each route that writes a platform table, before the write, and the bound (stamped) value is
@@ -262,6 +264,14 @@ Measured on `main` (c7701008):
   adapter had already claimed is answered with no time left, so that it gets its receipt and opens
   nothing. A verifier without its keys answers 503, to a repeated claim as well. The platform's
   notification queue (`dispatch_decisions` to a message for a person) does not ask again.
-  Domain-owner writes that do not check a citation yet are listed in gap
+- A write that keeps no receipt refuses a body that cites advice, even one with a verified
+  receipt: `422 ADVICE_AUDIT_RECEIPT_REQUIRED`, reason `advice_requires_governed_decision`
+  (`refuse_unbound_advice`). Advice becomes an irrigation schedule, an open valve, a task, an
+  activity, a prescription or an outcome only through a governed decision, or without the
+  citation. A request that stops, closes, cancels, skips, rejects or sends back is never asked,
+  and what it cites is then dropped or kept as plain text, as before. In `POST /api/v1/sync`
+  only the operation that cites advice is refused, and it is not queued. These writes had no
+  bound before, so theirs is wider: 200,000 values and 5,000,000 characters. The routes this
+  covers, and the domain writes that still do not check, are listed in gap
   `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`.
 - `events` is append-only. The live test uses fresh tenants and does not delete events.

@@ -18,8 +18,12 @@ and also in body keys the model does not declare. A decision that declares no ad
 affected, and advice the caller does not declare cannot be detected here. No function here
 does I/O.
 
+A write that has nowhere to keep a verified receipt refuses a body that cites advice
+(``refuse_unbound_advice``): dropping the citation, or storing it unchecked, would hide it.
+
 The scan runs on the event loop that also serves a valve CLOSE, so it visits each value once and
-its size is bounded; a body over a bound is refused, never passed unchecked.
+its size is bounded; a body over a bound is refused, never passed unchecked. Plain numbers and
+the bytes of an embedded file cannot cite anything, so a large polygon or photo is not refused.
 """
 
 from __future__ import annotations
@@ -71,7 +75,13 @@ UNAVAILABLE = "ADVICE_AUDIT_RECEIPT_UNAVAILABLE"
 MAX_DEPTH = 100
 MAX_VALUES = 20_000
 MAX_CHARS = 500_000
+# Domain writes were never bounded, and a grid prescription has thousands of zones.
+DOMAIN_MAX_VALUES = 200_000
+DOMAIN_MAX_CHARS = 5_000_000
+# Numbers, booleans and nulls: polygons and tracks. About 330,000 points.
+MAX_PLAIN = 1_000_000
 BODY_TOO_LARGE = "body_too_large_to_check"
+UNBOUND_ADVICE = "advice_requires_governed_decision"
 
 _HEX64 = re.compile(r"[a-f0-9]{64}\Z")
 # Both read casefolded NFKC text. The reference is the marker, what separates it, and its token.
@@ -80,6 +90,8 @@ _UUID_TEXT = re.compile(
     r"(?<![0-9a-f])[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])"
 )
 _NOT_ALNUM = re.compile(r"[\W_]+")
+_FILE_HEAD = re.compile(r"data:[\w.+/=;-]{0,200};base64", re.ASCII | re.IGNORECASE)
+_PLAIN = frozenset({int, float, bool, type(None)})
 _END_OF_SENTENCE = ".!?:\u2026\u060c\u061b\u061f"
 
 
@@ -198,6 +210,23 @@ _ROLES = {
 }
 
 
+def _is_file(text: str) -> bool:
+    """A base64 data URI. It holds one colon, so it cannot hold ``ai_advice:<id>``."""
+    if text[:5].lower() != "data:" or not text.isascii() or text.find(":", 5) != -1:
+        return False
+    head, _, content = text.partition(",")
+    return bool(content) and _FILE_HEAD.fullmatch(head) is not None
+
+
+def _plain_values(value: Any) -> int:
+    """How many plain values this is, alone or as a list of nothing else; 0 when it may cite."""
+    if type(value) in _PLAIN:
+        return 1
+    if type(value) in (list, tuple) and _PLAIN.issuperset(map(type, value)):
+        return len(value) + 1
+    return 0
+
+
 def _canonical_id(value: Any) -> str:
     """A UUID in its canonical form; anything else unchanged, for the caller to refuse."""
     text = str(value).strip()
@@ -261,6 +290,8 @@ def advice_citation(
     created_by: str | None = None,
     provenance: Mapping[str, Any] | None = None,
     beside: Mapping[str, Any] | None = None,
+    max_values: int = MAX_VALUES,
+    max_chars: int = MAX_CHARS,
 ) -> AdviceCitation:
     """Whether a decision value / dispatch command derives from advice, and the receipt it cites.
 
@@ -273,20 +304,20 @@ def advice_citation(
     the one place the owner writes it.
 
     Each value is read once and only text is compared, so the work is linear in the body. A body
-    over ``MAX_DEPTH``, ``MAX_VALUES`` or ``MAX_CHARS`` is refused.
+    over ``MAX_DEPTH``, ``max_values``, ``max_chars`` or ``MAX_PLAIN`` is refused.
     """
     value = carrier if isinstance(carrier, Mapping) else {}
     block = value.get(RECEIPT_KEY)
     cited = block is not None
     ids: set[str] = set()
     fields: set[str] = set()
-    values = chars = 0
+    values = plain = chars = 0
     roles: dict[Any, int] = {}
 
     def read(text: str) -> str:
         """The text folded for comparison, after its references are taken and it is counted."""
         nonlocal chars, cited
-        folded = _fold(text, MAX_CHARS - chars)
+        folded = _fold(text, max_chars - chars)
         chars += len(folded)
         if found := _referenced_ids(folded):
             cited = True
@@ -314,20 +345,33 @@ def advice_citation(
         if isinstance(node, BaseModel):
             node = {**node.__dict__, **(node.__pydantic_extra__ or {})}
         if isinstance(node, Mapping | list | tuple | set):
-            values += len(node)
-            if depth > MAX_DEPTH or values > MAX_VALUES:
+            if depth > MAX_DEPTH:
                 raise _too_large()
             if not isinstance(node, Mapping):
-                stack.extend((one, role, depth + 1) for one in node)
+                for one in node:
+                    # A number names a receipt or a field only under a key that says so.
+                    if role not in (_RECEIPT_ID, _FIELD) and (count := _plain_values(one)):
+                        plain += count
+                    else:
+                        values += 1
+                        stack.append((one, role, depth + 1))
+                    if values > max_values or plain > MAX_PLAIN:
+                        raise _too_large()
                 continue
             if role == _RECEIPT_ID:
                 raise AdviceReceiptRefused(UNVERIFIED, "malformed_receipt_id")
             for key, item in node.items():
                 if key not in roles:
                     roles[key] = _ROLES.get(_token(read(str(key))), _TEXT)
-                if item is None:
-                    continue
                 item_role = roles[key]
+                if item is None or (item_role == _TEXT and (count := _plain_values(item))):
+                    plain += 1 if item is None else count
+                    if plain > MAX_PLAIN:
+                        raise _too_large()
+                    continue
+                values += 1
+                if values > max_values:
+                    raise _too_large()
                 if item_role == _STAMP:
                     raise AdviceReceiptRefused(UNVERIFIED, "unknown_receipt_position")
                 if item_role == _REPLY_ID and role == _REPLY:
@@ -338,6 +382,8 @@ def advice_citation(
                     cited = True
                 stack.append((item, item_role, depth + 1))
         elif isinstance(node, str):
+            if role not in (_RECEIPT_ID, _FIELD) and _is_file(node):
+                continue
             folded = read(node)
             if role == _RECEIPT_ID:
                 name(_canonical_id(node))
@@ -357,6 +403,31 @@ def advice_citation(
     return AdviceCitation(
         cited=cited, receipt_id=next(iter(ids), None), field_ids=frozenset(fields)
     )
+
+
+def refuse_unbound_advice(
+    body: KeepsUndeclaredKeys | Mapping[str, Any], *, producer: str | None = None
+) -> None:
+    """Refuse a body that cites advice, for a write that has nowhere to keep a verified receipt.
+
+    ``producer`` is who the row will say made it, when that is not in the body. A body that cites
+    nothing passes. Actions that stop, close, cancel or reject must not call this.
+    """
+    sent = body.beside() if isinstance(body, KeepsUndeclaredKeys) else body
+    try:
+        cited = advice_citation(
+            None,
+            created_by=producer,
+            beside=sent,
+            max_values=DOMAIN_MAX_VALUES,
+            max_chars=DOMAIN_MAX_CHARS,
+        ).cited
+    except AdviceReceiptRefused as exc:
+        if exc.reason == BODY_TOO_LARGE:
+            raise
+        cited = True  # two receipts, a malformed one or a stamp: a citation all the same
+    if cited:
+        raise AdviceReceiptRefused(REQUIRED, UNBOUND_ADVICE)
 
 
 def require_same_field(citation: AdviceCitation, field_id: str | None) -> None:

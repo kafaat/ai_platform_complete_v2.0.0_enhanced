@@ -22,9 +22,10 @@ def _owner_module():
         return sys.modules[name]
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    spec = importlib.util.spec_from_file_location(
-        name, ROOT / "services/field-management-service/fm_task_authority.py"
-    )
+    service = ROOT / "services/field-management-service"
+    if str(service) not in sys.path:
+        sys.path.append(str(service))  # its flat modules (fm_gateway), after the platform's
+    spec = importlib.util.spec_from_file_location(name, service / "fm_task_authority.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)

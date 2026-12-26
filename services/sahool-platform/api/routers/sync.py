@@ -30,7 +30,7 @@ from core.offline_first import (
 from fastapi import APIRouter, Depends, HTTPException
 
 from api import farm_scope, platform_runtime
-from api.api_models import SyncBatchRequest
+from api.api_models import SyncBatchRequest, refuse_unbound_advice
 from api.offline_pending_db import same_operation, stored_operations
 from api.offline_sync_contracts import (
     build_sync_manifest,
@@ -183,6 +183,7 @@ async def sync(
     queue_full_status: dict[str, str] = {}
     replayed_status: dict[str, str] = {}
     taken_status: dict[str, str] = {}
+    advice_status: dict[str, str] = {}
     try:
         incoming = [normalize_offline_operation(raw_op) for raw_op in incoming_ops]
     except ValueError as exc:
@@ -212,7 +213,7 @@ async def sync(
                 stored = await stored_operations(conn, sorted(named))
         except Exception as exc:  # noqa: BLE001
             raise _db_unavailable("المزامنة", exc) from exc
-    for normalized, not_granted in zip(incoming, off_farm, strict=True):
+    for sent, normalized, not_granted in zip(incoming_ops, incoming, off_farm, strict=True):
         raw_kind = normalized["kind"]
         if not_granted or not sync_op_allowed(user, raw_kind):
             denied_id = normalized.get("op_id") or str(uuid.uuid4())
@@ -269,6 +270,23 @@ async def sync(
                     replayed_status[existing.op_id] = "conflict"
                     continue
 
+        try:
+            # An operation is kept with its payload as sent, so the rule of the direct routes
+            # applies to it: one that cites advice is not kept. A skip or a cancel always is.
+            refuse_unbound_advice(
+                sent,
+                unless=kind == OperationKind.ACTIVITY_SKIP
+                or (
+                    kind == OperationKind.TASK_UPDATE
+                    and normalized["payload"].get("status") == "cancelled"
+                ),
+            )
+        except HTTPException as exc:
+            refused_id = normalized.get("op_id") or str(uuid.uuid4())
+            advice_status[refused_id] = exc.detail["reason"]
+            op_ids.append(refused_id)
+            continue
+
         op = record_operation_offline(
             _OFFLINE_QUEUE,
             tenant_id=tenant_id,
@@ -307,7 +325,12 @@ async def sync(
     applied = 0
     # حالة لكلّ عمليّة (op_id → applied/conflict/synced/queued/forbidden/queue_full) لتعرفها الواجهة وتحسم
     # تعارض field.update (409) محلّياً بدل تخمين عامّ من العدّادات الكلّيّة.
-    op_status: dict[str, str] = {**forbidden_status, **queue_full_status, **replayed_status}
+    op_status: dict[str, str] = {
+        **forbidden_status,
+        **queue_full_status,
+        **replayed_status,
+        **advice_status,
+    }
     forbidden = len(forbidden_status)
     queue_full = len(queue_full_status)
     if platform_runtime._DB_POOL is not None:
@@ -445,7 +468,7 @@ async def sync(
     duration_ms = round((datetime.now(UTC) - started).total_seconds() * 1000, 2)
     if not batch and not forbidden and not queue_full and replayed_status:
         if all(v == "synced" for v in replayed_status.values()):
-            reason = f"{'⚠️' if taken else '✅'} عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
+            reason = f"{'⚠️' if taken or advice_status else '✅'} عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
         else:
             replayed_failed = sum(1 for v in replayed_status.values() if v == "failed")
             replayed_synced = sum(1 for v in replayed_status.values() if v == "synced")
@@ -457,7 +480,7 @@ async def sync(
             if replayed_failed:
                 parts.append(f"{replayed_failed} فاشلة")
             reason = f"⚠️ إعادة إرسال منتهية: {'، '.join(parts)}"
-    elif not batch and taken and not forbidden and not queue_full:
+    elif not batch and (taken or advice_status) and not forbidden and not queue_full:
         reason = "⚠️ لم تُنفَّذ أيّ عمليّة"
     elif not batch and not forbidden and not queue_full:
         reason = "✅ لا عمليّات معلّقة للـsync"
@@ -465,7 +488,7 @@ async def sync(
         reason = f"⚠️ طابور المزامنة ممتلئ: تعذّر قبول {queue_full} عمليّة"
     elif not batch:
         reason = f"⛔ {forbidden} عمليّة مرفوضة لنقص الصلاحية"
-    elif pending_retry == 0 and conflicted == 0 and queue_full == 0 and taken == 0:
+    elif not (pending_retry or conflicted or queue_full or taken or advice_status):
         reason = f"✅ {synced} عمليّة sync بنجاح"
     else:
         reason = f"⚠️ {synced} sync، {pending_retry} معلّقة لإعادة المحاولة"
@@ -475,6 +498,8 @@ async def sync(
         reason += f"، {forbidden} مرفوضة لنقص الصلاحية (403)"
     if queue_full and (batch or forbidden):
         reason += f"، {queue_full} مرفوضة لامتلاء الطابور"
+    if advice_status:
+        reason += f"، {len(advice_status)} مرفوضة: تستشهد بنصيحة المستشار، ومسارها قرار محكوم"
     if taken:
         reason += f"، {taken} بمعرّف مستعمَل لعمليّة أخرى: أعِد إرسالها بمعرّف جديد"
     if superseded:
@@ -496,6 +521,8 @@ async def sync(
         "forbidden": forbidden,
         # المعرّف لعمليّة أخرى (شخص آخر أو محتوى آخر): لم تُنفَّذ ولم تُحفَظ.
         "op_id_taken": taken,
+        # تستشهد بنصيحة (ADR-0055): لم تُدوَّن ولم تُحفَظ؛ السبب في op_status.
+        "advice_refused": len(advice_status),
         "superseded": superseded,
         "duration_ms": duration_ms,
         "reason_ar": reason,

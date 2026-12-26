@@ -217,13 +217,30 @@ def _nested(levels, wrap):
             _nested(contract.MAX_DEPTH, lambda v: {"p": v}),
         ),
         (None, _nested(100_000, lambda v: [v])),
-        ([0] * (contract.MAX_VALUES - 3), [0] * contract.MAX_VALUES),
+        ([""] * (contract.MAX_VALUES - 3), [""] * contract.MAX_VALUES),
+        # Numbers cite nothing and have their own, larger bound, alone or as points.
+        ([0] * (contract.MAX_PLAIN - 100), [0] * (contract.MAX_PLAIN + 1)),
+        (
+            [[44.1, 15.2]] * (contract.MAX_PLAIN // 3 - 100),
+            [[44.1, 15.2]] * (contract.MAX_PLAIN // 3 + 1),
+        ),
+        ([{"n": None}] * (contract.MAX_VALUES - 3), [{"n": None}] * contract.MAX_VALUES),
         ("x" * (contract.MAX_CHARS - 100), "x" * contract.MAX_CHARS),
         (None, ["x" * 1000] * (contract.MAX_CHARS // 1000)),
         # One character that folds to eighteen is counted as it is read, not as it is sent.
         (None, "\ufdfa" * (contract.MAX_CHARS // 10)),
     ],
-    ids=["depth", "no-recursion", "values", "one-text", "all-texts", "folded-text"],
+    ids=[
+        "depth",
+        "no-recursion",
+        "values",
+        "numbers",
+        "points",
+        "objects",
+        "one-text",
+        "all-texts",
+        "folded-text",
+    ],
 )
 def test_a_body_over_a_bound_is_refused_not_passed(within, over):
     assert contract.advice_citation({"v": within}).cited is False
@@ -235,6 +252,98 @@ def test_a_body_over_a_bound_is_refused_not_passed(within, over):
             "code": contract.UNVERIFIED,
             "reason": "body_too_large_to_check",
         }
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"advice_receipt_id": 5},
+        {"advice_receipt_ids": [5, 6]},
+        {"advice_receipt_ids": [[5, 6]]},
+        {"audit_event": {"receipt_id": [7]}},
+    ],
+    ids=["number", "list", "nested-list", "advisor-reply"],
+)
+def test_a_number_under_a_receipt_key_is_still_a_citation(value):
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.refuse_unbound_advice({"plan": value})
+    assert refused.value.reason == "advice_requires_governed_decision"
+
+
+def test_a_number_under_a_field_key_is_still_a_named_field():
+    assert contract.advice_citation({"field_ids": [7, 8]}).field_ids == {"7", "8"}
+    assert contract.advice_citation({"field_id": 7}).field_ids == {"7"}
+
+
+_PHOTO = "data:image/jpeg;base64," + "Zm9v" * contract.MAX_CHARS
+
+
+@pytest.mark.parametrize(
+    ("text", "cited"),
+    [
+        (_PHOTO, False),
+        (_PHOTO.replace("data:", "DATA:", 1), False),
+        ("data:,ai_advice:" + RECEIPT, True),
+        (f"data:text/plain;base64,Zm9v ai_advice:{RECEIPT}", True),
+        ("ai_advice:" + RECEIPT + " " + _PHOTO[:100], True),
+    ],
+    ids=["photo", "upper-case", "no-base64", "text-after-the-file", "text-before-the-file"],
+)
+def test_the_bytes_of_an_embedded_photo_are_not_read_as_text(text, cited):
+    assert contract.advice_citation({"photo_uri": text}).cited is cited
+
+
+def test_long_text_that_only_claims_to_be_a_file_is_still_bounded():
+    for text in ("data:" + _PHOTO[5:].replace(";base64", ""), _PHOTO + "\u0661", _PHOTO + ":"):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.advice_citation({"photo_uri": text})
+        assert refused.value.reason == contract.BODY_TOO_LARGE
+    # Under a receipt key it is an id like any other, and a malformed one.
+    assert contract.advice_citation({"advice_receipt_id": _PHOTO[:100]}).cited is True
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"advice_receipt_id": RECEIPT},
+        {"advice_receipt_id": ""},
+        {"advice_receipt_id": {"id": RECEIPT}},
+        {"advice_audit_receipt": _stamp()},
+        {"refs": [f"ai_advice:{RECEIPT}", "ai_advice:7f1f8f0e-5d0a-4c55-9d55-0000000a0055"]},
+        {"created_by": "service:ai_agronomist"},
+    ],
+    ids=["id", "empty-id", "malformed-id", "stamp", "two-receipts", "producer"],
+)
+def test_a_write_that_keeps_no_receipt_refuses_every_citation_with_one_reason(body):
+    """Even one the governed routes would refuse for another reason, and even a verified one."""
+
+    class Body(contract.KeepsUndeclaredKeys):
+        note: str = ""
+
+    for sent in (body, Body.model_validate(body), {"details": [body]}):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.refuse_unbound_advice(sent)
+        assert refused.value.status_code == 422
+        assert refused.value.detail() == {
+            "code": contract.REQUIRED,
+            "reason": "advice_requires_governed_decision",
+        }
+
+
+def test_a_write_that_keeps_no_receipt_accepts_a_body_that_cites_nothing():
+    contract.refuse_unbound_advice({"note": "نصيحة الجار: زد الري", "source": "manual"})
+    contract.refuse_unbound_advice({}, producer="weather-engine")
+    with pytest.raises(contract.AdviceReceiptRefused):
+        contract.refuse_unbound_advice({}, producer="ai-agronomist")
+
+
+def test_a_domain_write_has_a_larger_bound_and_it_is_a_bound():
+    contract.refuse_unbound_advice({"v": [""] * (contract.DOMAIN_MAX_VALUES - 3)})
+    contract.refuse_unbound_advice({"v": "x" * (contract.DOMAIN_MAX_CHARS - 100)})
+    for over in ([""] * contract.DOMAIN_MAX_VALUES, "x" * contract.DOMAIN_MAX_CHARS):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.refuse_unbound_advice({"v": over})
+        assert refused.value.reason == contract.BODY_TOO_LARGE
 
 
 def test_two_different_receipts_are_refused():

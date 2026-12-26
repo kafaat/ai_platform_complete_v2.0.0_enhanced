@@ -156,6 +156,8 @@ def _handler(monkeypatch, response, *, connection=None):
             "_ENGINE_DOWN_CODES": {502, 503, 504},
             "tenant_connection": tenant_connection,
             "json": json,
+            # The loaded function alone is under test; its own tests are in the platform suite.
+            "refuse_unbound_advice": lambda req: None,
         }
     )
     from api import farm_scope  # the real one: its switch is off, so it asks nothing

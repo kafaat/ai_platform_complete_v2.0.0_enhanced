@@ -2,14 +2,12 @@
 
 # DECISION-PATH: reviewer/policy transition of a pending_approval candidate to a terminal
 # approved|rejected Decision Record. The AUTHORITATIVE state machine, append-only audit, and
-# transaction are OWNED BY decision-service — this platform route is a thin, authenticated BFF
-# proxy: it enforces *who* may review (role permission) and forwards to decision-service, then
-# fails closed unless the service proves an authoritative transition. It never mutates the
-# decision itself, and never dispatches / creates tasks / executes equipment.
+# transaction are OWNED BY decision-service — this route is a thin, authenticated BFF proxy: it
+# enforces *who* may review, forwards, and fails closed unless the service proves the transition.
+# It never mutates the decision itself, and never dispatches / creates tasks / executes equipment.
 
-Ownership split (continuation of WX-10.6): Crop Intelligence interprets; decision-service owns
-the decision, its approval, and the review audit. Reopen/correction is a future increment with
-its own audit contract — this route only performs the single terminal transition.
+Ownership split (WX-10.6): Crop Intelligence interprets; decision-service owns the decision, its
+approval and the review audit. Reopen/correction is a future increment with its own contract.
 """
 
 from __future__ import annotations
@@ -19,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api import farm_scope
+from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.decision_service_client import list_review_queue as ds_list_review_queue
 from api.decision_service_client import require_authoritative_response, validate_review_queue
 from api.decision_service_client import review_decision as ds_review_decision
@@ -47,7 +46,7 @@ def _reraise(exc: HTTPException, unavailable: str, user=None, missing: str = "")
     raise exc
 
 
-class DecisionReviewRequest(BaseModel):
+class DecisionReviewRequest(KeepsUndeclaredKeys):
     """طلب مراجعة مرشّح قرار (approve/reject) بضوابط التزامن والنَّسَب."""
 
     action: str  # "approve" | "reject"
@@ -91,12 +90,10 @@ async def get_decision_agronomic_evidence_boundary(
 ):
     """Phase E — الدليل الزراعيّ الكامل (سياق/تاريخ/manifest/نباتيّ)؛ decision-service يملك الحقيقة.
     قراءة فقط، mirror/SoR-off ⇒ 503؛ DECISION_APPROVE قبل approve/reject؛ لا تحويل ولا تخليق."""
-    from api.decision_service_client import (
-        get_decision_agronomic_evidence as ds_get_decision_evidence,
-    )
+    from api.decision_service_client import get_decision_agronomic_evidence as ds_get_evidence
 
     try:
-        result = await ds_get_decision_evidence(
+        result = await ds_get_evidence(
             decision_id, tenant_id=str(user.tenant_id) if user.tenant_id else None
         )
     except HTTPException as exc:
@@ -131,6 +128,7 @@ async def review_decision_candidate(
     من المستخدم. **fail-closed:** نجاحٌ بإثبات الخدمة فقط (آمِر مُدام، المستأجر والقرار والمراجِع
     والنَّسَب والبصمة مطابقة، state حالةُ الإجراء المطلوب)، وإلّا 503. لا تنفيذ."""
     approver, token = await signed_review_approver(request, user, decision_id, req.action)
+    refuse_unbound_advice(req, unless=req.action == "reject")
     payload = req.model_dump()  # كلُّ حقول الطلب، ومنها بصمةُ النسخة المعروضة ومفتاحُ عدم التكرار
     try:
         result = await farm_scope.granted(user, ds_review_decision, decision_id=decision_id)(
@@ -182,7 +180,7 @@ async def review_decision_candidate(
     }
 
 
-class ExecutionPlanRequest(BaseModel):
+class ExecutionPlanRequest(KeepsUndeclaredKeys):
     review_id: str
     candidate_lineage_id: str
     operation_type: str
@@ -203,6 +201,7 @@ async def create_decision_execution_plan(
     user: UserSchema = Depends(require_permission(Permission.DECISION_APPROVE)),
 ):
     """WX-10.9 thin BFF. Creates a planned record only; no dispatch/task/equipment effects."""
+    refuse_unbound_advice(req)
     from api.decision_service_client import create_execution_plan as ds_create_execution_plan
 
     try:
@@ -384,7 +383,7 @@ async def create_authorized_execution_request(
     }
 
 
-class ExecutionOutcomeVerificationRequest(BaseModel):
+class ExecutionOutcomeVerificationRequest(KeepsUndeclaredKeys):
     execution_plan_id: str
     dispatch_authorization_id: str
     decision_id: str
@@ -403,6 +402,7 @@ async def verify_execution_outcome_boundary(
     user: UserSchema = Depends(require_permission(Permission.DECISION_EXECUTE)),
 ):
     """WX-10.12 thin BFF; decision-service persists the immutable canonical outcome."""
+    refuse_unbound_advice(req)
     from api.decision_service_client import verify_execution_outcome as ds_verify_execution_outcome
 
     try:

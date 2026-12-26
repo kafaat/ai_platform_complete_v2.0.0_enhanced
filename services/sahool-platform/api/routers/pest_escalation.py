@@ -20,7 +20,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.api_models import PestEscalationRequest
+from api.api_models import PestEscalationRequest, refuse_unbound_advice
 from api.platform_runtime import _get_workflow_store, require_permission, tenant_connection
 
 router = APIRouter()
@@ -37,6 +37,7 @@ async def pest_escalation_run(
     أوّل نداء (بـpest_type/severity): يصل لخطوة الموافقة ثمّ يُعلَّق (suspended).
     نداء ثانٍ بنفس workflow_id + approval_status=approved: يُستأنف فينفّذ ثمّ يُتابع.
     سيادة: tenant_id من التوكن (لا من الجسم). HIL: لا تنفيذ قبل موافقة الخبير."""
+    refuse_unbound_advice(req, unless=req.approval_status == "rejected")
     import asyncio as _aio
 
     from core.chemical_lineage import ChemicalBoundary, audit_chemical_lineage
