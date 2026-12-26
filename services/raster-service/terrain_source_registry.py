@@ -202,6 +202,17 @@ def by_preference(sources: list[dict]) -> list[dict]:
     )
 
 
+def outside_coverage(field_bbox: list | None, sources: list[dict]) -> dict:
+    """What to answer where elevation is served, but by no source that holds this whole field."""
+    if not field_bbox or not servable_sources(sources):
+        return {}
+    return {
+        "source": "field-outside-dem",
+        "reason": "field-outside-dem-coverage",
+        "user_message": "نموذج الارتفاع المتاح لا يغطّي هذا الحقل كاملاً.",
+    }
+
+
 def _is_box(bbox: object) -> bool:
     """A source of some areas that does not say which serves none: no layer could draw it."""
     try:

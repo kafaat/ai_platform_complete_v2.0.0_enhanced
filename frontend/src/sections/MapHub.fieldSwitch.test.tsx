@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
@@ -10,9 +11,14 @@ import { toastStore } from '../services/websocket';
 import MapHub from './MapHub';
 
 // Tile rendering requires a browser; the screen's own state, effects and requests are real.
-const map = vi.hoisted(() => ({ shown: {} as Record<string, unknown> }));
+const map = vi.hoisted(() => ({ shown: {} as Record<string, unknown>, drawn: [] as [unknown, string][] }));
 vi.mock('../components/maphub/HubMap', () => ({
-  default: (props: Record<string, unknown>) => { map.shown = props; return null; },
+  default: function HubMap(props: Record<string, unknown>) {
+    map.shown = props;
+    // The page's words as drawn, before any effect of the screen runs.
+    useLayoutEffect(() => { map.drawn.push([props.selectedId, document.body.textContent ?? '']); });
+    return null;
+  },
 }));
 
 const [A, B] = FIELDS;
@@ -44,6 +50,7 @@ beforeEach(() => {
   runStatus = 'running';
   polls = [];
   answers = {};
+  map.drawn = [];
   const user = { role: 'owner', tenant_id: 'map-switch', email: 'map-user@example.test' };
   sessionStorage.setItem(STORAGE_KEYS.tenantId, 'map-switch');
   sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
@@ -135,6 +142,29 @@ it('says which field a failed preparation was for, and shows the failure on that
   expect(screen.queryByText('raster down')).not.toBeInTheDocument();
   expect(toastStore.getAll().map(toast => toast.title).join()).toContain(A.name_ar);
   expect(prepare()).toBeEnabled();
+  await switchTo(A);
+  expect(screen.getByText('raster down')).toBeInTheDocument();
+  expect(screen.queryByText(/جارٍ إنشاء خطة/)).not.toBeInTheDocument();
+});
+
+it('says how a run ended that ended while another field was shown', async () => {
+  await visit();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+  await wait(3000);
+  expect(screen.getByText(/backfill #7: running/)).toBeInTheDocument();
+  choose(B.field_id);
+  await wait(1000);
+  runStatus = 'completed';
+  await wait(6000);
+  expect(screen.queryByText(/backfill #7/)).not.toBeInTheDocument();
+  choose(A.field_id);
+  await wait(1000);
+  expect(screen.getByText(/backfill #7: completed/)).toBeInTheDocument();
+  expect(screen.queryByText(/backfill #7: running/)).not.toBeInTheDocument();
+  expect(prepare()).toBeEnabled();
 });
 
 it('keeps the first field busy while its request is out, even after a visit elsewhere', async () => {
@@ -172,6 +202,22 @@ it('follows a queued run quietly while another field is shown, and shows it agai
   expect(screen.getByText(/backfill #7: completed/)).toBeInTheDocument();
   expect(titles()).toContain(`اكتمل backfill #7 — ${A.name_ar}`);
   expect(prepare()).toBeEnabled();
+});
+
+it('stops following a queued run when another person signs in', async () => {
+  await visit();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(polls).toHaveLength(1);
+  act(() => {
+    const user = { role: 'owner', tenant_id: 'map-switch', email: 'next-user@example.test' };
+    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+    useAuthStore.setState({ user, tenantId: 'map-switch', token: 'session-2', isAuthenticated: true });
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+  expect(polls).toHaveLength(1);
 });
 
 it('stops following a queued run when the page is left', async () => {
@@ -287,6 +333,25 @@ it('draws no contour line or sampling point of the field that was left', async (
   expect([map.shown.contours, map.shown.soilSamplePoints]).toEqual([null, []]);
 });
 
+it('does not repeat under the next field why the first had no contours or sampling points', async () => {
+  const at = (id: string, tail: string) => `/v1/fields/${id}/${tail}`;
+  const refuse = (why: string) => async () => ({ computed: false, features: [], user_message: why });
+  answers[at(A.field_id, 'contours.geojson')] = refuse('no elevation here');
+  answers[at(A.field_id, 'soil/sampling-plan')] = refuse('no soil source here');
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-contours'));
+  fireEvent.click(screen.getByTestId('btn-soil-samples'));
+  expect(await screen.findByText(/no elevation here/)).toBeInTheDocument();
+  expect(await screen.findByText(/no soil source here/)).toBeInTheDocument();
+  for (const tail of ['contours.geojson', 'soil/sampling-plan']) {
+    answers[at(B.field_id, tail)] = () => new Promise(() => {});
+  }
+  await switchTo(B);
+  const under = map.drawn.filter(([field]) => field === B.field_id).map(([, text]) => text);
+  expect(under.length).toBeGreaterThan(0);
+  expect(under.filter(text => /no (elevation|soil source) here/.test(text))).toEqual([]);
+});
+
 it('compares two dates of the field shown, not one of the field that was left', async () => {
   await visit();
   fireEvent.click(screen.getByTestId('btn-compare'));
@@ -300,8 +365,12 @@ it('compares two dates of the field shown, not one of the field that was left', 
 });
 
 it.each(['next-farm', 'map-switch'])('an account change (to %s) clears the dates of the one before and asks again', async tenant => {
+  let history = 0;
+  answers[pathOf(A.field_id, 'geometry/history?limit=8')] = async () => { history += 1; return { revisions: [] }; };
   await visit();
   pick(DATES[A.field_id][1]);
+  fireEvent.click(prepare());
+  expect(screen.getByText(/جارٍ إنشاء خطة/)).toBeInTheDocument();
   datesHeld = {};
   act(() => {
     const user = { role: 'owner', tenant_id: tenant, email: 'next-user@example.test' };
@@ -312,4 +381,10 @@ it.each(['next-farm', 'map-switch'])('an account change (to %s) clears the dates
   await waitFor(() => expect(datesHeld![A.field_id]).toBeTruthy());
   expect(shownDates()).toEqual([]);
   datesHeld = null;
+  // Nor what the one before was told about preparing images; the boundaries are asked for again.
+  expect(screen.queryByText(/جارٍ إنشاء خطة/)).not.toBeInTheDocument();
+  await waitFor(() => expect(history).toBe(2));
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 3 }); });
+  await settle();
+  expect(screen.queryByText(/تم تجهيز مهمة/)).not.toBeInTheDocument();
 });

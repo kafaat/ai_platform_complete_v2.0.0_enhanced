@@ -73,7 +73,7 @@ export default function TerrainView3D({
         ? 'مصدر نموذج الارتفاع (DEM) غير مُهيّأ بعد على الخادم.'
         : t.source === 'field-bbox-unavailable'
           ? 'حدود الحقل غير متاحة لحساب التضاريس.'
-          : (t.reason ?? 'تعذّر حساب التضاريس.')
+          : (t.user_message ?? t.reason ?? 'تعذّر حساب التضاريس.')
       : null;
   return (
     <div

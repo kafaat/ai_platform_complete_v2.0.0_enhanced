@@ -52,7 +52,8 @@ def _tile_dem(z: int, x: int, y: int) -> str | None:
     if whole:
         return whole
     for source in _tsr.by_preference(_tsr.servable_sources()):
-        w, s, e, n = source["coverage_bbox"]  # a global one would have held the whole tile
+        # A global one would have held the whole tile.
+        w, s, e, n = map(float, source["coverage_bbox"])
         if w < east and west < e and s < north and south < n:
             return source["uri"]
     return None
@@ -199,8 +200,7 @@ async def field_contours(
             parsed_bbox = None
     dem = _dem_for(parsed_bbox)
     result = _tr.compute_field_contours(dem, parsed_bbox, interval_m, _parse_poly_points(poly))
-    if dem is None and parsed_bbox and _tsr.servable_sources():
-        result["reason"] = "field-outside-dem-coverage"
-        result["user_message"] = "نموذج الارتفاع المتاح لا يغطّي هذا الحقل كاملاً — لا خطوط كنتور."
+    if dem is None:
+        result.update(_tsr.outside_coverage(parsed_bbox, _tsr.load_terrain_sources()))
     result["field_id"] = field_id
     return result

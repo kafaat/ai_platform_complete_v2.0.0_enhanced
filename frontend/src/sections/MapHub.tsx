@@ -378,7 +378,7 @@ function MapHubCore() {
   const [trueColorRuntime, setTrueColorRuntime] = useState<TrueColorRuntimeStatus>({ state: 'idle', message: 'لم يتم اختيار حقل بعد.' });
   // لكلّ حقل انشغاله ورسالته: طلبٌ لحقلٍ سابق لا يمنع الحاليّ ولا يُعلَن باسمه.
   const [backfillBusyFields, setBackfillBusyFields] = useState<ReadonlySet<string>>(() => new Set());
-  const [backfillStatus, setBackfillStatus] = useState<{ fieldId: string; text: string } | null>(null);
+  const [backfillStatus, setBackfillStatus] = useState<Readonly<Record<string, string>>>({});
   const fieldViewStatus = routeFieldIsInvalid
     ? 'الرابط يشير إلى حقل غير متاح لهذا المستخدم؛ تم استخدام الحقل النشط المتاح.'
     : storedFieldIsInvalid
@@ -714,7 +714,7 @@ function MapHubCore() {
       .catch(() => { if (!cancelled) setGeometryHistory([]); })
       .finally(() => { if (!cancelled) setGeometryHistoryBusy(false); });
     return () => { cancelled = true; };
-  }, [fieldId]);
+  }, [fieldId, tenantId, drawingOwnerScope]);
 
   const handleRevertGeometry = useCallback(async (revision: number) => {
     if (!fieldId || geometryRevertBusy !== null) return;
@@ -757,7 +757,8 @@ function MapHubCore() {
     return () => { shownFieldRef.current = null; };
   }, [selected?.id]);
   const historicalBackfillBusy = Boolean(selected?.id && backfillBusyFields.has(selected.id));
-  const historicalBackfillStatus = backfillStatus?.fieldId === selected?.id ? backfillStatus?.text : null;
+  const historicalBackfillStatus = selected?.id
+    ? backfillStatus[JSON.stringify([drawingOwnerScope, selected.id])] ?? null : null;
 
   // ── تضاريس: TileJSON للتظليل/الانحدار (فحص التوفّر + أسطورة الانحدار) ──────────
   // يُطلَب عند التفعيل فقط. available:false ⇒ نخزّن الردّ لعرض user_message الصادق
@@ -839,7 +840,7 @@ function MapHubCore() {
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showContours, selected?.id, JSON.stringify(selected?.geometry ?? null)]);
+  }, [showContours, selected?.id, JSON.stringify(selected?.geometry ?? null), tenantId, drawingOwnerScope]);
 
   // نقاط أخذ العيّنات المقترَحة (🧪) — تُجلَب فقط حين المبدّل مفعّل + حقل ذو حدود.
   // bbox يُشتقّ من مضلّع الحقل (geomToPolygon)؛ computed:false/فارغ ⇒ لا نقاط + ملاحظة
@@ -897,7 +898,7 @@ function MapHubCore() {
       .finally(() => { if (!cancelled) setSoilSamplesBusy(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showSoilSamples, selected?.id, soilDepth, JSON.stringify(selected?.geometry ?? null)]);
+  }, [showSoilSamples, selected?.id, soilDepth, JSON.stringify(selected?.geometry ?? null), tenantId, drawingOwnerScope]);
 
   // روابط قوالب بلاطات التضاريس — تُبنى فقط حين available:true (وإلّا null فتُخفى الطبقة).
   const hillshadeTilesUrl = showHillshade && hillshadeTj?.available ? hillshadeTileUrl(tenantId) : null;
@@ -932,9 +933,10 @@ function MapHubCore() {
     // it as it is. Leaving the page or the account ends it.
     const owner = currentOwnerRef.current;
     const following = () => shownFieldRef.current !== null && currentOwnerRef.current === owner;
-    const showStatus = (text: string) => {
-      if (stillShown()) setBackfillStatus({ fieldId: pollFieldId, text });
-    };
+    // Kept for its own field and account whatever is on screen: a run that ends meanwhile is not
+    // found "running" on return.
+    const statusKey = JSON.stringify([owner, pollFieldId]);
+    const showStatus = (text: string) => setBackfillStatus((all) => ({ ...all, [statusKey]: text }));
     // اربط نافذة الشريط بالفترة المختارة (3/6/12/24) — لا تُظهِر 24 شهراً دائماً.
     setTimelineMonths(months);
     let finalRefreshImageryTimeline: null | (() => Promise<void>) = null;

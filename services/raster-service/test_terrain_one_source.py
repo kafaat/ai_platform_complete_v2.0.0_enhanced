@@ -226,6 +226,11 @@ def test_the_finer_source_is_used_where_it_covers(registry, tmp_path):
     assert max(heights) > 2000
 
 
+def test_an_area_written_as_text_is_drawn_like_one_in_numbers(registry, tmp_path):
+    registry(fine(dem(tmp_path / "b.tif"), coverage_bbox=[str(edge) for edge in AREA]))
+    assert answers() == answers(zoom=12) == all_are(True)
+
+
 def test_of_two_that_hold_a_part_the_preferred_one_is_drawn(registry, tmp_path):
     plain, sharp, first = (dem(tmp_path / f"{n}.tif") for n in "abc")
     x, y = tile_render._lonlat_to_tile(*CENTRE, 12)
@@ -244,6 +249,19 @@ def test_a_source_of_one_area_alone_states_its_extent(registry, tmp_path):
     elsewhere = answers(at=(44.0, 15.0))
     outside = asyncio.run(tt.field_contours("f", bbox="44.0,15.0,44.1,15.1"))
     assert (outside["computed"], outside["reason"]) == (False, "field-outside-dem-coverage")
+    # The statistics of that field say the same, and neither says that no source was supplied.
+    stats = asyncio.run(fields.field_terrain("f", bbox="44.0,15.0,44.1,15.1"))
+    assert (stats["computed"], stats["reason"]) == (False, "field-outside-dem-coverage")
+    assert outside["source"] == stats["source"] == "field-outside-dem"
+    # A field whose place is not known is not said to be outside.
+    for unknown in (None, "44.0,15.0"):
+        nowhere = asyncio.run(tt.field_contours("f", bbox=unknown))
+        assert nowhere["computed"] is False
+        assert nowhere.get("reason") != "field-outside-dem-coverage"
+    # With nothing served at all, no field is outside of it.
+    registry(glo30(None, provisioned=False))
+    none = asyncio.run(fields.field_terrain("f", bbox="44.0,15.0,44.1,15.1"))
+    assert (none["computed"], none["source"]) == (False, "dem-not-configured")
     # Beside another area, each tile is drawn from the source that reaches it.
     away = [47.0, 16.0, 47.018, 16.018]
     other = dem(tmp_path / "c.tif", box=away)

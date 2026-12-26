@@ -1530,7 +1530,7 @@ async def field_terrain(
         result["terrain_source"] = resolved["lineage"]
     else:
         result["terrain_source"] = None
-        result.setdefault("reason", resolved.get("reason"))
+        result.update(tsr.outside_coverage(parsed_bbox, sources))
     result["resolution_policy"] = tsr.resolution_policy(sources)
     result["field_id"] = field_id
     return result

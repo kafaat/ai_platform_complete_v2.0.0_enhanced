@@ -3138,6 +3138,7 @@ export interface FieldTerrain {
   computed: boolean;
   source?: string;
   reason?: string;
+  user_message?: string;
   elevation_m?: { min: number | null; max: number | null; mean: number | null };
   slope_deg?: { min: number; max: number; mean: number };
   flat_pct?: number;
