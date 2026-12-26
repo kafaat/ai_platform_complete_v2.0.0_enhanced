@@ -47,7 +47,7 @@ LATEST_LEDGER_ROW_SQL = (
     " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
     " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
     " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"
-    " AND (ledger_date < $3 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL)"
+    " AND (ledger_date < $3 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL)"
     " ORDER BY ledger_date DESC LIMIT 1"
 )
 

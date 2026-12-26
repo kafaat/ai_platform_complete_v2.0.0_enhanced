@@ -239,7 +239,7 @@ async def field_water_twin(
                 rows = await conn.fetch(
                     f"SELECT {LEDGER_SELECT_COLS} FROM water_ledger "
                     "WHERE field_id = $1 AND ledger_date <= $3 "
-                    "AND (ledger_date < $3 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL) "
+                    "AND (ledger_date < $3 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) "
                     "ORDER BY ledger_date DESC LIMIT $2",
                     field_id,
                     req.recent_days_window,

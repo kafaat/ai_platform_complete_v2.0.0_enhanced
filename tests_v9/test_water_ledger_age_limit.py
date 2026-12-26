@@ -148,7 +148,8 @@ def test_whoever_reads_the_newest_day_leaves_out_a_mistyped_date():
         re.S,
     )
     figures = (
-        r"COALESCE\((?:wl\.)?depletion_mm, (?:wl\.)?irrigation_mm, (?:wl\.)?rain_mm\) IS NOT NULL"
+        r"COALESCE\((?:wl\.)?depletion_mm, NULLIF\((?:wl\.)?irrigation_mm, 0\),"
+        r" NULLIF\((?:wl\.)?rain_mm, 0\)\) IS NOT NULL"
         r"|(?:AND|WHERE) (?:\w+\.)?depletion_mm IS NOT NULL|et0_mm IS NOT NULL"
     )
     seen, open_ended, cleared_too = 0, [], []
@@ -164,7 +165,8 @@ def test_whoever_reads_the_newest_day_leaves_out_a_mistyped_date():
                 cleared_too.append(path.name)
     assert seen >= 11, "the readers of the newest ledger day are written in another way now"
     assert not open_ended, open_ended
-    # Tomorrow cleared of its figures hides today's balance. Two readers may take it: the bridge asks
+    # Tomorrow cleared of its figures, or whose water was taken back with a zero, hides today's
+    # balance. Two readers may take it: the bridge asks
     # for the day of its proposal, and the other looks for each day's own water, of which it has none.
     assert cleared_too == ["water_decision_bridge.py", "water_ledger_auto.py"], cleared_too
 

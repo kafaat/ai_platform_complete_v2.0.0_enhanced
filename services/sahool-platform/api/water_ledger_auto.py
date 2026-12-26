@@ -296,7 +296,7 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
         chain = await conn.fetch(
             "SELECT ledger_date, depletion_mm, decision FROM water_ledger "
             "WHERE field_id = $1 AND ledger_date <= $3 "
-            "AND (ledger_date < $3 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL) "
+            "AND (ledger_date < $3 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) "
             "ORDER BY ledger_date DESC LIMIT $2",
             field_id,
             LEDGER_CHAIN_WINDOW,
@@ -487,6 +487,21 @@ def starts_itself(row) -> bool:
     return _BOOTSTRAP_NOTE in notes or CALIBRATED_ANCHOR_NOTE in notes or stated_over(row)
 
 
+def _water_after_balance(row) -> list[str]:
+    """The water a person put on a day after they had stated its balance: it is not in the figure,
+    and the next day starts from the figure alone. Rain counts like irrigation; a day's rain that
+    was corrected afterwards does too, as nobody said which amount the balance knew."""
+    from api.water_ledger_inputs import stored_rain_provenance
+
+    names = []
+    if row["irrigation_reported_by"] is not None:
+        names.append(f"irrigation_reported_after_balance:{row['ledger_date']}")
+    stated = (stored_rain_provenance(row) or {}).get("stated_at")
+    if stated and row["rain_mm"] and _dt.datetime.fromisoformat(stated) > row["created_at"]:
+        names.append(f"rain_reported_after_balance:{row['ledger_date']}")
+    return names
+
+
 def ledger_anchor(
     rows, days=None, runs: Mapping | None = None
 ) -> tuple[_dt.date | None, _dt.datetime | None, list[str]]:
@@ -553,8 +568,7 @@ def ledger_anchor(
         elif _legacy_as_applied(row):
             rests = False
         else:
-            if row["irrigation_reported_by"] is not None:
-                missing.append(f"irrigation_reported_after_balance:{day}")
+            missing += _water_after_balance(row)
             if rests:
                 return day, row["created_at"], missing
     return None, None, missing
@@ -718,12 +732,11 @@ class _Balance:
             if day > self.today:
                 continue
             day_ends = self._day_starts(day + _dt.timedelta(days=1))
-            if self._persons(row) and row["irrigation_reported_by"] is not None:
+            if self._persons(row) and (names := _water_after_balance(row)):
                 # Reported after that day's balance, and an entry dated ahead was stated before
                 # the day was over. (The rows since the anchor are in ``missing``.)
-                name = f"irrigation_reported_after_balance:{day}"
-                if not self.followed(day, day_ends) and name not in self.missing:
-                    out.append(name)
+                if not self.followed(day, day_ends):
+                    out += [name for name in names if name not in self.missing]
             elif f"{ENTRY_ORDER_NOT_KEPT}:{day}" in self.missing:
                 continue  # named already
             elif row["irrigation_mm"] and (
@@ -764,6 +777,7 @@ _HOLD_REASON_AR = {
         "الاستنزاف وغيرَ محسوبٍ فيه"
     ),
     "irrigation_reported_after_balance": "سُجِّل ريٌّ ليوم {day} بعد إدخال استنزافه، فهو ليس محسوباً فيه",
+    "rain_reported_after_balance": "سُجِّل مطرُ يوم {day} أو صُحِّح بعد إدخال استنزافه، فقد لا يكون محسوباً فيه",
     "irrigation_reported_not_in_balance": "الريُّ المسجَّل ليوم {day} ليس في الاستنزاف الحاليّ",
     NOT_RECOMPUTED: (
         "تغيّر ماءُ يوم {day} أو رصيدُ يومٍ قبله ولم يُعَد حسابُ يوم {day} عليه. يُعاد في دورة "
@@ -971,7 +985,7 @@ async def resolve_forecast_rain_in_chain(conn, field_id) -> dict | None:
     chain = await conn.fetch(
         "SELECT ledger_date, depletion_mm, decision, created_by, rain_source, rain_mm, taw_mm "
         "FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3 "
-        "AND (ledger_date < $3 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL) "
+        "AND (ledger_date < $3 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) "
         "ORDER BY ledger_date DESC LIMIT $2",
         field_id,
         LEDGER_CHAIN_WINDOW,

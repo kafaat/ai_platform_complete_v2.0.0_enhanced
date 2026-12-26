@@ -1516,6 +1516,44 @@ def test_irrigation_known_to_follow_an_older_balance_has_one_name():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("over", "held"),
+    [
+        ({}, True),
+        ({"rain_mm": 0.0}, False),  # none fell
+        ({"rain_provenance": {"stated_at": "2026-11-05T08:00:00+00:00"}}, False),  # said together
+        ({"rain_provenance": None}, False),  # of an older row nobody kept the time
+        ({"rain_provenance": '{"stated_at": "2026-11-05T19:00:00+00:00"}'}, True),  # jsonb as text
+    ],
+)
+def test_rain_stated_after_a_persons_balance_is_not_in_it(over, held):
+    own = {"created_by": "u1", "decision": None, "rain_mm": 30.0, "rain_source": None}
+    own["rain_provenance"] = {"stated_at": "2026-11-05T19:00:00+00:00"}
+    row = {**_written(_past_day(5, 20.0), _at(5, 8), _at(5, 19)), **own, **over}
+    names = [f"rain_reported_after_balance:{row['ledger_date']}"] if held else []
+    assert _read(row, since=_at(5, 1)).missing == names
+    later = _written(_past_day(6, 9.0), _at(6, 9), created_by="u1", decision=None)
+    assert _read(row, later, since=_at(5, 1)).missing == []  # a new balance ends it
+    assert _read(row, later, since=_at(5, 1)).reports_not_reached() == []
+    # Tomorrow's balance, stated before the day of the rain was over, does not know it either.
+    early = _written(_past_day(6, 9.0), _at(5, 9), created_by="u1", decision=None)
+    assert _read(row, early, since=_at(5, 1)).reports_not_reached() == names
+
+
+@pytest.mark.unit
+def test_every_reason_a_field_is_held_for_has_words():
+    from api.water_ledger_auto import _water_after_balance, hold_in_words
+
+    row = _past_day(5, 20.0, by="u1", reporter="u1")
+    row |= {"created_at": _at(5, 8), "rain_mm": 30.0}
+    row["rain_provenance"] = {"stated_at": "2026-11-05T19:00:00+00:00"}
+    names = _water_after_balance(row)
+    reasons = hold_in_words("f1", "الشرقي", names)["reasons"]
+    assert [reason["code"] for reason in reasons] == [name.split(":")[0] for name in names]
+    assert "ريٌّ" in reasons[0]["text_ar"] and "مطرُ" in reasons[1]["text_ar"]
+
+
+@pytest.mark.unit
 def test_a_persons_balance_on_a_computed_day_is_no_field_capacity_start():
     """The older route left such a day with the worker: its flags stayed, its root zone did not."""
     from api.water_ledger_auto import ledger_anchor

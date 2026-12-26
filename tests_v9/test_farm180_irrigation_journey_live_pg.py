@@ -1764,6 +1764,33 @@ async def _stated(farm, key="A", days_ago=0, **entry):
     await farm.call("operator", "POST", path, {"ledger_date": day, **entry})
 
 
+async def test_rain_stated_after_a_balance_holds_the_field_until_a_new_one(farm):
+    """The next day starts from the balance alone, so rain put on its day later is in no figure."""
+    from api.water_ledger_auto import applied_water_facts
+
+    async def hold():
+        async with farm.jobs_pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", farm.tenant)
+            facts = await applied_water_facts(conn, farm.fields["A"])
+        reasons = (facts["applied_water_hold"] or {"reasons": []})["reasons"]
+        return [(reason["code"], reason["ledger_date"]) for reason in reasons]
+
+    yesterday = (_today() - dt.timedelta(days=1)).isoformat()
+    await farm._planted("DELETE FROM water_ledger WHERE tenant_id = $1::uuid", farm.tenant)
+    await _stated(
+        farm, days_ago=1, depletion_mm=40, rain_mm=5
+    )  # said together: the balance knew it
+    await farm.next_morning()
+    before = (await farm.ledger("A", 0))["depletion_mm"]
+    assert "rain_reported_after_balance" not in {code for code, _day in await hold()}
+    await _stated(farm, days_ago=1, rain_mm=30)
+    await farm.next_morning()
+    assert (await farm.ledger("A", 0))["depletion_mm"] == before  # counted by nobody
+    assert ("rain_reported_after_balance", yesterday) in await hold()
+    await _stated(farm, depletion_mm=20)
+    assert await hold() == []
+
+
 def _named(answer) -> tuple[str, str]:
     """The name of a refusal and its words for a person."""
     assert set(answer["detail"]) >= {"code", "message_ar"}, answer
@@ -1860,6 +1887,25 @@ async def test_a_proposal_runs_only_while_its_ledger_row_is_the_one_it_was_read_
         await _row(farm, f"depletion_mm = NULL, deficit_mm = NULL, {figure} = 60", days_ago=-1)
         await refused("water_ledger_water_ahead")
         await _row(farm, f"{figure} = 0", days_ago=-1)
+    # A dry balance for tomorrow, then rain put on the same day: the balance does not know it.
+    dry = "depletion_mm = 100, deficit_mm = 99, rain_mm = 60, rain_provenance = "
+    dry += "jsonb_build_object('stated_at', now())"
+    await _row(farm, dry, days_ago=-1)
+    await refused("water_ledger_day_held")
+    await _row(
+        farm,
+        "depletion_mm = NULL, deficit_mm = NULL, rain_mm = 0, rain_provenance = NULL",
+        days_ago=-1,
+    )
+    # Water with no balance on a day that is further off is a mistyped date, not tomorrow's water.
+    await farm._planted(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm, created_by,"
+        " created_at, updated_at) SELECT tenant_id, field_id, ledger_date + 2, 60,"
+        " 'farm180-operator', now() - interval '1 day', now() - interval '1 day'"
+        " FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields["A"],
+        _today(),
+    )
     # Zero is how a person takes it back, and it stops nothing: the same request runs below.
     # Could not look is not "unchanged".
     await farm.admin.execute(f'REVOKE SELECT ON water_ledger FROM "{role}"')
