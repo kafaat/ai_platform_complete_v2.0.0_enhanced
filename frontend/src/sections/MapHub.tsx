@@ -527,8 +527,8 @@ function MapHubCore() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [geometryHistory, setGeometryHistory] = useState<Array<{ revision: number; changed_at?: string | null; reason?: string | null; source?: string | null }>>([]);
   const [geometryHistoryBusy, setGeometryHistoryBusy] = useState(false);
-  const [geometryReverting, setGeometryReverting] = useState<ReadonlySet<string | null>>(() => new Set());
-  const geometryRevertBusy = geometryReverting.has(drawingOwnerScope);
+  const [geometryReverting, setGeometryReverting] = useState<ReadonlySet<string>>(() => new Set());
+  const geometryRevertBusy = geometryReverting.has(JSON.stringify([drawingOwnerScope, fieldId]));
 
   const deleteTargetCurrent = fieldDeleteAllowed && deleteTarget !== null && deleteTarget.fieldId === fieldId
     && deleteTarget.scope === deleteScope && deleteTarget.session === auth.token;
@@ -727,12 +727,15 @@ function MapHubCore() {
     if (!ok) return;
     const owner = getAuthScope();
     const mine = () => getAuthScope() === owner;
-    setGeometryReverting((all) => new Set(all).add(owner));
+    const reverting = JSON.stringify([owner, fieldId]);
+    const about = fields.find((f) => f.id === fieldId)?.name ?? fieldId;
+    setGeometryReverting((all) => new Set(all).add(reverting));
     try {
       await kongApi.post(`/api/v1/fields/${fieldId}/geometry/revert/${revision}`);
       if (!mine()) return;
-      toastStore.add('success', '✅ تم استرجاع الحدود', `المراجعة #${revision}`);
+      toastStore.add('success', `✅ تم استرجاع الحدود — ${about}`, `المراجعة #${revision}`);
       await refetch();
+      if (!mine()) return;
       setImageryTs(Date.now());
       const res = await kongApi.get(`/api/v1/fields/${fieldId}/geometry/history?limit=8`);
       // سجلّ هذا الحقل لا يُكتَب على حقلٍ انتقل إليه المستخدم: زرّ الاسترجاع يعمل على المعروض.
@@ -740,11 +743,11 @@ function MapHubCore() {
       setGeometryHistory(Array.isArray(res.data?.revisions) ? res.data.revisions : []);
     } catch (e) {
       if (!mine()) return;
-      toastStore.add('error', 'تعذّر استرجاع الحدود', asApiError(e).message || 'تحقّق من الصلاحيّة أو سجلّ المراجعات.');
+      toastStore.add('error', `تعذّر استرجاع الحدود — ${about}`, asApiError(e).message || 'تحقّق من الصلاحيّة أو سجلّ المراجعات.');
     } finally {
-      setGeometryReverting((all) => new Set([...all].filter((other) => other !== owner)));
+      setGeometryReverting((all) => new Set([...all].filter((other) => other !== reverting)));
     }
-  }, [fieldId, geometryRevertBusy, refetch]);
+  }, [fieldId, fields, geometryRevertBusy, refetch]);
 
 
   // الحقل المختار (يُشتقّ من القائمة + الاختيار المشترك) — مُعرَّف قبل المُعالِجات التي
@@ -1036,12 +1039,14 @@ function MapHubCore() {
         const sleep = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
         let lastStatus = 'planned';
         let transientErrors = 0;
+        let followed = false;
         for (let attempt = 0; attempt < 80; attempt += 1) {
           await sleep(attempt < 6 ? 2500 : 5000);
           if (ended()) return;
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
+            if (ended()) return;
             transientErrors = 0;
           } catch (pollError) {
             transientErrors += 1;
@@ -1068,8 +1073,15 @@ function MapHubCore() {
             } else {
               toastStore.add(lastStatus === 'completed_with_errors' ? 'warning' : 'success', `اكتمل backfill #${runId} — ${fieldName}`, `تمت مزامنة Timeline والبلاطات للحقل.`);
             }
+            followed = true;
             break;
           }
+        }
+        if (!followed) {
+          // Its last "running" would otherwise stand as if someone still asked.
+          const left = `آخر حالة معروفة: ${lastStatus}. توقّفت المتابعة وقد تكتمل التشغيلة لاحقاً؛ أعد فتح الصفحة لرؤية تواريخها.`;
+          showStatus(`backfill #${runId}: ${left}`);
+          toastStore.add('info', `توقّفت متابعة backfill #${runId} — ${fieldName}`, left);
         }
       } else {
         // المسار المتزامن/القديم: إعادة تحميل فورية كافية.

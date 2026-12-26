@@ -40,7 +40,7 @@ sources:
     vertical_datum: EGM2008
     horizontal_crs: EPSG:4326
     source_version: glo30-2021
-    uri: null                 # ملفّ محلّيّ أو s3://sahool-terrain/copernicus-glo30/ عند التزويد
+    uri: null                 # ملفّ على قرص raster-service عند التزويد؛ عنوانٌ بعيد (s3://) يُرفَض
 
   # مصدر 10م موثّق (اختياريّ) — مساحات محدّدة عند التزويد/الترخيص (مثلاً DTM محلّيّ).
   - id: supplied-10m

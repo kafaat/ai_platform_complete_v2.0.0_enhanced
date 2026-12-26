@@ -302,7 +302,7 @@ const nextPerson = async (fakeClock = false) => {
 
 // WebGIS R6 (the owner's patch): a late answer speaks to the person it was asked by, of its own field.
 it.each(['field', 'account'])('a late image result after a change of %s is told to its asker by its field\'s name', async change => {
-  for (const [data, title] of [[{ reused_existing_job: true, status: 'already_ready' }, 'جاهز'], [null, 'تعذّرت المعالجة']] as const) {
+  for (const [data, title] of [[{ reused_existing_job: true, status: 'already_ready' }, 'جاهز'], [{}, 'بدأت المعالجة'], [null, 'تعذّرت المعالجة']] as const) {
     let finish!: () => void;
     answers[pathOf(A.field_id, 'imagery/process-date')] = () => new Promise((done, fail) => {
       finish = () => (data ? done(data) : fail(new Error('late')));
@@ -486,6 +486,69 @@ it('a person\'s image and boundary requests do not hold those of the next', asyn
   fireEvent.click(screen.getByTestId('revert-geometry-4'));
   await act(async () => { restored({}); });
   expect(screen.getByTestId('revert-geometry-4')).toBeDisabled();
+});
+
+it('a boundary request holds its own field until its answer, which names that field', async () => {
+  const history = async () => ({ revisions: [{ revision: 9 }, { revision: 4 }] });
+  for (const { field_id: id } of [A, B]) answers[pathOf(id, 'geometry/history?limit=8')] = history;
+  let restored!: (data: unknown) => void;
+  answers[pathOf(A.field_id, 'geometry/revert/4')] = () => new Promise(done => { restored = done; });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await visit();
+  fireEvent.click(await screen.findByTestId('revert-geometry-4'));
+  await switchTo(B);
+  expect(await screen.findByTestId('revert-geometry-4')).toBeEnabled();
+  await switchTo(A);
+  expect(await screen.findByTestId('revert-geometry-4')).toBeDisabled();
+  await switchTo(B);
+  await act(async () => { restored({}); });
+  expect(titles()).toContain(`تم استرجاع الحدود — ${A.name_ar}`);
+  await switchTo(A);
+  expect(await screen.findByTestId('revert-geometry-4')).toBeEnabled();
+});
+
+it('says that a run was followed no further, not that it still runs', async () => {
+  await visit();
+  const told = vi.spyOn(toastStore, 'add');
+  vi.useFakeTimers();
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+  for (let minute = 0; minute < 8; minute += 1) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  }
+  expect(polls).toHaveLength(80);
+  expect(screen.getByText(/backfill #7/)).toHaveTextContent('توقّفت المتابعة');
+  expect(told).toHaveBeenLastCalledWith('info', `توقّفت متابعة backfill #7 — ${A.name_ar}`, expect.any(String));
+  expect(prepare()).toBeEnabled();
+});
+
+it.each(['a run', 'a boundary'])('asks nothing in the next person\'s name once %s was answered', async what => {
+  const history = pathOf(A.field_id, 'geometry/history?limit=8');
+  answers[history] = async () => ({ revisions: [{ revision: 9 }, { revision: 4 }] });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await visit();
+  let answer!: (data: unknown) => void;
+  if (what === 'a run') {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers[pathOf(A.field_id, 'imagery/backfill/7')] = () => new Promise(done => { answer = done; });
+    fireEvent.click(prepare());
+    await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  } else {
+    answers['/api/v1/fields'] = () => new Promise(done => { answer = () => done(FIELDS); });
+    vi.mocked(kongApi.get).mockImplementation((get => async (path: string) => (
+      path === '/api/v1/fields' ? { data: await answers[path]() } : get(path)
+    ))(vi.mocked(kongApi.get).getMockImplementation()!) as never);
+    fireEvent.click(await screen.findByTestId('revert-geometry-4'));
+  }
+  await waitFor(() => expect(answer).toBeDefined());
+  const late = answer;
+  answers['/api/v1/fields'] = async () => FIELDS;
+  await nextPerson(what === 'a run');
+  const asked = vi.mocked(kongApi.get).mock.calls.length;
+  await act(async () => { late({ status: 'completed' }); });
+  await act(async () => { await Promise.resolve(); });
+  expect(vi.mocked(kongApi.get).mock.calls.slice(asked)).toEqual([]);
 });
 
 it('tells the next person nothing of a preparation accepted late', async () => {

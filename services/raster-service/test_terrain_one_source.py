@@ -252,6 +252,12 @@ def test_a_tile_asks_for_the_sources_once(registry, tmp_path, monkeypatch):
     x, y = tile_render._lonlat_to_tile(*CENTRE, 15)
     assert tt._tile_dem(15, x, y) is not None
     assert len(asked) == 1
+    # Nor again where no source holds the whole tile.
+    asked.clear()
+    registry(fine(dem(tmp_path / "b.tif")))
+    x, y = tile_render._lonlat_to_tile(*CENTRE, 12)
+    assert tt._tile_dem(12, x, y) is not None
+    assert len(asked) == 1
 
 
 def test_a_missing_registry_is_named_as_such(registry, tmp_path, monkeypatch):
