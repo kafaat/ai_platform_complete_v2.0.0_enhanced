@@ -183,6 +183,7 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
         import numpy as np
         import rasterio
         from raster_pixel_processing import _ground_pixel_size_m
+        from tile_render import read_measured
     except ImportError:
         return {"computed": False, "reason": "numpy/rasterio غير متوفّر — يُحسب في التشغيل"}
 
@@ -194,7 +195,7 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
         with rasterio.open(dem_path) as src:
             # masked=True يحترم nodata من بيانات DEM الوصفيّة (مثل -32768/-9999): بدونه
             # يُعامَل الحارس كارتفاعٍ حقيقيّ (isfinite لا يمسكه) فيفسد الإحصاء ويخترع تدرّجاً.
-            dem = src.read(1, masked=True).astype("float32").filled(np.nan)
+            dem = read_measured(src)
             calibrated = dem_calibration(src, dem)
             if isinstance(calibrated, dict):
                 return calibrated
@@ -358,7 +359,9 @@ def compute_field_terrain(
     # صار يُرجِع computed=False (dem-resolution-unavailable) بدل المضيّ بانحدار خاطئ.
     px_x_m = px_y_m = float(pixel_size_m)
     try:
-        with rasterio.open(dem_path) as src:
+        # A thinned read would take the file's own overviews, whose averages may hold its value for
+        # "no data" (one such cell among heights of 100 m gave -2425 m).
+        with rasterio.open(dem_path, OVERVIEW_LEVEL="NONE") as src:
             # قراءة موحَّدة: تصحيح CRS (bbox lon/lat ⇒ src.crs قبل النافذة) + سقف حجم.
             # masked=True يحترم nodata (‑32768/‑9999…): بدونه يُحسَب الحارس كارتفاع حقيقيّ
             # فيفسد min/max/mean ويخترع تدرّجاً هائلاً عند حوافّ الفجوات ⇒ انحدار خاطئ.

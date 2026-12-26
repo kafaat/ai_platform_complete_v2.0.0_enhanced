@@ -61,6 +61,8 @@ def create_date_accumulator(*, display_index, high_quality_clear_pct, min_clear_
     # يُدمَجون أوّلاً: كلٌّ يُكمِل ما ينقص الآخر — ذلك ليس خلطاً لأنّه مشهد واحد — ثمّ يُرتَّب
     # المشهد المدموج مع غيره من جديد (لا ممثِّل بقيمة أبطلها مشهده نفسه).
     scenes_by_date: dict[str, dict] = {}
+    # Scope identity by product as well as day. One scene may be ready for just one layer.
+    scoped_scenes: dict[tuple[str, str | None], dict] = {}
 
     from scene_policy import parse_cloud_cover_pct as _clip_cloud
 
@@ -103,6 +105,9 @@ def create_date_accumulator(*, display_index, high_quality_clear_pct, min_clear_
                 "date": d,
                 "has_cog": False,
                 "indices": set(),
+                "ready_indices": set(),
+                "scene_by_index": {},
+                "provider_scene": None,
                 # عقد سحابة صريح مزدوج القيمة (AOI-CLOUD-CONTRACT):
                 #  • scene_cloud_pct — سحابة المشهد كاملاً من كتالوج STAC.
                 #  • aoi_cloud_pct — السحابة فوق مضلّع الحقل (AOI-clipped)؛ NULL=«لم يُحسب»
@@ -123,56 +128,73 @@ def create_date_accumulator(*, display_index, high_quality_clear_pct, min_clear_
             },
         )
         rec["contributors"] += 1
-        rec["has_cog"] = bool(rec["has_cog"] or has_cog)
+        has_cog = has_cog is True
+        rec["has_cog"] = rec["has_cog"] or has_cog
         if idx:
-            rec["indices"].add(display_index(idx))
-        scenes = scenes_by_date.setdefault(d, {})
+            product = display_index(idx)
+            rec["indices"].add(product)
+            # A ready sibling product can share the same day and scene identifier.
+            if has_cog:
+                rec["ready_indices"].add(product)
         order = rec["contributors"]
         sid = str(scene_id) if scene_id else None
-        # مساهم بلا scene_id لا يُنسَب إلى مشهد غيره: مجموعة خاصّة به.
-        scene = scenes.setdefault(
-            sid if sid is not None else ("", order),
-            {
-                "order": order,
-                "has_cog": False,
-                "scene_cloud_pct": None,
-                "aoi_cloud_pct": None,
-                "scene_id": sid,
-                "acquisition_datetime": None,
-            },
-        )
-        scene["has_cog"] = bool(scene["has_cog"] or has_cog)
-        if aoi_cloud_pct is not None and _clip_cloud(aoi_cloud_pct) is None:
-            scene["invalid_aoi"] = True
-        # المشهد نفسه: نملأ الناقص فقط، ولا نستبدل قيمة معروفة.
-        for key, value in (
-            ("scene_cloud_pct", _clip_cloud(cloud_pct)),
-            ("aoi_cloud_pct", _clip_cloud(aoi_cloud_pct)),
-            ("acquisition_datetime", str(acquisition_datetime) if acquisition_datetime else None),
-        ):
-            if scene[key] is None:
-                scene[key] = value
 
-        best = min(scenes.values(), key=_rank)
-        scene_cloud = best["scene_cloud_pct"]
-        aoi_cloud = best["aoi_cloud_pct"]
-        effective = _effective_cloud(best)
-        rec["scene_cloud_pct"] = scene_cloud
-        rec["cloud_pct"] = scene_cloud  # توافق قديم: scene-level صراحةً
-        rec["aoi_cloud_pct"] = aoi_cloud
-        rec["clear_pct"] = 100.0 - effective if effective is not None else None
-        rec["quality_label"] = (
-            None
-            if effective is None
-            else "high"
-            if rec["clear_pct"] >= high_quality_clear_pct
-            else "medium"
-            if rec["clear_pct"] >= min_clear_pct
-            else "cloudy"
-        )
-        rec["scene_id"] = best["scene_id"]
-        # لا يُستبدَل وقت التقاط مجهول بوقت مشهد آخر ولا بوقت معالجة.
-        rec["acquisition_datetime"] = best["acquisition_datetime"]
+        def merge(scenes):
+            # مساهم بلا scene_id لا يُنسَب إلى مشهد غيره: مجموعة خاصّة به.
+            scene = scenes.setdefault(
+                sid if sid is not None else ("", order),
+                {
+                    "order": order,
+                    "has_cog": False,
+                    "scene_cloud_pct": None,
+                    "aoi_cloud_pct": None,
+                    "scene_id": sid,
+                    "acquisition_datetime": None,
+                },
+            )
+            scene["has_cog"] = bool(scene["has_cog"] or has_cog)
+            if aoi_cloud_pct is not None and _clip_cloud(aoi_cloud_pct) is None:
+                scene["invalid_aoi"] = True
+            # المشهد نفسه: نملأ الناقص فقط، ولا نستبدل قيمة معروفة.
+            for key, value in (
+                ("scene_cloud_pct", _clip_cloud(cloud_pct)),
+                ("aoi_cloud_pct", _clip_cloud(aoi_cloud_pct)),
+                (
+                    "acquisition_datetime",
+                    str(acquisition_datetime) if acquisition_datetime else None,
+                ),
+            ):
+                if scene[key] is None:
+                    scene[key] = value
+
+            best = min(scenes.values(), key=_rank)
+            effective = _effective_cloud(best)
+            clear = 100.0 - effective if effective is not None else None
+            quality = (
+                None
+                if clear is None
+                else "high"
+                if clear >= high_quality_clear_pct
+                else "medium"
+                if clear >= min_clear_pct
+                else "cloudy"
+            )
+            return {
+                "scene_id": best["scene_id"],
+                "acquisition_datetime": best["acquisition_datetime"],
+                "has_cog": best["has_cog"],
+                "cloud_pct": best["scene_cloud_pct"],
+                "scene_cloud_pct": best["scene_cloud_pct"],
+                "aoi_cloud_pct": best["aoi_cloud_pct"],
+                "clear_pct": clear,
+                "quality_label": quality,
+            }
+
+        rec.update(merge(scenes_by_date.setdefault(d, {})))
+        if idx:
+            rec["scene_by_index"][product] = merge(scoped_scenes.setdefault((d, product), {}))
+        elif not has_cog and isinstance(scene_id, str) and scene_id.strip():
+            rec["provider_scene"] = merge(scoped_scenes.setdefault((d, None), {}))
 
     return by_date, _add
 
@@ -185,8 +207,13 @@ def select_available_dates(
     for rec in by_date.values():
         if cutoff is not None and rec["date"] < cutoff:
             continue
-        rec["indices"] = sorted(rec["indices"])
-        dates.append(rec)
+        dates.append(
+            {
+                **rec,
+                "indices": sorted(rec["indices"]),
+                "ready_indices": sorted(rec["ready_indices"]),
+            }
+        )
     dates.sort(key=lambda r: r["date"], reverse=True)
     return dates[:limit]
 

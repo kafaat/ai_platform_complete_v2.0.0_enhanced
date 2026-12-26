@@ -205,7 +205,7 @@ async def list_devices(
         rows = await conn.fetch(
             f"""SELECT device_id, name, type, field_id, status, last_seen_at, firmware_version,
                       (last_seen_at IS NOT NULL
-                       AND last_seen_at > NOW() - make_interval(mins => $1)) AS online,
+                       AND last_seen_at > clock_timestamp() - make_interval(mins => $1)) AS online,
                       CASE WHEN $2 THEN (metadata -> 'installation')::text END AS installation
                FROM iot_devices WHERE {ON_VISIBLE_DEVICE} ORDER BY type, name""",
             _DEVICE_ONLINE_WINDOW_MIN,

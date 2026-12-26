@@ -1410,7 +1410,7 @@ async def field_available_dates(
             _add(
                 row.get("date"),
                 idx=row.get("index_name"),
-                has_cog=row.get("has_cog", True),
+                has_cog=row.get("has_cog", False),
                 cloud_pct=row.get("cloud_pct"),
                 aoi_cloud_pct=row.get("aoi_cloud_pct"),
                 scene_id=row.get("scene_id"),

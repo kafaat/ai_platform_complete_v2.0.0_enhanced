@@ -3132,6 +3132,11 @@ export interface FieldImageryDateOption {
   // FINDING-006: المؤشّرات المتوفّرة لهذا التاريخ (الخادم يُرجِعها) — كي لا يُختار
   // تاريخٌ «جاهز» لمؤشّر غير المؤشّر النشط فتظهر بلاطة شفّافة. تُستعمَل للتصفية.
   indices?: string[];
+  // The ones whose image is ready. Missing only from an older raster-service; empty means none.
+  ready_indices?: string[];
+  // The scene of each product of the day, and the one the provider lists. Missing: older service.
+  scene_by_index?: unknown;
+  provider_scene?: unknown;
   // وقت الالتقاط الحقيقيّ (ISO8601 UTC) من كتالوج STAC حين يتوفّر — لعرض «تاريخ الالتقاط».
   // غيابه (null) ⇒ الواجهة تعرض التاريخ وحده بصدق (acquisition_date تاريخ بلا وقت).
   acquisition_datetime?: string | null;
@@ -3232,6 +3237,11 @@ export const readFieldImageryAvailableDates = (
           quality_label: typeof obj.quality_label === 'string' ? obj.quality_label : null,
           has_cog: Boolean(obj.has_cog ?? obj.ready ?? false),
           scene_id: typeof obj.scene_id === 'string' ? obj.scene_id : null,
+          scene_by_index: obj.scene_by_index,
+          provider_scene: obj.provider_scene,
+          ready_indices: Array.isArray(obj.ready_indices)
+            ? obj.ready_indices.filter((v): v is string => typeof v === 'string')
+            : undefined,
           indices: Array.isArray(obj.indices)
             ? (obj.indices as unknown[]).map((v) => String(v))
             : undefined,
