@@ -6825,7 +6825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a584661fb0ac695a9b3bdeae9d1db1e2799a0b6704bfa439981e8b80db822f05"
+          "content": "377a997a2947ec19f783c6e1e43f69bfd42f123d653744c1b4f9846ca7aa3abf"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
