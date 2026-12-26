@@ -1099,7 +1099,7 @@ async def test_rain_nobody_recorded_is_named_beside_the_anchor(row, unknown):
             await live.row(**row)
         dr, trace = await live.prior()
         assert dr == 57.0
-        start = f"calibrated_start:57.0:10.2:{trace['observation_id']}:"
+        start = f"calibrated_start:57.0:10.2:{trace['observation_id']}@{trace['calibration_id']}:"
         start += trace["day_notes"][0].split(":", 4)[4]
         assert datetime.fromisoformat(start.split(":", 4)[4]) == _at("18:00")
         assert trace["day_notes"] == [start] + ["calibrated_day_rain_unknown"] * unknown

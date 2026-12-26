@@ -190,6 +190,16 @@ def test_a_probe_far_drier_than_booked_is_flagged_for_a_field_check(monkeypatch)
     assert "irrigation_response_less_than_booked" in notes
 
 
+@pytest.mark.parametrize("rmse,compared", [(4.2, True), (7.5, False)])
+def test_the_comparison_ends_at_the_root_zones_whole_water(monkeypatch, rmse, compared):
+    """Twice the error is 50.4 mm, above RAW 45 and under TAW 90; then it is the 90 mm itself."""
+    row = _run(monkeypatch, yesterday_depletion=0.0, calibration={"rmse_vwc_pct": rmse})
+    notes = row["decision"].removeprefix("auto:").split(";")
+    assert "prior_depletion_from_calibrated_sensor" in notes
+    assert ("calibrated_sensor_disagrees_with_balance" in notes) is compared
+    assert any(n.startswith("irrigation_response") for n in notes) is compared
+
+
 def test_a_draft_calibration_leaves_the_carried_balance_alone(monkeypatch):
     row = _run(monkeypatch, yesterday_depletion=10.0, status="draft")
     notes = row["decision"].removeprefix("auto:").split(";")
@@ -1043,10 +1053,8 @@ async def test_an_unreadable_table_across_midnight_costs_no_start_and_hides_no_r
                 day = rows[field][_D1]
                 assert _start(day) == 57.0 and not _stated(day), day["decision"]
                 assert day["depletion_mm"] == before[field][_D1]["depletion_mm"]
-                # A past day's evidence is all but the calibration: without that it is checked.
-                checked = rows is outage and table == "soil_regional_calibrations"
-                assert day["confidence"] == (0.7 if checked else 0.4)
-                assert ("calibrated_sensor_not_checked:" in day["decision"]) is not checked
+                assert day["confidence"] == 0.4
+                assert "calibrated_sensor_not_checked:" in day["decision"]
         # The valve's 30 mm are in no figure of N-1: known at once, unless it is that table.
         assert (_start(outage[soaked][_D1]) is None) is (table != "irrigation_runs")
 
@@ -1217,6 +1225,82 @@ async def test_a_calibration_deleted_during_the_day_says_why_the_start_went(monk
                 rows[field][_D0]["depletion_mm"] + day["etc_mm"], abs=0.011
             )
             assert not _stated(rows[never][_D1])
+
+
+async def test_a_past_start_goes_with_the_approval_of_its_calibration(monkeypatch):
+    """The day is over and is not measured again: its start stands on the stored evidence."""
+    async with _Season(monkeypatch) as w:
+        kept, deleted, revoked = [await w.start() for _ in range(3)]
+        for field in (kept, deleted, revoked):
+            await w.read(field, _clock(_D0, 20))
+        await w.run(_D0)
+        await w.run(_D1)
+        before = await w.rows()
+        table = "soil_regional_calibrations"
+        await w.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", deleted)
+        await w.admin.execute(
+            f"UPDATE {table} SET status = 'rejected' WHERE field_id = $1", revoked
+        )
+        for hour in (6, 12):
+            await w.run(_D2, hour)
+            rows = await w.rows()
+            assert _start(rows[kept][_D1]) == 57.0
+            for field, why in ((deleted, "no_calibration"), (revoked, "calibration_not_approved")):
+                day = rows[field][_D1]
+                assert _stated(day) == [f"{_WITHDRAWN}57.0:{why}"] and _start(day) is None
+                assert day["depletion_mm"] == pytest.approx(
+                    rows[field][_D0]["depletion_mm"] + day["etc_mm"], abs=0.011
+                )
+                assert day["depletion_mm"] != before[field][_D1]["depletion_mm"]
+                assert rows[field][_D2]["depletion_mm"] == pytest.approx(
+                    day["depletion_mm"] + rows[field][_D2]["etc_mm"], abs=0.011
+                )
+
+
+async def test_a_start_stands_on_its_own_calibration_not_on_another_that_covers_the_reading(
+    monkeypatch,
+):
+    """v2 (81.0 mm) made the start; v1 covers the same reading and gives 57.0 mm."""
+    async with _Season(monkeypatch) as w:
+        fields = kept, revoked, deleted, unread = [await w.start() for _ in range(4)]
+        table = "soil_regional_calibrations"
+        for field in fields:
+            await w.admin.execute(
+                f"INSERT INTO {table} (calibration_id, tenant_id, field_id, governorate,"
+                " product_type, status, payload) SELECT 'v2@' || calibration_id, tenant_id,"
+                " field_id, governorate, product_type, status, payload ||"
+                """ '{"intercept": -6.0, "valid_from": "2026-02-01T00:00:00+03:00"}'"""
+                f" FROM {table} WHERE field_id = $1",
+                field,
+            )
+        readings = {field: await w.read(field, _clock(_D0, 20)) for field in fields}
+        await w.run(_D0)
+        await w.run(_D1)
+        assert {_start((await w.rows())[f][_D1]) for f in fields} == {81.0}
+        reject = f"UPDATE {table} SET status = 'rejected' WHERE field_id = $1 AND calibration_id"
+        await w.admin.execute(f"{reject} NOT LIKE 'v2@%'", kept)  # not the one it stands on
+        await w.admin.execute(f"{reject} LIKE 'v2@%'", revoked)
+        await w.admin.execute(
+            f"DELETE FROM {table} WHERE field_id = $1 AND calibration_id LIKE 'v2@%'", deleted
+        )
+        # The reading is gone as well: the calibration still answers for itself.
+        await w.admin.execute(f"{reject} LIKE 'v2@%'", unread)
+        await w.admin.execute(
+            "DELETE FROM soil_observations WHERE observation_id = $1", readings[unread]
+        )
+        await w.run(_D2)
+        rows = await w.rows()
+        assert _start(rows[kept][_D1]) == 81.0 and not _stated(rows[kept][_D1])
+        for field, why in (
+            (revoked, "calibration_not_approved"),
+            (deleted, "no_calibration"),
+            (unread, "calibration_not_approved"),
+        ):
+            day = rows[field][_D1]
+            assert _stated(day) == [f"{_WITHDRAWN}81.0:{why}"] and _start(day) is None
+            assert day["depletion_mm"] == pytest.approx(
+                rows[field][_D0]["depletion_mm"] + day["etc_mm"], abs=0.011
+            )
 
 
 async def test_another_tenants_correction_does_not_withdraw_the_start(monkeypatch):

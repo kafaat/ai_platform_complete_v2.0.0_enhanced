@@ -34,16 +34,19 @@ SELECT_FIELDS = ("from", "relation", "resource", "protocol", "to", "evidence")
 # S5 is actually shrinking: sahool-platform runtime READS/WRITES to the five Decision SoR
 # identities.  These constants are measured on the same 71108f2e S4/S5 cut and can only move
 # through an explicit shrink/adjudication update.
+# Shrunk 2026-12-26 (31 -> 29, two reads fewer): the season water report in ``api/routers/fields.py``
+# takes the harvest from the farm book, not from ``recommendation_outcomes``, and
+# ``api/routers/execution_feedback.py`` no longer reads ``outcome_record``.
 LEGACY_FULL_GRAPH_FREEZE_FINGERPRINT = (
     "34f240e7e3ca33dcdcc3b54dd88e3ce6c9052b4bb540ee3901ad2f3801088c1a"
 )
 FROZEN_RUNTIME_MIGRATION_FINGERPRINT = (
-    "bb8565c7a42368ee57cb01a3b4ec42dec1d2b5c676425b6b62b45df38d7ef7a7"
+    "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec"
 )
 FROZEN_RUNTIME_WRITER_FINGERPRINT = (
     "c6820171e88b4f785d49f88023828bc59fd32a5b260a42d52a1f0d952376786a"
 )
-FROZEN_RUNTIME_COUNTS = {"total": 31, "reads": 25, "writes": 6}
+FROZEN_RUNTIME_COUNTS = {"total": 29, "reads": 23, "writes": 6}
 NON_MIGRATION_WITNESS_FLOOR = {"test_witness_total": 19, "decision_service_total": 24}
 
 

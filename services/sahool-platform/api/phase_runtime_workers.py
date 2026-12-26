@@ -1053,7 +1053,10 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             # balance has days of unbooked use between it and the reading, and
                             # comparing the two would flag a disagreement that is only the gap.
                             drift = balance_disagreement(
-                                prev_depletion, sensor_prior, sensor_trace.get("uncertainty_mm")
+                                prev_depletion,
+                                sensor_prior,
+                                sensor_trace.get("uncertainty_mm"),
+                                taw_mm=zone["taw_mm"],
                             )
                             # SM-07: yesterday was irrigated, so the same comparison is the
                             # soil's response to that water.
