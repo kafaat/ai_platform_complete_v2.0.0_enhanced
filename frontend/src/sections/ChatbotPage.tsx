@@ -211,7 +211,6 @@ interface Msg {
   auditNotPersisted?: string | null;
   approvalsWithheld?: string | null;
   reclamationNote?: string;
-  approvalsWithheld?: string | null;
 }
 
 // ── BotMessage component ─────────────────────────────────────────
@@ -694,7 +693,6 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
         auditNotPersisted: auditNotPersistedText(data.audit_event),
         approvalsWithheld: approvalsWithheldText(data.approvals_withheld),
         reclamationNote: reclamationNote(data, tenantId, turn.body.field_id),
-        approvalsWithheld: approvalsWithheldText(data.approvals_withheld),
         readinessWarnings: Array.isArray(data.ai_context_pack_readiness?.warnings)
           ? data.ai_context_pack_readiness?.warnings
           : [],
