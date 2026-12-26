@@ -17,7 +17,8 @@ import object_store
 import stac_search as stac_search_helpers
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse
-from layer_lookup import grid_from_cog, resolve_field_layer, rvi_from_sar_cog
+from field_series import UNREADABLE
+from layer_lookup import CogReadFailure, grid_from_cog, resolve_field_layer, rvi_from_sar_cog
 from raster_runtime_state import FIELD_LAYERS, JOBS, LAYERS
 from raster_security_context import REQ_TENANT, require_service_token
 from raster_settings import AGENT_TOKEN, EARTH_SEARCH_URL, UPLOAD_DIR
@@ -388,7 +389,12 @@ async def field_indices(
             logger=logger,
             object_store_module=object_store,
         )
-        real = grid_from_cog(layer, idx, date, 16, object_store) if layer is not None else None
+        try:
+            asked = layer and {**layer, "_report_cog_io_failure": True}
+            real = grid_from_cog(asked, idx, date, 16, object_store) if asked else None
+        except CogReadFailure:
+            real = None
+            out.setdefault("unavailable", {})[idx] = UNREADABLE
         if real is None:
             out[idx] = None
             continue
@@ -436,6 +442,8 @@ async def field_indices(
     )
     if out.get("withheld_values") and not out["real_data"]:
         out["note"] = "evidence_insufficient: values withheld (low quality or field coverage)"
+    elif out.get("unavailable") and not out["real_data"]:
+        out["note"] = f"{UNREADABLE}: an image exists and cannot be read"
     else:
         out["note"] = (
             None if out["real_data"] else "لا COG مقصوص للحقل — شغّل /process أوّلاً (لا قيم مخترعة)"

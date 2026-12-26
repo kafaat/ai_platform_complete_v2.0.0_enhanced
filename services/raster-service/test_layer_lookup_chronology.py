@@ -2,6 +2,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import db_persist
+import ndvi_revision
 import pytest
 from layer_lookup import find_field_layer, resolve_field_layer
 
@@ -55,7 +56,8 @@ def test_day_only_uses_database_quality_cloud_creation_order(metadata_a, metadat
     "mem_date,db_date,expected",
     [
         ("2026-10-02T00:30:00+03:00", "2026-10-02", "db"),
-        ("2026-10-01T23:30:00-03:00", "2026-10-01", "mem"),
+        # The store answers with an older day: the newer one in memory was withdrawn there.
+        ("2026-10-01T23:30:00-03:00", "2026-10-01", "db"),
         ("not-a-date", "2026-10-01", "db"),
         ("not-a-date", None, None),
         ("2026-10-01T12:00:00Z", "2026-10-01", "db"),
@@ -89,11 +91,14 @@ async def test_resolve_latest_across_cache_and_database(monkeypatch, mem_date, d
 async def test_date_only_row_compares_against_entire_newest_day(monkeypatch):
     # Selecting a single memory winner first discards the morning asset, which
     # has the highest quality when one candidate has no recorded capture time.
-    morning = asset("2026-10-01T08:00:00Z", quality_score=0.95)
-    evening = asset("2026-10-01T18:00:00Z", quality_score=0.5)
+    morning = asset("2026-10-01T08:00:00Z", quality_score=0.95, cog_url="morning")
+    evening = asset("2026-10-01T18:00:00Z", quality_score=0.5, cog_url="evening")
+    dated = asset("2026-10-01", quality_score=0.8, cog_url="dated")
+    assert pick({"morning": morning, "evening": evening, "dated": dated}) is morning
 
+    # The store ranks its rows itself: a better score in memory does not overrule its choice.
     async def fetch(*args, **kwargs):
-        return asset("2026-10-01", quality_score=0.8)
+        return dated
 
     monkeypatch.setattr(db_persist, "fetch_latest_asset", fetch)
     layers = {"morning": morning, "evening": evening}
@@ -107,7 +112,58 @@ async def test_date_only_row_compares_against_entire_newest_day(monkeypatch):
         object_store_module=SimpleNamespace(exists_locally=lambda _: True),
         logger=None,
     )
-    assert result is morning
+    assert result["cog_url"] == "dated"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("index", ["ndvi", "evi"])
+@pytest.mark.parametrize("day", ["latest", "2026-10-01"])
+async def test_the_store_decides_and_memory_answers_only_when_it_cannot_be_asked(
+    monkeypatch, index, day
+):
+    other = asset("2026-09-01", index="ndre" if index == "ndvi" else "ndvi", asset_status="ready")
+    foreign = asset("2026-10-01", index=index, tenant_id="other", asset_status="ready")
+    older = asset("2026-09-30", index=index, tenant_id="t", asset_status="ready", cog_url="older")
+    mine = asset("2026-10-01", index=index, tenant_id="t", quality_score=99, cog_url="mine")
+    answers, asked = [], []
+
+    async def fetch(*args, **kwargs):
+        asked.append(args[2])
+        answer = answers.pop(0)
+        if answer == "none" and kwargs.get("confirm_absence"):
+            raise ndvi_revision.NoReadyNativeAsset
+        return answer if isinstance(answer, dict) else None
+
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", fetch)
+    layers = {"mine": mine, "older": older, "other": other, "foreign": foreign}
+    by_field = {"F": list(layers)}
+
+    async def resolve():
+        return await resolve_field_layer(
+            "F",
+            index,
+            day,
+            layers=layers,
+            field_layers=by_field,
+            tenant_getter=lambda: "t",
+            object_store_module=SimpleNamespace(exists_locally=lambda uri: uri != "gone"),
+            logger=None,
+        )
+
+    row = asset("2026-10-01", index=index, quality_score=1, asset_status="ready", cog_url="mine")
+    answers[:] = [row, None, {**row, "cog_url": "new"}, {**row, "cog_url": "gone"}, "none", None]
+    assert await resolve() is mine, "the store names this very file"
+    assert await resolve() is mine, "the store could not be asked"
+    assert (await resolve())["cog_url"] == "new"
+    gone = await resolve()
+    assert (gone["cog_url"], gone["image_unreadable"]) == ("gone", True)
+    assert await resolve() is None, "none is an answer"
+    left = await resolve()
+    # Withdrawn copies stay withdrawn; a question about one day says nothing of the others.
+    assert mine["asset_status"] == "stale" and left is None
+    assert older["asset_status"] == ("stale" if day == "latest" else "ready")
+    assert other["asset_status"] == foreign["asset_status"] == "ready"
+    assert len(asked) == 6
 
 
 @pytest.mark.parametrize(

@@ -256,18 +256,25 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
     None would read as a day without a measurement.
 
     A predecessor's answer is marked ``successor_unreadable`` for every caller, however the
-    predecessor was found: it may be shown, and nothing may be decided on it.
+    predecessor was found: it may be shown, and nothing may be decided on it. With none to stand in,
+    the layer returned says ``image_unreadable``: not the same as a day without a measurement.
     """
-    if required:
-        layer = {**layer, "_report_cog_io_failure": True}
-    if not layer.get("signed_ndvi_verified"):
-        return layer, _as_found(layer, await run_raster_io(reader, layer, index, date, grid))
-    try:
-        result = await run_raster_io(
-            reader, {**layer, "_report_cog_io_failure": True}, index, date, grid
+
+    async def read(source):
+        return await run_raster_io(
+            reader, {**source, "_report_cog_io_failure": True}, index, date, grid
         )
+
+    try:
+        result = await read(layer)
+        layer.pop("image_unreadable", None)
         return layer, _as_found(layer, result)  # A decoded NoData raster remains NoData.
     except layer_lookup.CogReadFailure as unread:
+        if not layer.get("signed_ndvi_verified"):
+            if required:
+                raise
+            layer["image_unreadable"] = True
+            return layer, None
         prior = await layer_lookup.rehydrate_field_layer_from_db(
             field_id,
             "ndvi",
@@ -283,13 +290,26 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
         if prior is None:
             if required:
                 raise
+            layer["image_unreadable"] = True
             return layer, None
-        if required:
-            prior = {**prior, "_report_cog_io_failure": True}
-        result = await run_raster_io(reader, prior, index, date, grid)
+        try:
+            result = await read(prior)
+        except layer_lookup.CogReadFailure:
+            if required:
+                raise
+            layer["image_unreadable"] = prior["image_unreadable"] = True
+            return layer, None
         if required and result is None:
             raise layer_lookup.CogReadFailure(str(unread)) from unread
         return prior, result and as_replaced(result)
+
+
+def image_unreadable(field_id: str, index: str, day: str) -> bool:
+    """Whether the last reading of this day's image, for this tenant, failed."""
+    layer = layer_lookup.find_field_layer(
+        _layers, _field_layers, field_id, index, day, tenant_id=_REQ_TENANT.get()
+    )
+    return bool(layer and layer.get("image_unreadable"))
 
 
 async def _real_field_grid(

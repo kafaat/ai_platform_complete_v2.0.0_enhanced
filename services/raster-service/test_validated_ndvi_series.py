@@ -265,7 +265,8 @@ async def test_a_failed_lookup_is_told_only_to_who_asked(monkeypatch):
         }
 
     monkeypatch.setattr(db_persist, "fetch_latest_asset", once)
-    assert await restore() is None
+    unread = await restore()
+    assert (unread["cog_url"], unread["image_unreadable"]) == ("file:///nowhere/gone.tif", True)
     assert [bool(kw.get("unreadable_signed_uri")) for kw in asked] == [False, True]
     # Whoever must know gets the image named, for the reader to say that it is gone.
     assert (await restore(required=True))["cog_url"] == "file:///nowhere/gone.tif"

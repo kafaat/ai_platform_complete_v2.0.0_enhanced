@@ -78,7 +78,11 @@ async def read_points(field_id, index, days, grid, latest, read, validated, befo
         nonlocal rejected, newest
         if not validated:
             real = await read(field_id, index, day, grid)
-            return None if real is None else raster_field_runtime._timeseries_point(real, day)
+            if real is not None:
+                return raster_field_runtime._timeseries_point(real, day)
+            if raster_field_runtime.image_unreadable(field_id, index, day):
+                unreadable.append(day)
+            return None
         try:
             real = await read(field_id, index, day, grid, required=True)
         except ConnectionError as e:
@@ -106,14 +110,29 @@ async def read_points(field_id, index, days, grid, latest, read, validated, befo
     if validated:
         days, latest = sorted(days), latest or len(days)
     points = await rhp.latest_points(days, point_of, latest)
-    if unreadable and not points:
+    if validated and unreadable and not points:
         raise HTTPException(503, UNREADABLE)
     return points, rejected, {"unreadable_dates": unreadable[::-1]} if unreadable else {}
 
 
-def why_unavailable(real: dict | None) -> str:
-    replaced = real and real.get("successor_unreadable")
-    return UNREADABLE if replaced else "product_quality_unavailable"
+def why_unavailable(real: dict | None, layer: dict) -> str:
+    unread = layer.get("image_unreadable") if real is None else real.get("successor_unreadable")
+    return UNREADABLE if unread else "product_quality_unavailable"
+
+
+def no_grid(layer: dict | None) -> dict:
+    """What a refused grid says: there is no image, or there is one that cannot be read."""
+    if layer and layer.get("image_unreadable"):
+        return {"code": "RASTER_GRID_READ_FAILED", "message": "تعذرت قراءة شبكة المؤشر الحقيقية"}
+    return {
+        "code": "RASTER_INDICATOR_PRODUCT_UNAVAILABLE",
+        "message": "لا توجد شبكة مؤشر حقيقية موثقة لهذا الحقل/التاريخ",
+    }
+
+
+def unread_dates(field_id: str, index: str, missing: list[str]) -> dict:
+    days = [d for d in missing if raster_field_runtime.image_unreadable(field_id, index, d)]
+    return {"unreadable_dates": days} if days else {}
 
 
 def validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:

@@ -888,6 +888,7 @@ async def field_indicator_grid(
 
     يجب وجود COG حقيقي مقصوص للحقل. عند غياب المنتج المرصود أو تعذّر قراءته
     يفشل المسار مغلقاً بـ424؛ لا تُنشأ شبكة تركيبية في أي مسار serving إنتاجي.
+    والرمز يفرّق بين غياب الصورة وصورةٍ قائمةٍ تعذّرت قراءتها (field_series.no_grid).
     """
     await _require_field_tenant(field_id)  # تفويض: ملكيّة الحقل (ذاكرة + جدول fields)
 
@@ -895,8 +896,7 @@ async def field_indicator_grid(
     out_index = _display_index(index)
     index = _normalize_index(index)
 
-    layer = await _resolve_field_layer(field_id, index, date)
-    if layer is not None:
+    if (layer := await _resolve_field_layer(field_id, index, date)) is not None:
         _, real = await read_resolved_grid(layer, field_id, out_index, date, grid, _grid_from_cog)
         if real is not None:
             return real
@@ -904,8 +904,7 @@ async def field_indicator_grid(
     raise HTTPException(
         424,
         detail={
-            "code": "RASTER_INDICATOR_PRODUCT_UNAVAILABLE",
-            "message": "لا توجد شبكة مؤشر حقيقية موثقة لهذا الحقل/التاريخ",
+            **field_series.no_grid(layer),
             "field_id": field_id,
             "index": out_index,
             "date": date,
@@ -957,7 +956,7 @@ async def field_indicator_observation_bundle(
             layer, field_id, _display_index(public_name), date, grid, _grid_from_cog
         )
         if (product := eligible_observation_product(result)) is None:
-            unavailable[public_name] = field_series.why_unavailable(result)
+            unavailable[public_name] = field_series.why_unavailable(result, layer)
             continue
         observations[public_name] = result
         provenance = product.get("provenance") or {}
@@ -1037,7 +1036,7 @@ async def field_pixel_value(
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, "rasterio غير متوفر لقراءة قيمة البكسل") from e
     path = object_store.to_gdal_path(layer.get("cog_url") or layer.get("raster_url") or "")
-    if not path:
+    if not path or layer.get("image_unreadable"):
         raise HTTPException(404, "مصدر COG غير موجود")
     try:
         value = await run_raster_io(_read_index_pixel, path, lon, lat)  # R9؛ None = nodata/مقنَّع
@@ -1171,6 +1170,7 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
             "real_data": False,
             "available": False,
             "missing_dates": missing,
+            **field_series.unread_dates(field_id, _normalize_index(req.index), missing),
             "note": "لا COG مقصوص للحقل لأحد التاريخين — شغّل /process أوّلاً "
             "(لا تغيّر مُفبرَك من بيانات غير متوفّرة)",
         }
@@ -1257,7 +1257,7 @@ async def field_timeseries(
     )
     if not points:
         archived = window["archived_dates"] if window else 0
-        return rhp.no_series(field_id, out_index, dates_list, archived, rejected)
+        return rhp.no_series(field_id, out_index, dates_list, archived, rejected) | gaps
 
     import time_series as ts
 

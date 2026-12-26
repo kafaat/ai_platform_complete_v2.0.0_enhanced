@@ -58,8 +58,8 @@ async def means(field):
     )
 
 
-async def grid(field):
-    return await fields.field_indicator_grid(field, index="ndvi", date=DAY, grid=16)
+async def grid(field, day=DAY):
+    return await fields.field_indicator_grid(field, index="ndvi", date=day, grid=16)
 
 
 async def pixel(field):
@@ -109,11 +109,70 @@ async def check(field, neighbour, how):
     assert marks == {OLDEST: None, OLDER: None, DAY: True}
 
 
+def made_here(field, **changes):
+    """This worker's own copy of the day's image, ranked above whatever the store says."""
+    (row,) = [
+        layer
+        for key in runtime._field_layers[field]
+        if (layer := runtime._layers[key]).get("asset_status") == "ready"
+        and layer["acquisition_date"] == DAY
+        and key.startswith("db_")
+    ]
+    runtime._layers["replaced-job"] = dict(row) | dict(quality_score=99.0) | changes
+    if "replaced-job" not in runtime._field_layers[field]:
+        runtime._field_layers[field].append("replaced-job")
+
+
+async def refusal(asked, status, code):
+    with pytest.raises(HTTPException) as exc:
+        await asked
+    assert exc.value.status_code == status
+    detail = exc.value.detail
+    assert (detail["code"] if isinstance(detail, dict) else detail) == code
+
+
+async def named_unreadable(field, how="missing"):
+    """The store names an image of DAY that this host cannot read, and nothing may stand in."""
+    for day in (DAY, "latest"):
+        await refusal(prescription(field, day), 424, "RASTER_GRID_READ_FAILED")
+        await refusal(grid(field, day), 424, "RASTER_GRID_READ_FAILED")
+    answer = await bundle(field)
+    assert (answer["observations"], answer["unavailable"]) == ({}, {"ndvi": UNREADABLE})
+    answer = await means(field)
+    assert (answer["ndvi"], answer["unavailable"]) == (None, {"ndvi": UNREADABLE})
+    assert UNREADABLE in answer["note"]
+    answer = await change(field, OLDER, DAY)
+    assert (answer["available"], answer["unreadable_dates"]) == (False, [DAY])
+    if how == "missing":
+        await refusal(pixel(field), 404, "مصدر COG غير موجود")
+    answer = await series(field)
+    assert [p["datetime"] for p in answer["points"]] == [OLDEST, OLDER]
+    assert answer["unreadable_dates"] == [DAY]
+    answer = await series(field, dates=DAY)
+    assert (answer["available"], answer["unreadable_dates"]) == (False, [DAY])
+    await refusal(series(field, latest=1, validated_ndvi=True), 503, UNREADABLE)
+
+
+async def withdrawn(field):
+    """The store answers that DAY has no image: an older day is the latest, and DAY has none."""
+    await refusal(prescription(field, DAY), 424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE")
+    await refusal(grid(field), 424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE")
+    assert (await grid(field, "latest"))["date"] == OLDER
+    assert (await prescription(field, "latest"))["date"] == OLDER
+    assert (await means(field))["ndvi"] == pytest.approx(0.3)
+    answer = await series(field)
+    assert [p["datetime"] for p in answer["points"]] == [OLDEST, OLDER]
+    assert "unreadable_dates" not in answer
+    (point,) = (await series(field, latest=1, validated_ndvi=True))["points"]
+    assert point["datetime"] == OLDER
+
+
 async def healthy(field, mean):
     """The same day once its newest image can be read again."""
-    assert (await prescription(field, DAY))["real_data"] is True
-    shown = await grid(field)
-    assert shown["stats"]["mean"] == pytest.approx(mean) and "successor_unreadable" not in shown
+    for day in (DAY, "latest"):
+        assert (await prescription(field, day))["real_data"] is True
+        shown = await grid(field, day)
+        assert shown["stats"]["mean"] == pytest.approx(mean) and "successor_unreadable" not in shown
     (point,) = (await series(field, latest=1, validated_ndvi=True))["points"]
     assert (point["datetime"], point["mean"]) == (DAY, pytest.approx(mean))
     assert "successor_unreadable" not in point
@@ -177,6 +236,8 @@ def store(service, monkeypatch, tmp_path):
             for row in rows.get((field, day), ()):
                 if row["cog_url"] != unreadable_signed_uri:
                     return dict(row)
+        if kw.get("confirm_absence"):
+            raise ndvi_revision.NoReadyNativeAsset
         return None
 
     async def dates(field, index, **kw):
@@ -290,6 +351,66 @@ def test_a_version_published_by_another_worker_is_asked_for(store, earlier):
         assert (await grid(field))["successor_unreadable"] is True
         store.withdraw(field, DAY)  # the earlier version is the day's own again
         await healthy(field, 0.4)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("producer", ["legacy", "signed", "another"])
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+def test_a_copy_in_memory_answers_only_while_the_store_names_its_file(store, how, producer):
+    """A reprocess points the day at a new file; the copy this worker made of the old one stays."""
+    kind = dict(
+        signed=producer == "signed", algorithm="another/1" if producer == "another" else None
+    )
+
+    async def run():
+        field = "replaced-again"
+        store(field, OLDEST, 0.2, "oldest")
+        store(field, OLDER, 0.3, "older")
+        store(field, DAY, 0.4, "first", **kind)
+        await healthy(field, 0.4)
+        made_here(field)
+        store.withdraw(field, DAY)
+        path = store(field, DAY, 0.6, "second", **kind)
+        await healthy(field, 0.6)
+        spoil(path, how)
+        await named_unreadable(field, how)
+        # Nor does the old value come back while the store is down. TEST_ONLY
+        store.down.append(True)
+        for day in (DAY, "latest"):
+            await refusal(prescription(field, day), 424, "RASTER_GRID_READ_FAILED")
+        # Once the file is there again it is simply read, still without the store. TEST_ONLY
+        files._write(path, 0.7)
+        assert (await grid(field))["stats"]["mean"] == pytest.approx(0.7)
+        assert (await pixel(field))["value"] == pytest.approx(0.7)
+        store.down.clear()
+        await healthy(field, 0.7)
+        made_here(field)
+        store.withdraw(field, DAY)
+        assert (await grid(field, "latest"))["date"] == OLDER
+        store.down.append(
+            True
+        )  # what "latest" has taught this worker outlasts the store. TEST_ONLY
+        assert (await grid(field, "latest"))["date"] == OLDER
+        store.down.clear()
+        await withdrawn(field)
+        store.down.append(True)
+        for asked in (prescription(field, DAY), grid(field)):
+            await refusal(asked, 424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("earlier", ["legacy", "signed", "another"])
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+def test_with_no_version_left_to_read_the_day_is_named_unreadable(store, how, earlier):
+    async def run():
+        field = "replaced-both"
+        newest = fill(store, field, "replaced-g", earlier)
+        await healthy(field, 0.6)
+        spoil(newest, how)
+        spoil(newest.with_name(f"{field}-replaced.tif"), how)
+        await named_unreadable(field, how)
 
     asyncio.run(run())
 

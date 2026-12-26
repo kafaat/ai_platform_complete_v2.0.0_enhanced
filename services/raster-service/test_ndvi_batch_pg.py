@@ -560,9 +560,7 @@ def test_prepared_figures_follow_the_owner_the_boundary_and_the_image(tmp_path, 
     asyncio.run(run())
 
 
-@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
-@pytest.mark.parametrize("how", ["corrupt", "missing"])
-def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, monkeypatch, how):
+def _with_versions(tmp_path, monkeypatch, steps):
     """The store's own choice of versions, as the restricted role; the checks of the unit case."""
     import json
 
@@ -583,11 +581,10 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
         conn = await asyncpg.connect(DSN)
         scope = security.REQ_TENANT.set(tenant)
 
-        async def add(fid, day, value, name, signed=False):
+        async def add(fid, day, value, name, algorithm=ndvi_revision.LEGACY_NATIVE):
             path = tmp_path / f"{fid}-{name}.tif"
             files._write(path, value)
             scene = "cdse:sh:" + day.replace("-", "")
-            algorithm = ndvi_revision.SIGNED_NATIVE if signed else ndvi_revision.LEGACY_NATIVE
             mask = "cdse-native-scl-datamask/2"
             receipt = {
                 "scene_id": scene,
@@ -630,19 +627,10 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
                     fid,
                     tenant,
                 )
-            for day, value, name in (
-                (replaced.OLDEST, 0.2, "oldest"),
-                (replaced.OLDER, 0.3, "older"),
-                (replaced.DAY, 0.4, "replaced"),
-            ):
-                await add(field, day, value, name)
+            await add(field, replaced.OLDEST, 0.2, "oldest")
+            await add(field, replaced.OLDER, 0.3, "older")
             await add(neighbour, replaced.DAY, 0.25, "own")
-            newest = await add(field, replaced.DAY, 0.6, "newest", signed=True)
-            await replaced.healthy(field, 0.6)
-            replaced.spoil(newest, how)
-            await replaced.check(field, neighbour, how)
-            files._write(newest, 0.7)
-            await replaced.healthy(field, 0.7)
+            await steps(conn, add, field, neighbour)
         finally:
             security.REQ_TENANT.reset(scope)
             for fid in (field, neighbour):
@@ -653,3 +641,58 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
             await conn.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, monkeypatch, how):
+    import test_cache_qualification as files
+    import test_replaced_image as replaced
+
+    async def steps(conn, add, field, neighbour):
+        await add(field, replaced.DAY, 0.4, "replaced")
+        newest = await add(field, replaced.DAY, 0.6, "newest", ndvi_revision.SIGNED_NATIVE)
+        await replaced.healthy(field, 0.6)
+        replaced.spoil(newest, how)
+        await replaced.check(field, neighbour, how)
+        files._write(newest, 0.7)
+        await replaced.healthy(field, 0.7)
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+@pytest.mark.parametrize(
+    "algorithm",
+    [ndvi_revision.LEGACY_NATIVE, ndvi_revision.SIGNED_NATIVE, "another-producer/1"],
+)
+def test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file(
+    tmp_path, monkeypatch, algorithm, how
+):
+    """The row is pointed at a new file, as a reprocess does it, then withdrawn."""
+    import test_cache_qualification as files
+    import test_replaced_image as replaced
+
+    async def steps(conn, add, field, neighbour):
+        await add(field, replaced.DAY, 0.4, "first", algorithm)
+        await replaced.healthy(field, 0.4)
+        replaced.made_here(field)
+        path = tmp_path / "rewritten.tif"
+        files._write(path, 0.6)
+        change = """UPDATE raster_assets SET cog_uri=$2::text, provenance=
+            jsonb_set(provenance,'{current_cog_uri}',to_jsonb($2::text))
+            WHERE field_id=$1 AND acquisition_date=$3"""
+        day = datetime.fromisoformat(replaced.DAY).date()
+        assert await conn.execute(change, field, path.as_uri(), day) == "UPDATE 1"
+        await replaced.healthy(field, 0.6)
+        replaced.spoil(path, how)
+        await replaced.named_unreadable(field, how)
+        files._write(path, 0.7)
+        await replaced.healthy(field, 0.7)
+        replaced.made_here(field)
+        withdraw = "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1 AND cog_uri=$2"
+        assert await conn.execute(withdraw, field, path.as_uri()) == "UPDATE 1"
+        await replaced.withdrawn(field)
+
+    _with_versions(tmp_path, monkeypatch, steps)
