@@ -11820,3 +11820,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **نموذجٌ بإسقاطٍ متريّ (UTM):** السطحُ يحمل موضعَ أوّل نقطةٍ وخطوتَي الشرق والجنوب بالدرجات (`lonlat`)، ولا يحملها إن أخطأت عُشرَ خطوة (`services/raster-service/terrain_analysis.py`).
 - **الشاهد:** `services/sahool-platform/tests/test_device_installation_positions.py` · `tests_v9/test_farm_scope_remaining_live_pg.py` على PostgreSQL · `frontend/src/components/maphub/terrainDevice.test.ts` · `frontend/e2e/terrain-surface.spec.ts`.
 - **يبقى:** لا مسارَ ولا شاشةَ تكتب السجلّ، فالكتابةُ على القاعدة وحدها. ولا يُشترَط فيه تاريخُ المسح ولا دقّتُه ولا اسمُ المسّاح ولا حدٌّ أعلى للارتفاع، ولا تُعرَض. ولا علامةَ على نموذجٍ لا يعلن وحدة ارتفاعه (GLO-30)، ولا لجهازٍ على حافّة الحقل خارج مراكز الخلايا. وتغيّرُ الحدّ يصل العلامةَ خلال دقيقة ما دامت القراءةُ تنجح، ومن سُحبت صلاحيّتُه (401/403) تُمحى أجهزتُه من الشاشة، وعند عطلٍ آخر يبقى آخرُ ما قُرئ.
+
+## RASTER-DEM-VRT-SOURCE-OVERVIEWS-01 — نموذجُ ارتفاعٍ من نوع VRT يأخذ النسخَ المصغّرة لملفّه المصدر
+
+- **الحالة:** open — أولويّة منخفضة.
+- **العطل:** `OVERVIEW_LEVEL="NONE"` في `terrain_analysis.py` و`terrain_render.py` يمنع نسخَ الملفّ نفسه، ولا يبلغ مصدرَ VRT. حقلٌ أو بلاطةٌ أوسع من 2048 خليّة فوق VRT لملفٍّ بنسخٍ مصغّرة متوسّطة تحوي «لا بيانات» يأخذ متوسّطاتها ارتفاعات (قِيس −1063 م).
+- **المصدر:** المراجعة المستقلّة لـ#2133 على 2074a04ad.
+- **الأثر:** لا يقع مع ملفّ GeoTIFF واحد، وهو الشكل المُعَدّ الآن (`FIELD_DEM_PATH`).

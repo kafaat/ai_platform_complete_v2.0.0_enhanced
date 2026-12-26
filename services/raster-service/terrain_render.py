@@ -58,6 +58,33 @@ def tile_lonlat_bounds(z: int, x: int, y: int) -> list[float]:
     return [math.degrees(west), lat(south), math.degrees(east), lat(north)]
 
 
+def _tile_cells(src, minx, miny, maxx, maxy):
+    """The measured cells of ``src`` under a Web Mercator tile and their transform, or ``None``.
+
+    What was not measured is taken out before the warp: GDAL's asks neither the file's mask nor
+    whether a value is a number, and compares "no data" after rounding to float32."""
+    from rasterio import Affine
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import Window
+    from tile_render import MAX_READ_DIM, TILE_SIZE, read_measured
+
+    left, bottom, right, top = transform_bounds("EPSG:3857", src.crs, minx, miny, maxx, maxy)
+    at = [~src.transform * (u, v) for u in (left, right) for v in (bottom, top)]
+    spans = []
+    for along, size in zip(zip(*at, strict=True), (src.width, src.height), strict=True):
+        # Two tile pixels more on each side, for the interpolation at the seams.
+        pad = max(2.0, 2 * (max(along) - min(along)) / TILE_SIZE)
+        first = max(0, math.floor(min(along) - pad))
+        last = min(size, math.ceil(max(along) + pad))
+        if last <= first:
+            return None
+        spans.append((first, last - first, min(last - first, MAX_READ_DIM)))
+    (col, width, across), (row, height, down) = spans
+    window = Window(col, row, width, height)
+    cells = read_measured(src, window=window, out_shape=(down, across))
+    return cells, src.window_transform(window) * Affine.scale(width / across, height / down)
+
+
 def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
     """يُعيد إسقاط نافذة DEM إلى مصفوفة 256×256 في EPSG:3857 لبلاطة (z/x/y).
 
@@ -69,7 +96,7 @@ def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
         import numpy as np
         import rasterio
         from rasterio.transform import from_bounds
-        from rasterio.warp import Resampling, reproject, transform_bounds
+        from rasterio.warp import Resampling, reproject
     except Exception:  # noqa: BLE001 — مكتبات غير متوفّرة ⇒ شفّاف صادق
         return None
 
@@ -85,24 +112,21 @@ def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
     dst_crs = "EPSG:3857"
     dst_transform = from_bounds(minx, miny, maxx, maxy, TILE_SIZE, TILE_SIZE)
     try:
-        with rasterio.open(dem_path) as src:
-            src_nodata = src.nodata
-            try:
-                cb = transform_bounds(src.crs, dst_crs, *src.bounds)
-                if cb[2] < minx or cb[0] > maxx or cb[3] < miny or cb[1] > maxy:
-                    return None  # لا تقاطع ⇒ شفّاف
-            except Exception:  # noqa: BLE001 — تعذّر الفحص ⇒ تابع
-                pass
+        with rasterio.open(dem_path, OVERVIEW_LEVEL="NONE") as src:
+            got = _tile_cells(src, minx, miny, maxx, maxy)
+            if got is None:
+                return None  # لا تقاطع ⇒ شفّاف
+            cells, cells_transform = got
             dst = np.full((TILE_SIZE, TILE_SIZE), np.nan, dtype="float32")
             reproject(
-                source=rasterio.band(src, 1),
+                source=cells,
                 destination=dst,
-                src_transform=src.transform,
+                src_transform=cells_transform,
                 src_crs=src.crs,
                 dst_transform=dst_transform,
                 dst_crs=dst_crs,
                 resampling=Resampling.bilinear,  # الارتفاع سلس ⇒ ثنائيّ الخطّيّة أنعم من nearest
-                src_nodata=src_nodata,
+                src_nodata=np.nan,
                 dst_nodata=np.nan,
             )
             calibrated = dem_calibration(src, dst)

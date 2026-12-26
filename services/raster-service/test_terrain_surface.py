@@ -605,3 +605,32 @@ def test_the_no_data_value_is_compared_before_the_heights_are_rounded(tmp_path):
     with rasterio.open(path) as ds:
         read = tile_render.read_measured(ds)
     assert np.isnan(read[1, 1]) and np.isfinite(read).sum() == 15
+
+
+def test_the_sea_is_a_height_and_a_cell_the_mask_leaves_out_is_none(tmp_path):
+    heights = np.zeros((30, 30))
+    heights[:, 15:] = 5.0
+    heights[10, 10] = 9000.0
+    path, ring = model(tmp_path / "d.tif", heights, unit="metre")
+    valid = np.where(heights == 9000.0, 0, 255).astype("uint8")
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(path, "r+") as ds:
+        ds.write_mask(valid)
+    seen = ask(path, ring)["elevation_m"]
+    assert (seen["min"], seen["max"]) == (0.0, 5.0)
+
+
+def test_a_map_of_the_soil_is_read_as_before(tmp_path):
+    """The rule for heights does not change what a soil map shows."""
+    path, _ = model(tmp_path / "s.tif", np.full((60, 60), 100.0))
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(path, "r+") as ds:
+        ds.nodata = -9999.0
+        values = ds.read(1)
+        values[31, 31] = -9999.0
+        ds.write(values, 1)
+        ds.write_mask(np.full(values.shape, 255, dtype="uint8"))
+    with rasterio.open(path) as ds:
+        box = rasterio.warp.transform_bounds(ds.crs, "EPSG:4326", *ds.bounds)
+        soil = tile_render.read_field_window(ds, box)[0]
+        height = tile_render.read_field_window(ds, box, cells=True)[0]
+    assert np.nanmin(soil) == -9999.0  # the file's own mask answers for a soil map
+    assert np.nanmin(height) == 100.0
