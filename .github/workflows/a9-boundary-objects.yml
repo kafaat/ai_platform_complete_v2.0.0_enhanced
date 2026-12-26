@@ -1,0 +1,33 @@
+name: A9 verify field geometry audit object
+on:
+  push:
+    branches: [codex/a9-objects-geometry-51461063]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.created && github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 51455e8da3390a44fe039e341a2b261b27df6c07
+          persist-credentials: false
+      - name: Verify the single audit patch and blob
+        run: |
+          set -euo pipefail
+          echo "2c1228db65dd42da6b774afaa0c46f935f0e56eccd0acccdea4d33091dc6403c  transfer/geometry-audit.patch" | sha256sum -c
+          git apply --index --whitespace=nowarn transfer/geometry-audit.patch
+          test "$(git diff --cached --name-only)" = "execution-audit/generated/execution_dependency_audit.json"
+          test "$(git hash-object execution-audit/generated/execution_dependency_audit.json)" = "074fb346e080c675271806f77068934d7c42b76c"
+      - name: Store only the verified blob
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          actual=$(base64 -w0 execution-audit/generated/execution_dependency_audit.json | jq -Rs '{encoding:"base64",content:.}' | gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq .sha)
+          test "$actual" = "074fb346e080c675271806f77068934d7c42b76c"
+          echo "$actual"
