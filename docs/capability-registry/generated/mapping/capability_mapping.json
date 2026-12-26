@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8457,
+    "files_scanned": 8460,
     "files_by_kind": {
       "backend": 1365,
       "database": 429,
       "governance": 92,
       "mobile": 431,
       "other": 2376,
-      "tests": 3107,
+      "tests": 3110,
       "web": 657
     },
-    "unmapped_artifacts": 3985,
+    "unmapped_artifacts": 3987,
     "ambiguous_artifacts": 325,
     "files_by_reading": {
-      "python_functional": 4681,
+      "python_functional": 4684,
       "raw": 3776
     },
-    "test_dependency_files": 2431,
-    "test_dependency_edges": 8342,
-    "test_dependency_bounded_files": 1394,
+    "test_dependency_files": 2434,
+    "test_dependency_edges": 8349,
+    "test_dependency_bounded_files": 1397,
     "test_dependency_unresolved_relations": 27
   },
   "capabilities": [
@@ -25952,6 +25952,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_stale_ndvi_confidence.py",
+          "score": 16,
+          "signals": [
+            "path:NDVI",
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_vegetation_raster_ndvi.py",
           "score": 16,
           "signals": [
@@ -26589,14 +26598,6 @@
             "content:NDVI",
             "dedup:NDVI=ndvi"
           ]
-        },
-        {
-          "path": "tests_v9/test_imagery_scene_marked_after_persist.py",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
         }
       ],
       "governance": [],
@@ -26904,7 +26905,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 5,
-        "tests": 13
+        "tests": 14
       },
       "evidence_counts": {
         "backend": 67,
@@ -50578,6 +50579,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_blank_plan_advice_age.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_blob_store_presign_public_endpoint.py",
       "kind": "tests"
     },
@@ -52627,6 +52632,10 @@
     },
     {
       "path": "tests_v9/test_qualification_suite.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_r15_failed_processing.py",
       "kind": "tests"
     },
     {
@@ -94251,6 +94260,24 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_blank_plan_advice_age.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/decision-service/persistence.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "shared/ai/advice_audit_receipt.py",
+          "kind": "import",
+          "line": 15
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_blob_store_presign_public_endpoint.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -105825,6 +105852,11 @@
           "line": 269
         },
         {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 909
+        },
+        {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
           "line": 269
@@ -113239,6 +113271,29 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_r15_failed_processing.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/raster_api_models.py",
+          "kind": "import",
+          "line": 21
+        },
+        {
+          "source": "services/raster-service/raster_job_orchestration.py",
+          "kind": "import",
+          "line": 22
+        },
+        {
+          "source": "services/raster-service/raster_pixel_processing.py",
+          "kind": "import",
+          "line": 19
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_r5_ui_response_contracts.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -120418,6 +120473,19 @@
           "source": "services/raster-service/stac_client.py",
           "kind": "loader",
           "line": 23
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_stale_ndvi_confidence.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/agronomic_state_engine.py",
+          "kind": "import",
+          "line": 15
         }
       ],
       "unresolved": []

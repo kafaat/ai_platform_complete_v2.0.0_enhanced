@@ -10744,11 +10744,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_imagery_scene_marked_after_persist.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_kc_from_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -10780,6 +10775,11 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_stale_ndvi_confidence.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10877,13 +10877,13 @@
         "tests_v9/test_imagery_batch_wait_before_read.py",
         "tests_v9/test_imagery_product_identity_canonical.py",
         "tests_v9/test_imagery_scan_bounded_concurrency.py",
-        "tests_v9/test_imagery_scene_marked_after_persist.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
         "tests_v9/test_ndvi_evidence_policy.py",
         "tests_v9/test_ndvi_repoint_raster_service.py",
         "tests_v9/test_ndvi_threshold_gating.py",
         "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",
+        "tests_v9/test_stale_ndvi_confidence.py",
         "tests_v9/test_vegetation_raster_ndvi.py",
         "tests_v9/test_w1_21_ndvi_raster_readers.py"
       ]
