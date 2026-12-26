@@ -279,6 +279,9 @@ export default function SpatialView() {
     return computeStats(grid);
   }, [hasReal, gridResp, grid]);
 
+  // A refused image is shown as it came, and says nothing about the field's state.
+  const refused = hasReal && !isApproved(gridResp?.indicator_product);
+
   const idx = IND_META[activeKey];
 
   const interp = (k: IndexKey) => {
@@ -450,7 +453,7 @@ export default function SpatialView() {
           {/* سلّم المؤشّر الديناميكيّ + كيف نقرأه (يتبع المؤشّر المختار) */}
           {(() => {
             const sc = buildIndicatorScale(activeKey);
-            const mean = Number.isFinite(fieldStats.mean) ? fieldStats.mean : null;
+            const mean = !refused && Number.isFinite(fieldStats.mean) ? fieldStats.mean : null;
             return (
               <div style={{ marginTop: 14, background: "rgb(var(--sahool-surface))", border: "1px solid rgb(var(--sahool-border))", borderRadius: 12, padding: 14, display: "grid", gap: 12 }}>
                 <GradientScale
@@ -504,6 +507,9 @@ export default function SpatialView() {
             <div style={{ fontSize: 32, fontWeight: 800, color: "#fff", margin: "4px 0" }}>
               {fieldStats.mean.toFixed(2)}
             </div>
+            {refused && (
+              <div style={{ fontSize: 11, color: "#d4a017", marginBottom: 4 }}>{DIAGNOSTIC_ONLY_AR}</div>
+            )}
             <div style={{ fontSize: 11, color: "#9cb8a3" }}>
               {hasReal && gridResp
                 ? `أدنى ${gridResp.stats.min.toFixed(2)} · أعلى ${gridResp.stats.max.toFixed(2)} · ${rows}×${cols} بكسل`
@@ -555,8 +561,7 @@ export default function SpatialView() {
           </div>
           {zones.length === 0 && (
             <div style={{ color: "#7fae8c", fontSize: 13, padding: 16, textAlign: "center" }}>
-              {hasReal && !isApproved(gridResp?.indicator_product)
-                ? DIAGNOSTIC_ONLY_AR : "✓ لا مناطق شاذّة — الحقل متجانس"}
+              {refused ? "لا تُحسَب مناطق من صورةٍ غير معتمَدة" : "✓ لا مناطق شاذّة — الحقل متجانس"}
             </div>
           )}
           {zones.map((z) => (

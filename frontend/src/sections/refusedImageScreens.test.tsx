@@ -1,0 +1,138 @@
+// An image raster-service refuses to approve stays on the screens for display, and no screen draws
+// a conclusion from it: no line, no comparison, no classification, no zones, no "the field is uniform".
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+
+const st = vi.hoisted(() => ({ ts: undefined as unknown, grid: undefined as unknown, compared: [] as string[][] }));
+const idle = { data: undefined, isLoading: false, isError: false, refetch: () => {} };
+const mutation = { mutate: () => {}, mutateAsync: async () => ({}), isPending: false };
+
+vi.mock('../hooks/useApi', () => ({
+  useFieldTimeseries: () => ({ ...idle, data: st.ts }),
+  useIndicatorGrid: () => ({ ...idle, data: st.grid }),
+  useFieldChange: (_f: string, _i: string, a: string, b: string) => { st.compared.push([a, b]); return idle; },
+  useVegetationTimeseries: () => idle,
+  useAnalyzeVegetation: () => mutation,
+  useCurrentNDVI: () => idle,
+  useFieldPrescription: () => idle,
+  useFieldImageryTimeline: () => idle,
+  useIndicatorsCatalog: () => idle,
+  useSeasons: () => idle,
+  useFieldRecommendations: () => idle,
+}));
+vi.mock('../hooks/useSelectedField', () => {
+  const field = { id: 'f1', name: 'حقل ١', crop: 'قمح' };
+  return {
+    useSelectedField: () => ({
+      ...idle, options: [field], fields: [field], field, fieldId: 'f1', setFieldId: () => {},
+    }),
+  };
+});
+vi.mock('../hooks/useScouting', () => ({
+  useScoutingPins: () => idle, useCreateScoutingPin: () => mutation, useCropScoutingIssues: () => idle,
+}));
+vi.mock('../services/api', async (original) => ({
+  ...(await original<typeof import('../services/api')>()),
+  fetchFieldImageryAvailableDates: async () => [],
+}));
+vi.mock('../components/FieldIndicatorMap', () => ({ default: () => null }));
+vi.mock('../components/FieldSelector', () => ({ default: () => null }));
+vi.mock('../components/fieldhealth/LastRecordedNdvi', () => ({ default: () => null }));
+vi.mock('../components/fieldhealth/ScoutingMap', () => ({ default: () => null }));
+vi.mock('../components/insights/ScaleLegend', () => ({
+  GradientScale: ({ value }: { value: number | null }) => <div data-testid="scale">{String(value)}</div>,
+  SegmentedScale: ({ value }: { value: number | null }) => <div data-testid="scale">{String(value)}</div>,
+}));
+// The plotted series is read from the data handed to the chart (jsdom has no layout).
+vi.mock('recharts', async (original) => {
+  const Chart = ({ data }: { data: unknown }) => <div data-testid="chart" data-series={JSON.stringify(data)} />;
+  return {
+    ...(await original<typeof import('recharts')>()),
+    ResponsiveContainer: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+    LineChart: Chart, AreaChart: Chart, BarChart: Chart,
+  };
+});
+
+import AnalyticsPage from './AnalyticsPage';
+import SatellitePage from './SatellitePage';
+import SpatialIndicatorsPage from './SpatialIndicatorsPage';
+
+const point = (day: string, mean: number, quality_gate_passed?: boolean) =>
+  ({ datetime: `2026-0${day}T10:00:00Z`, mean, cloudy_pct: 3, quality_gate_passed });
+const series = (...points: unknown[]) =>
+  ({ available: true, real_data: true, field_id: 'f1', index: 'ndvi', points });
+const grid = (quality_gate_passed?: boolean) => ({
+  real_data: true, grid: [[0.21, 0.21], [0.21, 0.21]], rows: 2, cols: 2, zones: [],
+  stats: { mean: 0.21, min: 0.21, max: 0.21 }, bbox: [44, 15, 44.1, 15.1], indicator_product: { quality_gate_passed },
+});
+const drawn = () => screen.getAllByTestId('chart')
+  .flatMap((c) => JSON.parse(c.getAttribute('data-series') ?? '[]') as { value?: number; ndvi?: number }[])
+  .map((p) => p.value ?? p.ndvi);
+
+beforeAll(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+beforeEach(() => { st.ts = undefined; st.grid = undefined; st.compared = []; });
+afterEach(cleanup);
+
+const show = async (page: React.ReactElement) => {
+  render(<MemoryRouter>{page}</MemoryRouter>);
+  await waitFor(() => expect(document.body.textContent).not.toBe(''));
+};
+
+describe('SatellitePage', () => {
+  it('draws and compares approved dates only, and says how many are display-only', async () => {
+    st.ts = series(point('1-05', 0.9, false), point('1-10', 0.4), point('2-10', 0.5, true), point('3-10', 0.1, false));
+    await show(<SatellitePage />);
+    expect(drawn()).toEqual([0.4, 0.5]);
+    expect(screen.getByText(/2 للعرض فقط في الشريط/)).toBeInTheDocument();
+    expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-02-10']);
+    expect(screen.queryByRole('option', { name: '2026-03-10' })).not.toBeInTheDocument();
+  });
+
+  it('compares nothing when one approved date is left', async () => {
+    st.ts = series(point('1-10', 0.4), point('2-10', 0.5, false));
+    await show(<SatellitePage />);
+    expect(st.compared.slice(-1)[0]).toEqual(['', '']);
+    expect(screen.getByText(/يلزم تاريخان معتمَدان/)).toBeInTheDocument();
+  });
+
+  it('draws no line from refused images alone', async () => {
+    st.ts = series(point('1-10', 0.4, false));
+    await show(<SatellitePage />);
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+    expect(screen.getByText(/لا صورة معتمَدة بعد/)).toBeInTheDocument();
+  });
+});
+
+describe('AnalyticsPage', () => {
+  it('leaves refused images out of the trend', async () => {
+    st.ts = series(point('1-10', 0.4), point('2-10', 0.1, false), point('3-10', 0.5));
+    await show(<AnalyticsPage />);
+    expect(drawn()).toEqual([0.4, 0.5]);
+  });
+});
+
+describe('SpatialIndicatorsPage', () => {
+  it('shows a refused mean with its label, and classifies nothing by it', async () => {
+    st.grid = grid(false);
+    await show(<SpatialIndicatorsPage />);
+    expect(screen.getByText('0.21')).toBeInTheDocument();
+    expect(screen.getByText(/للعرض التشخيصيّ فقط/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('scale').map((s) => s.textContent)).toEqual(['null', 'null']);
+    expect(screen.queryByText(/الحقل متجانس/)).not.toBeInTheDocument();
+  });
+
+  it('classifies an approved mean as before', async () => {
+    st.grid = grid(true);
+    await show(<SpatialIndicatorsPage />);
+    expect(screen.queryByText(/للعرض التشخيصيّ فقط/)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('scale').map((s) => s.textContent)).toEqual(['0.21', '0.21']);
+    expect(screen.getByText(/الحقل متجانس/)).toBeInTheDocument();
+  });
+});

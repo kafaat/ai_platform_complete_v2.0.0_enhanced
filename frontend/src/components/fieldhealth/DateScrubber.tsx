@@ -137,7 +137,8 @@ function valueColor(v: number | null | undefined): string {
 }
 
 /**
- * يجمّع نقاطاً يوميّة إلى ممثّل واحد لكلّ شهر (الأقلّ غيوماً = أوضح صورة)، مفروزة
+ * يجمّع نقاطاً يوميّة إلى ممثّل واحد لكلّ شهر (الأقلّ غيوماً = أوضح صورة، والمعتمَدة قبل
+ * التي للعرض فقط)، مفروزة
  * تصاعديّاً. دالّة نقيّة (قابلة للاختبار بلا DOM). تُستخدم للسلاسل الطويلة (سنة+)
  * حتّى لا يصبح الشريط ~14000px بـ146 طلب صورة. cloud=null يُعامَل كأسوأ.
  */
@@ -152,7 +153,8 @@ export function groupPointsByMonth(points: ScrubberPoint[]): ScrubberPoint[] {
   }
   const reps: ScrubberPoint[] = [];
   for (const [, days] of [...byMonth.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-    const rep = days.reduce((best, d) => ((d.cloud ?? 101) < (best.cloud ?? 101) ? d : best));
+    const rank = (d: ScrubberPoint) => (d.diagnosticOnly ? 1000 : 0) + (d.cloud ?? 101);
+    const rep = days.reduce((best, d) => (rank(d) < rank(best) ? d : best));
     reps.push(rep);
   }
   return reps;
