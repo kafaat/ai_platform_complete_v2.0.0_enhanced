@@ -22,6 +22,7 @@ import {
 import { useSelectedField } from '../hooks/useSelectedField';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { LineChartCard, BarChartCard, ChartShell } from '../components/ds';
+import { isApproved } from '../lib/imageApproval';
 import { gridSeverityColor } from '../lib/indicatorGridSeverity';
 
 const PRIORITY_STYLE: Record<string, { bg: string; fg: string; label: string }> = {
@@ -46,7 +47,7 @@ export default function AnalyticsPage() {
 
   // ── NDVI: نقاط زمنيّة حقيقيّة (datetime/mean) ──
   const ndviData = useMemo(() =>
-    (tsQ.data?.points ?? []).map((p) => ({
+    (tsQ.data?.points ?? []).filter(isApproved).map((p) => ({
       date: (p.datetime || '').slice(0, 10),
       ndvi: typeof p.mean === 'number' ? +p.mean.toFixed(3) : null,
     })).filter((d) => d.ndvi != null),

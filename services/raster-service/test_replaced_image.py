@@ -147,16 +147,16 @@ def store(service, monkeypatch, tmp_path):
     """The catalogue's answers; the lookups, the readers and the routes are the service's own."""
     rows, down = {}, []
 
-    def add(field, day, value, name, signed=False):
+    def add(field, day, value, name, signed=False, algorithm=None):
         path = tmp_path / f"{field}-{name}.tif"
         files._write(path, value)
-        algorithm = ndvi_revision.SIGNED_NATIVE if signed else ndvi_revision.LEGACY_NATIVE
+        kind = ndvi_revision.SIGNED_NATIVE if signed else ndvi_revision.LEGACY_NATIVE
         row = dict(
             field_id=field,
             cog_url=path.as_uri(),
             acquisition_date=day,
             scene_id="cdse:sh:" + day.replace("-", ""),
-            algorithm_version=algorithm,
+            algorithm_version=algorithm or kind,
             qa_mask_version="cdse-native-scl-datamask/2",
             cloud_mask_applied=True,
             geometry_revision=1,
@@ -212,22 +212,24 @@ def store(service, monkeypatch, tmp_path):
     monkeypatch.setattr(ndvi_batch, "select_candidates", candidates)
     add.down = down
     add.withdraw = lambda field, day: rows[field, day].pop(0)
+    add.publish = lambda field, day, row: rows[field, day].insert(0, row)
     return add
 
 
-def fill(add, field, neighbour, earlier_signed=False):
+def fill(add, field, neighbour, earlier="legacy"):
     add(field, OLDEST, 0.2, "oldest")
     add(field, OLDER, 0.3, "older")
-    add(field, DAY, 0.4, "replaced", signed=earlier_signed)
+    other = "another-producer/1" if earlier == "another" else None
+    add(field, DAY, 0.4, "replaced", signed=earlier == "signed", algorithm=other)
     add(neighbour, DAY, 0.25, "own")
     return add(field, DAY, 0.6, "newest", signed=True)
 
 
-@pytest.mark.parametrize("earlier_signed", [False, True])
+@pytest.mark.parametrize("earlier", ["legacy", "signed", "another"])
 @pytest.mark.parametrize("how", ["corrupt", "missing"])
-def test_the_replaced_version_is_shown_and_never_decided_on(store, how, earlier_signed):
+def test_the_replaced_version_is_shown_and_never_decided_on(store, how, earlier):
     async def run():
-        newest = fill(store, "replaced-f", "replaced-g", earlier_signed)
+        newest = fill(store, "replaced-f", "replaced-g", earlier)
         await healthy("replaced-f", 0.6)
         spoil(newest, how)
         await check("replaced-f", "replaced-g", how)
@@ -266,6 +268,31 @@ def test_the_worker_that_made_both_versions_knows_it_too(store):
         assert (await prescription(field, DAY))["real_data"] is True
         store.down.append(True)
         assert (await prescription(field, DAY))["real_data"] is True
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("earlier", ["legacy", "signed", "another"])
+def test_a_version_published_by_another_worker_is_asked_for(store, earlier):
+    """This worker holds the earlier version alone when the signed one appears, and vanishes."""
+
+    async def run():
+        field = "replaced-elsewhere"
+        newest = fill(store, field, "replaced-g", earlier)
+        signed = store.withdraw(field, DAY)
+        await healthy(field, 0.4)
+        # Its own record of the earlier one carries a score the store does not give it.
+        made = await db_persist.fetch_latest_asset(field, "ndvi", DAY)
+        made |= dict(tenant_id=TENANT, index="ndvi", signed_ndvi_verified=earlier == "signed")
+        runtime._layers["replaced-job"] = made | dict(quality_score=0.99)
+        runtime._field_layers[field].append("replaced-job")
+        store.publish(field, DAY, signed)
+        await healthy(field, 0.6)
+        spoil(newest, "missing")
+        await refused_for_decisions(field)
+        assert (await grid(field))["successor_unreadable"] is True
+        store.withdraw(field, DAY)  # the earlier version is the day's own again
+        await healthy(field, 0.4)
 
     asyncio.run(run())
 

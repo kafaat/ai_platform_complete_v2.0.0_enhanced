@@ -241,6 +241,8 @@ async def test_clear_values_are_served_with_sufficient_evidence(monkeypatch):
         ({"field_coverage": None}, None),
         ({"field_coverage": None, "valid_pixel_ratio": 0.59}, "valid_pixel_share_below_minimum"),
         ({"field_coverage": {"valid_pixel_ratio": 0.6}}, None),
+        ({"field_coverage": {"valid_pixel_ratio": "x"}}, "valid_pixel_share_not_measured"),
+        ({"field_coverage": "x"}, "valid_pixel_share_not_measured"),
         ({"valid_pixel_ratio": None}, "valid_pixel_share_not_measured"),
         ({"valid_pixel_ratio": 0.0}, "valid_pixel_share_below_minimum"),
     ],

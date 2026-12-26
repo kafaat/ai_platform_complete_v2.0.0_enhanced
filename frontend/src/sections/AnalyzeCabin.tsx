@@ -28,6 +28,7 @@ import {
 } from '../components/ds';
 import type { Tone } from '../components/ds';
 import { OpenMeteoAttribution } from '../components/OpenMeteoAttribution';
+import { isApproved } from '../lib/imageApproval';
 
 // نقطة الرسم الموحّدة: تاريخ (للمحور) + قيمة المؤشّر [0..1 عادةً].
 interface ChartPoint { date: string; value: number }
@@ -35,7 +36,9 @@ interface ChartPoint { date: string; value: number }
 // F01: مع common_mask=true يُرجِع raster لكلّ نقطة common_mask_mean (المتوسّط على البكسلات
 // الصالحة في كلّ مشهد مستعمَل). متوسّط المشهد الخاصّ (mean) يقيس جزءاً مختلفاً من الحقل في كلّ
 // تاريخ، فلا يُرسَم بجوار اتّجاه القناع المشترك كأنّه قابل للمقارنة.
-type MaskedPoint = { datetime: string; mean: number; common_mask_mean?: number | null };
+type MaskedPoint = {
+  datetime: string; mean: number; common_mask_mean?: number | null; quality_gate_passed?: boolean;
+};
 type SeriesBasis = 'common_mask' | 'scene_mean' | 'vegetation' | null;
 
 // تسمية عربيّة + نغمة لمستوى مخاطر المرض.
@@ -93,7 +96,7 @@ export default function AnalyzeCabin() {
         }
       }
       const mapped = rPts
-        .filter((p) => p.datetime && Number.isFinite(p.mean))
+        .filter((p) => p.datetime && Number.isFinite(p.mean) && isApproved(p))
         .map((p) => ({ date: p.datetime, value: p.mean }));
       if (mapped.length > 0) return { points: mapped, sourceLabel: 'متوسّطات COG حقيقيّة', basis: 'scene_mean' };
     }

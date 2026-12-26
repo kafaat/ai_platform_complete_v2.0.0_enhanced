@@ -43,6 +43,7 @@ import { toastStore } from '../services/websocket';
 import { useScoutingPins, useCreateScoutingPin, useCropScoutingIssues } from '../hooks/useScouting';
 import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { acquisitionUtcDay } from '../lib/dates';
+import { changesBetweenApproved, isApproved } from '../lib/imageApproval';
 import { useLocation } from 'react-router';
 
 // مبدّل الطبقات مدفوع بكتالوج المؤشّرات الخلفيّ (renderable=طبقة بلاطات مكانيّة)
@@ -293,6 +294,7 @@ export default function SatellitePage() {
         date,
         value: p.mean,
         cloud: p.cloudy_pct ?? null,
+        diagnosticOnly: !isApproved(p),
         thumbUrl: rec?.thumbnail_url ?? null,
         thumbProduct: rec?.thumbnail_url ? (rec.thumbnail_index ?? null) : null,
         acquisitionDatetime: rec?.acquisition_datetime ?? null,
@@ -312,21 +314,9 @@ export default function SatellitePage() {
       }
     }
     base.sort((a, b) => a.date.localeCompare(b.date));
-    // فرق المؤشّر عن التاريخ الأسبق (ترتيب زمنيّ تصاعديّ).
-    const chron = base.filter((p) => p.date);
-    const deltaByDate = new Map<string, number>();
-    for (let i = 1; i < chron.length; i++) {
-      const cur = chron[i];
-      const prev = chron[i - 1];
-      if (cur?.date && typeof cur.value === 'number' && Number.isFinite(cur.value)
-        && typeof prev?.value === 'number' && Number.isFinite(prev.value)) {
-        deltaByDate.set(cur.date, cur.value - prev.value);
-      }
-    }
-    return base.map((p) => ({
-      ...p,
-      delta: p.date && deltaByDate.has(p.date) ? (deltaByDate.get(p.date) as number) : null,
-    }));
+    // فرق المؤشّر عن التاريخ المعتمد الأسبق (ترتيب زمنيّ تصاعديّ).
+    const changes = changesBetweenApproved(base);
+    return base.map((p) => ({ ...p, delta: changes.get(p.date) ?? null }));
   }, [rasterPoints, timelineByDay, ts, gridIndex]);
 
   // هل يوفّر المصدر نسبة غيوم؟ (raster نعم، vegetation لا) — يضبط إتاحة المُبدِّل.

@@ -180,8 +180,8 @@ async def test_a_predecessor_does_not_hide_the_unreadable_successor(
         earlier[{"no scene": "scene_id", "no ratio": "valid_pixel_ratio"}[prior]] = None
     older = layer(cog_url=paths["older"].as_uri(), acquisition_date="2026-01-01")
 
-    async def predecessor(*args, **kw):
-        return earlier
+    async def predecessor(*args, unreadable_signed_uri=None, **kw):
+        return earlier if unreadable_signed_uri else signed
 
     async def lookup(ids, tenant):
         return {"f": [signed, older]}

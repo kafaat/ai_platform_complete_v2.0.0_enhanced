@@ -36,18 +36,19 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
     drone image is no exception until it carries a recorded check in place of the mask, which
     nothing records yet. The share is that of the saved field boundary; an image stored without
     it is judged by its rectangle, which can only undercount a field it covers whole. The
-    rectangle's own share must be there in either case: an image without it was not measured.
+    rectangle's own share must be there in either case: an image without it was not measured. A
+    boundary share that is stored but cannot be read is not replaced by the rectangle's.
     """
     rectangle = _number(payload.get("valid_pixel_ratio"))
     coverage = payload.get("field_coverage")
     share = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
-    share = rectangle if share is None else share
+    share = rectangle if coverage is None else share
     reasons = []
     if payload.get("index") not in RADAR_INDICES and cloud_is_unmasked(
         payload.get("cloud_pct"), mask
     ):
         reasons.append("cloud_not_accounted_for")
-    if rectangle is None or not (0 <= rectangle <= 1 and 0 <= share <= 1):
+    if rectangle is None or share is None or not (0 <= rectangle <= 1 and 0 <= share <= 1):
         reasons.append("valid_pixel_share_not_measured")
     elif rectangle == 0 or share < MIN_FIELD_VALID_RATIO:
         reasons.append("valid_pixel_share_below_minimum")

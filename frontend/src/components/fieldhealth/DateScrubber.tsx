@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Calendar, CloudSun } from 'lucide-react';
 import { T, RADIUS } from '../ds';
+import { DIAGNOSTIC_ONLY_AR } from '../../lib/imageApproval';
 import { captureTime } from '../maphub/captureTime';
 import { thumbProductLabel } from '../maphub/ImageryTimelineThumb';
 
@@ -30,6 +31,8 @@ export interface ScrubberPoint {
   acquisitionDatetime?: string | null;
   // فرق المؤشّر عن التاريخ الأسبق (لشارة التغيّر) — اختياريّ.
   delta?: number | null;
+  // صورة لم تعتمدها raster-service: تُعرَض قيمتها ولا يُحسَب منها تغيّر.
+  diagnosticOnly?: boolean;
 }
 
 // تنسيق التاريخ بالعربيّة: "2026-02-23" → "23 فبراير". منتصف اليوم لتفادي إزاحة TZ.
@@ -301,7 +304,8 @@ export default function DateScrubber({
               const up = (p.delta ?? 0) >= 0;
               const acquisitionTime = formatAcquisitionTime(p.acquisitionDatetime);
               const cardTitle = p.date
-                ? [p.date, acquisitionTime ? `التقاط ${acquisitionTime}` : null, cloudy ? `غائم (${p.cloud}%)` : null]
+                ? [p.date, acquisitionTime ? `التقاط ${acquisitionTime}` : null, cloudy ? `غائم (${p.cloud}%)` : null,
+                    p.diagnosticOnly ? DIAGNOSTIC_ONLY_AR : null]
                     .filter(Boolean)
                     .join(' · ')
                 : '';
@@ -356,6 +360,9 @@ export default function DateScrubber({
                       >
                         {up ? '+' : ''}{(p.delta as number).toFixed(2)}
                       </span>
+                    )}
+                    {p.diagnosticOnly && (
+                      <span style={{ fontSize: 9, fontWeight: 700, color: T.muted }}>للعرض فقط</span>
                     )}
                   </div>
                   {isSel && (

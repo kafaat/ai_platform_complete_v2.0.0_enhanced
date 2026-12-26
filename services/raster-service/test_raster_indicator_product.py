@@ -168,8 +168,12 @@ def test_from_validated_raster_product_pulls_quality_envelope():
             {"valid_pixel_ratio": 0.95, "field_coverage": {"valid_pixel_ratio": 0.4}},
             ["valid_pixel_share_below_minimum"],
         ),
-        ({"field_coverage": "unreadable"}, []),
-        ({"field_coverage": {"valid_pixel_ratio": float("nan")}}, []),
+        # A stored share that cannot be read is not replaced by the rectangle's.
+        ({"field_coverage": "unreadable"}, ["valid_pixel_share_not_measured"]),
+        (
+            {"field_coverage": {"valid_pixel_ratio": float("nan")}},
+            ["valid_pixel_share_not_measured"],
+        ),
         ({"valid_pixel_ratio": None}, ["valid_pixel_share_not_measured"]),
         (
             {"valid_pixel_ratio": None, "field_coverage": {"valid_pixel_ratio": 0.9}},

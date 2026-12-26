@@ -7,6 +7,7 @@ import { fetchFieldImageryAvailableDates, type FieldImageryDateOption } from '..
 import FieldIndicatorMap from "../components/FieldIndicatorMap";
 import { GradientScale, SegmentedScale, type ScaleBand } from "../components/insights/ScaleLegend";
 import FieldSelector from "../components/FieldSelector";
+import { DIAGNOSTIC_ONLY_AR, isApproved } from "../lib/imageApproval";
 import { zoneSamplePoint } from "../lib/indicatorGridGeo";
 import { useSelectedField } from "../hooks/useSelectedField";
 
@@ -554,7 +555,8 @@ export default function SpatialView() {
           </div>
           {zones.length === 0 && (
             <div style={{ color: "#7fae8c", fontSize: 13, padding: 16, textAlign: "center" }}>
-              ✓ لا مناطق شاذّة — الحقل متجانس
+              {hasReal && !isApproved(gridResp?.indicator_product)
+                ? DIAGNOSTIC_ONLY_AR : "✓ لا مناطق شاذّة — الحقل متجانس"}
             </div>
           )}
           {zones.map((z) => (

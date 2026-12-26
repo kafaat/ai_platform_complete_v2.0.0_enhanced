@@ -163,7 +163,12 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     revision_basis = "saved_field_revision"
     if not _known_revision(revision):
         geometry, revision_basis = None, "newest_scene_revision"
-        stated = [scenes[i].get("geometry_revision") for i in reversed(order)]
+        # An image its caller refused does not decide which of the others can be compared.
+        stated = [
+            scenes[i].get("geometry_revision")
+            for i in reversed(order)
+            if not scenes[i].get("excluded_reason")
+        ]
         revision = next((r for r in stated if _known_revision(r)), None)
     grid = None
     for i in order:
