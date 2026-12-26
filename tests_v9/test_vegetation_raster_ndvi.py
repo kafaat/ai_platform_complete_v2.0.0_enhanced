@@ -418,6 +418,13 @@ async def accepted_by_database(**row):
     return True
 
 
+
+async def saved_boundary(*_args, **_kw):
+    return {"geometry": GEOM, "revision": 1}
+
+
+# The share of the field is measured from the written file against the boundary the store holds.
+db_persist.fetch_field_geometry_with_revision = saved_boundary
 db_persist.insert_raster_asset = accepted_by_database
 db_persist.insert_raster_registry_entry = accepted_by_database
 db_persist.set_raster_asset_status = accepted_by_database

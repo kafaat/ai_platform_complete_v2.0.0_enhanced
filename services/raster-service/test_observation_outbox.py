@@ -32,6 +32,7 @@ def _build(**overrides):
         "stats": {"mean": 0.55, "min": 0.1, "max": 0.9, "std": 0.05, "cloud_pct": 3.0},
         "quality": {"valid_pixel_ratio": 0.9, "coverage_ratio": 1.0, "index_quality_flags": []},
         "algorithm_version": "raster-quality-2.0.0",
+        "field_coverage": {"valid_pixel_ratio": 0.95},
         "qa_mask_version": "sentinel2_scl/2",
         "product_identity_key": "pik_1",
         "geometry_revision": 2,
@@ -85,7 +86,7 @@ def test_reported_cloud_without_its_mask_does_not_pass_the_gate(cloud, mask, pas
 
 @pytest.mark.parametrize(
     ("rectangle", "field", "passed"),
-    [(0.9, 0.59, False), (0.5, 0.6, True), (0.6, None, True), (0.59, None, False)],
+    [(0.9, 0.59, False), (0.5, 0.6, True), (0.9, None, False), (1.0, None, False)],
 )
 def test_an_observation_needs_sixty_percent_of_its_field(rectangle, field, passed):
     payload = _build(
