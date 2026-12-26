@@ -224,6 +224,7 @@ class DenialStore:
         self.write_timeout = write_timeout
         self._pool_getter: Callable[[], Any] | None = None
         self._task: asyncio.Task | None = None
+        self._flushes: set[asyncio.Future] = set()
         self._lock: asyncio.Lock | None = None
         self._lock_loop: asyncio.AbstractEventLoop | None = None
         self.written = 0
@@ -260,16 +261,24 @@ class DenialStore:
             self._task = asyncio.get_running_loop().create_task(self._run())
 
     async def stop(self) -> None:
-        """يوقف العامل ثمّ يُفرغ ما تبقّى مرّةً أخيرة (قبل إغلاق المسبح) ويفكّ الربط."""
-        task, self._task = self._task, None
+        """يوقف العامل ثمّ يُفرغ ما تبقّى مرّةً أخيرة (قبل إغلاق المسبح) ويفكّ الربط.
+
+        المهلة لكلّ دفعة لا للإيقاف كلّه: مع قاعدة لا تجيب تنتهي الدفعة الجارية بعد
+        ``write_timeout`` ثمّ الإفراغ الأخير بعد مثلها. وما لم يُكتب بعدهما يُعدّ في ``dropped``.
+        """
+        task = self._task
         if task is not None:
             # بعد الدفعة الجارية لا أثناءها: سجلّاتُها خارج الطابور، فإلغاؤها يُضيّعها بلا عدّ.
-            # والانتظارُ محدود بـ``write_timeout``.
+            # ويبقى العامل معروفاً حتى يُلغى، فإيقافٌ قُطع هنا يمكن أن يُعاد.
             async with self._current_lock():
                 task.cancel()
+            self._task = None
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        await self.flush()
+        await self._flush_apart()
+        if lost := len(self._pending):
+            self.dropped += lost
+            logger.warning("denial persistence: %d record(s) lost at shutdown", lost)
         self.unbind()
 
     async def _run(self) -> None:
@@ -344,6 +353,13 @@ class DenialStore:
         self.written += written
         return written
 
+    async def _flush_apart(self) -> None:
+        """إفراغٌ يُتمّ دفعته ولو أُلغي مَن ينتظره (طلبٌ انقطع): سجلّاتها ليست في الطابور."""
+        flushing = asyncio.ensure_future(self.flush())
+        self._flushes.add(flushing)  # الحلقة لا تحفظ إلّا مرجعاً ضعيفاً للمهمّة
+        flushing.add_done_callback(self._flushes.discard)
+        await asyncio.shield(flushing)
+
     def _requeue(self, batch: list[DenialRecord]) -> None:
         """Put a failed batch back at the head, oldest first; newer arrivals keep their place."""
         room = self.maxlen - len(self._pending)
@@ -387,7 +403,7 @@ class DenialStore:
         """
         if not self.bound:
             return None
-        await self.flush()
+        await self._flush_apart()
 
         async def _read() -> tuple[list[dict], dict]:
             async with connect() as conn:
