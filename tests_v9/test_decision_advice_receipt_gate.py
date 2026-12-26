@@ -19,6 +19,7 @@ import importlib
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -217,13 +218,30 @@ def _nested(levels, wrap):
             _nested(contract.MAX_DEPTH, lambda v: {"p": v}),
         ),
         (None, _nested(100_000, lambda v: [v])),
-        ([0] * (contract.MAX_VALUES - 3), [0] * contract.MAX_VALUES),
+        ([""] * (contract.MAX_VALUES - 3), [""] * contract.MAX_VALUES),
+        # Numbers cite nothing and have their own, larger bound, alone or as points.
+        ([0] * (contract.MAX_PLAIN - 100), [0] * (contract.MAX_PLAIN + 1)),
+        (
+            [[44.1, 15.2]] * (contract.MAX_PLAIN // 3 - 100),
+            [[44.1, 15.2]] * (contract.MAX_PLAIN // 3 + 1),
+        ),
+        ([{"n": None}] * (contract.MAX_VALUES - 3), [{"n": None}] * contract.MAX_VALUES),
         ("x" * (contract.MAX_CHARS - 100), "x" * contract.MAX_CHARS),
         (None, ["x" * 1000] * (contract.MAX_CHARS // 1000)),
         # One character that folds to eighteen is counted as it is read, not as it is sent.
         (None, "\ufdfa" * (contract.MAX_CHARS // 10)),
     ],
-    ids=["depth", "no-recursion", "values", "one-text", "all-texts", "folded-text"],
+    ids=[
+        "depth",
+        "no-recursion",
+        "values",
+        "numbers",
+        "points",
+        "objects",
+        "one-text",
+        "all-texts",
+        "folded-text",
+    ],
 )
 def test_a_body_over_a_bound_is_refused_not_passed(within, over):
     assert contract.advice_citation({"v": within}).cited is False
@@ -235,6 +253,236 @@ def test_a_body_over_a_bound_is_refused_not_passed(within, over):
             "code": contract.UNVERIFIED,
             "reason": "body_too_large_to_check",
         }
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"advice_receipt_id": 5},
+        {"advice_receipt_ids": [5, 6]},
+        {"advice_receipt_ids": [[5, 6]]},
+        {"audit_event": {"receipt_id": [7]}},
+    ],
+    ids=["number", "list", "nested-list", "advisor-reply"],
+)
+def test_a_number_under_a_receipt_key_is_still_a_citation(value):
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"plan": value})
+    assert refused.value.reason == "advice_requires_governed_decision"
+
+
+def test_a_number_under_a_field_key_is_still_a_named_field():
+    assert contract.advice_citation({"field_ids": [7, 8]}).field_ids == {"7", "8"}
+    assert contract.advice_citation({"field_id": 7}).field_ids == {"7"}
+
+
+def _refuse_unbound(body, **beside) -> None:
+    asyncio.run(contract.refuse_unbound_advice(body, **beside))
+
+
+_PHOTO = "data:image/jpeg;base64," + "Zm9v" * contract.MAX_CHARS
+
+
+@pytest.mark.parametrize(
+    ("text", "cited"),
+    [
+        (_PHOTO, False),
+        (_PHOTO.replace("data:", "DATA:", 1), False),
+        ("data:,ai_advice:" + RECEIPT, True),
+        (f"data:text/plain;base64,Zm9v ai_advice:{RECEIPT}", True),
+        ("ai_advice:" + RECEIPT + " " + _PHOTO[:100], True),
+    ],
+    ids=["photo", "upper-case", "no-base64", "text-after-the-file", "text-before-the-file"],
+)
+def test_the_bytes_of_an_embedded_photo_are_not_read_as_text(text, cited):
+    assert contract.advice_citation({"photo_uri": text}).cited is cited
+
+
+def test_long_text_that_only_claims_to_be_a_file_is_still_bounded():
+    for text in ("data:" + _PHOTO[5:].replace(";base64", ""), _PHOTO + "\u0661", _PHOTO + ":"):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.advice_citation({"photo_uri": text})
+        assert refused.value.reason == contract.BODY_TOO_LARGE
+    # Under a receipt key it is an id like any other, and a malformed one.
+    assert contract.advice_citation({"advice_receipt_id": _PHOTO[:100]}).cited is True
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"advice_receipt_id": RECEIPT},
+        {"advice_receipt_id": ""},
+        {"advice_receipt_id": {"id": RECEIPT}},
+        {"advice_audit_receipt": _stamp()},
+        {"refs": [f"ai_advice:{RECEIPT}", "ai_advice:7f1f8f0e-5d0a-4c55-9d55-0000000a0055"]},
+        {"created_by": "service:ai_agronomist"},
+    ],
+    ids=["id", "empty-id", "malformed-id", "stamp", "two-receipts", "producer"],
+)
+def test_a_write_that_keeps_no_receipt_refuses_every_citation_with_one_reason(body):
+    """Even one the governed routes would refuse for another reason, and even a verified one."""
+
+    class Body(contract.KeepsUndeclaredKeys):
+        note: str = ""
+
+    for sent in (body, Body.model_validate(body), {"details": [body]}):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            _refuse_unbound(sent)
+        assert refused.value.status_code == 422
+        assert refused.value.detail() == {
+            "code": contract.REQUIRED,
+            "reason": "advice_requires_governed_decision",
+        }
+
+
+def test_a_write_that_keeps_no_receipt_accepts_a_body_that_cites_nothing():
+    _refuse_unbound({"note": "نصيحة الجار: زد الري", "source": "manual"})
+    _refuse_unbound({}, producer="weather-engine")
+    with pytest.raises(contract.AdviceReceiptRefused):
+        _refuse_unbound({}, producer="ai-agronomist")
+
+
+# A body at the bound, and how often its scan lets the loop go: about once in 2,048 values or in
+# a quarter of a million characters.
+_WHOLE = {
+    "values": (lambda: ["abc"] * 199_000, 175),
+    "keys": (lambda: {f"k{n}": "abc" for n in range(199_000)}, 175),
+    "numbers": (lambda: [[1, 2]] * 330_000, 145),
+    "texts": (lambda: ["x" * 1_000] * 4_900, 18),
+    "references": (lambda: "ai_advice: none " * 300_000, 330),
+    "folded": (lambda: "\ufdfa" * 270_000, 30),
+    "one-token": (lambda: "ai_advice: " + "a" * 4_900_000, 135),
+    "ids": (lambda: "ai_advice: none " + "abcdef01-" * 540_000, 68),
+    "one-key": (lambda: {"a-" * 2_400_000: 1}, 66),
+}
+
+
+@pytest.fixture
+def pauses(monkeypatch):
+    """How long each pause of the check was."""
+    taken = []
+
+    async def pause(seconds):
+        taken.append(seconds)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(contract, "asyncio", SimpleNamespace(sleep=pause))
+    return taken
+
+
+@pytest.mark.parametrize("shape", _WHOLE)
+def test_a_body_at_the_bound_does_not_hold_the_loop_a_valve_close_waits_for(pauses, shape):
+    """Counted, not timed. The measured latency of a close is in ADR-0055."""
+    body, least = _WHOLE[shape]
+    _refuse_unbound({"v": body()})
+    assert len(pauses) >= least
+
+
+@pytest.mark.parametrize(
+    ("part", "count", "least"),
+    [
+        (["abc"] * 1_000, 190, 90),  # values: each part alone is under one turn
+        ("x" * 20_000, 190, 14),  # text: a value or two in each part
+        ([1] * 5_000, 190, 3),  # numbers
+        ("", 5_000, 7),  # nothing to read, and still a scan each
+    ],
+    ids=["values", "text", "numbers", "empty"],
+)
+def test_small_parts_of_a_batch_pause_as_one_large_body_does(pauses, part, count, least):
+    room = contract.domain_room()
+    for _ in range(count):
+        _refuse_unbound({"v": part}, room=room)
+    assert len(pauses) >= least
+
+
+def test_another_request_is_served_while_a_large_body_is_read():
+    async def both():
+        order = []
+
+        async def close():
+            order.append("closed")
+
+        large = asyncio.create_task(contract.refuse_unbound_advice({"v": ["abc"] * 100_000}))
+        large.add_done_callback(lambda _: order.append("read"))
+        await asyncio.sleep(0)
+        await asyncio.gather(large, close())
+        return order
+
+    assert asyncio.run(both()) == ["closed", "read"]
+
+
+@pytest.mark.parametrize("at", [-40, -36, -20, -1, 0, 5])
+def test_an_id_across_two_pieces_of_a_long_text_is_found_whole(at):
+    marker = "ai_advice: none "
+    pad = "-" * (contract._PIECE + at - len(marker) - 1) + " "
+    found = contract.advice_citation({"note": marker + pad + RECEIPT})
+    assert found.receipt_id == RECEIPT
+    # Forty hex digits are not an id, though the first piece ends after thirty-two of them.
+    assert not contract.advice_citation({"note": marker + pad + "a" * 40}).cited
+
+
+def test_a_batch_shares_one_bound_and_one_part_leaves_room_for_the_rest():
+    room = contract.ScanRoom(values=1_000, chars=10_000, plain=100)
+    for large in ({"v": ["a"] * 600}, {"v": "x" * 6_000}, {"v": [[1] * 60]}):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            asyncio.run(contract.refuse_unbound_advice(large, room=room))
+        # The first had a whole share, so it is too large itself; the rest might fit elsewhere.
+        first = large == {"v": ["a"] * 600}
+        assert refused.value.reason == (
+            contract.BODY_TOO_LARGE if first else contract.BATCH_TOO_LARGE
+        )
+    # Half of the values were spent on the first; a text over the bound is not read.
+    assert 480 <= room.values <= 500 and room.chars > 9_000
+    _refuse_unbound({"v": ["a"] * 200}, room=room)
+    with pytest.raises(contract.AdviceReceiptRefused):
+        _refuse_unbound({"v": ["a"] * 200}, room=room)
+    assert room.values >= 0
+
+
+def test_the_text_of_each_part_is_taken_from_what_the_batch_shares():
+    room = contract.ScanRoom(values=1_000, chars=10_000, plain=100)
+    for left in (7_000, 4_000):
+        _refuse_unbound({"v": "x" * 3_000}, room=room)
+        assert left - 50 <= room.chars <= left  # and the names of the keys
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"v": "x" * 3_000}, room=room)
+    assert refused.value.reason == contract.BATCH_TOO_LARGE
+
+
+def test_a_text_that_grows_past_the_bound_is_paid_for_as_far_as_it_was_read():
+    room = contract.ScanRoom(values=1_000, chars=1_000_000, plain=100)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"v": "\ufdfa" * 30_000}, room=room)  # each folds to eighteen
+    assert refused.value.reason == contract.BODY_TOO_LARGE
+    assert 400_000 <= room.chars <= 500_000
+
+
+def test_a_part_nested_too_deeply_is_too_large_in_any_batch():
+    room = contract.domain_room()
+    _refuse_unbound({"note": "مشاهدة"}, room=room)
+    deep: list = []
+    for _ in range(contract.MAX_DEPTH + 1):
+        deep = [deep]
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"v": deep}, room=room)
+    assert refused.value.reason == contract.BODY_TOO_LARGE
+
+
+def test_a_part_far_over_the_bound_does_not_overdraw_what_the_rest_share():
+    room = contract.ScanRoom(values=1_000, chars=10_000, plain=100)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"v": [1] * 5_000}, room=room)
+    assert refused.value.reason == contract.BODY_TOO_LARGE
+    _refuse_unbound({"note": "مشاهدة", "count": 3}, room=room)
+
+
+def test_a_domain_write_has_a_larger_bound_and_it_is_a_bound():
+    _refuse_unbound({"v": [""] * (contract.DOMAIN_MAX_VALUES - 3)})
+    _refuse_unbound({"v": "x" * (contract.DOMAIN_MAX_CHARS - 100)})
+    for over in ([""] * contract.DOMAIN_MAX_VALUES, "x" * contract.DOMAIN_MAX_CHARS):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            _refuse_unbound({"v": over})
+        assert refused.value.reason == contract.BODY_TOO_LARGE
 
 
 def test_two_different_receipts_are_refused():
@@ -1098,7 +1346,28 @@ def test_the_age_limit_is_the_owners_and_off_by_default(monkeypatch, receipt_sig
         assert (refused.value.reason, refused.value.status_code) == (reason, 422)
 
 
-@pytest.mark.parametrize("limit", ["0", "-1", "1h", "1.5", " 60", "٦٠", "9999999999"])
+@pytest.mark.parametrize(
+    "limit",
+    [
+        "0",
+        "-1",
+        "1h",
+        "1.5",
+        " 60",
+        "٦٠",
+        "9999999999",
+        "irrigation=",
+        "irrigation=0",
+        "irrigation=60,",
+        "irrigation=60,irrigation=90",
+        "irrigation=60;soil=90",
+        "irigation=60",
+        "Irrigation=60",
+        "irrigation=60, soil=90",
+        "=60",
+        "60,90",
+    ],
+)
 def test_an_unreadable_age_limit_is_not_read_as_none(monkeypatch, receipt_signature_keys, limit):
     signed = contract.sign_configured_stamp(_stamp())
     monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", limit)
@@ -1108,11 +1377,196 @@ def test_an_unreadable_age_limit_is_not_read_as_none(monkeypatch, receipt_signat
     assert refused.value.status_code == 503
 
 
+_BY_KIND = "irrigation=86400,soil=172800,pesticides=172800,other=604800"
+_H = 3600
+
+
+@pytest.mark.parametrize(
+    ("sources", "limit"),
+    [
+        ([{"decision_type": "irrigation"}], 24 * _H),
+        ([{"decision_type": " Irrigation_Plan "}], 24 * _H),
+        ([{"decision_type": " Fungicide_Application "}], 48 * _H),
+        ([{"decision_type": "soil_execution"}], 48 * _H),
+        ([{"decision_type": "crop_decision_candidate"}], 168 * _H),
+        ([{"decision_type": "energy_saving"}], 168 * _H),  # not listed: the general one
+        # A general type says nothing: the operation declared beside or inside it does.
+        ([{"decision_type": "recommendation"}], 168 * _H),
+        ([{"decision_type": "recommendation"}, {"category": "fertilizer"}], 48 * _H),
+        ([{"category": "irrigation"}, {"decision_type": "recommendation"}], 24 * _H),
+        ([{"decision_type": "recommendation"}, {"category": "from Monday"}], 168 * _H),
+        # Two named: the shorter. None, or one the policy does not know: the shortest.
+        ([{"action_type": "irrigation"}, {"decision_type": "soil_execution"}], 24 * _H),
+        ([{"decision_type": "crop_twin", "action_type": "open_the_gate"}], 24 * _H),
+        ([{"decision_type": "new_kind"}], 24 * _H),
+        ([{"decision_type": ["irrigation"]}], 24 * _H),
+        ([{"decision_type": None, "action_type": ""}], 24 * _H),
+        ([{}, None], 24 * _H),
+        # As ``beside`` arrives when a model was changed, or from the platform's own client.
+        ([{"sent": {"decision_type": "soil_execution"}, "stored": {}}], 48 * _H),
+        ([{"sent": {}, "stored": {"decision_type": "irrigation"}, "category": "soil"}], 24 * _H),
+        ([{"beside": {"sent": {"action_type": "fertilizer_rate"}}}], 48 * _H),
+    ],
+)
+def test_advice_lasts_as_long_as_its_operation_allows(
+    monkeypatch, receipt_signature_keys, sources, limit
+):
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", _BY_KIND)
+
+    def dated(age):
+        return _dated((datetime.now(UTC) - timedelta(seconds=age)).isoformat())
+
+    contract.check_advice_age(dated(limit - 60), *sources)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.check_advice_age(dated(limit + 60), *sources)
+    assert (refused.value.reason, refused.value.status_code) == ("receipt_expired", 422)
+
+
+def test_a_kind_without_a_general_limit_has_the_shortest(monkeypatch, receipt_signature_keys):
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "soil=172800,irrigation=86400")
+    two_days = _dated((datetime.now(UTC) - timedelta(hours=30)).isoformat())
+    contract.check_advice_age(two_days, {"decision_type": "soil_execution"})
+    for other in ("crop_twin", "recommendation", "energy_saving"):
+        with pytest.raises(contract.AdviceReceiptRefused):
+            contract.check_advice_age(two_days, {"decision_type": other})
+
+
+def test_a_shorter_general_limit_does_not_shorten_a_named_operation(
+    monkeypatch, receipt_signature_keys
+):
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "soil=172800,irrigation=3600,other=7200")
+    day_old = _dated((datetime.now(UTC) - timedelta(hours=24)).isoformat())
+    general, named = {"decision_type": "recommendation"}, {"operation_type": "fertilizer_rate"}
+    contract.check_advice_age(day_old, general, named)
+    # The same through the reader's own check: the kind is read beside the carrier and in it.
+    carrier = {contract.RECEIPT_ID_KEY: RECEIPT, contract.RECEIPT_KEY: day_old}
+    scope = {"tenant_id": TENANT, "field_id": FIELD, "beside": general}
+    contract.check_stamped_receipt({**carrier, **named}, **scope)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.check_stamped_receipt(carrier, **scope)
+    assert refused.value.reason == "receipt_expired"
+
+
+async def test_the_platform_refuses_by_kind_before_anything_is_stored(
+    platform, monkeypatch, receipt_signature_keys
+):
+    """The owner signs a stamp without knowing what cites it; the route's step knows."""
+    internal, client, posted, _ = platform
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", _BY_KIND)
+    age = timedelta(hours=30)
+
+    async def resolve(**_scope):
+        fields = {**_stamp(), "occurred_at": (datetime.now(UTC) - age).isoformat()}
+        return contract.signed_stamp(
+            **{k: v for k, v in fields.items() if k not in ("schema", "event_type", "verified_by")}
+        )
+
+    monkeypatch.setattr(internal, "resolve_advice_receipt", resolve)
+
+    async def record(kind):
+        await client.record_decision(
+            {
+                "field_id": FIELD,
+                "decision_type": kind,
+                "decision_value": {"advice_receipt_id": RECEIPT},
+            },
+            tenant_id=TENANT,
+        )
+
+    await record("soil_execution")
+    assert len(posted) == 1
+    with pytest.raises(HTTPException) as refused:
+        await record("irrigation")
+    assert refused.value.detail["reason"] == "receipt_expired" and len(posted) == 1
+    age = timedelta(days=8)  # older than every limit: the owner itself gives no stamp
+    with pytest.raises(contract.AdviceReceiptRefused):
+        await resolve()
+
+
+async def test_the_routes_that_keep_a_citation_say_what_it_is_for(
+    platform, monkeypatch, receipt_signature_keys
+):
+    """Their requests name no kind. Without one the shortest limit would refuse the advice."""
+    from api.routers import crop_twin, irrigation_plan
+    from core.canonical_schemas import UserRole, UserSchema
+
+    internal, *_ = platform
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "irrigation=172800,soil=3600,other=604800")
+    monkeypatch.setenv("CROP_TWIN_DIRECT_DECISION_ENABLED", "1")
+    monkeypatch.setattr(irrigation_plan, "_auto_persist_enabled", lambda: True)
+    user = UserSchema(user_id="7", tenant_id=TENANT, role=UserRole.OWNER, name_ar="u")
+    age = timedelta(hours=30)
+
+    async def resolve(**_scope):
+        return _dated((datetime.now(UTC) - age).isoformat())
+
+    class Accepted(Exception):
+        """The route went on with the citation."""
+
+    async def compose(*_args, **_kwargs):
+        raise Accepted
+
+    def compute(*_args, **_kwargs):
+        raise Accepted
+
+    monkeypatch.setattr(internal, "resolve_advice_receipt", resolve)
+    monkeypatch.setattr(crop_twin, "_compose_state", compose)
+    monkeypatch.setattr(irrigation_plan, "compute_irrigation_plan", compute)
+    cites = {"field_id": FIELD, "advice_receipt_id": RECEIPT}
+    crop = crop_twin.CropDecisionCandidateRequest(crop="wheat", days=[], submit=True, **cites)
+    plan = irrigation_plan.IrrigationPlanRequest(forecast=[{"et0_mm": 5.0, "kc": 1.0}], **cites)
+
+    async def asked():
+        for call in (
+            crop_twin.crop_decision_candidate_endpoint(req=crop, user=user),
+            irrigation_plan.irrigation_plan_endpoint(req=plan, user=user),
+        ):
+            try:
+                await call
+            except Accepted:
+                yield "accepted"
+            except HTTPException as refused:
+                yield refused.detail["reason"]
+
+    assert [said async for said in asked()] == ["accepted", "accepted"]
+    age = timedelta(hours=49)
+    assert [said async for said in asked()] == ["accepted", "receipt_expired"]
+
+
 def test_an_age_limit_on_an_unsigned_date_is_not_accepted(monkeypatch):
     monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "3600")
     with pytest.raises(contract.AdviceReceiptRefused) as refused:
         _check_signed(_stamp(occurred_at=datetime.now(UTC).isoformat()))
     assert refused.value.status_code == 503
+
+
+def test_half_a_set_of_keys_accepts_nothing(monkeypatch, receipt_signature_keys):
+    """The key before this one never stands alone, nor does a private key without its public one:
+    the reader says its keys are unavailable, it does not fall back to an unsigned record. A
+    private key alone still signs: whoever verifies without the current public key refuses."""
+    signed = contract.sign_configured_stamp(_stamp())
+    public = "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED")
+    monkeypatch.delenv(public)
+    assert contract.sign_configured_stamp(_stamp()) == signed
+    for block in (signed, _stamp()):  # the private key alone
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            _check_signed(block)
+        assert refused.value.status_code == 503
+    # The key that signs is the one before, and nobody named the current one.
+    own = receipt_signature_keys.public_key().public_bytes_raw().hex()
+    monkeypatch.setenv("ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY", own)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
+    for block in (signed, _stamp()):  # the key before this one alone
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            _check_signed(block)
+        assert refused.value.status_code == 503
 
 
 def test_keys_change_without_a_gap_and_the_old_one_can_be_withdrawn(

@@ -39,6 +39,7 @@ pytestmark.append(
 )
 
 import fm_task_authority as fa  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
 
 SQUARE = json.dumps(
     {
@@ -166,6 +167,47 @@ def test_a_replay_and_a_changed_request_learn_the_decision_the_task_was_made_fro
     assert (first[1], again[1], again[0]["decision_id"]) == (False, True, "d-1")
     assert refused.code == "idempotency_key_reused_with_different_request"
     assert refused.detail["decision_id"] == "d-1"
+
+
+def test_a_task_or_an_update_that_cites_advice_writes_nothing_and_a_cancel_is_written():
+    async def go():
+        admin = await asyncpg.connect(ADMIN)
+        try:
+            tenant = str(uuid.uuid4())
+            field = await _field(admin, tenant)
+            cited = {"notes": f"ai_advice:{uuid.uuid4()}"}
+
+            async def create(**over):
+                req, key = _create(field, **over), "k-" + uuid.uuid4().hex
+                digest = fa.request_digest(req)
+                return await _tx(
+                    tenant, lambda c: fa.store_create(c, tenant, req, key, digest, None)
+                )
+
+            async def update(task_id, **body):
+                req = fa.TaskUpdateRequest(**body)
+                return await _tx(tenant, lambda c: fa.store_update(c, tenant, task_id, req, None))
+
+            with pytest.raises(HTTPException) as refused_create:
+                await create(**cited)
+            before = await admin.fetchval(
+                "SELECT count(*) FROM field_tasks WHERE tenant_id=$1::uuid", tenant
+            )
+            task_id = str((await create())[0]["task_id"])
+            with pytest.raises(HTTPException) as refused_update:
+                await update(task_id, status="in_progress", **cited)
+            sql = "SELECT status, notes FROM field_tasks WHERE task_id=$1::uuid"
+            kept = tuple(await admin.fetchrow(sql, task_id))
+            await update(task_id, status="cancelled", **cited)
+            return refused_create, before, refused_update, kept, await admin.fetchval(sql, task_id)
+        finally:
+            await admin.close()
+
+    refused_create, before, refused_update, kept, status = run(go())
+    for refused in (refused_create, refused_update):
+        assert refused.value.status_code == 422
+        assert refused.value.detail["reason"] == "advice_requires_governed_decision"
+    assert (before, kept, status) == (0, ("pending", None), "cancelled")
 
 
 def test_the_point_must_lie_in_the_field():

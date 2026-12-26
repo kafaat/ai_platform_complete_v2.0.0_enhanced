@@ -171,6 +171,21 @@ void main() {
     expect(adapter.requests.where((r) => r.path == _chatPath), hasLength(1));
   });
 
+  testWidgets('a malformed audit report is visible as unconfirmed', (
+    tester,
+  ) async {
+    final adapter = FakeAdapter(
+      (_) async => FakeReply(200, chatReply(extra: {'audit_event': {}})),
+    );
+    await pumpAdvisor(tester, adapter);
+    await ask(tester, 'راجع أدلة هذا الحقل');
+
+    expect(find.byKey(const Key('advisor-audit-not-persisted')), findsOneWidget);
+    expect(find.text('لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.'), findsOneWidget);
+    expect(find.text('لم يُحفَظ سجلّ تدقيق لهذه الإجابة.'), findsNothing);
+    expect(adapter.requests.where((r) => r.path == _chatPath), hasLength(1));
+  });
+
   testWidgets('no gap notice appears when the server reports none', (
     tester,
   ) async {

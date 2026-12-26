@@ -229,3 +229,20 @@ def test_overlap_guard_still_rejects_a_genuinely_new_conflicting_schedule(monkey
     assert resp.status_code == 409
     assert len(inserted) == 1
     assert inserted[0]["start_time"] == time(6, 30)
+
+
+@pytest.mark.parametrize(
+    "citation",
+    [
+        {"advice_receipt_id": "624ee5a8-a3a1-4651-9af0-c4f99066fc24"},
+        {"metadata": {"source": "ai-agronomist"}},
+        {"name": "ai_advice:624ee5a8-a3a1-4651-9af0-c4f99066fc24"},
+    ],
+)
+def test_cited_schedule_is_quarantined_before_any_write(monkeypatch, citation):
+    c, inserted, events = _harness(monkeypatch)
+    response = c.post("/api/v1/irrigation/schedules", json={**_BODY, **citation})
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"].startswith("ADVICE_AUDIT_RECEIPT_")
+    assert inserted == []
+    assert events == []

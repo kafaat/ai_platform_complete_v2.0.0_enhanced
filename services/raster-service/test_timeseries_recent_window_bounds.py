@@ -68,9 +68,18 @@ def test_without_latest_every_date_is_read_in_order_as_before():
 
 
 def test_an_archive_entirely_outside_the_window_is_not_reported_as_never_processed():
-    assert policy.no_series("f1", "NDVI", [], archived=30)["imagery_outside_window"] is True
-    assert policy.no_series("f1", "NDVI", [], archived=0)["imagery_outside_window"] is False
-    assert policy.no_series("f1", "NDVI", ["2026-10-25"], 30)["imagery_outside_window"] is False
+    assert (
+        policy.no_series("f1", "NDVI", [], {"archived_dates": 30})["imagery_outside_window"] is True
+    )
+    assert (
+        policy.no_series("f1", "NDVI", [], {"archived_dates": 0})["imagery_outside_window"] is False
+    )
+    assert (
+        policy.no_series("f1", "NDVI", ["2026-10-25"], {"archived_dates": 30})[
+            "imagery_outside_window"
+        ]
+        is False
+    )
 
 
 def test_a_capped_answer_says_it_is_truncated_and_how_to_read_the_older_slice(monkeypatch):

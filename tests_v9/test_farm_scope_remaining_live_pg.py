@@ -2055,6 +2055,20 @@ def test_an_offline_operation_on_a_field_not_granted_is_neither_carried_out_nor_
     _run(monkeypatch, flag, case)
 
 
+def test_a_batch_that_stored_the_rest_beside_a_refusal_is_not_called_a_success(monkeypatch):
+    async def case(w):
+        kept, cites = _seen_there(w.field["a"]), _seen_there(w.field["a"])
+        cites["payload"]["note"] = "ai_advice:624ee5a8-a3a1-4651-9af0-c4f99066fc24"
+        answer = await w.ok("a", "POST", SYNC, {"operations": [kept, cites]})
+        assert (answer["synced"], answer["queued"], answer["advice_refused"]) == (1, 0, 1)
+        assert "✅" not in answer["reason_ar"]
+        assert await _journal(w) == {kept["op_id"]}
+        answer = await w.ok("a", "POST", SYNC, {"operations": [_seen_there(w.field["a"])]})
+        assert "✅" in answer["reason_ar"]
+
+    _run(monkeypatch, None, case)
+
+
 def _observation(w: World, field) -> dict:
     return {
         "tenant_id": w.tenant,

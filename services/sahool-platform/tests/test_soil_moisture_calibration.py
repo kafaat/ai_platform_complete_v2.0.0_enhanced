@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 from api.irrigation_closed_loop_runtime import plan_verified_chain_recompute
@@ -1129,3 +1129,63 @@ def test_a_withdrawn_day_after_an_uncomputed_booked_day_is_stale():
     assert _book(rows, -1, None)[1] == DAY
     # ... and not when the reading followed that water: the start already has it.
     assert _book(rows, -1, READ_AT - timedelta(hours=1))[1:] == (None, False)
+
+
+def test_unversioned_anchor_is_explicitly_unchecked_on_historical_reconciliation():
+    rows = [_entry(-1, start=50.0), _entry(0, start=57.0, anchored=True)]
+    updates, _ = _rebuild(rows, {}, withdrawn={DAY: Withdrawal(None, unread=True)})
+    assert (
+        "calibrated_sensor_not_checked:calibration_revision_unrecorded" in updates[DAY]["decision"]
+    )
+    assert updates[DAY]["confidence"] <= 0.4
+
+
+def test_a_revision_is_of_the_content_not_of_its_key_order_or_time_zone():
+    from api.water_ledger_inputs import _calibration_revision, _observation_revision
+
+    record = {"calibration_id": "c", "product_type": "p", "status": "approved"}
+    one = _calibration_revision({**record, "payload": {"slope": 1.5, "offset": 0.1}})
+    assert one == _calibration_revision({**record, "payload": {"offset": 0.1, "slope": 1.5}})
+    assert one != _calibration_revision({**record, "payload": {"slope": 1.6, "offset": 0.1}})
+    reading = {
+        "observation_id": "o",
+        "source_id": "s",
+        "unit": "%",
+        "quality_status": "valid",
+        "value": 21.5,
+        "depth_from_cm": 0.0,
+        "depth_to_cm": 30.0,
+        "observed_at": READ_AT,
+    }
+    aden = READ_AT.astimezone(timezone(timedelta(hours=3)))
+    assert _observation_revision(reading) == _observation_revision({**reading, "observed_at": aden})
+    assert _observation_revision(reading) != _observation_revision({**reading, "value": 21.6})
+
+
+def test_calibration_revision_note_roundtrips_and_survives_rebuild():
+    start = replace(
+        START,
+        calibration_id="cal:1;ver",
+        calibration_revision="a" * 64,
+        observation_revision="b" * 64,
+    )
+    row = _entry(0, start=57.0, anchored=True)
+    row["decision"] = "auto:prior_depletion_from_calibrated_sensor;" + ";".join(
+        start.evidence_notes()
+    )
+    assert measured_start(row) == start
+    rebuilt = rebuild_ledger_row(
+        row,
+        start_depletion_mm=50.0,
+        rain_mm=0.0,
+        rain_source=row["rain_source"],
+        taw_mm=90.0,
+        raw_mm=45.0,
+    )
+    assert measured_start(rebuilt) == start
+    assert (
+        measured_start(
+            {"decision": row["decision"] + ";" + start.evidence_notes()[1]}
+        ).calibration_revision
+        is None
+    )

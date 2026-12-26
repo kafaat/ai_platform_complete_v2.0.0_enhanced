@@ -64,11 +64,11 @@ class _FakeRaster:
         if not self._done:
             return None  # المهمّة الفرعيّة لم تُنشَأ بعد ⇒ 404 ⇒ None
         if job_id.endswith("_ndvi"):
-            return {"stats": {"mean": 0.62, "valid_pixels": 1500}}
+            return {"stats": {"mean": 0.62, "valid_pixels": 1500}, "evidence": {"sufficient": True}}
         if job_id.endswith("_ndmi"):
-            return {"stats": {"mean": 0.31, "valid_pixels": 1400}}
+            return {"stats": {"mean": 0.31, "valid_pixels": 1400}, "evidence": {"sufficient": True}}
         if job_id.endswith("_msi"):
-            return {"stats": {"mean": 1.25, "valid_pixels": 1400}}
+            return {"stats": {"mean": 1.25, "valid_pixels": 1400}, "evidence": {"sufficient": True}}
         return None
 
     async def sleep(self, seconds):

@@ -70,3 +70,5 @@ class AlertEvaluateResponse(BaseModel):
 
     created: list[AlertSummary]
     skipped_existing: int
+    # أنواعٌ لم تُفحَص لغياب بياناتها (مثل vegetation_stress بلا صورة معتمَدة حديثة).
+    not_evaluated: list[str] = Field(default_factory=list)

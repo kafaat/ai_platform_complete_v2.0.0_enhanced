@@ -26,15 +26,20 @@ import asyncio
 import json
 import logging
 import os
+import random
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
+from api.evidence_policy import DEFAULT_MAX_NDVI_AGE_DAYS
 from api.gis_geometry_guard import guard_field_geometry
 from api.raster_service_client import (
+    approved_field_mean,
     get_best_imagery_scene,
+    get_indicator_grid,
     get_job_result,
     get_job_status,
+    newest_approved_ndvi,
     process_field_cdse,
     process_field_from_stac,
     process_indicator_batch,
@@ -142,6 +147,8 @@ class TrackedField:
     geometry_version: int | None = None
     tracking_revision: int | None = None
     needs_reconciliation: bool = False
+    # What the field's stored means were before this scene's own were asked for.
+    means_before: dict | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -183,6 +190,7 @@ async def read_ndvi_projection_state(conn, tenant_id: str, field_id: str):
     return await conn.fetchrow(
         """
 SELECT i.last_ndvi_date, i.last_ndvi_mean, i.last_image_date, i.last_image_id,
+ i.last_ndmi_date, i.last_ndmi_mean, i.last_msi_date, i.last_msi_mean,
  (SELECT MAX(h.revision) FROM public.field_geometry_history h
   WHERE h.tenant_id = f.tenant_id AND h.field_id = f.field_id) AS revision
 FROM public.fields f
@@ -200,6 +208,32 @@ def _coerce_pg_date(value: date | datetime | str | None) -> date | None:
     """Convert ISO date/timestamp strings or date objects to ``datetime.date`` for asyncpg."""
     captured = _parse_capture_time(value)
     return captured.date() if captured is not None else None
+
+
+_WRITE_VEGETATION = (
+    "SELECT public.write_imagery_automation_fields_vegetation($1::text, $2::float8, $3::date)"
+)
+# Requests in a row that raster did not answer before the pass stops asking: each may take the
+# whole time limit. The fields are asked in another order every pass, so the same slow ones do not
+# keep the others out.
+_MAX_UNREACHED = 5
+
+
+def _stored_since(before, row, index: str) -> bool:
+    """Was the index stored, or withdrawn, after ``before`` was read? A day does not order two
+    computations of that day, so an answer asked for earlier does not replace what is there."""
+    if row[f"last_{index}_date"] != before[f"last_{index}_date"]:
+        return True
+    had, now = before[f"last_{index}_mean"], row[f"last_{index}_mean"]
+    return had != now and not (had != had and now != now)  # a stored NaN equals itself
+
+
+async def _lock_means(conn, tf: TrackedField) -> None:
+    """Two workers: the later one reads what the earlier one stored."""
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"imagery-means:{tf.tenant_id}:{tf.field_id}",
+    )
 
 
 class ImageryAutomation:
@@ -364,12 +398,34 @@ class ImageryAutomation:
             *bbox,
         )
 
+    async def _still_current_means(self, conn, tf: TrackedField) -> TrackedField:
+        """``tf`` without the means that another worker stored or withdrew while its scene was
+        being computed, or that are of an older image than the stored one."""
+        before = tf.means_before
+        if before is None:
+            return tf
+        await _lock_means(conn, tf)
+        row = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
+        kept = replace(tf)
+        for index in ("ndvi", "ndmi", "msi"):
+            day, had = _coerce_pg_date(getattr(tf, f"last_{index}_date")), None
+            if row is not None and row["revision"] == before["revision"]:
+                had = row[f"last_{index}_date"]
+                if not _stored_since(before, row, index) and (
+                    had is None or (day is not None and day >= had)
+                ):
+                    continue
+            setattr(kept, f"last_{index}_mean", None)
+            setattr(kept, f"last_{index}_date", None)
+        return kept
+
     async def _persist_field(self, tf: TrackedField) -> bool:
         if self._pool is None:
             return True
         try:
             async with self._pool.acquire() as conn:
                 async with self._tenant_write_transaction(conn, tf.tenant_id):
+                    means = await self._still_current_means(conn, tf)
                     saved = await conn.fetchval(
                         "SELECT public.write_imagery_tracking_snapshot("
                         "$1::varchar,$2::text::uuid,$3::bigint,$4::bigint,$5::float8[],"
@@ -386,7 +442,7 @@ class ImageryAutomation:
                         int(tf.check_errors),
                     )
                     if saved is not None:
-                        await self._write_indicators(conn, tf)
+                        await self._write_indicators(conn, means)
         except Exception as e:  # noqa: BLE001
             self._persist_failures += 1
             self._last_persist_error = f"refresh:{tf.field_id}:{e}"
@@ -934,13 +990,145 @@ class ImageryAutomation:
             elif found_new:
                 new_images += 1
 
+        unreached: list[str] = []
+        saved = await asyncio.gather(
+            *(
+                self._save_approved_means(tf, semaphore, unreached)
+                for tf in random.sample(list(self._fields.values()), len(self._fields))
+            ),
+            return_exceptions=True,
+        )
+        for outcome in saved:
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
+        values_saved = sum(outcome is True for outcome in saved)
+        if len(unreached) >= _MAX_UNREACHED:
+            logger.warning("توقّف حفظ قيم الصور لهذه الدورة: خدمة الصور لا تجيب")
+        logger.info("قيم الصور المعتمَدة: تغيّرت في %d من %d حقل", values_saved, len(saved))
+
         return {
             "scanned": scanned,
             "skipped": skipped,
             "new_images": new_images,
             "failed": failed,
             "errors": errors[:10],
+            "values_saved": values_saved,
         }
+
+    async def _save_approved_means(
+        self, tf: TrackedField, semaphore: asyncio.Semaphore, unreached: list[str]
+    ) -> bool:
+        """Bring the field's stored means up to raster's newest approved image, whoever had it
+        processed: the catalogue search above only discovers scenes, and what CDSE computes for a
+        field stays in raster-service. A value is replaced by one of a newer image, or by a
+        recomputed one of the same day; one cut on another boundary is not of this field.
+
+        An NDVI that raster no longer approves (kept before the approval rule, or its image
+        withdrawn since) gives way to the newest approved one of the last 14 days, older as it is,
+        and without any becomes unknown. NDMI and MSI have no writer that clears: they only move
+        on, and nothing is decided on the stored ones."""
+        if self._pool is None or not tf.tenant_id:
+            return False
+        async with semaphore:
+            if len(unreached) >= _MAX_UNREACHED:
+                return False  # raster is away: the next pass asks again
+            try:
+                async with self._pool.acquire() as conn:
+                    async with self._tenant_write_transaction(conn, tf.tenant_id):
+                        before = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
+                if before is None:
+                    return False
+                answered, ndvi = await self._approved_ndvi(tf, before, unreached)
+                found = {"ndvi": ndvi} if ndvi else {}
+                for index in ("ndmi", "msi"):
+                    if mean := await self._shown_mean(tf, index, unreached):
+                        found[index] = mean
+                async with self._pool.acquire() as conn:
+                    async with self._tenant_write_transaction(conn, tf.tenant_id):
+                        await _lock_means(conn, tf)
+                        row = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
+                        if row is None:
+                            return False
+                        # A value stored since the question was asked is not the one refused.
+                        asked_about = answered and not _stored_since(before, row, "ndvi")
+                        newer = TrackedField(field_id=tf.field_id, bbox=tf.bbox)
+                        for index, (mean, day, revision) in found.items():
+                            had = row[f"last_{index}_date"]
+                            if revision is None or revision != row["revision"]:
+                                continue
+                            if _stored_since(before, row, index):
+                                continue  # the next pass asks again
+                            if had is not None and (
+                                (day < had and not (index == "ndvi" and asked_about))
+                                or (day == had and mean == row[f"last_{index}_mean"])
+                            ):
+                                continue
+                            setattr(newer, f"last_{index}_mean", mean)
+                            setattr(newer, f"last_{index}_date", day)
+                        cleared = asked_about and ndvi is None and row["last_ndvi_mean"] is not None
+                        if cleared:
+                            await self._execute_as_imagery_caller(
+                                conn, _WRITE_VEGETATION, tf.field_id, None, None
+                            )
+                        if newer == TrackedField(field_id=tf.field_id, bbox=tf.bbox):
+                            return cleared
+                        await self._write_indicators(conn, newer)
+                return True
+            except Exception as e:  # noqa: BLE001 — عزل لكلّ حقل
+                logger.warning("تعذّر حفظ قيم الصور المعتمَدة للحقل %s: %s", tf.field_id, e)
+                return False
+
+    async def _approved_ndvi(self, tf: TrackedField, stored, unreached: list[str]):
+        """``(raster answered, its newest approved NDVI or None)``. The ``stored`` value gives way
+        to a newer one of this boundary. Without one raster is asked about the stored day alone,
+        and must prove that it approves no image of it: what became of other days, unreadable ones
+        too, says nothing about it."""
+        since = date.today() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS))
+        tenant, had = tf.tenant_id, stored["last_ndvi_date"]
+        try:
+            try:
+                mean = await newest_approved_ndvi(tf.field_id, tenant_id=tenant, since=since)
+            except Exception as exc:  # noqa: BLE001
+                if had is None or exc.__cause__ is not None:
+                    raise
+                self._not_answered(tf, "ndvi", exc, unreached)
+                mean = None
+            if mean and (mean[2] is None or mean[2] != stored["revision"]):
+                mean = None  # never stored, so it replaces nothing
+            if had is not None and (mean is None or mean[1] < had):
+                own = await newest_approved_ndvi(
+                    tf.field_id, tenant_id=tenant, since=had, before=had + timedelta(days=1)
+                )
+                mean = own or mean
+        except Exception as exc:  # noqa: BLE001
+            self._not_answered(tf, "ndvi", exc, unreached)
+            return False, None
+        unreached.clear()
+        return True, mean
+
+    async def _shown_mean(self, tf: TrackedField, index: str, unreached: list[str]):
+        """The approved mean of raster's newest image of ``index``, or ``None``. One index that
+        cannot be read does not take the others from the field."""
+        try:
+            answer = await get_indicator_grid(tf.field_id, tenant_id=tf.tenant_id, index=index)
+            mean = approved_field_mean(answer, field_id=tf.field_id, index=index)
+        except Exception as exc:  # noqa: BLE001
+            # 424: لا طبقة لهذا المؤشّر — ليس عطلاً.
+            if getattr(exc, "status_code", None) != 424:
+                self._not_answered(tf, index, exc, unreached)
+                return None
+            mean = None
+        unreached.clear()
+        # An image dated ahead would keep every real one out until then.
+        return mean if mean and mean[1] <= date.today() + timedelta(days=1) else None
+
+    @staticmethod
+    def _not_answered(tf: TrackedField, index: str, exc: Exception, unreached: list[str]) -> None:
+        if exc.__cause__ is not None:  # no answer at all, not an answer that failed
+            unreached.append(tf.field_id)
+        else:
+            unreached.clear()
+        logger.warning("تعذّرت قراءة %s للحقل %s: %s", index, tf.field_id, type(exc).__name__)
 
     async def _scan_one(
         self,
@@ -1008,6 +1196,12 @@ class ImageryAutomation:
                     last_image_date=capture_time.isoformat() if capture_time else None,
                     new_images_found=tf.new_images_found + 1,
                 )
+                if self._pool is not None and tf.tenant_id:
+                    async with self._pool.acquire() as conn:
+                        async with self._tenant_write_transaction(conn, tf.tenant_id):
+                            snapshot.means_before = await read_ndvi_projection_state(
+                                conn, tf.tenant_id, field_id
+                            )
                 processed = await self._trigger_indicators(snapshot, newest)
                 if processed is False and tf.pending_scene_attempts < _scene_max_attempts():
                     tf.check_errors += 1
@@ -1210,8 +1404,12 @@ class ImageryAutomation:
 
         raster-service: /v1/process/batch ينشئ مهمّة فرعيّة لكلّ مؤشّر بمعرّف
         «{batch_job_id}_{indicator}»، ونتيجتها GET /v1/jobs/{id}/result بشكل
-        {stats:{mean, valid_pixels, ...}}. صدق: نُرجِع المتوسّط فقط حين valid_pixels>0
-        (وإلّا 0.0 افتراضيّ بلا معنى). fail-safe تامّ: أيّ تعذّر ⇒ None (لا تلفيق).
+        {stats:{mean, valid_pixels, ...}, evidence:{sufficient, reasons}}. صدق: نُرجِع المتوسّط
+        فقط حين valid_pixels>0 (وإلّا 0.0 افتراضيّ بلا معنى). fail-safe تامّ: أيّ تعذّر ⇒ None.
+
+        An image may be shown without being approved as a measurement of its field (cloud not
+        accounted for, or under 60 % of the field valid). raster-service decides that; without its
+        approval, or from a version that does not state it, there is no value.
 
         **409 يُترجَم None لا استثناءً:** الدفعة تبلغ حالةً نهائيّة وقد يفشل فيها مؤشّر
         واحد، فتبقى مهمّته الفرعيّة غير مكتملة ويردّ `/result` بـ409. تركُ الاستثناء
@@ -1239,6 +1437,13 @@ class ImageryAutomation:
         mean = stats.get("mean")
         valid = stats.get("valid_pixels")
         if mean is None or not valid:  # لا قيمة أو لا بكسلات صالحة ⇒ None
+            return None
+        evidence = body.get("evidence")
+        if not isinstance(evidence, dict) or evidence.get("sufficient") is not True:
+            reasons = (
+                evidence.get("reasons") if isinstance(evidence, dict) else "evidence_not_stated"
+            )
+            logger.info("%s_%s: image not approved, no value (%s)", job_id, indicator, reasons)
             return None
         return float(mean)
 
@@ -1290,8 +1495,7 @@ class ImageryAutomation:
         if tf.last_ndvi_mean is not None:
             await self._execute_as_imagery_caller(
                 conn,
-                "SELECT public.write_imagery_automation_fields_vegetation("
-                "$1::text, $2::float8, $3::date)",
+                _WRITE_VEGETATION,
                 tf.field_id,
                 tf.last_ndvi_mean,
                 _coerce_pg_date(tf.last_ndvi_date),

@@ -63,6 +63,9 @@ function relTime(ts?: string): string {
   return `منذ ${Math.round(h / 24)} يوم`;
 }
 
+const NO_VEGETATION_DATA =
+  'إجهاد الغطاء النباتيّ لم يُفحَص: لا صورة معتمَدة حديثة للحقل، أو لا موسم نشط بمرحلة معروفة.';
+
 export function AlertSystemPage() {
   const { user } = useAuthStore();
   const mutateAllowed = canMutate(user?.role);
@@ -94,11 +97,11 @@ export function AlertSystemPage() {
       onSuccess: (res) => {
         const c = res.created.length;
         const s = res.skipped_existing;
-        setEvalNote(
-          c === 0 && s === 0
-            ? 'لا تنبيهات جديدة — ظروف الحقل ضمن الحدود الطبيعيّة.'
-            : `أُنشئ ${c} تنبيه${s > 0 ? ` (مع تجاوز ${s} موجوداً مسبقاً)` : ''}.`
-        );
+        const noImage = res.not_evaluated?.includes('vegetation_stress') ?? false;
+        const result = c === 0 && s === 0
+          ? (noImage ? 'لا تنبيهات جديدة ممّا فُحص.' : 'لا تنبيهات جديدة — ظروف الحقل ضمن الحدود الطبيعيّة.')
+          : `أُنشئ ${c} تنبيه${s > 0 ? ` (مع تجاوز ${s} موجوداً مسبقاً)` : ''}.`;
+        setEvalNote(noImage ? `${result} ${NO_VEGETATION_DATA}` : result);
         refetch();
       },
       onError: () => {
@@ -118,6 +121,9 @@ export function AlertSystemPage() {
         ];
         if (res.skipped_total > 0) parts.push(`تجاوز ${res.skipped_total} موجوداً`);
         if (res.fields_failed > 0) parts.push(`تعذّر ${res.fields_failed} حقل`);
+        if (res.fields_not_fully_evaluated) {
+          parts.push(`لم يُفحَص إجهاد الغطاء النباتيّ في ${res.fields_not_fully_evaluated} حقل لغياب بياناته`);
+        }
         setRunAllNote(parts.join(' · ') + '.');
         refetch();
       },

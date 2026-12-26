@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api import farm_scope
-from api.api_models import DecisionRecordRequest
+from api.api_models import DecisionRecordRequest, KeepsUndeclaredKeys, refuse_unbound_advice
 from api.decision_lineage import (
     decision_is_executable as _decision_is_executable,
 )
@@ -442,7 +442,7 @@ class OutcomeActualIn(BaseModel):
     actual_water_used_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
-class OutcomeRecordRequest(FiniteNumericInput):
+class OutcomeRecordRequest(KeepsUndeclaredKeys, FiniteNumericInput):
     """مدخلات إدامة نتيجة قرار: المُخطَّط + المرصود، مربوطان بـdecision_id (نَسَب).
 
     `decision_id` يربط القياس بالقرار المُدام (إن وُجد) — وإن غاب يُسَكّ (قياس مستقلّ).
@@ -472,6 +472,7 @@ async def record_outcome(
 
     Unknown/unverified labels never settle learning; the tenant's owner is authoritative.
     """
+    await refuse_unbound_advice(req)
     planned, actual = req.planned.model_dump(), req.actual.model_dump()
     requested_id = bool((req.decision_id or "").strip())
     did = ensure_decision_id(req.decision_id)

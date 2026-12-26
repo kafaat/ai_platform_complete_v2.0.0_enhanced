@@ -404,7 +404,8 @@ class AdvisorReply {
   final bool? ragAvailable;
   final String? ragUnavailableReason;
 
-  /// حالة سجلّ التدقيق كما أرسلها الخادم. null ⇒ لم يُرسِل `audit_event`.
+  /// حالة سجلّ التدقيق كما أرسلها الخادم؛ التقرير المشوَّه غير مؤكّد.
+  /// عند غياب الحالة و`persisted` معاً لم يرسل الخادم تقريراً.
   final String? auditStatus;
   final bool? auditPersisted;
   final String? generationProvider;
@@ -429,11 +430,23 @@ class AdvisorReply {
   /// إجابة لم يُحفَظ سجلّها يجب ألّا تبدو استشارةً مسجَّلة. null ⇒ حُفِظ السجلّ أو
   /// لم يُرسِل الخادم حالته.
   String? get auditNotPersistedText {
-    if (auditPersisted == true) return null;
-    if (auditStatus == null && auditPersisted == null) return null;
-    return auditStatus == 'unconfirmed'
-        ? 'لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.'
-        : 'لم يُحفَظ سجلّ تدقيق لهذه الإجابة.';
+    const unconfirmed = 'لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.';
+    const notSaved = 'لم يُحفَظ سجلّ تدقيق لهذه الإجابة.';
+    // Legacy persisted-only replies still have meaning. Explicit incomplete or
+    // contradictory reports prove neither a saved event nor a failed write.
+    if (auditStatus == null) return auditPersisted == false ? notSaved : null;
+    if (auditStatus == 'recorded') {
+      return auditPersisted == true ? null : unconfirmed;
+    }
+    if (auditStatus == 'unconfirmed' || auditPersisted == true) {
+      return unconfirmed;
+    }
+    if (auditStatus == 'failed' ||
+        auditStatus == 'not_persisted' ||
+        auditStatus == 'skipped') {
+      return notSaved;
+    }
+    return unconfirmed;
   }
 
   /// يقرأ استجابة /v1/chat. يرمي [FormatException] إن غاب نصّ الإجابة: الشكل
@@ -448,7 +461,16 @@ class AdvisorReply {
     final advisory = _map(json['advisory']);
     final readiness = _map(json['ai_context_pack_readiness']);
     final annotations = _map(json['annotations']);
-    final audit = _map(json['audit_event']);
+    final rawAudit = json['audit_event'];
+    final audit = _map(rawAudit);
+    final rawStatus = audit?['status'];
+    final rawPersisted = audit?['persisted'];
+    final malformedAudit =
+        rawAudit != null &&
+        (audit == null ||
+            (rawStatus != null && rawStatus is! String) ||
+            (rawPersisted != null && rawPersisted is! bool) ||
+            (rawStatus == null && rawPersisted == null));
     final seenChunks = <String>{};
     return AdvisorReply(
       answerAr: answer,
@@ -489,10 +511,14 @@ class AdvisorReply {
           ? json['rag_available'] as bool
           : null,
       ragUnavailableReason: _str(json['rag_unavailable_reason']),
-      auditStatus: _str(audit?['status']),
-      auditPersisted: audit?['persisted'] is bool
-          ? audit!['persisted'] as bool
+      // Preserve audit uncertainty through the encrypted history even when
+      // the original report was an empty or malformed non-null object.
+      auditStatus: malformedAudit
+          ? 'unconfirmed'
+          : rawStatus is String
+          ? rawStatus
           : null,
+      auditPersisted: rawPersisted is bool ? rawPersisted : null,
       generationProvider: _str(json['generation_provider']),
       generationModel: _str(json['generation_model']),
       fieldId: _str(json['field_id']),

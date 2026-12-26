@@ -123,7 +123,10 @@ async def test_explicit_multiband_dispatch_keeps_item_identity_and_consumes_resu
     async def result(job_id, *, tenant_id):
         reads.append((job_id, tenant_id))
         values = {"batch-123_ndvi": 0.6, "batch-123_ndmi": 0.2, "batch-123_msi": 0.7}
-        return {"stats": {"mean": values[job_id], "valid_pixels": 100}}
+        return {
+            "stats": {"mean": values[job_id], "valid_pixels": 100},
+            "evidence": {"sufficient": True},
+        }
 
     monkeypatch.setattr(mod, "process_indicator_batch", batch)
     monkeypatch.setattr(mod, "get_job_result", result)

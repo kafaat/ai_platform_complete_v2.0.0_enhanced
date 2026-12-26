@@ -188,7 +188,8 @@ def approver_id(identity: object) -> str:
     return str(value or "").strip()
 
 
-def _resolve(kind: str) -> tuple[bool, str | None]:
+def resolve_operation(kind: str) -> tuple[bool, str | None]:
+    """Whether the policy knows this operation, and the specialty it belongs to, if any."""
     if kind in DECISION_TYPE_SPECIALTY:
         return True, DECISION_TYPE_SPECIALTY[kind]
     for prefix, specialty in DECISION_TYPE_FAMILIES:
@@ -208,11 +209,11 @@ def specialty_for_decision(decision_type: object, decision_value: object = None)
         for key in DECLARED_OPERATION_KEYS:
             declared = str(value.get(key) or "").strip().lower()
             if declared:
-                known, specialty = _resolve(declared)
+                known, specialty = resolve_operation(declared)
                 if known:
                     return specialty
         return None
-    known, specialty = _resolve(kind)
+    known, specialty = resolve_operation(kind)
     if not known:
         raise AuthorityRefused(SPECIALTY_POLICY_UNKNOWN_TYPE)
     return specialty

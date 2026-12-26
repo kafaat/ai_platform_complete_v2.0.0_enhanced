@@ -34,6 +34,7 @@ from .canonical_water_stress import (
     stale_ledger_water_stress,
     water_stress_spectral_inputs,
 )
+from .evidence_policy import current_ndvi
 from .feature_registry import is_enabled
 from .field_operational_state import resolve_field_state
 from .field_readiness import compute_field_readiness
@@ -733,6 +734,7 @@ def _compose_agronomic(
     variety_id: str | None = None,
     ndvi_observed_at=None,
     soil_ec_observed_at=None,
+    today=None,
 ) -> dict | None:
     """يستدعي النواة الزراعيّة الغنيّة compose_field_state (دالّة نقيّة بلا شبكة)
     لدمج الحقائق الزراعيّة + التحكيم (Salinity>Vigor) في الحالة القانونيّة.
@@ -756,6 +758,7 @@ def _compose_agronomic(
                     source="ndvi",
                     value=float(ndvi_mean),
                     observed_at=_to_observed_at_iso(ndvi_observed_at),
+                    current=current_ndvi(ndvi_mean, ndvi_observed_at, today) is not None,
                 )
             )
         if soil_ec is not None:
@@ -841,8 +844,11 @@ async def recompute_field_state(
         raise ValueError("expected_version must be a non-negative integer")
     evaluation_date = date.today()
     fresh = await gather_field_freshness(conn, field_id)
+    # The age of an NDVI value is that of its own image: a newer one may have been refused. Without a
+    # value there is no NDVI evidence, however fresh the last scene of the catalogue is.
+    ndvi_dated = fresh.get("ndvi_mean") is not None
     inputs = build_state_inputs(
-        last_image_date=fresh["last_image_date"],
+        last_image_date=fresh.get("ndvi_date") if ndvi_dated else None,
         latest_soil_sampled_on=fresh["latest_soil_sampled_on"],
         weather_age_hours=fresh["weather_age_hours"],
         today=evaluation_date,
@@ -981,6 +987,7 @@ async def recompute_field_state(
         variety_id=variety_id,
         ndvi_observed_at=fresh.get("ndvi_date"),
         soil_ec_observed_at=fresh.get("soil_ec_sampled_on") or fresh.get("latest_soil_sampled_on"),
+        today=evaluation_date,
     )
     if agronomic is not None:
         state["agronomic"] = agronomic
@@ -998,7 +1005,7 @@ async def recompute_field_state(
                 et0_mm,
                 dual_weather_payload,
                 field_lat,
-                fresh.get("ndvi_mean"),
+                current_ndvi(fresh.get("ndvi_mean"), fresh.get("ndvi_date"), evaluation_date),
                 day_of_year=as_of.timetuple().tm_yday,
             )
             # الملوحة الكنسيّة (H5-residual، خلف feature flag، default off): الملوحة قرار

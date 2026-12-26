@@ -128,7 +128,8 @@ async def irrigation_plan_endpoint(
     # ADR-0055: خطّةٌ تُدام وتستشهد بنصيحة تُدام بإيصالها المُتحقَّق منه وحقلها، أو تُرفَض.
     advice = None
     if _auto_persist_enabled():
-        advice = await cited_advice({}, user=user, field_id=req.field_id, beside=req.beside())
+        beside = {**req.beside(), "decision_type": "irrigation_plan"}
+        advice = await cited_advice({}, user=user, field_id=req.field_id, beside=beside)
     out = {**compute_irrigation_plan(req=req, user=user), **(advice or {})}
     out["persisted"] = await persist_decision_if_enabled(
         user,

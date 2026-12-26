@@ -7,6 +7,7 @@ client execute their real source, so losing a field at any seam breaks the tests
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import api.main  # noqa: F401 — initialise the router registry before individual routers
@@ -115,7 +116,7 @@ async def test_observed_calm_and_humidity_endpoints_remain_valid(monkeypatch, hu
     assert weather.humidity_pct == humidity
 
 
-async def test_route_sends_daily_inputs_to_existing_et0_owner_and_uses_its_result(monkeypatch):
+async def _route_answer(monkeypatch, *, freshness, prefer_fresh_ndvi=False):
     _weather_transport(monkeypatch, DAILY)
     posted = []
 
@@ -147,24 +148,29 @@ async def test_route_sends_daily_inputs_to_existing_et0_owner_and_uses_its_resul
     async def assert_field(_connection, _field_id):
         return None
 
-    async def freshness(_connection, _field_id):
-        return {}
+    async def gathered(_connection, _field_id):
+        return freshness
 
     monkeypatch.setattr(weather_service_client, "weather_post_json", post_json)
     monkeypatch.setattr(etc_dual.platform_runtime, "_DB_POOL", object())
     monkeypatch.setattr(etc_dual, "tenant_connection", tenant_connection)
     monkeypatch.setattr(etc_dual, "_assert_field_in_tenant", assert_field)
-    monkeypatch.setattr(etc_dual, "gather_field_freshness", freshness)
+    monkeypatch.setattr(etc_dual, "gather_field_freshness", gathered)
     result = await etc_dual.field_etc_dual(
         etc_dual.EtcDualRequest(
             day_of_year=180,
             elevation_m=1800.0,
             days_after_planting=30,
-            prefer_fresh_ndvi=False,
+            prefer_fresh_ndvi=prefer_fresh_ndvi,
         ),
         field_id="field-weather-test",
         user=SimpleNamespace(tenant_id="tenant-weather-test"),
     )
+    return result, posted
+
+
+async def test_route_sends_daily_inputs_to_existing_et0_owner_and_uses_its_result(monkeypatch):
+    result, posted = await _route_answer(monkeypatch, freshness={})
     assert len(posted) == 1
     path, inputs, tenant_id = posted[0]
     assert path == "/v1/weather/agro/et0" and tenant_id == "tenant-weather-test"
@@ -174,3 +180,41 @@ async def test_route_sends_daily_inputs_to_existing_et0_owner_and_uses_its_resul
     assert result["weather_source"] == "weather-service"
     assert result["et0_mm"] == result["et0"]["et0_mm"] == 5.63
     assert result["et0"]["weather_snapshot_id"] == "test-snapshot"
+
+
+@pytest.mark.parametrize(
+    ("stored_days", "raster_days", "source"),
+    [
+        (14, None, "imagery_automation_fields"),
+        (15, None, "none"),
+        (None, None, "none"),
+        (40, 14, "raster_fresh_cog"),
+        (3, 15, "imagery_automation_fields"),
+        (15, 15, "none"),
+    ],
+)
+async def test_an_ndvi_older_than_its_limit_does_not_set_the_crop_coefficient(
+    monkeypatch, stored_days, raster_days, source
+):
+    """Weeks-old NDVI of a crop that has since grown moved Kcb, whichever store it came from."""
+
+    def day(ago):
+        return None if ago is None else date.today() - timedelta(days=ago)
+
+    async def raster(_field_id, _tenant_id):
+        return (None, None) if raster_days is None else (0.5, day(raster_days))
+
+    monkeypatch.setattr(etc_dual, "_fetch_fresh_ndvi", raster)
+    result, _posted = await _route_answer(
+        monkeypatch,
+        freshness={"ndvi_mean": 0.4, "ndvi_date": day(stored_days)},
+        prefer_fresh_ndvi=True,
+    )
+    expected = {
+        "raster_fresh_cog": (0.5, day(raster_days)),
+        "imagery_automation_fields": (0.4, day(stored_days)),
+        "none": (None, None),
+    }[source]
+    used = result["ndvi"]
+    assert (used["source"], used["used"]) == (source, expected[0])
+    assert used["date"] == (expected[1].isoformat() if expected[1] else None)

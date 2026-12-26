@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import inspect
 import sys
+import time
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,6 +31,7 @@ from api.evidence_policy import (  # noqa: E402
     EVIDENCE_INFORMATIONAL,
     EVIDENCE_SUPPORTING,
     classify_ndvi_evidence,
+    current_ndvi,
 )
 from api.field_operational_state import resolve_field_state  # noqa: E402
 
@@ -78,6 +81,26 @@ def test_stale_ndvi_blocks_promotion():
     assert r["role"] == EVIDENCE_SUPPORTING
 
 
+@pytest.mark.parametrize("age", [None, 60.0, 15.0, 14.5, -2.0, float("nan"), 14.0, 0.0, -1.0])
+def test_only_an_image_of_today_blocks_a_decision(age):
+    """The same limits as ``current_ndvi``: undated, dated ahead or old, it only supports."""
+    r = classify_ndvi_evidence(ndvi_mean=0.2, **_FULL | {"ndvi_age_days": age})
+    of_today = age in (14.0, 0.0, -1.0)
+    assert r["role"] == (EVIDENCE_DECISION_BLOCKING if of_today else EVIDENCE_SUPPORTING)
+    if age is not None and age % 1 == 0:
+        taken = date(2026, 6, 20) - timedelta(days=age)
+        assert (current_ndvi(0.2, taken, date(2026, 6, 20)) is not None) is of_today
+
+
+@pytest.mark.parametrize(
+    "cloud,mask,blocks",
+    [(None, None, False), (None, True, True), (None, False, False), (0.0, None, True)],
+)
+def test_a_sky_nobody_reported_is_not_a_clear_one(cloud, mask, blocks):
+    r = classify_ndvi_evidence(ndvi_mean=0.2, **_FULL | {"cloud_pct": cloud, "scl_valid": mask})
+    assert (r["role"] == EVIDENCE_DECISION_BLOCKING) is blocks
+
+
 @pytest.mark.parametrize("crop", ["wheat", None])
 @pytest.mark.parametrize("cloud", [5.0, 90.0])
 @pytest.mark.parametrize("stage", ["mid", None])
@@ -107,3 +130,17 @@ def test_resolve_field_state_has_no_ndvi_value_param():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+@pytest.mark.parametrize("zone", ["Etc/GMT-14", "Etc/GMT+12"])
+def test_today_is_the_day_in_utc_as_the_images_are(monkeypatch, zone):
+    """At any hour one of these zones has another date than UTC."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        today = datetime.now(UTC).date()
+        assert current_ndvi(0.4, today - timedelta(days=14)) == 0.4
+        assert current_ndvi(0.4, today - timedelta(days=15)) is None
+    finally:
+        monkeypatch.undo()
+        time.tzset()

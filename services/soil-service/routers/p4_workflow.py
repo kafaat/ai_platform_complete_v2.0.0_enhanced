@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from p4_governance import POLICIES, build_learning, evaluate_action
 from pydantic import ValidationError
 
+from shared.ai.advice_audit_receipt import AdviceReceiptRefused, refuse_unbound_advice
 from shared.contracts.soil import SoilProfileSnapshot
 from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord, SoilVerificationRecord
 
@@ -71,13 +72,28 @@ async def _save_evidence(**kwargs):
         raise HTTPException(409, "P4 evidence identity unavailable") from exc
 
 
+async def _refuse_unbound_advice(body: dict) -> None:
+    """422 for a body that cites advice: an execution row keeps no verified receipt (ADR-0055)."""
+    try:
+        await refuse_unbound_advice(body)
+    except AdviceReceiptRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+
+
 @router.post("/v1/fields/{field_id}/soil/executions", status_code=201)
 async def create_execution(
-    field_id: str, payload: SoilExecutionRecord, x_agent_token: str = Header(None)
+    field_id: str,
+    payload: SoilExecutionRecord,
+    x_agent_token: str = Header(None),
+    request: Request = None,
 ):
     t = await _ctx(field_id, x_agent_token)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
+    # FastAPI caches the parsed model's JSON body; use it to inspect undeclared keys
+    # without changing the existing request schema. Direct internal calls use the model.
+    body = await request.json() if request is not None else payload.model_dump(mode="json")
+    await _refuse_unbound_advice(body)
     from execution_authority import require_approval
 
     approval = await require_approval(payload)
