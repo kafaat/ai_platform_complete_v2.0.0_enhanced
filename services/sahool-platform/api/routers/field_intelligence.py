@@ -271,6 +271,15 @@ async def _persist_evidence_graph_rows(
 _CARD_BOUNDARY_SQL = "SELECT MAX(revision) FROM field_geometry_history WHERE field_id = $1"
 
 
+async def _card_boundary(user: UserSchema, field_id: str) -> int | None:
+    from api.platform_runtime import _DB_POOL, tenant_connection
+
+    if _DB_POOL is None:
+        return None
+    async with tenant_connection(user) as conn:
+        return await conn.fetchval(_CARD_BOUNDARY_SQL, field_id)
+
+
 async def _card_ndvi_signals(user: UserSchema, field_id: str) -> dict:
     """NDVI of the card: only images raster-service approves today, on the field's own boundary.
 
@@ -280,14 +289,10 @@ async def _card_ndvi_signals(user: UserSchema, field_id: str) -> dict:
     from core.field_intelligence_card import card_signals_from_approved_points
 
     from api.evidence_policy import current_ndvi
-    from api.platform_runtime import _DB_POOL, tenant_connection
     from api.raster_service_client import approved_ndvi_points
 
-    if _DB_POOL is None:
-        return {"ndvi_unavailable": "field_boundary_unavailable"}
     try:
-        async with tenant_connection(user) as conn:
-            revision = await conn.fetchval(_CARD_BOUNDARY_SQL, field_id)
+        revision = await _card_boundary(user, field_id)
         if revision is None:
             return {"ndvi_unavailable": "field_boundary_unavailable"}
         points = await approved_ndvi_points(field_id, tenant_id=user.tenant_id, count=24)

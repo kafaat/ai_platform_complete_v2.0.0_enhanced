@@ -7,7 +7,6 @@ the field, and the card set it beside the newest scene of an unrelated query.
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -37,24 +36,18 @@ def _point(mean, ago, *, revision=2, **over):
 @pytest.fixture
 def card(monkeypatch):
     """The card's NDVI signals for what raster answers; its own field boundary is revision 2."""
-    from api import platform_runtime, raster_service_client
+    from api import raster_service_client
     from api.routers import field_intelligence
     from core.canonical_schemas import UserRole, UserSchema
 
     asked: list[dict] = []
 
-    class Conn:
-        async def fetchval(self, _sql, field_id):
-            assert field_id == FIELD
-            return held["revision"]
+    def signals(answer, *, revision=2):
+        # Read from PostgreSQL in test_imagery_automation_rls_live_pg.py.
+        async def boundary(user, field_id):
+            assert (user.tenant_id, field_id) == (TENANT, FIELD)
+            return revision
 
-    held = {"revision": 2, "pool": object()}
-
-    @asynccontextmanager
-    async def connection(_user):
-        yield Conn()
-
-    def signals(answer, *, revision=2, pool=True):
         async def raster(path, *, tenant_id, params, timeout_s):
             assert (path, tenant_id) == (f"/v1/fields/{FIELD}/timeseries", TENANT)
             asked.append(params)
@@ -68,9 +61,7 @@ def card(monkeypatch):
             sure = {"absence_confirmed": True} if answer == [] else {}
             return {"field_id": FIELD, "index": "ndvi", "points": answer} | sure
 
-        held["revision"] = revision
-        monkeypatch.setattr(platform_runtime, "_DB_POOL", object() if pool else None)
-        monkeypatch.setattr(platform_runtime, "tenant_connection", connection)
+        monkeypatch.setattr(field_intelligence, "_card_boundary", boundary)
         monkeypatch.setattr(raster_service_client, "raster_get_json", raster)
         user = UserSchema("u", TENANT, UserRole.OWNER, "w")
         return asyncio.run(field_intelligence._card_ndvi_signals(user, FIELD))
@@ -153,7 +144,6 @@ def test_no_approved_image_and_no_boundary_are_different_reasons(card):
     asked = len(card.asked)
     nothing = {"ndvi_unavailable": "field_boundary_unavailable"}
     assert card([_point(0.6, 2)], revision=None) == nothing
-    assert card([_point(0.6, 2)], pool=False) == nothing
     assert len(card.asked) == asked
 
 
@@ -222,35 +212,16 @@ def test_a_higher_floor_asked_for_holds_for_the_mean_too():
     assert area["fields_with_current_ndvi"] == 8
 
 
-def test_the_bulletin_route_says_what_its_figures_rest_on(monkeypatch):
+def test_without_a_database_neither_reader_invents_a_figure(monkeypatch):
+    """With one: ``test_imagery_automation_rls_live_pg.py``."""
     from api import platform_runtime
-    from api.routers import regional_bulletin
+    from api.routers import field_intelligence, regional_bulletin
     from core.canonical_schemas import UserRole, UserSchema
 
     user = UserSchema("u", TENANT, UserRole.OWNER, "w")
-
-    def answer():
-        call = regional_bulletin.regional_bulletin(period=None, min_fields_privacy=5, user=user)
-        return asyncio.run(call)
-
-    class Conn:
-        async def fetch(self, _sql, _farms):
-            return _rows(*[0.6] * 6)
-
-    @asynccontextmanager
-    async def connection(_user):
-        yield Conn()
-
-    async def scoped(_conn, _user):
-        return None
-
     monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
-    basis = answer()["ndvi_basis"]
+    route = regional_bulletin.regional_bulletin(period=None, min_fields_privacy=5, user=user)
+    basis = asyncio.run(route)["ndvi_basis"]
     assert (basis["current"], basis["history"]) == ("unavailable", "unavailable")
-    monkeypatch.setattr(platform_runtime, "_DB_POOL", object())
-    monkeypatch.setattr(regional_bulletin, "tenant_connection", connection)
-    monkeypatch.setattr(regional_bulletin, "require_server_farm_scope", scoped)
-    monkeypatch.setattr(regional_bulletin, "_farm_scope", lambda _user: None)
-    shown = answer()
-    assert shown["ndvi_basis"]["current"] == "raster_approved_and_recent"
-    assert shown["governorates"][0]["mean_ndvi_current"] == 0.6
+    signals = asyncio.run(field_intelligence._card_ndvi_signals(user, FIELD))
+    assert signals == {"ndvi_unavailable": "field_boundary_unavailable"}

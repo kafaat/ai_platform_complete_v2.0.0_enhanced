@@ -892,15 +892,17 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
 
 
 @pytest.mark.asyncio
-async def test_the_bulletin_and_the_card_read_only_what_raster_approved():
+async def test_the_bulletin_and_the_card_read_only_what_raster_approved(monkeypatch):
     """The bulletin shows a field's approved, recent NDVI to its own tenant, and nothing else.
 
     ``zonal_stats`` holds rows no image stands behind: they must not reach a reader.
     """
     from datetime import date, timedelta
 
-    from api.routers.field_intelligence import _CARD_BOUNDARY_SQL
-    from api.routers.regional_bulletin import _BULLETIN_SQL
+    from api import platform_runtime
+    from api.routers.field_intelligence import _card_boundary
+    from api.routers.regional_bulletin import _BULLETIN_SQL, regional_bulletin
+    from core.canonical_schemas import UserRole, UserSchema
 
     def ago(days):
         return date.today() - timedelta(days=days)
@@ -916,7 +918,8 @@ async def test_the_bulletin_and_the_card_read_only_what_raster_approved():
     }
     polygon = '{"type":"Polygon","coordinates":[[[44,15],[44.001,15],[44.001,15.001],[44,15]]]}'
     admin = await asyncpg.connect(_ADMIN_DSN)
-    app = await asyncpg.connect(_APP_DSN)
+    app = await asyncpg.create_pool(_APP_DSN, min_size=0, max_size=2)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", app)
     try:
         for name, field_id in ids.items():
             tenant = _TENANT_B if name == "foreign" else _TENANT_A
@@ -954,10 +957,10 @@ async def test_the_bulletin_and_the_card_read_only_what_raster_approved():
                 )
 
         async def seen(tenant):
-            async with app.transaction():
-                await app.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
-                rows = await app.fetch(_BULLETIN_SQL, None)
-                revision = await app.fetchval(_CARD_BOUNDARY_SQL, ids["recent"])
+            user = UserSchema("bulletin-reader", tenant, UserRole.OWNER, "reader")
+            async with platform_runtime.tenant_connection(user) as conn:
+                rows = await conn.fetch(_BULLETIN_SQL, None)
+            revision = await _card_boundary(user, ids["recent"])
             names_by_id = {field_id: name for name, field_id in ids.items()}
             found = {
                 names_by_id[r["field_id"]]: r["ndvi_current"]
@@ -978,6 +981,13 @@ async def test_the_bulletin_and_the_card_read_only_what_raster_approved():
         shown, revision = await seen(_TENANT_B)
         assert shown == {"foreign": pytest.approx(0.9)}
         assert revision is None, "another tenant's boundary was read"
+        user = UserSchema("bulletin-reader", _TENANT_A, UserRole.OWNER, "reader")
+        said = await regional_bulletin(period=None, min_fields_privacy=5, user=user)
+        assert said["ndvi_basis"]["current"] == "raster_approved_and_recent"
+        assert said["ndvi_basis"]["history"] == "unavailable"
+        assert [(g["status"], g["fields_with_current_ndvi"]) for g in said["governorates"]] == [
+            ("published", 2)
+        ]
     finally:
         await app.close()
         every = list(ids.values())
