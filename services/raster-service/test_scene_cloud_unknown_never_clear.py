@@ -230,3 +230,11 @@ def test_strict_cloud_filter_still_accepts_valid_in_range(monkeypatch, raw):
     monkeypatch.delenv("CDSE_CLOUD_POLICY", raising=False)
     accepted, diags = cdse_client._apply_cloud_filter([_scene(raw)], 30.0)
     assert len(accepted) == 1 and diags == []
+
+
+def test_cloud_overflow_rejected_without_discarding_next_scene(monkeypatch):
+    monkeypatch.setenv("CDSE_CLOUD_POLICY", "strict")
+    good = {"id": "ok", "properties": {"eo:cloud_cover": 1}}
+    accepted, diags = cdse_client._apply_cloud_filter([_scene(10**400), good], 30.0)
+    assert accepted == [good]
+    assert [d["reason"] for d in diags] == ["invalid_cloud_cover"]

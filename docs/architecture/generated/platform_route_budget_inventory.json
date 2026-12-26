@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "c59671252dd0184e9e710131b0e6396de9889f50f8d168828a58c8be9115f60a",
+  "inventory_sha256": "986e025da7bb139334a4fb8b07c258d469d89f607919cbf5a8ca75993c64960a",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "c1668d460c15eda1a731116ad87f5c2710420772f9ecc708d40fa11218cf8468"
+    "policy_sha256": "4d2a1a7d924d2e38f32d71ab41865ba435eaedaa5384fb2e1a03e67fdf43e98e"
   },
   "routes": [
     {
@@ -1842,7 +1842,7 @@
     {
       "classification": "domain",
       "function": "threshold_suggestions",
-      "line": 33,
+      "line": 36,
       "method": "GET",
       "path": "/api/v1/policy-learning/threshold-suggestions",
       "source": "api/routers/policy_learning.py"

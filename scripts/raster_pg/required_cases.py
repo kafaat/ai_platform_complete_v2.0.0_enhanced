@@ -44,6 +44,13 @@ REQUIRED_CASES = {
         "test_single_scene_concurrent_pg",
         "test_concurrent_enqueue_leaves_one_item_and_no_orphan_run[8]",
     ),
+    (
+        "test_ndvi_batch_pg",
+        "test_current_and_batch_recheck_catalog_ownership_and_asset_state",
+    ),
+    ("test_ndvi_batch_pg", "test_batch_sql_rejects_misbound_rows_before_the_reader"),
+    ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
+    ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 }
 
 

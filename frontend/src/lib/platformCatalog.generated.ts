@@ -14,11 +14,11 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '417d6959360c3e8d3c9fb6b7bc442737f52c9d5f8ae8e6a259637c42ad949ab0';
+export const PLATFORM_CATALOG_FINGERPRINT = '610a0daa965c650883f3c2650f883c49d636489e6b397163719f77bb536fec36';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
-  "capabilities": 858,
+  "capabilities": 859,
   "capabilities_approval_gated": 6,
   "capabilities_field_scoped": 101,
   "capabilities_idempotent": 82,
@@ -29,9 +29,9 @@ export const PLATFORM_CATALOG_COUNTS = {
   "duplicate_groups_classified": 12,
   "indicator_products": 34,
   "ownership_conflicts": 0,
-  "route_rows": 1208,
+  "route_rows": 1209,
   "ui_waivers": 55,
-  "unique_method_path": 1084
+  "unique_method_path": 1085
 } as const;
 
 export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
@@ -225,7 +225,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "consumed"
   },
   {
-    "capabilityCount": 81,
+    "capabilityCount": 82,
     "domain": "remote-sensing-truth",
     "id": "raster-service",
     "tested": true,
