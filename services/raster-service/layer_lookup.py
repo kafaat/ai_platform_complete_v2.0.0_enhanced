@@ -657,13 +657,14 @@ async def rvi_from_sar_cog(
     logger: Any,
     object_store_module: Any,
 ) -> float | None:
-    """Compute RVI from the day's dual-band SAR COG, if one exists: the ``rvi`` layer, then ``sar``.
+    """Compute RVI from a dual-band SAR COG, if one exists: the ``rvi`` layer, then ``sar``.
 
-    An image that cannot be read leaves the other to answer. With none to answer it raises
+    An image that cannot be read leaves the other to answer, unless that one is older: ``latest``
+    asks each for its own newest day, and the mean names none. With none to answer it raises
     ``CogReadFailure``: None would read as a day without a radar image. The mean feeds decisions, so
     a store that cannot be asked raises ``ConnectionError`` (``resolve_field_layer``).
     """
-    unread = None
+    unread, unread_day = None, ""
     for index in ("rvi", "sar"):
         layer = await resolve_field_layer(
             field_id,
@@ -676,12 +677,13 @@ async def rvi_from_sar_cog(
             object_store_module=object_store_module,
             confirmed=True,
         )
-        if layer is None:
+        day = layer and utc_day(layer.get("acquisition_date")) or ""
+        if layer is None or day < unread_day:
             continue
         try:
             return _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
         except CogReadFailure as exc:
-            unread = exc
+            unread, unread_day = exc, day
     if unread is not None:
         raise unread
     return None

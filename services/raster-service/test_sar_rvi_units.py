@@ -84,9 +84,9 @@ def _rvi(monkeypatch, path):
     )
 
 
-def _radar_day(monkeypatch, tmp_path, **files):
-    """``/v1/indices`` for a day whose store rows are ``files``: a unit, or None for a file that
-    is not there, or "corrupt"."""
+def _radar_day(monkeypatch, tmp_path, days=None, stored=True, vh=None, **files):
+    """``/v1/indices`` for the images ``files``: a unit, or None for a file that is not there, or
+    "corrupt". ``stored``: the store names them; else only this worker's memory does."""
     import db_persist
     import ndvi_revision
     from routers import observability
@@ -97,8 +97,11 @@ def _radar_day(monkeypatch, tmp_path, **files):
         if state == "corrupt":
             path.write_bytes(b"II*\0 this was a GeoTIFF")
         elif state:
-            _sar_cog(path, VV, VH, (state, state))
-        rows[index] = {"cog_url": path.as_uri(), "acquisition_date": "2026-01-03"}
+            _sar_cog(path, VV, (vh or {}).get(index, VH), (state, state))
+        rows[index] = {
+            "cog_url": path.as_uri(),
+            "acquisition_date": (days or {}).get(index, "2026-01-03"),
+        }
 
     async def fetch(field, index, date=None, **kw):
         if index in rows:
@@ -107,11 +110,12 @@ def _radar_day(monkeypatch, tmp_path, **files):
             raise ndvi_revision.NoReadyNativeAsset
         return None
 
-    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    held = {} if stored else {i: {**row, "field_id": "f1", "index": i} for i, row in rows.items()}
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test" if stored else "")
     monkeypatch.setattr(db_persist, "fetch_latest_asset", fetch)
     monkeypatch.setattr(observability, "AGENT_TOKEN", "service")
-    monkeypatch.setattr(observability, "LAYERS", {})
-    monkeypatch.setattr(observability, "FIELD_LAYERS", {})
+    monkeypatch.setattr(observability, "LAYERS", held)
+    monkeypatch.setattr(observability, "FIELD_LAYERS", {"f1": list(held)})
     return asyncio.run(
         observability.field_indices(
             "f1", date="latest", indices="rvi", cloud_cover=None, x_agent_token="service"
@@ -124,6 +128,33 @@ def test_an_unreadable_rvi_image_leaves_the_radar_image_to_answer(monkeypatch, t
     answer = _radar_day(monkeypatch, tmp_path, rvi=rvi, sar="linear")
     assert answer["rvi"] == pytest.approx(EXPECTED, abs=1e-4) and answer["real_data"] is True
     assert "unavailable" not in answer
+
+
+@pytest.mark.parametrize("stored", [True, False])
+@pytest.mark.parametrize("rvi", [None, "corrupt"])
+@pytest.mark.parametrize(
+    ("sar", "answers"), [("02", False), ("03", True), ("04", True), ("", False)]
+)
+def test_an_older_radar_image_does_not_stand_in_for_an_unreadable_newer_one(
+    monkeypatch, tmp_path, rvi, sar, answers, stored
+):
+    """The answer names no day, so an older figure would pass for the latest. ``""``: day unknown."""
+    days = {"rvi": "2026-01-03", "sar": sar and f"2026-01-{sar}"}
+    answer = _radar_day(monkeypatch, tmp_path, days, stored, rvi=rvi, sar="linear")
+    if answers:
+        assert answer["rvi"] == pytest.approx(EXPECTED, abs=1e-4)
+        assert answer["real_data"] is True and "unavailable" not in answer
+    else:
+        assert (answer["rvi"], answer["real_data"]) == (None, False)
+        assert answer["unavailable"] == {"rvi": "raster_image_unreadable"}
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_the_radar_index_is_read_before_the_radar_image(monkeypatch, tmp_path, stored):
+    answer = _radar_day(
+        monkeypatch, tmp_path, stored=stored, vh={"rvi": 0.01}, rvi="linear", sar="linear"
+    )
+    assert answer["rvi"] == pytest.approx(4 * 0.01 / (VV + 0.01), abs=1e-4) != EXPECTED
 
 
 @pytest.mark.parametrize(

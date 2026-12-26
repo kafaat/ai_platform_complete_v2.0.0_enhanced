@@ -789,3 +789,92 @@ def test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file(
         await replaced.withdrawn(field)
 
     _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+def test_an_older_radar_image_does_not_answer_for_the_latest(tmp_path, monkeypatch, how):
+    """The newest ``rvi`` image cannot be read. The store holds a ``sar`` image: older, then newer."""
+    import test_replaced_image as replaced
+    import test_sar_rvi_units as radar
+    from routers import observability
+
+    async def rvi(field, date="latest"):
+        answer = await observability.field_indices(
+            field, date=date, indices="rvi", cloud_cover=None, x_agent_token="service"
+        )
+        return answer["rvi"], answer.get("unavailable")
+
+    async def steps(conn, add, field, neighbour):
+        async def image(index, day, vh):
+            path = tmp_path / f"{index}-{day}.tif"
+            radar._sar_cog(path, radar.VV, vh, ("linear", "linear"))
+            await conn.execute(
+                """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
+                  index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
+                  quality_score,valid_pixel_ratio,coverage_ratio)
+                SELECT $1::text,tenant_id,'s1-' || $2::text,$3,$2::text,$4,'radar/1','{}','ready',
+                  $5,90,1,1 FROM fields WHERE field_id=$1""",
+                field,
+                index,
+                datetime.fromisoformat(day).date(),
+                path.as_uri(),
+                uuid4().hex,
+            )
+            return path
+
+        unreadable = (None, {"rvi": "raster_image_unreadable"})
+        of_sar = pytest.approx(radar.EXPECTED, abs=1e-4)
+        newest = await image("rvi", replaced.DAY, 0.01)
+        await image("sar", replaced.OLDER, radar.VH)
+        figure, unavailable = await rvi(field)
+        assert figure == pytest.approx(4 * 0.01 / 0.11, abs=1e-4) and unavailable is None
+        replaced.spoil(newest, how)
+        assert await rvi(field) == unreadable
+        assert await rvi(field, replaced.DAY) == unreadable
+        assert await rvi(field, replaced.OLDER) == (of_sar, None)
+        await image("sar", replaced.DAY, radar.VH)
+        assert await rvi(field) == await rvi(field, replaced.DAY) == (of_sar, None)
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+def test_an_issued_address_stands_on_the_ready_row_of_its_own_file():
+    """Each condition alone, without the row security that hides another tenant's rows anyway."""
+    import raster_layer_publication as publication
+
+    async def run():
+        con = await asyncpg.connect(DSN, statement_cache_size=0)
+        owner, other = str(uuid4()), str(uuid4())
+        rows = [
+            (owner, "f", "ready", "file:///whole.tif", 1.0),
+            (owner, "f", "ready", "file:///not-measured.tif", None),
+            (owner, "f", "ready", "file:///empty.tif", 0.0),
+            (owner, "f", "pending", "file:///pending.tif", 1.0),
+            (owner, "f", "stale", "file:///withdrawn.tif", 1.0),
+            (owner, "g", "ready", "file:///other-field.tif", 1.0),
+            (other, "f", "ready", "file:///other-tenant.tif", 1.0),
+        ]
+        try:
+            async with con.transaction():
+                await con.execute(
+                    "CREATE TEMP TABLE raster_assets ON COMMIT DROP AS "
+                    "SELECT * FROM public.raster_assets WITH NO DATA"
+                )
+                await con.executemany(
+                    """INSERT INTO pg_temp.raster_assets
+                    (tenant_id,field_id,asset_status,cog_uri,valid_pixel_ratio)
+                    VALUES ($1,$2,$3,$4,$5)""",
+                    rows,
+                )
+                served = [
+                    row[3]
+                    for row in rows
+                    if await con.fetchval(publication._OWN_FILE, owner, "f", row[3])
+                ]
+        finally:
+            await con.close()
+        assert served == ["file:///whole.tif", "file:///not-measured.tif"]
+
+    asyncio.run(run())

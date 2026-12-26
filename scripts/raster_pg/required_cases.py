@@ -97,6 +97,9 @@ REQUIRED_CASES = {
         "test_ndvi_batch_pg",
         "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[another-producer/1-missing]",
     ),
+    ("test_ndvi_batch_pg", "test_an_older_radar_image_does_not_answer_for_the_latest[corrupt]"),
+    ("test_ndvi_batch_pg", "test_an_older_radar_image_does_not_answer_for_the_latest[missing]"),
+    ("test_ndvi_batch_pg", "test_an_issued_address_stands_on_the_ready_row_of_its_own_file"),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 }
