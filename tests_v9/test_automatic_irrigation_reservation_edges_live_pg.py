@@ -148,7 +148,9 @@ async def test_a_zone_label_of_two_fields_resolves_to_neither(auto):  # noqa: F8
     authorization = ctx["owner"].authorize(None, target_zone_ids=["zone-1"])
     assert await _refused(ctx, authorization) == (409, "AQUIFER_TARGET_FIELD_UNRESOLVED")
     alone = ctx["owner"].authorize(None, target_zone_ids=["zone-2"])
-    assert (await _execute(ctx, alone))["state"] == "queued"
+    # A unique parent is still not the area of its zone.
+    assert await _refused(ctx, alone) == (409, "target_zone_mismatch")
+    assert ctx["owner"].asked == [] and await _rows(ctx, alone) == []
 
 
 async def test_a_run_booked_after_the_decision_was_made_stops_it(auto):  # noqa: F811

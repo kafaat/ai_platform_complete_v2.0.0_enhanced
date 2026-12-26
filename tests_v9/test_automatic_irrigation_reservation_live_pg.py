@@ -603,6 +603,19 @@ async def test_a_zone_plan_resolves_its_field_from_the_owner_records(auto):
     assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is False
 
 
+async def test_a_zone_refusal_does_not_change_an_existing_hold(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    previous = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, previous)
+    before = await _rows(ctx, previous)
+    assert len(before) == 2
+    mixed = ctx["owner"].authorize(ctx["f1"], target_zone_ids=[ctx["f1"], "zone-1"])
+    assert await _refused(ctx, mixed) == (409, "target_zone_mismatch")
+    assert await _rows(ctx, mixed) == [] and await _rows(ctx, previous) == before
+    assert len(ctx["owner"].asked) == 1
+
+
 @pytest.mark.parametrize(
     ("operation", "outcome"),
     [
@@ -2775,6 +2788,7 @@ async def test_the_same_authorization_id_in_two_tenants_is_two_reservations(auto
         **mine,
         "tenant_id": str(other["tenant"]),
         "field_id": other["f1"],
+        "target_zone_ids": [other["f1"]],
     }
     other["owner"] = ctx["owner"]
     out = await _execute(other, authorization)

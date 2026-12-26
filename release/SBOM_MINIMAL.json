@@ -29825,7 +29825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "18a4d7e24c09879dd81401b9ecd103dfca47a1d815dd0e44a9e702ae450de9d6"
+          "content": "c6d49eb57c3145519b0c938d8bc2eb69536b80beca5f7f30e05950828d6551b6"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_automatic_reservation.py",
