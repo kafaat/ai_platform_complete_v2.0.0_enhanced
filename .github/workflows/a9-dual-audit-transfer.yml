@@ -1,0 +1,45 @@
+name: A9 verify Farm180 and farm 104c3af3 audit objects
+on:
+  push:
+    branches: [codex/a9-objects-104c3af3-8bbdade8]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.created && github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 1ea191934149e496e5c4b761311964eb54478216
+          persist-credentials: false
+      - name: Validate both inputs and outputs
+        run: |
+          set -euo pipefail
+          f=a9-transfer/farm/execution-audit/generated/execution_dependency_audit.json
+          test "$(git hash-object "$f")" = "122251e711112d48e44def42a61fe44dff5e4e5b"
+          echo "c7d1206bfeaafc544433d7093feac8345bd53a0aced670d6000838077146a632  a9-transfer/farm.gz" | sha256sum -c
+          gzip -dc a9-transfer/farm.gz | git apply --index --whitespace=nowarn --directory=a9-transfer/farm
+          test "$(git hash-object "$f")" = "f0661aed6438bcf130a43926ff5031b0dd7ab489"
+          echo "166c8d446cd58e149c9b81013e5e7a76023b8e2d6e6f4284d799ca3e0362b48a  $f" | sha256sum -c
+          f=a9-transfer/drone/execution-audit/generated/execution_dependency_audit.json
+          test "$(git hash-object "$f")" = "44a145735c978c7caed4310a2f062fc89ef68115"
+          echo "ec71b25732b0cc32dfc44f44c0a8c6187f9aa04d8e657ed33d96fd54de6767af  a9-transfer/drone.gz" | sha256sum -c
+          gzip -dc a9-transfer/drone.gz | git apply --index --whitespace=nowarn --directory=a9-transfer/drone
+          test "$(git hash-object "$f")" = "509c73455309272eef074e0d00ac57a31b65069c"
+          echo "e5d3112df7668cfa7d1ec321307c04b891d14f648b069a46bc2965a866a12b5e  $f" | sha256sum -c
+          test "$(git diff --cached --name-only | wc -l)" = 2
+      - name: Store only the two verified blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          actual=$(base64 -w0 a9-transfer/farm/execution-audit/generated/execution_dependency_audit.json | jq -Rs '{encoding:"base64",content:.}' | gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq .sha)
+          test "$actual" = "f0661aed6438bcf130a43926ff5031b0dd7ab489"
+          echo "$actual"
+          actual=$(base64 -w0 a9-transfer/drone/execution-audit/generated/execution_dependency_audit.json | jq -Rs '{encoding:"base64",content:.}' | gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq .sha)
+          test "$actual" = "509c73455309272eef074e0d00ac57a31b65069c"
+          echo "$actual"
