@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
 from typing import Any
 
@@ -879,6 +879,32 @@ def approved_field_mean(
         return None
     revision = (payload.get("grid_identity") or {}).get("geometry_revision")
     return float(mean), date_type.fromisoformat(acquired), revision
+
+
+async def newest_approved_ndvi(
+    field_id: str, *, tenant_id: str, since: date_type, before: date_type | None = None
+) -> tuple[float, date_type, int | None] | None:
+    """The field's newest NDVI mean in ``[since, before)`` that raster approves today, the day of
+    its image and the boundary it was cut on. ``None`` only when raster says it looked at every
+    image there and approves none. Any other answer raises: a value must not be withdrawn on it."""
+    params = {"index": "ndvi", "validated_ndvi": "true", "latest": 1, "grid": 32}
+    params |= {"since": since.isoformat()} | ({"before": before.isoformat()} if before else {})
+    answer = await raster_get_json(
+        f"/v1/fields/{field_id}/timeseries", tenant_id=tenant_id, params=params, timeout_s=20.0
+    )
+    points = answer.get("points")
+    if answer.get("field_id") != field_id or answer.get("index") != "ndvi":
+        raise ValueError("raster answered for something else")
+    if points == [] and answer.get("absence_confirmed") is True:
+        return None
+    if not (isinstance(points, list) and len(points) == 1 and isinstance(points[0], dict)):
+        raise ValueError("raster did not answer about approved images")
+    mean, day = _finite_mean(points[0]), date_type.fromisoformat(str(points[0].get("datetime")))
+    if points[0].get("quality_gate_passed") is not True or mean is None:
+        raise ValueError("raster showed an image without approving it")
+    if day < since or day >= (before or date_type.today() + timedelta(days=2)):
+        raise ValueError("raster answered about another day")
+    return mean, day, points[0].get("geometry_revision")
 
 
 def zoning_grid_metadata(quality: dict[str, Any]) -> dict[str, Any] | None:

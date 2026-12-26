@@ -1257,7 +1257,7 @@ async def field_timeseries(
     )
     if not points:
         archived = window["archived_dates"] if window else 0
-        return rhp.no_series(field_id, out_index, dates_list, archived, rejected)
+        return rhp.no_series(field_id, out_index, dates_list, archived, rejected, durable)
 
     import time_series as ts
 

@@ -452,6 +452,7 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
     from datetime import date, timedelta
 
     from api import imagery_automation as imagery
+    from api import raster_service_client as client
     from fastapi import HTTPException
 
     role = f"imagery_means_{uuid.uuid4().hex[:12]}"
@@ -459,9 +460,18 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
     admin = await asyncpg.connect(_ADMIN_DSN)
     pool = None
     square = "[[[44,15],[44.001,15],[44.001,15.001],[44,15.001],[44,15]]]"
-    images: dict[str, object] = {}
+    #: Raster's NDVI images by day (``None``: read and not approved), or what it answers instead.
+    ndvi: dict[date, dict | None] = {}
+    shown: dict[str, object] = {}
+    asked_days: list[tuple] = []
 
-    def image(mean, day, *, revision=1, passed=True, index="ndvi", of=field_id):
+    def ago(days):
+        return date.today() - timedelta(days=days)
+
+    def point(mean, *, revision=1):
+        return {"mean": mean, "quality_gate_passed": True, "geometry_revision": revision}
+
+    def image(mean, day, *, revision=1, passed=True, index="ndmi", of=field_id):
         return {
             "real_data": True,
             "field_id": of,
@@ -476,15 +486,22 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
             },
         }
 
-    async def grid(asked, *, tenant_id, index, date):
-        assert (asked, tenant_id) == (field_id, _TENANT_A)
-        newest = images.get(index)
-        if date == "latest":
-            answer = newest
-        elif (index, date) in images:
-            answer = images[index, date]
-        else:  # the stored day: what raster holds for it, by default the image it came from
-            answer = image((await stored_of(index)), date, index=index)
+    async def raster(path, *, tenant_id, params, timeout_s):
+        assert tenant_id == _TENANT_A
+        answer = shown.get(params["index"])
+        if path == f"/v1/fields/{field_id}/timeseries" and answer is None:
+            assert (params["validated_ndvi"], params["latest"]) == ("true", 1)
+            since, before = params["since"], params.get("before") or "9999"
+            asked_days.append((since, before))
+            days = [d for d in sorted(ndvi) if since <= d.isoformat() < before and ndvi[d]]
+            points = [{"datetime": d.isoformat(), **ndvi[d]} for d in days[-1:]]
+            return {
+                "field_id": field_id,
+                "index": "ndvi",
+                "points": points,
+                **({} if points else {"absence_confirmed": True}),
+            }
+        assert path.endswith("/timeseries" if params["index"] == "ndvi" else "/indicator-grid")
         answer = answer or HTTPException(status_code=424)
         if isinstance(answer, Exception):
             raise answer
@@ -492,11 +509,6 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
 
     async def nothing_found(**_kwargs):
         return {"items": []}
-
-    async def stored_of(index):
-        return await admin.fetchval(
-            f"SELECT last_{index}_mean FROM {_TABLE} WHERE field_id=$1", field_id
-        )
 
     async def scan():
         return (await worker.scan_all())["values_saved"]
@@ -510,7 +522,7 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
             )
         )
 
-    monkeypatch.setattr(imagery, "get_indicator_grid", grid)
+    monkeypatch.setattr(client, "raster_get_json", raster)
     monkeypatch.setattr(imagery, "search_imagery_scenes", nothing_found)
     try:
         await admin.execute(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
@@ -551,89 +563,106 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         assert await stored() == (None,) * 6
 
         # Each index keeps the day of its own image; one that cannot be read leaves the others.
-        images["ndvi"] = image(0.6, "2026-12-10")
-        images["ndmi"] = image(0.2, "2026-12-08", index="ndmi")
-        images["msi"] = HTTPException(status_code=502)
+        ndvi[ago(9)] = point(0.6)
+        shown["ndmi"] = image(0.2, ago(11))
+        shown["msi"] = HTTPException(status_code=502)
         assert await scan() == 1
-        first = (0.6, date(2026, 12, 10), 0.2, date(2026, 12, 8), None, None)
+        first = (0.6, ago(9), 0.2, ago(11), None, None)
         assert await stored() == first
         assert await scan() == 0, "an unchanged value was written again"
 
-        for refused in (
-            image(0.1, "2026-12-09"),  # an older image
-            image(0.1, "2026-12-12", passed=False),  # shown, not approved
-            image(0.1, "2026-12-12", revision=2),  # cut on another boundary
-            image(0.1, "2026-12-12", revision=None),
-            image(0.1, "2026-12-12", of="another-field"),
-            image(0.1, "2026-12-12", index="ndre"),
-            {**image(0.1, "2026-12-12"), "real_data": False},
+        # No answer that leaves the question open takes the value away.
+        said = {"field_id": field_id, "index": "ndvi"}
+        for unproven in (
+            HTTPException(503, "raster_lookup_failed"),
+            HTTPException(503, "raster_image_unreadable"),
+            HTTPException(424),
+            {**said, "points": []},  # an older raster cannot tell a fault from an absence
+            {**said, "points": [], "absence_confirmed": False},
+            {**said, "points": [], "absence_confirmed": True, "field_id": "another"},
+            {**said, "points": [], "absence_confirmed": True, "index": "ndre"},
+            {**said, "points": None, "absence_confirmed": True},
+            {**said, "points": [{**point(0.1), "datetime": ago(1).isoformat()}] * 2},
+            {**said, "points": [{"mean": 0.1, "datetime": ago(1).isoformat()}]},
+            {**said, "points": [{**point(None), "datetime": ago(1).isoformat()}]},
+            {**said, "points": [{**point(0.1), "datetime": ago(40).isoformat()}]},
+            {**said, "points": [{**point(0.1), "datetime": ago(-30).isoformat()}]},
+            {**said, "points": [{**point(0.1, revision=2), "datetime": ago(1).isoformat()}]},
+            {**said, "points": [{**point(0.1, revision=None), "datetime": ago(1).isoformat()}]},
         ):
-            images["ndvi"] = refused
+            shown["ndvi"] = unproven
+            assert await scan() == 0, unproven
+            assert await stored() == first, unproven
+        del shown["ndvi"]
+        for refused in (
+            image(0.1, ago(12)),  # an older image
+            image(0.1, ago(8), passed=False),  # shown, not approved
+            image(0.1, ago(8), revision=2),  # cut on another boundary
+            image(0.1, ago(8), revision=None),
+            image(0.1, ago(8), of="another-field"),
+            image(0.1, ago(8), index="ndre"),
+            image(0.1, ago(-30)),  # dated ahead: it would keep every real one out until then
+            {**image(0.1, ago(8)), "real_data": False},
+        ):
+            shown["ndmi"] = refused
             assert await scan() == 0, refused
             assert await stored() == first, refused
 
         # The same image processed again, then a newer one, beside the index that is back.
-        images["ndvi"] = image(0.61, "2026-12-10")
-        images["msi"] = image(0.7, "2026-12-10", index="msi")
+        ndvi[ago(9)] = point(0.61)
+        shown["msi"] = image(0.7, ago(9), index="msi")
         assert await scan() == 1
-        day = date(2026, 12, 10)
-        assert await stored() == (0.61, day, 0.2, date(2026, 12, 8), 0.7, day)
-        images["ndvi"] = image(0.65, "2026-12-15")
+        moisture = (0.2, ago(11), 0.7, ago(9))
+        assert await stored() == (0.61, ago(9), *moisture)
+        ndvi[ago(4)] = point(0.65)
         assert await scan() == 1
-        assert (await stored())[:2] == (0.65, date(2026, 12, 15))
+        assert await stored() == (0.65, ago(4), *moisture)
 
-        # Raster no longer approves the stored image. An unanswered question takes nothing away;
-        # its answer puts the newest approved image in place, older as it is.
-        images["ndvi"] = image(0.5, "2026-12-05")
-        images["ndmi"] = image(0.1, "2026-12-01", index="ndmi")
-        images["ndvi", "2026-12-15"] = images["ndmi", "2026-12-08"] = HTTPException(502)
-        before = await stored()
-        assert await scan() == 0
-        assert await stored() == before
-        images["ndvi", "2026-12-15"] = image(0.65, "2026-12-15", passed=False)
-        images["ndmi", "2026-12-08"] = None
+        # Raster no longer approves the stored image, nor a newer one: the newest it does approve
+        # takes its place, older as it is.
+        ndvi |= {ago(4): None, ago(2): None}
         assert await scan() == 1
-        moisture = (0.1, date(2026, 12, 1), 0.7, day)
-        assert await stored() == (0.5, date(2026, 12, 5), *moisture)
+        assert await stored() == (0.61, ago(9), *moisture)
 
         # A value stored while raster was asked is not the one it refused.
-        async def replaced_meanwhile(asked, **query):
-            if query["date"] == "2026-12-05":
+        ndvi[ago(9)] = None
+
+        async def replaced_meanwhile(path, **query):
+            answer = await raster(path, **query)
+            if path.endswith("/timeseries"):
                 await admin.execute(
-                    f"UPDATE {_TABLE} SET last_ndvi_mean=0.55, last_ndvi_date='2026-12-06'"
-                    " WHERE field_id=$1",
+                    f"UPDATE {_TABLE} SET last_ndvi_mean=0.55, last_ndvi_date=$2 WHERE field_id=$1",
                     field_id,
+                    ago(20),
                 )
-                return image(0.5, "2026-12-05", passed=False)
-            return await grid(asked, **query)
+            return answer
 
-        images["ndvi"] = None
         with monkeypatch.context() as busy:
-            busy.setattr(imagery, "get_indicator_grid", replaced_meanwhile)
+            busy.setattr(client, "raster_get_json", replaced_meanwhile)
             assert await scan() == 0
-        assert (await stored())[:2] == (0.55, date(2026, 12, 6))
+        assert (await stored())[:2] == (0.55, ago(20))
 
-        # With no approved image left NDVI is unknown again. NDMI and MSI have no such writer.
-        for asked_day in ("2026-12-06", "2026-12-01", "2026-12-10"):
-            images |= {(i, asked_day): None for i in ("ndvi", "ndmi", "msi")}
-        images["ndmi"] = images["msi"] = None
+        # A value past the age limit is asked about on its own day, and stays while approved.
+        ndvi[ago(20)] = point(0.55)
+        asked_days.clear()
+        assert await scan() == 0
+        assert asked_days == [
+            (ago(14).isoformat(), "9999"),
+            (ago(20).isoformat(), ago(19).isoformat()),
+        ]
+        # With no approved image left NDVI is unknown again.
+        ndvi[ago(20)] = None
         assert await scan() == 1
         assert await stored() == (None, None, *moisture)
         assert await scan() == 0
 
-        # One dated ahead would keep every real image out until its day.
-        images["ndvi"] = image(0.6, (date.today() + timedelta(days=30)).isoformat())
-        assert await scan() == 0
-        images["ndvi"] = image(0.65, "2026-12-15")
-        assert await scan() == 1
-
         # Two workers: the one that comes later finds what the other stored.
+        ndvi[ago(3)] = point(0.7)
         async with admin.transaction():
             await admin.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 f"imagery-means:{_TENANT_A}:{field_id}",
             )
-            images["ndvi"] = image(0.7, "2026-12-17")
             waiting = asyncio.create_task(scan())
             for _ in range(200):
                 if await admin.fetchval(
@@ -644,21 +673,19 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
             else:
                 raise AssertionError("the second worker did not wait")
             await admin.execute(
-                f"UPDATE {_TABLE} SET last_ndvi_mean=0.8, last_ndvi_date='2026-12-20'"
-                " WHERE field_id=$1",
+                f"UPDATE {_TABLE} SET last_ndvi_mean=0.8, last_ndvi_date=$2 WHERE field_id=$1",
                 field_id,
+                ago(1),
             )
         assert await waiting == 0
-        assert (await stored())[:2] == (0.8, date(2026, 12, 20))
-        images["ndvi"] = image(0.65, "2026-12-15")
-        images["ndvi", "2026-12-20"] = None
-        assert await scan() == 1
+        assert (await stored())[:2] == (0.8, ago(1))
+        ndvi[ago(1)] = point(0.8)
 
         # A newer boundary: raster's value of the earlier one is not of this field any more.
         await admin.execute(history, _TENANT_A, field_id, 2, polygon)
-        images["ndvi"] = image(0.9, "2026-12-16")
+        ndvi[ago(0)] = point(0.9)
         assert await scan() == 0
-        assert (await stored())[:2] == (0.65, date(2026, 12, 15))
+        assert (await stored())[:2] == (0.8, ago(1))
     finally:
         if pool is not None:
             await pool.close()

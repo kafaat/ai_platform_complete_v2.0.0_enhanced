@@ -261,6 +261,7 @@ async def test_a_store_that_does_not_answer_is_not_a_field_without_imagery(monke
     assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
     archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
     assert archive["available"] is False
+    assert archive["absence_confirmed"] is False  # nobody may withdraw a value on this
     # Nor may a day whose own lookup failed be skipped: the one before it would pass for current.
     with pytest.raises(HTTPException) as e:
         await fields.field_timeseries(

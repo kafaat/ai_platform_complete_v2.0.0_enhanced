@@ -226,6 +226,10 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", fid
             )
             await compare(None, None)
+            gone = await fields.field_timeseries(
+                fid, index="ndvi", dates="", grid=16, latest=1, validated_ndvi=True
+            )
+            assert (gone["points"], gone["absence_confirmed"]) == ([], True)
             monkeypatch.setitem(security._field_owner_cache, fid, (tenant, time.monotonic() + 300))
             await conn.execute("DELETE FROM fields WHERE field_id=$1", fid)
             await use(other)

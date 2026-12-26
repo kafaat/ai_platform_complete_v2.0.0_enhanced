@@ -87,6 +87,8 @@ class _FakeConn:
     async def fetchrow(self, sql, *args):
         if "FROM field_state" in sql:
             return self.prev
+        if "last_ndvi_mean" in sql and self.last_image_date:
+            return {"last_ndvi_mean": 0.5, "last_ndvi_date": self.last_image_date}
         return None
 
     async def execute(self, sql, *args):

@@ -119,7 +119,9 @@ async def test_the_age_of_an_ndvi_is_that_of_its_own_image(core_on_path):
     }.items():
         state = (await recompute_field_state(conn, "fld_1"))["state"]
         ages[name] = state["inputs"]["ndvi_age_days"]
-    assert ages == {"refused": 40.0, "undated": 0.0, "no_value": 0.0}
+    # An image without an approved value is no NDVI evidence, however new it is.
+    assert ages == {"refused": 40.0, "undated": None, "no_value": None}
+    assert (state["validity"], state["execution_mode"]) == ("insufficient", "human_review")
 
 
 def _patch_job_result(monkeypatch, result_payload):

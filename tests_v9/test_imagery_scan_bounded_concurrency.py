@@ -324,9 +324,10 @@ def test_only_a_finite_observed_number_is_an_approved_mean(core_on_path):
         assert mean(refused) is None, refused
 
 
-async def test_no_layer_is_silent_and_no_answer_is_counted(core_on_path, monkeypatch, caplog):
+async def test_an_answer_ends_the_count_of_requests_without_one(core_on_path, monkeypatch, caplog):
     import httpx
     from api import imagery_automation as imagery
+    from api import raster_service_client as client
     from fastapi import HTTPException
 
     worker = imagery.ImageryAutomation()
@@ -335,21 +336,88 @@ async def test_no_layer_is_silent_and_no_answer_is_counted(core_on_path, monkeyp
     silent = HTTPException(502, "x")
     silent.__cause__ = httpx.ReadTimeout("no answer")
 
-    async def ask(error):
-        async def grid(*_args, **_kwargs):
-            raise error
+    async def ask(answer):
+        """What the field's NDVI and NDMI become, the warnings, and the silences in a row."""
 
-        monkeypatch.setattr(imagery, "get_indicator_grid", grid)
+        async def raster(*_args, **_kwargs):
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(client, "raster_get_json", raster)
         caplog.clear()
-        answer = await worker._approved_mean(field, "ndvi", "latest", unreached)
-        return answer, len(caplog.records), len(unreached)
+        ndvi = await worker._approved_ndvi(field, None, unreached)
+        silences = len(unreached)
+        ndmi = await worker._shown_mean(field, "ndmi", unreached)
+        return ndvi, ndmi, len(caplog.records), (silences, len(unreached))
 
-    assert await ask(HTTPException(424)) == ((True, None), 0, 0)
-    assert await ask(HTTPException(500, "secret-body")) == ((False, None), 1, 0)
+    # No layer is no fault for NDMI; for NDVI only the proven absence is an answer.
+    assert await ask(HTTPException(424)) == ((False, None), None, 1, (0, 0))
+    assert await ask(silent) == ((False, None), None, 2, (1, 2))
+    assert await ask(silent) == ((False, None), None, 2, (3, 4))
+    assert await ask(HTTPException(500, "secret-body")) == ((False, None), None, 2, (0, 0))
     assert "secret-body" not in caplog.text
-    assert await ask(silent) == ((False, None), 1, 1)
+    none = {"field_id": "f1", "index": "ndvi", "points": [], "absence_confirmed": True}
+    unreached.append("f0")
+    assert await ask(none) == ((True, None), None, 0, (0, 0))
+    unreached.append("f0")
+    assert await ask({**none, "field_id": "f2"}) == ((False, None), None, 1, (0, 0))
     with pytest.raises(asyncio.CancelledError):
         await ask(asyncio.CancelledError())
+
+
+async def test_only_proof_of_absence_or_approval_is_an_answer_about_ndvi(core_on_path, monkeypatch):
+    from datetime import date, timedelta
+
+    from api import raster_service_client as client
+
+    today = date.today()
+    since, asked = today - timedelta(days=14), []
+    point = {"datetime": today.isoformat(), "mean": 0.5, "quality_gate_passed": True}
+
+    async def raster(path, *, tenant_id, params, timeout_s):
+        asked.append((path, tenant_id, params))
+        return {"field_id": "f1", "index": "ndvi", **answer}
+
+    async def ask(**more):
+        return await client.newest_approved_ndvi("f1", tenant_id="t", since=since, **more)
+
+    monkeypatch.setattr(client, "raster_get_json", raster)
+    answer = {"points": [{**point, "geometry_revision": 3}]}
+    assert await ask() == (0.5, today, 3)
+    ndvi = {"index": "ndvi", "validated_ndvi": "true", "latest": 1, "grid": 32}
+    assert asked.pop() == (
+        "/v1/fields/f1/timeseries",
+        "t",
+        ndvi | {"since": since.isoformat()},
+    )
+    answer = {"points": [], "absence_confirmed": True}
+    assert await ask(before=today) is None
+    assert asked.pop()[2]["before"] == today.isoformat()
+    tomorrow = {**point, "datetime": (today + timedelta(days=1)).isoformat()}
+    answer = {"points": [tomorrow]}  # raster's clock may be a day ahead
+    assert (await ask())[1] == today + timedelta(days=1)
+    for unproven in (
+        {},
+        {"points": []},
+        {"points": [], "absence_confirmed": "true"},
+        {"points": [], "absence_confirmed": True, "field_id": "f2"},
+        {"points": [point], "index": "ndmi"},
+        {"points": [point, point]},
+        {"points": ["2026"]},
+        {"points": [{**point, "quality_gate_passed": None}]},
+        {"points": [{**point, "mean": float("nan")}]},
+        {"points": [{**point, "mean": True}]},
+        {"points": [{**point, "datetime": None}]},
+        {"points": [{**point, "datetime": (since - timedelta(days=1)).isoformat()}]},
+        {"points": [{**point, "datetime": (today + timedelta(days=2)).isoformat()}]},
+    ):
+        answer = unproven
+        with pytest.raises(ValueError):
+            await ask()
+    answer = {"points": [point]}
+    with pytest.raises(ValueError):
+        await ask(before=today)
 
 
 async def test_the_pass_stops_asking_a_service_that_does_not_answer(
@@ -384,6 +452,15 @@ async def test_the_pass_stops_asking_a_service_that_does_not_answer(
         worker._fields[f"f{n}"] = imagery.TrackedField(field_id=f"f{n}", bbox=[n, 15, n + 1, 16])
     assert (await worker.scan_all())["values_saved"] == 0
     assert len(asked) == imagery._MAX_UNREACHED
+    assert "خدمة الصور لا تجيب" in caplog.text
+    # The next pass begins with others, so the same slow fields do not keep them out for ever.
+    first = set(asked)
+    for _ in range(20):
+        asked.clear()
+        await worker.scan_all()
+        if set(asked) != first:
+            break
+    assert set(asked) != first
 
     async def cancelled(*_args):
         raise asyncio.CancelledError
