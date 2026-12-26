@@ -27,6 +27,7 @@ import observation_transaction as outbox
 import rasterio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from raster_available_dates import utc_day
 from raster_indices_evidence import refusal_reasons
 from raster_pixel_processing import _ground_pixel_size_m
 
@@ -166,7 +167,8 @@ SELECT product_uri, index_name, capture_date::text AS day FROM drone_quality_eve
 """
 _PRODUCT = """
 SELECT cog_uri AS cog_url, field_id, index_name AS index, acquisition_date::text AS acquisition_date,
-       scene_id, geometry_revision, field_geometry_hash, satellite AS source_format,
+       scene_id, geometry_revision, field_geometry_hash, product_identity_key,
+       satellite AS source_format,
        provenance::text AS provenance
   FROM raster_assets
  WHERE tenant_id = $1::uuid AND field_id = $2 AND cog_uri = $3 AND index_name = $4
@@ -200,6 +202,28 @@ async def _hold(conn, field_id, uri, index, day) -> None:
     )
 
 
+def _is_of(payload, layer, tenant: str, field_id: str) -> bool:
+    """Whether a stored observation is of this very product. Its digest covers what it says, not
+    which image it is of: one copied from another field or flight has a good digest too."""
+    if not isinstance(payload, dict) or not (layer["product_identity_key"] or "").strip():
+        return False
+    try:
+        day = utc_day(payload.get("acquired_at"))
+    except OverflowError:
+        return False
+    return (
+        str(payload.get("tenant_id")).lower() == tenant
+        and payload.get("field_id") == field_id
+        and payload.get("indicator") == layer["index"]
+        and payload.get("scene_id") == layer["scene_id"]
+        and day == layer["acquisition_date"]
+        and type(payload.get("geometry_revision")) is int
+        and payload["geometry_revision"] == layer["geometry_revision"]
+        and payload.get("cog_uri") == layer["cog_url"]
+        and payload.get("product_identity_key") == layer["product_identity_key"]
+    )
+
+
 async def _offer(conn, tenant, field_id, image) -> str | None:
     """Offer the product again if its image is accepted now, by the rule every reader applies.
 
@@ -212,11 +236,9 @@ async def _offer(conn, tenant, field_id, image) -> str | None:
     layer = dict(product)
     provenance = json.loads(layer.pop("provenance") or "{}")
     payload = provenance.get(outbox.PROVENANCE_PAYLOAD_KEY)
-    if (
-        not isinstance(payload, dict)
-        or payload.get("indicator") != layer["index"]
-        or outbox.payload_sha256(payload) != provenance.get(outbox.PROVENANCE_DIGEST_KEY)
-    ):
+    if not _is_of(payload, layer, tenant, field_id) or outbox.payload_sha256(
+        payload
+    ) != provenance.get(outbox.PROVENANCE_DIGEST_KEY):
         logger.warning("accepted drone image has no published observation field_id=%s", field_id)
         return None
     layer = await drone_quality.judged(await drone_quality.fetch(conn, tenant, [layer]), layer)

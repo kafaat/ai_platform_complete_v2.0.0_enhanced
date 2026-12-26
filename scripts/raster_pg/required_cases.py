@@ -75,6 +75,8 @@ REQUIRED_CASES = {
         "test_an_inspection_reaches_the_canonical_store_and_so_does_its_withdrawal",
         "test_a_newer_record_of_the_image_ends_the_acceptance_of_the_older_one",
         "test_a_review_is_kept_only_with_its_offer",
+        "test_the_observation_of_another_product_is_not_offered[field_id-another]",
+        "test_the_observation_of_another_product_is_not_offered[scene_id-another-flight]",
         "test_bytes_replaced_after_the_verdict_never_go_out_as_inspected",
         "test_the_share_is_rasters_own_and_keeps_its_minimum",
         "test_no_record_can_speak_for_a_satellite_image[custom]",

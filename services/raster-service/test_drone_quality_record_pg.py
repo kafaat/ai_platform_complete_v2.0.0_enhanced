@@ -669,6 +669,86 @@ def test_only_what_the_readers_accept_is_offered_as_accepted(farm):
     assert (refused.status_code, refused.json()["observation_offered"]) == (201, False)
 
 
+NEXT_DAY = (datetime.fromisoformat(DAY) + timedelta(days=1)).date().isoformat()
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("tenant_id", "00000000-0000-4000-8000-000000000001"),
+        ("field_id", "another"),
+        ("scene_id", "another-flight"),
+        ("indicator", "ndre"),
+        ("geometry_revision", 2),
+        ("geometry_revision", None),
+        ("geometry_revision", True),
+        ("cog_uri", "file:///another-product.tif"),
+        ("product_identity_key", "another-product"),
+        ("product_identity_key", None),
+        ("acquired_at", f"{DAY}T01:00:00+03:00"),
+        ("acquired_at", "0001-01-01T01:00:00+03:00"),
+        ("acquired_at", "invalid"),
+        ("acquired_at", None),
+    ],
+)
+def test_the_observation_of_another_product_is_not_offered(farm, key, value):
+    """What it says is intact, by its digest; it is of another image than the one inspected."""
+    farm.image()
+    other = Farm(farm.client, farm.folder, tenant=farm.tenant)
+    record = farm.record().json()["record_id"]
+    _say_of_the_image(farm, **{key: other.field if value == "another" else value})
+    answer = farm.review(record)
+    assert (answer.status_code, answer.json()["observation_offered"]) == (201, False)
+    assert _offers(farm)[0] == [(None, False)]
+    count = "SELECT count(*) FROM raster_observation_outbox WHERE field_id=$1"
+    assert farm.sql(count, other.field) == 0
+
+
+def _say_of_the_image(farm, **changes):
+    stored = "SELECT (provenance->'observation_payload')::text FROM raster_assets WHERE field_id=$1"
+    said = json.loads(farm.sql(stored, farm.field)) | changes
+    farm.sql(
+        "UPDATE raster_assets SET provenance = provenance || jsonb_build_object("
+        "'observation_payload',$2::jsonb,'observation_payload_sha256',$3::text) WHERE field_id=$1",
+        farm.field,
+        json.dumps(said),
+        drone_quality_records.outbox.payload_sha256(said),
+    )
+
+
+def test_a_product_without_an_identity_is_not_offered(farm):
+    farm.image()
+    record = farm.record().json()["record_id"]
+    _say_of_the_image(farm, product_identity_key=None)
+    farm.sql("UPDATE raster_assets SET product_identity_key=NULL WHERE field_id=$1", farm.field)
+    answer = farm.review(record)
+    assert (answer.status_code, answer.json()["observation_offered"]) == (201, False)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"acquired_at": f"{NEXT_DAY}T01:00:00+03:00"},
+        {"acquired_at": DAY},
+        {"tenant_id": str.upper},
+    ],
+    ids=["another zone", "a day", "capitals"],
+)
+def test_the_same_product_written_otherwise_is_offered(farm, said):
+    farm.image()
+    record = farm.record().json()["record_id"]
+    _say_of_the_image(farm, **{k: v(farm.tenant) if callable(v) else v for k, v in said.items()})
+    assert farm.review(record).json()["observation_offered"] is True
+    assert _offers(farm)[0][-1] == (f"drone-quality-record/{record}", True)
+
+
+@pytest.mark.parametrize("taken", [f"{DAY}T23:30:00Z", f"{NEXT_DAY}T01:00:00+03:00"])
+def test_an_image_taken_near_midnight_is_offered(farm, taken):
+    farm.image(day=taken)
+    record = farm.record().json()["record_id"]
+    assert farm.review(record).json()["observation_offered"] is True
+
+
 def test_a_review_is_kept_only_with_its_offer(farm, monkeypatch):
     farm.image()
     record = farm.record().json()["record_id"]
