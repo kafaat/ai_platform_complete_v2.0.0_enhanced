@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import threading
+import time
 import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -57,11 +58,15 @@ class _Refused(Exception):
 @pytest.fixture
 def store(monkeypatch):
     """A bucket in memory that honours If-None-Match, as the MinIO that compose pins does. TEST_ONLY"""
-    held = types.SimpleNamespace(objects={}, answer=None)
+    held = types.SimpleNamespace(objects={}, answer=None, busy=0, tries=0, waits=[])
 
     def put_object(Bucket, Key, Body, IfNoneMatch=None):  # noqa: N803
+        held.tries += 1
         if held.answer:
             raise _Refused(held.answer)
+        if held.busy >= held.tries:
+            Body.read()  # what a refused attempt has read must be sent again by the next one
+            raise _Refused(409)
         if IfNoneMatch == "*" and Key in held.objects:
             raise _Refused(412)
         held.objects[Key] = Body.read()
@@ -72,6 +77,7 @@ def store(monkeypatch):
         get_object=lambda Bucket, Key: {"Body": io.BytesIO(held.objects[Key])},  # noqa: N803
         upload_file=lambda path, bucket, key: put_object(bucket, key, open(path, "rb")),
     )
+    monkeypatch.setattr(time, "sleep", held.waits.append)
     monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda *a, **k: client))
     config = types.SimpleNamespace(Config=lambda **_: None)
     monkeypatch.setitem(sys.modules, "botocore", types.SimpleNamespace(client=config))
@@ -107,6 +113,28 @@ def test_an_upload_whose_answer_was_lost_is_not_a_failure(store, tmp_path):
     """boto3 sends it again and finds what it stored itself the first time."""
     store.objects[KEY] = b"mine"
     assert object_store.upload_cog(_file(tmp_path, b"mine"), KEY) == f"s3://images/{KEY}"
+
+
+@pytest.mark.parametrize("already", [None, b"mine", b"another"])
+def test_a_store_busy_with_the_same_name_is_asked_again(store, tmp_path, already):
+    """S3 answers 409 while another write of the name is under way, and asks for a repeat."""
+    store.busy = 2
+    if already:
+        store.objects[KEY] = already
+    if already == b"another":
+        with pytest.raises(object_store.ObjectStoreUploadError, match="already holds another"):
+            object_store.upload_cog(_file(tmp_path, b"mine"), KEY)
+    else:
+        assert object_store.upload_cog(_file(tmp_path, b"mine"), KEY) == f"s3://images/{KEY}"
+    assert store.objects == {KEY: already or b"mine"}
+    assert (store.tries, len(store.waits)) == (3, 2) and min(store.waits) > 0
+
+
+def test_a_store_that_stays_busy_ends_in_a_named_error(store, tmp_path):
+    store.answer = 409
+    with pytest.raises(object_store.ObjectStoreUploadError, match="409 to 4 attempts"):
+        object_store.upload_cog(_file(tmp_path, b"first"), KEY)
+    assert store.objects == {} and store.tries == 4 and sum(store.waits) < 5
 
 
 @pytest.mark.parametrize("status", [400, 501])

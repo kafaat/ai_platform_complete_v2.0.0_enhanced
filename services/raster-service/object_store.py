@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 
 from shared.storage.s3_endpoint_security import (
     EndpointPolicyError,
@@ -133,25 +134,40 @@ class ObjectStoreUploadError(RuntimeError):
 WRITTEN_ONCE = re.compile(r"ndvi_[0-9a-f]{8}\.tif")
 
 
+#: Seconds between the attempts of a write that met another one of the same name (409).
+_BUSY_WAITS = (0.2, 0.5, 1.0)
+
+
 def _write_once(client, local_path: str, key: str) -> None:
     """Store an image under a name nobody has used; the store itself decides, in one step."""
-    try:
-        with open(local_path, "rb") as body:
-            client.put_object(Bucket=S3_BUCKET, Key=key, Body=body, IfNoneMatch="*")
-    except Exception as exc:  # noqa: BLE001 — botocore's ClientError, imported only with boto3
-        status = (getattr(exc, "response", None) or {}).get("ResponseMetadata", {})
-        status = status.get("HTTPStatusCode")
-        if status in (400, 501):
-            raise ObjectStoreUploadError(
-                f"the store answered {status} to a write that must not replace anything; "
-                f"NDVI images need a store that supports If-None-Match on PutObject ({exc})"
-            ) from exc
-        if status != 412:
-            raise
-        # boto3 repeats a request whose answer was lost, and then finds its own first one.
-        with open(local_path, "rb") as body:
-            if client.get_object(Bucket=S3_BUCKET, Key=key)["Body"].read() != body.read():
-                raise ObjectStoreUploadError("this name already holds another image") from exc
+    for wait in (*_BUSY_WAITS, None):
+        try:
+            with open(local_path, "rb") as body:
+                client.put_object(Bucket=S3_BUCKET, Key=key, Body=body, IfNoneMatch="*")
+            return
+        except Exception as exc:  # noqa: BLE001 — botocore's ClientError, imported only with boto3
+            status = (getattr(exc, "response", None) or {}).get("ResponseMetadata", {})
+            status = status.get("HTTPStatusCode")
+            if status == 409 and wait is not None:
+                time.sleep(wait)  # S3 asks for a repeat; the condition still decides
+                continue
+            if status == 409:
+                raise ObjectStoreUploadError(
+                    f"the store answered 409 to {len(_BUSY_WAITS) + 1} attempts: "
+                    f"another write of this name did not end ({exc})"
+                ) from exc
+            if status in (400, 501):
+                raise ObjectStoreUploadError(
+                    f"the store answered {status} to a write that must not replace anything; "
+                    f"NDVI images need a store that supports If-None-Match on PutObject ({exc})"
+                ) from exc
+            if status != 412:
+                raise
+            # boto3 repeats a request whose answer was lost, and then finds its own first one.
+            with open(local_path, "rb") as body:
+                if client.get_object(Bucket=S3_BUCKET, Key=key)["Body"].read() != body.read():
+                    raise ObjectStoreUploadError("this name already holds another image") from exc
+            return
 
 
 def upload_cog(local_path: str, key: str) -> str:
