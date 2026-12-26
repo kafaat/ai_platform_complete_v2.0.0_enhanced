@@ -41,9 +41,10 @@ import os
 from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
 from api import platform_runtime
+from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.machinery_export import (
     MachineryExportError,
     PrescriptionZoneProductBasis,
@@ -104,7 +105,7 @@ class PrescriptionZone(PrescriptionZoneProductBasis):
         return _UNIT_ALIASES.get(unit.lower(), unit.lower())
 
 
-class PrescriptionCreateRequest(BaseModel):
+class PrescriptionCreateRequest(KeepsUndeclaredKeys):
     """طلب حفظ وصفة يدويّة. ``prescription_id`` معرّف العميل (idempotency)."""
 
     prescription_id: str = Field(..., min_length=1, max_length=128)
@@ -224,6 +225,7 @@ async def create_prescription(
     (إعادة الإرسال لا تُكرّر). يُرجِع الوصفة المحفوظة. صدق: القاعدة غير مفعّلة
     (``DATABASE_URL``) ⇒ 503 موثَّق (لا ادّعاء حفظ)؛ نوع منتج غير مدعوم ⇒ 422.
     """
+    await refuse_unbound_advice(req)
     season_mode = os.getenv("FII_PRESCRIPTION_SEASON_MODE", "audit").strip().lower()
     if season_mode not in {"audit", "enforce"}:
         season_mode = "audit"

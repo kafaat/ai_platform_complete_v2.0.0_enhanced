@@ -113,11 +113,14 @@ from persistence import (
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shared import water_ledger_version as ledger_versions
+from shared.actuation_killswitch import closes_a_device
 from shared.agronomy.numeric_validation import FiniteNumericInput
 from shared.ai.advice_audit_receipt import (
+    FIELD_UNCHANGED_KEY,
     AdviceReceiptRefused,
     KeepsUndeclaredKeys,
     check_decision_receipt,
+    refuse_unbound_advice,
 )
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
@@ -418,7 +421,7 @@ class DispatchDecisionIn(KeepsUndeclaredKeys):
     created_by: str | None = None
 
 
-class OutcomeRecordIn(FiniteNumericInput):
+class OutcomeRecordIn(KeepsUndeclaredKeys, FiniteNumericInput):
     outcome_id: str | None = None
     decision_id: str
     field_id: str | None = None
@@ -431,7 +434,7 @@ class OutcomeRecordIn(FiniteNumericInput):
     idempotency_key: str | None = None
 
 
-class RecommendationOutcomeIn(BaseModel):
+class RecommendationOutcomeIn(KeepsUndeclaredKeys):
     recommendation_id: str | None
     decision_id: str | None = None
     field_id: str | None = None
@@ -937,7 +940,7 @@ async def review_queue(
     }
 
 
-class DecisionReviewIn(BaseModel):
+class DecisionReviewIn(KeepsUndeclaredKeys):
     """WX-10.7 reviewer/policy action on a pending_approval candidate."""
 
     action: str  # "approve" | "reject"
@@ -1033,6 +1036,8 @@ async def review_candidate(
     reviewed_by = _signed_reviewer(request, tenant, x_reviewed_by)
     if payload.action not in ("approve", "reject"):
         raise HTTPException(status_code=422, detail="action must be 'approve' or 'reject'")
+    if payload.action == "approve":  # a rejection never depends on this check
+        await refuse_unbound_advice(payload, producer=reviewed_by)
     if not payload.candidate_lineage_id:
         raise HTTPException(status_code=422, detail="candidate_lineage_id is required")
     if not payload.idempotency_key:
@@ -1103,7 +1108,7 @@ async def review_candidate(
     raise HTTPException(status_code=409, detail=result.get("reason", "review conflict"))
 
 
-class ExecutionPlanIn(BaseModel):
+class ExecutionPlanIn(KeepsUndeclaredKeys):
     """WX-10.9 non-executing plan derived from one approved decision."""
 
     review_id: str
@@ -1134,6 +1139,8 @@ async def build_execution_plan(
     created_by = (x_created_by or "").strip()
     if not created_by:
         raise HTTPException(status_code=400, detail="X-Created-By is required")
+    # Every plan, whatever its operation is called: a plan carries no command to tell a CLOSE by.
+    await refuse_unbound_advice(payload, producer=created_by)
     if not payload.review_id or not payload.candidate_lineage_id or not payload.idempotency_key:
         raise HTTPException(
             status_code=422,
@@ -1296,6 +1303,7 @@ async def record_outcome(
     payload: OutcomeRecordIn, x_tenant_id: str | None = Header(default=None)
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
+    await refuse_unbound_advice(payload)
     oid = payload.outcome_id or "out_" + uuid4().hex[:16]
     if sor_enabled():
         try:
@@ -1333,6 +1341,7 @@ async def record_recommendation_outcome(
     payload: RecommendationOutcomeIn, x_tenant_id: str | None = Header(default=None)
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
+    await refuse_unbound_advice(payload)
     if sor_enabled():
         try:
             persisted = await persist_recommendation_outcome(tenant_id=tenant, payload=payload)
@@ -1756,7 +1765,7 @@ async def authorize_execution_plan_dispatch(
     )
 
 
-class ExecutionRequestIn(BaseModel):
+class ExecutionRequestIn(KeepsUndeclaredKeys):
     dispatch_authorization_id: str
     execution_plan_id: str
     decision_id: str
@@ -1767,19 +1776,20 @@ class ExecutionRequestIn(BaseModel):
     idempotency_key: str
 
 
-def _vouched_ledger_version(request: Request, tenant_id: str) -> str | None:
-    """The ledger version the platform vouches for in this request, or ``None`` when it names none.
+def _vouched(request: Request, tenant_id: str, name: str, check: str) -> str | None:
+    """What the platform vouches for in this request under ``name``, or ``None`` when it does not:
+    the version of its ledger row, or the advice whose field it found unchanged.
 
     The same signed assertion as between the platform and the actuator: method, whole path and query,
     tenant and request id, for one minute. Its key is the credential both sides already hold, so any
     holder of that bearer could sign; the platform asks the ledger again before the valve opens. A
     replay asks for the same single request, so the nonce is not kept."""
-    version = request.query_params.get(ledger_versions.KEY)
+    version = request.query_params.get(name)
     if version is None:
         return None
     key = os.getenv("DECISION_SERVICE_AUTH_TOKEN", "").strip()
     if len(key) < 32:
-        raise HTTPException(status_code=503, detail=ledger_versions.CHECK_UNAVAILABLE)
+        raise HTTPException(status_code=503, detail=f"{check}_unavailable")
     try:
         verify_tenant_assertion(
             request.headers.get("x-tenant-assertion", ""),
@@ -1791,7 +1801,7 @@ def _vouched_ledger_version(request: Request, tenant_id: str) -> str | None:
             expected_request_id=request.headers.get("x-request-id", ""),
         )
     except TenantAssertionError:
-        raise HTTPException(status_code=403, detail=ledger_versions.CHECK_INVALID) from None
+        raise HTTPException(status_code=403, detail=f"{check}_invalid") from None
     return version
 
 
@@ -1825,6 +1835,8 @@ async def execute_authorized_dispatch(
     ):
         if not str(getattr(payload, name, "") or "").strip():
             raise HTTPException(status_code=422, detail=f"{name} is required")
+    if not closes_a_device(payload):  # a CLOSE is never asked
+        await refuse_unbound_advice(payload, producer=requested_by)
     if not sor_enabled():
         raise HTTPException(
             status_code=503,
@@ -1835,12 +1847,15 @@ async def execute_authorized_dispatch(
         dispatch_authorization_id=dispatch_authorization_id,
         requested_by=requested_by,
         payload=payload,
-        ledger_version=_vouched_ledger_version(request, tenant),
+        ledger_version=_vouched(request, tenant, ledger_versions.KEY, "water_ledger_check"),
+        field_unchanged=_vouched(request, tenant, FIELD_UNCHANGED_KEY, "advice_field_check"),
     )
     if result.get("status") == "ok":
         return {"accepted": True, "tenant_id": tenant, **result}
     if result.get("status") == "not_found":
         raise HTTPException(status_code=404, detail="dispatch authorization not found")
+    if question := result.get("question"):
+        raise HTTPException(status_code=409, detail={"reason": result["reason"], **question})
     raise HTTPException(status_code=409, detail=result.get("reason", "execution request conflict"))
 
 
@@ -2499,7 +2514,7 @@ async def ingest_execution_receipt(
     raise HTTPException(status_code=409, detail=result.get("reason", "receipt conflict"))
 
 
-class ExecutionOutcomeVerificationIn(BaseModel):
+class ExecutionOutcomeVerificationIn(KeepsUndeclaredKeys):
     execution_plan_id: str
     dispatch_authorization_id: str
     decision_id: str
@@ -2540,6 +2555,7 @@ async def verify_terminal_execution_outcome(
     verified_by = (x_verified_by or "").strip()
     if not verified_by:
         raise HTTPException(status_code=400, detail="X-Verified-By is required")
+    await refuse_unbound_advice(payload, producer=verified_by)
     if payload.verification_state not in {"verified_success", "verified_failure"}:
         raise HTTPException(
             status_code=422,

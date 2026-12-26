@@ -21,13 +21,17 @@ from api.farm_scope import (
     enforcement_requested,
     require_server_farm_scope,
 )
-from api.persisted_canonical_repositories import log_contradicting_schedules
+from api.persisted_canonical_repositories import (
+    field_material_digest,
+    log_contradicting_schedules,
+)
 from api.service_token_auth import (
     _require_service_token,
     verify_actuator_water_preopen,
     verify_platform_internal_tenant,
 )
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
+from shared.ai.advice_audit_receipt import FIELD_DIGEST_KEY, advice_fingerprint
 
 router = APIRouter()
 
@@ -37,8 +41,14 @@ _require_internal_field_view = platform_runtime.require_permission(
 )
 
 
-def _service_user(tenant_id: str, user_id: str) -> UserSchema:
-    return UserSchema(tenant_id=tenant_id, user_id=user_id, role=UserRole.VIEWER, name_ar="")
+def _service_user(tenant_id: str, user_id: str, role=UserRole.VIEWER) -> UserSchema:
+    return UserSchema(tenant_id=tenant_id, user_id=user_id, role=role, name_ar="")
+
+
+def advice_gate_reader(tenant_id: str) -> UserSchema:
+    """Reads the field of a cited receipt, on whichever farm of the tenant: a viewer without a grant
+    sees no field at all under farm scope, and would take every one of them for deleted."""
+    return _service_user(tenant_id, "service:advice_receipt_gate", UserRole.OWNER)
 
 
 def _internal_actor(
@@ -216,6 +226,9 @@ async def internal_field_state(
                     policy_row = await load_tenant_ai_policy_row(conn, tenant_id)
                     scope["ai_policy_envelope"] = build_ai_policy_envelope(tenant_id, policy_row)
                 return scope
+            material = None
+            if ai_context is True:  # read first: a change during this answer makes it an old one
+                material = await field_material_digest(conn, tenant_id=tenant_id, field_id=field_id)
             if projection_read_only:
                 result = await recompute_field_state(conn, field_id, persist=False)
             else:
@@ -254,7 +267,7 @@ async def internal_field_state(
     # عقد المعاملَين وحدهما: canonical صراحةً، أو twin (المشتقّ منها فيرافقها دليلاً).
     response = {"state": result["state"], **projection}
     if context_pack is not None:
-        response["ai_context_pack"] = context_pack
+        response |= {"ai_context_pack": context_pack, FIELD_DIGEST_KEY: material}
     if canonical or twin:
         response["canonical_field_state"] = canonical_state
     if twin:
@@ -344,6 +357,11 @@ async def internal_ai_advice_event(
         async with TenantConnectionLease(lambda: platform_runtime.tenant_connection(actor)) as conn:
             if req.field_id:
                 await _check_field_access(conn, actor, req.field_id)
+                payload[FIELD_DIGEST_KEY] = req.field_material_digest or (
+                    await field_material_digest(
+                        conn, tenant_id=req.tenant_id, field_id=req.field_id
+                    )
+                )
             if req.model_output is not None:
                 validation = await _preview_advice_facts(conn, req)
                 payload["advisory_validation"] = validation
@@ -355,7 +373,10 @@ async def internal_ai_advice_event(
             entity_type = "field" if req.field_id else "tenant"
             entity_id = req.field_id or req.tenant_id
             payload["advice_fingerprint"] = advice_fingerprint(
-                req, actor_id=str(actor.user_id), validation=validation
+                req,
+                actor_id=str(actor.user_id),
+                validation=validation,
+                field_digest=payload.get(FIELD_DIGEST_KEY),
             )
             receipt = await _existing_advice_receipt(
                 conn, req.tenant_id, entity_type, entity_id, payload["advice_fingerprint"]
@@ -418,41 +439,6 @@ SELECT event_id::text AS event_id, payload->'advisory_validation' AS advisory_va
  LIMIT 1
 """
 
-# The tenant predicate holds even where RLS is not forced; another tenant's id is "not found".
-_ADVICE_RECEIPT_SQL = """
-SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, entity_id,
-       actor_id, payload_hash, occurred_at,
-       payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
-       payload->'advisory_validation'->>'status' AS validation_status
-  FROM events
- WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
-"""
-
-
-def advice_fingerprint(req, *, actor_id: str, validation: dict | None = None) -> str:
-    """What makes two advice events the same advice: caller, question, evidence, output, the
-    answer shown, and what the owner's validation said (a later verdict is a new event)."""
-    from shared.ai.structured_advisory import digest
-
-    return digest(
-        {
-            "tenant_id": req.tenant_id,
-            "actor_id": actor_id,
-            "field_id": req.field_id,
-            "endpoint_mode": req.endpoint_mode,
-            "question": req.question,
-            "evidence_ids": list(req.evidence_ids),
-            "confidence": req.confidence,
-            "selected_imagery_date": req.selected_imagery_date,
-            "model_output": None if req.model_output is None else digest(req.model_output),
-            "answer_digest": req.answer_digest,
-            "validation": [(validation or {}).get("status"), (validation or {}).get("reason")],
-            "soil_sampling_plans": digest(req.soil_sampling_plans)
-            if req.soil_sampling_plans
-            else None,
-        }
-    )
-
 
 async def _existing_advice_receipt(conn, tenant_id, entity_type, entity_id, fingerprint):
     # Serialize the same advice inside this transaction, then look for it.
@@ -472,9 +458,10 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     """Owner lookup: the cited receipt is a persisted advice event of this tenant and field."""
     import re
 
+    from api.decision_service_client import ADVICE_RECEIPT_SQL, advice_field_refusal
     from shared.ai import advice_audit_receipt as contract
 
-    row = await conn.fetchrow(_ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
+    row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
     if row is None:
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "receipt_not_persisted")
     entity_id = row["entity_id"] if field_id else contract.canonical_tenant(row["entity_id"])
@@ -488,6 +475,10 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     if (row["field_id"] or None) != (field_id or None) or (row["entity_type"], entity_id) != entity:
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
     contract.require_validated(row["validation_status"])
+    if refusal := await advice_field_refusal(
+        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
+    ):
+        raise contract.AdviceReceiptRefused(contract.UNVERIFIED, refusal)
     return contract.signed_stamp(
         event_id=row["event_id"],
         tenant_id=row["tenant_id"],
@@ -507,7 +498,7 @@ async def resolve_advice_receipt(
     """
     from shared.ai import advice_audit_receipt as contract
 
-    actor = reader or _service_user(tenant_id, "service:advice_receipt_gate")
+    actor = reader or advice_gate_reader(tenant_id)
     try:
         async with platform_runtime.tenant_connection(actor) as conn:
             if reader is not None:

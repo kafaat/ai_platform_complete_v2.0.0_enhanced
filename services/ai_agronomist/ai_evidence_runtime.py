@@ -17,6 +17,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import HTTPException
 
+from shared.ai.advice_audit_receipt import FIELD_DIGEST_KEY
 from shared.ai.structured_advisory import (
     MAX_ADVICE_EVIDENCE_IDS,
     AdvisoryRejected,
@@ -314,7 +315,11 @@ async def _fetch_canonical_field_state(
             or str(pack.get("tenant_id")) != tenant_id
         ):
             return {"status": "unavailable", "reason": "canonical_context_identity_mismatch"}
-        return {**canonical, "ai_context_pack": pack}
+        return {
+            **canonical,
+            "ai_context_pack": pack,
+            FIELD_DIGEST_KEY: payload.get(FIELD_DIGEST_KEY),
+        }
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -470,6 +475,7 @@ async def _record_ai_advice_event(
     deadline: float | None = None,
     actor_headers: dict[str, str] | None = None,
     before_owner_write: Callable[[], None] | None = None,
+    field_digest: str | None = None,
 ) -> dict[str, Any]:
     """Best-effort audit event for the AI advice runtime.
 
@@ -515,6 +521,7 @@ async def _record_ai_advice_event(
                     **({"model_output": model_output} if model_output is not None else {}),
                     **({"answer_digest": answer_digest} if answer_digest is not None else {}),
                     **({"soil_sampling_plans": soil_sampling_plans} if soil_sampling_plans else {}),
+                    **({FIELD_DIGEST_KEY: field_digest} if field_digest else {}),
                 },
                 headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
                 timeout=timeout_s,
@@ -1710,6 +1717,14 @@ async def build_evidence_response(
                 },
             )
 
+        # What the platform read the field as, for the receipt of this advice: from its own answer
+        # only, and no evidence, so no tool, prompt or annotation gets it.
+        field_digest = None
+        if isinstance(field_state, dict) and FIELD_DIGEST_KEY in field_state:
+            field_state = dict(field_state)
+            read = field_state.pop(FIELD_DIGEST_KEY)
+            field_digest = read if req.current_field_state is None else None
+
         # Only the owner's live response may supply P3 planning facts. Remove the
         # whole block before tool use, retrieval, generation and raw annotations.
         reclamation = None
@@ -2190,6 +2205,7 @@ async def build_evidence_response(
         **({"before_owner_write": before_owner_write} if before_owner_write is not None else {}),
         **({"model_output": model_output} if model_output is not None else {}),
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
+        **({"field_digest": field_digest} if field_digest else {}),
     )
     validation = audit_event.get("advisory_validation")
     if model_output is not None and isinstance(validation, dict):

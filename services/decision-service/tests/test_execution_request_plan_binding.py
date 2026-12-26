@@ -158,6 +158,51 @@ def test_request_covered_by_the_plan_is_queued(monkeypatch):
     assert conn.inserted is not None and len(conn.outbox) == 1
 
 
+def _command(command, *, inner=None, **outer):
+    payload = {"field_id": "f1", "duration_sec": 600, **(inner or {})}
+    return {"device_id": "valve-7", "command": command, "payload": payload, **outer}
+
+
+_CLOSES = ["close", "close_valve", "off", "stop", "stop_irrigation"]
+
+
+@pytest.mark.parametrize("operation", _CLOSES)
+@pytest.mark.parametrize(
+    "command",
+    [
+        _command("open_valve"),
+        _command("irrigate"),
+        _command("close_valve", inner={"cmd": "open_valve"}),
+        _command("close_valve", cmd="open_valve"),
+        _command(None),
+    ],
+    ids=["open", "irrigate", "inner-decoy", "outer-decoy", "unnamed"],
+)
+def test_a_plan_that_only_closes_covers_no_opening(monkeypatch, operation, command):
+    plan = _plan(plan_operation_type=operation, constraints={"max_irrigation_mm": 40})
+    request = _request(operation_type=operation, command_payload=command)
+    result, conn = _create(monkeypatch, plan, request)
+    assert result == {"status": "conflict", "reason": "closing_plan_opens_nothing"}
+    assert conn.inserted is None and conn.outbox == []
+    # A person sent to a valve is told by the same command.
+    task = _request(operation_type=operation, target_type="task", command_payload=command)
+    result, conn = _create(monkeypatch, plan, task)
+    unnamed = command["command"] is None  # "go and stop the irrigation" names no command
+    assert (result["status"] == "ok") is unnamed and (conn.inserted is not None) is unnamed
+
+
+@pytest.mark.parametrize("operation", [*_CLOSES, "irrigation", "fertigation"])
+@pytest.mark.parametrize("command", [*_CLOSES, " CLOSE_Valve "])
+@pytest.mark.parametrize("target_type", ["equipment", "task"])
+def test_no_plan_refuses_a_close(monkeypatch, operation, command, target_type):
+    plan = _plan(plan_operation_type=operation)
+    request = _request(
+        operation_type=operation, target_type=target_type, command_payload=_command(command)
+    )
+    result, conn = _create(monkeypatch, plan, request)
+    assert result["status"] == "ok" and conn.inserted is not None
+
+
 @pytest.mark.parametrize(
     ("plan", "request_overrides", "reason"),
     [
@@ -749,18 +794,27 @@ def test_closing_the_valve_of_a_ledger_decision_needs_no_word(monkeypatch):
     assert result["status"] == "ok" and conn.inserted is not None
 
 
-def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch):
-    """Neither accepted nor taken for a request that names no version."""
+@pytest.mark.parametrize(
+    ("name", "check"),
+    [
+        (ledger_versions.KEY, "water_ledger_check"),
+        ("advice_field_unchanged", "advice_field_check"),
+    ],
+)
+def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch, name, check):
+    """Neither accepted nor taken for a request that names nothing."""
     import main
     from fastapi import HTTPException
     from starlette.requests import Request
 
-    query = f"{ledger_versions.KEY}={_VERSION['digest']}".encode()
+    query = f"{name}={_VERSION['digest']}".encode()
     scope = {"type": "http", "method": "POST", "path": "/", "query_string": query, "headers": []}
     monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", "k" * 31)
     with pytest.raises(HTTPException) as refused:
-        main._vouched_ledger_version(Request(scope), TENANT)
-    assert (refused.value.status_code, refused.value.detail) == (
-        503,
-        "water_ledger_check_unavailable",
-    )
+        main._vouched(Request(scope), TENANT, name, check)
+    assert (refused.value.status_code, refused.value.detail) == (503, f"{check}_unavailable")
+    # A long enough one, and nothing signed with it.
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", "k" * 32)
+    with pytest.raises(HTTPException) as refused:
+        main._vouched(Request(scope), TENANT, name, check)
+    assert (refused.value.status_code, refused.value.detail) == (403, f"{check}_invalid")

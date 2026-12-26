@@ -366,6 +366,17 @@ class World:
             "e" * 64,
             uuid.uuid4().hex * 2,
         )
+        from api.routers import irrigation_engineering as route
+
+        owner = route.get_execution_plan_state
+
+        async def state(plan_id, *, tenant_id=None):
+            """decision-service was never told of this plan; its decision cites no advice."""
+            if plan_id == plan:
+                return {"advice_check": {"refusal": None, "question": None}}
+            return await owner(plan_id, tenant_id=tenant_id)
+
+        self.mp.setattr(route, "get_execution_plan_state", state)
         return plan
 
     async def run(self, who, key) -> str:
@@ -681,6 +692,9 @@ def test_a_plan_whose_field_moves_meanwhile_is_no_source_of_a_manual_run(monkeyp
 # ── a request holds one platform connection, and none across a call ──────────────────────────
 async def _advice(w, key) -> str:
     """The receipt of advice about the field, as the owner route stores it."""
+    from api.persisted_canonical_repositories import field_material_digest
+
+    digest = await field_material_digest(w.admin, tenant_id=w.tenant, field_id=w.field[key])
     return str(
         await w.admin.fetchval(
             "INSERT INTO events (event_type, entity_type, entity_id, tenant_id, actor_id, payload,"
@@ -688,7 +702,13 @@ async def _advice(w, key) -> str:
             " 'service:ai_agronomist', $3::jsonb, $4, 'web') RETURNING event_id",
             w.field[key],
             w.tenant,
-            json.dumps({"field_id": w.field[key], "runtime": "ai_agronomist"}),
+            json.dumps(
+                {
+                    "field_id": w.field[key],
+                    "runtime": "ai_agronomist",
+                    "field_material_digest": digest,
+                }
+            ),
             "c" * 64,
         )
     )

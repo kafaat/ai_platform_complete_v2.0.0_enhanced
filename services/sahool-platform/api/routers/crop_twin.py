@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from api import farm_scope
 from api.api_models import KeepsUndeclaredKeys
-from api.crop_decision_bridge import submit_crop_decision_candidate
+from api.crop_decision_bridge import CANDIDATE_DECISION_TYPE, submit_crop_decision_candidate
 from api.crop_twin import TwinDay, crop_twin_state
 from api.data_quality import assess_data_quality
 from api.decision_lineage import ensure_decision_id, lineage_stage
@@ -342,7 +342,8 @@ async def crop_decision_candidate_endpoint(
     # ADR-0055: a submitted candidate that cites advice carries its verified receipt, or is refused.
     advice = None
     if req.submit:
-        advice = await cited_advice({}, user=user, field_id=req.field_id, beside=req.beside())
+        beside = {**req.beside(), "decision_type": CANDIDATE_DECISION_TYPE}
+        advice = await cited_advice({}, user=user, field_id=req.field_id, beside=beside)
     st = await _compose_state(req, tenant_id=str(user.tenant_id) if user.tenant_id else None)
     twin = st["twin"]
     crop_intelligence = twin.get("crop_intelligence")

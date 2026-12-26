@@ -341,6 +341,9 @@ async def create_manual_execution(
                 raise HTTPException(status_code=409, detail="IDEMPOTENCY_KEY_SOURCE_MISMATCH")
             if row["execution_mode"] != req.mode:
                 raise HTTPException(status_code=409, detail="IDEMPOTENCY_KEY_MODE_MISMATCH")
+            if not row["idempotent_replay"]:  # a new one, and only while its plan's advice holds
+                target = ManualExecutionState.RECOMMENDED
+                await _live_plan_recheck(row, str(user.tenant_id), conn=conn, target=target)
     return {
         "execution_id": str(row["execution_id"]),
         "state": row["state"],
@@ -375,7 +378,7 @@ async def _live_plan_recheck(row, tenant_id: str, **window) -> dict:
             row, tenant_id, fetch_state=get_execution_plan_state, **window
         )
     except ApprovedPlanRefused as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.post("/manual-executions/{execution_id}/transition")
@@ -402,10 +405,8 @@ async def transition_manual_execution_endpoint(
                 raise HTTPException(status_code=409, detail="EXECUTION_WINDOW_EXPIRED")
             if target == ManualExecutionState.APPROVED:
                 await require_specialist_approver(conn, user, "irrigation", row["created_by"])
-            plan_recheck = (
-                await _live_plan_recheck(row, str(user.tenant_id))
-                if target == ManualExecutionState.STARTED
-                else None
+            plan_recheck = await _live_plan_recheck(
+                row, str(user.tenant_id), conn=conn, target=target
             )
             try:  # DECISION-01: approve reserves, start activates, cancel releases the water
                 reservation = await manual_transition_reservation(
@@ -473,6 +474,8 @@ async def confirm_manual_execution(
             plan_recheck = await _live_plan_recheck(
                 row,
                 str(user.tenant_id),
+                conn=conn,
+                target=ManualExecutionState.CONFIRMED,
                 executed_from=req.confirmation.started_at,
                 executed_until=req.confirmation.stopped_at,
             )

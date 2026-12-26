@@ -24,6 +24,7 @@ import os
 import sys
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -345,7 +346,9 @@ def test_yesterdays_advice_is_not_todays_receipt(monkeypatch):
     async def run():
         async with _world(monkeypatch) as w:
             from api.api_models import InternalAIAdviceEventRequest
-            from api.routers.internal_service import advice_fingerprint
+            from api.persisted_canonical_repositories import field_material_digest
+
+            from shared.ai.advice_audit_receipt import advice_fingerprint
 
             question = "asked on two days"
             asked = InternalAIAdviceEventRequest(
@@ -354,7 +357,10 @@ def test_yesterdays_advice_is_not_todays_receipt(monkeypatch):
                 question=question,
                 evidence_ids=[f"field-state:{w.field}"],
             )
-            fingerprint = advice_fingerprint(asked, actor_id="service:ai_agronomist")
+            digest = await field_material_digest(w.admin, tenant_id=w.a, field_id=w.field)
+            fingerprint = advice_fingerprint(
+                asked, actor_id="service:ai_agronomist", field_digest=digest
+            )
             yesterday = await w.plant(
                 {
                     "runtime": "ai_agronomist",
@@ -680,6 +686,466 @@ def test_the_owner_lookup_holds_without_row_level_security(monkeypatch):
     asyncio.run(run())
 
 
+class _Field:
+    """What a person does with the field of ``w`` through the routes, and what is said of advice."""
+
+    def __init__(self, w):
+        self.w, self.seasons = w, f"/api/v1/fields/{w.field}/seasons"
+        w.act_as(w.a)
+
+    async def season(self, **body):
+        r = await self.w.client.post(self.seasons, json={"crops": ["wheat"], **body})
+        assert r.status_code == 201, r.text[:300]
+        return r.json()["season_id"]
+
+    async def edit(self, season_id, **body):
+        r = await self.w.client.patch(f"{self.seasons}/{season_id}", json=body)
+        assert r.status_code == 200, r.text[:300]
+
+    async def patch(self, **body):
+        r = await self.w.client.patch(f"/api/v1/fields/{self.w.field}", json=body)
+        assert r.status_code == 200, r.text[:300]
+
+    async def boundary(self, east, *, start=0):
+        corners = [[44.0, 15.0], [east, 15.0], [east, 15.01], [44.0, 15.01]]
+        corners = corners[start:] + corners[:start]
+        await self.patch(geometry={"type": "Polygon", "coordinates": [[*corners, corners[0]]]})
+
+    async def carried_out(self, receipt, *, field=None, tenant=None):
+        """The answer decision-service gets when the decision is to be carried out."""
+        from api import decision_service_client as client
+        from fastapi import HTTPException
+
+        question = {"receipt_id": receipt, "field_id": field or self.w.field}
+        try:
+            return await client._require_unchanged_field(question, tenant or self.w.a)
+        except HTTPException as refused:
+            return refused.status_code, refused.detail
+
+    async def verdict(self, receipt):
+        """When the decision is recorded and when it is carried out: never one without the other."""
+        status, body, _ = await self.w.record({"advice_receipt_id": receipt})
+        later = await self.carried_out(receipt)
+        if status == 200:
+            assert later is None, later
+            return None
+        assert status == 422 and later == (409, body["detail"]), (status, body, later)
+        assert "اطلب نصيحةً جديدة" in body["detail"]["message_ar"]
+        return _refusal(body)
+
+
+CHANGED = "field_changed_since_advice"
+
+
+def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
+    """Every material change of the field and nothing else, whatever event or history it left."""
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            f = _Field(w)
+            first = await f.season(sowing_date="2026-11-01")
+            await f.boundary(44.01)
+            await f.patch(crop="wheat", irrigation_type="drip")
+            receipt = (await w.advise())["receipt_id"]
+            assert await f.verdict(receipt) is None
+
+            # What says nothing new about the field: the same again, and what advice is not about.
+            for same in (
+                lambda: f.boundary(44.01),
+                lambda: f.boundary(44.01, start=2),
+                lambda: f.edit(first, crops=["wheat"]),
+                lambda: f.patch(crop="wheat", irrigation_type="drip", description="بئر جديدة"),
+                lambda: f.edit(first, notes_ar="ملاحظة", target_yield_kg_ha=4000),
+                lambda: f.season(
+                    crops=["maize"], sowing_date="2027-05-01", initial_status="planned"
+                ),
+                lambda: w.admin.execute(
+                    "UPDATE seasons SET sim_yield_kg_ha = 3000 WHERE season_id = $1", first
+                ),
+                lambda: w.admin.execute(
+                    "UPDATE fields SET crop = 'maize' WHERE field_id = $1", w.field2
+                ),
+            ):
+                await same()
+            assert await f.verdict(receipt) is None
+
+            for number, change in enumerate(
+                (
+                    lambda: f.patch(crop="maize"),
+                    lambda: f.patch(irrigation_type="flood"),
+                    lambda: f.boundary(44.02),
+                    lambda: f.edit(first, crops=["maize"]),
+                    lambda: f.edit(first, crops=["maize", "beans"]),
+                    lambda: f.edit(first, cultivar="another"),
+                    lambda: f.edit(first, sowing_date="2026-11-09"),
+                    lambda: f.edit(first, irrigation_type="drip"),
+                    # Best effort: an event that never arrived does not hide the edit.
+                    lambda: w.admin.execute(
+                        "UPDATE seasons SET cultivar = 'silent' WHERE season_id = $1", first
+                    ),
+                    lambda: f.edit(first, status="closed"),
+                    lambda: f.season(sowing_date="2026-12-01"),
+                )
+            ):
+                receipt = (await w.advise(f"question {number}"))["receipt_id"]
+                assert await f.verdict(receipt) is None, number
+                await change()
+                assert await f.verdict(receipt) == CHANGED, number
+
+            # A field that is gone is no field at all, let alone the same one.
+            receipt = (await w.advise("before the end"))["receipt_id"]
+            assert await f.carried_out(receipt) is None
+            await w.admin.execute("DELETE FROM seasons WHERE field_id = $1", w.field)
+            r = await w.client.delete(f"/api/v1/fields/{w.field}")
+            assert r.status_code == 200, r.text[:300]
+            status, detail = await f.carried_out(receipt)
+            assert (status, detail["reason"]) == (409, CHANGED)
+
+    asyncio.run(run())
+
+
+class _Lab:
+    """Soil analyses of the field of ``w`` through the lab's routes, on the platform's own role."""
+
+    def __init__(self, w):
+        self.w = w
+
+    async def _post(self, path, body, *, tenant=None, user="live-owner"):
+        self.w.act_as(tenant or self.w.a, user)
+        r = await self.w.client.post(f"/api/v1/lab/{path}", json=body)
+        assert r.status_code == 200, r.text[:300]
+        return r.json()
+
+    async def sample(self, *, field=None, tenant=None, **values):
+        """A sample with a result nobody has approved yet."""
+        body = {"field_id": field or self.w.field, "kind": "soil", "latitude": 15.0}
+        body |= {"longitude": 44.0, "depth_cm_from": 0, "depth_cm_to": 30}
+        made = await self._post(
+            "samples", body | {"sampled_on": str(date.today() - timedelta(days=9))}, tenant=tenant
+        )
+        await self.result(made["sample_id"], tenant=tenant, **(values or {"ph": 7.1}))
+        return made["sample_id"]
+
+    async def result(self, sample, *, tenant=None, **values):
+        seen = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+        body = {"sample_id": sample, "observed_at": seen, **values}
+        await self._post("soil-results", body, tenant=tenant)
+
+    async def corrected(self, sample, **values):
+        """Another value for what is published: it takes its place, and waits for its own review."""
+        await self.set("lab_samples", sample, "status = 'published'")  # soil-service is not here
+        rows = await self.w.admin.fetch(
+            "SELECT analyte, result_id::text AS id FROM soil_lab_results"
+            " WHERE sample_id = $1 AND quality_status = 'approved'",
+            sample,
+        )
+        named = {row["analyte"]: row["id"] for row in rows}
+        await self.result(sample, supersedes_result_ids=named, correction_reason="typo", **values)
+
+    async def review(self, sample, target="approved", *, tenant=None):
+        path = f"samples/{sample}/transition"
+        await self._post(path, {"target_status": target}, tenant=tenant, user="a-reviewer")
+
+    async def approved(self, *, tenant=None, **named):
+        sample = await self.sample(tenant=tenant, **named)
+        await self.review(sample, tenant=tenant)
+        return sample
+
+    async def set(self, table, sample, change):
+        """What no route does in place, written past them by the schema owner."""
+        done = await self.w.admin.execute(
+            f"UPDATE {table} SET {change} WHERE sample_id = $1", sample
+        )
+        assert done != "UPDATE 0"
+
+
+@asynccontextmanager
+async def _lab_world(monkeypatch):
+    async with _world(monkeypatch) as w:
+        try:
+            yield w, _Field(w), _Lab(w)
+        finally:  # a result keeps its sample from being deleted with the field
+            for table in ("soil_lab_results", "lab_samples"):
+                await w.admin.execute(
+                    f"DELETE FROM {table} WHERE tenant_id = ANY($1::uuid[])", [w.a, w.b]
+                )
+
+
+def test_advice_is_void_once_the_approved_soil_results_of_its_field_changed(monkeypatch):
+    """The advisor reads them, so a result approved, corrected or withdrawn since is a change."""
+
+    async def run():
+        async with _lab_world(monkeypatch) as (w, f, lab):
+            receipt = (await w.advise("no analysis"))["receipt_id"]
+            sample = await lab.sample(ph=7.1)  # entered and not approved: no advice reads it
+            assert await f.verdict(receipt) is None
+            for others in ({"field": w.field2}, {"field": w.field_b, "tenant": w.b}):
+                await lab.approved(**others)
+                assert await f.verdict(receipt) is None, others
+            await lab.review(sample)
+            assert await f.verdict(receipt) == CHANGED
+
+            # Approved again, by another person or later, or published: the value is the same.
+            receipt = (await w.advise("analysed"))["receipt_id"]
+            await lab.review(sample)
+            await lab.set(
+                "soil_lab_results", sample, "approved_at = now(), approved_by = 'another'"
+            )
+            await lab.set("lab_samples", sample, "status = 'published', updated_at = now()")
+            assert await f.verdict(receipt) is None
+
+            # A correction takes the approved value away at once, and brings its own when approved.
+            await lab.corrected(sample, ph=6.2)
+            assert await f.verdict(receipt) == CHANGED
+            between = (await w.advise("being corrected"))["receipt_id"]
+            assert await f.verdict(between) is None
+            await lab.review(sample)
+            assert await f.verdict(between) == CHANGED
+
+            other = await lab.approved(ph=7.4)
+            receipt = (await w.advise("a second sample"))["receipt_id"]
+            await lab.corrected(other, ph=6.3)
+            await lab.review(other, "rejected")  # and with it the whole sample
+            assert await f.verdict(receipt) == CHANGED
+            other = await lab.approved(ph=7.5)
+            receipt = (await w.advise("measured again"))["receipt_id"]
+            other = await lab.approved(ph=7.5)  # the same number, and another measurement
+            assert await f.verdict(receipt) == CHANGED
+            for number, (table, change) in enumerate(
+                (
+                    ("soil_lab_results", "value_json = '6.4'"),
+                    # The first new unit also lets an older result of the old one be seen again.
+                    ("soil_lab_results", "unit = 'another'"),
+                    ("soil_lab_results", "unit = 'a third'"),
+                    ("soil_lab_results", "method_code = 'another'"),
+                    ("soil_lab_results", "analyte = 'another'"),
+                    ("lab_samples", "sampled_on = sampled_on - 1"),
+                    ("lab_samples", "depth_cm_from = 5"),
+                    ("lab_samples", "depth_cm_to = 60"),
+                    ("lab_samples", """sampling_origin = '{"zone_id": "z-1"}'"""),
+                    # Rejected after it was approved.
+                    ("soil_lab_results", "quality_status = 'rejected'"),
+                )
+            ):
+                receipt = (await w.advise(f"soil {number}"))["receipt_id"]
+                assert await f.verdict(receipt) is None, number
+                await lab.set(table, other, change)
+                assert await f.verdict(receipt) == CHANGED, number
+
+    asyncio.run(run())
+
+
+def test_the_order_and_the_number_of_soil_results_hide_nothing(monkeypatch):
+    async def run():
+        async with _lab_world(monkeypatch) as (w, f, _lab):
+            from api import persisted_canonical_repositories as repositories
+
+            # More of them than the advisor's own list holds; the last is behind all the others.
+            count = 300
+            await w.admin.execute(
+                "INSERT INTO lab_samples (sample_id, tenant_id, field_id, kind, latitude,"
+                " longitude, sampled_on, depth_cm_from, depth_cm_to, status, created_by,"
+                " sampling_origin) SELECT $1 || n, $2::uuid, $1, 'soil', 15, 44, CURRENT_DATE - 9,"
+                " 0, 30, 'approved', 'seed', jsonb_build_object('zone_id', 'z' || to_char(n, '0000'))"
+                " FROM generate_series(1, $3::int) n",
+                w.field,
+                w.a,
+                count,
+            )
+            await w.admin.execute(
+                "INSERT INTO soil_lab_results (result_id, tenant_id, sample_id, analyte, value_json,"
+                " quality_status, observed_at, approved_by, approved_at) SELECT gen_random_uuid(),"
+                " tenant_id, sample_id, 'ph', '7.1', 'approved', now() - interval '1 day', 'r', now()"
+                " FROM lab_samples WHERE tenant_id = $1::uuid",
+                w.a,
+            )
+            receipt = (await w.advise())["receipt_id"]
+            read = repositories._advisor_soil_rows
+
+            async def backwards(*args, **kwargs):  # as another collation of the database might
+                return list(reversed(await read(*args, **kwargs)))
+
+            with monkeypatch.context() as patched:
+                patched.setattr(repositories, "_advisor_soil_rows", backwards)
+                assert await f.verdict(receipt) is None
+            await w.admin.execute(
+                "UPDATE soil_lab_results SET value_json = '6.0' WHERE sample_id = $1",
+                f"{w.field}{count}",
+            )
+            assert await f.verdict(receipt) == CHANGED
+
+    asyncio.run(run())
+
+
+def test_soil_results_that_cannot_be_read_are_not_no_soil_results(monkeypatch):
+    async def run():
+        async with _world(monkeypatch) as w:
+            from api import persisted_canonical_repositories as repositories
+
+            f = _Field(w)
+            receipt = (await w.advise())["receipt_id"]
+            assert await f.verdict(receipt) is None
+
+            async def unreadable(conn, **_):
+                return await conn.fetch("SELECT no_such_column FROM soil_lab_results")
+
+            monkeypatch.setattr(repositories, "_advisor_soil_rows", unreadable)
+            assert await f.carried_out(receipt) == (503, "advice_field_check_unavailable")
+            status, _, stored = await w.record({"advice_receipt_id": receipt})
+            assert (status, stored) == (503, None)
+            # Nor is it advice about a field without analyses.
+            path = f"/internal/fields/{w.field}/state"
+            r = await w.client.get(
+                path,
+                params={"tenant_id": w.a, "ai_context": "true"},
+                headers=_signed(w.a, method="GET", path=path),
+            )
+            assert r.status_code == 503, r.text[:300]
+            body = {"tenant_id": w.a, "field_id": w.field, "question": "unread"}
+            r = await w.client.post(ADVICE_PATH, json=body, headers=_signed(w.a))
+            assert r.status_code == 503 and await w.events("unread") == 0, r.text[:300]
+
+    asyncio.run(run())
+
+
+def test_the_same_question_after_a_change_is_new_advice(monkeypatch):
+    async def run():
+        async with _world(monkeypatch) as w:
+            f = _Field(w)
+            void = (await w.advise())["receipt_id"]
+            await f.patch(crop="maize")
+            assert await f.verdict(void) == CHANGED
+            again = await w.advise()
+            assert again["deduplicated"] is False and again["receipt_id"] != void
+            assert await f.verdict(again["receipt_id"]) is None
+            assert (await w.advise())["receipt_id"] == again["receipt_id"]
+
+    asyncio.run(run())
+
+
+def test_advice_is_about_the_field_as_the_advisor_read_it(monkeypatch):
+    """A change between that reading and the recording voids the advice; one without a change does
+    not, so the two readings of the platform agree."""
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            f = _Field(w)
+            await f.boundary(44.01)
+            await f.season(sowing_date="2026-11-01")
+            path = f"/internal/fields/{w.field}/state"
+
+            async def read():
+                r = await w.client.get(
+                    path,
+                    params={"tenant_id": w.a, "canonical": "true", "ai_context": "true"},
+                    headers=_signed(w.a, method="GET", path=path),
+                )
+                assert r.status_code == 200, r.text[:300]
+                return r.json()["field_material_digest"]
+
+            digest = await read()
+            told = (await w.advise("told", field_material_digest=digest))["receipt_id"]
+            untold = (await w.advise("not told"))["receipt_id"]
+            stored = await w.admin.fetch(
+                "SELECT payload->>'field_material_digest' AS digest FROM events"
+                " WHERE event_id = ANY($1::uuid[])",
+                [told, untold],
+            )
+            assert [row["digest"] for row in stored] == [digest, digest]
+            assert await f.verdict(told) is None
+
+            await f.patch(irrigation_type="drip")
+            late = (await w.advise("read before", field_material_digest=digest))["receipt_id"]
+            assert await f.verdict(late) == CHANGED
+            now = (await w.advise("read after", field_material_digest=await read()))["receipt_id"]
+            assert await f.verdict(now) is None
+
+    asyncio.run(run())
+
+
+def test_the_advisor_hands_back_the_field_it_read_and_shows_it_to_nobody(monkeypatch):
+    """The field changes after the platform answered the advisor and before the advice is stored."""
+
+    async def run():
+        async with _world(monkeypatch) as w, _advisor(monkeypatch, w) as (_app, ask, _, _):
+            await _Field(w).patch(irrigation_type="drip")
+            answer = await ask("k-digest")
+            receipt = answer["audit_event"]["receipt_id"]
+            stored = await w.admin.fetchval(
+                "SELECT payload->>'field_material_digest' FROM events WHERE event_id = $1::uuid",
+                receipt,
+            )
+            assert stored and stored not in json.dumps(answer)
+            assert await _Field(w).verdict(receipt) == CHANGED
+            # Only the platform says what it read: from another the word is dropped, not passed on.
+            said = {"ai_context_pack": _context_pack(w), "field_material_digest": "e" * 64}
+            answer = await ask(None, state=said)
+            assert "e" * 64 not in json.dumps(answer)
+            assert await _Field(w).verdict(answer["audit_event"]["receipt_id"]) is None
+
+    asyncio.run(run())
+
+
+def test_only_advice_shown_to_be_about_this_field_is_accepted(monkeypatch):
+    async def run():
+        async with _world(monkeypatch) as w:
+            from api import decision_service_client as client
+            from api.persisted_canonical_repositories import field_material_digest
+            from fastapi import HTTPException
+
+            f = _Field(w)
+            # Stored before the state of the field was kept with it: nobody can tell, so ask again.
+            old = await w.plant({"runtime": "ai_agronomist", "question": "old"})
+            assert await f.verdict(old) == "field_state_not_recorded_with_advice"
+
+            receipt = (await w.advise())["receipt_id"]
+            for others, reason in (
+                ({"field": w.field2}, "field_mismatch"),
+                ({"tenant": w.b}, "receipt_not_persisted"),
+                ({"tenant": w.b, "field": w.field_b}, "receipt_not_persisted"),
+            ):
+                status, detail = await f.carried_out(receipt, **others)
+                assert (status, detail["reason"]) == (409, reason), others
+            status, detail = await f.carried_out(str(uuid.uuid4()))
+            assert (status, detail["reason"]) == (409, "receipt_not_persisted")
+
+            # A question that names too little is not answered either.
+            for missing in ("receipt_id", "field_id"):
+                asked = {"receipt_id": receipt, "field_id": w.field}
+                del asked[missing]
+                with pytest.raises(HTTPException) as refused:
+                    await client._require_unchanged_field(asked, w.a)
+                assert refused.value.status_code == 503, missing
+
+            # On a farm nobody was granted, whoever answers sees the field still: farm scope hides
+            # it from others, and hidden must not be taken for deleted.
+            await w.admin.execute(
+                "WITH farm AS (INSERT INTO farms (farm_id, name, tenant_id)"
+                " VALUES ($1, $1, $2::uuid) RETURNING farm_id)"
+                " UPDATE fields SET farm_id = farm.farm_id FROM farm WHERE field_id = $1",
+                w.field,
+                w.a,
+            )
+            monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
+            assert await f.carried_out(receipt) is None
+            monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE")
+            await w.admin.execute("DELETE FROM farms WHERE farm_id = $1", w.field)
+
+            # As the schema owner, past row level security: a field is read in its own tenant only.
+            async def digest(tenant, field):
+                return await field_material_digest(w.admin, tenant_id=tenant, field_id=field)
+
+            assert await digest(w.b, w.field) is None and await digest(w.a, w.field)
+            await f.patch(crop="maize")
+            assert await digest(w.a, w.field) != await digest(w.a, w.field2)
+
+            # The database gives no answer: that is no "unchanged".
+            await w.close_pool()
+            assert await f.carried_out(receipt) == (503, "advice_field_check_unavailable")
+
+    asyncio.run(run())
+
+
 def test_another_users_receipt_for_the_same_field_is_accepted(monkeypatch):
     """Stated in ADR-0055: a receipt belongs to the tenant and the field, not to who asked."""
 
@@ -911,10 +1377,31 @@ def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
 # ── advisor approvals: receipt at storage, at approve and at resume ─────────────────────────
 
 
+def _context_pack(world) -> dict:
+    """The field's context as the platform hands it to the advisor (canned)."""
+    return {
+        "field_id": world.field,
+        "tenant_id": world.a,
+        "ai_policy_envelope": {
+            "contract": "sahool.ai_policy_envelope",
+            "contract_version": 2,
+            "version": "v52",
+            "tenant_id": world.a,
+            "policy_mode": "local_only",
+            "allowed_tools": ["schedule_irrigation"],
+            "external_llm_allowed": False,
+            "external_tts_allowed": False,
+            "ai_generation_allowed": False,
+        },
+    }
+
+
 @asynccontextmanager
 async def _advisor(monkeypatch, world, *, advice_status=None):
     """The real advisor app calling the real platform app; retrieval and the context pack are
     canned. ``advice_status`` answers the advice event instead of the owner (an outage)."""
+    from api.persisted_canonical_repositories import field_material_digest
+
     from services.ai_agronomist import agent_stores
     from services.ai_agronomist import ai_evidence_runtime as runtime
     from services.ai_agronomist import main as advisor
@@ -925,25 +1412,14 @@ async def _advisor(monkeypatch, world, *, advice_status=None):
     outage = {"status": advice_status}
     pack = {
         "projection_mode": "read_only",
+        "field_material_digest": await field_material_digest(
+            world.admin, tenant_id=world.a, field_id=world.field
+        ),
         "canonical_field_state": {
             "schema_version": "canonical_field_state.v1",
             "field_id": world.field,
         },
-        "ai_context_pack": {
-            "field_id": world.field,
-            "tenant_id": world.a,
-            "ai_policy_envelope": {
-                "contract": "sahool.ai_policy_envelope",
-                "contract_version": 2,
-                "version": "v52",
-                "tenant_id": world.a,
-                "policy_mode": "local_only",
-                "allowed_tools": ["schedule_irrigation"],
-                "external_llm_allowed": False,
-                "external_tts_allowed": False,
-                "ai_generation_allowed": False,
-            },
-        },
+        "ai_context_pack": _context_pack(world),
     }
 
     class Upstreams(httpx.AsyncBaseTransport):
@@ -980,15 +1456,18 @@ async def _advisor(monkeypatch, world, *, advice_status=None):
             httpx, "AsyncClient", lambda **kw: real_client(**{**kw, "transport": Upstreams()})
         )
 
-        async def ask(key, field=None):
+        async def ask(key, field=None, state=None):
+            """``state``: the field as another service says it is, in place of the platform."""
             r = await client.post(
                 "/v1/chat",
                 headers={
                     "X-Tenant-Id": world.a,
                     "X-User-Id": "farmer-1",
                     **({"Idempotency-Key": key} if key else {}),
+                    **({"X-Agent-Token": TOKEN} if state else {}),
                 },
                 json={
+                    **({"current_field_state": state} if state else {}),
                     "question": "schedule it",
                     "field_id": world.field,
                     "tool_calls": [

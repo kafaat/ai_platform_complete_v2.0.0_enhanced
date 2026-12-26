@@ -493,7 +493,9 @@ class Farm(WellWorld):
             "steps": [(plan_path, plan_body, "approver"), (path, body, "authorizer")],
         }
 
-    async def execute(self, key, req, verb="open", duration=1800, expect=200, zone=None) -> dict:
+    async def execute(
+        self, key, req, verb="open", duration=1800, expect=200, zone=None, again=""
+    ) -> dict:
         payload = {"execution_plan_id": req["plan_id"]}
         if verb == "open":
             payload["duration_sec"] = duration
@@ -511,7 +513,7 @@ class Farm(WellWorld):
             "target_id": req["device"],
             "operation_type": req["operation"],
             "command_payload": command | ({"zone_id": zone} if zone else {}),
-            "idempotency_key": f"x-{req['decision_id']}-{verb}",
+            "idempotency_key": f"x-{req['decision_id']}-{verb}{again}",
         }
         path = f"/api/v1/dispatch-authorizations/{req['authorization_id']}/execute"
         answer = await self.call("operator", "POST", path, body, expect=expect)
@@ -577,17 +579,21 @@ class Farm(WellWorld):
         return req
 
     # ── a person irrigates field B ──
-    async def manual_plan(self, *, hours=7, m3=B_M3, depth=B_GROSS_MM, expect=200):
+    async def manual_plan(
+        self, *, hours=7, m3=B_M3, depth=B_GROSS_MM, expect=200, decided=None, created=200
+    ):
         """Advice, approval and plan of field B, and the execution of it for the operator."""
         now = dt.datetime.now(UTC)
         window = (now - 4 * MIN, now + hours * HOUR)
-        advice = await self.advice("B", submit=True)
-        assert advice["recommendation"]["target_refill_mm"] == pytest.approx(B_REFILL_MM)
-        review = await self.review(advice["decision_id"])
+        if not (decision := decided):
+            advice = await self.advice("B", submit=True)
+            assert advice["recommendation"]["target_refill_mm"] == pytest.approx(B_REFILL_MM)
+            decision = advice["decision_id"]
+        review = await self.review(decision)
         plan = await self.call(
             "approver",
             "POST",
-            f"/api/v1/decisions/{advice['decision_id']}/execution-plan",
+            f"/api/v1/decisions/{decision}/execution-plan",
             {
                 "review_id": review["review_id"],
                 "candidate_lineage_id": review["candidate_lineage_id"],
@@ -603,24 +609,29 @@ class Farm(WellWorld):
                     "target_volume_m3": m3,
                     "water_truth_digest": "e" * 64,  # any 64 hex digits are accepted
                 },
-                "idempotency_key": f"m-{advice['decision_id']}",
+                "idempotency_key": f"m-{decision}",
             },
             expect=expect,
         )
         if expect != 200:
             return plan
         self.manual_plan_id = plan["execution_plan_id"]
-        created = await self.call(
+        return await self.manual_run(expect=created)
+
+    async def manual_run(self, *, expect=200):
+        """The execution of the last manual plan: its id, or the refusal to make one."""
+        made = await self.call(
             "operator",
             "POST",
             f"{MANUAL}/manual-executions",
             {
-                "execution_plan_id": plan["execution_plan_id"],
+                "execution_plan_id": self.manual_plan_id,
                 "mode": "manual_measured",
-                "idempotency_key": f"me-{plan['execution_plan_id']}",
+                "idempotency_key": f"me-{self.manual_plan_id}",
             },
+            expect=expect,
         )
-        return created["execution_id"]
+        return made["execution_id"] if expect == 200 else made
 
     async def manual(self, execution_id, step, body=None, *, person="operator", expect=200):
         body = {"target_state": step} if body is None else body
@@ -632,6 +643,9 @@ class Farm(WellWorld):
         """Started, stopped, confirmed by the operator, verified and booked by another person."""
         await self.manual(execution, "started")
         await self.manual(execution, "stopped")
+        return await self.booked_by_hand(execution, m3)
+
+    async def confirmed_by_hand(self, execution, m3) -> dict:
         now, evidence = dt.datetime.now(UTC), "a" * 64
         confirmation = {
             "started_at": (now - 3 * MIN).isoformat(),
@@ -642,7 +656,10 @@ class Farm(WellWorld):
             "evidence_digests": [evidence],
             "deviation_reason": "synthetic: seven hours of pumping are not simulated",
         }
-        confirmed = await self.manual(execution, "confirm", {"confirmation": confirmation})
+        return await self.manual(execution, "confirm", {"confirmation": confirmation})
+
+    async def booked_by_hand(self, execution, m3) -> dict:
+        confirmed, evidence = await self.confirmed_by_hand(execution, m3), "a" * 64
         verification = {
             "as_applied_digest": confirmed["as_applied_digest"],
             "reviewer_id": _id("verifier"),
@@ -2053,6 +2070,26 @@ async def test_an_old_proposal_does_not_come_back_with_its_balance(farm, monkeyp
     assert await farm.dispatch() == 1
 
 
+@pytest.mark.parametrize("reserving", ["true", "false"])
+async def test_water_held_for_another_decision_stops_a_proposal_of_the_ledger(
+    farm, monkeypatch, reserving
+):
+    """The water is held for an ordinary decision, whose opening waits to be sent. Whether or not
+    the platform still reserves when the ledger's proposal is asked for, one opening is sent."""
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    now = dt.datetime.now(UTC)
+    _advice, ordinary = await farm.prepared("A", mm=A_DOSE_MM, opened=now - MIN)
+    proposal = await _authorized_proposal(farm)
+    await farm.execute("A", ordinary)
+    held = await farm.held_rows()
+    assert held > 0
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", reserving)
+    answer = await farm.execute("A", proposal, expect=409)
+    assert "AQUIFER_FIELD_WATER_ALREADY_HELD" in json.dumps(answer), answer
+    assert await farm.held_rows() == held and await farm.dispatch() == 1
+
+
 async def test_a_rejected_newest_proposal_is_no_promise_of_another(farm):
     """The older one stays refused, and while the balance stands still nothing new is proposed."""
     await farm.budget(SHARE_M3)
@@ -2517,3 +2554,253 @@ async def test_a_queued_opening_of_a_superseded_proposal_is_not_opened(farm):
     assert await blocked() is None
     await _worker_proposes(farm, policy="another-policy")
     assert await blocked() == "water_ledger_decision_not_current"
+
+
+# ── advice holds for the field it was given about (ADR-0055), over HTTP between the owners ───
+CHANGED = "field_changed_since_advice"
+AGENT_TOKEN, AGENT_KEY = "farm180-agent-token-value", "farm180-assertion-key-" + uuid.uuid4().hex
+
+
+@pytest.fixture
+def advisor(monkeypatch):
+    """What the advisor needs to have the platform record its advice."""
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", AGENT_TOKEN)
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", AGENT_KEY)
+
+
+async def _advised(farm, key) -> str:
+    """The receipt of advice about the field as it is now."""
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    path, field = "/internal/events/ai-advice", farm.fields[key]
+    answer = await farm.platform.post(
+        path,
+        json={"tenant_id": farm.tenant, "field_id": field, "question": "irrigate today?"},
+        headers={
+            "X-Agent-Token": AGENT_TOKEN,
+            **tenant_assertion_headers(
+                key=AGENT_KEY,
+                key_id="current",
+                service="ai_agronomist",
+                tenant_id=farm.tenant,
+                method="POST",
+                path=path,
+            ),
+        },
+    )
+    assert answer.status_code == 200 and answer.json()["receipt_id"], answer.text[:600]
+    return answer.json()["receipt_id"]
+
+
+async def _cited(farm, key, receipt=None) -> str:
+    """A decision that cites this advice, or advice about the field as it is now, stored by
+    decision-service."""
+    from api import decision_service_client
+
+    recorded = await decision_service_client.record_decision(
+        {
+            "field_id": farm.fields[key],
+            "decision_type": "irrigation",
+            "stage": "candidate",
+            "decision_value": {
+                "candidate_lineage_id": f"cited-{uuid.uuid4().hex}",
+                "recommendation": {"should_irrigate": True, "target_refill_mm": B_GROSS_MM},
+                "advice_receipt_id": receipt or await _advised(farm, key),
+            },
+            "created_by": "the-test",
+        },
+        tenant_id=farm.tenant,
+    )
+    return recorded["decision_id"]
+
+
+async def _crop(farm, key, crop):
+    path = f"/api/v1/fields/{farm.fields[key]}"
+    await farm.call("operator", "PATCH", path, {"crop": crop})
+
+
+def _void(answer) -> None:
+    code, words = _named(answer)
+    assert (code, answer["detail"]["reason"]) == ("ADVICE_AUDIT_RECEIPT_UNVERIFIED", CHANGED)
+    assert "اطلب نصيحةً جديدة" in words
+
+
+async def _reserved(farm) -> list[tuple[str, str | None]]:
+    rows = await farm.admin.fetch(
+        "SELECT DISTINCT state, release_reason FROM irrigation_resource_reservations"
+        " WHERE tenant_id = $1 ORDER BY 1",
+        farm.ctx["tenant"],
+    )
+    return [tuple(row) for row in rows]
+
+
+async def _ready(farm, key) -> dict:
+    """A cited decision with its approval, plan and authorization for one opening."""
+    decision, now = await _cited(farm, key), dt.datetime.now(UTC)
+    review = await farm.review(decision)
+    return await farm.authorize(key, decision, review, mm=A_DOSE_MM, start=now, end=now + HOUR)
+
+
+async def test_an_opening_on_advice_goes_out_only_while_its_field_is_the_same(farm, advisor):
+    await farm.budget(SHARE_M3)
+    void = await _ready(farm, "A")
+    await _crop(farm, "A", "maize")
+    _void(await farm.execute("A", void, expect=409))
+    # The water was held before decision-service was asked, and all of it is back.
+    assert await _reserved(farm) == [("cancelled", f"dispatch_refused:{CHANGED}")]
+    assert await farm.aquifer() == (0, 0, 0, SHARE_M3) and await farm.dispatch() == 0
+
+    # Asked again the advisor speaks of the field as it is, and the opening goes out.
+    req = await _ready(farm, "A")
+    held = await farm.execute("A", req)
+    assert held["water_reservation"]["reservation_ids"]
+    # From here the field may change: the opening is queued, and a second request is told of it.
+    await _crop(farm, "A", "wheat")
+    second = await farm.execute("A", req, expect=409, again="-again")
+    assert "execution_request_already_exists" in json.dumps(second) and CHANGED not in str(second)
+    assert await farm.dispatch() == 1
+    # No CLOSE waits for the state of any advice.
+    await farm.close_request("A")
+    assert await farm.dispatch() == 1
+
+
+async def test_a_run_on_advice_ends_at_the_first_opening_after_its_field_changed(
+    pivots, advisor, monkeypatch
+):
+    """Each opening asks for itself: the ones before it are no answer for the field as it is now."""
+    from api import decision_service_client
+
+    farm, record = pivots, decision_service_client.record_decision
+    await farm.budget(farm.PIVOT_M3 + 10)
+    receipt = await _advised(farm, "A")
+
+    async def citing(payload, **named):  # the run is proposed on that advice
+        value = payload["decision_value"] | {"advice_receipt_id": receipt}
+        return await record(payload | {"decision_value": value}, **named)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(decision_service_client, "record_decision", citing)
+        _, req = await farm.sealed("A")
+    assert (await _decision_value(farm, req["decision_id"]))["advice_receipt_id"] == receipt
+    await farm.execute("A", req, duration=farm.OPENING_SEC)
+    await farm.a_night_ago(req)
+    step = dt.timedelta(seconds=farm.OPENING_SEC + farm.SOAK_SEC)
+    for number in (1, 2):
+        assert await farm.dispatch() == 1, number
+        await farm.opening("A", req, number, farm.first_opening + (number - 1) * step, 116.0)
+        if number == 1:
+            assert await farm.runner() == {"opening_asked": 1}
+    await _crop(farm, "A", "maize")
+    assert await farm.runner() == {"ended": 1}
+    state = await farm.rt._read_plan_state(req["plan_id"], tenant_id=farm.tenant)
+    run = state["automatic_run"]
+    assert (run["end_reason"], len(run["openings"])) == (CHANGED, 2)
+    assert await farm.dispatch() == 0 and await farm.runner() == {}
+
+
+async def test_a_person_irrigates_on_advice_only_while_its_field_is_the_same(farm, advisor):
+    """Nobody asks for an execution request here: creating, approving and starting ask instead."""
+    await farm.budget(SHARE_M3)
+
+    async def runs():
+        return await farm.admin.fetch(
+            "SELECT state FROM irrigation_manual_executions WHERE tenant_id = $1::uuid ORDER BY 1",
+            farm.tenant,
+        )
+
+    await _crop(farm, "B", "barley")
+    decided = await _cited(farm, "B")
+    await _crop(farm, "B", "wheat")
+    _void(await farm.manual_plan(decided=decided, created=409))
+    assert await runs() == []
+    # The field as the advice described it: the same advice holds again.
+    await _crop(farm, "B", "barley")
+    run = await farm.manual_run()
+    await _crop(farm, "B", "wheat")
+    _void(await farm.manual(run, "approved", expect=409))
+    assert await farm.held_rows() == 0
+    await _crop(farm, "B", "barley")
+    await farm.manual(run, "approved")
+    assert await _reserved(farm) == [("reserved", None)]
+    await _crop(farm, "B", "wheat")
+    _void(await farm.manual(run, "started", expect=409))
+    assert [row["state"] for row in await runs()] == ["approved"]
+    await farm.manual(run, "cancelled")  # and gives the water back
+    assert await farm.aquifer("B") == (0, 0, 0, SHARE_M3)
+
+    # The field changes while the water runs. It is stopped, and what ran is recorded as it was.
+    run = await farm.manual_plan(decided=await _cited(farm, "B"))
+    await farm.manual(run, "approved")
+    await farm.manual(run, "started")
+    await _crop(farm, "B", "barley")
+    await farm.manual(run, "stopped")
+    confirmed = await farm.confirmed_by_hand(run, B_USED_M3)
+    assert confirmed["plan_violations"] == [CHANGED]
+
+
+async def _analysed(farm, key):
+    """A soil sample of the field with its result, approved by another person than entered it."""
+    lab, seen = "/api/v1/lab", dt.datetime.now(UTC) - HOUR
+    where = {"field_id": farm.fields[key], "kind": "soil", "latitude": 15.0, "longitude": 44.0}
+    depth = {"sampled_on": str(seen.date()), "depth_cm_from": 0, "depth_cm_to": 30}
+    sample = (await farm.call("operator", "POST", f"{lab}/samples", where | depth))["sample_id"]
+    result = {"sample_id": sample, "ph": 7.9, "observed_at": seen.isoformat()}
+    await farm.call("operator", "POST", f"{lab}/soil-results", result)
+    path = f"{lab}/samples/{sample}/transition"
+    await farm.call("approver", "POST", path, {"target_status": "approved"})
+
+
+@pytest.mark.parametrize("recorded", [CHANGED, "advice_field_check_unavailable"])
+async def test_a_soil_result_approved_since_voids_advice_and_records_what_ran(
+    farm, advisor, monkeypatch, recorded
+):
+    from api import persisted_canonical_repositories as repositories
+    from fastapi import HTTPException
+
+    await farm.budget(SHARE_M3)
+    try:
+        receipt, ready = await _advised(farm, "A"), await _ready(farm, "A")
+        await _analysed(farm, "A")
+        with pytest.raises(HTTPException) as refused:
+            await _cited(farm, "A", receipt)
+        assert (refused.value.status_code, refused.value.detail["reason"]) == (422, CHANGED)
+        _void(await farm.execute("A", ready, expect=409))
+        assert await farm.dispatch() == 0
+
+        # Approved while the water of a person's run is on: it is stopped, and recorded as it was.
+        run = await farm.manual_plan(decided=await _cited(farm, "B"))
+        await farm.manual(run, "approved")
+        await farm.manual(run, "started")
+        await _analysed(farm, "B")
+        await farm.manual(run, "stopped")
+
+        async def unreadable(conn, **_):
+            return await conn.fetch("SELECT no_such_column FROM soil_lab_results")
+
+        if recorded != CHANGED:  # nor does a failed read refuse what ran
+            monkeypatch.setattr(repositories, "_advisor_soil_rows", unreadable)
+        confirmed = await farm.confirmed_by_hand(run, B_USED_M3)
+        assert confirmed["plan_violations"] == [recorded]
+    finally:  # a result keeps its sample from being deleted with the field
+        for table in ("soil_lab_results", "lab_samples"):
+            await farm.admin.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", farm.tenant)
+
+
+async def test_an_older_decision_service_stops_a_person_only_where_advice_is_cited(
+    farm, advisor, monkeypatch
+):
+    """It says nothing of advice with the plan; its own list of decisions shows who cites it."""
+    from api.routers import irrigation_engineering as route
+
+    await farm.budget(SHARE_M3)
+    newer = route.get_execution_plan_state
+
+    async def older(plan_id, *, tenant_id=None):
+        state = await newer(plan_id, tenant_id=tenant_id)
+        assert state.pop("advice_check")
+        return state
+
+    monkeypatch.setattr(route, "get_execution_plan_state", older)
+    refused = await farm.manual_plan(decided=await _cited(farm, "B"), created=503)
+    assert refused["detail"] == "advice_field_check_unavailable"
+    await farm.manual(await farm.manual_plan(), "approved")

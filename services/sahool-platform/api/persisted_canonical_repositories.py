@@ -7,6 +7,7 @@ identifiers only; canonical objects are reconstructed from persisted rows.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import asdict
@@ -26,6 +27,7 @@ from api.canonical_nutrient_ledger import (
 )
 from api.canonical_phenology_state import CanonicalPhenologyState, PhenologyObservation
 from api.canonical_salinity_state import CanonicalSalinityState
+from api.lab_store import _advisor_soil_rows
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 logger = logging.getLogger(__name__)
@@ -56,6 +58,65 @@ async def load_active_season_id(conn: Any, *, field_id: str) -> str | None:
         field_id,
     )
     return str(row["season_id"]) if row else None
+
+
+# The boundary as a shape, not as it was written: about a centimetre, whichever corner comes first.
+# A boundary PostGIS cannot read is compared as it is stored.
+_FIELD_MATERIAL_SQL = """
+SELECT f.crop, f.irrigation_type,
+       COALESCE(ST_AsText(ST_Normalize(ST_Multi(ST_SnapToGrid(ST_Force2D(f.geom), 1e-7))), 7),
+                f.geometry::text) AS boundary,
+       s.season_id, s.crops, s.cultivar, s.sowing_date, s.irrigation_type AS season_irrigation_type,
+       s.status
+  FROM fields f
+  LEFT JOIN LATERAL (
+       SELECT * FROM seasons x
+        WHERE x.tenant_id = f.tenant_id AND x.field_id = f.field_id AND x.status = 'active'
+        ORDER BY x.created_at DESC, x.season_id LIMIT 1) s ON true
+ WHERE f.tenant_id = $1::uuid AND f.field_id = $2
+"""
+
+
+_SOIL_MATERIAL = (
+    "result_id",
+    "zone_id",
+    "analyte",
+    "method_code",
+    "unit",
+    "depth_cm_from",
+    "depth_cm_to",
+    "sampled_on",
+)
+
+
+async def field_material_digest(conn: Any, *, tenant_id: str, field_id: str) -> str | None:
+    """One digest of what advice about a field rests on, or ``None`` for a field that is not there.
+
+    Its boundary, crop and irrigation; of its active season the id, crops (the first one leads),
+    cultivar, sowing date, irrigation and status; and the approved soil results the advisor reads.
+    Two equal digests mean the same field; notes, targets, yields, a planned season and who approved
+    a result when are not in it (ADR-0055). A read that fails raises: it is no field without results.
+    """
+    row = await conn.fetchrow(_FIELD_MATERIAL_SQL, tenant_id, field_id)
+    if row is None:
+        return None
+
+    def said(value: Any) -> str | None:
+        return str(value).strip() or None if value is not None else None
+
+    state = {key: said(value) for key, value in dict(row).items() if key != "crops"}
+    state["crops"] = [said(crop) for crop in decode_jsonb(row["crops"], None) or []]
+    soil = [
+        {key: said(result[key]) for key in _SOIL_MATERIAL}
+        | {"value": decode_jsonb(result["value_json"], None)}
+        for result in await _advisor_soil_rows(
+            conn, tenant_id=tenant_id, field_id=field_id, limit=None
+        )
+    ]
+    # Sorted here: the order of the query is the collation's of this database.
+    state["soil"] = sorted(soil, key=lambda result: json.dumps(result, sort_keys=True))
+    blob = json.dumps({"schema": "field_material_state.v1", **state}, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()
 
 
 async def load_season_cultivar(conn: Any, *, season_id: str) -> str | None:

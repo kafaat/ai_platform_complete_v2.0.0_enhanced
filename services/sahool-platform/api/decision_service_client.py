@@ -211,6 +211,68 @@ class AdviceChecked(dict):
     """
 
 
+ADVICE_RECEIPT_SQL = """
+SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, entity_id,
+       actor_id, payload_hash, occurred_at,
+       payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
+       payload->'advisory_validation'->>'status' AS validation_status,
+       payload->>'field_material_digest' AS field_digest
+  FROM events
+ WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
+"""
+
+
+async def advice_field_refusal(
+    conn: Any, *, tenant_id: str, field_id: str | None, digest: str | None
+) -> str | None:
+    """Why advice stored with this ``digest`` of its field may not be acted on, or ``None``.
+
+    The present state is compared with the one the advice was given about, so nothing depends on
+    when a change was made or whether it left a record. Advice for the farm as a whole names no
+    field, and nothing here can tell what it rests on.
+    """
+    from api.persisted_canonical_repositories import field_material_digest
+    from shared.ai.advice_audit_receipt import FIELD_CHANGED, FIELD_NOT_RECORDED
+
+    if field_id is None:
+        return None
+    if not digest:
+        return FIELD_NOT_RECORDED
+    present = await field_material_digest(conn, tenant_id=tenant_id, field_id=field_id)
+    return None if present == digest else FIELD_CHANGED
+
+
+async def asked_advice_refusal(conn: Any, question: dict[str, Any], tenant_id: str) -> str | None:
+    """The answer to what decision-service cannot see: ``question`` names the receipt and its field."""
+    receipt_id, field_id = str(question["receipt_id"]), str(question["field_id"])
+    row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
+    if row is None:
+        return "receipt_not_persisted"
+    if row["field_id"] != field_id:
+        return "field_mismatch"
+    return await advice_field_refusal(
+        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
+    )
+
+
+async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> None:
+    """Answer decision-service: 409 when the advice no longer describes its field, 503 when that
+    cannot be read. Never "unchanged" for want of an answer."""
+    from fastapi import HTTPException
+
+    from api import platform_runtime
+    from api.routers.internal_service import advice_gate_reader
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE, UNVERIFIED, AdviceReceiptRefused
+
+    try:
+        async with platform_runtime.tenant_connection(advice_gate_reader(tenant_id)) as conn:
+            refusal = await asked_advice_refusal(conn, question, tenant_id)
+    except Exception as exc:  # noqa: BLE001 -- whatever went wrong, the field was not compared
+        raise HTTPException(503, CHECK_UNAVAILABLE) from exc
+    if refusal:
+        raise HTTPException(409, AdviceReceiptRefused(UNVERIFIED, refusal).detail())
+
+
 async def bind_advice_payload(
     payload: dict[str, Any],
     *,
@@ -232,7 +294,7 @@ async def bind_advice_payload(
     from fastapi import HTTPException
 
     from api.routers.internal_service import bind_advice_receipt
-    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY, AdviceReceiptRefused, check_advice_age
 
     carrier = payload.get(carrier_key)
     beside = {**{k: v for k, v in payload.items() if k != carrier_key}, "beside": beside}
@@ -252,6 +314,8 @@ async def bind_advice_payload(
             field_id=payload.get("field_id"),
             beside=beside,
         )
+        if bound is not carrier:
+            check_advice_age(bound[RECEIPT_KEY], carrier, beside)
     except AdviceReceiptRefused as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
     return payload if bound is carrier else {**payload, carrier_key: bound}
@@ -733,7 +797,8 @@ async def authorize_dispatch(
 
 
 def can_sign_ledger_version() -> bool:
-    """The bearer decision-service already knows this caller by signs the word on a ledger row.
+    """The bearer decision-service already knows this caller by signs the word on a ledger row,
+    and the one on a field that has not changed since the advice.
     One too short for a signature vouches for nothing."""
     return len(os.getenv("DECISION_SERVICE_TOKEN", "").strip()) >= 32
 
@@ -750,16 +815,55 @@ async def create_execution_request(
 
     ``ledger_version``: the version of its ledger row the platform has just found unchanged. It is
     signed with the path, so it holds for this authorization, tenant and minute only.
+
+    For a decision that cites advice the owner asks whether the field is still the one the advice
+    was about. It is answered here, for every caller, and asked again with the answer.
     """
-    path = f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
-    if ledger_version is None:
-        return await decision_post_json(
-            path, payload, tenant_id=tenant_id, requested_by=requested_by
+    from fastapi import HTTPException
+
+    from shared import water_ledger_version as ledger_versions
+    from shared.ai import advice_audit_receipt as advice
+
+    known = {} if ledger_version is None else {ledger_versions.KEY: ledger_version}
+
+    async def ask(**words: str) -> dict[str, Any]:
+        return await _post_execution_request(
+            dispatch_authorization_id, payload, {**known, **words}, tenant_id, requested_by
         )
+
+    try:
+        return await ask()
+    except HTTPException as exc:
+        # The client raises with the owner's whole answer: {"detail": {"reason": ...}}.
+        question = exc.detail.get("detail") if isinstance(exc.detail, dict) else None
+        unchecked = isinstance(question, dict) and question.get("reason") == advice.FIELD_UNCHECKED
+        if exc.status_code != 409 or not unchecked:
+            raise
+    if not can_sign_ledger_version():
+        raise HTTPException(503, advice.CHECK_UNAVAILABLE)
+    await _require_unchanged_field(question, str(tenant_id))
+    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"])})
+
+
+async def _post_execution_request(
+    dispatch_authorization_id: str,
+    payload: dict[str, Any],
+    words: dict[str, str],
+    tenant_id: str | None,
+    requested_by: str | None,
+) -> dict[str, Any]:
+    """``words`` are what the platform vouches for; they go in the query and are signed with it."""
+    from urllib.parse import urlencode
+
     from shared import water_ledger_version as ledger_versions
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
-    path = f"{path}?{ledger_versions.KEY}={ledger_version}"
+    path = f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
+    if not words:
+        return await decision_post_json(
+            path, payload, tenant_id=tenant_id, requested_by=requested_by
+        )
+    path = f"{path}?{urlencode(words)}"
     assertion = tenant_assertion_headers(
         key=os.getenv("DECISION_SERVICE_TOKEN", "").strip(),
         key_id="current",

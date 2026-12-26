@@ -34,6 +34,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fm_gateway import refuse_unbound_advice
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 TASK_REF_PREFIX = "urn:sahool:task:"
@@ -141,6 +142,7 @@ async def store_create(
     service: str | None,
 ) -> tuple[dict[str, Any], bool]:
     """Insert the task, or return the stored one for an exact replay. (task, replayed)."""
+    await refuse_unbound_advice(req, producer=service)
     # Serialize retries of one key, including concurrent ones, before reading.
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",

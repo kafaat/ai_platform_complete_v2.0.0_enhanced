@@ -30,9 +30,10 @@ import logging
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from api import platform_runtime
+from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -64,7 +65,7 @@ router = APIRouter()
 # ─── النماذج ─────────────────────────────────────────────────────
 
 
-class WaterLedgerUpsertRequest(BaseModel):
+class WaterLedgerUpsertRequest(KeepsUndeclaredKeys):
     """قيد دفتر مياه يوميّ واحد. ``ledger_date`` (YYYY-MM-DD) مفتاح idempotency.
 
     كلّ القيم الرقميّة اختياريّة: الناقص يبقى ``None`` ⇒ ``NULL`` (لا تلفيق).
@@ -172,6 +173,8 @@ async def upsert_water_ledger(
     موثَّق (لا ادّعاء حفظ)؛ مدخل غير صالح أو بلا عمود واحد ⇒ 422؛ لا اختراع أرقام —
     الناقص في قيدٍ جديد يُحفَظ NULL.
     """
+    # The day's balance is what the next proposal to irrigate is computed from (ADR-0055).
+    await refuse_unbound_advice(req)
     try:
         norm = normalize_ledger_input(req.model_dump())
     except ValueError as e:
