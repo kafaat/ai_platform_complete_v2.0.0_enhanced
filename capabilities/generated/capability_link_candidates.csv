@@ -625,7 +625,7 @@ FM-003,api,GET /api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platf
 FM-003,api,GET /api/v1/fields/{field_id}/alerts/derived @ services/sahool-platform/api/routers/fields.py:3683,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/available-dates @ services/sahool-platform/api/routers/field_workspace_imagery.py:47,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/boundary-graph @ services/sahool-platform/api/routers/boundaries.py:272,6,applied
-FM-003,api,GET /api/v1/fields/{field_id}/data-completeness @ services/sahool-platform/api/routers/field_completeness.py:55,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/data-completeness @ services/sahool-platform/api/routers/field_completeness.py:56,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/decision-confidence @ services/sahool-platform/api/routers/decision_confidence.py:91,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/drawing-features @ services/sahool-platform/api/routers/drawing_features.py:396,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:616,4,applied
@@ -777,7 +777,7 @@ FM-003,api,POST /api/v1/fields/{field_id}/alerts/evaluate @ services/sahool-plat
 FM-003,api,POST /api/v1/fields/{field_id}/boundary/clean @ services/sahool-platform/api/routers/boundaries.py:187,6,applied
 FM-003,api,POST /api/v1/fields/{field_id}/boundary/score @ services/sahool-platform/api/routers/boundaries.py:84,6,applied
 FM-003,api,POST /api/v1/fields/{field_id}/daily-ai-brief @ services/sahool-platform/api/routers/productivity.py:109,4,applied
-FM-003,api,POST /api/v1/fields/{field_id}/etc-dual @ services/sahool-platform/api/routers/etc_dual.py:252,4,applied
+FM-003,api,POST /api/v1/fields/{field_id}/etc-dual @ services/sahool-platform/api/routers/etc_dual.py:259,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/geometry/revert/{revision} @ services/sahool-platform/api/routers/fields.py:1495,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/growth-narrative @ services/sahool-platform/api/routers/fields.py:3062,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/imagery/backfill @ services/sahool-platform/api/routers/fields.py:874,4,applied
@@ -2714,6 +2714,7 @@ SAT-009,test,services/raster-service/test_container_healthcheck_status.py,3,appl
 SAT-009,test,services/raster-service/test_cors_preflight_tenant_order.py,3,applied
 SAT-009,test,services/raster-service/test_db_rehydrate.py,3,applied
 SAT-009,test,services/raster-service/test_display_grid_identity.py,3,applied
+SAT-009,test,services/raster-service/test_drone_inspection_gate.py,3,applied
 SAT-009,test,services/raster-service/test_element84_vrt_containment_runtime.py,3,applied
 SAT-009,test,services/raster-service/test_element84_vrt_defect_witnesses.py,3,applied
 SAT-009,test,services/raster-service/test_enterprise_imagery_best_practices.py,3,applied
