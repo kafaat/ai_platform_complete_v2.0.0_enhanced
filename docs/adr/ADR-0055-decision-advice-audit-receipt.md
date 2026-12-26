@@ -267,8 +267,9 @@ Measured on `main` (c7701008):
 - A write that keeps no receipt refuses a body that cites advice, even one with a verified
   receipt: `422 ADVICE_AUDIT_RECEIPT_REQUIRED`, reason `advice_requires_governed_decision`
   (`refuse_unbound_advice`). Advice becomes an irrigation schedule, an open valve, a task, an
-  activity, a prescription or an outcome only through a governed decision, or without the
-  citation.
+  activity, a prescription, an outcome or a day of the water ledger only through a governed
+  decision, or without the citation. The ledger is in the list because the next proposal to
+  irrigate is computed from the balance a person states there, and it carries no citation.
 - These, and no others, are never asked, and what they cite is dropped or kept as plain text, as
   before: a valve state `closed`; an execution request to `equipment`, written exactly so, that
   names a command and whose every command is one of `close`, `close_valve`, `off`, `stop` and

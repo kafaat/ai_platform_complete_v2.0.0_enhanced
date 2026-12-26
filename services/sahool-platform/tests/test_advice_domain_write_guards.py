@@ -33,6 +33,7 @@ from api.routers import (
     recommendations,
     sync,
     tasks,
+    water_ledger,
     weather,
 )
 from core.canonical_schemas import UserRole, UserSchema
@@ -152,6 +153,15 @@ async def _reaches_the_database(call) -> None:
             },
         ),
         (
+            water_ledger.upsert_water_ledger,
+            {
+                "field_id": "f",
+                "req": water_ledger.WaterLedgerUpsertRequest(
+                    ledger_date="2026-12-25", depletion_mm=66, decision=f"irrigate, {_REF}"
+                ),
+            },
+        ),
+        (
             decision_dispatch.record_execution_outcome,
             {
                 "req": decision_dispatch.LedgerRecordRequest(
@@ -202,13 +212,14 @@ async def test_declared_advice_refused_before_any_owner_call(endpoint, kwargs, m
         (TaskUpdateRequest, {"status": "in_progress"}),
         (ActivityWriteRequest, {"activity_type": "irrigation"}),
         (decision_dispatch.LedgerRecordRequest, {"decision_id": "d", "outcome": "executed"}),
+        (water_ledger.WaterLedgerUpsertRequest, {"ledger_date": "2026-12-25", "depletion_mm": 66}),
         (
             decision_review.ExecutionPlanRequest,
             {"review_id": "r", "candidate_lineage_id": "l", "operation_type": "irrigation"}
             | {"idempotency_key": "k"},
         ),
     ],
-    ids=["task", "activity", "ledger", "execution-plan"],
+    ids=["task", "activity", "ledger", "water-ledger", "execution-plan"],
 )
 def test_a_citation_the_model_would_drop_is_refused_and_not_dropped(model, body):
     _check(model(**body))

@@ -99,6 +99,34 @@ def test_direct_owner_refuses_declared_and_undeclared_advice_but_allows_manual(
     save.assert_awaited_once()
 
 
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "1e309"])
+@pytest.mark.parametrize("where", ['"metrics": {"kc": %s}', '"undeclared": %s'])
+def test_an_outcome_with_a_number_that_is_none_is_refused_and_not_kept(monkeypatch, where, number):
+    import main
+
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", _TOKEN)
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    save = AsyncMock()
+    monkeypatch.setattr(main, "persist_outcome_record", save)
+    response = TestClient(main.app, raise_server_exceptions=False).post(
+        "/v1/outcomes/record",
+        headers={
+            "Authorization": f"Bearer {_TOKEN}",
+            "X-Tenant-Id": _TENANT,
+            "X-Created-By": "human",
+            "Content-Type": "application/json",
+        },
+        content='{"decision_id": "d", "field_id": "f", %s}' % (where % number),
+    )
+    assert response.status_code == 422, response.text
+    save.assert_not_awaited()
+
+
+def test_an_outcome_is_answered_with_the_verdict_that_was_stored(ask):
+    response, _written = ask(1, success=True)
+    assert response.json()["success"] is response.json()["outcome"]["success"] is False
+
+
 _CLOSE = {"command": "close_valve", "payload": {"cmd": "off"}}
 
 
