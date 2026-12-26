@@ -105,6 +105,7 @@ from api.gis_geometry_guard import (
 )
 from api.idempotency import _idem_key, _idempotent
 from api.imagery_automation import _kick_imagery_processing
+from api.irrigation_state_guard import fetch_latest_ledger_row
 from api.lab_store import latest_approved_soil_analysis, legacy_soil_lab_test_rows
 from api.persisted_canonical_repositories import decode_jsonb
 from api.pivot_geometry import (
@@ -3781,11 +3782,7 @@ async def field_state_full(
             # ── الريّ: أحدث دفتر ماء + آخر تشغيلات (جدولا water_ledger / irrigation_runs) ──
             irrigation: dict = {}
             try:
-                led = await conn.fetchrow(
-                    "SELECT depletion_mm, soil_moisture_pct, confidence, ledger_date "
-                    "FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1",
-                    field_id,
-                )
+                led = await fetch_latest_ledger_row(conn, field_id)
                 irrigation["water_ledger"] = (
                     {
                         "depletion_mm": led["depletion_mm"],

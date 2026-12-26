@@ -14362,6 +14362,7 @@
         "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
         "services/decision-service/tests/test_agronomic_learning_lineage.py",
         "services/decision-service/tests/test_agronomic_lineage_integrity.py",
+        "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_decision_sor_db_privilege_cutover.py",
         "services/decision-service/tests/test_migration_033_pg16.py",
         "services/decision-service/tests/test_migration_036_correlation_pg16.py",
@@ -14935,6 +14936,7 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/tasks.py",
+        "services/sahool-platform/api/water_decision_bridge.py",
         "services/sahool-platform/api/yield_heuristics.py"
       ],
       "code_writers": [
@@ -16281,6 +16283,7 @@
         "services/sahool-platform/api/routers/seasons.py"
       ],
       "code_writers": [
+        "services/raster-service/test_single_scene_concurrent_pg.py",
         "services/sahool-platform/api/spatial_sync.py",
         "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py"
       ],
@@ -16784,6 +16787,7 @@
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_raster_read_pool.py",
+        "services/raster-service/test_single_scene_concurrent_pg.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/fields.py",
@@ -20947,6 +20951,7 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_raster_read_pool.py",
+        "services/raster-service/test_single_scene_concurrent_pg.py",
         "services/sahool-platform/api/routers/field_intelligence.py"
       ],
       "code_writers": [
@@ -20965,7 +20970,8 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_raster_publication_gate.py",
-        "services/raster-service/test_raster_read_pool.py"
+        "services/raster-service/test_raster_read_pool.py",
+        "services/raster-service/test_single_scene_concurrent_pg.py"
       ],
       "created_in": "v14_imagery_storage.sql",
       "has_tenant_id": true,
@@ -24050,11 +24056,11 @@
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
-        "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/irrigation_mpc.py",
         "services/sahool-platform/api/routers/seasons.py",
         "services/sahool-platform/api/routers/water_ledger.py",
         "services/sahool-platform/api/routers/water_twin.py",
+        "services/sahool-platform/api/water_decision_bridge.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/water_ledger_inputs.py",

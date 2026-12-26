@@ -134,12 +134,14 @@ def build_payload(
     field_coverage: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """The ``PublishedObservationV1`` body for one published asset, or ``None`` when the asset
-    cannot be a canonical observation (no tenant, scene, acquisition time or finite mean)."""
+    cannot be a canonical observation (no tenant, scene, acquisition time or finite mean, or its
+    share of the field was not measured: the store keeps the first body of a revision, so a refusal
+    for a boundary that could not be read would outlive the image processed again)."""
     acquired = _acquired_iso(capture_datetime)
     mean = _finite(stats.get("mean"))
     if not (tenant_id and field_id and scene_id and str(scene_id).strip() and acquired):
         return None
-    if mean is None:
+    if mean is None or _ratio((field_coverage or {}).get("valid_pixel_ratio")) is None:
         return None
     valid_ratio = _ratio(quality.get("valid_pixel_ratio"))
     cloud = _finite(stats.get("cloud_pct"))

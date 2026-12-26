@@ -85,6 +85,7 @@ def test_grid_quality_requires_measured_positive_pixels(monkeypatch, ratio, expe
         "real_data": True,
         "valid_pixel_ratio": ratio,
         "cloud_pct": 0.0,
+        "field_coverage": {"valid_pixel_ratio": ratio},
     }
     result = from_grid_response(grid)
     assert result["quality_gate_passed"] is expected

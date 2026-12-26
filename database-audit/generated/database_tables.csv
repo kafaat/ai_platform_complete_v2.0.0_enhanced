@@ -59,7 +59,7 @@ crop_stress_memory_snapshots,v153_crop_stress_memory_store.sql,158,True,True,Tru
 custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,3,1
 decision_learning_runs,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 decision_policies,v69_decision_policies.sql,74,True,True,False,False,True,,0,0,0,False,True,1,1
-decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,24,27
+decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,25,27
 detection_provenance,v239_detection_provenance.sql,236,True,True,True,True,True,,1,1,1,True,False,3,3
 device_commands_log,v20_automation_tables.sql,24,True,True,False,False,True,,0,0,0,False,True,5,2
 device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,5,1
@@ -75,7 +75,7 @@ equipment_maintenance,v23_equipment.sql,27,True,True,False,False,True,,0,0,0,Fal
 equipment_telemetry_frames,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,1,1,1,True,False,0,0
 erp_reconciliation_ledger,v210_erp_reconciliation_ledger.sql,214,True,True,True,True,True,,1,1,1,True,False,1,1
 event_outbox,v11_events_bus.sql,14,False,False,True,True,False,,1,1,1,True,False,3,2
-events,v11_events_bus.sql,14,True,True,True,False,True,,1,1,1,False,True,15,2
+events,v11_events_bus.sql,14,True,True,True,False,True,,1,1,1,False,True,16,2
 evidence_graph_edges,v149_evidence_graph_nodes_edges.sql,154,True,True,True,True,True,,1,1,1,True,False,1,1
 evidence_graph_nodes,v149_evidence_graph_nodes_edges.sql,154,True,True,True,True,True,,1,1,1,True,False,1,1
 execution_ledger,v68_execution_ledger.sql,73,True,True,False,False,True,,0,0,0,False,True,5,2
@@ -118,7 +118,7 @@ field_feature_store_candidate,v118_phase9_autonomous_farm_os.sql,124,True,True,T
 field_form_assignments,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_form_definitions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_form_versions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
-field_geometry_history,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,6,2
+field_geometry_history,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,6,3
 field_geometry_versions,v105_enterprise_imagery_best_practices.sql,110,True,True,True,True,True,,1,1,1,True,False,0,1
 field_indicators,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 field_irrigation_source_assignments,v214_field_irrigation_source_assignments.sql,218,True,True,True,True,True,,1,1,1,True,False,4,0
@@ -130,7 +130,7 @@ field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,
 field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,18,4
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,1,0
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,104,15
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,104,16
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -265,7 +265,7 @@ prescription_maps,v115_precision_agriculture_phase6.sql,121,True,True,True,True,
 prescriptions,v95_prescriptions.sql,100,True,True,True,True,True,,1,2,2,True,False,1,2
 processed_events,v93_processed_events.sql,98,False,False,False,False,False,,0,0,0,False,False,1,1
 processing_jobs,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,2,3
-raster_assets,v14_imagery_storage.sql,17,True,True,True,False,True,,1,1,1,False,True,23,16
+raster_assets,v14_imagery_storage.sql,17,True,True,True,False,True,,1,1,1,False,True,24,17
 raster_batch_jobs,v154_raster_product_identity_batch_leases.sql,159,True,True,True,True,True,,1,1,1,True,False,4,5
 raster_cache_invalidations,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,2,4
 raster_follow_up_requests,v236_raster_follow_up_requests.sql,232,True,True,True,True,True,,1,1,1,True,False,2,1

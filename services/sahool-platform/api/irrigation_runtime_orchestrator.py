@@ -54,6 +54,8 @@ from api.irrigation_state_guard import (
 )
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.platform_runtime import UserSchema, tenant_connection
+from api.water_decision_bridge import ledger_opening_blocker
+from api.water_ledger_compute import last_entry_day
 from api.weather_service_client import get_hourly_etc_product
 from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_killswitch import is_safe_direction
@@ -521,8 +523,10 @@ async def _domain_changed_since_snapshot(
         changed.append("season")
     ledger = await conn.fetchrow(
         "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm "
-        "FROM water_ledger WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
+        "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 "
+        "AND (ledger_date<$2 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) ORDER BY ledger_date DESC LIMIT 1",
         field_id,
+        last_entry_day(),
     )
     if _rowdict(ledger) != evidence.get("ledger"):
         changed.append("water_ledger")
@@ -700,6 +704,14 @@ async def automatic_irrigation_preopen(
                         opening_device_id=device_id,
                         dispatch_authorization_id=dispatch_authorization_id,
                     )
+                )
+            if reason is None:  # asked with no connection held, as above
+                reason = await ledger_opening_blocker(
+                    actor=actor,
+                    field_id=field_id,
+                    device_id=device_id,
+                    dispatch_authorization_id=dispatch_authorization_id,
+                    execution_plan_id=execution_plan_id,
                 )
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
         raise HTTPException(503, "water_preopen_unavailable") from exc

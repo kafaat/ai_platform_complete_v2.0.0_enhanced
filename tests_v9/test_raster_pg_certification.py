@@ -42,6 +42,10 @@ LIVE_CASES = [
         "test_concurrent_enqueue_leaves_one_item_and_no_orphan_run[8]",
     ),
     (
+        "test_single_scene_concurrent_pg",
+        "test_an_image_from_before_its_share_was_recorded_is_processed_again",
+    ),
+    (
         "test_ndvi_batch_pg",
         "test_current_and_batch_recheck_catalog_ownership_and_asset_state",
     ),
@@ -127,7 +131,7 @@ def test_complete_report_reaches_existing_guard_with_actual_junit_path(
             "--junit",
             str(actual_path),
             "--min-executed",
-            "13",
+            "14",
             "--evidence",
             str(actual_path.with_suffix(".evidence.json")),
             "--schema-contract",

@@ -15,6 +15,7 @@ assert both the refusal reason and that nothing was written.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,6 +28,8 @@ if str(SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICE_DIR))
 
 import persistence  # noqa: E402
+
+from shared import water_ledger_version as ledger_versions  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -48,6 +51,8 @@ def _plan(**overrides):
         "execution_plan_id": "plan_1",
         "decision_id": "dec_1",
         "decision_field_id": "f1",
+        "decision_type": "irrigation",
+        "decision_value": "{}",
         "status": "authorized",
         "plan_state": "planned",
         "review_state": "approved",
@@ -116,11 +121,19 @@ class _CreateConn:
             }
         raise AssertionError(f"unexpected query: {sql}")
 
+    async def fetch(self, sql, *args):
+        assert "WITH proposals" in sql
+        return []  # no other proposal of the day: the PostgreSQL 16 file has those
+
+    async def fetchval(self, sql, *args):
+        assert "FROM decision_execution_requests" in sql
+        return False
+
     async def close(self):
         return None
 
 
-def _create(monkeypatch, plan, request) -> tuple[dict, _CreateConn]:
+def _create(monkeypatch, plan, request, **vouched) -> tuple[dict, _CreateConn]:
     conn = _CreateConn(plan)
 
     async def fake_connect():
@@ -133,6 +146,7 @@ def _create(monkeypatch, plan, request) -> tuple[dict, _CreateConn]:
             dispatch_authorization_id="auth_1",
             requested_by="operator",
             payload=request,
+            **vouched,
         )
     )
     return result, conn
@@ -673,4 +687,80 @@ def test_a_claim_says_how_much_of_the_plan_window_is_left(monkeypatch):
             "plan_window_remaining_s"
         ]
         is None
+    )
+
+
+# ── a depth read from the water ledger, which this service cannot read ──────────────────────
+_VERSION = ledger_versions.ledger_version(
+    tenant_id=TENANT,
+    field_id="f1",
+    ledger_date="2026-12-26",
+    applied_water_status="recorded",
+    row={"depletion_mm": 60.0, "deficit_mm": 10.0, "taw_mm": 120.0, "raw_mm": 50.0},
+)
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [
+        {"decision_type": "irrigation_deficit"},
+        {"decision_type": " Irrigation_Deficit "},
+        {"decision_id": "wtrdec_1"},
+        {"decision_value": {"source_type": "water_ledger"}},
+        {"decision_value": {"candidate_lineage_id": "wtrlin_1"}},
+    ],
+)
+def test_a_ledger_depth_is_requested_only_with_the_platforms_word(monkeypatch, marks):
+    value = {**marks.get("decision_value", {}), ledger_versions.KEY: _VERSION}
+    plan = _plan(**{**marks, "decision_value": json.dumps(value)})
+    request = _request(decision_id=plan["decision_id"])
+    for said in (None, "", "0" * 64):
+        result, conn = _create(monkeypatch, plan, request, ledger_version=said)
+        assert result == {"status": "conflict", "reason": "water_ledger_check_required"}
+        assert conn.inserted is None and conn.outbox == []
+    result, conn = _create(monkeypatch, plan, request, ledger_version=_VERSION["digest"])
+    assert result["status"] == "ok" and conn.inserted is not None
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        None,
+        "text",
+        {**_VERSION, "digest": "0" * 64},
+        {**_VERSION, "figures": {**_VERSION["figures"], "deficit_mm": 40.0}},
+        {**_VERSION, "schema": "water-ledger-version/v0"},
+    ],
+)
+def test_no_word_covers_a_decision_whose_own_version_cannot_be_read(monkeypatch, kept):
+    plan = _plan(
+        decision_type="irrigation_deficit",
+        decision_value=json.dumps({"source_type": "water_ledger", ledger_versions.KEY: kept}),
+    )
+    for said in (None, "0" * 64, _VERSION["digest"]):
+        result, conn = _create(monkeypatch, plan, _request(), ledger_version=said)
+        assert result["reason"] == "water_ledger_check_required" and conn.inserted is None
+
+
+def test_closing_the_valve_of_a_ledger_decision_needs_no_word(monkeypatch):
+    plan = _plan(decision_type="irrigation_deficit")
+    command = {"device_id": "valve-7", "command": "close", "payload": {"field_id": "f1"}}
+    result, conn = _create(monkeypatch, plan, _request(command_payload=command))
+    assert result["status"] == "ok" and conn.inserted is not None
+
+
+def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch):
+    """Neither accepted nor taken for a request that names no version."""
+    import main
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    query = f"{ledger_versions.KEY}={_VERSION['digest']}".encode()
+    scope = {"type": "http", "method": "POST", "path": "/", "query_string": query, "headers": []}
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", "k" * 31)
+    with pytest.raises(HTTPException) as refused:
+        main._vouched_ledger_version(Request(scope), TENANT)
+    assert (refused.value.status_code, refused.value.detail) == (
+        503,
+        "water_ledger_check_unavailable",
     )

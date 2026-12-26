@@ -34,15 +34,13 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
     The owner's rule: cloud must be accounted for, by a known mask or a reported share of zero, and
     60 % of the field's pixels must be valid (a first limit, for the agronomist to confirm). A
     drone image is no exception until it carries a recorded check in place of the mask, which
-    nothing records yet. The share is that of the saved field boundary; an image stored without
-    it is judged by its rectangle, which can only undercount a field it covers whole. The
-    rectangle's own share must be there in either case: an image without it was not measured. A
-    boundary share that is stored but cannot be read is not replaced by the rectangle's.
+    nothing records yet. The share is that of the saved field boundary, and nothing stands in for
+    it: a rectangle full of valid pixels may cover a tenth of the field. The rectangle's own share
+    must be there too: an image without it was not measured.
     """
     rectangle = _number(payload.get("valid_pixel_ratio"))
     coverage = payload.get("field_coverage")
     share = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
-    share = rectangle if coverage is None else share
     reasons = []
     if payload.get("index") not in RADAR_INDICES and cloud_is_unmasked(
         payload.get("cloud_pct"), mask

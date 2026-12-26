@@ -57,6 +57,7 @@ async def test_prescription_missing_real_product_fails_424(monkeypatch):
         ({"cloud_pct": 60.0, "mask": "sentinel2_scl/1"}, True),
         ({"cloud_pct": None}, False),
         ({"cloud_pct": 0.0, "field_coverage": {"valid_pixel_ratio": 0.59}}, False),
+        ({"cloud_pct": 0.0, "field_coverage": None}, False),
     ],
 )
 async def test_prescription_follows_the_quality_flag_alone(monkeypatch, given, allowed):
@@ -76,6 +77,7 @@ async def test_prescription_follows_the_quality_flag_alone(monkeypatch, given, a
             "grid": [[0.2, 0.4], [0.6, 0.8]],
             "real_data": True,
             "valid_pixel_ratio": 1.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
             **given,
         }
         provenance = {"scene_id": "S2", "qa_mask_version": given.get("mask")}

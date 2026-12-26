@@ -4,6 +4,8 @@ import importlib.util
 from pathlib import Path
 from uuid import UUID
 
+import pytest
+
 MODULE = Path(__file__).resolve().parents[1] / "observation_runtime.py"
 spec = importlib.util.spec_from_file_location("observation_runtime_tested", MODULE)
 assert spec and spec.loader
@@ -77,3 +79,28 @@ def test_latest_and_timeline_only_label_verified_lst_as_kelvin():
         assert latest.indicator.unit == timeline.indicator.unit == expected
         assert latest.summary.mean == timeline.summary.mean
         assert latest.summary.stddev == 0
+
+
+@pytest.mark.parametrize(
+    "gate,named", [(True, True), (False, False), (None, False), ("yes", False)]
+)
+def test_only_an_image_that_passed_its_gate_is_named_as_the_raster_source(gate, named):
+    product = {
+        "source": "raster-service",
+        "estimated": False,
+        "quality_gate_passed": gate,
+        "data_available_at": "2026-07-15T09:00:00Z",
+        "provenance": {
+            "scene_id": "S2A_TEST_SCENE",
+            "qa_mask_version": "scl/1",
+            "algorithm_version": "2.1.0",
+            "acquisition_datetime": "2026-07-15T07:35:29Z",
+        },
+    }
+    item = {"date": "2026-07-15T07:35:29Z", "stats": {"mean": 0.6}, "indicator_product": product}
+    (seen,) = runtime.canonicalize_bundle(
+        bundle={"field_id": "fld_a", "observations": {"ndvi": item}},
+        tenant_id=UUID(int=1),
+        season_id="season",
+    )
+    assert (seen.lineage.raster_provenance is not None) is named

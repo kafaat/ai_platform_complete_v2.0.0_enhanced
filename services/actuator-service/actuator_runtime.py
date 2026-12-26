@@ -613,6 +613,8 @@ _WATER_REFUSAL_REASONS = (
     "water_quality_sample_required",
     "automatic_run_evidence_changed",
     "automatic_run_not_in_force",
+    # The proposal's ledger row is not the one it was read from any more.
+    "water_ledger_decision_not_current",
 )
 
 

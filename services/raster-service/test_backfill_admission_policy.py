@@ -117,7 +117,7 @@ def test_real_worker_presence_scope_expiry_and_ready_precedence(monkeypatch):
             )
             assert (await enqueue())["status"] == "radiometry_unresolved"
             await conn.execute(
-                "INSERT INTO raster_assets(tenant_id,field_id,scene_id,index_name,acquisition_date,asset_status,geometry_revision,algorithm_version) VALUES($1,$2,$3,'ndvi','2026-01-03','ready',1,$4)",
+                "INSERT INTO raster_assets(tenant_id,field_id,scene_id,index_name,acquisition_date,asset_status,geometry_revision,algorithm_version,provenance) VALUES($1,$2,$3,'ndvi','2026-01-03','ready',1,$4,'{\"field_coverage\":{\"valid_pixel_ratio\":0.9}}')",
                 tenant,
                 field,
                 scene,
