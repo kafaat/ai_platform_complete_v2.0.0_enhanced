@@ -49,6 +49,8 @@ def test_field_tile_render_and_cache_hit_are_tenant_private(monkeypatch, tmp_pat
     import tile_render
     from routers import fields
 
+    # Mock rendering, but provide an actual local asset for the cache revision.
+    (tmp_path / "x.tif").write_bytes(b"fixture")
     monkeypatch.setattr(fields, "_require_field_tenant", _noop_async)
 
     async def _layer(*_a, **_k):

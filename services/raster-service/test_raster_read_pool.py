@@ -147,3 +147,55 @@ def test_release_error_does_not_replace_owner_failure_or_cancellation():
             assert caught.value is reason
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(
+    not os.getenv("RASTER_TEST_DATABASE_URL"), reason="restricted PostgreSQL required"
+)
+def test_date_discovery_reuses_lease_without_leaking_tenant(monkeypatch):
+    import asyncpg
+    import db_persist
+
+    dsn = os.environ["RASTER_TEST_DATABASE_URL"]
+    first, other = str(uuid.uuid4()), str(uuid.uuid4())
+    fid = "geo-" + uuid.uuid4().hex
+
+    async def unused():
+        pytest.fail("the lease must come from the pool")
+
+    async def exercise():
+        monkeypatch.setenv("RASTER_READ_POOL_SIZE", "1")
+        monkeypatch.setattr(db_persist, "DATABASE_URL", dsn)
+        connection = await asyncpg.connect(dsn)
+        try:
+            await connection.execute("select set_config('app.current_tenant',$1,false)", first)
+            await connection.execute(
+                "insert into raster_assets(field_id,tenant_id,index_name,acquisition_date,"
+                "asset_status,cog_uri,product_identity_key,scene_id) "
+                "values($1::text,$2,'ndvi','2026-10-08','ready','file:///fixture',$1,$1)",
+                fid,
+                first,
+            )
+            async with reader.serve(dsn):
+                # The only place in the pool is taken: a lookup that waits for it is using the pool.
+                held = await reader.connect(dsn, unused)
+                lookup = asyncio.create_task(db_persist.list_asset_dates(fid, "ndvi", first))
+                try:
+                    done, _ = await asyncio.wait({lookup}, timeout=1)
+                    assert not done, "date discovery opened its own connection"
+                finally:
+                    await held.close()
+                assert await lookup == ["2026-10-08"]
+                assert await db_persist.list_asset_dates(fid, "ndvi", other) == []
+                lease = await reader.connect(dsn, unused)
+                try:
+                    assert not await lease.fetchval(
+                        "select current_setting('app.current_tenant',true)"
+                    )
+                finally:
+                    await lease.close()
+        finally:
+            await connection.execute("delete from raster_assets where field_id=$1", fid)
+            await connection.close()
+
+    asyncio.run(exercise())

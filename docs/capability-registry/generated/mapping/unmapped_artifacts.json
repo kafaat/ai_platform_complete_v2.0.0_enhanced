@@ -1900,6 +1900,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/sessionRequests.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/sharingRevocation.test.ts",
     "kind": "tests"
   },
@@ -2065,6 +2069,18 @@
   },
   {
     "path": "frontend/src/sections/ApprovalsConsoleRoleGating.behavior.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/AsBuiltVersion.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/AssetDesignEntry.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/AssetScreensMounted.test.tsx",
     "kind": "web"
   },
   {
@@ -6024,6 +6040,14 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/geo_prepared.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/raster-service/geo_summary_store.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/gis_boundaries_read.py",
     "kind": "backend"
   },
@@ -6188,10 +6212,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/raster-service/routers/observation_feed.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/raster-service/routers/processing.py",
     "kind": "backend"
   },
@@ -6280,6 +6300,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_display_grid_identity.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_field_change_alignment.py",
     "kind": "tests"
   },
@@ -6301,6 +6325,14 @@
   },
   {
     "path": "services/raster-service/test_final_field_imagery_runtime_contract_static_20260626.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_geo_prepared.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_geo_review.py",
     "kind": "tests"
   },
   {
@@ -6420,10 +6452,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_raster_io_offload_r9.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/raster-service/test_raster_map_deep_hardening_static.py",
     "kind": "tests"
   },
@@ -6437,10 +6465,6 @@
   },
   {
     "path": "services/raster-service/test_raster_quality_gate_wiring_static.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/raster-service/test_raster_read_pool.py",
     "kind": "tests"
   },
   {

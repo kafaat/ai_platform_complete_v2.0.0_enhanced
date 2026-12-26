@@ -1152,6 +1152,7 @@ async def fetch_latest_asset(
     *,
     unreadable_signed_uri: str | None = None,
     confirm_absence: bool = False,
+    required: bool = False,
 ) -> dict | None:
     """يقرأ أحدث COG مُخزَّن لحقل+مؤشّر من raster_assets (لإعادة ترطيب الذاكرة).
 
@@ -1160,6 +1161,8 @@ async def fetch_latest_asset(
     القاعدة فيعمل عرض الشبكة/البلاطات على COG الموجود على القرص.
 
     يُرجِع dict {cog_url, index, acquisition_date, srid, bounds_4326} أو None.
+
+    ``required``: كما في ``list_asset_dates``: قراءة لم تتمّ ترفع ``ConnectionError`` بدل None.
     """
     # asyncpg يستنتج نوع $3 كـdate من `$3::date` ⇒ يجب تمرير datetime.date لا نصّ
     # (نصّ ⇒ 'str' object has no attribute 'toordinal' ⇒ يُبتلَع ⇒ لا صفوف لتاريخ
@@ -1207,8 +1210,8 @@ async def fetch_latest_asset(
             -- أحدث تاريخ يفوز (دلالة latest)، ثمّ الأفضل جودةً (idx_raster_assets_quality_pick).
             ORDER BY acquisition_date DESC NULLS LAST,
                      quality_score DESC NULLS LAST,
-                     cloud_pct ASC NULLS LAST,
-                     created_at DESC
+                     CASE WHEN cloud_pct BETWEEN 0 AND 100 THEN cloud_pct END ASC NULLS LAST,
+                     created_at DESC, id DESC
             LIMIT 1
         ) s
     """.replace(
@@ -1217,6 +1220,8 @@ async def fetch_latest_asset(
     )
     conn = await connect_read(DATABASE_URL, _connect)
     if conn is None:
+        if required:
+            raise ConnectionError("raster_store_unavailable")
         return None
     try:
         await conn.execute(
@@ -1283,6 +1288,8 @@ async def fetch_latest_asset(
     except NoReadyNativeAsset:
         raise
     except Exception as e:  # noqa: BLE001 — غياب القاعدة/الجدول لا يُفشل القراءة
+        if required:
+            raise ConnectionError("raster_lookup_failed") from e
         logger.warning("raster_assets fetch skipped: %s", e)
         return None
     finally:
@@ -1294,8 +1301,13 @@ async def list_asset_dates(
     index_name: str,
     tenant_id: str | None = None,
     limit: int = 800,
+    *,
+    required: bool = False,
 ) -> list[str]:
     """List available acquisition dates for a field/index from raster_assets.
+
+    ``required``: a lookup that could not be made raises ``ConnectionError``. Without it the
+    answer is an empty list, which a caller cannot tell from a field that has no imagery.
 
     Used by /v1/fields/{id}/timeseries when in-memory _field_layers is empty after
     restart. Returns ISO YYYY-MM-DD strings (ascending), tenant-filtered explicitly.
@@ -1306,9 +1318,6 @@ async def list_asset_dates(
     ASC+LIMIT كان يُبقي أقدم 100 تاريخ ويُسقط الأحدث — عكس المطلوب في شريط زمنيّ.
     نُرجِع النتيجة مفروزةً تصاعديّاً (يعتمد المُستدعي ترتيباً زمنيّاً).
     """
-    conn = await _connect()
-    if conn is None:
-        return []
     # DESC + LIMIT ⇒ نحتفظ بأحدث `limit` تاريخاً؛ ثمّ نعكس للترتيب التصاعديّ.
     from ndvi_revision import serveable_sql
 
@@ -1327,6 +1336,13 @@ async def list_asset_dates(
         ) recent
         ORDER BY ad ASC
     """.replace("/* applicable_ndvi_revision */", serveable_sql())
+    from raster_read_pool import connect as connect_read
+
+    conn = await connect_read(DATABASE_URL, _connect)
+    if conn is None:
+        if required:
+            raise ConnectionError("raster_store_unavailable")
+        return []
     try:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, false)",
@@ -1337,6 +1353,8 @@ async def list_asset_dates(
         )
         return [str(r["acq"])[:10] for r in rows if r["acq"]]
     except Exception as e:  # noqa: BLE001 — absence of DB/table should not break maps
+        if required:
+            raise ConnectionError("raster_lookup_failed") from e
         logger.warning("raster_assets date list skipped: %s", e)
         return []
     finally:
@@ -1428,7 +1446,8 @@ async def list_available_asset_dates(
         ORDER BY a.acquisition_date DESC, a.index_name,
                  (a.cog_uri IS NOT NULL AND a.cog_uri <> '') DESC,
                  a.quality_score DESC NULLS LAST,
-                 a.cloud_pct ASC NULLS LAST
+                 CASE WHEN a.cloud_pct BETWEEN 0 AND 100 THEN a.cloud_pct END ASC NULLS LAST,
+                 a.created_at DESC, a.id DESC  -- the same scene as the map of that day
     """.replace("/* applicable_ndvi_revision */", serveable_sql())
     try:
         await conn.execute(

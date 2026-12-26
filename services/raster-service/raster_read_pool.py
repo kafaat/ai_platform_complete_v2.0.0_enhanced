@@ -38,7 +38,7 @@ async def serve(dsn):
 
 
 class _ReadLease:
-    """Limit this handle to the two read functions' operations; close returns it to asyncpg."""
+    """Lease for ownership, asset and date lookups; close returns it to asyncpg."""
 
     def __init__(self, pool, connection):
         self._pool = pool
@@ -46,6 +46,9 @@ class _ReadLease:
         self.fetchval = connection.fetchval
         self.fetchrow = connection.fetchrow
         self.execute = connection.execute
+
+    async def fetch(self, query, *args):
+        return await self._connection.fetch(query, *args)
 
     async def close(self):
         # asyncpg releases under shield and resets session GUCs; on reset failure

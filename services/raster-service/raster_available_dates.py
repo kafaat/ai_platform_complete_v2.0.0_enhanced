@@ -62,17 +62,15 @@ def create_date_accumulator(*, display_index, high_quality_clear_pct, min_clear_
     # المشهد المدموج مع غيره من جديد (لا ممثِّل بقيمة أبطلها مشهده نفسه).
     scenes_by_date: dict[str, dict] = {}
 
-    def _clip_cloud(value):
-        try:
-            return max(0.0, min(100.0, float(value)))
-        except (TypeError, ValueError):
-            return None
+    from scene_policy import parse_cloud_cover_pct as _clip_cloud
 
     def _effective_cloud(scene):
         # الجودة تُشتقّ من سحابة الحقل إن حُسِبت، وإلّا من سحابة المشهد (لا نستبعد
         # تاريخاً نظيفاً فوق الحقل بسحابة مشهد وحدها).
         aoi = scene["aoi_cloud_pct"]
-        return aoi if aoi is not None else scene["scene_cloud_pct"]
+        if aoi is not None or scene.get("invalid_aoi"):
+            return aoi
+        return scene["scene_cloud_pct"]
 
     def _rank(scene):
         effective = _effective_cloud(scene)
@@ -144,6 +142,8 @@ def create_date_accumulator(*, display_index, high_quality_clear_pct, min_clear_
             },
         )
         scene["has_cog"] = bool(scene["has_cog"] or has_cog)
+        if aoi_cloud_pct is not None and _clip_cloud(aoi_cloud_pct) is None:
+            scene["invalid_aoi"] = True
         # المشهد نفسه: نملأ الناقص فقط، ولا نستبدل قيمة معروفة.
         for key, value in (
             ("scene_cloud_pct", _clip_cloud(cloud_pct)),

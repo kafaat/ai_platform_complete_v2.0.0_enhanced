@@ -28,6 +28,7 @@ DIGEST = "a" * 64
 FEED = "/internal/v1/observation-outbox"
 ACK = f"{FEED}/acknowledgements"
 REQUEUE = f"{FEED}/requeue"
+NDVI = "/internal/v1/ndvi/current-batch"  # its own tests: test_ndvi_batch.py
 OPERATOR = "operator-token"
 
 
@@ -93,11 +94,11 @@ def _ack_body(**overrides):
     return {"entries": [entry]}
 
 
-def test_both_routes_are_on_the_auto_registered_router():
+def test_the_routes_are_on_the_auto_registered_router():
     from routers import observation_feed
 
     paths = {(next(iter(r.methods)), r.path) for r in observation_feed.router.routes}
-    assert paths == {("GET", FEED), ("POST", ACK), ("POST", REQUEUE)}, paths
+    assert paths == {("GET", FEED), ("POST", ACK), ("POST", REQUEUE), ("POST", NDVI)}, paths
 
 
 @pytest.mark.parametrize("token", [None, "guessed"])

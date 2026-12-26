@@ -1,0 +1,357 @@
+"""Current NDVI batch: service boundary, source pixels and local cache coherence."""
+
+import os
+
+import field_series
+import layer_lookup
+import ndvi_batch
+import numpy as np
+import pytest
+import raster_security_context as security
+import raster_settings
+import rasterio
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from rasterio.transform import from_origin
+from routers import fields, observation_feed
+
+pytestmark = pytest.mark.unit
+
+TENANT = "7ea7e233-3c45-481e-9dc1-ffb296aab7bf"
+DAY = "2026-01-03"
+PATH = "/internal/v1/ndvi/current-batch"
+HEADERS = {"X-Agent-Token": "batch-fixture", "X-Tenant-Id": TENANT}
+BODY = {"field_ids": ["one"]}
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """Use production token check and tenant extraction, substituting only the DB selection."""
+    monkeypatch.setattr(raster_settings, "AGENT_TOKEN", HEADERS["X-Agent-Token"])
+    monkeypatch.setenv("RASTER_NDVI_BATCH_READ", "1")
+    app = FastAPI()
+    seen = []
+
+    async def lookup(ids, tenant):
+        seen.append((ids, tenant))
+        return {fid: [] for fid in reversed(ids)}
+
+    monkeypatch.setattr(ndvi_batch, "select_candidates", lookup)
+
+    @app.middleware("http")
+    async def request_scope(request, call_next):
+        token = security.REQ_TENANT.set(security.tenant_from_request(request))
+        try:
+            return await call_next(request)
+        finally:
+            security.REQ_TENANT.reset(token)
+
+    app.include_router(observation_feed.router)
+    with TestClient(app) as client:
+        yield client, seen
+
+
+def test_disabled_by_default(api, monkeypatch):
+    client, seen = api
+    monkeypatch.delenv("RASTER_NDVI_BATCH_READ")
+    assert client.post(PATH, headers=HEADERS, json=BODY).status_code == 404
+    assert not seen
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"X-Tenant-Id": TENANT}, 401),
+        ({**HEADERS, "X-Agent-Token": "invalid"}, 401),
+        ({"X-Agent-Token": HEADERS["X-Agent-Token"]}, 403),
+        ({**HEADERS, "X-Tenant-Id": "invalid"}, 403),
+    ],
+)
+def test_requires_service_auth_and_tenant_before_read(api, headers, expected):
+    client, seen = api
+    assert client.post(PATH, headers=headers, json=BODY).status_code == expected
+    assert not seen
+
+
+def test_no_server_token_denies_read(api, monkeypatch):
+    client, seen = api
+    monkeypatch.setattr(raster_settings, "AGENT_TOKEN", "")
+    assert client.post(PATH, headers=HEADERS, json=BODY).status_code == 503
+    assert not seen
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"field_ids": []},
+        {"field_ids": ["x", "x"]},
+        {"field_ids": [str(i) for i in range(101)]},
+        {"field_ids": ["x" * 51]},
+        {"field_ids": [""]},
+        {"field_ids": ["f/other"]},
+        {"field_ids": [1]},
+        {**BODY, "tenant_id": TENANT},
+    ],
+)
+def test_rejects_bad_batch_before_lookup(api, payload):
+    client, seen = api
+    assert client.post(PATH, headers=HEADERS, json=payload).status_code == 422
+    assert not seen
+
+
+def test_upper_bound_order_and_empty_fields(api):
+    client, seen = api
+    ids = ["X" * 50] + [f"field_A-{i}" for i in range(99)]
+    response = client.post(PATH, headers=HEADERS, json={"field_ids": ids})
+    assert response.status_code == 200 and seen == [(ids, TENANT)]
+    body = response.json()
+    assert body["tenant_id"] == TENANT and body["index"] == "ndvi"
+    assert body["observations"] == [{"field_id": fid, "point": None} for fid in ids]
+
+
+@pytest.fixture
+def layer(tmp_path):
+    token = security.REQ_TENANT.set(TENANT)
+    try:
+        yield {
+            "field_id": "one",
+            "tenant_id": TENANT,
+            "acquisition_date": DAY,
+            "index": "ndvi",
+            "cog_url": (tmp_path / "field.tif").as_uri(),
+            "scene_id": "S2_scene",
+            "valid_pixel_ratio": 0.75,
+            "coverage_ratio": 1.0,
+            "asset_status": "ready",
+            "algorithm_version": "test-version",
+            "geometry_revision": 2,
+        }
+    finally:
+        security.REQ_TENANT.reset(token)
+
+
+def _write(path, values, *, crs="EPSG:32638", count=1):
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=2,
+        height=2,
+        count=count,
+        crs=crs,
+        transform=from_origin(417000, 1551000, 10, 10),
+        nodata=-9999,
+        dtype="float32",
+    ) as src:
+        for i in range(1, count + 1):
+            src.write(np.array(values, dtype="float32").reshape(2, 2), i)
+
+
+def _read(layer):
+    return ndvi_batch.read_stats(layer, "ndvi", DAY, 16)
+
+
+@pytest.mark.parametrize("kwargs", [{"crs": None}, {"count": 2}])
+def test_unqualified_source_cannot_produce_a_mean(tmp_path, layer, kwargs):
+    _write(tmp_path / "field.tif", [0.5] * 4, **kwargs)
+    assert _read(layer) is None
+
+
+def test_unsupported_uri_rejected_before_gdal(monkeypatch, layer):
+    def forbidden(*args, **kwargs):
+        pytest.fail("unrecognized URI reached GDAL")
+
+    monkeypatch.setattr(rasterio, "open", forbidden)
+    assert _read({**layer, "cog_url": "ftp://unknown.invalid/example.tif"}) is None
+
+
+def test_nodata_does_not_turn_into_zero_or_trigger_signed_fallback(tmp_path, layer):
+    _write(tmp_path / "field.tif", [-9999] * 4)
+    assert _read({**layer, "_report_cog_io_failure": True}) is None
+
+
+def test_mask_and_nodata_both_excluded_and_zero_stays_valid(tmp_path, layer):
+    path = tmp_path / "field.tif"
+    _write(path, [0.25, -0.25, 0.75, -9999])
+    with rasterio.open(path, "r+") as src:
+        src.write_mask(np.array([[255, 255], [0, 255]], dtype="uint8"))
+    data = _read(layer)
+    assert data["stats"] == {"min": -0.25, "max": 0.25, "mean": 0.0}
+    assert field_series.validated_ndvi_point(data, "one", DAY)["mean"] == 0.0
+
+
+def test_local_stats_cache_follows_overwrites_and_external_mask(tmp_path, layer, monkeypatch):
+    path = tmp_path / "field.tif"
+    _write(path, [0.25] * 4)
+    original = path.stat()
+    first = _read(layer)
+    assert first["stats"]["mean"] == 0.25
+    first["stats"]["mean"] = -1
+    with monkeypatch.context() as scoped:
+        scoped.setattr(rasterio, "open", lambda *a, **k: pytest.fail("identical source reopened"))
+        assert _read(layer)["stats"]["mean"] == 0.25
+    with rasterio.open(path, "r+") as src:
+        src.write(np.full(src.shape, 0.75, dtype="float32"), 1)
+    os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    assert path.stat().st_size == original.st_size
+    assert _read(layer)["stats"]["mean"] == 0.75
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=False), rasterio.open(path, "r+") as src:
+        src.write_mask(np.zeros(src.shape, dtype="uint8"))
+    assert path.with_suffix(".tif.msk").is_file()
+    assert _read(layer) is None
+
+
+@pytest.mark.parametrize("shape", [(31, 33), (256, 256), (256, 257)])
+def test_coalesced_read_preserves_source_mask_edges_and_block_budget(tmp_path, shape):
+    import indicator_grid
+
+    height, width = shape
+    a = np.random.default_rng(16).uniform(-1, 1, shape).astype("float32")
+    a[1::3, 0::4] = -9999
+    a[3, 3] = np.nan
+    mask = np.full(shape, 255, dtype="uint8")
+    mask[0::5, 1::7] = 0
+    p = tmp_path / "partial.tif"
+    with rasterio.open(
+        p,
+        "w",
+        driver="GTiff",
+        width=width,
+        height=height,
+        count=1,
+        dtype="float32",
+        tiled=True,
+        blockxsize=16,
+        blockysize=16,
+        crs="EPSG:32638",
+        transform=from_origin(417000, 1551000, 10, 10),
+        nodata=-9999,
+    ) as ds:
+        ds.write(a, 1)
+        ds.write_mask(mask)
+    values = a[(mask != 0) & (a != -9999) & np.isfinite(a)].astype("float64")
+    expected = {key: round(float(getattr(values, key)()), 4) for key in ("min", "mean", "max")}
+    with rasterio.open(p) as src:
+
+        class Bounded:
+            width, height, nodata = src.width, src.height, src.nodata
+            block_windows = src.block_windows
+
+            def read(self, *args, **kwargs):
+                if self.width * self.height > 65536:
+                    assert kwargs.get("window") is not None
+                return src.read(*args, **kwargs)
+
+        assert indicator_grid.source_pixel_stats(src) == expected
+        assert indicator_grid.source_pixel_stats(Bounded(), coalesce_small=True) == expected
+
+
+def test_summary_cache_is_bounded_and_ignores_a_file_changed_while_it_was_read(
+    tmp_path, layer, monkeypatch
+):
+    import indicator_grid
+
+    monkeypatch.setattr(ndvi_batch, "_summaries", type(ndvi_batch._summaries)())
+    path = tmp_path / "field.tif"
+    _write(path, [0.25] * 4)
+    for n in range(260):
+        assert _read({**layer, "scene_id": f"S2_{n}"}) is not None
+    assert len(ndvi_batch._summaries) == 256
+
+    ndvi_batch._summaries.clear()
+    measure = indicator_grid.source_pixel_stats
+
+    def replaced_meanwhile(src, **kw):
+        stats = measure(src, **kw)
+        _write(path, [0.75] * 4)
+        return stats
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(indicator_grid, "source_pixel_stats", replaced_meanwhile)
+        assert _read(layer) is None
+        with pytest.raises(layer_lookup.CogReadFailure):  # Never a day without a measurement.
+            _read({**layer, "_report_cog_io_failure": True})
+    assert not ndvi_batch._summaries
+    assert _read(layer)["stats"]["mean"] == 0.75
+
+
+def test_a_file_replaced_once_is_read_again(tmp_path, layer, monkeypatch):
+    import indicator_grid
+
+    monkeypatch.setattr(ndvi_batch, "_summaries", type(ndvi_batch._summaries)())
+    path = tmp_path / "field.tif"
+    _write(path, [0.25] * 4)
+    measure, seen = indicator_grid.source_pixel_stats, []
+
+    def replaced_once(src, **kw):
+        seen.append(measure(src, **kw))
+        if len(seen) == 1:
+            _write(path, [0.75] * 4)
+        return seen[-1]
+
+    monkeypatch.setattr(indicator_grid, "source_pixel_stats", replaced_once)
+    assert _read(layer)["stats"]["mean"] == 0.75
+
+
+def test_another_fields_new_file_does_not_hide_a_healthy_image(tmp_path, layer, monkeypatch):
+    """All fields' images lie in one directory, and one is published at any moment."""
+    import indicator_grid
+
+    monkeypatch.setattr(ndvi_batch, "_summaries", type(ndvi_batch._summaries)())
+    _write(tmp_path / "field.tif", [0.25] * 4)
+    measure, seen = indicator_grid.source_pixel_stats, []
+
+    def neighbour_arrives(src, **kw):
+        seen.append(src)
+        (tmp_path / f"neighbour{len(seen)}.tif").write_bytes(b"another field")
+        return measure(src, **kw)
+
+    monkeypatch.setattr(indicator_grid, "source_pixel_stats", neighbour_arrives)
+    asked = {**layer, "_report_cog_io_failure": True}
+    assert _read(asked)["stats"]["mean"] == 0.25
+    assert len(seen) == 1 and not ndvi_batch._summaries
+
+
+def test_an_image_that_lost_its_georeferencing_is_unreadable(tmp_path, layer):
+    _write(tmp_path / "field.tif", [0.5] * 4, crs=None)
+    with pytest.raises(layer_lookup.CogReadFailure):
+        _read({**layer, "_report_cog_io_failure": True})
+
+
+def test_a_second_band_is_unreadable_not_a_day_without_a_measurement(tmp_path, layer):
+    _write(tmp_path / "field.tif", [0.5] * 4, count=2)
+    with pytest.raises(layer_lookup.CogReadFailure):
+        _read({**layer, "_report_cog_io_failure": True})
+
+
+@pytest.mark.parametrize("error", [ValueError, IndexError, OverflowError])
+def test_a_decoding_error_is_an_unreadable_image(tmp_path, layer, monkeypatch, error):
+    import indicator_grid
+
+    def fails(src, **kw):
+        raise error("damaged block")
+
+    monkeypatch.setattr(ndvi_batch, "_summaries", type(ndvi_batch._summaries)())
+    _write(tmp_path / "field.tif", [0.5] * 4)
+    monkeypatch.setattr(indicator_grid, "source_pixel_stats", fails)
+    assert _read(layer) is None
+    with pytest.raises(layer_lookup.CogReadFailure):
+        _read({**layer, "_report_cog_io_failure": True})
+
+
+def test_the_route_takes_the_tenants_prepared_summaries_first(api, monkeypatch):
+    import geo_summary_store
+
+    client, seen = api
+    warmed = []
+
+    async def warm(tenant):
+        warmed.append((tenant, list(seen)))
+        return 0
+
+    monkeypatch.setattr(geo_summary_store, "warm_tenant", warm)
+    assert client.post(PATH, headers=HEADERS, json=BODY).status_code == 200
+    assert warmed == [(TENANT, [])]
+    assert client.post(PATH, headers={"X-Tenant-Id": TENANT}, json=BODY).status_code == 401
+    assert len(warmed) == 1
