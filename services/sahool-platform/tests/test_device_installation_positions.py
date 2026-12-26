@@ -1,10 +1,10 @@
-"""A device stands on the map where its survey says, or it is said why not."""
+"""A device stands on the map where its survey says, or it is said why not.
 
-import asyncio
+The judgement alone: what is read, for whom and how often is measured on a real database in
+``tests_v9/test_farm_scope_remaining_live_pg.py``.
+"""
+
 import json
-from contextlib import asynccontextmanager
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 from api.routers import devices
@@ -54,71 +54,30 @@ OTHER = [[46, 15], [47, 15], [47, 16], [46, 16], [46, 15]]
 FIELD = {"type": "Polygon", "coordinates": [OUTER]}
 
 
-@pytest.fixture
-def device_rows(monkeypatch):
-    user = SimpleNamespace(tenant_id=T)
-    device = dict(
-        device_id="d1",
-        field_id="f1",
-        type="actuator",
-        name="Valve",
-        online=False,
-        last_seen_at=None,
-        firmware_version=None,
-        status="unknown",
-    )
-    row = dict(
-        device,
-        installation=json.dumps(dict(SURVEY, private_notes="sensitive")),
-        field_geometry=json.dumps(FIELD),
-    )
-    conn = SimpleNamespace(rows=[row])
-
-    async def fetch(sql, *args):
-        if "FROM iot_devices" in sql:
-            return conn.rows
-        # What the fields table holds of the fields asked for.
-        fields = {r["field_id"]: r["field_geometry"] for r in conn.rows}
-        assert args[1] == T and "tenant_id = $2" in sql
-        return [{"field_id": f, "geometry": fields[f]} for f in args[0]]
-
-    conn.fetch = AsyncMock(side_effect=fetch)
-
-    @asynccontextmanager
-    async def tenant_connection(actor):
-        assert actor is user
-        yield conn
-
-    monkeypatch.setattr(devices, "tenant_connection", tenant_connection)
-    return conn, user, device, row
+def placed(geometry=FIELD, **row) -> dict:
+    """What is told of a device whose field ``f1`` has this stored boundary."""
+    installation = json.dumps(dict(SURVEY, private_notes="sensitive"))
+    row = {"device_id": "d1", "field_id": "f1", "installation": installation} | row
+    raw = json.dumps(geometry) if geometry is not None else None
+    return devices._installation(row, T, {"f1": devices._survey_boundary(raw)})
 
 
-def test_scope_and_opt_in(device_rows):
-    conn, user, device, row = device_rows
-    assert asyncio.run(devices.list_devices(user)) == [device]
-    assert conn.fetch.await_count == 1  # no boundary is read for a list that asks for no position
-    result = asyncio.run(devices.list_devices(user, include_installation=True))
-    assert result == [dict(device, installation=POINT, installation_refused=False)]
-    sql, _, enabled = conn.fetch.await_args_list[-2].args
-    assert devices.ON_VISIBLE_DEVICE in sql and enabled is True
+REFUSED = {"installation": None, "installation_refused": True}
+
+
+def test_a_surveyed_place_is_told_without_the_rest_of_its_record():
+    assert placed() == {"installation": POINT, "installation_refused": False}
 
 
 @pytest.mark.parametrize("stored", [None, "null"])
-def test_a_device_without_a_record_is_not_a_refused_one(device_rows, stored):
-    conn, user, device, row = device_rows
-    row["installation"] = stored
-    assert asyncio.run(devices.list_devices(user, True)) == [
-        dict(device, installation=None, installation_refused=False)
-    ]
-    assert conn.fetch.await_count == 1  # nor for a device that has none
+def test_a_device_without_a_record_is_not_a_refused_one(stored):
+    assert placed(installation=stored) == {"installation": None, "installation_refused": False}
 
 
-def test_a_device_of_no_field_does_not_break_the_list_of_the_others(device_rows):
-    conn, user, _, row = device_rows
-    conn.rows = [dict(row, device_id="loose", field_id=None), row]
-    loose, placed = asyncio.run(devices.list_devices(user, True))
-    assert (loose["installation"], loose["installation_refused"]) == (None, True)
-    assert placed["installation"] == POINT
+@pytest.mark.parametrize("field_id", [None, "f2"], ids=["no field", "a field that was not read"])
+def test_a_record_without_its_field_is_refused(field_id):
+    record = json.dumps(dict(SURVEY, field_id=field_id))
+    assert placed(field_id=field_id, installation=record) == REFUSED
 
 
 @pytest.mark.parametrize(
@@ -146,51 +105,21 @@ def test_a_device_of_no_field_does_not_break_the_list_of_the_others(device_rows)
         {"type": "MultiPolygon", "coordinates": [[OUTER], [HOLE]]},
     ],
 )
-def test_missing_invalid_outside_or_hole_omits_location_only(device_rows, geometry):
-    _, user, device, row = device_rows
-    row["field_geometry"] = json.dumps(geometry) if geometry is not None else None
-    assert asyncio.run(devices.list_devices(user, True)) == [
-        dict(device, installation=None, installation_refused=True)
-    ]
+def test_missing_invalid_outside_or_hole_omits_location_only(geometry):
+    assert placed(geometry) == REFUSED
 
 
 @pytest.mark.parametrize("lon,inside", [(44, True), (44.1, True), (44.2, False), (45, True)])
-def test_a_device_on_the_fence_is_in_the_field_and_one_in_the_hole_is_not(device_rows, lon, inside):
-    _, user, device, row = device_rows
-    row["installation"] = json.dumps(dict(SURVEY, lon=lon))
-    row["field_geometry"] = json.dumps(dict(FIELD, coordinates=[OUTER, HOLE]))
-    (got,) = asyncio.run(devices.list_devices(user, True))
+def test_a_device_on_the_fence_is_in_the_field_and_one_in_the_hole_is_not(lon, inside):
+    got = placed(
+        dict(FIELD, coordinates=[OUTER, HOLE]), installation=json.dumps({**SURVEY, "lon": lon})
+    )
     assert got["installation"] == (dict(POINT, lon=lon) if inside else None)
     assert got["installation_refused"] is not inside
 
 
-def test_disjoint_parts_and_geometry_edits_are_observed_per_request(device_rows):
-    conn, user, device, row = device_rows
-    row["field_geometry"] = json.dumps({"type": "MultiPolygon", "coordinates": [[OTHER], [OUTER]]})
-    second = dict(
-        row, device_id="d2", installation=json.dumps(dict(SURVEY, device_id="d2", lon=46.5))
-    )
-    conn.rows = [row, second]
-    result = asyncio.run(devices.list_devices(user, True))
-    assert result == [
-        dict(device, installation=POINT, installation_refused=False),
-        dict(
-            device, device_id="d2", installation=dict(POINT, lon=46.5), installation_refused=False
-        ),
-    ]
-    # Two devices of one field: its boundary is asked for once.
-    assert [call.args[1] for call in conn.fetch.await_args_list[1:]] == [["f1"]]
-    row["field_geometry"] = second["field_geometry"] = json.dumps(dict(FIELD, coordinates=[OTHER]))
-    changed = asyncio.run(devices.list_devices(user, True))
-    assert changed[0]["installation"] is None and changed[1] == result[1]
-    assert conn.fetch.await_count == 4
-
-
-def test_each_device_is_judged_by_its_own_field(device_rows):
-    conn, user, device, row = device_rows
-    other = dict(row, device_id="d2", field_id="f2")
-    other["installation"] = json.dumps(dict(SURVEY, device_id="d2", field_id="f2"))
-    other["field_geometry"] = json.dumps(dict(FIELD, coordinates=[OTHER]))
-    conn.rows = [row, other]
-    result = asyncio.run(devices.list_devices(user, True))
-    assert [r["installation"] for r in result] == [POINT, None]
+@pytest.mark.parametrize("lon", [44.2, 46.5])
+def test_a_device_stands_in_any_part_of_a_field_of_two_parts(lon):
+    parts = {"type": "MultiPolygon", "coordinates": [[OTHER], [OUTER]]}
+    got = placed(parts, installation=json.dumps({**SURVEY, "lon": lon}))
+    assert got == {"installation": dict(POINT, lon=lon), "installation_refused": False}
