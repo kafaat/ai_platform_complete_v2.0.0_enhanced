@@ -734,6 +734,7 @@ def _compose_agronomic(
     variety_id: str | None = None,
     ndvi_observed_at=None,
     soil_ec_observed_at=None,
+    today=None,
 ) -> dict | None:
     """يستدعي النواة الزراعيّة الغنيّة compose_field_state (دالّة نقيّة بلا شبكة)
     لدمج الحقائق الزراعيّة + التحكيم (Salinity>Vigor) في الحالة القانونيّة.
@@ -757,6 +758,7 @@ def _compose_agronomic(
                     source="ndvi",
                     value=float(ndvi_mean),
                     observed_at=_to_observed_at_iso(ndvi_observed_at),
+                    current=current_ndvi(ndvi_mean, ndvi_observed_at, today) is not None,
                 )
             )
         if soil_ec is not None:
@@ -985,6 +987,7 @@ async def recompute_field_state(
         variety_id=variety_id,
         ndvi_observed_at=fresh.get("ndvi_date"),
         soil_ec_observed_at=fresh.get("soil_ec_sampled_on") or fresh.get("latest_soil_sampled_on"),
+        today=evaluation_date,
     )
     if agronomic is not None:
         state["agronomic"] = agronomic
