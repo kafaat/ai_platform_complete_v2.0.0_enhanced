@@ -163,11 +163,19 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     revision_basis = "saved_field_revision"
     if not _known_revision(revision):
         geometry, revision_basis = None, "newest_scene_revision"
-        stated = [scenes[i].get("geometry_revision") for i in reversed(order)]
+        # An image its caller refused does not decide which of the others can be compared.
+        stated = [
+            scenes[i].get("geometry_revision")
+            for i in reversed(order)
+            if not scenes[i].get("excluded_reason")
+        ]
         revision = next((r for r in stated if _known_revision(r)), None)
     grid = None
     for i in order:
         sc = scenes[i]
+        if sc.get("excluded_reason"):  # the caller's own, such as an image the gate refused
+            out[i]["excluded_reason"] = sc["excluded_reason"]
+            continue
         scene_revision = sc.get("geometry_revision")
         # A scene that does not say which boundary it was cut with may be cut with another.
         if not _known_revision(scene_revision):

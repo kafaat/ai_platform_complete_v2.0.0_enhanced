@@ -201,7 +201,7 @@ class _RecordingClient:
             status_code = status
 
             @staticmethod
-            def json():
+            def json(**kwargs):
                 return body
 
         return _Resp()

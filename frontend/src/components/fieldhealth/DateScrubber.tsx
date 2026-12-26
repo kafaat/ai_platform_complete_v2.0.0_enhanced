@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Calendar, CloudSun } from 'lucide-react';
 import { T, RADIUS } from '../ds';
+import { DIAGNOSTIC_ONLY_AR } from '../../lib/imageApproval';
 import { captureTime } from '../maphub/captureTime';
 import { thumbProductLabel } from '../maphub/ImageryTimelineThumb';
 
@@ -30,6 +31,8 @@ export interface ScrubberPoint {
   acquisitionDatetime?: string | null;
   // فرق المؤشّر عن التاريخ الأسبق (لشارة التغيّر) — اختياريّ.
   delta?: number | null;
+  // صورة لم تعتمدها raster-service: تُعرَض قيمتها ولا يُحسَب منها تغيّر.
+  diagnosticOnly?: boolean;
 }
 
 // تنسيق التاريخ بالعربيّة: "2026-02-23" → "23 فبراير". منتصف اليوم لتفادي إزاحة TZ.
@@ -134,7 +137,8 @@ function valueColor(v: number | null | undefined): string {
 }
 
 /**
- * يجمّع نقاطاً يوميّة إلى ممثّل واحد لكلّ شهر (الأقلّ غيوماً = أوضح صورة)، مفروزة
+ * يجمّع نقاطاً يوميّة إلى ممثّل واحد لكلّ شهر (الأقلّ غيوماً = أوضح صورة، والمعتمَدة قبل
+ * التي للعرض فقط)، مفروزة
  * تصاعديّاً. دالّة نقيّة (قابلة للاختبار بلا DOM). تُستخدم للسلاسل الطويلة (سنة+)
  * حتّى لا يصبح الشريط ~14000px بـ146 طلب صورة. cloud=null يُعامَل كأسوأ.
  */
@@ -149,7 +153,8 @@ export function groupPointsByMonth(points: ScrubberPoint[]): ScrubberPoint[] {
   }
   const reps: ScrubberPoint[] = [];
   for (const [, days] of [...byMonth.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-    const rep = days.reduce((best, d) => ((d.cloud ?? 101) < (best.cloud ?? 101) ? d : best));
+    const rank = (d: ScrubberPoint) => (d.diagnosticOnly ? 1000 : 0) + (d.cloud ?? 101);
+    const rep = days.reduce((best, d) => (rank(d) < rank(best) ? d : best));
     reps.push(rep);
   }
   return reps;
@@ -301,7 +306,8 @@ export default function DateScrubber({
               const up = (p.delta ?? 0) >= 0;
               const acquisitionTime = formatAcquisitionTime(p.acquisitionDatetime);
               const cardTitle = p.date
-                ? [p.date, acquisitionTime ? `التقاط ${acquisitionTime}` : null, cloudy ? `غائم (${p.cloud}%)` : null]
+                ? [p.date, acquisitionTime ? `التقاط ${acquisitionTime}` : null, cloudy ? `غائم (${p.cloud}%)` : null,
+                    p.diagnosticOnly ? DIAGNOSTIC_ONLY_AR : null]
                     .filter(Boolean)
                     .join(' · ')
                 : '';
@@ -356,6 +362,9 @@ export default function DateScrubber({
                       >
                         {up ? '+' : ''}{(p.delta as number).toFixed(2)}
                       </span>
+                    )}
+                    {p.diagnosticOnly && (
+                      <span style={{ fontSize: 9, fontWeight: 700, color: T.muted }}>للعرض فقط</span>
                     )}
                   </div>
                   {isSel && (

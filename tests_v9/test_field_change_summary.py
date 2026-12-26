@@ -104,3 +104,10 @@ def test_mcp_tool_registered_and_read_only() -> None:
     assert "satellite:write" not in src
     # لا حساب طيفيّ في MCP — يقرأ نقطة raster-service القانونيّة.
     assert "/v1/fields/{field_id}/timeseries" in src
+
+
+def test_an_image_raster_refused_is_not_compared() -> None:
+    kept = [_pt("2026-03-01", 0.40), _pt("2026-04-01", 0.52)]
+    refused = _pt("2026-05-01", 0.10) | {"quality_gate_passed": False}
+    out = summarize_field_change([*kept, refused], field_id="f1", tenant_id="t1", index="ndvi")
+    assert out["to"]["date"] == "2026-04-01" and out["observations_used"] == 2

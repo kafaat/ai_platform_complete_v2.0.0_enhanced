@@ -17,6 +17,7 @@ from api.water_ledger_inputs import (
     MeasuredStart,
     RainInput,
     Withdrawal,
+    _calibration_gone,
     anchor_not_before,
     apply_calibration,
     balance_disagreement,
@@ -42,7 +43,13 @@ READING = {
     "observed_at": "2026-12-20T06:00:00+03:00",
 }
 # Loam-like root zone: FC 0.30, WP 0.15, TAW 90 mm (0.15 x 600 mm).
-ZONE = {"field_capacity": 0.30, "wilting_point": 0.15, "taw_mm": 90.0, "raw_mm": 45.0}
+ZONE = {
+    "field_capacity": 0.30,
+    "wilting_point": 0.15,
+    "taw_mm": 90.0,
+    "raw_mm": 45.0,
+    "root_depth_m": 0.6,
+}
 
 
 def _cal(slope=0.9, intercept=-2.0, **over):
@@ -85,6 +92,53 @@ def test_depletion_from_the_corrected_reading_with_its_uncertainty():
     assert "sensor_point_taken_as_root_zone_mean" in out["notes"]
 
 
+@pytest.mark.parametrize(
+    ("theta", "rmse", "taw", "why"),
+    [
+        (-1.0, 1.0, 90.0, "calibrated_reading_invalid"),
+        (101.0, 1.0, 90.0, "calibrated_reading_invalid"),
+        (20.5, -1.0, 90.0, "calibrated_reading_invalid"),
+        (20.5, 1.7e308, 90.0, "calibrated_depletion_nonfinite"),
+        (0.0, 1.7, 1.7e308, "calibrated_depletion_nonfinite"),
+    ],
+)
+def test_an_impossible_reading_or_an_endless_uncertainty_gives_no_depletion(theta, rmse, taw, why):
+    assert depletion_from_vwc(
+        theta, field_capacity=0.30, wilting_point=0.15, taw_mm=taw, rmse_vwc_pct=rmse
+    ) == {"available": False, "reason": why}
+
+
+@pytest.mark.parametrize(("rmse", "used"), [(100.0, True), (100.1, False), (1.7e308, False)])
+def test_a_calibration_error_above_the_whole_range_anchors_no_balance(rmse, used):
+    prior, trace = calibrated_prior_depletion(READING, [_cal(payload={"rmse_vwc_pct": rmse})], ZONE)
+    assert (prior is not None) is used
+    assert trace["used"] is used
+    if not used:
+        assert trace["reason"] == "calibration_rmse_out_of_range"
+
+
+@pytest.mark.parametrize(
+    ("chain", "sensor", "sigma"),
+    [(-1.0, 12.0, 1.0), (20.0, -1.0, 1.0), (20.0, 10.0, -1.0), (20.0, 10.0, 1.7e308)],
+)
+def test_impossible_values_are_not_reported_as_agreeing(chain, sensor, sigma):
+    assert balance_disagreement(chain, sensor, sigma, taw_mm=90.0) == {"compared": False}
+
+
+@pytest.mark.parametrize(("sigma", "compared"), [(44.9, True), (45.0, False), (600.0, False)])
+def test_a_probe_too_coarse_for_the_root_zone_neither_agrees_nor_disagrees(sigma, compared):
+    """Two depletions are never further apart than the zone holds: 90 mm here."""
+    out = balance_disagreement(90.0, 0.0, sigma, taw_mm=90.0)
+    assert out["compared"] is compared
+    assert irrigation_response(30.0, out)["checked"] is compared
+
+
+def test_a_measured_start_without_error_is_a_start():
+    start = replace(START, uncertainty_mm=0.0)
+    row = {"decision": "auto:prior_depletion_from_calibrated_sensor;" + start.note()}
+    assert measured_start(row) == start
+
+
 def test_readings_beyond_the_hydraulic_limits_are_clipped_and_said():
     wet = depletion_from_vwc(
         35.0, field_capacity=0.30, wilting_point=0.15, taw_mm=90.0, rmse_vwc_pct=1
@@ -117,6 +171,65 @@ def test_no_unapproved_expired_or_out_of_scope_calibration_is_applied(record, re
     assert select_calibration(READING, [record]) == (None, reason)
     dr, why = calibrated_prior_depletion(READING, [record], ZONE)
     assert dr is None and why == {"used": False, "reason": reason}
+
+
+@pytest.mark.parametrize(
+    "reading_over,payload_over,reason",
+    [
+        ({}, {"source_ids": "other-probe-7"}, "calibration_source_ids_invalid"),
+        (
+            {"depth_from_cm": None, "depth_to_cm": None},
+            {"depth_from_cm": None, "depth_to_cm": None},
+            "reading_depth_invalid",
+        ),
+        (
+            {"depth_from_cm": 30, "depth_to_cm": 10},
+            {"depth_from_cm": 30, "depth_to_cm": 10},
+            "reading_depth_invalid",
+        ),
+        ({}, {"reference_method": "unverified"}, "calibration_reference_method_invalid"),
+        ({}, {"depth_from_cm": True}, "calibration_depth_invalid"),
+        ({}, {"source_ids": ["probe-7", ""]}, "calibration_source_ids_invalid"),
+        ({}, {"approved_by": " "}, "calibration_approver_missing"),
+        (
+            {"observed_at": "2026-12-20T06:00:00"},
+            {},
+            "reading_time_unknown",
+        ),
+        # The payload names no probe either: blank must not match blank.
+        ({"source_id": " "}, {"source_ids": ["probe-7", " "]}, "reading_source_unknown"),
+        ({"source_id": None}, {}, "reading_source_unknown"),
+        ({"source_id": 7}, {}, "reading_source_unknown"),
+    ],
+)
+def test_malformed_owner_calibration_cannot_anchor(reading_over, payload_over, reason):
+    reading = {**READING, **reading_over}
+    prior, trace = calibrated_prior_depletion(reading, [_cal(payload=payload_over)], ZONE)
+    assert prior is None
+    assert trace == {"used": False, "reason": reason}
+
+
+@pytest.mark.parametrize("depth_from,depth_to", [(50, 70), (60, 80), (100, 120)])
+def test_calibrated_probe_outside_the_root_zone_is_not_a_root_zone_start(depth_from, depth_to):
+    depth = {"depth_from_cm": depth_from, "depth_to_cm": depth_to}
+    prior, trace = calibrated_prior_depletion({**READING, **depth}, [_cal(payload=depth)], ZONE)
+    assert prior is None
+    assert trace == {"used": False, "reason": "reading_outside_root_zone"}
+
+
+def test_a_calibrated_probe_ending_at_the_root_boundary_is_only_a_point_diagnostic():
+    depth = {"depth_from_cm": 40, "depth_to_cm": 60}
+    prior, trace = calibrated_prior_depletion({**READING, **depth}, [_cal(payload=depth)], ZONE)
+    assert prior == 57.0
+    assert trace["uncertainty_mm"] == 10.2
+    assert "sensor_point_taken_as_root_zone_mean" in trace["notes"]
+
+
+def test_a_probe_without_owner_root_depth_is_not_anchored():
+    zone = {k: v for k, v in ZONE.items() if k != "root_depth_m"}
+    prior, trace = calibrated_prior_depletion(READING, [_cal()], zone)
+    assert prior is None
+    assert trace == {"used": False, "reason": "root_zone_depth_unknown"}
 
 
 def test_no_calibration_no_value_and_no_invented_coefficients():
@@ -179,10 +292,10 @@ def test_a_device_index_maps_to_volumetric_content_through_its_field_calibration
 
 
 def test_a_balance_far_from_the_calibrated_probe_is_flagged_not_recalibrated():
-    near = balance_disagreement(60.0, 57.0, 10.2)
-    far = balance_disagreement(85.0, 57.0, 10.2)
+    near = balance_disagreement(60.0, 57.0, 10.2, taw_mm=90.0)
+    far = balance_disagreement(85.0, 57.0, 10.2, taw_mm=90.0)
     assert near["disagrees"] is False and far["disagrees"] is True and far["limit_mm"] == 20.4
-    assert balance_disagreement(None, 57.0, 10.2) == {"compared": False}
+    assert balance_disagreement(None, 57.0, 10.2, taw_mm=90.0) == {"compared": False}
     entry = compute_daily_ledger_entry(
         prev_depletion_mm=57.0,
         taw_mm=90.0,
@@ -209,7 +322,7 @@ def test_a_balance_far_from_the_calibrated_probe_is_flagged_not_recalibrated():
 )
 def test_the_soil_response_to_yesterdays_irrigation_is_named(balance_mm, probe_mm, verdict):
     """SM-07: the calibrated probe's next-morning reading against the balance after watering."""
-    out = irrigation_response(30.0, balance_disagreement(balance_mm, probe_mm, 5.0))
+    out = irrigation_response(30.0, balance_disagreement(balance_mm, probe_mm, 5.0, taw_mm=90.0))
     assert out["checked"] and out["verdict"] == verdict
     entry = compute_daily_ledger_entry(
         prev_depletion_mm=probe_mm,
@@ -226,7 +339,7 @@ def test_the_soil_response_to_yesterdays_irrigation_is_named(balance_mm, probe_m
 
 
 def test_no_response_check_without_irrigation_or_without_a_comparison():
-    compared = balance_disagreement(20.0, 50.0, 5.0)
+    compared = balance_disagreement(20.0, 50.0, 5.0, taw_mm=90.0)
     assert irrigation_response(0.0, compared) == {"checked": False}
     assert irrigation_response(None, compared) == {"checked": False}
     assert irrigation_response(30.0, {"compared": False}) == {"checked": False}
@@ -608,6 +721,8 @@ def test_a_clamped_row_is_rebuilt_from_the_stored_start_not_from_its_balance(
         ";calibrated_start:inf:1.0:obs-1:2026-12-19T17:00:00+00:00",
         ";calibrated_start:57.0:nan:obs-1:2026-12-19T17:00:00+00:00",
         ";calibrated_start:57.0:inf:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:-1.0:1.0:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:57.0:-1.0:obs-1:2026-12-19T17:00:00+00:00",
         ";calibrated_start:57.0:1.0:obs-1:2026-12-19T17:00:00",  # no time zone
         ";calibrated_start:57.0:1.0:obs-1:2026-12-19T17:00:00+00",  # cut short
         ";calibrated_start:57.0:1.0:obs-1",
@@ -626,7 +741,7 @@ def test_an_anchored_row_without_a_readable_start_is_not_rebuilt(note):
 
 
 @pytest.mark.parametrize(
-    "observation_id", ["sob_0f", "lab:7;calibrated_start:1", "100%", "a b/é:حقل", "%3A"]
+    "observation_id", ["sob_0f", "lab:7;calibrated_start:1", "100%", "a b/é:حقل", "%3A", "a@b@"]
 )
 def test_the_observation_behind_the_start_is_read_back_whatever_its_id(observation_id):
     """``observation_id`` is free text (v155); ``:`` and ``;`` are the notes' own separators."""
@@ -635,6 +750,45 @@ def test_the_observation_behind_the_start_is_read_back_whatever_its_id(observati
     row["decision"] += start.note()
     assert measured_start(row) == start
     assert ";" not in start.note() and start.note().count(":") == START.note().count(":")
+    # The calibration's id is as free, and a note from before it was stored still reads.
+    named = replace(start, calibration_id=f"smc@{observation_id}")
+    row["decision"] = "auto:prior_depletion_from_calibrated_sensor;" + named.note()
+    assert measured_start(row) == named and named.note().count(":") == START.note().count(":")
+    assert start.calibration_id == ""
+
+
+@pytest.mark.parametrize(
+    "named,reading,records,why",
+    [
+        ("cal-1", READING, [_cal()], None),
+        # The reading is gone: the calibration answers for itself, and a deleted one cannot.
+        ("cal-1", None, [_cal()], None),
+        ("cal-1", None, [_cal(calibration_id="cal-2")], "no_calibration"),
+        (
+            "cal-1",
+            None,
+            [_cal(status="rejected"), _cal(calibration_id="cal-2")],
+            "calibration_not_approved",
+        ),
+        # A named calibration must still cover the reading, not only be approved.
+        ("cal-1", READING, [_cal(payload={"source_ids": ["probe-8"]})], "calibration_other_sensor"),
+        ("cal-1", READING, [_cal(payload={"depth_to_cm": 20})], "calibration_other_depth"),
+        (
+            "cal-1",
+            READING,
+            [_cal(payload={"valid_until": "2026-12-19T00:00:00+03:00"})],
+            "calibration_expired_or_not_yet_valid",
+        ),
+        # A note from before the id was stored: any that covers the reading; without it, unasked.
+        ("", READING, [_cal(calibration_id="cal-2")], None),
+        ("", READING, [_cal(status="rejected")], "calibration_not_approved"),
+        ("", None, [_cal(status="rejected")], None),
+        ("", None, [], None),
+    ],
+)
+def test_which_calibration_answers_for_a_stored_start(named, reading, records, why):
+    found = _calibration_gone(replace(START, calibration_id=named), reading, records)
+    assert found == why
 
 
 def test_the_archives_rain_for_the_day_keeps_what_the_probe_said_about_the_day_before():
@@ -650,6 +804,21 @@ def test_the_archives_rain_for_the_day_keeps_what_the_probe_said_about_the_day_b
         "calibrated_sensor_disagrees_with_balance",
         "irrigation_response_less_than_booked",
     ]
+
+
+@pytest.mark.parametrize("uncertainty_mm,compared", [(25.0, True), (45.0, False)])
+def test_a_rebuilt_day_compares_against_the_root_zones_whole_water(uncertainty_mm, compared):
+    """TAW is 90 mm and RAW 45: a limit of 50 mm still compares, one of 90 mm says nothing."""
+    decision = "auto:prior_depletion_from_calibrated_sensor;"
+    decision += replace(START, uncertainty_mm=uncertainty_mm).note()
+    rows = [
+        _entry(-1, start=3.0, irrigation=8.0, rain_source="reanalysis"),
+        _entry(0, start=57.0, decision=decision),
+    ]
+    assert START.depletion_mm - rows[0]["depletion_mm"] > 50.0
+    updates, _ = _rebuild(rows, _archive(d0=10.0))
+    assert ("calibrated_sensor_disagrees_with_balance" in updates[DAY]["decision"]) is compared
+    assert ("irrigation_response_" in updates[DAY]["decision"]) is compared
 
 
 def test_late_rain_on_the_readings_day_withdraws_the_anchor_and_says_so():

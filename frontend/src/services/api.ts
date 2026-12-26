@@ -954,6 +954,8 @@ export interface ExecutionFeedbackDecision {
   loop_status_ar:    string;
   color:             'green' | 'red' | 'amber' | 'gray';
   note_ar:           string | null;                // تفسير صادق للحالة المجهولة/غير المقيسة
+  // ماء وصل الحقل بإيصالاته: المقيس قد يقلّ كثيراً عن المخطَّط، فيُعرَضان معاً.
+  execution_evidence?: { deliveries?: { planned_volume_m3?: number | null; applied_volume_m3?: number | null }[] };
 }
 export interface ExecutionFeedbackResult {
   generated_at:   string;
@@ -961,8 +963,18 @@ export interface ExecutionFeedbackResult {
   decision_count: number;
   by_status:      Record<ExecutionLoopStatus, number>;
   totals:         { executed: number; failed: number; measured: number; closed_ok: number };
-  closure_rate:   number | null;                   // closed_ok/executed؛ null حين لا تنفيذ ⇒ «غير محسوبة»
-  provenance:     { calibrated: string; note_ar: string };
+  closure_rate:   number | null;                   // null حين لا تتوفر أدلة الإغلاق ⇒ «غير محسوبة»
+  provenance:     {
+    calibrated: string;
+    note_ar: string;
+    execution_failure_source?: string;
+    independent_outcome_source?: string;
+    execution_scope?: string;
+    decision_window_limit?: number;
+    decision_window_may_be_truncated?: boolean;
+    execution_evidence_truncated?: boolean;
+    execution_evidence_unavailable_count?: number;
+  };
   tenant_id:      string;
 }
 /** يجلب رصد حلقة التنفيذ (GET /api/v1/execution/feedback) — قراءة فقط لا أوامر.

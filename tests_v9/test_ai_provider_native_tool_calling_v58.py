@@ -26,7 +26,7 @@ class _Resp:
         self._payload = payload
         self.status_code = status_code
 
-    def json(self):
+    def json(self, **kwargs):
         return self._payload
 
 

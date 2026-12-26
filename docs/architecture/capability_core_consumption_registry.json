@@ -17,7 +17,7 @@
       "consumer": "services/sahool-platform/api/routers/internal_service.py",
       "consumed_symbol": "compose_canonical_field_state",
       "contract": "canonical_field_state.v1",
-      "note": "Consumed by internal_field_state via ?canonical=true; no domain route spent (INT-004A). HONESTY BOUND, recorded because it is not a defect: the contract requires weather+water+soil and this service produces only water (api/canonical_water_state.py). Nothing in the tree emits canonical_soil_state./soil-profile. or wx10/canonical-weather-state/, so the state returns operational_eligible=false with required_weather_unavailable and required_soil_unavailable named. Wired on owner instruction to declare the gaps explicitly rather than leave the core orphaned; the alternative -- fabricating a schema-valid product -- would make an unusable state look valid. Eligibility becomes true only when a soil producer and a weather product producer exist."
+      "note": "Consumed by internal_field_state via ?canonical=true; no domain route spent (INT-004A). The production composer reads water via api/canonical_water_state.py, soil from soil-service via api/canonical_soil_state.py, weather from weather-service via api/weather_service_client.py, and optional spectral inputs from raster-service via api/canonical_spectral_state.py. Missing or contradictory scoped products are excluded from evidence and identified in limitations. Required product presence is separate from propose eligibility, which respects owner quality and limitations. Execution authorization is not carried in this state. Wiring is not proof of live owner availability or scientific certification."
     },
     {
       "module": "services/sahool-platform/core/yield_intelligence.py",

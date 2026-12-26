@@ -104,6 +104,13 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             "ACTIVATION_ENVIRONMENT_ID",
             "ACTIVATION_EVIDENCE_SIGNING_KEY",
             "ACTIVATION_PROBE_SIGNING_KEY",
+            # ADR-0055: hex keys and a switch, used in memory; no key is fetched. The private seed
+            # is read by the shared module but given to the platform only.
+            "ADVICE_RECEIPT_MAX_AGE_SECONDS",
+            "ADVICE_RECEIPT_SIGNATURE_REQUIRED",
+            "ADVICE_RECEIPT_SIGNING_PRIVATE_KEY",
+            "ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY",
+            "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY",
             "DATABASE_URL",
             "DECISION_DB_POOL_MAX",
             # W4-05: an on/off switch for the WX-12 loop, read in persistence.py; not outbound.

@@ -399,6 +399,9 @@ async def rehydrate_field_layer_from_db(
     ``required``: a lookup that could not be made raises ``ConnectionError``; None then means that
     the store answered and holds no such layer. A file missing on this host is then left to the
     reader, which names it unreadable instead of passing the day over.
+
+    A layer returned in place of a newer image that cannot be read says ``successor_unreadable``,
+    and so does every copy of it in memory, until the store names it for itself.
     """
     try:
         import db_persist
@@ -412,6 +415,7 @@ async def rehydrate_field_layer_from_db(
         if confirm_absence:
             extra["confirm_absence"] = True
         demand = {"required": True} if required else {}
+        stands_in = unreadable_signed_uri is not None
         asset = await db_persist.fetch_latest_asset(
             field_id, internal, date, tenant_id=tenant_id, **extra, **demand
         )
@@ -435,6 +439,7 @@ async def rehydrate_field_layer_from_db(
                 tenant_id=tenant_id,
                 unreadable_signed_uri=asset["cog_url"],
             )
+            stands_in = True
             if (
                 not asset
                 or not asset.get("cog_url")
@@ -479,6 +484,13 @@ async def rehydrate_field_layer_from_db(
         field_layers.setdefault(field_id, [])
         if layer_id not in field_layers[field_id]:
             field_layers[field_id].append(layer_id)
+        # The worker that made this image may hold it under a name of its own as well.
+        for key in field_layers[field_id]:
+            row = layers.get(key)
+            if row and row.get("cog_url") == asset["cog_url"]:
+                row.pop("successor_unreadable", None)
+                if stands_in:
+                    row["successor_unreadable"] = True
         return layers[layer_id]
     except ndvi_revision.NoReadyNativeAsset:
         raise
@@ -512,7 +524,7 @@ async def resolve_field_layer(
             return None
     mem = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
     audited = ndvi_revision.is_native_layer(mem)
-    if exact and mem is not None and not audited:
+    if exact and mem is not None and not audited and internal != "ndvi":
         return mem
 
     def forget_withdrawn(*, after=None):
@@ -571,7 +583,9 @@ async def resolve_field_layer(
                 row["asset_status"] = "stale"
 
     selected = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
-    if durable and ndvi_revision.is_native_layer(selected):
+    # An NDVI day held in memory only as a non-native layer is asked for as well: the store knows
+    # whether a signed version replaced it since, and whether that version can still be read.
+    if durable and (ndvi_revision.is_native_layer(selected) or (exact and internal == "ndvi")):
         # SQL ranked all persisted scenes after removing superseded/failed rows.
         # Its winner may be an independent scene or the last still-ready date.
         day = utc_day(durable.get("acquisition_date"))

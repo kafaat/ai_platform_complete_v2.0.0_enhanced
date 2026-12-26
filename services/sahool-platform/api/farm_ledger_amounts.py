@@ -357,6 +357,9 @@ class SeasonIncome:
     custody_review_pending: bool = False
     reversed_custody: bool = False
     as_of: date | None = None
+    measured_yield_kg: float | None = None
+    field_area_ha: float | None = None
+    field_area_source: str | None = None
 
     async def costs(self, conn, tenant, season):
         budget, actual = await ledger_core.fetch_budget_and_actual(
@@ -377,12 +380,14 @@ class SeasonIncome:
 
         if self.amount is None:
             return None
+        # Legacy report query arguments are not evidence of physical production.
+        # Only the sealed, immutable lot set can supply an actual unit-cost denominator.
         return compute_profitability(
             season_id,
             revenue=self.amount,
             cost_lines=actuals,
-            yield_quantity=yield_quantity,
-            unit=unit,
+            yield_quantity=self.measured_yield_kg,
+            unit="kg" if self.measured_yield_kg is not None else None,
             currency=self.currency,
         )
 
@@ -404,6 +409,24 @@ class SeasonIncome:
             "excluded_currencies": list(self.excluded_currencies),
             "custody_review_pending": self.custody_review_pending,
             "reversed_custody": self.reversed_custody,
+            "yield_evidence": {
+                "source": "sealed_harvest_lots" if self.measured_yield_kg is not None else None,
+                "quantity_kg": self.measured_yield_kg,
+            },
+        }
+
+    def profit_metadata(self, yield_quantity, unit):
+        """Disclose the legacy query inputs without ever using them as recorded evidence."""
+        return {
+            **self.metadata,
+            "yield_query_ignored": yield_quantity is not None or unit is not None,
+        }
+
+    def economic_metadata(self, area_ha, yield_quantity, unit):
+        return {
+            **self.profit_metadata(yield_quantity, unit),
+            "area_query_ignored": area_ha is not None,
+            "area_evidence": {"source": self.field_area_source, "area_ha": self.field_area_ha},
         }
 
 
@@ -456,12 +479,19 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     await require_server_farm_scope(conn, user)
     scope = await conn.fetchrow(
         """WITH scope AS (
-           SELECT f.farm_id,s.field_id,to_regclass('farm_ledger_entries') IS NOT NULL AS has_book, s.harvest_digest IS NOT NULL AS sealed
+           SELECT f.farm_id,s.field_id,to_regclass('farm_ledger_entries') IS NOT NULL AS has_book,
+                  s.harvest_digest IS NOT NULL AS sealed,
+                  CASE WHEN s.harvest_digest IS NOT NULL THEN (
+                    SELECT sum(l.quantity_kg) FROM harvest_lots l
+                     WHERE l.tenant_id=s.tenant_id AND l.season_id=s.season_id AND l.field_id=s.field_id
+                  ) END AS measured_yield_kg,
+                  CASE WHEN s.harvest_digest IS NOT NULL THEN s.harvest_field_area_ha
+                       ELSE f.area_ha END AS field_area_ha
              FROM seasons s JOIN fields f USING(tenant_id,field_id)
             WHERE s.tenant_id=$1::uuid AND s.season_id=$2
               AND (s.harvest_digest IS NULL OR s.harvest_farm_id=f.farm_id)
             UNION ALL
-           SELECT p.farm_id,NULL,to_regclass('farm_ledger_entries') IS NOT NULL,false
+           SELECT p.farm_id,NULL,to_regclass('farm_ledger_entries') IS NOT NULL,false,NULL::numeric,NULL::double precision
              FROM farm_season_projects p
             WHERE p.tenant_id=$1::uuid AND p.season_id=$2
               AND NOT EXISTS (SELECT 1 FROM seasons s WHERE s.tenant_id=p.tenant_id AND s.season_id=p.season_id)
@@ -519,6 +549,15 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     )
     # Existing manual reports must keep their historical coverage while unsealed.
     # A seal, however, commits the reviewer to resolving every custody sale.
+    measured = scope.get("measured_yield_kg")
+    # A seal without a finite, positive stored lot total cannot support a unit cost.
+    measured = (
+        float(measured) if measured is not None and isfinite(measured) and measured > 0 else None
+    )
+    # v333 freezes the full field area when a harvest is sealed. Do not recover a
+    # missing historical snapshot from today's geometry (or the harvested sub-area).
+    area = scope.get("field_area_ha")
+    area = float(area) if area is not None and isfinite(area) and area > 0 else None
     result = SeasonIncome(
         cur,
         excluded_currencies=tuple(
@@ -528,6 +567,13 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
         custody_review_pending=bool(pending),
         reversed_custody=bool(scope.get("reversed_custody")),
         as_of=as_of,
+        measured_yield_kg=measured,
+        field_area_ha=area,
+        field_area_source=(
+            ("sealed_harvest_field_area" if scope.get("sealed") else "current_field_area")
+            if area is not None
+            else None
+        ),
     )
     if pending and scope.get("sealed", True):
         return replace(result, reason="unpriced_custody")

@@ -39,6 +39,17 @@ double? seriesOf(FieldIndicatorsState s) => switch (s.series) {
 };
 
 void main() {
+  test('صورة لم تعتمدها raster-service لا تصير «آخر قيمة»', () {
+    final s = IndexSeries.fromJson('f1', 'ndvi', {
+      'points': [
+        {'datetime': '2026-10-01', 'mean': 0.62, 'quality_gate_passed': true},
+        {'datetime': '2026-10-06', 'mean': 0.21, 'quality_gate_passed': false},
+      ],
+    });
+    expect(s.points.length, 1);
+    expect(s.latest?.mean, 0.62);
+  });
+
   test('a slow response for field A never overwrites field B', () async {
     final gates = <String, Completer<void>>{
       'A': Completer<void>(),

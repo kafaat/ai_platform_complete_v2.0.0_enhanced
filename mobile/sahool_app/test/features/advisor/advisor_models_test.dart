@@ -48,6 +48,49 @@ void main() {
     expect(blocked.claims, isEmpty);
   });
 
+  test('withheld approvals are not pending, and survive encrypted-history serialization', () {
+    final r = AdvisorReply.fromJson({
+      ...chatReply(),
+      'approvals_withheld': {
+        'count': 2,
+        'reason': 'advice_receipt_unconfirmed',
+        'retryable': true,
+        'retry_with': 'new_idempotency_key',
+      },
+    });
+    expect(r.pendingApprovals, 0);
+    expect(r.approvalsWithheld?.notice, contains('لم تُتح للموافقة (2)'));
+    expect(r.approvalsWithheld?.notice, contains('طلب جديد'));
+    expect(
+      AdvisorReply.fromJson(r.toJson()).approvalsWithheld?.notice,
+      r.approvalsWithheld?.notice,
+    );
+  });
+
+  test('withheld approvals permit a new request only for a confirmed retry contract', () {
+    for (final reason in ['advice_not_verified', 'PRIVATE', 'constructor']) {
+      final r = AdvisorReply.fromJson({
+        ...chatReply(),
+        'approvals_withheld': {
+          'count': 1,
+          'reason': reason,
+          'retryable': true,
+          'retry_with': 'new_idempotency_key',
+        },
+      });
+      expect(r.approvalsWithheld?.notice, contains('لم تُتح للموافقة (1)'));
+      expect(r.approvalsWithheld?.notice, isNot(contains('طلب جديد')));
+      expect(r.approvalsWithheld?.notice, isNot(contains(reason)));
+    }
+    for (final count in [0, -1, '2', 1.5, true, null]) {
+      final r = AdvisorReply.fromJson({
+        ...chatReply(),
+        'approvals_withheld': {'count': count},
+      });
+      expect(r.approvalsWithheld, isNull);
+    }
+  });
+
   test('missing confidence stays null (never 0)', () {
     final json = chatReply()..remove('confidence');
     expect(AdvisorReply.fromJson(json).confidence, isNull);

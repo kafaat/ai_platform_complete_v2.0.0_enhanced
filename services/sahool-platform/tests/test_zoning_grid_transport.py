@@ -165,6 +165,7 @@ async def test_raster_reader_to_zoning_pack_keeps_real_affine_and_distinct_value
             "acquisition_date": DAY,
             "geometry_revision": 2,
             "valid_pixel_ratio": 1.0,
+            "cloud_pct": 0.0,
         }
         return layer_lookup.grid_from_cog(
             layer, index, DAY, grid, SimpleNamespace(to_gdal_path=str)
@@ -187,3 +188,49 @@ async def test_raster_reader_to_zoning_pack_keeps_real_affine_and_distinct_value
             "geometry_revision": 2,
             "transform": [0.01, 0, 44, 0, -0.01, 16],
         }
+
+
+@pytest.mark.asyncio
+async def test_no_zones_are_drawn_from_an_image_raster_refused(monkeypatch):
+    def refuse(index, payload):
+        payload["indicator_product"]["quality_gate_passed"] = index != "ndmi"
+
+    install(monkeypatch, change=refuse)
+    timeline, _ = await ctx._optional_imagery_timeline("wheat", "tenant", 30)
+    pack = zoning_evidence_context({"imagery_timeline": timeline})
+    assert "ndvi_grid" in pack and "ndmi_grid" not in pack
+    # And at the source, for every reader of the grid.
+    from api.raster_service_client import indicator_grid_from_payload
+
+    seen = {"real_data": True, "grid": GRID, "indicator_product": {"quality_gate_passed": True}}
+    assert indicator_grid_from_payload(seen)[0] == GRID
+    seen["indicator_product"]["quality_gate_passed"] = False
+    assert indicator_grid_from_payload(seen) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_the_spectral_state_takes_nothing_from_an_image_raster_refused(monkeypatch):
+    from api import canonical_spectral_state, raster_service_client
+
+    refused = set()
+
+    async def grid(field_id, *, tenant_id, index, date, timeout_s):
+        return {
+            "real_data": True,
+            "field_id": field_id,
+            "stats": {"mean": 0.4},
+            "date": DAY,
+            "indicator_product": {
+                "quality_gate_passed": index not in refused,
+                "provenance": {"scene_id": "S2-scene"},
+            },
+        }
+
+    monkeypatch.setattr(raster_service_client, "get_indicator_grid", grid)
+    state = await canonical_spectral_state._resolve_server_spectral("wheat", "tenant")
+    assert (state["ndvi"], state["ndmi"]) == (0.4, 0.4)
+    refused.add("ndmi")
+    state = await canonical_spectral_state._resolve_server_spectral("wheat", "tenant")
+    assert (state["ndvi"], state["ndmi"]) == (0.4, None)
+    refused.add("ndvi")
+    assert await canonical_spectral_state._resolve_server_spectral("wheat", "tenant") is None

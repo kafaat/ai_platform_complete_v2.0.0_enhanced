@@ -413,3 +413,41 @@ async def test_efficiency_rejects_reversed_period_before_database(wl_mod, monkey
         )
     assert exc.value.status_code == 422
     assert conn.fetch_sql is None
+
+
+def test_manual_input_cannot_claim_reserved_worker_provenance():
+    from api.water_ledger_compute import normalize_ledger_input
+
+    with pytest.raises(ValueError, match="auto:"):
+        normalize_ledger_input(
+            {
+                "ledger_date": "2026-06-22",
+                "decision": " auto:bootstrap_assumed_field_capacity ",
+                "depletion_mm": 15,
+                "confidence": 0.9,
+            }
+        )
+    assert (
+        normalize_ledger_input({"ledger_date": "2026-06-22", "decision": "manual note"})["decision"]
+        == "manual note"
+    )
+
+
+async def test_confidence_only_cannot_relabel_worker_balance(wl_mod, monkeypatch):
+    from fastapi import HTTPException
+
+    class Conn(_FakeConn):
+        async def fetchval(self, sql, *args):
+            return "worker" if "FROM water_ledger" in sql else 1
+
+    conn = Conn()
+    monkeypatch.setattr(wl_mod.platform_runtime, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(wl_mod, "tenant_connection", lambda user: _FakeTenantConn(conn))
+    with pytest.raises(HTTPException) as exc:
+        await wl_mod.upsert_water_ledger(
+            wl_mod.WaterLedgerUpsertRequest(ledger_date="2026-06-22", confidence=0.9),
+            field_id="fld-1",
+            user=_FakeUser(),
+        )
+    assert exc.value.status_code == 409
+    assert "INSERT INTO water_ledger" not in (conn.execute_sql or "")

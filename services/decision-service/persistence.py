@@ -26,6 +26,8 @@ from fractions import Fraction
 from typing import Any
 
 from shared import automatic_irrigation_run as automatic_run
+from shared.agronomy.numeric_validation import validate_finite_result
+from shared.field_runtime_cohesion import derive_success, measure_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -508,9 +510,45 @@ def decision_replay_mismatch(existing: Any, payload: Any) -> str | None:
     return None
 
 
+def _require_persisted_advice_receipt(carrier_key: str, *, tenant_id: str, payload: Any) -> None:
+    """Apply ADR-0055 before a direct persistence call can touch the database."""
+    from shared.ai.advice_audit_receipt import check_decision_receipt
+
+    check_decision_receipt(payload, carrier_key, tenant_id=tenant_id)
+
+
+def _stored_advice_refusal(advice_source: Any, *, tenant_id: str) -> dict[str, Any] | None:
+    """Why the decision as it is stored may not take its next step, or ``None`` (ADR-0055).
+
+    The receipt was checked when the record arrived. Since then its age limit may have passed or
+    a key been withdrawn, and a decision older than the check was never looked at. ``advice_source``
+    is ``to_jsonb`` of the ``decision_record`` row read in the caller's own transaction. The body
+    seal is not computed again: a trigger keeps the row's evidence as it arrived, and PostgreSQL
+    may write a number in another way than the platform did.
+
+    A verifier without its keys raises (503), so that nobody takes it for a verdict.
+    """
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused, check_stamped_receipt
+
+    record = _jsonish(advice_source)
+    try:
+        check_stamped_receipt(
+            record["decision_value"],
+            tenant_id=tenant_id,
+            field_id=record["field_id"],
+            beside={key: value for key, value in record.items() if key != "decision_value"},
+        )
+    except AdviceReceiptRefused as exc:
+        if exc.status_code >= 500:
+            raise
+        return {"status": "conflict", "reason": exc.reason}
+    return None
+
+
 async def persist_decision_record(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
+    _require_persisted_advice_receipt("decision_value", tenant_id=tenant_id, payload=payload)
     # WX-10.7: a candidate carries operational review state in dedicated columns (not jsonb).
     is_candidate = payload.stage == "candidate"
     review_state = "pending_approval" if is_candidate else None
@@ -661,6 +699,7 @@ async def persist_decision_record(
 async def persist_dispatch_decision(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
+    _require_persisted_advice_receipt("command", tenant_id=tenant_id, payload=payload)
     conn = await _connect()
     try:
         async with conn.transaction():
@@ -703,9 +742,180 @@ async def persist_dispatch_decision(
         await conn.close()
 
 
+_OUTCOME_OWNER_LABELS = {
+    "irrigation": ("recommended_irrigation_mm", "actual_irrigation_mm"),
+    "stress": ("predicted_stress_days", "observed_stress_days"),
+    "yield": ("expected_yield_t_ha", "actual_yield_t_ha"),
+    "water_budget": ("season_budget_mm", "actual_water_used_mm"),
+}
+
+
+def _owner_planned_label(document, label):
+    """Find the same first non-empty stored label (root, then breadth-first depth 2)."""
+    decoded = _jsonish(document)
+    level = [decoded] if isinstance(decoded, dict) else []
+    for _ in range(3):
+        nested = []
+        for node in level:
+            if node.get(label) is not None:
+                return node[label]
+            nested.extend(value for value in node.values() if isinstance(value, dict))
+        level = nested
+    return None
+
+
+def _same_outcome_label(a, b):
+    if a is None or b is None or isinstance(a, bool) or isinstance(b, bool):
+        return False
+    try:
+        a, b = float(a), float(b)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return math.isfinite(a) and math.isfinite(b) and abs(a - b) <= 1e-6
+
+
+def _owner_verified_outcome(parent, payload, provenance):
+    """Recompute comparisons, never trusting caller success, counts or status.
+
+    This binds planned numbers to the immutable tenant-owned head. Actual values
+    remain reported observations, not proof of their physical authenticity.
+    """
+    if parent is None or not parent["field_id"] or parent["field_id"] != payload.field_id:
+        return None
+    sources = provenance.get("planned_sources")
+    if not isinstance(sources, dict):
+        return None
+    planned, actual = {}, {}
+    for name, actual_name in _OUTCOME_OWNER_LABELS.values():
+        for document, numeric, key in (
+            (payload.planned, planned, name),
+            (payload.actual, actual, actual_name),
+        ):
+            value = document.get(key)
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            try:
+                value = float(value)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            if (
+                not math.isfinite(value)
+                or value < 0
+                or (key.endswith("stress_days") and not value.is_integer())
+            ):
+                return None
+            numeric[key] = value
+    for name, actual_name in _OUTCOME_OWNER_LABELS.values():
+        if actual_name not in actual:
+            continue
+        stored_value = _owner_planned_label(parent["decision_value"], name)
+        if name not in planned and stored_value is None:
+            continue  # no comparison is possible, and none was claimed
+        if sources.get(name) != "decision_record" or not _same_outcome_label(
+            stored_value, planned.get(name)
+        ):
+            return None
+        # A caller inside tolerance cannot shift the comparison threshold: use the head.
+        value = float(stored_value)
+        if value < 0 or (name.endswith("stress_days") and not value.is_integer()):
+            return None
+        planned[name] = value
+    try:
+        result = measure_outcome(planned, actual)
+        validate_finite_result(result)
+    except (ValueError, OverflowError, ZeroDivisionError):
+        return None
+    success = derive_success(result["metrics"])
+    return (result, success) if success is not None else None
+
+
+def _unsettle_outcome_metrics(metrics):
+    """Retain diagnostic comparisons, but never let them count as learning evidence."""
+    if isinstance(metrics.get("metrics"), list):
+        metrics["metrics"] = [
+            {
+                **item,
+                "comparison_status": item.get("status"),
+                "status": "needs_data",
+                "comparison_label_ar": item.get("label_ar"),
+                "label_ar": "مقارنة غير معتمدة: قيمة مخططة غير متحققة",
+            }
+            if isinstance(item, dict) and item.get("status") != "needs_data"
+            else item
+            for item in metrics["metrics"]
+        ]
+    metrics.update(n_evaluated=0, n_success=0, success_flags=[], data_completeness=0.0)
+
+
+def _historical_owner_outcome(canonical, parent, payload, provenance):
+    """A historical receipt is re-readable only with an older matching owner head."""
+    if (
+        provenance is None
+        or provenance.get("requested_decision_id") is None
+        or provenance.get("decision_link_status") != "linked"
+    ):
+        raise ValueError("outcome_replay_provenance_unavailable")
+    if (
+        canonical["decision_id"] != payload.decision_id
+        or canonical["field_id"] != payload.field_id
+        or canonical["region"] != payload.region
+    ):
+        raise ValueError("outcome_replay_scope_mismatch")
+    if (
+        parent is None
+        or not parent["field_id"]
+        or parent["field_id"] != canonical["field_id"]
+        or parent["created_at"] is None
+        or canonical["created_at"] is None
+        or parent["created_at"] > canonical["created_at"]
+    ):
+        raise ValueError("outcome_replay_provenance_unavailable")
+    historical_metrics = canonical["metrics"] if isinstance(canonical["metrics"], dict) else {}
+    metrics = measure_outcome({}, {})
+    metrics["historical_provenance"] = "unavailable"
+    return {
+        **canonical,
+        "historical_success": canonical["success"],
+        "historical_metrics": historical_metrics,
+        "success": None,
+        "metrics": metrics,
+        "planned_sources": None,
+        "decision_link_status": "unavailable",
+    }
+
+
 async def persist_outcome_record(
     *, tenant_id: str, payload: Any, outcome_id: str
 ) -> dict[str, Any]:
+    metrics = dict(payload.metrics or {})
+    # This marker is owner-created; never accept it from a caller.
+    metrics.pop("owner_direct_scope", None)
+    direct_scope = {
+        "decision_id": payload.decision_id,
+        "field_id": payload.field_id,
+        "region": payload.region,
+    }
+    success = None
+    provenance = metrics.get("outcome_provenance")
+    marked = isinstance(provenance, dict) and provenance.get("version") == 1
+    scope_keys = ("requested_decision_id", "field_id", "region", "decision_link_status")
+    if marked and (
+        not all(key in provenance for key in scope_keys)
+        or provenance["field_id"] != payload.field_id
+        or provenance["region"] != payload.region
+        or provenance["decision_link_status"] not in ("linked", "unlinked")
+        or (
+            provenance["requested_decision_id"] is not None
+            and provenance["requested_decision_id"] != payload.decision_id
+        )
+        or (
+            provenance["decision_link_status"] == "linked"
+            and provenance["requested_decision_id"] is None
+        )
+    ):
+        raise ValueError("outcome_replay_scope_mismatch")
     conn = await _connect()
     try:
         async with conn.transaction():
@@ -714,7 +924,40 @@ async def persist_outcome_record(
             content_digest = await _lookup_content_digest(
                 conn, tenant_id=tenant_id, decision_id=payload.decision_id
             )
-            inserted = await conn.fetchval(
+            parent = await conn.fetchrow(
+                "SELECT field_id, decision_value, created_at FROM decision_record "
+                "WHERE tenant_id=$1::uuid AND decision_id=$2",
+                tenant_id,
+                payload.decision_id,
+            )
+            if not marked:
+                # Old direct SoR clients have no attested source/scope. Store the observation,
+                # not an unverified settled learning label; mirror-only mode never reaches here.
+                _unsettle_outcome_metrics(metrics)
+                metrics["owner_label_verification"] = "unavailable"
+                metrics["owner_direct_scope"] = direct_scope
+                metrics.pop("outcome_provenance", None)
+            else:
+                computed = (
+                    _owner_verified_outcome(parent, payload, provenance)
+                    if provenance.get("settlement") == "settled"
+                    and provenance.get("decision_link_status") == "linked"
+                    and not provenance.get("unverified_metrics")
+                    else None
+                )
+                if computed is None:
+                    _unsettle_outcome_metrics(metrics)
+                    provenance = {
+                        **provenance,
+                        "owner_label_verification": "unverified",
+                        "settlement": "unverified",
+                    }
+                else:
+                    measured, success = computed
+                    metrics.update(measured)
+                    provenance = {**provenance, "owner_label_verification": "verified"}
+                metrics["outcome_provenance"] = provenance
+            inserted = await conn.fetchrow(
                 """
                 INSERT INTO outcome_record
                   (outcome_id, tenant_id, decision_id, field_id, region, planned, actual,
@@ -722,7 +965,7 @@ async def persist_outcome_record(
                 VALUES ($1, $2::uuid, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10, $11, $12)
                 ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
                 DO NOTHING
-                RETURNING outcome_id
+                RETURNING outcome_id, created_at
                 """,
                 outcome_id,
                 tenant_id,
@@ -731,19 +974,32 @@ async def persist_outcome_record(
                 payload.region,
                 _json(payload.planned),
                 _json(payload.actual),
-                _json(payload.metrics),
-                payload.success,
+                _json(metrics),
+                success,
                 payload.created_by,
                 payload.idempotency_key,
                 content_digest,
             )
             replayed = inserted is None
-            canonical_outcome_id = inserted
+            canonical_outcome_id = inserted["outcome_id"] if inserted is not None else None
+            canonical = {
+                "decision_id": payload.decision_id,
+                "outcome_id": canonical_outcome_id,
+                "created_at": inserted["created_at"] if inserted is not None else None,
+                "field_id": payload.field_id,
+                "region": payload.region,
+                "planned": payload.planned,
+                "actual": payload.actual,
+                "metrics": metrics,
+                "success": success,
+                "created_by": payload.created_by,
+            }
             if replayed:
                 if not payload.idempotency_key:
                     raise RuntimeError("outcome insert conflicted without idempotency identity")
                 existing = await conn.fetchrow(
-                    "SELECT outcome_id FROM outcome_record "
+                    "SELECT outcome_id, decision_id, field_id, region, planned, actual, "
+                    "metrics, success, created_by, created_at FROM outcome_record "
                     "WHERE tenant_id=$1::uuid AND idempotency_key=$2",
                     tenant_id,
                     payload.idempotency_key,
@@ -751,6 +1007,58 @@ async def persist_outcome_record(
                 if existing is None:
                     raise RuntimeError("outcome idempotency conflict row disappeared")
                 canonical_outcome_id = existing["outcome_id"]
+                canonical = {
+                    **dict(existing),
+                    **{key: _jsonish(existing[key]) for key in ("planned", "actual", "metrics")},
+                }
+                recorded = (
+                    canonical["metrics"].get("outcome_provenance")
+                    if isinstance(canonical["metrics"], dict)
+                    else None
+                )
+                recorded_marked = isinstance(recorded, dict) and recorded.get("version") == 1
+                recorded_direct = (
+                    canonical["metrics"].get("owner_direct_scope")
+                    if isinstance(canonical["metrics"], dict)
+                    else None
+                )
+                if recorded_direct is not None:
+                    if (
+                        marked
+                        or recorded is not None
+                        or recorded_direct != direct_scope
+                        or canonical["success"] is not None
+                        or canonical["metrics"].get("owner_label_verification") != "unavailable"
+                        or canonical["metrics"].get("n_evaluated") != 0
+                        or canonical["metrics"].get("n_success") != 0
+                        or canonical["metrics"].get("success_flags") != []
+                        or any(canonical[key] != value for key, value in direct_scope.items())
+                    ):
+                        raise ValueError("outcome_replay_scope_mismatch")
+                elif recorded is None:
+                    canonical = _historical_owner_outcome(
+                        canonical, parent, payload, provenance if marked else None
+                    )
+                else:
+                    if (
+                        not marked
+                        or not recorded_marked
+                        or not all(key in recorded for key in scope_keys)
+                    ):
+                        raise ValueError("outcome_replay_provenance_unavailable")
+                    if (
+                        any(
+                            key not in provenance or recorded[key] != provenance[key]
+                            for key in scope_keys
+                        )
+                        or canonical["field_id"] != recorded["field_id"]
+                        or canonical["region"] != recorded["region"]
+                        or (
+                            recorded["requested_decision_id"] is not None
+                            and canonical["decision_id"] != recorded["requested_decision_id"]
+                        )
+                    ):
+                        raise ValueError("outcome_replay_scope_mismatch")
             else:
                 await emit_outbox_event(
                     conn,
@@ -758,9 +1066,9 @@ async def persist_outcome_record(
                     event_type="OUTCOME_RECORDED",
                     aggregate_type="outcome_record",
                     aggregate_id=canonical_outcome_id,
-                    payload={"decision_id": payload.decision_id, "success": payload.success},
+                    payload={"decision_id": payload.decision_id, "success": success},
                 )
-        return {"outcome_id": canonical_outcome_id, "replayed": replayed}
+        return {"outcome_id": canonical_outcome_id, "replayed": replayed, "outcome": canonical}
     finally:
         await conn.close()
 
@@ -1628,12 +1936,19 @@ async def review_decision(
             # separation-of-duties switch says. It touches no other decision.
             if action == "approve":
                 sealed = await conn.fetchrow(
-                    "SELECT created_by, decision_value FROM decision_record "
+                    "SELECT created_by, decision_value, to_jsonb(d) AS advice_source "
+                    "FROM decision_record d "
                     "WHERE decision_id = $1 AND tenant_id = $2::uuid AND stage = 'candidate'",
                     decision_id,
                     tenant_id,
                 )
-                refusal = sealed and automatic_approval_refusal(
+                # A candidate committed after this statement would be seen by the update below:
+                # approved without either check. What was not read here is not approved here.
+                if sealed is None:
+                    return {"status": "not_found"}
+                if refused := _stored_advice_refusal(sealed["advice_source"], tenant_id=tenant_id):
+                    return refused
+                refusal = automatic_approval_refusal(
                     sealed["decision_value"],
                     creator=sealed["created_by"],
                     reviewer=reviewed_by,
@@ -2894,7 +3209,8 @@ async def create_execution_plan(
                 """
                 SELECT d.decision_id, d.tenant_id, d.review_state, d.candidate_lineage_id, d.field_id,
                        d.decision_type, d.decision_value, d.decision_value_digest,
-                       r.review_id, r.new_state, r.approved_decision_value_digest
+                       r.review_id, r.new_state, r.approved_decision_value_digest,
+                       to_jsonb(d) AS advice_source
                   FROM decision_record d
                   JOIN decision_reviews r
                     ON r.tenant_id=d.tenant_id AND r.decision_id=d.decision_id
@@ -2941,6 +3257,8 @@ async def create_execution_plan(
                 return {"status": "conflict", "reason": "decision_version_unbound"}
             if approved != source["decision_value_digest"]:
                 return {"status": "conflict", "reason": "decision_version_mismatch"}
+            if refused := _stored_advice_refusal(source["advice_source"], tenant_id=tenant_id):
+                return refused
             violation = _plan_operation_violation(source, operation_type, payload)
             if violation:
                 return {"status": "conflict", "reason": violation}
@@ -3257,7 +3575,8 @@ async def authorize_dispatch(
                 """
                 SELECT p.execution_plan_id, p.decision_id, p.review_id,
                        p.candidate_lineage_id, p.status AS plan_state, p.planned_end,
-                       d.review_state, r.new_state, r.reviewed_by
+                       d.review_state, r.new_state, r.reviewed_by,
+                       to_jsonb(d) AS advice_source
                   FROM decision_execution_plans p
                   JOIN decision_record d
                     ON d.tenant_id=p.tenant_id AND d.decision_id=p.decision_id
@@ -3283,6 +3602,8 @@ async def authorize_dispatch(
                 return {"status": "conflict", "reason": "candidate_lineage_mismatch"}
             if _plan_expired(source.get("planned_end"), datetime.now(UTC)):
                 return {"status": "conflict", "reason": "plan_expired"}
+            if refused := _stored_advice_refusal(source["advice_source"], tenant_id=tenant_id):
+                return refused
             # Separation of duties: the reviewer who approved the decision may not authorize it.
             if separation_of_duties_violation(source.get("reviewed_by"), authorized_by):
                 return {"status": "forbidden", "reason": "separation_of_duties_violation"}
@@ -3631,6 +3952,11 @@ def _opens_water(layers: list[dict[str, Any]]) -> bool:
 
     commands = _layer_values(layers, ("command", "cmd"))
     return not commands or not all(is_safe_direction(c) for c in commands)
+
+
+def _acts(target_type: str, layers: list[dict[str, Any]]) -> bool:
+    """Everything but a device's CLOSE, which must never wait for the state of some advice."""
+    return target_type != "equipment" or _opens_water(layers)
 
 
 def _execution_request_max_age_s() -> float:
@@ -4176,7 +4502,8 @@ async def create_execution_request(
                 """SELECT a.dispatch_authorization_id,a.execution_plan_id,a.decision_id,a.status,
                           p.status AS plan_state,d.review_state,d.field_id AS decision_field_id,
                           p.operation_type AS plan_operation_type,p.target_zone_ids,
-                          p.required_resources,p.constraints,p.planned_start,p.planned_end
+                          p.required_resources,p.constraints,p.planned_start,p.planned_end,
+                          to_jsonb(d) AS advice_source
                      FROM decision_dispatch_authorizations a
                      JOIN decision_execution_plans p ON p.tenant_id=a.tenant_id AND p.execution_plan_id=a.execution_plan_id
                      JOIN decision_record d ON d.tenant_id=a.tenant_id AND d.decision_id=a.decision_id
@@ -4206,6 +4533,10 @@ async def create_execution_request(
                 return {"status": "conflict", "reason": violation}
             run_opening = None
             layers = _command_layers(payload.command_payload)
+            if _acts(payload.target_type, layers) and (
+                refused := _stored_advice_refusal(auth["advice_source"], tenant_id=tenant_id)
+            ):
+                return refused
             if normalize_operation_type(
                 auth["plan_operation_type"]
             ) == automatic_run.OPERATION and _opens_water(layers):
@@ -4559,7 +4890,11 @@ async def claim_execution_request(
                 if run_over and not prior:
                     return {"status": "conflict", "reason": run_over}
             plan = await conn.fetchrow(
-                "SELECT planned_start, planned_end FROM decision_execution_plans WHERE tenant_id=$1::uuid AND execution_plan_id=$2",
+                """SELECT p.planned_start, p.planned_end, to_jsonb(d) AS advice_source
+                     FROM decision_execution_plans p
+                     JOIN decision_record d
+                       ON d.tenant_id=p.tenant_id AND d.decision_id=p.decision_id
+                    WHERE p.tenant_id=$1::uuid AND p.execution_plan_id=$2""",
                 tenant_id,
                 request["execution_plan_id"],
             )
@@ -4569,6 +4904,11 @@ async def claim_execution_request(
                 return {"status": "conflict", "reason": "plan_expired"}
             if _plan_not_started(plan["planned_start"], now):
                 return {"status": "conflict", "reason": "plan_not_started"}
+            if _acts(request["target_type"], _command_layers(request["command_payload"])):
+                refused = _stored_advice_refusal(plan["advice_source"], tenant_id=tenant_id)
+                if refused and not prior:
+                    return refused
+                run_over = run_over or (refused and refused["reason"])
             # What the adapter must know and cannot: a CLOSE asked for later, and how much of the
             # plan's window is left. A duration that fitted when the request was created need not
             # fit any more; seconds left, not a time, so that its clock does not matter.

@@ -488,7 +488,7 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     if (row["field_id"] or None) != (field_id or None) or (row["entity_type"], entity_id) != entity:
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
     contract.require_validated(row["validation_status"])
-    return contract.stamp(
+    return contract.signed_stamp(
         event_id=row["event_id"],
         tenant_id=row["tenant_id"],
         field_id=field_id,

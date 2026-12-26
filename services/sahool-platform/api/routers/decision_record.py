@@ -35,7 +35,13 @@ from pydantic import BaseModel, Field
 
 from api import farm_scope
 from api.api_models import DecisionRecordRequest
+from api.decision_lineage import (
+    decision_is_executable as _decision_is_executable,
+)
 from api.decision_lineage import ensure_decision_id, lineage_stage
+from api.decision_lineage import (
+    replayed_decision_matches as _replayed_decision_matches,
+)
 from api.decision_service_client import (
     AdviceChecked,
     bind_cited_advice,
@@ -48,14 +54,28 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
-from api.outcome_measurement import derive_success as _derive_success
-from api.outcome_measurement import measure_outcome
+from api.outcome_measurement import (
+    OutcomeReplayScopeError,
+    group_outcomes_by_decision,
+    prepare_outcome_payload,
+    require_same_outcome_scope,
+)
+from api.outcome_measurement import (
+    historical_replay_view as _historical_replay_view,
+)
+from api.outcome_measurement import (
+    outcome_provenance_view as _outcome_provenance_view,
+)
+from api.outcome_measurement import (
+    shape_outcome_row as _shape_outcome_row,
+)
 from api.platform_runtime import (
     _db_unavailable,
     _emit_domain_event,
     require_permission,
     tenant_connection,
 )
+from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -89,10 +109,6 @@ async def _mirror_to_decision_service(fn, payload: dict, *, tenant_id: str, labe
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
-# حالات الحَوكمة التي تُقِرّ التوزيع (مطابِقة لـcoordinator/decision_dispatch). أيّ حالة
-# أخرى (not_evaluated/error/مجهولة) ⇒ القرار استشاريّ فقط (fail-closed، لا موافقة مُختلقة).
-_GOVERNANCE_APPROVED_STATES = frozenset({"approved", "passed", "cleared", "ok"})
-
 # مصدر الملكيّة الموثوق (جدول fields عبر دالّة SECURITY DEFINER). نقرؤه محليّاً —
 # لا نعبر استيراداً بين الخدمات (نمط raster-service/db_persist محفوظ، لا مشترك).
 DATABASE_URL = os.getenv("DATABASE_URL", "")
@@ -104,27 +120,6 @@ def _auto_persist_enabled() -> bool:
     العلم يحكم القرارات الاستشاريّة فقط؛ القرار **القابل للتنفيذ** يُدام دائماً
     (إلزاميّ، fail-closed) بغضّ النظر عن العلم — auditability غير قابلة للتفاوض."""
     return os.getenv("SAHOOL_AUTO_PERSIST_DECISIONS", "").strip().lower() in _TRUTHY
-
-
-def _decision_is_executable(decision_value: dict, executable: bool | None) -> bool:
-    """هل القرار قابل للتنفيذ؟ (executable = actionable AND governance_permits_dispatch).
-
-    يُؤخذ من المُمرَّر صراحةً (executable) إن وُجد، وإلّا يُستنبَط من decision_value
-    (مفتاح executable الصريح، أو actionable مع governance.status موافِقة). fail-closed:
-    أيّ غموض ⇒ يُعامَل القرار كاستشاريّ في تحديد الإلزاميّة، لكنّ كلّ ما هو executable
-    يقيناً يُحجَز للإدامة الإلزاميّة (لا يُتصرَّف به بلا سجلّ دائم)."""
-    if executable is not None:
-        return bool(executable)
-    if not isinstance(decision_value, dict):
-        return False
-    if isinstance(decision_value.get("executable"), bool):
-        return decision_value["executable"]
-    gov = decision_value.get("governance")
-    status = ""
-    if isinstance(gov, dict):
-        status = str(gov.get("status", "")).strip().lower()
-    actionable = bool(decision_value.get("actionable"))
-    return actionable and status in _GOVERNANCE_APPROVED_STATES
 
 
 class OwnerLookupUnavailable(Exception):
@@ -189,28 +184,8 @@ _REPLAY_CONFLICT_DETAIL = "decision_id_payload_mismatch: القرار مُسجَ
 
 async def stored_decision(conn, decision_id: str):
     """The stored decision this tenant may see (RLS): the one reader behind every replay check."""
-    sql = "SELECT field_id, decision_type, stage, decision_value FROM decision_record "
+    sql = "SELECT field_id, decision_type, stage, decision_value, created_at FROM decision_record "
     return await conn.fetchrow(sql + "WHERE decision_id = $1", decision_id)
-
-
-def _replayed_decision_matches(
-    stored, *, decision_value: dict, field_id: str | None, decision_type: str, stage: str
-) -> bool:
-    """إعادةٌ على `decision_id` قائم صادقةٌ فقط إن كانت **السجلَّ نفسَه** (نقيّ).
-
-    كان `ON CONFLICT DO NOTHING` يُسقِط المحتوى الجديد بصمت ثمّ يُعلن الإدامة؛ الآن يُقارَن
-    المحفوظ (مرئيّاً للمستأجِر عبر RLS) بالمُرسَل، وأيُّ اختلاف ⇒ 409 لا نجاح."""
-    if stored is None:  # غير مرئيّ لهذا المستأجِر ⇒ ليس سجلَّه
-        return False
-    value = stored["decision_value"]
-    if isinstance(value, str):
-        value = _json.loads(value)
-    return (
-        value == _json.loads(_json.dumps(decision_value))
-        and (stored["field_id"] or None) == (field_id or None)
-        and stored["decision_type"] == decision_type
-        and stored["stage"] == stage
-    )
 
 
 async def persist_decision_if_enabled(
@@ -341,30 +316,6 @@ def _shape_decision_row(row) -> dict:
     }
 
 
-def _shape_outcome_row(row) -> dict:
-    """يحوّل صفّ outcome_record إلى dict عرض — يفكّ JSONB ويُنسّق الوقت (نقيّ)."""
-
-    def _loads(v):
-        if v is None:
-            return None
-        return _json.loads(v) if isinstance(v, str) else v
-
-    created = row["created_at"]
-    return {
-        "outcome_id": row["outcome_id"],
-        "decision_id": row["decision_id"],
-        "field_id": row["field_id"],
-        "region": row["region"],
-        "stage": row["stage"],
-        "planned": _loads(row["planned"]),
-        "actual": _loads(row["actual"]),
-        "metrics": _loads(row["metrics"]),
-        "success": row["success"],
-        "created_by": row["created_by"],
-        "created_at": created.isoformat() if created is not None else None,
-    }
-
-
 @router.post("/api/v1/decision/record")
 async def record_decision(
     req: DecisionRecordRequest,
@@ -478,20 +429,20 @@ async def record_decision(
 
 
 class OutcomePlannedIn(BaseModel):
-    recommended_irrigation_mm: float | None = None
+    recommended_irrigation_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     predicted_stress_days: int | None = Field(default=None, ge=0)
-    expected_yield_t_ha: float | None = None
-    season_budget_mm: float | None = None
+    expected_yield_t_ha: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    season_budget_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class OutcomeActualIn(BaseModel):
-    actual_irrigation_mm: float | None = None
+    actual_irrigation_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     observed_stress_days: int | None = Field(default=None, ge=0)
-    actual_yield_t_ha: float | None = None
-    actual_water_used_mm: float | None = None
+    actual_yield_t_ha: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    actual_water_used_mm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
-class OutcomeRecordRequest(BaseModel):
+class OutcomeRecordRequest(FiniteNumericInput):
     """مدخلات إدامة نتيجة قرار: المُخطَّط + المرصود، مربوطان بـdecision_id (نَسَب).
 
     `decision_id` يربط القياس بالقرار المُدام (إن وُجد) — وإن غاب يُسَكّ (قياس مستقلّ).
@@ -505,83 +456,140 @@ class OutcomeRecordRequest(BaseModel):
     idempotency_key: str | None = None  # لاتكرار: إعادة POST بنفس المفتاح لا تُكرّر العيّنة
 
 
+def _require_same_outcome_scope(canonical, expected, stored=None):
+    try:
+        return require_same_outcome_scope(canonical, expected, stored)
+    except OutcomeReplayScopeError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
+
 @router.post("/api/v1/outcome/record")
 async def record_outcome(
     req: OutcomeRecordRequest,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ) -> dict:
-    """يقيس نتيجة قرار (نقيّاً) **ثمّ** يُدِيمها في outcome_record مربوطةً بـdecision_id.
+    """Persist measured outcomes and their outbox event; retry returns the original receipt.
 
-    يُغلق P0-1 (إدامة النتيجة): يجعل أثر القرار يتراكم كدليل ميدانيّ — الأساس الذي يبني
-    عليه evidence_registry لاحقاً. + حدث OUTCOME_MEASURED. 503 عند تعذّر القاعدة. مسار
-    كتابة (يتطلّب Postgres). الصدق: القياس نقيّ (measure_outcome)؛ success الناقص ⇒ NULL.
-
-    لاتكرار (cluster-safe عبر القاعدة): مع idempotency_key، إعادة POST لا تُدرِج عيّنة
-    ثانية (ON CONFLICT) — فلا يتضخّم sample_count الذي يحرس عتبة field_verified (سلامة
-    حلقة التعلّم). الإعادة تُعيد القياس القائم (replayed=true) بلا حدث جديد.
+    Unknown/unverified labels never settle learning; the tenant's owner is authoritative.
     """
-    planned = req.planned.model_dump()
-    metrics = measure_outcome(planned, req.actual.model_dump())
-    success = _derive_success(metrics["metrics"])
+    planned, actual = req.planned.model_dump(), req.actual.model_dump()
+    requested_id = bool((req.decision_id or "").strip())
     did = ensure_decision_id(req.decision_id)
     outcome_id = "out_" + _uuid.uuid4().hex[:16]
-    lineage = lineage_stage(did, "outcome", field_id=req.field_id, region=req.region)
     service_payload = {
         "outcome_id": outcome_id,
         "decision_id": did,
         "field_id": req.field_id,
         "region": req.region,
-        "planned": req.planned.model_dump(),
-        "actual": req.actual.model_dump(),
-        "metrics": metrics,
-        "success": success,
+        "planned": planned,
+        "actual": actual,
         "created_by": str(user.user_id),
         "idempotency_key": req.idempotency_key,
     }
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
-        await farm_scope.refuse_ungranted_write(user, req.decision_id and did, req.field_id)
+        await farm_scope.refuse_ungranted_write(user, did if requested_id else None, req.field_id)
+        stored = None
+        if requested_id:
+            # The decision-service is the sole source of the planned label after cutover.
+            # Read its immutable decision head; never reconcile against the platform mirror.
+            path = f"/v1/decisions/{quote(did, safe='')}/lineage"
+            owner = await read_decision_owner(path, user, {"limit": 1}, decision_id=did)
+            if "decision" not in owner:
+                raise HTTPException(503, "authoritative decision head unavailable")
+            stored = owner["decision"]
+            if stored is not None and (
+                not isinstance(stored, dict) or stored.get("decision_id") != did
+            ):
+                raise HTTPException(503, "authoritative decision head identity mismatch")
+            if stored is None and not req.field_id:
+                raise HTTPException(404, "decision not found")
+        try:
+            planned, planned_sources = reconcile_planned_with_decision(
+                stored=stored, client_planned=planned, field_id=req.field_id
+            )
+        except OutcomeLabelConflict as e:
+            raise HTTPException(status_code=422, detail=e.detail) from e
+        service_payload = prepare_outcome_payload(
+            service_payload, stored, planned, planned_sources, requested_id
+        )
+        metrics, success = service_payload["metrics"], service_payload["success"]
         service_result = await _mirror_outcome_to_service(
             service_payload, tenant_id=str(user.tenant_id)
         )
+        canonical_outcome_id = service_result.get("outcome_id")
+        replayed = service_result.get("replayed") is True
+        reply_decision_id = service_result.get("decision_id")
+        if (
+            replayed
+            and service_result.get("authoritative") is True
+            and (
+                service_result.get("persisted") is True
+                and service_result.get("tenant_id") == str(user.tenant_id)
+                and reply_decision_id != did
+            )
+        ):
+            if requested_id or not isinstance(reply_decision_id, str) or not reply_decision_id:
+                raise HTTPException(409, "idempotency_key_in_use")
+            # A measurement without an explicit decision ID minted a fresh ID on this retry.
+            # The idempotency key names the original unlinked measurement, not a new decision.
+            did = reply_decision_id
         if not owner_write_confirmed(service_result, decision_id=did, tenant=str(user.tenant_id)):
             raise HTTPException(503, "decision-service لم يثبت كتابة النتيجة السلطوية")
-        canonical_outcome_id = service_result.get("outcome_id")
         if not canonical_outcome_id:
             raise HTTPException(status_code=503, detail="decision-service لم يُعد outcome_id")
-        if service_result.get("replayed"):
+        canonical = service_result.get("outcome")
+        if not isinstance(canonical, dict) or (
+            canonical.get("decision_id") != did
+            or canonical.get("outcome_id") != canonical_outcome_id
+            or not isinstance(canonical.get("metrics"), dict)
+            or "success" not in canonical
+        ):
+            raise HTTPException(503, "authoritative outcome receipt unavailable")
+        if replayed and canonical.get("field_id"):
+            seen = await farm_scope.visible_fields(user, [canonical["field_id"]])
+            if seen is not None and canonical["field_id"] not in seen:
+                raise HTTPException(409, "idempotency_key_in_use")
+        historical = _require_same_outcome_scope(canonical, metrics["outcome_provenance"], stored)
+        if historical and not replayed:
+            raise HTTPException(503, "authoritative outcome receipt unavailable")
+        if replayed and metrics["outcome_provenance"]["decision_link_status"] == "linked":
             await farm_scope.refuse_hidden_replay(user, canonical_outcome_id)
+        if historical:
+            canonical = _historical_replay_view(canonical)
+        # Never echo locally calculated metrics in place of the authoritative receipt.
         return {
-            "outcome_id": canonical_outcome_id,
-            "decision_id": did,
-            "lineage": lineage,
-            "metrics": metrics,
-            "success": success,
+            **canonical,
+            **_outcome_provenance_view(canonical["metrics"]),
+            "lineage": lineage_stage(
+                did, "outcome", field_id=canonical.get("field_id"), region=canonical.get("region")
+            ),
             "persisted": True,
             "authoritative_store": "decision-service",
-            "replayed": bool(service_result.get("replayed", False)),
-            "recorded_by": str(user.user_id),
+            "replayed": replayed,
+            "recorded_by": canonical.get("created_by"),
         }
     try:
         async with tenant_connection(user) as conn:
             assert_platform_may_write_decision_sor("outcome_record")
             stored = await farm_scope.decision_of_outcome(
-                conn, user, req.decision_id and did, req.field_id
+                conn, user, did if requested_id else None, req.field_id
             )
-            if req.decision_id:
-                # F4: «المُخطَّط» تسميةُ تعلّم — يُقرأ من القرار المُدام، ومخالفةُ العميل له 422.
-                try:
-                    planned, planned_sources = reconcile_planned_with_decision(
-                        stored=dict(stored) if stored is not None else None,
-                        client_planned=planned,
-                        field_id=req.field_id,
-                    )
-                except OutcomeLabelConflict as e:
-                    raise HTTPException(status_code=422, detail=e.detail) from e
-                metrics = measure_outcome(planned, req.actual.model_dump())
-                success = _derive_success(metrics["metrics"])
-                service_payload.update(planned=planned, metrics=metrics, success=success)
-                service_payload["planned_sources"] = planned_sources
+            try:
+                planned, planned_sources = reconcile_planned_with_decision(
+                    stored=dict(stored) if stored is not None else None,
+                    client_planned=planned,
+                    field_id=req.field_id,
+                )
+            except OutcomeLabelConflict as e:
+                raise HTTPException(status_code=422, detail=e.detail) from e
+            service_payload = prepare_outcome_payload(
+                service_payload, stored, planned, planned_sources, requested_id
+            )
+            metrics, success = service_payload["metrics"], service_payload["success"]
+            lineage = lineage_stage(
+                did, "outcome", field_id=service_payload["field_id"], region=req.region
+            )
             inserted = await conn.fetchval(
                 """INSERT INTO outcome_record
                     (outcome_id, tenant_id, decision_id, field_id, region,
@@ -595,11 +603,11 @@ async def record_outcome(
                 outcome_id,
                 str(user.tenant_id),
                 did,
-                req.field_id,
+                service_payload["field_id"],
                 req.region,
                 lineage["stage"],
                 _json.dumps(planned),
-                _json.dumps(req.actual.model_dump()),
+                _json.dumps(actual),
                 _json.dumps(metrics),
                 success,
                 str(user.user_id),
@@ -614,6 +622,11 @@ async def record_outcome(
                 )
                 if existing is not None:
                     out = _shape_outcome_row(existing)
+                    historical = _require_same_outcome_scope(
+                        out, metrics["outcome_provenance"], stored
+                    )
+                    if historical:
+                        out = _historical_replay_view(out)
                     out["lineage"] = lineage_stage(
                         out["decision_id"],
                         "outcome",
@@ -629,7 +642,7 @@ async def record_outcome(
                 "OUTCOME_MEASURED",
                 "outcome_record",
                 outcome_id,
-                {"decision_id": did, "field_id": req.field_id, "success": success},
+                {"decision_id": did, "field_id": service_payload["field_id"], "success": success},
                 critical=True,  # نتيجة القرار (سلسلة النَّسَب) — fail-closed
             )
     except HTTPException:
@@ -654,7 +667,7 @@ async def record_outcome(
         "authoritative_store": "sahool-platform",
         "replayed": False,
         "recorded_by": str(user.user_id),
-        "planned_sources": service_payload.get("planned_sources"),
+        **_outcome_provenance_view(metrics),
     }
 
 
@@ -740,22 +753,7 @@ async def list_decision_records(
 
 
 def _group_outcomes_by_decision(decision_ids, orows):
-    """يجمع نتائج الحقل تحت قراراتها بمطابقة decision_id (نقيّ، لا قاعدة).
-
-    يعيد (grouped, orphans): grouped قاموس {decision_id: [نتائج مُشكَّلة]}، وorphans
-    قائمة النتائج التي لا قرار مُدام لها (decision_id خارج المُمرَّر) — تُكشَف لا تُخفى.
-    """
-    known = set(decision_ids)
-    grouped: dict = {did: [] for did in known}
-    orphans: list = []
-    for r in orows:
-        shaped = _shape_outcome_row(r)
-        did = shaped["decision_id"]
-        if did in known:
-            grouped[did].append(shaped)
-        else:
-            orphans.append(shaped)
-    return grouped, orphans
+    return group_outcomes_by_decision(decision_ids, orows)
 
 
 @router.get("/api/v1/field/{field_id}/lineage")

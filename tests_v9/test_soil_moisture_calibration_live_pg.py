@@ -48,7 +48,13 @@ pytestmark.append(
 )
 TZ = "Asia/Aden"
 LEDGER_DAY = date(2026, 12, 21)
-ZONE = {"field_capacity": 0.30, "wilting_point": 0.15, "taw_mm": 90.0, "raw_mm": 45.0}
+ZONE = {
+    "field_capacity": 0.30,
+    "wilting_point": 0.15,
+    "taw_mm": 90.0,
+    "raw_mm": 45.0,
+    "root_depth_m": 0.6,
+}
 
 
 def _module():
@@ -176,7 +182,7 @@ async def _seed(
     )
 
 
-async def _prior(tenant, field, dsn=None):
+async def _prior(tenant, field, dsn=None, *, zone=None):
     app = await asyncpg.connect(dsn or APP)
     try:
         async with app.transaction():
@@ -187,13 +193,13 @@ async def _prior(tenant, field, dsn=None):
                 field_id=field,
                 ledger_date=LEDGER_DAY,
                 ledger_tz=TZ,
-                zone=ZONE,
+                zone=ZONE if zone is None else zone,
             )
     finally:
         await app.close()
 
 
-def _case(**seed):
+def _case(*, zone=None, **seed):
     async def run():
         tenant, field = str(uuid.uuid4()), f"f-{uuid.uuid4().hex[:10]}"
         admin = await asyncpg.connect(ADMIN)
@@ -201,7 +207,7 @@ def _case(**seed):
             await _seed(admin, tenant, field, **seed)
         finally:
             await admin.close()
-        return await _prior(tenant, field)
+        return await _prior(tenant, field, zone=zone)
 
     return asyncio.run(run())
 
@@ -210,6 +216,22 @@ def test_yesterdays_reading_under_an_approved_calibration_is_the_prior_depletion
     dr, trace = _case(observed_at="2026-12-20T18:00:00+03:00")
     assert dr == 57.0 and trace["used"] and trace["raw_vwc_pct"] == 25.0
     assert trace["corrected_vwc_pct"] == 20.5 and trace["uncertainty_mm"] == 10.2
+
+
+def test_a_live_owner_probe_straddling_the_active_root_zone_is_not_anchored():
+    dr, trace = _case(
+        observed_at="2026-12-20T18:00:00+03:00",
+        zone={**ZONE, "root_depth_m": 0.2, "taw_mm": 30.0, "raw_mm": 15.0},
+    )
+    assert dr is None and trace["reason"] == "reading_outside_root_zone"
+
+
+def test_an_owner_calibration_with_scalar_source_id_is_not_applied():
+    dr, trace = _case(
+        observed_at="2026-12-20T18:00:00+03:00",
+        payload={"source_ids": "other-probe-7"},
+    )
+    assert dr is None and trace["reason"] == "calibration_source_ids_invalid"
 
 
 def test_a_draft_calibration_gives_nothing():
@@ -1077,7 +1099,7 @@ async def test_rain_nobody_recorded_is_named_beside_the_anchor(row, unknown):
             await live.row(**row)
         dr, trace = await live.prior()
         assert dr == 57.0
-        start = f"calibrated_start:57.0:10.2:{trace['observation_id']}:"
+        start = f"calibrated_start:57.0:10.2:{trace['observation_id']}@{trace['calibration_id']}:"
         start += trace["day_notes"][0].split(":", 4)[4]
         assert datetime.fromisoformat(start.split(":", 4)[4]) == _at("18:00")
         assert trace["day_notes"] == [start] + ["calibrated_day_rain_unknown"] * unknown

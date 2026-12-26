@@ -199,6 +199,9 @@ def test_clip_index_bounds_and_grid():
         "source_format": "sentinel2_l2a",
         "bounds_4326": bounds,
         "valid_pixel_ratio": n_finite / out.size,
+        # The clip is half of the scene; the field itself is wholly covered.
+        "field_coverage": {"valid_pixel_ratio": 1.0},
+        "cloud_pct": 0.0,
     }
     main._field_layers.setdefault("field_001", []).append("layer_test")
 

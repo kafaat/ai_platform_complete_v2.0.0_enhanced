@@ -6,7 +6,7 @@
 //   answer_ar · message · generation_status · mode · evidence_sources[{key,label_ar,
 //   available,count}] · evidence_ids · confidence · confidence_calibrated ·
 //   confidence_basis · advisory_validation{status,claims[{path,value}]} ·
-//   ai_context_pack_readiness{warnings} · pending_approvals · advisory{limitations,
+//   ai_context_pack_readiness{warnings} · pending_approvals · approvals_withheld · advisory{limitations,
 //   requires_human_review,evidence_missing} · generation_provider/generation_model
 //   (حين يُعرَض فقط) · annotations{rag[{chunk_id,publisher,source_uri,source_revision,
 //   page,section}],unverified_seed_references[]} · rag_available ·
@@ -285,6 +285,65 @@ const Map<String, String> kRagReasonLabels = {
   'rag_corpus_uninitialized': 'لم تُفهرس قاعدة المراجع بعد',
 };
 
+/// A held proposal is not a pending approval. The server alone confirms retry.
+class WithheldApprovals {
+  const WithheldApprovals._(this.count, this.reason, this.retryable);
+
+  final int count;
+  final String? reason;
+  final bool retryable;
+
+  static const _reasons = {
+    'advice_receipt_not_persisted': 'لم يتأكّد حفظ سجلّ الاستشارة.',
+    'advice_receipt_unconfirmed': 'لم يتأكّد حفظ سجلّ الاستشارة.',
+    'advice_receipt_field_mismatch':
+        'لم يُتحقّق من ارتباط سجلّ الاستشارة بالحقل المطلوب.',
+    'advice_receipt_field_required':
+        'لم يُتحقّق من ارتباط سجلّ الاستشارة بالحقل المطلوب.',
+    'advice_not_verified': 'لم تُعتمد الاستشارة للتحويل إلى إجراء.',
+    'approval_not_persisted': 'لم يتأكّد حفظ طلب الموافقة.',
+    'approval_write_unconfirmed': 'لم يتأكّد حفظ طلب الموافقة.',
+  };
+  static const _retryableReasons = {
+    'advice_receipt_not_persisted',
+    'advice_receipt_unconfirmed',
+    'approval_not_persisted',
+    'approval_write_unconfirmed',
+  };
+
+  static WithheldApprovals? fromJson(Object? value) {
+    final json = _map(value);
+    final count = json?['count'];
+    if (count is! int || count <= 0 || count > 9007199254740991) return null;
+    final rawReason = json?['reason'];
+    final reason = rawReason is String && _reasons.containsKey(rawReason)
+        ? rawReason
+        : null;
+    return WithheldApprovals._(
+      count,
+      reason,
+      _retryableReasons.contains(reason) &&
+          json?['retryable'] == true &&
+          json?['retry_with'] == 'new_idempotency_key',
+    );
+  }
+
+  String get notice {
+    final label = _reasons[reason] ?? 'تعذّر إتاحة الموافقة بصورة مؤكّدة.';
+    final next = retryable
+        ? 'يمكن تقديم طلب جديد بعد التحقّق من الحالة؛ لا تُعِد إرسال الطلب السابق.'
+        : 'تحتاج مراجعة الحالة؛ لا تُعاملها كموافقة معلّقة.';
+    return 'إجراءات لم تُتح للموافقة ($count) — $label $next';
+  }
+
+  Map<String, dynamic> toJson() => {
+    'count': count,
+    if (reason != null) 'reason': reason,
+    'retryable': retryable,
+    if (retryable) 'retry_with': 'new_idempotency_key',
+  };
+}
+
 /// ردّ المستشار كما أرسله الخادم.
 class AdvisorReply {
   const AdvisorReply({
@@ -298,6 +357,7 @@ class AdvisorReply {
     this.claims = const [],
     this.readinessWarnings = const [],
     this.pendingApprovals = 0,
+    this.approvalsWithheld,
     this.limitations = const [],
     this.requiresHumanReview,
     this.evidenceMissing = const [],
@@ -329,6 +389,7 @@ class AdvisorReply {
   final List<AdvisoryClaim> claims;
   final List<String> readinessWarnings;
   final int pendingApprovals;
+  final WithheldApprovals? approvalsWithheld;
   final List<String> limitations;
   final bool? requiresHumanReview;
 
@@ -410,6 +471,7 @@ class AdvisorReply {
           : const [],
       readinessWarnings: _strList(readiness?['warnings']),
       pendingApprovals: _list(json['pending_approvals']).length,
+      approvalsWithheld: WithheldApprovals.fromJson(json['approvals_withheld']),
       limitations: _strList(advisory?['limitations']),
       requiresHumanReview: advisory?['requires_human_review'] is bool
           ? advisory!['requires_human_review'] as bool
@@ -457,6 +519,8 @@ class AdvisorReply {
     if (readinessWarnings.isNotEmpty)
       'ai_context_pack_readiness': {'warnings': readinessWarnings},
     'pending_approvals': List<int>.filled(pendingApprovals, 0),
+    if (approvalsWithheld != null)
+      'approvals_withheld': approvalsWithheld!.toJson(),
     'advisory': {
       'limitations': limitations,
       if (requiresHumanReview != null)

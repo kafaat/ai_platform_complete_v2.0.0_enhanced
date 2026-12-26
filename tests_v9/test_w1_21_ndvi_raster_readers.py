@@ -413,3 +413,18 @@ async def test_latest_points_whole_read_is_bounded(monkeypatch):
         rsc.latest_index_points("F-1", tenant_id="t", timeout_s=0.1), timeout=5
     )
     assert got is None, f"running out of time is an outage, not {got!r}"
+
+
+@pytest.mark.asyncio
+async def test_a_point_raster_only_shows_is_no_observation_for_any_reader(monkeypatch):
+    """Cloud no mask took out, or too few valid pixels: raster shows the point and refuses it."""
+    points = [
+        {"datetime": "2026-07-01", "mean": 0.6},
+        {"datetime": "2026-07-06", "mean": 0.2, "quality_gate_passed": False},
+    ]
+    days = [{"date": p["datetime"], "has_cog": True} for p in points]
+    fake = _catalogue_and_series(days, points)
+    monkeypatch.setattr(rsc, "raster_get_json", fake)
+    assert await rsc.get_field_timeseries("F-1", tenant_id="t1") == points[:1]
+    (newest,) = await rsc.latest_index_points("F-1", tenant_id="t1")
+    assert (newest["datetime"], newest["mean"]) == ("2026-07-01", 0.6)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
+  advisoryNotices, approvalsWithheldText, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
   ragUnavailableText, sourceBadgeText, unverifiedReferenceCount,
 } from './advisorEvidence';
 
@@ -180,3 +180,37 @@ describe('held reference labels (lab 1790-v1 F1)', () => {
   });
 });
 
+
+describe('approvalsWithheldText', () => {
+  it('distinguishes a retryable hold and asks for a new request only after checking the state', () => {
+    const notice = approvalsWithheldText({
+      count: 2, reason: 'approval_write_unconfirmed', retryable: true, retry_with: 'new_idempotency_key',
+    });
+    expect(notice).toContain('لم تُتح للموافقة (2)');
+    expect(notice).toContain('طلب جديد');
+    expect(notice).toContain('بعد التحقّق');
+  });
+
+  it('never suggests a new request for an unverified, unknown, or inconsistent hold', () => {
+    for (const reason of ['advice_not_verified', 'PRIVATE', 'constructor']) {
+      const notice = approvalsWithheldText({
+        count: 1, reason, retryable: true, retry_with: 'new_idempotency_key',
+      });
+      expect(notice).toContain('لم تُتح للموافقة (1)');
+      expect(notice).not.toContain('طلب جديد');
+      expect(notice).not.toContain(reason);
+    }
+    expect(approvalsWithheldText({
+      count: 1, reason: 'approval_not_persisted', retryable: false, retry_with: 'new_idempotency_key',
+    })).not.toContain('طلب جديد');
+    expect(approvalsWithheldText({
+      count: 1, reason: 'approval_not_persisted', retryable: true,
+    })).not.toContain('طلب جديد');
+  });
+
+  it('is silent without a valid positive integer hold count', () => {
+    for (const input of [undefined, [], {}, { count: 0 }, { count: -1 }, { count: '2' }, { count: 1.5 }]) {
+      expect(approvalsWithheldText(input)).toBeNull();
+    }
+  });
+});

@@ -311,3 +311,13 @@ def test_batch_catalog_accepts_complete_legacy_envelopes(monkeypatch, key):
     envelope = {key: fields, "tenant_id": "t", "count": 1, "total": 1}
     _wire_catalog(monkeypatch, json.dumps(envelope).encode())
     assert asyncio.run(runtime.list_fields_from_platform("t")) == fields
+
+
+@pytest.mark.parametrize("status", [404, 500, 503])
+def test_raster_that_does_not_serve_the_batch_is_unavailable_not_invalid(monkeypatch, status):
+    """Lab 2091-v1, V06: with this switch on and raster's off, raster answers 404; here that is a 503."""
+    refusal = httpx.Response(status, json={"detail": "batch_read_disabled"})
+    _wire(monkeypatch, [{"field_id": "a"}], lambda body: refusal)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(analysis.all_fields(token=None))
+    assert (error.value.status_code, error.value.detail) == (503, "raster_batch_unavailable")

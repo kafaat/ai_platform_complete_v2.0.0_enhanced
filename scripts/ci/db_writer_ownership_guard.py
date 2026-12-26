@@ -245,7 +245,9 @@ def write_sites(root: Path | None = None) -> dict[str, list[str]]:
     return _write_inventory(root)[0]
 
 
-def _write_inventory(root: Path | None = None) -> tuple[dict[str, list[str]], OperationCounts]:
+def _write_inventory(
+    root: Path | None = None, *, sources=None
+) -> tuple[dict[str, list[str]], OperationCounts]:
     """{"<جدول>::<خدمة>": [ملفّات]} لكلّ كتابةٍ **مقيسة** — مأذونةً كانت أو لا.
 
     **المسحُ واحدٌ والترشيحُ بعدَه، عمداً.** كان هذا المسحُ يُسقِط المأذونَ به في
@@ -267,7 +269,7 @@ def _write_inventory(root: Path | None = None) -> tuple[dict[str, list[str]], Op
     base = ROOT if root is None else root
     counts: OperationCounts = {}
     found: dict[str, set[str]] = {}
-    for rel, tree in _python_sources(base):
+    for rel, tree in _python_sources(base) if sources is None else sources:
         # PostgreSQL ownership contract: only positive SQLite-only evidence excludes a file.
         # Unknown is deliberately in-scope; absence of a driver import is not an exemption.
         if _db_backend(tree) == "sqlite":
@@ -282,7 +284,7 @@ def _write_inventory(root: Path | None = None) -> tuple[dict[str, list[str]], Op
 
 
 def excluded_write_sites(
-    root: Path | None = None, contract: dict[str, Any] | None = None
+    root: Path | None = None, contract: dict[str, Any] | None = None, *, sources=None
 ) -> dict[str, dict[str, Any]]:
     """ما أسقطه `write_sites()` لأنّ خلفيّتَه SQLite وحدَها — بالمواضع والدليل، لا بالعدد.
 
@@ -294,7 +296,7 @@ def excluded_write_sites(
     base = ROOT if root is None else root
     contract = load_contract() if contract is None else contract
     out: dict[str, dict[str, Any]] = {}
-    for rel, tree in _python_sources(base):
+    for rel, tree in _python_sources(base) if sources is None else sources:
         if _db_backend(tree) != "sqlite":
             continue
         roots = _import_roots(tree)
@@ -322,12 +324,13 @@ def excluded_write_sites(
     return {key: {**entry, "files": sorted(entry["files"])} for key, entry in sorted(out.items())}
 
 
-def survey() -> dict[str, list[str]]:
+def survey(*, contract=None, sites=None) -> dict[str, list[str]]:
     """{"<جدول>::<خدمة>": [ملفّات]} لكلّ كتابةٍ لم يأذن بها العقد."""
-    contract = load_contract()
+    contract = load_contract() if contract is None else contract
+    sites = write_sites() if sites is None else sites
     return {
         key: files
-        for key, files in write_sites().items()
+        for key, files in sites.items()
         if not _write_allowed(key.split("::", 1)[0], key.split("::", 1)[1], contract)
     }
 
@@ -367,6 +370,8 @@ def _baseline() -> dict[str, list[str]]:
 def legacy_scope_findings(
     contract: dict[str, Any] | None = None,
     sites: dict[str, list[str]] | None = None,
+    *,
+    counts: OperationCounts | None = None,
 ) -> list[str]:
     """Check observed transition debt without adding a writer permission or waiver.
 
@@ -376,8 +381,10 @@ def legacy_scope_findings(
     unresolved until the owner cutover and database acceptance are completed.
     """
     contract = load_contract() if contract is None else contract
-    scanned, counts = _write_inventory()
-    sites = scanned if sites is None else sites
+    if counts is None or sites is None:
+        scanned, measured_counts = _write_inventory()
+        sites = scanned if sites is None else sites
+        counts = measured_counts if counts is None else counts
     problems = []
     for table, meta in sorted(contract.items()):
         if not isinstance(meta, dict) or "legacy_write_scope" not in meta:
@@ -454,7 +461,9 @@ def legacy_scope_findings(
 
 
 def findings() -> list[str]:
-    current, base = survey(), _baseline()
+    contract = load_contract()
+    sites, counts, excluded, raw_reads = _scan_snapshot(ROOT, contract)
+    current, base = survey(contract=contract, sites=sites), _baseline()
     out: list[str] = []
     for key in sorted(set(current) - set(base)):
         files = " · ".join(current[key])
@@ -462,9 +471,14 @@ def findings() -> list[str]:
     # الراتشِت ينزل: مدخلٌ بائتٌ يُقرَأ ديناً قائماً وقد سُدِّد.
     for key in sorted(set(base) - set(current)):
         out.append(f"مدخلٌ بائتٌ في الأساس لم يعد منحرفاً — احذفه: {key}")
-    out.extend(triage_drift())
-    out.extend(read_findings())
-    out.extend(legacy_scope_findings())
+    out.extend(
+        triage_drift(
+            rows=triage_rows(contract=contract, sites=sites, violations=base),
+            excluded=excluded,
+        )
+    )
+    out.extend(read_findings(read_survey(contract=contract, sites=sites, scan=raw_reads)))
+    out.extend(legacy_scope_findings(contract=contract, sites=sites, counts=counts))
     return out
 
 
@@ -692,7 +706,7 @@ def _stored_triage() -> dict[str, Any] | None:
     return json.loads(TRIAGE.read_text(encoding="utf-8"))
 
 
-def triage_drift() -> list[str]:
+def triage_drift(*, rows=None, excluded=None) -> list[str]:
     """الفرزُ المخزَّن يجب أن يساوي ما يُشتقّ من الشجرة الآن — صفّاً صفّاً، لا عدداً.
 
     والمستبعَدُ جزءٌ من القياس: استبعادٌ يظهر أو يزول أو يغيّر دليلَه بلا إعادة توليد
@@ -702,7 +716,7 @@ def triage_drift() -> list[str]:
     if stored is None:
         return [f"مصنوعةُ الفرز غائبة: {TRIAGE.relative_to(ROOT)} — أعِد --generate"]
     stored_rows = stored.get("rows") or {}
-    current = triage_rows()
+    current = triage_rows() if rows is None else rows
     out: list[str] = []
     for key in sorted(set(current) - set(stored_rows)):
         out.append(f"مخالفةٌ بلا فرز: {key} — أعِد --generate")
@@ -713,7 +727,7 @@ def triage_drift() -> list[str]:
             changed = sorted(f for f in current[key] if current[key][f] != stored_rows[key].get(f))
             out.append(f"فرزٌ بائت: {key} — تغيّر {', '.join(changed)} — أعِد --generate")
     stored_excluded = stored.get("excluded_write_sites") or {}
-    current_excluded = excluded_write_sites()
+    current_excluded = excluded_write_sites() if excluded is None else excluded
     for key in sorted(set(current_excluded) ^ set(stored_excluded)):
         out.append(f"استبعادٌ لا يطابق الشجرة: {key} — أعِد --generate")
     for key in sorted(set(current_excluded) & set(stored_excluded)):
@@ -722,9 +736,9 @@ def triage_drift() -> list[str]:
     return out
 
 
-def generate_triage() -> None:
-    rows = triage_rows()
-    excluded = excluded_write_sites()
+def generate_triage(*, rows=None, excluded=None) -> None:
+    rows = triage_rows() if rows is None else rows
+    excluded = excluded_write_sites() if excluded is None else excluded
     TRIAGE.write_text(
         json.dumps(
             with_carried_stamp(TRIAGE, triage_document(rows, excluded)),
@@ -829,7 +843,7 @@ def _identity(name: str) -> str:
 
 
 def read_scan(
-    root: Path | None = None, contract: dict[str, Any] | None = None
+    root: Path | None = None, contract: dict[str, Any] | None = None, *, sources=None
 ) -> tuple[dict[str, list[str]], dict[str, int], dict[str, list[str]]]:
     """(قراءاتٌ ``{"<جدول>::<خدمة>": [ملفّات]}``، مواضعُ SQL بجدولٍ ديناميكيّ ``{ملفّ: عدد}``،
     ملفّاتُ الخدمات التي تحمل اسمَ جدولٍ قيمةً ``{جدول: [ملفّات]}``) — مسحٌ واحد.
@@ -842,7 +856,7 @@ def read_scan(
     reads: dict[str, set[str]] = {}
     dynamic: dict[str, int] = {}
     named: dict[str, set[str]] = {}
-    for rel, tree in _python_sources(base):
+    for rel, tree in _python_sources(base) if sources is None else sources:
         if _db_backend(tree) == "sqlite":
             continue
         service, path = _service_of(rel), rel.as_posix()
@@ -876,15 +890,66 @@ def _read_allowed(table: str, service: str, contract: dict[str, Any]) -> bool:
     return "*" in declared or service in {_identity(str(n)) for n in declared if n}
 
 
+def _scan_snapshot(root: Path, contract: dict[str, Any]):
+    """One invocation-local, streaming source pass for all ownership evidence.
+
+    Run the existing scanners on each parsed source. Every path occurs once;
+    merge only their measured facts, with the same sorted first-site evidence
+    for SQLite exclusions. No cache survives this call and no AST is retained.
+    """
+    sites: dict[str, list[str]] = {}
+    counts: OperationCounts = {}
+    excluded: dict[str, dict[str, Any]] = {}
+    reads: dict[str, list[str]] = {}
+    dynamic: dict[str, int] = {}
+    named: dict[str, list[str]] = {}
+    for rel, tree in _python_sources(root):
+        source = [(rel, tree)]
+        if _db_backend(tree) == "sqlite":
+            for key, entry in excluded_write_sites(root, contract, sources=source).items():
+                if key not in excluded:
+                    excluded[key] = entry
+                else:
+                    excluded[key]["files"].extend(entry["files"])
+            continue
+        file_sites, file_counts = _write_inventory(root, sources=source)
+        for key, files in file_sites.items():
+            sites.setdefault(key, []).extend(files)
+        for table, by_path in file_counts.items():
+            counts.setdefault(table, {}).update(by_path)
+        file_reads, file_dynamic, file_named = read_scan(root, contract, sources=source)
+        for key, files in file_reads.items():
+            reads.setdefault(key, []).extend(files)
+        dynamic.update(file_dynamic)
+        for key, files in file_named.items():
+            named.setdefault(key, []).extend(files)
+    # Preserve the deterministic order emitted by each standalone scanner.
+    return (
+        {key: sorted(files) for key, files in sorted(sites.items())},
+        counts,
+        {
+            key: {**entry, "files": sorted(entry["files"])}
+            for key, entry in sorted(excluded.items())
+        },
+        (
+            {key: sorted(files) for key, files in sorted(reads.items())},
+            dict(sorted(dynamic.items())),
+            {key: sorted(files) for key, files in sorted(named.items())},
+        ),
+    )
+
+
 def read_survey(
     root: Path | None = None,
     contract: dict[str, Any] | None = None,
     sites: dict[str, list[str]] | None = None,
+    *,
+    scan=None,
 ) -> dict[str, Any]:
     """جهةُ القراءة كاملةً: المجموعاتُ الثلاث المحروسة + حدُّ العمى المقيس."""
     contract = load_contract() if contract is None else contract
     sites = write_sites(root) if sites is None else sites
-    reads, dynamic, named = read_scan(root, contract)
+    reads, dynamic, named = read_scan(root, contract) if scan is None else scan
     readers_seen: dict[str, set[str]] = {}
     for key in reads:
         table, service = key.split("::", 1)
@@ -999,7 +1064,9 @@ def read_findings(current: dict[str, Any] | None = None) -> list[str]:
 
 
 def generate() -> None:
-    current = survey()
+    contract = load_contract()
+    sites, _, excluded, raw_reads = _scan_snapshot(ROOT, contract)
+    current = survey(contract=contract, sites=sites)
     BASELINE.write_text(
         json.dumps(
             with_carried_stamp(
@@ -1022,7 +1089,7 @@ def generate() -> None:
                             "'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه "
                             "ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد."
                         ),
-                        **read_survey(sites=write_sites()),
+                        **read_survey(contract=contract, sites=sites, scan=raw_reads),
                     },
                 },
                 path=BASELINE,
@@ -1035,7 +1102,9 @@ def generate() -> None:
         encoding="utf-8",
     )
     print(f"كُتِب {BASELINE.relative_to(ROOT)} — {len(current)} مخالفة")
-    generate_triage()
+    generate_triage(
+        rows=triage_rows(contract=contract, sites=sites, violations=current), excluded=excluded
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

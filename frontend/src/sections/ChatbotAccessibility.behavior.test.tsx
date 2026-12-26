@@ -53,4 +53,25 @@ describe('Advisor chat is usable with assistive technology (ADV-14)', () => {
     await act(async () => {});
     expectEveryButtonNamed();
   });
+
+  it('distinguishes withheld approvals from pending and never retries a settled answer automatically', async () => {
+    api.post.mockResolvedValue({ data: {
+      answer_ar: 'جواب',
+      approvals_withheld: {
+        count: 2, reason: 'advice_receipt_unconfirmed',
+        retryable: true, retry_with: 'new_idempotency_key',
+      },
+      harness: { pending_approvals: [] },
+    } });
+    const view = render(<MemoryRouter><ChatbotPage /></MemoryRouter>);
+    await act(async () => {});
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ما حالة الحقل؟' } });
+    fireEvent.submit(view.container.querySelector('form')!);
+    const notice = await screen.findByTestId('ai-approvals-withheld');
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent('لم تُتح للموافقة (2)');
+    expect(notice).toHaveTextContent('طلب جديد');
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
 });

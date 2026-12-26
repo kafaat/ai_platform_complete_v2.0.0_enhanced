@@ -40,6 +40,8 @@ def _grid(date: str, value: float, *, identity=_IDENT, gate: bool = True, bbox=N
         "bbox": bbox or [44.0, 15.0, 44.01, 15.01],
         "grid_identity": identity,
         "real_data": True,
+        "cloud_pct": 0.0,
+        "valid_pixel_ratio": 1.0 if gate else None,
         "indicator_product": {
             "source": "raster-service",
             "estimated": False,
@@ -175,6 +177,19 @@ async def test_s2b_quality_gate_failure_on_either_side_is_honoured(monkeypatch, 
 
 
 @pytest.mark.asyncio
+async def test_s2b_an_older_envelope_does_not_hide_unmasked_cloud(monkeypatch):
+    """The flag may be older than the cloud rule, so the comparison asks the rule itself."""
+    a = _grid("2026-01-01", 0.8)
+    a["cloud_pct"] = 60.0
+    _install(monkeypatch, a, _grid("2026-02-01", 0.2))
+    out = await fields.field_change("f", _req(), x_agent_token="ok")
+    _assert_not_assessable(out, "change_grid_quality_gate_failed")
+    a["indicator_product"]["provenance"] = {"qa_mask_version": "landsat-c2-qa-pixel-bits0-5/1"}
+    out = await fields.field_change("f", _req(), x_agent_token="ok")
+    assert out["status"] != "not_assessable", out
+
+
+@pytest.mark.asyncio
 async def test_s2b_missing_indicator_product_is_not_quality_eligible(monkeypatch):
     a = _grid("2026-01-01", 0.8)
     a.pop("indicator_product")
@@ -234,6 +249,7 @@ async def test_real_cogs_misregistered_by_origin_are_not_assessable(tmp_path, mo
             "cog_url": str(path),
             "field_id": "fld_1",
             "geometry_revision": 3,
+            "cloud_pct": 0.0,
             "valid_pixel_ratio": 1.0,
             "source_format": "geotiff",
         }
