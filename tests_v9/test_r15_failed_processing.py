@@ -50,6 +50,7 @@ def test_failed_raster_has_no_publishable_product(tmp_path, monkeypatch, mode, b
         _persist_raster_asset=Mock(),
         _layers={},
         _field_layers={},
+        UPLOAD_DIR=str(tmp_path / "uploads"),  # read once drone uploads are known (#2124)
     )
     ctx._run_processing = lambda key, single: run_processing(ctx, key, single)
     batch = BatchProcessRequest(
