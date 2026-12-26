@@ -1472,6 +1472,7 @@ async def field_available_dates(
 async def field_terrain(
     field_id: str,
     bbox: str | None = Query(None, description="minLon,minLat,maxLon,maxLat (EPSG:4326)"),
+    include_surface: bool = False,
 ):
     """إحصاءات تضاريس الحقل (ارتفاع + انحدار/اتّجاه + حصاد المياه) من DEM حقيقيّ.
 
@@ -1512,12 +1513,13 @@ async def field_terrain(
 
     sources = tsr.load_terrain_sources()
     resolved = tsr.resolve_terrain_source(
-        sources, field_bbox=parsed_bbox, tenant_id=_REQ_TENANT.get()
+        tsr.servable_sources(sources), field_bbox=parsed_bbox, tenant_id=_REQ_TENANT.get()
     )
     dem_path = resolved.get("dem_path")
     pixel_size = float(resolved.get("native_resolution_m") or 30.0)
     result = await run_raster_io(
-        ta.compute_field_terrain, dem_path, parsed_bbox, pixel_size_m=pixel_size, poly=poly
+        ta.compute_field_terrain, dem_path, parsed_bbox, pixel_size_m=pixel_size, poly=poly,
+        **({"include_surface": True} if include_surface and poly else {}),
     )  # R9: قراءة DEM خارج حلقة الأحداث
     if result.get("computed") and (result.get("slope_deg") or {}).get("mean") is not None:
         result["water_harvesting"] = ta.classify_water_harvesting(result["slope_deg"]["mean"])
@@ -1530,7 +1532,7 @@ async def field_terrain(
         result["terrain_source"] = resolved["lineage"]
     else:
         result["terrain_source"] = None
-        result.setdefault("reason", resolved.get("reason"))
+        result.update(tsr.outside_coverage(parsed_bbox, sources))
     result["resolution_policy"] = tsr.resolution_policy(sources)
     result["field_id"] = field_id
     return result

@@ -1,7 +1,7 @@
 """api/routers/regional_bulletin.py — نشرة حالة المحاصيل الإقليميّة (V66.1، وصل end-to-end).
 
 يصل منطق النشرة الصرف (``core.regional_bulletin``) بنقطة HTTP مُقيَّدة بالمستأجِر (RLS).
-يجمّع NDVI لكلّ حقل (الحاليّ + المتوسّط التاريخيّ من ``zonal_stats``) مع محافظة الحقل
+يجمّع NDVI لكلّ حقل (الحاليّ + المتوسّط التاريخيّ من سلسلة الراستر المعتمدة للمراجعة الحالية) مع محافظة الحقل
 (``fields.gov``) ثمّ يبني النشرة على مستوى المحافظة/المديريّة مع أرضيّة الخصوصيّة.
 
 صدق: القاعدة غير مفعّلة ⇒ نشرة فارغة + سبب (لا قيود مخترَعة)؛ لا NDVI لحقل ⇒ حالته
@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from core.authorization import Permission, farm_restriction
@@ -29,27 +30,40 @@ from api.platform_runtime import require_permission, tenant_connection
 router = APIRouter()
 logger = logging.getLogger("sahool.regional_bulletin")
 
-# NDVI لكلّ حقل: أحدث قيمة + متوسّط تاريخيّ + عدد المشاهد، من zonal_stats (RLS)، مع
-# محافظة الحقل. LATERAL join يبقي صفّاً واحداً لكلّ حقل حتّى بلا بيانات NDVI (⇒ NULL).
+# Restrict farms before reading any imagery. The raster owner applies pixel QA.
 _BULLETIN_SQL = """
-SELECT f.field_id,
-       f.gov,
-       f.tenant_id,
-       zl.mean          AS ndvi_current,
-       zh.mean_hist     AS ndvi_historical_mean,
-       zh.n             AS scene_count
+SELECT f.field_id, f.gov, f.tenant_id,
+       (SELECT MAX(h.revision) FROM field_geometry_history h
+        WHERE h.field_id=f.field_id AND h.tenant_id=f.tenant_id) AS revision
 FROM fields f
-LEFT JOIN LATERAL (
-    SELECT z.mean FROM zonal_stats z
-    WHERE z.field_id = f.field_id AND z.index_name = 'ndvi'
-    ORDER BY z.stat_date DESC LIMIT 1
-) zl ON TRUE
-LEFT JOIN LATERAL (
-    SELECT AVG(z.mean) AS mean_hist, COUNT(*) AS n FROM zonal_stats z
-    WHERE z.field_id = f.field_id AND z.index_name = 'ndvi'
-) zh ON TRUE
 WHERE $1::text[] IS NULL OR f.farm_id IS NULL OR f.farm_id = ANY($1::text[])
 """
+
+
+async def _approved_records(rows, tenant_id: str):
+    """Bound concurrency and reject an incomplete upstream run instead of publishing a biased mean."""
+    from api.raster_service_client import approved_field_history
+
+    records = [dict(row) for row in rows]
+    pending = iter(records)
+
+    async def consume():
+        for row in pending:
+            if str(row["tenant_id"]) != tenant_id:
+                raise ValueError("wrong bulletin tenant")
+            history = await approved_field_history(str(row["field_id"]), tenant_id, row["revision"])
+            row.update(
+                scene_count=len(history),
+                ndvi_current=history[0]["mean"] if history else None,
+                ndvi_historical_mean=(
+                    sum(point["mean"] for point in history) / len(history) if history else None
+                ),
+            )
+
+    async with asyncio.timeout(15), asyncio.TaskGroup() as group:
+        for _ in range(min(4, len(records))):
+            group.create_task(consume())
+    return bulletin_rows_to_records(records)
 
 
 def _farm_scope(user: UserSchema) -> list[str] | None:
@@ -90,11 +104,11 @@ async def regional_bulletin(
         async with tenant_connection(user) as conn:
             await require_server_farm_scope(conn, user)
             rows = await conn.fetch(_BULLETIN_SQL, _farm_scope(user))
+        records = await _approved_records(rows, str(user.tenant_id))
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 — تعذّر القاعدة ⇒ 503 موثَّق (لا اختلاق)
         logger.warning("regional bulletin query failed: %s", exc)
         raise HTTPException(status_code=503, detail="تعذّر بناء النشرة الإقليميّة مؤقّتاً") from exc
 
-    records = bulletin_rows_to_records([dict(r) for r in rows])
     return build_regional_bulletin(records, period=period, min_fields_privacy=min_fields_privacy)

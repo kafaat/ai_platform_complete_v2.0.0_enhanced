@@ -13,7 +13,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 from datetime import UTC, datetime
 
 from core.authorization import Permission
@@ -106,17 +108,111 @@ async def register_device(
     return result
 
 
+def _verified_installation(raw: str | None, tenant_id: str, field_id: str | None, device_id: str):
+    """Project only a matching survey point. height_m is above local ground, not DEM altitude."""
+    if not raw or not field_id or not device_id or not tenant_id:
+        return None
+    try:
+        point = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if (
+        not isinstance(point, dict)
+        or point.get("verified") is not True
+        or point.get("crs") != "EPSG:4326"
+        or point.get("tenant_id") != tenant_id
+        or point.get("field_id") != field_id
+        or point.get("device_id") != device_id
+    ):
+        return None
+    lat, lon, height = (point.get(k) for k in ("lat", "lon", "height_m"))
+    try:
+        if not all(type(v) in (float, int) and math.isfinite(v) for v in (lat, lon, height)):
+            return None
+    except OverflowError:
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180 and height > 0):
+        return None
+    return {"lat": lat, "lon": lon, "height_m": height}
+
+
+def _survey_boundary(raw: str):
+    """Load saved WGS84 rings without normalizing, closing, or dropping invalid holes."""
+    from shapely.geometry import shape
+    from shapely.prepared import prep
+
+    geo = json.loads(raw)
+    if not isinstance(geo, dict) or geo.get("crs", "EPSG:4326") != "EPSG:4326":
+        return None
+    kind = geo.get("type")
+    if kind not in ("Polygon", "MultiPolygon"):
+        return None
+    coords = geo.get("coordinates")
+    parts = [coords] if kind == "Polygon" else coords
+    if not isinstance(parts, list) or not parts:
+        return None
+    for polygon in parts:
+        if not isinstance(polygon, list) or not polygon:
+            return None
+        for ring in polygon:
+            if not isinstance(ring, list) or len(ring) < 4 or ring[0] != ring[-1]:
+                return None
+            for xy in ring:
+                if not isinstance(xy, list) or len(xy) != 2 or not all(type(v) in (float, int) for v in xy):
+                    return None
+                if not (-180 <= xy[0] <= 180 and -90 <= xy[1] <= 90):
+                    return None
+            # A local field cannot span the globe. Don't interpret a dateline crossing as its inverse.
+            if max(x[0] for x in ring) - min(x[0] for x in ring) >= 180:
+                return None
+    geom = shape(geo)
+    return prep(geom) if geom.is_valid and not geom.is_empty else None
+
+
+def _contained_installation(row, tenant_id: str, boundaries: dict):
+    field_id = row["field_id"]
+    point = _verified_installation(row["installation"], tenant_id, field_id, row["device_id"])
+    if not point or not row["field_geometry"]:
+        return None
+    try:
+        from shapely.errors import ShapelyError
+        from shapely.geometry import Point
+    except ImportError:
+        return None
+    try:
+        # Prepare once per field in this request, never across sessions or edits.
+        if field_id not in boundaries:
+            boundaries[field_id] = _survey_boundary(row["field_geometry"])
+        boundary = boundaries[field_id]
+        if boundary is not None and boundary.contains(Point(point["lon"], point["lat"])):
+            return point
+    except (ValueError, TypeError, RecursionError, OverflowError, ShapelyError):
+        boundaries[field_id] = None
+    return None
+
+
 @router.get("/api/v1/devices")
-async def list_devices(user: UserSchema = Depends(require_permission(Permission.DEVICE_VIEW))):
+async def list_devices(
+    user: UserSchema = Depends(require_permission(Permission.DEVICE_VIEW)),
+    include_installation: bool = False,
+):
     """قائمة الأجهزة مع حالة الصحّة المحسوبة (online إن ظهر مؤخّراً)."""
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            f"""SELECT device_id, name, type, field_id, status, last_seen_at, firmware_version,
-                      (last_seen_at IS NOT NULL
-                       AND last_seen_at > NOW() - make_interval(mins => $1)) AS online
-               FROM iot_devices WHERE {ON_VISIBLE_DEVICE} ORDER BY type, name""",
+            f"""SELECT d.device_id, d.name, d.type, d.field_id, d.status, d.last_seen_at, d.firmware_version,
+                      CASE WHEN $2::boolean THEN (d.metadata -> 'installation')::text END AS installation,
+                      f.geometry::text AS field_geometry,
+                      (d.last_seen_at IS NOT NULL
+                       AND d.last_seen_at > NOW() - make_interval(mins => $1)) AS online
+               FROM (SELECT * FROM iot_devices WHERE {ON_VISIBLE_DEVICE} AND tenant_id = $3::uuid) d
+               LEFT JOIN fields f ON $2::boolean AND d.metadata -> 'installation' IS NOT NULL
+                  AND f.field_id = d.field_id AND f.tenant_id = d.tenant_id
+               ORDER BY d.type, d.name""",
             _DEVICE_ONLINE_WINDOW_MIN,
+            include_installation,
+            str(user.tenant_id),
         )
+    boundaries: dict = {}
     return [
         {
             "device_id": r["device_id"],
@@ -127,6 +223,11 @@ async def list_devices(user: UserSchema = Depends(require_permission(Permission.
             "online": r["online"],
             "last_seen_at": r["last_seen_at"].isoformat() if r["last_seen_at"] else None,
             "firmware_version": r["firmware_version"],
+            **(
+                {"installation": _contained_installation(r, str(user.tenant_id), boundaries)}
+                if include_installation
+                else {}
+            ),
         }
         for r in rows
     ]

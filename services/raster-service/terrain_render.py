@@ -46,6 +46,18 @@ def slope_legend() -> list[dict]:
     return out
 
 
+def tile_lonlat_bounds(z: int, x: int, y: int) -> list[float]:
+    """``[west, south, east, north]`` of a web-map tile, in degrees."""
+    from tile_render import tile_bounds_3857
+
+    west, south, east, north = (v / 6378137.0 for v in tile_bounds_3857(z, x, y))
+
+    def lat(v: float) -> float:
+        return math.degrees(2.0 * math.atan(math.exp(v)) - math.pi / 2.0)
+
+    return [math.degrees(west), lat(south), math.degrees(east), lat(north)]
+
+
 def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
     """يُعيد إسقاط نافذة DEM إلى مصفوفة 256×256 في EPSG:3857 لبلاطة (z/x/y).
 
@@ -80,6 +92,8 @@ def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
                     return None  # لا تقاطع ⇒ شفّاف
             except Exception:  # noqa: BLE001 — تعذّر الفحص ⇒ تابع
                 pass
+            from terrain_analysis import calibrate_dem
+
             dst = np.full((TILE_SIZE, TILE_SIZE), np.nan, dtype="float32")
             reproject(
                 source=rasterio.band(src, 1),
@@ -92,6 +106,10 @@ def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
                 src_nodata=src_nodata,
                 dst_nodata=np.nan,
             )
+            calibrated = calibrate_dem(src, dst)
+            if isinstance(calibrated, dict):
+                return None
+            dst, _ = calibrated
     except Exception:  # noqa: BLE001 — قراءة/إسقاط فشل ⇒ شفّاف صادق
         return None
 
@@ -210,6 +228,12 @@ def compute_field_contours(
                 b = transform_bounds("EPSG:4326", src_crs, *b)
             window = win_from_bounds(*b, transform=src.transform)
             dem = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+            from terrain_analysis import calibrate_dem
+
+            calibrated = calibrate_dem(src, dem)
+            if isinstance(calibrated, dict):
+                return {**empty, **calibrated}
+            dem, _ = calibrated
             wtransform = src.window_transform(window)
             if poly:  # قصّ على مضلّع الحقل (لا كنتور خارج الحدّ)
                 from tile_render import mask_array_by_polygon

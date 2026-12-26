@@ -1,37 +1,12 @@
-// ═══════════════════════════════════════════════════════════════
-// SAHOOL — Map Hub · وضع التضاريس ثلاثيّ الأبعاد (Terrain 3D) — كسول
-// ───────────────────────────────────────────────────────────────
-// هذا المكوّن هدفُه نهائيّاً: عرض MapLibre GL ثلاثيّ الأبعاد يكسو حدود الحقل
-// فوق نموذج ارتفاع رقميّ (DEM) + تظليل تضاريس (hillshade)، مع تراكب بلاطات
-// المؤشّرات/الصور الحاليّة (نفس روابط XYZ المستخدمة في 2D).
-//
-// لماذا «جذع» (stub) اليوم ولِمَ لم يُشحَن العرض ثلاثيّ الأبعاد كاملاً:
-//   • لا توجد خدمة DEM/hillshade داخل المنصّة: نقطة النهاية
-//     `/api/v1/fields/{id}/terrain` غير موجودة في الواجهة الخلفيّة — التضاريس
-//     تصل اليوم *كبيانات وصفيّة* مضمَّنة في `GET /api/v1/fields/{id}/workspace`
-//     (ارتفاع/ميل/جهة فقط، لا بلاطات نقش). شحن عرض ثلاثيّ الأبعاد يستلزم مصدر
-//     بلاطات terrain-RGB (راستر ارتفاع) لا تُنتجه المنصّة بعد.
-//   • تكليف المرحلة 1 صريح: «إن تعذّر إبقاء `npm run build` أخضر ضمن النطاق،
-//     اشحن خريطة 2D واترك زرّ 3D جذعاً كسولاً بـTODO واضح» — لا تُعَطَّل
-//     المرحلة على 3D. لذا نتجنّب إضافة تبعيّة `maplibre-gl` الثقيلة بلا مصدر
-//     بيانات حقيقيّ يبرّرها (صدق البيانات: لا نخترع نقشاً مزيّفاً).
-//
-// مع ذلك يبقى المكوّن **مقسوماً بالكود** (React.lazy في MapHub) فلا يُثقِل
-// الحزمة الأساسيّة، ويحترم `prefers-reduced-motion` (لا حركة/دوران تلقائيّ).
-//
-// TODO(maphub-3d): حين تتوفّر بلاطات DEM/terrain-RGB + hillshade من الراستر:
-//   1) `npm install maplibre-gl` (مفتوح المصدر، بلا توكن) ثمّ `npm audit`.
-//   2) استبدل هذا الجذع بـ<Map> من maplibre-gl يضبط `terrain` على مصدر
-//      raster-dem، ويكسو حدود الحقل (GeoJSON) كطبقة fill-extrusion/line،
-//      ويضيف بلاطات المؤشّر (fieldIndicatorTileUrl) كمصدر raster متراكب.
-//   3) أبقِ التحميل كسولاً (هذا الملفّ) واحترم prefers-reduced-motion (ثبّت
-//      pitch/bearing بلا دوران تلقائيّ حين يُفضَّل تقليل الحركة).
-// ═══════════════════════════════════════════════════════════════
+import TerrainSurfaceView from './TerrainSurfaceView';
 import { Mountain, Info } from 'lucide-react';
 import { T, RADIUS } from '../ds';
 import { useFieldTerrain } from '../../hooks/useApi';
 
+import type { Device } from '../../services/api';
+
 export interface TerrainView3DProps {
+  devices?: Device[];
   fieldId?: string;
   fieldName?: string;
   // بيانات التضاريس الوصفيّة المتاحة فعلاً (من workspace) — تُعرَض بصدق إن وُجدت.
@@ -50,6 +25,7 @@ function round1(v: number | null | undefined): number | null {
 }
 
 export default function TerrainView3D({
+  devices,
   fieldId,
   fieldName,
   elevationM,
@@ -68,18 +44,19 @@ export default function TerrainView3D({
   const aspectDisplay = computed ? (t?.dominant_aspect ?? null) : (aspect ?? null);
   // مظروف صادق لتعذّر الحساب (لا DEM مُهيّأ / لا bbox) — لا نُخفيه.
   const terrainReason =
-    terrainQ.isSuccess && t && !computed
+    terrainQ.isSuccess && t && !computed && !t.surface
       ? t.source === 'dem-not-configured'
         ? 'مصدر نموذج الارتفاع (DEM) غير مُهيّأ بعد على الخادم.'
         : t.source === 'field-bbox-unavailable'
           ? 'حدود الحقل غير متاحة لحساب التضاريس.'
-          : (t.reason ?? 'تعذّر حساب التضاريس.')
+          : (t.user_message ?? t.reason ?? 'تعذّر حساب التضاريس.')
       : null;
   return (
     <div
       dir="rtl"
       style={{
         height,
+        overflowY: 'auto',
         borderRadius: RADIUS.md,
         border: `1px solid ${T.line}`,
         background:
@@ -87,23 +64,25 @@ export default function TerrainView3D({
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'center',
+        justifyContent: 'safe center',
         gap: 12,
         padding: 24,
         textAlign: 'center',
         position: 'relative',
-        overflow: 'hidden',
+        flexShrink: 0,
       }}
     >
-      <Mountain style={{ width: 44, height: 44, color: '#5cbf6e' }} aria-hidden="true" />
-      <div style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0' }}>
-        وضع التضاريس ثلاثيّ الأبعاد
-      </div>
-      <p style={{ fontSize: 13, color: '#9fb3a6', lineHeight: 1.7, maxWidth: 460, margin: 0 }}>
-        العرض ثلاثيّ الأبعاد (MapLibre GL على نموذج ارتفاع رقميّ + تظليل تضاريس)
-        بانتظار مصدر بلاطات DEM من خدمة الراستر. لا نعرض نقشاً مزيّفاً —
-        التضاريس المتاحة اليوم بيانات وصفيّة من مساحة عمل الحقل، معروضة أدناه.
-      </p>
+      {t?.surface && !terrainQ.isFetching && !terrainQ.isError ? (
+        <TerrainSurfaceView key={fieldId} devices={devices} fieldId={fieldId} surface={t.surface} datum={t.terrainSource?.vertical_datum} />
+      ) : (
+        <>
+          <Mountain style={{ width: 44, height: 44, color: '#5cbf6e' }} aria-hidden="true" />
+          <strong>ملخّص تضاريس الحقل</strong>
+          <p style={{ fontSize: 13, color: '#c4d2c8', margin: 0 }}>
+            {terrainQ.isFetching ? 'جارٍ تحميل قياسات الحقل…' : 'لا تتوفر شبكة ارتفاعات قابلة للعرض لهذا الحقل.'}
+          </p>
+        </>
+      )}
 
       {/* بيانات التضاريس الوصفيّة الحقيقيّة (من workspace) — لا تلفيق */}
       <div
@@ -134,6 +113,7 @@ export default function TerrainView3D({
         ))}
       </div>
 
+      {computed && !t?.surface && t?.vertical_unit !== "m" && <div>وحدة ارتفاع المصدر غير مؤكدة. القيم المعروضة تقريبية بافتراض المتر.</div>}
       {computed && t?.water_harvesting?.recommended_technique ? (
         <div style={{ fontSize: 11, color: '#9fb3a6', maxWidth: 460 }}>
           حصاد المياه المقترح: <b style={{ color: '#cdddd2' }}>{t.water_harvesting.recommended_technique}</b>

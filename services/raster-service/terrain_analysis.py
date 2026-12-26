@@ -133,6 +133,40 @@ def _no_gradient_support_envelope() -> dict:
 _NOMINAL_PIXEL_TOLERANCE = 0.1
 
 
+def dem_vertical_metadata(src):
+    """Use only the elevation band's unit or explicit vertical metadata, never the XY CRS."""
+    units = [src.units[0]]
+    vertical_keys = {"vertical_unit", "vertical_units", "elevation_unit", "elevation_units"}
+    for tags, keys in (
+        (src.tags(), vertical_keys),
+        (src.tags(1), vertical_keys | {"unit", "units", "unittype"}),
+    ):
+        units.extend(v for k, v in tags.items() if k.lower() in keys)
+    declared = {u.strip().lower() for u in units if u and u.strip()}
+    if declared - {"m", "meter", "meters", "metre", "metres"}:
+        return {
+            "computed": False,
+            "source": "dem-vertical-unit-unsupported",
+            "reason": "وحدة الارتفاع المعلنة غير مدعومة أو متضاربة. يلزم نموذج ارتفاع بالمتر.",
+        }
+    # Rasterio masks raw nodata but does not apply the band's scale and offset.
+    gain, offset = src.scales[0], src.offsets[0]
+    if not math.isfinite(gain) or gain == 0 or not math.isfinite(offset):
+        return {"computed": False, "source": "dem-calibration-invalid"}
+    # Preserve untagged legacy summaries without certifying a metric device overlay.
+    return gain, offset, "m" if declared else None
+
+
+def calibrate_dem(src, dem):
+    metadata = dem_vertical_metadata(src)
+    if isinstance(metadata, dict):
+        return metadata
+    gain, offset, unit = metadata
+    if gain != 1 or offset != 0:
+        dem = dem.astype("float64") * gain + offset
+    return dem, unit
+
+
 def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> dict:
     """يحسب إحصاءات الانحدار (درجات) لملفّ DEM كامل بالفروق المركزيّة، لتخطيط حصاد المياه.
 
@@ -156,6 +190,10 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
             # masked=True يحترم nodata من بيانات DEM الوصفيّة (مثل -32768/-9999): بدونه
             # يُعامَل الحارس كارتفاعٍ حقيقيّ (isfinite لا يمسكه) فيفسد الإحصاء ويخترع تدرّجاً.
             dem = src.read(1, masked=True).astype("float32").filled(np.nan)
+            calibrated = calibrate_dem(src, dem)
+            if isinstance(calibrated, dict):
+                return calibrated
+            dem, vertical_unit = calibrated
             spacing = _ground_pixel_size_m(src.crs, src.transform, src.shape)
     except rasterio.errors.RasterioIOError as e:
         return {"computed": False, "reason": f"تعذّر قراءة DEM: {type(e).__name__}"}
@@ -192,6 +230,7 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
     return {
         "computed": True,
         "pixel_size_m": size,
+        "vertical_unit": vertical_unit,
         "slope_deg": {
             "min": float(np.min(sv)),
             "max": float(np.max(sv)),
@@ -203,11 +242,54 @@ def compute_slope_aspect(dem_path: str, pixel_size_m: float | None = None) -> di
     }
 
 
+def _preview_surface(dem, dx, dy, *, wgs84_transform=None, vertical_unit=None):
+    """Bound the preview, retaining holes. No inference across invalid source cells."""
+    import numpy as np
+
+    if not all(math.isfinite(v) and v > 0 for v in (dx, dy)):
+        return None
+    h, w = dem.shape
+    sy, sx = math.ceil(h / 48), math.ceil(w / 48)
+    rows, cols = h // sy, w // sx
+    if min(rows, cols) < 2:
+        return None
+    blocks = dem[:rows * sy, :cols * sx].reshape(rows, sy, cols, sx)
+    valid = np.isfinite(blocks).all(axis=(1, 3))
+    # Never triangulate a block touching an unmeasured cell.
+    if not (valid[1:, 1:] & valid[1:, :-1] & valid[:-1, 1:] & valid[:-1, :-1]).any():
+        return None
+    means = np.where(valid[:, None, :, None], blocks, 0).mean(axis=(1, 3), dtype="float64")
+    grid = {}
+    if wgs84_transform is not None and vertical_unit == "m":
+        # The retained blocks start at the clipped affine's outer corner. The
+        # first centre is half a BLOCK from it, not half a source pixel.
+        t = wgs84_transform
+        dlon, dlat = t.a * sx, -t.e * sy
+        lon0, lat0 = t.c + dlon / 2, t.f - dlat / 2
+        if (
+            t.b == t.d == 0 and dlon > 0 and dlat > 0
+            and -180 <= t.c < t.c + cols * dlon <= 180
+            and -90 <= t.f - rows * dlat < t.f <= 90
+        ):
+            grid["grid_wgs84"] = {"lon0": lon0, "lat0": lat0, "dlon": dlon, "dlat": dlat}
+    return {
+        **grid,
+        "vertical_unit": vertical_unit,
+        "dx_m": dx * sx,
+        "dy_m": dy * sy,
+        "rows_m": [
+            [round(float(z), 3) if ok else None for z, ok in zip(line, mask, strict=True)]
+            for line, mask in zip(means, valid, strict=True)
+        ],
+    }
+
+
 def compute_field_terrain(
     dem_path: str | None,
     bbox: list[float] | None = None,
     pixel_size_m: float = 30.0,
     poly: list | None = None,
+    include_surface: bool = False,
 ) -> dict:
     """يحسب إحصاءات تضاريس حقل (ارتفاع + انحدار/اتّجاه) من DEM مقصوصٍ على bbox الحقل.
 
@@ -259,14 +341,29 @@ def compute_field_terrain(
             # قراءة موحَّدة: تصحيح CRS (bbox lon/lat ⇒ src.crs قبل النافذة) + سقف حجم.
             # masked=True يحترم nodata (‑32768/‑9999…): بدونه يُحسَب الحارس كارتفاع حقيقيّ
             # فيفسد min/max/mean ويخترع تدرّجاً هائلاً عند حوافّ الفجوات ⇒ انحدار خاطئ.
-            read = read_field_window(src, (min_lon, min_lat, max_lon, max_lat), poly_lonlat=poly)
+            read = read_field_window(
+                src, (min_lon, min_lat, max_lon, max_lat), poly_lonlat=poly, terrain_grid=True
+            )
             if read is None:
                 return {
                     "computed": False,
                     "source": "field-outside-dem",
                     "reason": "الحقل خارج تغطية DEM أو نافذة فارغة",
                 }
-            dem, scale_x, scale_y = read
+            dem, scale_x, scale_y, transform = read
+            calibrated = calibrate_dem(src, dem)
+            if isinstance(calibrated, dict):
+                return calibrated
+            dem, vertical_unit = calibrated
+            # Never attach a degree grid to projected or pre-decimated samples.
+            native_geo = src.crs.to_epsg() == 4326 and scale_x == scale_y == 1
+            wgs84 = transform if native_geo else None
+            preview_allowed = (
+                include_surface and bool(poly) and src.crs
+                and (src.crs.to_epsg() == 4326 or (src.crs.is_projected and src.crs.linear_units in ("metre", "meter")))
+                and src.transform.b == src.transform.d == 0
+                and src.transform.a > 0 and src.transform.e < 0
+            )
             # صحّة CRS: لا نحسب الانحدار من درجات lat/lon مباشرة. حجم البكسل على الأرض
             # بالأمتار لكلّ محور: DEM مُسقَط (أمتار) ⇒ src.res مباشرةً؛ DEM جغرافيّ (درجات)
             # ⇒ y = res·111320، x = res·111320·cos(lat) (البكسل الأفقيّ أقصر بـcos(lat)).
@@ -353,6 +450,13 @@ def compute_field_terrain(
     return {
         "computed": True,
         "source": "dem",
+        "vertical_unit": vertical_unit,
+        **(
+            {"surface": _preview_surface(
+                dem, px_x_m, px_y_m, wgs84_transform=wgs84, vertical_unit=vertical_unit
+            )}
+            if preview_allowed else {}
+        ),
         "elevation_m": {
             "min": float(np.min(ev)) if ev.size else None,
             "max": float(np.max(ev)) if ev.size else None,

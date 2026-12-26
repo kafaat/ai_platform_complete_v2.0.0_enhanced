@@ -77,7 +77,11 @@ vi.mock('maplibre-gl', () => {
     remove() { return this; }
   }
   class FakeMarker {
-    constructor(..._args: unknown[]) { mockState.markerInstances.push(this); }
+    element?: HTMLElement;
+    constructor(options?: { element?: HTMLElement }) {
+      this.element = options?.element;
+      mockState.markerInstances.push(this);
+    }
     setLngLat() { return this; }
     setPopup() { return this; }
     addTo() { return this; }
@@ -202,6 +206,17 @@ describe('HubMapGL — تظليل MapLibre GL (تغطية أسلاك/منطق)',
     );
     // 2 تنبيه + 1 جهاز + 1 طقس = 4. (لا دبابيس هنا.)
     await waitFor(() => expect(markerInstances).toHaveLength(4));
+  });
+
+  it('علامة واحدة لأجهزة الموضع الواحد: عددُها ظاهر ووسمها يسمّي كلّ جهاز', async () => {
+    const at = (id: string, online: boolean): DeviceMarker => (
+      { id, lat: 15, lng: 44, name: `جهاز ${id}`, dtype: 'soil', online });
+    render(<HubMapGL {...BASE_PROPS} deviceMarkers={[at('1', true), at('2', false)]} />);
+    await waitFor(() => expect(markerInstances).toHaveLength(1));
+    const { element } = markerInstances[0] as { element: HTMLElement };
+    expect(element.textContent).toBe('2');
+    expect(element.title).toContain('جهاز 1 · soil · متصل');
+    expect(element.title).toContain('جهاز 2 · soil · غير متصل');
   });
 
   // (3ب) لا تراكبات ⇒ لا علامات Marker إطلاقاً.

@@ -21,7 +21,9 @@ describe('TerrainView3D — computed terrain from real DEM (honest)', () => {
     expect(source).toContain('water_harvesting');
   });
 
-  it('keeps 3D terrain-RGB rendering an explicit pending state (no fake relief)', () => {
-    expect(source).toContain('بانتظار مصدر بلاطات DEM');
+  it('requires measured surface data and retains a summary fallback', () => {
+    expect(source).toContain('t?.surface && !terrainQ.isFetching && !terrainQ.isError');
+    expect(source).toContain('<TerrainSurfaceView');
+    expect(source).toContain('لا تتوفر شبكة ارتفاعات');
   });
 });

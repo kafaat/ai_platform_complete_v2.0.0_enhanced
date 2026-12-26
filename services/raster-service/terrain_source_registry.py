@@ -12,7 +12,7 @@ TERRAIN (قرار المالك): أساسٌ عالميّ مجانيّ 30م (Cope
   • كلّ نتيجة تضاريس تحمل ``terrain_source`` lineage (المصدر + الدقّتان + المرجع الرأسيّ
     + التحقّق) كي لا يظنّ المستهلِك أنّ 30م هي 5م.
 
-هذه الوحدة منطق نقيّ (بلا rasterio/numpy) — تُختبَر كوحدة؛ التصيير الفعليّ في
+هذه الوحدة منطق نقيّ (بلا rasterio/numpy، إلّا سؤال ``_opens`` عن ملفٍّ مُزوَّد) — تُختبَر كوحدة؛ التصيير الفعليّ في
 ``terrain_render``/``terrain_analysis`` يستهلك المصدر المُحَلَّل.
 """
 
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
+from functools import lru_cache
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -174,6 +175,91 @@ def terrain_lineage(source: dict, storage_pixel_size_m: float | None = None) -> 
     }
 
 
+def servable_sources(sources: list[dict] | None = None) -> list[dict]:
+    """The sources whose elevation this process can open now.
+
+    Every terrain answer (status, TileJSON, tiles, contours, field statistics) rests on this one
+    list. They used to disagree: a source switched on in the registry alone was reported as
+    configured, while the layers looked only at ``FIELD_DEM_PATH`` and stayed empty.
+    """
+    sources = load_terrain_sources() if sources is None else sources
+    return [
+        s
+        for s in sources
+        if s.get("provisioned")
+        and str(s.get("status")) in _USABLE_STATUSES
+        and s.get("uri")
+        and (s.get("coverage_type") == "global" or _is_box(s.get("coverage_bbox")))
+        and _opens(str(s["uri"]))
+    ]
+
+
+def by_preference(sources: list[dict]) -> list[dict]:
+    """The preferred source first: the higher priority, then the finer native resolution."""
+    return sorted(
+        sources,
+        key=lambda s: (-int(s.get("priority") or 0), float(s.get("native_resolution_m") or 1e9)),
+    )
+
+
+def outside_coverage(field_bbox: list | None, sources: list[dict]) -> dict:
+    """What to answer where elevation is served, but by no source that holds this whole field."""
+    if not field_bbox or not servable_sources(sources):
+        return {}
+    return {
+        "source": "field-outside-dem",
+        "reason": "field-outside-dem-coverage",
+        "user_message": "نموذج الارتفاع المتاح لا يغطّي هذا الحقل كاملاً.",
+    }
+
+
+def _is_box(bbox: object) -> bool:
+    """A source of some areas that does not say which serves none: no layer could draw it."""
+    try:
+        west, south, east, north = (float(v) for v in bbox)
+    except (TypeError, ValueError):
+        return False
+    return west < east and south < north
+
+
+def _opens(path: str) -> bool:
+    """Whether ``path`` is a georeferenced image. A yes is kept for that state of the file; a no is
+    asked again, or one moment without a free file handle would end terrain until a restart."""
+    try:
+        import rasterio
+    except ImportError:  # nothing could be drawn from it here either
+        return False
+    try:
+        stat = os.stat(path)
+        return _georeferenced(path, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError, rasterio.errors.RasterioError):
+        return False
+
+
+@lru_cache(maxsize=32)
+def _georeferenced(path: str, _mtime: int, _size: int) -> bool:
+    import rasterio
+    from terrain_analysis import dem_vertical_metadata
+
+    with rasterio.open(path) as ds:
+        if not (ds.count and ds.crs):
+            raise ValueError(f"{path}: no georeferenced band")
+        if isinstance(dem_vertical_metadata(ds), dict):
+            raise ValueError(f"{path}: unusable elevation calibration")
+    return True
+
+
+def coverage_bounds(sources: list[dict]) -> list[float] | None:
+    """Where ``sources`` hold elevation: the whole web map with a global one, else their extent."""
+    if any(s.get("coverage_type") == "global" for s in sources):
+        return [-180.0, -85.0, 180.0, 85.0]
+    boxes = [s["coverage_bbox"] for s in sources if _is_box(s.get("coverage_bbox"))]
+    if not boxes:
+        return None
+    west, south, east, north = zip(*boxes, strict=True)
+    return [float(min(west)), float(min(south)), float(max(east)), float(max(north))]
+
+
 def resolve_terrain_source(
     sources: list[dict],
     field_bbox: list | None = None,
@@ -200,11 +286,7 @@ def resolve_terrain_source(
             "reason": "no_provisioned_terrain_source_covers_field",
         }
     # أعلى أولويّة أوّلاً؛ التعادل يُحسَم بالدقّة الأصلية الأدقّ (native أصغر).
-    chosen = sorted(
-        candidates,
-        key=lambda s: (int(s.get("priority") or 0), -float(s.get("native_resolution_m") or 1e9)),
-        reverse=True,
-    )[0]
+    chosen = by_preference(candidates)[0]
     native = float(chosen.get("native_resolution_m") or 30.0)
     return {
         "resolved": True,

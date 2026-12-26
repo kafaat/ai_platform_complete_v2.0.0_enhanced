@@ -96,10 +96,14 @@ def mask_array_by_polygon(arr, transform, src_crs, poly_lonlat):
         raise ValueError(f"polygon_mask_failed: {type(exc).__name__}") from exc
 
 
-def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lonlat=None):
+def read_field_window(
+    src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lonlat=None, terrain_grid=False
+):
     """يقرأ نافذة الحقل من raster مفتوح مع **تصحيح CRS** و**سقف حجم** و**قصّ اختياريّ على
     مضلّع الحقل** — مسار القراءة الموحَّد لكلّ الإحصاءات المتجهيّة (تضاريس/تربة/مناطق).
 
+    - terrain_grid adds the effective affine as a fourth value. Polygonal terrain reads
+      align to native pixels before masking so fractional windows do not shift centres.
     - يُعيد إسقاط ``lonlat_bbox`` (EPSG:4326) إلى ``src.crs`` قبل ``from_bounds`` حين لا
       يكون المصدر بـEPSG:4326 (وإلّا نافذة خاطئة على raster مُسقَط: UTM/Homolosine…).
     - يسقف أبعاد القراءة عند ``max_dim`` (تخفيض عيّنة عند القراءة) لتفادي نافذة ضخمة.
@@ -128,6 +132,14 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
         # Rasterio clips non-boundless reads to the dataset. Clip before computing
         # the affine and scale so the mask describes the pixels actually read.
         window = window.intersection(Window(0, 0, src.width, src.height))
+        if terrain_grid and poly_lonlat:
+            # Only include whole source pixels. Mask their centres against the polygon.
+            # Remove sub-nanopixel noise at integral boundaries after CRS conversion.
+            c0 = math.floor(round(window.col_off, 9))
+            r0 = math.floor(round(window.row_off, 9))
+            c1 = math.ceil(round(window.col_off + window.width, 9))
+            r1 = math.ceil(round(window.row_off + window.height, 9))
+            window = Window(c0, r0, c1 - c0, r1 - r0)
         win_w, win_h = float(window.width), float(window.height)
         if win_w <= 0 or win_h <= 0:
             return None
@@ -148,6 +160,8 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
             eff_t = wt * rasterio.Affine.scale(sx, sy)  # أفين المصفوفة المُخفَّضة
         if poly_lonlat:
             arr = mask_array_by_polygon(arr, eff_t, src.crs, poly_lonlat)
+        if terrain_grid:
+            return arr, sx, sy, eff_t
         return arr, sx, sy
     except Exception:  # noqa: BLE001
         return None

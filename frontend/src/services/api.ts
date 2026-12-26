@@ -2207,6 +2207,7 @@ export type DeviceType =
   | 'camera' | 'actuator' | 'other';
 
 export interface Device {
+  installation?: { lat: number; lon: number; height_m: number } | null;
   device_id:         string;
   name:              string;
   type:              DeviceType;
@@ -2245,8 +2246,8 @@ export interface TelemetryRecordInput {
 }
 
 /** قائمة الأجهزة (device:view). online مُحتسَب على الخادم. */
-export const listDevices = (): Promise<Device[]> =>
-  kongApi.get<Device[]>('/api/v1/devices').then(r => (Array.isArray(r.data) ? r.data : []));
+export const listDevices = (includeInstallation = false): Promise<Device[]> =>
+  kongApi.get<Device[]>('/api/v1/devices', includeInstallation ? { params: { include_installation: true } } : {}).then(r => (Array.isArray(r.data) ? r.data : []));
 
 /** تسجيل جهاز جديد (device:manage). */
 export const registerDevice = (payload: DeviceRegisterInput): Promise<Device> =>
@@ -3134,10 +3135,22 @@ export interface FieldImageryDateOption {
 // إحصاءات تضاريس الحقل (ارتفاع/انحدار/اتّجاه + حصاد المياه) من DEM حقيقيّ عبر
 // المنصّة → raster-service. صدق: قد يعود `computed:false` بمصدره (لا DEM/لا bbox)
 // وتعرضه الواجهة كحالة صادقة بدل رقم مفبرك.
+export interface TerrainSurface {
+  vertical_unit?: 'm' | null;
+  grid_wgs84?: { lon0: number; lat0: number; dlon: number; dlat: number };
+  rows_m: (number | null)[][];
+  dx_m: number;
+  dy_m: number;
+}
+
 export interface FieldTerrain {
+  vertical_unit?: 'm' | null;
+  surface?: TerrainSurface;
+  terrainSource?: { vertical_datum?: string; native_resolution_m?: number };
   computed: boolean;
   source?: string;
   reason?: string;
+  user_message?: string;
   elevation_m?: { min: number | null; max: number | null; mean: number | null };
   slope_deg?: { min: number; max: number; mean: number };
   flat_pct?: number;
@@ -3198,11 +3211,17 @@ export const fetchFieldImageryTimeline = (fieldId: string, months = 24): Promise
     .then((r) => r.data as ImageryTimeline);
 
 export const fetchFieldTerrain = (fieldId: string): Promise<FieldTerrain> =>
-  kongApi.get(`/api/v1/fields/${fieldId}/terrain`).then((r) => {
+  kongApi.get(`/api/v1/fields/${fieldId}/terrain`, { params: { include_surface: true } }).then((r) => {
     // الخادم يُرجِع تفسير enrich_terrain + dem_auto_fill.computed (المظروف الخام من
     // حساب DEM الحيّ). نقرأ الكتلة المحسوبة؛ غيابها ⇒ computed=false صادق.
     const c = r.data?.dem_auto_fill?.computed;
-    return (c && typeof c === 'object' ? c : { computed: false }) as FieldTerrain;
+    const preview = r.data?.terrain_preview;
+    const valid = preview?.field_id === fieldId;
+    return {
+      ...(c && typeof c === 'object' && c.field_id === fieldId ? c : { computed: false }),
+      surface: valid ? preview.surface : undefined,
+      terrainSource: valid ? preview.source : undefined,
+    } as FieldTerrain;
   });
 
 export const fetchFieldImageryAvailableDates = (
