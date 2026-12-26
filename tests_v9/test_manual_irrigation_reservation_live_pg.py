@@ -221,6 +221,7 @@ def _install(monkeypatch, ctx):
             "plan_state": "planned",
             "planned_start": row["valid_from"].isoformat(),
             "planned_end": row["valid_until"].isoformat(),
+            "advice_check": {"refusal": None, "question": None},
             **ctx.get("plan_changes", {}),
         }
 

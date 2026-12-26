@@ -7,6 +7,7 @@ identifiers only; canonical objects are reconstructed from persisted rows.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import asdict
@@ -56,6 +57,43 @@ async def load_active_season_id(conn: Any, *, field_id: str) -> str | None:
         field_id,
     )
     return str(row["season_id"]) if row else None
+
+
+# The boundary as a shape, not as it was written: about a centimetre, whichever corner comes first.
+# A boundary PostGIS cannot read is compared as it is stored.
+_FIELD_MATERIAL_SQL = """
+SELECT f.crop, f.irrigation_type,
+       COALESCE(ST_AsText(ST_Normalize(ST_Multi(ST_SnapToGrid(ST_Force2D(f.geom), 1e-7))), 7),
+                f.geometry::text) AS boundary,
+       s.season_id, s.crops, s.cultivar, s.sowing_date, s.irrigation_type AS season_irrigation_type,
+       s.status
+  FROM fields f
+  LEFT JOIN LATERAL (
+       SELECT * FROM seasons x
+        WHERE x.tenant_id = f.tenant_id AND x.field_id = f.field_id AND x.status = 'active'
+        ORDER BY x.created_at DESC, x.season_id LIMIT 1) s ON true
+ WHERE f.tenant_id = $1::uuid AND f.field_id = $2
+"""
+
+
+async def field_material_digest(conn: Any, *, tenant_id: str, field_id: str) -> str | None:
+    """One digest of what advice about a field rests on, or ``None`` for a field that is not there.
+
+    Its boundary, crop and irrigation, and of its active season the id, crops (the first one leads),
+    cultivar, sowing date, irrigation and status. Two equal digests mean the same field; notes,
+    targets, yields and a planned season are not in it (ADR-0055).
+    """
+    row = await conn.fetchrow(_FIELD_MATERIAL_SQL, tenant_id, field_id)
+    if row is None:
+        return None
+
+    def said(value: Any) -> str | None:
+        return str(value).strip() or None if value is not None else None
+
+    state = {key: said(value) for key, value in dict(row).items() if key != "crops"}
+    state["crops"] = [said(crop) for crop in decode_jsonb(row["crops"], None) or []]
+    blob = json.dumps({"schema": "field_material_state.v1", **state}, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()
 
 
 async def load_season_cultivar(conn: Any, *, season_id: str) -> str | None:

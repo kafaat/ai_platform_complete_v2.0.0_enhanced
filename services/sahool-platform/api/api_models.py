@@ -871,6 +871,9 @@ class InternalAIAdviceEventRequest(BaseModel):
     model_output: str | None = Field(default=None, max_length=32768)
     # sha256 of the answer the advisor returned, never its text. Two answers are two receipts.
     answer_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    # The field as the advisor read it (``/internal/fields/{id}/state``), handed back. Without it
+    # the platform takes the field as it is when the advice is recorded.
+    field_material_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     # Soil-sampling plans the planner tool produced in this turn. The platform hands them to
     # soil-service, which owns the stored copies a lab sample's plan point is resolved from.
     soil_sampling_plans: list[dict] = Field(default_factory=list, max_length=10)

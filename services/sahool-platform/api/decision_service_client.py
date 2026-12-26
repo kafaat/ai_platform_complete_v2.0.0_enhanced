@@ -215,67 +215,62 @@ ADVICE_RECEIPT_SQL = """
 SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, entity_id,
        actor_id, payload_hash, occurred_at,
        payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
-       payload->'advisory_validation'->>'status' AS validation_status
+       payload->'advisory_validation'->>'status' AS validation_status,
+       payload->>'field_material_digest' AS field_digest
   FROM events
  WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
 """
 
-# What advice about a field rests on, and when it last changed. A season's row says only that
-# something in it changed, a simulated yield as well as a crop; its event names what.
-_FIELD_CHANGES_SQL = """
-SELECT EXISTS (SELECT 1 FROM field_geometry_history
-                WHERE tenant_id = $1::uuid AND field_id = $2 AND changed_at > $3) AS boundary,
-       EXISTS (SELECT 1 FROM seasons
-                WHERE tenant_id = $1::uuid AND field_id = $2 AND created_at > $3)
-       OR EXISTS (SELECT 1 FROM events
-                WHERE tenant_id = $1::uuid AND occurred_at > $3
-                  AND event_type IN ('season.updated', 'season.closed')
-                  AND payload->>'field_id' = $2
-                  AND (event_type = 'season.closed' OR payload->'changed_fields' ?|
-                       ARRAY['crops', 'cultivar', 'sowing_date', 'irrigation_type', 'status']))
-       AS season
-"""
 
+async def advice_field_refusal(
+    conn: Any, *, tenant_id: str, field_id: str | None, digest: str | None
+) -> str | None:
+    """Why advice stored with this ``digest`` of its field may not be acted on, or ``None``.
 
-async def field_changes_since(conn: Any, tenant_id: str, field_id: str | None, since) -> list[str]:
-    """What changed in the field after ``since``, of ``boundary`` and ``season`` (its crop too)."""
+    The present state is compared with the one the advice was given about, so nothing depends on
+    when a change was made or whether it left a record. Advice for the farm as a whole names no
+    field, and nothing here can tell what it rests on.
+    """
+    from api.persisted_canonical_repositories import field_material_digest
+    from shared.ai.advice_audit_receipt import FIELD_CHANGED, FIELD_NOT_RECORDED
+
     if field_id is None:
-        return []  # advice for the farm as a whole names no field
-    row = await conn.fetchrow(_FIELD_CHANGES_SQL, tenant_id, field_id, since)
-    return [name for name in ("boundary", "season") if row[name]]
+        return None
+    if not digest:
+        return FIELD_NOT_RECORDED
+    present = await field_material_digest(conn, tenant_id=tenant_id, field_id=field_id)
+    return None if present == digest else FIELD_CHANGED
+
+
+async def asked_advice_refusal(conn: Any, question: dict[str, Any], tenant_id: str) -> str | None:
+    """The answer to what decision-service cannot see: ``question`` names the receipt and its field."""
+    receipt_id, field_id = str(question["receipt_id"]), str(question["field_id"])
+    row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
+    if row is None:
+        return "receipt_not_persisted"
+    if row["field_id"] != field_id:
+        return "field_mismatch"
+    return await advice_field_refusal(
+        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
+    )
 
 
 async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> None:
-    """Answer decision-service: 409 when the field changed after the advice, 503 when unknown."""
-    from datetime import datetime
-
-    import asyncpg
+    """Answer decision-service: 409 when the advice no longer describes its field, 503 when that
+    cannot be read. Never "unchanged" for want of an answer."""
     from fastapi import HTTPException
 
     from api import platform_runtime
-    from api.routers.internal_service import _service_user
-    from shared.ai.advice_audit_receipt import FIELD_CHANGED
+    from api.routers.internal_service import advice_gate_reader
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE, UNVERIFIED, AdviceReceiptRefused
 
     try:
-        since = datetime.fromisoformat(question["occurred_at"])
-        actor = _service_user(tenant_id, "service:advice_receipt_gate")
-        async with platform_runtime.tenant_connection(actor) as conn:
-            changed = await field_changes_since(conn, tenant_id, question["field_id"], since)
-    except (asyncpg.PostgresError, asyncpg.InterfaceError, asyncpg.DataError) as exc:
-        raise HTTPException(503, "field_state_unavailable") from exc
-    except (OSError, TimeoutError, KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(503, "field_state_unavailable") from exc
-    if changed:
-        raise HTTPException(
-            409,
-            {
-                "error": FIELD_CHANGED,
-                "reason": FIELD_CHANGED,  # what the held water is released with
-                "changed": changed,
-                "message_ar": "تغيّرت حدود الحقل أو موسمه بعد النصيحة التي بُني عليها القرار. "
-                "اطلب نصيحةً جديدة وسجّل قراراً جديداً.",
-            },
-        )
+        async with platform_runtime.tenant_connection(advice_gate_reader(tenant_id)) as conn:
+            refusal = await asked_advice_refusal(conn, question, tenant_id)
+    except Exception as exc:  # noqa: BLE001 -- whatever went wrong, the field was not compared
+        raise HTTPException(503, CHECK_UNAVAILABLE) from exc
+    if refusal:
+        raise HTTPException(409, AdviceReceiptRefused(UNVERIFIED, refusal).detail())
 
 
 async def bind_advice_payload(
@@ -839,13 +834,15 @@ async def create_execution_request(
     try:
         return await ask()
     except HTTPException as exc:
-        question = exc.detail if exc.status_code == 409 and isinstance(exc.detail, dict) else {}
-        if question.get("error") != advice.FIELD_UNCHECKED:
+        # The client raises with the owner's whole answer: {"detail": {"reason": ...}}.
+        question = exc.detail.get("detail") if isinstance(exc.detail, dict) else None
+        unchecked = isinstance(question, dict) and question.get("reason") == advice.FIELD_UNCHECKED
+        if exc.status_code != 409 or not unchecked:
             raise
     if not can_sign_ledger_version():
-        raise HTTPException(503, "advice_field_check_unavailable")
+        raise HTTPException(503, advice.CHECK_UNAVAILABLE)
     await _require_unchanged_field(question, str(tenant_id))
-    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question.get("receipt_id"))})
+    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"])})
 
 
 async def _post_execution_request(

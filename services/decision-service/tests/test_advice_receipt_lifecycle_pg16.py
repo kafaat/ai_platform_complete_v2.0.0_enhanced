@@ -315,7 +315,7 @@ async def test_a_task_is_an_irrigation_when_it_tells_a_person_to_open(world, com
 
 @pytest.mark.parametrize("valve", [None, "open_valve"])
 async def test_what_cites_advice_waits_for_the_word_on_its_field(world, valve):
-    """The platform sees the boundary and the season; this service asks it, with what to look for."""
+    """The platform sees the field; this service asks it, and says which receipt it is about."""
     await world.start(valve=valve)
     await world.until("request")
     receipt, before = world.advice, await world.rows()
@@ -323,11 +323,53 @@ async def test_what_cites_advice_waits_for_the_word_on_its_field(world, valve):
         world.advice = word
         out = await world.step("request")
         assert (out["status"], out["reason"]) == ("conflict", receipts.FIELD_UNCHECKED)
-        assert out["question"].pop("occurred_at") <= datetime.now(UTC).isoformat()
         assert out["question"] == {"receipt_id": receipt, "field_id": "f-1"}
     assert await world.rows() == before
     world.advice = receipt
     assert (await world.step("request"))["status"] == "ok"
+
+
+@pytest.mark.parametrize("valve", [None, "open_valve"])
+async def test_a_second_request_is_told_of_the_first_and_not_of_the_field(world, valve):
+    """Nothing new can come of it, so nobody is asked and no refusal blames the field."""
+    await world.start(valve=valve)
+    await world.until("claim")
+    world.advice, before = None, await world.rows()
+    out = await world.step("request")
+    assert (out["status"], out["reason"]) == ("conflict", "execution_request_already_exists"), out
+    assert "question" not in out and await world.rows() == before
+
+
+async def _check(world):
+    state = await persistence.get_execution_plan_state(
+        tenant_id=TENANT, execution_plan_id=world.plan
+    )
+    return state["advice_check"]
+
+
+@pytest.mark.parametrize("valve", [None, "open_valve"])
+async def test_the_plan_says_what_a_manual_run_must_have_answered(world, valve):
+    """No execution request is made for a manual run: only its plan can say that advice is behind it."""
+    await world.start(valve=valve)
+    await world.until("authorize")
+    question = {"receipt_id": world.advice, "field_id": "f-1"}
+    assert await _check(world) == {"refusal": None, "question": question}
+    world.env.setenv(MAX_AGE, "60")
+    assert await _check(world) == {"refusal": "receipt_expired", "question": None}
+    # The plan is read to stop and to settle too, so a verifier without its key fails no reading.
+    world.env.delenv(MAX_AGE)
+    world.env.delenv(VERIFY)
+    assert await _check(world) == {"refusal": receipts.CHECK_UNAVAILABLE, "question": None}
+
+
+@pytest.mark.parametrize(
+    "asked_nothing", [{"cites": False}, {"valve": "close", "operation": "stop_irrigation"}]
+)
+async def test_the_plan_of_a_stop_or_without_advice_has_nothing_to_answer(world, asked_nothing):
+    await world.start(**asked_nothing)
+    await world.until("authorize")
+    world.env.setenv(MAX_AGE, "60")
+    assert await _check(world) == {"refusal": None, "question": None}
 
 
 @pytest.mark.parametrize(

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import pytest
 from api import decision_service_client as client
 from api import platform_runtime
@@ -16,10 +18,9 @@ from shared.security.service_tenant_assertion import verify_tenant_assertion
 TENANT = "00000000-0000-0000-0000-000000000002"
 KEY = "k" * 32
 QUESTION = {
-    "error": advice.FIELD_UNCHECKED,
+    "reason": advice.FIELD_UNCHECKED,
     "receipt_id": "6f1f8f0e-5d0a-4c55-9d55-0000000a0055",
     "field_id": "f-1",
-    "occurred_at": "2026-12-26T08:00:00+00:00",
 }
 
 
@@ -45,7 +46,9 @@ def owner(monkeypatch):
             )
         if words.get(advice.FIELD_UNCHANGED_KEY) == QUESTION["receipt_id"]:
             return {"accepted": True}
-        raise HTTPException(answers["status"], answers["refuses"])
+        # What FastAPI makes of ``HTTPException(status, detail=...)``, read by the real client.
+        answer = httpx.Response(answers["status"], json={"detail": answers["refuses"]})
+        raise HTTPException(answer.status_code, client._detail_from_response(answer))
 
     monkeypatch.setattr(client, "decision_post_json", post)
     return calls, answers
@@ -75,14 +78,17 @@ async def test_the_question_is_answered_and_asked_again(owner, monkeypatch):
 
 @pytest.mark.parametrize(
     ("status", "refusal"),
-    [(409, "receipt_expired"), (409, {"error": "another"}), (503, QUESTION)],
+    [(409, "receipt_expired"), (409, {"reason": "another"}), (503, QUESTION)],
 )
 async def test_another_refusal_is_passed_on_as_it_is(owner, status, refusal):
     calls, answers = owner
     answers.update(status=status, refuses=refusal)
     with pytest.raises(HTTPException) as refused:
         await _request()
-    assert (refused.value.status_code, refused.value.detail) == (status, refusal)
+    assert (refused.value.status_code, refused.value.detail) == (
+        status,
+        {"detail": refusal},
+    )
     assert calls == [{}]
 
 
@@ -94,11 +100,11 @@ async def test_a_field_that_cannot_be_read_is_not_taken_for_unchanged(owner, mon
     assert refused.value.status_code == 503 and calls == [{}]
 
 
-@pytest.mark.parametrize("missing", ["field_id", "occurred_at"])
+@pytest.mark.parametrize("missing", ["field_id", "receipt_id"])
 async def test_a_question_that_names_too_little_is_not_answered(owner, monkeypatch, missing):
     calls, answers = owner
-    answers["refuses"] = {**QUESTION, missing: None}
-    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    answers["refuses"] = {key: value for key, value in QUESTION.items() if key != missing}
+    monkeypatch.setattr(platform_runtime, "tenant_connection", lambda _user: nullcontext())
     with pytest.raises(HTTPException) as refused:
         await _request()
     assert refused.value.status_code == 503 and calls == [{}]
@@ -109,8 +115,5 @@ async def test_a_credential_too_short_to_sign_vouches_for_nothing(owner, monkeyp
     monkeypatch.setenv("DECISION_SERVICE_TOKEN", "k" * 31)
     with pytest.raises(HTTPException) as refused:
         await _request()
-    assert (refused.value.status_code, refused.value.detail) == (
-        503,
-        "advice_field_check_unavailable",
-    )
+    assert (refused.value.status_code, refused.value.detail) == (503, advice.CHECK_UNAVAILABLE)
     assert calls == [{}]

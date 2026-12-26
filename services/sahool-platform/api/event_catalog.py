@@ -415,6 +415,8 @@ _CATALOG: dict[str, DomainEvent] = {
             "advisory_validation",
             # ADR-0055: one event per advice; a replay returns this event's receipt.
             "advice_fingerprint",
+            # The field the advice was about; compared with the present one before it is acted on.
+            "field_material_digest",
         ),
     ),
     # ── تتبّع سلسلة الإمداد (traceability): الحصاد والحيازة وخرائط الإنتاجيّة ──────

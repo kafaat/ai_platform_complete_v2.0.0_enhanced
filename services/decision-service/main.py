@@ -1778,7 +1778,7 @@ class ExecutionRequestIn(KeepsUndeclaredKeys):
 
 def _vouched(request: Request, tenant_id: str, name: str, check: str) -> str | None:
     """What the platform vouches for in this request under ``name``, or ``None`` when it does not:
-    the version of its ledger row, or the advice after which it found the field unchanged.
+    the version of its ledger row, or the advice whose field it found unchanged.
 
     The same signed assertion as between the platform and the actuator: method, whole path and query,
     tenant and request id, for one minute. Its key is the credential both sides already hold, so any
@@ -1855,7 +1855,7 @@ async def execute_authorized_dispatch(
     if result.get("status") == "not_found":
         raise HTTPException(status_code=404, detail="dispatch authorization not found")
     if question := result.get("question"):
-        raise HTTPException(status_code=409, detail={"error": result["reason"], **question})
+        raise HTTPException(status_code=409, detail={"reason": result["reason"], **question})
     raise HTTPException(status_code=409, detail=result.get("reason", "execution request conflict"))
 
 

@@ -72,12 +72,26 @@ VALIDATED = "verified"
 
 REQUIRED = "ADVICE_AUDIT_RECEIPT_REQUIRED"
 UNVERIFIED = "ADVICE_AUDIT_RECEIPT_UNVERIFIED"
-# The field is no longer the one the advice was about: its boundary, season or crop changed.
+# What the advice was given about, as one digest: the field's boundary, crop, irrigation and active
+# season when the advisor read them. The platform makes it, the advisor hands it back with the
+# advice, and the advice event keeps it under this name.
+FIELD_DIGEST_KEY = "field_material_digest"
+# The field is no longer the one the advice was about, or is gone.
 FIELD_CHANGED = "field_changed_since_advice"
-# decision-service cannot see that itself. It asks the platform with this reason, and the platform
+# The advice was stored without that digest, so nobody can show that the field is the same.
+FIELD_NOT_RECORDED = "field_state_not_recorded_with_advice"
+_FIELD_REFUSALS_AR = {
+    FIELD_CHANGED: "تغيّر الحقل بعد النصيحة التي بُني عليها القرار: حدوده أو محصوله أو ريّه أو موسمه. "
+    "اطلب نصيحةً جديدة وسجّل قراراً جديداً.",
+    FIELD_NOT_RECORDED: "صدرت النصيحة قبل أن يُحفَظ معها وصفُ الحقل، فلا يمكن إثبات أنّه لم يتغيّر بعدها. "
+    "اطلب نصيحةً جديدة وسجّل قراراً جديداً.",
+}
+# decision-service cannot see the field. It asks the platform with this reason, and the platform
 # asks again with the receipt it looked for under this name in the query.
 FIELD_UNCHECKED = "advice_field_state_unchecked"
 FIELD_UNCHANGED_KEY = "advice_field_unchanged"
+# Whoever had to look could not. Always a 503, never "unchanged".
+CHECK_UNAVAILABLE = "advice_field_check_unavailable"
 UNAVAILABLE = "ADVICE_AUDIT_RECEIPT_UNAVAILABLE"
 
 # What one body may make the scan read. Real decisions are far smaller.
@@ -123,7 +137,12 @@ class AdviceReceiptRefused(Exception):
         self.status_code = status_code
 
     def detail(self) -> dict[str, str]:
-        return {"code": self.code, "reason": self.reason}
+        words = _FIELD_REFUSALS_AR.get(self.reason)
+        return {
+            "code": self.code,
+            "reason": self.reason,
+            **({"message_ar": words} if words else {}),
+        }
 
 
 @dataclass(frozen=True)
@@ -708,6 +727,33 @@ def signed_stamp(**fields: Any) -> dict[str, Any]:
     block = stamp(**fields)
     _check_age(block, None)  # what cites it is not known here: check_advice_age asks again
     return sign_configured_stamp(block)
+
+
+def advice_fingerprint(req: Any, *, actor_id: str, validation=None, field_digest=None) -> str:
+    """What makes two advice events the same advice: caller, question, evidence, output, the
+    answer shown, what the owner's validation said (a later verdict is a new event), and the state
+    of the field (the same question asked again after a change is new advice)."""
+    from shared.ai.structured_advisory import digest
+
+    return digest(
+        {
+            "tenant_id": req.tenant_id,
+            "actor_id": actor_id,
+            "field_id": req.field_id,
+            FIELD_DIGEST_KEY: field_digest,
+            "endpoint_mode": req.endpoint_mode,
+            "question": req.question,
+            "evidence_ids": list(req.evidence_ids),
+            "confidence": req.confidence,
+            "selected_imagery_date": req.selected_imagery_date,
+            "model_output": None if req.model_output is None else digest(req.model_output),
+            "answer_digest": req.answer_digest,
+            "validation": [(validation or {}).get("status"), (validation or {}).get("reason")],
+            "soil_sampling_plans": digest(req.soil_sampling_plans)
+            if req.soil_sampling_plans
+            else None,
+        }
+    )
 
 
 def _body_digest(body: Mapping[str, Any], carrier_key: str) -> str:

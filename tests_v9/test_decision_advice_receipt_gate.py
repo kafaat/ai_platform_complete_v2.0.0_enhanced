@@ -1019,6 +1019,7 @@ def test_advice_fingerprint_separates_what_makes_another_advice(platform):
     assert same == internal.advice_fingerprint(req.model_copy(), actor_id="u1")
     others = [
         internal.advice_fingerprint(req, actor_id="u2"),
+        internal.advice_fingerprint(req, actor_id="u1", field_digest="d" * 64),
         *(
             internal.advice_fingerprint(req.model_copy(update=change), actor_id="u1")
             for change in (
