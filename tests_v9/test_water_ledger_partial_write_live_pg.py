@@ -1117,14 +1117,14 @@ async def test_a_note_on_today_does_not_stop_todays_balance(monkeypatch):
 
 async def test_figures_without_water_or_balance_on_today_give_way_to_the_worker(monkeypatch):
     """As on a day the worker had already computed: the registry names what it writes over."""
-    said = {"et0_mm": 1.0, "kc": 0.11, "etc_mm": 0.11, "deficit_mm": 77.0}
+    said = {"et0_mm": 1.0, "kc": 0.11, "etc_mm": 0.11}
     after = []
     for worker_first in (False, True):
         async with Live(monkeypatch) as live:
             if worker_first:
                 await live.worker()
             await live.post(decision="do not irrigate", stage="ripening", rain_mm=3.0, **said)
-            assert (await live.today_row())["deficit_mm"] == 77.0
+            assert (await live.today_row())["etc_mm"] == 0.11
             await live.worker()
             row = await live.today_row()
             assert row["created_by"] != live.farmer
@@ -1136,8 +1136,9 @@ async def test_figures_without_water_or_balance_on_today_give_way_to_the_worker(
 
 @pytest.mark.parametrize("first", ["nothing", "note", "report", "worker", "persons_water"])
 @pytest.mark.parametrize("beside", [{}, {"stage": "tillering"}, {"irrigation_mm": 9.0}], ids=str)
-async def test_a_confidence_without_a_balance_is_refused_whoever_came_first(
-    monkeypatch, first, beside
+@pytest.mark.parametrize("figure", [{"confidence": 0.99}, {"deficit_mm": 77.0}], ids=str)
+async def test_a_figure_without_a_balance_is_refused_whoever_came_first(
+    monkeypatch, first, beside, figure
 ):
     """Else a person's 0.99 stands beside a balance they did not state, under the worker's name."""
     from fastapi import HTTPException
@@ -1153,24 +1154,45 @@ async def test_a_confidence_without_a_balance_is_refused_whoever_came_first(
             await live.post(irrigation_mm=4.0, stage="ripening")
         before = await live.today_row()
         with pytest.raises(HTTPException) as refused:
-            await live.post(confidence=0.99, **beside)
+            await live.post(**figure, **beside)
         assert refused.value.status_code == 409
-        assert refused.value.detail["error"] == "confidence_without_balance"
+        assert refused.value.detail["error"] == "figure_without_balance"
         after = await live.today_row()
         assert (after and dict(after)) == (before and dict(before))
 
 
-async def test_a_person_does_not_erase_the_workers_confidence(monkeypatch):
+@pytest.mark.parametrize("figure", ["confidence", "deficit_mm"])
+async def test_a_person_does_not_erase_the_workers_figure(monkeypatch, figure):
     from fastapi import HTTPException
 
     async with Live(monkeypatch) as live:
         await live.worker()
         before = await live.today_row()
-        assert before["confidence"] is not None
+        assert before[figure] is not None
         with pytest.raises(HTTPException) as refused:
-            await live.post(stage="tillering", confidence=None)
-        assert refused.value.detail["error"] == "confidence_without_balance"
+            await live.post(stage="tillering", **{figure: None})
+        assert refused.value.detail["error"] == "figure_without_balance"
         assert dict(await live.today_row()) == dict(before)
+
+
+async def test_a_figure_is_refused_where_the_workers_balance_has_none(monkeypatch):
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        await live.admin.execute(
+            "UPDATE water_ledger SET confidence = NULL, deficit_mm = NULL"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today(),
+        )
+        for figure in ({"confidence": 0.9}, {"deficit_mm": 77.0}):
+            with pytest.raises(HTTPException) as refused:
+                await live.post(**figure)
+            assert refused.value.detail["fields"] == list(figure)
+        await live.post(confidence=None, deficit_mm=None)
+        row = await live.today_row()
+        assert (row["confidence"], row["deficit_mm"]) == (None, None)
 
 
 @pytest.mark.parametrize("balance", [12.0, 0.0])
@@ -1179,10 +1201,10 @@ async def test_a_confidence_on_a_balance_the_person_stated_is_kept(monkeypatch, 
         for _again in range(2):  # an empty confidence says nothing, the second time as well
             await live.post(stage="tillering", confidence=None)
         await live.post(depletion_mm=balance)
-        await live.post(confidence=0.8)
+        await live.post(confidence=0.8, deficit_mm=3.0)
         row = await live.today_row()
-        stored = (row["created_by"], row["depletion_mm"], row["confidence"])
-        assert stored == (live.farmer, balance, 0.8)
+        stored = (row["created_by"], row["depletion_mm"], row["confidence"], row["deficit_mm"])
+        assert stored == (live.farmer, balance, 0.8, 3.0)
         await live.post(depletion_mm=balance, confidence=0.7)
         assert (await live.today_row())["confidence"] == 0.7
 
@@ -1199,7 +1221,7 @@ async def test_a_confidence_is_not_let_in_by_what_stands_beside_it(monkeypatch, 
         before = await live.today_row()
         with pytest.raises(HTTPException) as refused:
             await live.post(confidence=confidence, **said)
-        assert refused.value.detail["error"] == "confidence_without_balance"
+        assert refused.value.detail["error"] == "figure_without_balance"
         after = await live.today_row()
         assert (after and dict(after)) == (before and dict(before))
 
@@ -1215,14 +1237,16 @@ async def test_a_confidence_is_judged_by_what_the_day_holds_when_its_turn_comes(
                 await lock_field_ledger(holder, live.field_id)
                 pid = await holder.fetchval("SELECT pg_backend_pid()")
                 entry = asyncio.create_task(live.post(confidence=0.8))
-                for _ in range(200):
-                    if entry.done() or await live.admin.fetchval(
+                waiting = 0
+                for _ in range(400):
+                    waiting = await live.admin.fetchval(
                         "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
                         pid,
-                    ):
+                    )
+                    if waiting or entry.done():
                         break
                     await asyncio.sleep(0.05)
-                assert not entry.done(), "the entry did not wait for the field"
+                assert waiting and not entry.done(), "the entry did not wait for the field"
                 await holder.execute(
                     "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm,"
                     " created_by) VALUES ($1::uuid, $2, $3, 12.0, $4)",
