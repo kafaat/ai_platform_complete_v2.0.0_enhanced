@@ -4531,6 +4531,28 @@
     ]
   },
   {
+    "path": "services/raster-service/test_cache_qualification.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-009",
+        "score": 8,
+        "signals": [
+          "content:cog",
+          "content:tilejson"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
     "kind": "tests",
     "candidates": [
@@ -4734,6 +4756,28 @@
           "content:cdse",
           "content:sentinel",
           "content:stac"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_local_tile_revision.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-009",
+        "score": 11,
+        "signals": [
+          "content:cog",
+          "content:tilejson"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]

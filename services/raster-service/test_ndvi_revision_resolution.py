@@ -359,3 +359,108 @@ def test_corrupt_cog_falls_back_but_real_nodata_never_does(monkeypatch, tmp_path
     actual, grid = run()
     assert actual["cog_url"] == prior["cog_url"] and grid["stats"]["mean"] == 0.25
     assert calls == [signed["cog_url"]]
+
+
+@pytest.mark.parametrize("index,algorithm", [("ndvi", NEW), ("ndvi", None), ("ndre", None)])
+def test_field_metadata_changes_both_cache_versions(index, algorithm):
+    base = dict(index=index, algorithm_version=algorithm, created_at=D, cog_url="s3://b/x")
+
+    def keys(asset):
+        return (
+            tilejson_asset_version(asset, D, "same-client-version")[1],
+            tile_asset_revision(asset, "/vsis3/b/x", D, "same-client-version")[1],
+        )
+
+    for field in ("geometry_revision", "field_geometry_hash", "qa_mask_version"):
+        before = dict(base, **{field: 1})
+        after = dict(base, **{field: 2})
+        assert keys(before) == keys(before.copy())
+        assert all(a != b for a, b in zip(keys(before), keys(after), strict=True))
+
+
+@pytest.mark.parametrize("index,algorithm", [("ndvi", NEW), ("ndvi", None), ("ndmi", None)])
+def test_stale_tile_version_is_never_advertised_as_current(index, algorithm):
+    from raster_field_runtime import tile_response_version
+
+    layer = dict(index=index, algorithm_version=algorithm, created_at=D, cog_url="s3://b/x")
+    old = tilejson_asset_version(dict(layer, geometry_revision=1), D, None)[1]
+    layer["geometry_revision"] = 2
+    new = tilejson_asset_version(layer, D, None)[1]
+    assert old != new
+    assert tile_response_version(layer, index, D, old, "disk", "path") == (new, True)
+    assert tile_response_version(layer, index, D, new, "disk", "path") == (new, False)
+
+
+def test_local_ndvi_grid_reuse_binds_pixels_tenant_and_metadata(monkeypatch, tmp_path):
+    import numpy as np
+    import raster_field_runtime as rt
+    import rasterio
+    from rasterio.transform import from_origin
+
+    path = tmp_path / "source.tif"
+
+    def write(value):
+        with rasterio.open(
+            path,
+            "w",
+            driver="GTiff",
+            width=16,
+            height=16,
+            count=1,
+            dtype="float32",
+            nodata=-9999,
+            crs="EPSG:32638",
+            transform=from_origin(417000, 1551000, 10, 10),
+        ) as dst:
+            dst.write(np.full((16, 16), value, dtype="float32"), 1)
+
+    layer = dict(
+        index="ndvi",
+        tenant_id="one",
+        field_id="f",
+        asset_status="ready",
+        acquisition_date=D,
+        scene_id="obs",
+        geometry_revision=1,
+        algorithm_version="test",
+        cog_url=path.as_uri(),
+    )
+    original = rasterio.open
+    reads = []
+
+    def spy(*args, **kwargs):
+        if len(args) == 1:
+            reads.append(True)
+        return original(*args, **kwargs)
+
+    async def resolve(*args):
+        return dict(layer)
+
+    async def get(tenant="one"):
+        token = rt._REQ_TENANT.set(tenant)
+        try:
+            return await rt._real_field_grid("f", "ndvi", D, 16)
+        finally:
+            rt._REQ_TENANT.reset(token)
+
+    monkeypatch.setattr(rasterio, "open", spy)
+    monkeypatch.setattr(rt, "_resolve_field_layer", resolve)
+    write(0.25)
+    first = asyncio.run(get())
+    first["stats"]["mean"] = 1
+    assert asyncio.run(get())["stats"]["mean"] == 0.25
+    assert len(reads) == 1
+    layer["geometry_revision"] = 2
+    assert asyncio.run(get())["grid_identity"]["geometry_revision"] == 2
+    layer["tenant_id"] = "two"
+    assert asyncio.run(get("two"))["stats"]["mean"] == 0.25
+    assert len(reads) == 3
+    previous = path.stat()
+    write(0.75)
+    os.utime(path, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+    assert asyncio.run(get("two"))["stats"]["mean"] == 0.75
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=False), rasterio.open(path, "r+") as data:
+        data.write_mask(np.zeros(data.shape, dtype="uint8"))
+    assert asyncio.run(get("two")) is None
+    path.unlink()
+    assert asyncio.run(get("two")) is None

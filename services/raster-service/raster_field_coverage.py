@@ -4,6 +4,33 @@ import logging
 
 logger = logging.getLogger("raster-service")
 
+MAX_NATIVE_PIXELS = 16777216
+
+
+def _native_cells(src, geom):
+    """Which cells of the image belong to the field, decided once on the image's own grid.
+
+    A boundary corner that falls exactly on a pixel centre goes to either side depending on the
+    window it is rasterised in, so the same image counted differently from one window to another.
+    None for an image too large to hold a whole mask: its windows decide, as before.
+    """
+    from rasterio.features import geometry_mask
+
+    if src.width * src.height > MAX_NATIVE_PIXELS:
+        return None
+    return geometry_mask([geom], src.shape, src.transform, invert=True, all_touched=False)
+
+
+def _take_native(inside, native, window, extent):
+    """Replace the part of a window's mask that lies on the image by the image's own cells."""
+    from rasterio.windows import intersect
+
+    if native is None or not intersect(window, extent):
+        return
+    clip = window.intersection(extent)
+    row, col = int(clip.row_off - window.row_off), int(clip.col_off - window.col_off)
+    inside[row : row + int(clip.height), col : col + int(clip.width)] = native[clip.toslices()]
+
 
 def measure_field_coverage(path, geometry, revision):
     """Include field cells beyond the source extent in the denominator.
@@ -33,6 +60,7 @@ def measure_field_coverage(path, geometry, revision):
         if field.width * field.height > RASTER_MAX_READ_BAND_PIXELS:
             return None
         extent = Window(0, 0, src.width, src.height)
+        native = _native_cells(src, geom)
         field_pixels = valid_pixels = 0
         for tile in write_windows(int(field.height), int(field.width)):
             window = Window(
@@ -45,6 +73,7 @@ def measure_field_coverage(path, geometry, revision):
                 invert=True,
                 all_touched=False,
             )
+            _take_native(inside, native, window, extent)
             field_pixels += int(inside.sum())
             if not inside.any() or not intersect(window, extent):
                 continue
@@ -95,6 +124,10 @@ async def for_published_asset(req, stats, meta):
         return None
 
 
+def _known_revision(value) -> bool:
+    return type(value) is int and value >= 0
+
+
 def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     """Resample each scene COG onto one fixed field grid for the common valid mask.
 
@@ -105,6 +138,11 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     pixels (declared as ``scene_valid_union``). Each scene is read masked (nodata, internal
     mask and non-finite values are invalid) and resampled with nearest neighbour, so an
     already aligned scene is copied unchanged. Blocking: call via ``run_raster_io``.
+
+    All scenes must be cut with one boundary revision: the saved boundary's, or, when that is
+    not known (no history row, database unavailable), the newest scene's. A polygon whose
+    revision is not known says nothing about the boundary of older images, so it is not used
+    then. A scene that states another revision, or none, is excluded with its reason.
     """
     import numpy as np
     import rasterio
@@ -122,20 +160,24 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         {"datetime": sc.get("datetime"), "scene_id": sc.get("scene_id"), "values": None}
         for sc in scenes
     ]
+    revision_basis = "saved_field_revision"
+    if not _known_revision(revision):
+        geometry, revision_basis = None, "newest_scene_revision"
+        stated = [scenes[i].get("geometry_revision") for i in reversed(order)]
+        revision = next((r for r in stated if _known_revision(r)), None)
     grid = None
     for i in order:
         sc = scenes[i]
         scene_revision = sc.get("geometry_revision")
+        # A scene that does not say which boundary it was cut with may be cut with another.
+        if not _known_revision(scene_revision):
+            out[i]["excluded_reason"] = "geometry_revision_unknown"
+            continue
+        if scene_revision != revision:
+            out[i]["excluded_reason"] = "geometry_revision_mismatch"
+            continue
         if not sc.get("path"):
             out[i]["excluded_reason"] = "source_asset_unknown"
-            continue
-        if (
-            geometry is not None
-            and type(revision) is int
-            and type(scene_revision) is int
-            and scene_revision != revision
-        ):
-            out[i]["excluded_reason"] = "geometry_revision_mismatch"
             continue
         try:
             with rasterio.open(sc["path"]) as src:
@@ -160,6 +202,9 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
                         if geom is not None
                         else None
                     )
+                    if geom is not None:
+                        extent = Window(0, 0, src.width, src.height)
+                        _take_native(field_mask, _native_cells(src, geom), window, extent)
                     grid = {
                         "crs": src.crs.to_string(),
                         "transform": list(transform)[:6],
@@ -189,8 +234,9 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         except Exception as exc:  # noqa: BLE001 — one unreadable scene is excluded, not fatal
             logger.warning("common mask: scene unreadable (%s)", type(exc).__name__)
             out[i]["excluded_reason"] = "scene_unreadable"
-    if grid is None:
-        return {"error": "no_readable_scene"}
+    if grid is None or all(sc["values"] is None for sc in out):
+        reasons = {sc.get("excluded_reason") for sc in out}
+        return {"error": (reasons.pop() if len(reasons) == 1 else None) or "no_readable_scene"}
     basis = "saved_field_geometry"
     if field_mask is None:
         basis = "scene_valid_union"
@@ -199,4 +245,11 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
             if sc["values"] is not None:
                 field_mask |= np.isfinite(sc["values"])
     grid = {k: v for k, v in grid.items() if not k.endswith("_obj")}
-    return {"scenes": out, "field_mask": field_mask, "field_mask_basis": basis, "grid": grid}
+    return {
+        "scenes": out,
+        "field_mask": field_mask,
+        "field_mask_basis": basis,
+        "geometry_revision": revision,
+        "geometry_revision_basis": revision_basis,
+        "grid": grid,
+    }

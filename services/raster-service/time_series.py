@@ -298,6 +298,8 @@ COMMON_MASK_MIN_COVERAGE = 0.5  # أدنى حصّة من بكسلات الحقل
 COMMON_MASK_MIN_SCENE_COVERAGE = 0.5  # مشهدٌ صالحُه أقلّ من هذا من الحقل يُستبعد أوّلاً
 COMMON_MASK_MIN_SCENES = 2  # لا يُستبعد مشهد إن نزل العدد تحت هذا
 COMMON_MASK_RULE = (
+    "0) only scenes cut with the saved field revision, or with the newest stated scene revision "
+    "when that is unknown, are compared; "
     "1) a scene that cannot be read or aligned to the field grid, or has no valid pixel inside "
     "the field, is excluded (its reason is kept); "
     "2) a scene whose own valid pixels cover less than min_scene_coverage of the field is "
@@ -509,11 +511,16 @@ def apply_common_mask(
     out["unmasked_trend"] = analysis.get("trend")
     if not aligned or aligned.get("error"):
         reason = (aligned or {}).get("error") or "common_mask_unavailable"
+        # What was asked for is a comparison over shared pixels; without it there is none.
+        out["monthly_composite"] = []
+        out["scenes_used"] = 0
         out["trend"] = _insufficient_trend(reason, 0, None, min_common_coverage)
         out["anomalies"] = []
         out["common_mask"] = {
             "status": "unavailable",
             "reason": reason,
+            "scenes_used": 0,
+            "scenes_excluded": len(points),
             "rule": COMMON_MASK_RULE,
             "min_common_coverage": min_common_coverage,
         }
@@ -529,5 +536,7 @@ def apply_common_mask(
     )
     for p, entry in zip(points, res["common_mask"]["scenes"], strict=False):
         p["common_mask_mean"] = entry.get("common_mean")
+    for key in ("geometry_revision", "geometry_revision_basis"):
+        res["common_mask"][key] = aligned.get(key)
     out.update(res)
     return out

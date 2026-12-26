@@ -117,9 +117,11 @@ def _unsupported_catalog_extensions(response) -> bool:
 def _clamp_cloud_pct(value: float | int | str | None) -> float:
     """Return a provider-safe cloud percentage in [0, 100]."""
     try:
-        cloud = float(value) if value is not None else 40.0
-    except (TypeError, ValueError):
+        cloud = float(value) if value is not None and not isinstance(value, bool) else 40.0
+    except (TypeError, ValueError, OverflowError):
         cloud = 40.0
+    if not math.isfinite(cloud):
+        return 40.0
     return max(0.0, min(cloud, 100.0))
 
 
@@ -309,7 +311,7 @@ def _apply_cloud_filter(features: list[dict], cloud: float) -> tuple[list[dict],
 
         try:
             value = math.nan if isinstance(raw, bool) else float(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             value = math.nan
         # ``float()`` يقبل "NaN" و"-Infinity" والسالب، وفحص الحدّ الأعلى وحده يُمرّرها
         # (EXTRA-1). ``eo:cloud_cover`` نسبة مئويّة [0, 100]: ما خرج عنها تالف لا «صافٍ».
