@@ -83,7 +83,7 @@ def _tile_cells(src, minx, miny, maxx, maxy):
     from tile_render import MAX_READ_DIM, TILE_SIZE, read_measured
 
     left, bottom, right, top = transform_bounds("EPSG:3857", src.crs, minx, miny, maxx, maxy)
-    if src.crs.is_geographic and right < min(src.bounds.left, src.bounds.right):
+    if src.crs.is_geographic and right <= min(src.bounds.left, src.bounds.right):
         left, right = left + 360, right + 360  # a file whose longitudes run from 0 to 360
     at = [~src.transform * (u, v) for u in (left, right) for v in (bottom, top)]
     spans = []

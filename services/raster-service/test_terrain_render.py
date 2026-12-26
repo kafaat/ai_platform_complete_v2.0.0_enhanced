@@ -318,6 +318,34 @@ def test_a_tile_within_the_model_is_whole(tmp_path, crs, cell, corner, lon, lat,
     assert np.nanmax(np.abs(grid - whole)) < 0.3
 
 
+@pytest.mark.parametrize(
+    "west, tile",
+    [
+        (0.0, (1, 0, 0)),  # the whole globe from 0 to 360: the tile that ends at Greenwich
+        (44.2, (8, *tile_render._lonlat_to_tile(44.2, 15.35, 8))),  # a tile over the west edge
+    ],
+)
+def test_a_tile_at_the_west_edge_of_a_model_is_drawn(tmp_path, west, tile):
+    path = str(tmp_path / "dem.tif")
+    cell = 1.0 if west == 0 else 0.01
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=360,
+        height=170,
+        count=1,
+        crs="EPSG:4326",
+        transform=from_origin(west, 85 if west == 0 else 16.0, cell, cell),
+        dtype="float32",
+    ) as ds:
+        ds.write(np.add.outer(np.arange(170), np.arange(360)).astype("float32"), 1)
+        ds.set_band_unit(1, "m")
+    grid, whole = tr._dem_mercator_tile(path, *tile)[0], _whole(path, *tile)
+    assert np.isfinite(whole).mean() > 0.2
+    assert np.array_equal(np.isfinite(grid), np.isfinite(whole))
+
+
 def test_a_long_strip_read_thinned_keeps_its_place(tmp_path, monkeypatch):
     """Columns and rows are thinned each by its own share."""
     monkeypatch.setattr(tile_render, "MAX_READ_DIM", 64)
