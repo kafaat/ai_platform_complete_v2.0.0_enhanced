@@ -32,7 +32,9 @@ from datetime import UTC, date, datetime, timedelta
 
 from api.gis_geometry_guard import guard_field_geometry
 from api.raster_service_client import (
+    approved_field_mean,
     get_best_imagery_scene,
+    get_indicator_grid,
     get_job_result,
     get_job_status,
     process_field_cdse,
@@ -183,6 +185,7 @@ async def read_ndvi_projection_state(conn, tenant_id: str, field_id: str):
     return await conn.fetchrow(
         """
 SELECT i.last_ndvi_date, i.last_ndvi_mean, i.last_image_date, i.last_image_id,
+ i.last_ndmi_date, i.last_ndmi_mean, i.last_msi_date, i.last_msi_mean,
  (SELECT MAX(h.revision) FROM public.field_geometry_history h
   WHERE h.tenant_id = f.tenant_id AND h.field_id = f.field_id) AS revision
 FROM public.fields f
@@ -934,13 +937,77 @@ class ImageryAutomation:
             elif found_new:
                 new_images += 1
 
+        saved = await asyncio.gather(
+            *(self._save_approved_means(tf, semaphore) for tf in list(self._fields.values())),
+            return_exceptions=True,
+        )
+        for outcome in saved:
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
+
         return {
             "scanned": scanned,
             "skipped": skipped,
             "new_images": new_images,
             "failed": failed,
             "errors": errors[:10],
+            "values_saved": sum(outcome is True for outcome in saved),
         }
+
+    async def _save_approved_means(self, tf: TrackedField, semaphore: asyncio.Semaphore) -> bool:
+        """Bring the field's stored means up to raster's newest approved image, whoever had it
+        processed: the catalogue search above only discovers scenes, and what CDSE computes for a
+        field stays in raster-service. A value is replaced by one of a newer image, or by a
+        recomputed one of the same day; one cut on another boundary is not of this field."""
+        if self._pool is None or not tf.tenant_id:
+            return False
+        async with semaphore:
+            try:
+                found = {}
+                for index in ("ndvi", "ndmi", "msi"):
+                    mean = await self._newest_approved_mean(tf, index)
+                    if mean is not None:
+                        found[index] = mean
+                if not found:
+                    return False
+                async with self._pool.acquire() as conn:
+                    async with self._tenant_write_transaction(conn, tf.tenant_id):
+                        row = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
+                        if row is None:
+                            return False
+                        newer = TrackedField(field_id=tf.field_id, bbox=tf.bbox)
+                        for index, (mean, day, revision) in found.items():
+                            had = row[f"last_{index}_date"]
+                            if revision is None or revision != row["revision"]:
+                                continue
+                            if had is not None and (
+                                day < had or (day == had and mean == row[f"last_{index}_mean"])
+                            ):
+                                continue
+                            setattr(newer, f"last_{index}_mean", mean)
+                            setattr(newer, f"last_{index}_date", day)
+                        if newer == TrackedField(field_id=tf.field_id, bbox=tf.bbox):
+                            return False
+                        await self._write_indicators(conn, newer)
+                return True
+            except Exception as e:  # noqa: BLE001 — عزل لكلّ حقل
+                logger.warning("تعذّر حفظ قيم الصور المعتمَدة للحقل %s: %s", tf.field_id, e)
+                return False
+
+    async def _newest_approved_mean(self, tf: TrackedField, index: str):
+        """One index that cannot be read does not take the other two from the field."""
+        try:
+            answer = await get_indicator_grid(
+                tf.field_id, tenant_id=tf.tenant_id, index=index, date="latest"
+            )
+            return approved_field_mean(answer, field_id=tf.field_id, index=index)
+        except Exception as exc:  # noqa: BLE001
+            # 424: لا طبقة لهذا المؤشّر — ليس عطلاً.
+            if getattr(exc, "status_code", None) != 424:
+                logger.warning(
+                    "تعذّرت قراءة %s للحقل %s: %s", index, tf.field_id, type(exc).__name__
+                )
+            return None
 
     async def _scan_one(
         self,

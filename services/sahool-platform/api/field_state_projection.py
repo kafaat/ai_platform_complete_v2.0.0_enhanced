@@ -34,6 +34,7 @@ from .canonical_water_stress import (
     stale_ledger_water_stress,
     water_stress_spectral_inputs,
 )
+from .evidence_policy import current_ndvi
 from .feature_registry import is_enabled
 from .field_operational_state import resolve_field_state
 from .field_readiness import compute_field_readiness
@@ -1000,7 +1001,7 @@ async def recompute_field_state(
                 et0_mm,
                 dual_weather_payload,
                 field_lat,
-                fresh.get("ndvi_mean"),
+                current_ndvi(fresh.get("ndvi_mean"), fresh.get("ndvi_date"), evaluation_date),
                 day_of_year=as_of.timetuple().tm_yday,
             )
             # الملوحة الكنسيّة (H5-residual، خلف feature flag، default off): الملوحة قرار

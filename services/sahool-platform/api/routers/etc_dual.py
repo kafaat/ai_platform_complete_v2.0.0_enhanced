@@ -35,6 +35,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
 from api import platform_runtime
+from api.evidence_policy import current_ndvi
 from api.field_state_projection import gather_field_freshness
 from api.irrigation_models import resolve_day_of_year
 from api.platform_runtime import (
@@ -44,9 +45,8 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.raster_service_client import (
+    approved_field_mean,
     get_indicator_grid,
-    indicator_grid_from_payload,
-    observed_indicator_product,
 )
 from api.water_ledger_inputs import et0_weather_inputs
 from api.weather_service_client import et0_unavailable_http_exception, get_et0_product
@@ -146,25 +146,8 @@ async def _fetch_fresh_ndvi(
         logger.info("جلب NDVI الطازج تعذّر للحقل %s ⇒ تدرّج للمخزَّن: %s", field_id, e)
         return None, None
 
-    if not isinstance(data, dict) or data.get("real_data") is not True:
-        return None, None  # محاكاة/لا COG ⇒ لا نستخدمه (صدق: الطازج حقيقيّ فقط)
-    if not observed_indicator_product(data, field_id=field_id, index="ndvi"):
-        return None, None  # منتج لم يجتز بوّابة جودة raster أو لحقل/مؤشّر آخر
-    _grid, quality = indicator_grid_from_payload(data)
-    acquired = (quality or {}).get("acquisition_date")
-    try:
-        acquisition_date = date.fromisoformat(acquired) if isinstance(acquired, str) else None
-    except ValueError:
-        acquisition_date = None
-    if acquisition_date is None:
-        return None, None  # بلا تاريخ اقتناء لا يُدَّعى «طازجاً»
-    mean = (data.get("stats") or {}).get("mean")
-    if mean is None:
-        return None, None
-    try:
-        return float(mean), acquisition_date
-    except (TypeError, ValueError):
-        return None, None
+    approved = approved_field_mean(data, field_id=field_id, index="ndvi")
+    return approved[:2] if approved else (None, None)
 
 
 async def _resolve_weather(
@@ -316,16 +299,20 @@ async def field_etc_dual(
     # 3. NDVI الحيّ (جوهر الربط): تجاوز الطلب > COG طازج > المخزَّن > لا شيء (تدرّج صادق).
     #    الطازج يُجلب خدميّاً من raster-service (خارج اتّصال القاعدة) فقط إن لم يُمرَّر تجاوز
     #    و prefer_fresh_ndvi=True؛ أيّ تعذّر/real_data=false ⇒ تدرّج صامت للمخزَّن.
-    stored_ndvi = freshness.get("ndvi_mean")
+    #    ولا تُستعمَل قيمةٌ أقدم من عمر NDVI المقبول، طازجةً كانت أو مخزَّنة: لا تصف محصول اليوم.
     ndvi_date = freshness.get("ndvi_date")
+    stored_ndvi = current_ndvi(freshness.get("ndvi_mean"), ndvi_date)
     fresh_ndvi = fresh_ndvi_date = None
     if req.ndvi is None and req.prefer_fresh_ndvi:
         fresh_ndvi, fresh_ndvi_date = await _fetch_fresh_ndvi(
             field_id, getattr(user, "tenant_id", None)
         )
+        fresh_ndvi = current_ndvi(fresh_ndvi, fresh_ndvi_date)
     ndvi_used, ndvi_source = _pick_ndvi(req.ndvi, fresh_ndvi, stored_ndvi)
     if ndvi_source == "raster_fresh_cog":
         ndvi_date = fresh_ndvi_date  # تاريخ اقتناء المنتج المرصود (لا date.today())
+    elif ndvi_source == "none":
+        ndvi_date = None  # تاريخ قيمةٍ لم تُستعمَل
 
     # 4. الملوحة (تجاوز الطلب > أحدث ECe معتمَد > 0)
     soil_ece, soil_ece_source, salinity_review_required = _soil_ece_input(req.soil_ece, freshness)

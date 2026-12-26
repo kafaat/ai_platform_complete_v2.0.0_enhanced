@@ -439,3 +439,148 @@ async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(m
             await admin.execute(f"DROP ROLE {role}")
         finally:
             await admin.close()
+
+
+@pytest.mark.asyncio
+async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkeypatch):
+    """The catalogue search only discovers scenes, so nothing stored a field's NDVI, NDMI or MSI.
+
+    The restricted role is the platform's own: it reads the row and writes through the owner
+    functions alone.
+    """
+    from datetime import date
+
+    from api import imagery_automation as imagery
+    from fastapi import HTTPException
+
+    role = f"imagery_means_{uuid.uuid4().hex[:12]}"
+    field_id = _field_id("imagery-means")
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    pool = None
+    square = "[[[44,15],[44.001,15],[44.001,15.001],[44,15.001],[44,15]]]"
+    images: dict[str, object] = {}
+
+    def image(mean, day, *, revision=1, passed=True, index="ndvi", of=field_id):
+        return {
+            "real_data": True,
+            "field_id": of,
+            "index": index,
+            "grid": [[mean, mean], [mean, mean]],
+            "stats": {"mean": mean},
+            "grid_identity": {"geometry_revision": revision},
+            "indicator_product": {
+                "quality_gate_passed": passed,
+                "estimated": False,
+                "provenance": {"acquisition_datetime": f"{day}T08:00:00Z"},
+            },
+        }
+
+    async def grid(asked, *, tenant_id, index, date):
+        assert (asked, tenant_id, date) == (field_id, _TENANT_A, "latest")
+        answer = images.get(index) or HTTPException(status_code=424)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def nothing_found(**_kwargs):
+        return {"items": []}
+
+    async def scan():
+        return (await worker.scan_all())["values_saved"]
+
+    async def stored():
+        return tuple(
+            await admin.fetchrow(
+                "SELECT last_ndvi_mean, last_ndvi_date, last_ndmi_mean, last_ndmi_date,"
+                f" last_msi_mean, last_msi_date FROM {_TABLE} WHERE field_id=$1",
+                field_id,
+            )
+        )
+
+    monkeypatch.setattr(imagery, "get_indicator_grid", grid)
+    monkeypatch.setattr(imagery, "search_imagery_scenes", nothing_found)
+    try:
+        await admin.execute(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        await admin.execute(f"GRANT USAGE ON SCHEMA public TO {role}")
+        await admin.execute(f"GRANT SELECT, UPDATE ON fields TO {role}")
+        await admin.execute(f"GRANT SELECT ON field_geometry_history, {_TABLE} TO {role}")
+        await admin.execute(f"GRANT sahool_r27_call_platform TO {role}")
+        await admin.execute(
+            "INSERT INTO fields (field_id, name, tenant_id, geometry) VALUES ($1,$1,$2::uuid,$3)",
+            field_id,
+            _TENANT_A,
+            f'{{"type":"Polygon","coordinates":{square}}}',
+        )
+        history = (
+            "INSERT INTO field_geometry_history (tenant_id, field_id, revision, geometry)"
+            " VALUES ($1::uuid,$2,$3,$4)"
+        )
+        polygon = f'{{"type":"Polygon","coordinates":{square}}}'
+        await admin.execute(history, _TENANT_A, field_id, 1, polygon)
+        await admin.execute(
+            f"INSERT INTO {_TABLE} (field_id, tenant_id, geometry_version, bbox_west, bbox_south,"
+            " bbox_east, bbox_north, last_image_date)"
+            " SELECT field_id, tenant_id, geometry_version, 44, 15, 44.001, 15.001, current_date"
+            " FROM fields WHERE field_id=$1",
+            field_id,
+        )
+
+        async def as_worker(conn):
+            await conn.execute(f"SET ROLE {role}")
+            await conn.execute("SELECT set_config('app.current_tenant', $1, false)", _TENANT_A)
+
+        pool = await asyncpg.create_pool(_ADMIN_DSN, setup=as_worker, min_size=0)
+        worker = imagery.ImageryAutomation()
+        worker.set_pool(pool)
+
+        # Nothing processed yet: an unknown value, not a failure.
+        assert await scan() == 0
+        assert await stored() == (None,) * 6
+
+        # Each index keeps the day of its own image; one that cannot be read leaves the others.
+        images["ndvi"] = image(0.6, "2026-12-10")
+        images["ndmi"] = image(0.2, "2026-12-08", index="ndmi")
+        images["msi"] = HTTPException(status_code=502)
+        assert await scan() == 1
+        first = (0.6, date(2026, 12, 10), 0.2, date(2026, 12, 8), None, None)
+        assert await stored() == first
+        assert await scan() == 0, "an unchanged value was written again"
+
+        for refused in (
+            image(0.1, "2026-12-09"),  # an older image
+            image(0.1, "2026-12-12", passed=False),  # shown, not approved
+            image(0.1, "2026-12-12", revision=2),  # cut on another boundary
+            image(0.1, "2026-12-12", revision=None),
+            image(0.1, "2026-12-12", of="another-field"),
+            image(0.1, "2026-12-12", index="ndre"),
+            {**image(0.1, "2026-12-12"), "real_data": False},
+        ):
+            images["ndvi"] = refused
+            assert await scan() == 0, refused
+            assert await stored() == first, refused
+
+        # The same image processed again, then a newer one, beside the index that is back.
+        images["ndvi"] = image(0.61, "2026-12-10")
+        images["msi"] = image(0.7, "2026-12-10", index="msi")
+        assert await scan() == 1
+        day = date(2026, 12, 10)
+        assert await stored() == (0.61, day, 0.2, date(2026, 12, 8), 0.7, day)
+        images["ndvi"] = image(0.65, "2026-12-15")
+        assert await scan() == 1
+        assert (await stored())[:2] == (0.65, date(2026, 12, 15))
+
+        # A newer boundary: raster's value of the earlier one is not of this field any more.
+        await admin.execute(history, _TENANT_A, field_id, 2, polygon)
+        images["ndvi"] = image(0.9, "2026-12-16")
+        assert await scan() == 0
+        assert (await stored())[:2] == (0.65, date(2026, 12, 15))
+    finally:
+        if pool is not None:
+            await pool.close()
+        try:
+            await admin.execute(f"DELETE FROM {_TABLE} WHERE field_id=$1", field_id)
+            await admin.execute("DELETE FROM fields WHERE field_id=$1", field_id)
+            await admin.execute(f"DROP OWNED BY {role}")
+            await admin.execute(f"DROP ROLE {role}")
+        finally:
+            await admin.close()
