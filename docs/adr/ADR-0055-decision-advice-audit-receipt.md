@@ -264,6 +264,23 @@ Measured on `main` (c7701008):
     above are an example: the owner has approved none yet.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
+- **Advice holds for the field it was given about.** Once the field's boundary, or the crops,
+  cultivar, sowing date, irrigation type or status of its season change after the advice, or a new
+  season starts, the platform refuses it (`field_changed_since_advice`): 422 when a decision that
+  cites it is recorded, 409 when that decision is to be carried out. Notes, targets, a harvest and
+  a simulated yield change nothing. No setting switches this on, and it needs no signature keys.
+  - decision-service sees neither the boundary nor the season. Before an execution request that
+    acts on cited advice it answers 409 `advice_field_state_unchecked` with the receipt, the field
+    and the time of the advice. The platform's client looks, and asks again with the receipt under
+    `advice_field_unchanged`, signed like the word on a ledger row (method, path and query, tenant,
+    one minute). If the platform cannot read the field it answers 503 and nothing is requested.
+  - A device's CLOSE and whatever is requested under a plan to stop are never asked.
+  - Not covered: a change between the request and its claim by the adapter; approval, plan and
+    authorization, which open nothing; a boundary or season written past the platform's routes,
+    which leaves no record; other data of the field, such as a new soil analysis or its water
+    balance (the ledger's own proposals have their own check).
+  - The platform goes first: an older one passes the 409 on, and what cites advice waits. Its
+    `DECISION_SERVICE_TOKEN` must be at least 32 characters, or it cannot sign the word (503).
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
   evidence and output, produce one event and one receipt. This is intended.
 - Downstream of a decision (review, execution plan, dispatch authorization, execution request)

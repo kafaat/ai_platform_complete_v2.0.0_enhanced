@@ -211,6 +211,73 @@ class AdviceChecked(dict):
     """
 
 
+ADVICE_RECEIPT_SQL = """
+SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, entity_id,
+       actor_id, payload_hash, occurred_at,
+       payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
+       payload->'advisory_validation'->>'status' AS validation_status
+  FROM events
+ WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
+"""
+
+# What advice about a field rests on, and when it last changed. A season's row says only that
+# something in it changed, a simulated yield as well as a crop; its event names what.
+_FIELD_CHANGES_SQL = """
+SELECT EXISTS (SELECT 1 FROM field_geometry_history
+                WHERE tenant_id = $1::uuid AND field_id = $2 AND changed_at > $3) AS boundary,
+       EXISTS (SELECT 1 FROM seasons
+                WHERE tenant_id = $1::uuid AND field_id = $2 AND created_at > $3)
+       OR EXISTS (SELECT 1 FROM events
+                WHERE tenant_id = $1::uuid AND occurred_at > $3
+                  AND event_type IN ('season.updated', 'season.closed')
+                  AND payload->>'field_id' = $2
+                  AND (event_type = 'season.closed' OR payload->'changed_fields' ?|
+                       ARRAY['crops', 'cultivar', 'sowing_date', 'irrigation_type', 'status']))
+       AS season
+"""
+
+
+async def field_changes_since(conn: Any, tenant_id: str, field_id: str | None, since) -> list[str]:
+    """What changed in the field after ``since``, of ``boundary`` and ``season`` (its crop too)."""
+    if field_id is None:
+        return []  # advice for the farm as a whole names no field
+    row = await conn.fetchrow(_FIELD_CHANGES_SQL, tenant_id, field_id, since)
+    return [name for name in ("boundary", "season") if row[name]]
+
+
+async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> None:
+    """Answer decision-service: 409 when the field changed after the advice, 503 when unknown."""
+    from datetime import datetime
+
+    import asyncpg
+    from fastapi import HTTPException
+
+    from api import platform_runtime
+    from api.routers.internal_service import _service_user
+    from shared.ai.advice_audit_receipt import FIELD_CHANGED
+
+    try:
+        since = datetime.fromisoformat(question["occurred_at"])
+        actor = _service_user(tenant_id, "service:advice_receipt_gate")
+        async with platform_runtime.tenant_connection(actor) as conn:
+            changed = await field_changes_since(conn, tenant_id, question["field_id"], since)
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, asyncpg.DataError) as exc:
+        raise HTTPException(503, "field_state_unavailable") from exc
+    except (OSError, TimeoutError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(503, "field_state_unavailable") from exc
+    if changed:
+        raise HTTPException(
+            409,
+            {
+                "error": FIELD_CHANGED,
+                "reason": FIELD_CHANGED,  # what the held water is released with
+                "changed": changed,
+                "message_ar": "تغيّرت حدود الحقل أو موسمه بعد النصيحة التي بُني عليها القرار. "
+                "اطلب نصيحةً جديدة وسجّل قراراً جديداً.",
+            },
+        )
+
+
 async def bind_advice_payload(
     payload: dict[str, Any],
     *,
@@ -735,7 +802,8 @@ async def authorize_dispatch(
 
 
 def can_sign_ledger_version() -> bool:
-    """The bearer decision-service already knows this caller by signs the word on a ledger row.
+    """The bearer decision-service already knows this caller by signs the word on a ledger row,
+    and the one on a field that has not changed since the advice.
     One too short for a signature vouches for nothing."""
     return len(os.getenv("DECISION_SERVICE_TOKEN", "").strip()) >= 32
 
@@ -752,16 +820,53 @@ async def create_execution_request(
 
     ``ledger_version``: the version of its ledger row the platform has just found unchanged. It is
     signed with the path, so it holds for this authorization, tenant and minute only.
+
+    For a decision that cites advice the owner asks whether the field is still the one the advice
+    was about. It is answered here, for every caller, and asked again with the answer.
     """
-    path = f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
-    if ledger_version is None:
-        return await decision_post_json(
-            path, payload, tenant_id=tenant_id, requested_by=requested_by
+    from fastapi import HTTPException
+
+    from shared import water_ledger_version as ledger_versions
+    from shared.ai import advice_audit_receipt as advice
+
+    known = {} if ledger_version is None else {ledger_versions.KEY: ledger_version}
+
+    async def ask(**words: str) -> dict[str, Any]:
+        return await _post_execution_request(
+            dispatch_authorization_id, payload, {**known, **words}, tenant_id, requested_by
         )
+
+    try:
+        return await ask()
+    except HTTPException as exc:
+        question = exc.detail if exc.status_code == 409 and isinstance(exc.detail, dict) else {}
+        if question.get("error") != advice.FIELD_UNCHECKED:
+            raise
+    if not can_sign_ledger_version():
+        raise HTTPException(503, "advice_field_check_unavailable")
+    await _require_unchanged_field(question, str(tenant_id))
+    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question.get("receipt_id"))})
+
+
+async def _post_execution_request(
+    dispatch_authorization_id: str,
+    payload: dict[str, Any],
+    words: dict[str, str],
+    tenant_id: str | None,
+    requested_by: str | None,
+) -> dict[str, Any]:
+    """``words`` are what the platform vouches for; they go in the query and are signed with it."""
+    from urllib.parse import urlencode
+
     from shared import water_ledger_version as ledger_versions
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
-    path = f"{path}?{ledger_versions.KEY}={ledger_version}"
+    path = f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
+    if not words:
+        return await decision_post_json(
+            path, payload, tenant_id=tenant_id, requested_by=requested_by
+        )
+    path = f"{path}?{urlencode(words)}"
     assertion = tenant_assertion_headers(
         key=os.getenv("DECISION_SERVICE_TOKEN", "").strip(),
         key_id="current",

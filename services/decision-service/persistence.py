@@ -575,6 +575,32 @@ def _stored_advice_refusal(
     return None
 
 
+def _advice_field_question(
+    advice_source: Any, *, plan_operation: Any, vouched: str | None
+) -> dict[str, Any] | None:
+    """What the platform must answer before a decision that cites advice is carried out: is the
+    field still the one the advice was about? This service sees neither its boundary nor its
+    season. ``vouched`` is the receipt the platform has just asked about. Call it after
+    ``_stored_advice_refusal``, which proved the stamp. A plan to stop is asked nothing: water is
+    stopped in the field as it is now."""
+    from shared.actuation_killswitch import is_safe_direction
+    from shared.ai.advice_audit_receipt import FIELD_UNCHECKED, RECEIPT_KEY
+
+    if is_safe_direction(plan_operation):
+        return None
+    record = _jsonish(advice_source)
+    value = record["decision_value"]
+    stamp = value.get(RECEIPT_KEY) if isinstance(value, dict) else None
+    if stamp is None or record["field_id"] is None or vouched == stamp["event_id"]:
+        return None
+    asked = {k: stamp.get(k) for k in ("field_id", "occurred_at")}
+    return {
+        "status": "conflict",
+        "reason": FIELD_UNCHECKED,
+        "question": {"receipt_id": stamp["event_id"], **asked},
+    }
+
+
 async def persist_decision_record(
     *, tenant_id: str, payload: Any, decision_id: str
 ) -> dict[str, Any]:
@@ -4623,8 +4649,10 @@ async def create_execution_request(
     requested_by: str,
     payload: Any,
     ledger_version: str | None = None,
+    field_unchanged: str | None = None,
 ) -> dict[str, Any]:
-    """``ledger_version``: the version the platform has just found unchanged, by its signed word."""
+    """``ledger_version``: the version the platform has just found unchanged, by its signed word.
+    ``field_unchanged``: the advice receipt after which it has just found the field unchanged."""
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
@@ -4690,6 +4718,11 @@ async def create_execution_request(
                     plan_operation=auth["plan_operation_type"],
                     target_type=payload.target_type,
                     layers=layers,
+                )
+                or _advice_field_question(
+                    auth["advice_source"],
+                    plan_operation=auth["plan_operation_type"],
+                    vouched=field_unchanged,
                 )
             ):
                 return refused

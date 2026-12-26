@@ -794,18 +794,27 @@ def test_closing_the_valve_of_a_ledger_decision_needs_no_word(monkeypatch):
     assert result["status"] == "ok" and conn.inserted is not None
 
 
-def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch):
-    """Neither accepted nor taken for a request that names no version."""
+@pytest.mark.parametrize(
+    ("name", "check"),
+    [
+        (ledger_versions.KEY, "water_ledger_check"),
+        ("advice_field_unchanged", "advice_field_check"),
+    ],
+)
+def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch, name, check):
+    """Neither accepted nor taken for a request that names nothing."""
     import main
     from fastapi import HTTPException
     from starlette.requests import Request
 
-    query = f"{ledger_versions.KEY}={_VERSION['digest']}".encode()
+    query = f"{name}={_VERSION['digest']}".encode()
     scope = {"type": "http", "method": "POST", "path": "/", "query_string": query, "headers": []}
     monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", "k" * 31)
     with pytest.raises(HTTPException) as refused:
-        main._vouched_ledger_version(Request(scope), TENANT)
-    assert (refused.value.status_code, refused.value.detail) == (
-        503,
-        "water_ledger_check_unavailable",
-    )
+        main._vouched(Request(scope), TENANT, name, check)
+    assert (refused.value.status_code, refused.value.detail) == (503, f"{check}_unavailable")
+    # A long enough one, and nothing signed with it.
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", "k" * 32)
+    with pytest.raises(HTTPException) as refused:
+        main._vouched(Request(scope), TENANT, name, check)
+    assert (refused.value.status_code, refused.value.detail) == (403, f"{check}_invalid")

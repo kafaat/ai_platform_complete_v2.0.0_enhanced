@@ -419,14 +419,6 @@ SELECT event_id::text AS event_id, payload->'advisory_validation' AS advisory_va
 """
 
 # The tenant predicate holds even where RLS is not forced; another tenant's id is "not found".
-_ADVICE_RECEIPT_SQL = """
-SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, entity_id,
-       actor_id, payload_hash, occurred_at,
-       payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
-       payload->'advisory_validation'->>'status' AS validation_status
-  FROM events
- WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
-"""
 
 
 def advice_fingerprint(req, *, actor_id: str, validation: dict | None = None) -> str:
@@ -472,9 +464,10 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     """Owner lookup: the cited receipt is a persisted advice event of this tenant and field."""
     import re
 
+    from api.decision_service_client import ADVICE_RECEIPT_SQL, field_changes_since
     from shared.ai import advice_audit_receipt as contract
 
-    row = await conn.fetchrow(_ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
+    row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
     if row is None:
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "receipt_not_persisted")
     entity_id = row["entity_id"] if field_id else contract.canonical_tenant(row["entity_id"])
@@ -488,6 +481,8 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     if (row["field_id"] or None) != (field_id or None) or (row["entity_type"], entity_id) != entity:
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
     contract.require_validated(row["validation_status"])
+    if await field_changes_since(conn, tenant_id, field_id, row["occurred_at"]):
+        raise contract.AdviceReceiptRefused(contract.UNVERIFIED, contract.FIELD_CHANGED)
     return contract.signed_stamp(
         event_id=row["event_id"],
         tenant_id=row["tenant_id"],

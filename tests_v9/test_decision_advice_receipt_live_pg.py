@@ -680,6 +680,91 @@ def test_the_owner_lookup_holds_without_row_level_security(monkeypatch):
     asyncio.run(run())
 
 
+def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
+    """Through the owner's routes: what they record of a change is what the check reads."""
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            from api import decision_service_client as client
+            from fastapi import HTTPException
+
+            w.act_as(w.a)
+            seasons = f"/api/v1/fields/{w.field}/seasons"
+
+            async def season(**body):
+                r = await w.client.post(seasons, json={"crops": ["wheat"], **body})
+                assert r.status_code == 201, r.text[:300]
+                return r.json()["season_id"]
+
+            async def edit(season_id, **body):
+                r = await w.client.patch(f"{seasons}/{season_id}", json=body)
+                assert r.status_code == 200, r.text[:300]
+
+            async def boundary(east):
+                ring = [[44.0, 15.0], [east, 15.0], [east, 15.01], [44.0, 15.01], [44.0, 15.0]]
+                shape = {"type": "Polygon", "coordinates": [ring]}
+                r = await w.client.patch(f"/api/v1/fields/{w.field}", json={"geometry": shape})
+                assert r.status_code == 200, r.text[:300]
+
+            async def verdict(receipt):
+                """Of the owner lookup when a decision is recorded, and when it is carried out."""
+                status, body, _ = await w.record({"advice_receipt_id": receipt})
+                since = await w.admin.fetchval(
+                    "SELECT occurred_at FROM events WHERE event_id = $1::uuid", receipt
+                )
+                question = {"field_id": w.field, "occurred_at": since.isoformat()}
+                try:
+                    await client._require_unchanged_field(question, w.a)
+                    later = None
+                except HTTPException as refused:
+                    assert refused.status_code == 409
+                    later = refused.detail
+                recorded = None if status == 200 else _refusal(body)
+                assert (recorded is None) == (later is None), (recorded, later)
+                if later is None:
+                    return []
+                assert recorded == later["error"] == later["reason"] == "field_changed_since_advice"
+                return later["changed"]
+
+            first = await season(sowing_date="2026-11-01")
+            await boundary(44.01)
+            receipt = (await w.advise())["receipt_id"]
+            assert await verdict(receipt) == []
+            # Notes, targets and a simulated yield are not what the advice was about.
+            await edit(first, notes_ar="ملاحظة", target_yield_kg_ha=4000)
+            await w.admin.execute(
+                "UPDATE seasons SET sim_yield_kg_ha = 3000 WHERE season_id = $1", first
+            )
+            # Neither is a change of another field, nor the same field id of another tenant.
+            await w.admin.execute(
+                "INSERT INTO field_geometry_history (tenant_id, field_id, revision, geometry)"
+                " VALUES ($1::uuid, $2, 1, '{}'), ($3::uuid, $4, 9, '{}')",
+                w.a,
+                w.field2,
+                w.b,
+                w.field,
+            )
+            assert await verdict(receipt) == []
+
+            asked = 0
+            for change in (
+                lambda: edit(first, crops=["maize"]),
+                lambda: edit(first, cultivar="another"),
+                lambda: edit(first, sowing_date="2026-11-09"),
+                lambda: edit(first, irrigation_type="drip"),
+                lambda: edit(first, status="closed"),
+                lambda: season(sowing_date="2026-12-01"),
+                lambda: boundary(44.02),
+            ):
+                asked += 1
+                receipt = (await w.advise(f"question {asked}"))["receipt_id"]
+                assert await verdict(receipt) == [], asked
+                await change()
+                assert await verdict(receipt) == (["boundary"] if asked == 7 else ["season"]), asked
+
+    asyncio.run(run())
+
+
 def test_another_users_receipt_for_the_same_field_is_accepted(monkeypatch):
     """Stated in ADR-0055: a receipt belongs to the tenant and the field, not to who asked."""
 

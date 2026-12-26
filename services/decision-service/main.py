@@ -116,6 +116,7 @@ from shared import water_ledger_version as ledger_versions
 from shared.actuation_killswitch import closes_a_device
 from shared.agronomy.numeric_validation import FiniteNumericInput
 from shared.ai.advice_audit_receipt import (
+    FIELD_UNCHANGED_KEY,
     AdviceReceiptRefused,
     KeepsUndeclaredKeys,
     check_decision_receipt,
@@ -1775,19 +1776,20 @@ class ExecutionRequestIn(KeepsUndeclaredKeys):
     idempotency_key: str
 
 
-def _vouched_ledger_version(request: Request, tenant_id: str) -> str | None:
-    """The ledger version the platform vouches for in this request, or ``None`` when it names none.
+def _vouched(request: Request, tenant_id: str, name: str, check: str) -> str | None:
+    """What the platform vouches for in this request under ``name``, or ``None`` when it does not:
+    the version of its ledger row, or the advice after which it found the field unchanged.
 
     The same signed assertion as between the platform and the actuator: method, whole path and query,
     tenant and request id, for one minute. Its key is the credential both sides already hold, so any
     holder of that bearer could sign; the platform asks the ledger again before the valve opens. A
     replay asks for the same single request, so the nonce is not kept."""
-    version = request.query_params.get(ledger_versions.KEY)
+    version = request.query_params.get(name)
     if version is None:
         return None
     key = os.getenv("DECISION_SERVICE_AUTH_TOKEN", "").strip()
     if len(key) < 32:
-        raise HTTPException(status_code=503, detail=ledger_versions.CHECK_UNAVAILABLE)
+        raise HTTPException(status_code=503, detail=f"{check}_unavailable")
     try:
         verify_tenant_assertion(
             request.headers.get("x-tenant-assertion", ""),
@@ -1799,7 +1801,7 @@ def _vouched_ledger_version(request: Request, tenant_id: str) -> str | None:
             expected_request_id=request.headers.get("x-request-id", ""),
         )
     except TenantAssertionError:
-        raise HTTPException(status_code=403, detail=ledger_versions.CHECK_INVALID) from None
+        raise HTTPException(status_code=403, detail=f"{check}_invalid") from None
     return version
 
 
@@ -1845,12 +1847,15 @@ async def execute_authorized_dispatch(
         dispatch_authorization_id=dispatch_authorization_id,
         requested_by=requested_by,
         payload=payload,
-        ledger_version=_vouched_ledger_version(request, tenant),
+        ledger_version=_vouched(request, tenant, ledger_versions.KEY, "water_ledger_check"),
+        field_unchanged=_vouched(request, tenant, FIELD_UNCHANGED_KEY, "advice_field_check"),
     )
     if result.get("status") == "ok":
         return {"accepted": True, "tenant_id": tenant, **result}
     if result.get("status") == "not_found":
         raise HTTPException(status_code=404, detail="dispatch authorization not found")
+    if question := result.get("question"):
+        raise HTTPException(status_code=409, detail={"error": result["reason"], **question})
     raise HTTPException(status_code=409, detail=result.get("reason", "execution request conflict"))
 
 

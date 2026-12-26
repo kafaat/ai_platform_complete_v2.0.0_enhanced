@@ -72,6 +72,12 @@ VALIDATED = "verified"
 
 REQUIRED = "ADVICE_AUDIT_RECEIPT_REQUIRED"
 UNVERIFIED = "ADVICE_AUDIT_RECEIPT_UNVERIFIED"
+# The field is no longer the one the advice was about: its boundary, season or crop changed.
+FIELD_CHANGED = "field_changed_since_advice"
+# decision-service cannot see that itself. It asks the platform with this reason, and the platform
+# asks again with the receipt it looked for under this name in the query.
+FIELD_UNCHECKED = "advice_field_state_unchecked"
+FIELD_UNCHANGED_KEY = "advice_field_unchanged"
 UNAVAILABLE = "ADVICE_AUDIT_RECEIPT_UNAVAILABLE"
 
 # What one body may make the scan read. Real decisions are far smaller.

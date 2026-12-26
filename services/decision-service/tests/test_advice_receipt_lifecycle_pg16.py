@@ -75,6 +75,7 @@ class World:
         self.valve = valve  # the command for one, or none: a person's task
         self.operation = operation if valve else task
         self.told = {}  # what a person's task names as a command
+        self.advice = None  # the receipt after which the platform finds the field unchanged
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
@@ -86,7 +87,7 @@ class World:
         if cites:
             with self.env.context() as platform:
                 platform.setenv(SIGN, self.owner.private_bytes_raw().hex())
-                advice = str(uuid4())
+                self.advice = advice = str(uuid4())
                 body["decision_value"] |= {
                     "advice_receipt_id": advice,
                     "advice_audit_receipt": receipts.signed_stamp(
@@ -183,6 +184,7 @@ class World:
                     idempotency_key=uuid4().hex,
                     **target,
                 ),
+                field_unchanged=self.advice,
             )
             self.request = out.get("execution_request_id")
         else:
@@ -309,6 +311,39 @@ async def test_a_task_is_an_irrigation_when_it_tells_a_person_to_open(world, com
     world.told = {"command": command}
     world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
     assert ((await world.step("request"))["status"] == "ok") is ok
+
+
+@pytest.mark.parametrize("valve", [None, "open_valve"])
+async def test_what_cites_advice_waits_for_the_word_on_its_field(world, valve):
+    """The platform sees the boundary and the season; this service asks it, with what to look for."""
+    await world.start(valve=valve)
+    await world.until("request")
+    receipt, before = world.advice, await world.rows()
+    for word in (None, str(uuid4())):
+        world.advice = word
+        out = await world.step("request")
+        assert (out["status"], out["reason"]) == ("conflict", receipts.FIELD_UNCHECKED)
+        assert out["question"].pop("occurred_at") <= datetime.now(UTC).isoformat()
+        assert out["question"] == {"receipt_id": receipt, "field_id": "f-1"}
+    assert await world.rows() == before
+    world.advice = receipt
+    assert (await world.step("request"))["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "asked_nothing",
+    [
+        {"cites": False, "valve": "open_valve"},
+        {"valve": "close"},
+        {"valve": "close", "operation": "stop_irrigation"},
+        {"task": "stop_irrigation"},
+    ],
+)
+async def test_a_stop_and_what_cites_no_advice_are_asked_nothing(world, asked_nothing):
+    await world.start(**asked_nothing)
+    await world.until("request")
+    world.advice = None
+    assert (out := await world.step("request"))["status"] == "ok", out
 
 
 @pytest.mark.parametrize("name", STEPS)
