@@ -250,7 +250,9 @@ def grid_from_cog(
     path = object_store_module.to_gdal_path(cog_url)
     try:
         with rasterio.open(path) as src:
-            if normalize_index(index) == "rvi" and src.count > 1:
+            if normalize_index(index) == "sar" or (
+                normalize_index(index) == "rvi" and src.count > 1
+            ):
                 return None  # Band 1 of a radar pair is VV power, not the index.
             if key and (src.driver != "GTiff" or len(src.files) != 1):
                 key = None
@@ -631,6 +633,7 @@ async def rvi_from_sar_cog(
         )
         if layer is not None:
             evidence = raster_indices_evidence.assess_layer({**layer, "index": index})
+            evidence["observed_at"] = utc_day(layer.get("acquisition_date"))
             found.append((layer, evidence))
     if not found:
         return None, None
