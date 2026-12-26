@@ -2409,6 +2409,7 @@ SAT-003,test,tests_v9/test_ndvi_repoint_raster_service.py,3,applied
 SAT-003,test,tests_v9/test_ndvi_seed_purge_live_pg.py,3,applied
 SAT-003,test,tests_v9/test_ndvi_threshold_gating.py,3,applied
 SAT-003,test,tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py,3,applied
+SAT-003,test,tests_v9/test_stale_ndvi_confidence.py,3,applied
 SAT-003,test,tests_v9/test_vegetation_raster_ndvi.py,3,applied
 SAT-003,test,tests_v9/test_w1_21_ndvi_raster_readers.py,3,applied
 SAT-003,ui,frontend/src/sections/MyFieldsPage.ndvi.test.tsx,2,applied
