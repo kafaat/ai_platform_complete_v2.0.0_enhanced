@@ -37,7 +37,20 @@ next-body replacement/merge, duplicate IDs, loops and cross-origin links are tes
 
 Reports compare `(collection,id)`, capture dates and asset declarations. Different
 asset URLs are allowed because hosts may change; pixel accessibility is explicitly
-`NOT_MEASURED`. Review metadata differences and paired acquisition timing before
+`NOT_MEASURED`.
+
+`products` says, for every product of the old catalogue, which one of the new catalogue it is:
+`MATCHED` (same product name, or the same satellite, level, datatake, baseline, orbit and tile, and
+a single candidate), `AMBIGUOUS` (several candidates, or only another processing of the capture),
+`UNRESOLVED` (the item, or a possible counterpart, does not say or contradicts what it is) or
+`ABSENT`. The addresses of the files (folder, granule, band file, OData id) and the processing version
+and time must agree with the name; where both catalogues state the OData id, the absolute orbit or the
+start below the second, these must be equal too. `stac.odata_item(record)` turns a record of the
+Copernicus file catalogue into an item that `stac.reconcile` accepts. Captures at the same time are never matched for that alone. `correctness_pass` needs
+every product `MATCHED`, so a catalogue whose items do not say which Sentinel-2 product they are does
+not pass.
+
+Review metadata differences and paired acquisition timing before
 attributing changes to a provider. Do not switch production from this report alone.
 
 ## 2. VRT windows and NDVI

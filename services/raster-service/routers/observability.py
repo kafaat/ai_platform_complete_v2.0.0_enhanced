@@ -17,7 +17,9 @@ import object_store
 import stac_search as stac_search_helpers
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse
-from layer_lookup import grid_from_cog, resolve_field_layer, rvi_from_sar_cog
+from field_series import UNREADABLE
+from layer_lookup import CogReadFailure, grid_from_cog, resolve_field_layer, rvi_from_sar_cog
+from raster_field_runtime import store_must_answer
 from raster_runtime_state import FIELD_LAYERS, JOBS, LAYERS
 from raster_security_context import REQ_TENANT, require_service_token
 from raster_settings import AGENT_TOKEN, EARTH_SEARCH_URL, UPLOAD_DIR
@@ -364,31 +366,43 @@ async def field_indices(
     for idx in requested:
         # rvi رادارية: تُحسب من COG ثنائي النطاق (VV/VH) لا band واحد
         if idx == "rvi":
-            m = await rvi_from_sar_cog(
+            try:
+                with store_must_answer():
+                    m = await rvi_from_sar_cog(
+                        field_id,
+                        date,
+                        layers=LAYERS,
+                        field_layers=FIELD_LAYERS,
+                        tenant_getter=REQ_TENANT.get,
+                        logger=logger,
+                        object_store_module=object_store,
+                    )
+            except CogReadFailure:
+                m = None
+                out.setdefault("unavailable", {})["rvi"] = UNREADABLE
+            out["rvi"] = m
+            if m is not None:
+                observed_spacings.add(None)  # SAR helper returns a mean without grid metadata.
+                out["real_data"] = True
+            continue
+        with store_must_answer():
+            layer = await resolve_field_layer(
                 field_id,
+                idx,
                 date,
                 layers=LAYERS,
                 field_layers=FIELD_LAYERS,
                 tenant_getter=REQ_TENANT.get,
                 logger=logger,
                 object_store_module=object_store,
+                confirmed=True,
             )
-            out["rvi"] = m
-            if m is not None:
-                observed_spacings.add(None)  # SAR helper returns a mean without grid metadata.
-                out["real_data"] = True
-            continue
-        layer = await resolve_field_layer(
-            field_id,
-            idx,
-            date,
-            layers=LAYERS,
-            field_layers=FIELD_LAYERS,
-            tenant_getter=REQ_TENANT.get,
-            logger=logger,
-            object_store_module=object_store,
-        )
-        real = grid_from_cog(layer, idx, date, 16, object_store) if layer is not None else None
+        try:
+            asked = layer and {**layer, "_report_cog_io_failure": True}
+            real = grid_from_cog(asked, idx, date, 16, object_store) if asked else None
+        except CogReadFailure:
+            real = None
+            out.setdefault("unavailable", {})[idx] = UNREADABLE
         if real is None:
             out[idx] = None
             continue
@@ -436,6 +450,8 @@ async def field_indices(
     )
     if out.get("withheld_values") and not out["real_data"]:
         out["note"] = "evidence_insufficient: values withheld (low quality or field coverage)"
+    elif out.get("unavailable") and not out["real_data"]:
+        out["note"] = f"{UNREADABLE}: an image exists and cannot be read"
     else:
         out["note"] = (
             None if out["real_data"] else "لا COG مقصوص للحقل — شغّل /process أوّلاً (لا قيم مخترعة)"

@@ -152,7 +152,7 @@ def test_index_normalization_keeps_discovered_dates_reachable(
         catalog = {("field-1", stored_index, "tenant-1"): ["2026-10-25"]}
         return catalog.get(key, []) if date_source == "database" else []
 
-    async def real_grid(field_id, index, date, grid):
+    async def real_grid(field_id, index, date, grid, *, confirmed):
         if (field_id, index, date) != ("field-1", stored_index, "2026-10-25"):
             return None
         return {

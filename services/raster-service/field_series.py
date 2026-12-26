@@ -38,7 +38,7 @@ async def archived_days(
     بلا القاعدة يصبح الخطّ الزمنيّ فارغاً بعد إعادة التشغيل رغم وجود الصور. لا تُنشأ نقاط هنا.
 
     With ``required`` the store alone answers, and a store that does not answer is said so:
-    "no imagery" would advise a backfill. Otherwise the series goes on with what is cached.
+    "no imagery" would advise a backfill. Without a store the series goes on with what is cached.
     """
     seen: set[str] = set()
     for layer in () if required else cached_layers:
@@ -62,20 +62,27 @@ async def archived_days(
     return seen
 
 
-async def read_points(field_id, index, days, grid, latest, read, validated, discovered):
+async def read_points(field_id, index, days, grid, latest, read, validated, before=None):
     """The points of ``days``, how many days were read and refused as a current NDVI, and which
     images could not be read.
 
     An unreadable image refuses the answer only while no newer point stands: the days are read
-    newest first. Behind a newer point it is a gap in the past, and named as one.
+    newest first. Behind a newer point it is a gap in the past, and named as one. So it is in an
+    answer about the time ``before`` a day gone by, which does not stand for the present.
+    ``before`` is the discovery's own bound: None when the caller named the days.
     """
     rejected, newest, unreadable = 0, "", []
+    past = bool(before) and before <= datetime.now(UTC).date().isoformat()
 
     async def point_of(day: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected, newest
         if not validated:
-            real = await read(field_id, index, day, grid)
-            return None if real is None else raster_field_runtime._timeseries_point(real, day)
+            real = await read(field_id, index, day, grid, confirmed=True)
+            if real is not None:
+                return raster_field_runtime._timeseries_point(real, day)
+            if raster_field_runtime.image_unreadable(field_id, index, day):
+                unreadable.append(day)
+            return None
         try:
             real = await read(field_id, index, day, grid, required=True)
         except ConnectionError as e:
@@ -84,7 +91,7 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
             return refuse(day, e)
         if real is None:
             # The archive holds a discovered day; its image holds no measurement.
-            rejected += discovered
+            rejected += before is not None
             return None
         point = validated_ndvi_point(real, field_id, day)
         if point is None and real.get("successor_unreadable"):
@@ -94,7 +101,7 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
         return point
 
     def refuse(day, cause):
-        if day > newest:
+        if day > newest and not past:
             # Skipping this day would present an older one as the current observation.
             raise HTTPException(503, UNREADABLE) from cause
         raster_field_runtime.logger.warning("image of %s on %s cannot be read", field_id, day)
@@ -103,6 +110,8 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
     if validated:
         days, latest = sorted(days), latest or len(days)
     points = await rhp.latest_points(days, point_of, latest)
+    if validated and unreadable and not points:
+        raise HTTPException(503, UNREADABLE)
     return points, rejected, {"unreadable_dates": unreadable[::-1]} if unreadable else {}
 
 
@@ -111,9 +120,36 @@ def approved(points: list[dict]) -> list[dict]:
     return [p for p in points if p.get("quality_gate_passed") is not False]
 
 
-def why_unavailable(real: dict | None) -> str:
-    replaced = real and real.get("successor_unreadable")
-    return UNREADABLE if replaced else "product_quality_unavailable"
+def why_unavailable(real: dict | None, layer: dict) -> str:
+    unread = layer.get("image_unreadable") if real is None else real.get("successor_unreadable")
+    return UNREADABLE if unread else "product_quality_unavailable"
+
+
+def no_grid(layer: dict | None) -> dict:
+    """What a refused grid says: there is no image, or there is one that cannot be read."""
+    if layer and layer.get("image_unreadable"):
+        return {"code": "RASTER_GRID_READ_FAILED", "message": "تعذرت قراءة شبكة المؤشر الحقيقية"}
+    return {
+        "code": "RASTER_INDICATOR_PRODUCT_UNAVAILABLE",
+        "message": "لا توجد شبكة مؤشر حقيقية موثقة لهذا الحقل/التاريخ",
+    }
+
+
+def tile_state(layer: dict, day: str) -> dict:
+    """The headers of a tile that say which image it shows. A map draws a tile without reading them:
+    the TileJSON (``shown_state``) and the grid say the same in their answers."""
+    unconfirmed = {"X-Sahool-Tile-Unconfirmed": "1"} if layer.get("image_unconfirmed") else {}
+    return {"X-Sahool-Tile-Date": day, **unconfirmed}
+
+
+def shown_state(available: bool, layer: dict | None) -> dict:
+    unconfirmed = layer and layer.get("image_unconfirmed")
+    return {"available": available, **({"image_unconfirmed": True} if unconfirmed else {})}
+
+
+def unread_dates(field_id: str, index: str, missing: list[str]) -> dict:
+    days = [d for d in missing if raster_field_runtime.image_unreadable(field_id, index, d)]
+    return {"unreadable_dates": days} if days else {}
 
 
 def validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:

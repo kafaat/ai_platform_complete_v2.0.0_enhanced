@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import band_math
 import numpy as np
+import object_store
 import pytest
 
 
@@ -97,12 +98,13 @@ def test_process_pixels_reads_real_float32_raster(tmp_path, indicator, sample_ca
     }
     exec(compile(functions, "raster_pixel_processing.py", "exec"), scope)
     scope["_topographic_qa_for_indicator"] = lambda *args, **kw: {"available": False}
+    keys: list[str] = []
     ctx = SimpleNamespace(
         _INDICATOR_FORMULAS={indicator: "test"},
         band_math=band_math,
         RASTER_NODATA=-9999.0,
         UPLOAD_DIR=str(tmp_path),
-        object_store=SimpleNamespace(upload_cog=lambda path, key: Path(path).as_uri()),
+        object_store=SimpleNamespace(upload_cog=lambda path, key: keys.append(key) or "s3://x"),
         _quality_from_cloud_pct=lambda *a, **kw: {
             "confidence": 0,
             "quality": "unknown",
@@ -164,6 +166,8 @@ def test_process_pixels_reads_real_float32_raster(tmp_path, indicator, sample_ca
     assert stats["nodata_pixels"] == 256 - len(valid_indices)
     assert stats["mean"] == pytest.approx(float(expected.mean()), rel=1e-12)
     assert stats["cog"]["written"] is True
+    written_once = object_store.WRITTEN_ONCE.fullmatch(keys[0].removeprefix("nofield/"))
+    assert len(keys) == 1 and bool(written_once) == (indicator == "ndvi")
     with rasterio.open(stats["cog"]["path"]) as output:
         pixels = output.read(1, masked=True)
         assert pixels.count() == stats["valid_pixels"]

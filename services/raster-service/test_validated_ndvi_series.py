@@ -1,5 +1,7 @@
 """Verify QA is applied before selection and aggregation, not after latest=1."""
 
+from datetime import UTC, datetime, timedelta
+
 import field_series
 import numpy as np
 import pytest
@@ -153,7 +155,7 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
     async def allow(field):
         pass
 
-    async def resolve(*args):
+    async def resolve(*args, **kwargs):
         return dict(layer)
 
     monkeypatch.setattr(fields, "_require_field_tenant", allow)
@@ -256,19 +258,21 @@ async def test_a_store_that_does_not_answer_is_not_a_field_without_imagery(monke
     monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
     monkeypatch.setattr(raster_security_context, "require_field_tenant", allow)
     monkeypatch.setattr(fields, "_require_field_tenant", allow)
-    with pytest.raises(HTTPException) as e:
-        await fields.field_timeseries("f", index="ndvi", dates="", grid=16, validated_ndvi=True)
-    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
-    archive = await fields.field_timeseries("f", index="ndvi", dates="", grid=16)
-    assert archive["available"] is False
+    for proven in (True, False):
+        with pytest.raises(HTTPException) as e:
+            await fields.field_timeseries(
+                "f", index="ndvi", dates="", grid=16, validated_ndvi=proven
+            )
+        assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
     # Nor may a day whose own lookup failed be skipped: the one before it would pass for current.
     with pytest.raises(HTTPException) as e:
         await fields.field_timeseries(
             "f", index="ndvi", dates="2026-12-01,2026-12-20", grid=16, latest=1, validated_ndvi=True
         )
     assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
-    archive = await fields.field_timeseries("f", index="ndvi", dates="2026-12-01", grid=16)
-    assert archive["available"] is False
+    with pytest.raises(HTTPException) as e:
+        await fields.field_timeseries("f", index="ndvi", dates="2026-12-01", grid=16)
+    assert (e.value.status_code, e.value.detail) == (503, "raster_lookup_failed")
 
 
 @pytest.mark.asyncio
@@ -342,7 +346,8 @@ async def test_a_failed_lookup_is_told_only_to_who_asked(monkeypatch):
         }
 
     monkeypatch.setattr(db_persist, "fetch_latest_asset", once)
-    assert await restore() is None
+    unread = await restore()
+    assert (unread["cog_url"], unread["image_unreadable"]) == ("file:///nowhere/gone.tif", True)
     assert [bool(kw.get("unreadable_signed_uri")) for kw in asked] == [False, True]
     # Whoever must know gets the image named, for the reader to say that it is gone.
     assert (await restore(required=True))["cog_url"] == "file:///nowhere/gone.tif"
@@ -397,3 +402,192 @@ async def test_a_fault_of_the_program_is_not_told_as_a_failed_lookup(monkeypatch
     with pytest.raises(ExceptionGroup) as e:
         await ndvi_batch.observe(["f"], "t", broken, field_series.validated_ndvi_point)
     assert e.value.subgroup(TypeError)
+
+
+@pytest.mark.asyncio
+async def test_a_past_slice_names_its_newest_unreadable_day(monkeypatch):
+    """Only an answer that stands for the present is refused for an unreadable newest image."""
+    import db_persist
+    import layer_lookup
+    import raster_security_context
+
+    broken = {"2026-10-03"}
+
+    async def allow(_, **kw):
+        return None
+
+    async def dates(*a, **kw):
+        return ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-20"]
+
+    async def grid(field_id, index, day, size, **kw):
+        if day in broken:
+            raise layer_lookup.CogReadFailure("RasterioIOError")
+        row = {
+            "field_id": field_id,
+            "index": "ndvi",
+            "date": day,
+            "real_data": True,
+            "stats": {"min": 0.4, "mean": 0.5, "max": 0.6},
+            "valid_pixel_ratio": 1.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
+            "cloud_pct": 0.0,
+        }
+        row["indicator_product"] = from_grid_response(
+            row, provenance=ProvenanceRecord(scene_id="S2")
+        )
+        return row
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    monkeypatch.setattr(fields, "_real_field_grid", grid)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://unused")
+    monkeypatch.setattr(db_persist, "list_asset_dates", dates)
+    monkeypatch.setattr(raster_security_context, "current_tenant", lambda: TENANT, raising=False)
+
+    async def get(**kw):
+        ask = {"dates": "", "index": "ndvi", "grid": 16, "validated_ndvi": True} | kw
+        return await fields.field_timeseries("f", **ask)
+
+    slices = (
+        {"before": "2026-10-10"},
+        {"before": "2026-10-10", "latest": 1},
+    )
+    for asked in slices:
+        answer = await get(**asked)
+        assert answer["points"][-1]["datetime"] == "2026-10-02"
+        assert answer["unreadable_dates"] == ["2026-10-03"]
+    # Nothing readable at all is an unreadable answer, never "no imagery".
+    for asked in ({"dates": "2026-10-03"}, {"before": "2026-10-04", "since": "2026-10-03"}):
+        with pytest.raises(HTTPException) as failed:
+            await get(**asked)
+        assert (failed.value.status_code, failed.value.detail) == (503, "raster_image_unreadable")
+    # What stands for the present is still refused, with a window or without one.
+    broken.add("2026-10-20")
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    # The last recorded value is asked for as "before tomorrow, latest one".
+    current = ({}, {"latest": 1}, {"since": "2026-10-02"}, {"before": tomorrow, "latest": 1})
+    for asked in current:
+        with pytest.raises(HTTPException) as failed:
+            await get(**asked)
+        assert failed.value.status_code == 503
+
+
+@pytest.fixture
+def series(tmp_path, monkeypatch):
+    """The route itself, its own query parser and real files: one image a day, "bad" ones damaged.
+
+    Yesterday's is the newest; the days are counted back from today.
+    """
+    import db_persist
+    import raster_security_context
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    async def owned(_, **kw):
+        return None
+
+    app = FastAPI()
+    app.include_router(fields.router)
+    monkeypatch.setattr(fields, "_require_field_tenant", owned)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "")
+    monkeypatch.setattr(raster_field_runtime, "_layers", layers := {})
+    monkeypatch.setattr(fields, "_layers", layers)
+    monkeypatch.setattr(raster_field_runtime, "_field_layers", held := {"f": []})
+    monkeypatch.setattr(fields, "_field_layers", held)
+
+    today = datetime.now(UTC).date()
+
+    def day(back):
+        return (today - timedelta(days=back)).isoformat()
+
+    def image(back, value):
+        path = tmp_path / f"{back}.tif"
+        if value == "bad":
+            path.write_bytes(b"II*\0 not an image")
+        else:
+            with rasterio.open(
+                path,
+                "w",
+                driver="GTiff",
+                width=4,
+                height=4,
+                count=1,
+                dtype="float32",
+                nodata=-9999,
+                crs="EPSG:32638",
+                transform=from_origin(417000, 1551000, 10, 10),
+            ) as out:
+                out.write(np.full((1, 4, 4), value, "float32"))
+        layers[path.name] = {
+            "field_id": "f",
+            "tenant_id": TENANT,
+            "index": "ndvi",
+            "scene_id": f"S2-{back}",
+            "acquisition_date": day(back),
+            "asset_status": "ready",
+            "algorithm_version": "v",
+            "cog_url": path.as_uri(),
+            "valid_pixel_ratio": 1.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
+            "cloud_pct": 0.0,
+        }
+        held["f"].append(path.name)
+
+    def get(**query):
+        token = raster_security_context.REQ_TENANT.set(TENANT)
+        try:
+            with TestClient(app) as client:
+                return client.get(
+                    "/v1/fields/f/timeseries", params={"validated_ndvi": True, **query}
+                )
+        finally:
+            raster_security_context.REQ_TENANT.reset(token)
+
+    return image, get, day
+
+
+@pytest.mark.parametrize("latest", [None, 1])
+def test_a_bound_of_the_discovery_changes_nothing_for_named_dates(series, latest):
+    """``before`` once turned a refusal into an older day presented as the current one."""
+    image, get, day = series
+    image(5, 0.5)
+    image(1, "bad")
+    named = {"dates": f"{day(5)},{day(1)}"} | ({"latest": latest} if latest else {})
+    plain = get(**named)
+    assert plain.status_code == 503 and "unreadable" in plain.text
+    for before in (day(3), day(0), "0"):
+        answer = get(**named, before=before)
+        assert (answer.status_code, answer.json()) == (503, plain.json()), before
+
+
+def test_a_discovered_past_still_names_its_gap_and_the_present_is_refused(series):
+    image, get, day = series
+    image(9, 0.5)
+    image(5, "bad")
+    image(1, 0.7)
+    for dates in ("", ",", " , "):
+        past = get(dates=dates, before=day(3)).json()
+        assert [p["mean"] for p in past["points"]] == [0.5]
+        assert past["unreadable_dates"] == [day(5)] and past["window"]["to"] == day(5)
+        assert get(dates=dates, before="not a day").status_code == 422
+    image(0, "bad")
+    for dates in ("", ",", " , "):
+        assert get(dates=dates).status_code == 503, "the present"
+
+
+def test_the_days_before_today_are_a_past_and_those_before_tomorrow_are_not(series):
+    image, get, day = series
+    image(5, 0.5)
+    image(1, "bad")
+    yesterday = get(before=day(0)).json()
+    assert [p["mean"] for p in yesterday["points"]] == [0.5]
+    assert yesterday["unreadable_dates"] == [day(1)]
+    assert get(before=day(-1)).status_code == 503, "today is still open"
+
+
+def test_dates_that_name_no_day_are_a_discovery_throughout(series):
+    image, get, day = series
+    image(1, -9999)
+    whole = get().json()
+    assert whole["reason"] == "NO_VALIDATED_NDVI_ASSET"
+    assert get(dates=",").json() == whole
+    assert "reason" not in get(dates=day(1)).json(), "a named day may simply have no image"

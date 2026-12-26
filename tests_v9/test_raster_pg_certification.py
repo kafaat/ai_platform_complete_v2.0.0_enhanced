@@ -52,12 +52,55 @@ LIVE_CASES = [
     ("test_ndvi_batch_pg", "test_batch_sql_rejects_misbound_rows_before_the_reader"),
     (
         "test_ndvi_batch_pg",
+        "test_prepared_figures_follow_the_owner_the_boundary_and_the_image",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_the_job_prepares_every_named_tenant_and_only_its_own_fields",
+    ),
+    (
+        "test_ndvi_batch_pg",
         "test_the_catalogue_keeps_a_replaced_version_out_of_every_decision[corrupt]",
     ),
     (
         "test_ndvi_batch_pg",
         "test_the_catalogue_keeps_a_replaced_version_out_of_every_decision[missing]",
     ),
+    (
+        "test_ndvi_batch_pg",
+        "test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage[the database]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage[the image query]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:84c00a126afeca98ce81397ace61e2799217065d9f498c2aee2dcc968a83abe2-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:84c00a126afeca98ce81397ace61e2799217065d9f498c2aee2dcc968a83abe2-missing]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:a2063d674a84d174a4d52d311989930e4d3a3116e64987722e5a871caf2976e0-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:a2063d674a84d174a4d52d311989930e4d3a3116e64987722e5a871caf2976e0-missing]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[another-producer/1-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[another-producer/1-missing]",
+    ),
+    ("test_ndvi_batch_pg", "test_an_older_radar_image_does_not_answer_for_the_latest[corrupt]"),
+    ("test_ndvi_batch_pg", "test_an_older_radar_image_does_not_answer_for_the_latest[missing]"),
+    ("test_ndvi_batch_pg", "test_an_issued_address_stands_on_the_ready_row_of_its_own_file"),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 ]
@@ -131,7 +174,7 @@ def test_complete_report_reaches_existing_guard_with_actual_junit_path(
             "--junit",
             str(actual_path),
             "--min-executed",
-            "14",
+            "27",
             "--evidence",
             str(actual_path.with_suffix(".evidence.json")),
             "--schema-contract",

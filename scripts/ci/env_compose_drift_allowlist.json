@@ -37,9 +37,21 @@
       "category": "A",
       "why": "مرادف توافقيّ لاسم المجموعة في services/qdrant-seed/seed.py — يُقرأ بعد COLLECTION_NAME وقبل الافتراضيّ القانونيّ 'sahool_agri_kb'. compose يُمرّر COLLECTION_NAME صراحةً، فغياب COLLECTION هو الوضع الطبيعيّ ولا يُغيّر سلوكاً: الافتراضيّ يطابق ما يقرؤه المستهلكان local-ai-rag وrag-retrieval."
     },
+    "CPL_VSIL_CURL_NON_CACHED": {
+      "category": "D",
+      "why": "تكتبه gdal_configure() في services/raster-service/object_store.py من اسم الدلو نفسه (S3_BUCKET) كي لا يتذكّر GDAL فشلاً عابراً من المخزن، وتُبقي ما ضبطه المشغّل قبله. افتراضيّه فارغ وآمن، وغيابه من compose مقصود لأنّ الخدمة تضيف دلوها بنفسها عند الإقلاع."
+    },
     "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": {
       "category": "D",
       "why": "ضبط أداء GDAL/curl (امتدادات مسموحة) بافتراضيّ آمن؛ object_store.py."
+    },
+    "CURL_CA_BUNDLE": {
+      "category": "C",
+      "why": "ملفّ شهادات المشغّل لشبكةٍ خلف وكيل. تقرؤه gdal_http_defaults() في services/raster-service/object_store.py لتستعمل GDAL الشهاداتِ نفسها التي تستعملها بقيّة العمليّة. غيابه هو الوضع الطبيعيّ: تبقى الشهادات المدمجة، ولا يُعطَّل التحقّق في أيّ حال."
+    },
+    "SSL_CERT_FILE": {
+      "category": "C",
+      "why": "الاسم الثاني لملفّ شهادات المشغّل (يستعمله OpenSSL)، يُقرأ إن غاب CURL_CA_BUNDLE أو كان فارغاً. لا يُوضَع فارغاً في .env.example لأنّ تصديره فارغاً يُفرغ مخزن الشهادات فقد يُفشل اتّصالات TLS. services/raster-service/object_store.py."
     },
     "FEATURE_AUTOMATION_RULES_ACTUATION": {
       "category": "A",

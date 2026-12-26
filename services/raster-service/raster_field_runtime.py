@@ -11,6 +11,7 @@ import functools
 import logging
 import os
 import sys
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import layer_lookup
@@ -33,7 +34,7 @@ import tile_observability
 from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from fastapi import Header, HTTPException
-from raster_indicator_product import as_replaced
+from raster_indicator_product import FOR_VIEWING, as_replaced, for_viewing
 
 logger = logging.getLogger("raster-service")
 
@@ -231,21 +232,38 @@ def _grid_from_cog(layer: dict, index: str, date: str, grid: int) -> dict | None
     )
 
 
-async def _resolve_field_layer(field_id: str, index: str, date: str) -> dict | None:
-    return await layer_lookup.resolve_field_layer(
-        field_id,
-        index,
-        date,
-        layers=_layers,
-        field_layers=_field_layers,
-        tenant_getter=_REQ_TENANT.get,
-        logger=logger,
-        object_store_module=object_store,
-    )
+@contextmanager
+def store_must_answer():
+    """An answer to decide on: a store that cannot be asked is said so, and may be asked again."""
+    try:
+        yield
+    except ConnectionError as exc:
+        raise HTTPException(503, "raster_lookup_failed") from exc
+
+
+async def _resolve_field_layer(
+    field_id: str, index: str, date: str, *, confirmed: bool = False
+) -> dict | None:
+    """``confirmed`` (``layer_lookup.resolve_field_layer``): for every caller that leads to a decision."""
+    with store_must_answer():
+        return await layer_lookup.resolve_field_layer(
+            field_id,
+            index,
+            date,
+            layers=_layers,
+            field_layers=_field_layers,
+            tenant_getter=_REQ_TENANT.get,
+            logger=logger,
+            object_store_module=object_store,
+            confirmed=confirmed,
+        )
 
 
 def _as_found(layer, result):
-    return as_replaced(result) if result and layer.get("successor_unreadable") else result
+    for mark in FOR_VIEWING:
+        if result and layer.get(mark):
+            result = for_viewing(result, mark)
+    return result
 
 
 async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, required=False):
@@ -256,18 +274,25 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
     None would read as a day without a measurement.
 
     A predecessor's answer is marked ``successor_unreadable`` for every caller, however the
-    predecessor was found: it may be shown, and nothing may be decided on it.
+    predecessor was found: it may be shown, and nothing may be decided on it. With none to stand in,
+    the layer returned says ``image_unreadable``: not the same as a day without a measurement.
     """
-    if required:
-        layer = {**layer, "_report_cog_io_failure": True}
-    if not layer.get("signed_ndvi_verified"):
-        return layer, _as_found(layer, await run_raster_io(reader, layer, index, date, grid))
-    try:
-        result = await run_raster_io(
-            reader, {**layer, "_report_cog_io_failure": True}, index, date, grid
+
+    async def read(source):
+        return await run_raster_io(
+            reader, {**source, "_report_cog_io_failure": True}, index, date, grid
         )
+
+    try:
+        result = await read(layer)
+        layer.pop("image_unreadable", None)
         return layer, _as_found(layer, result)  # A decoded NoData raster remains NoData.
     except layer_lookup.CogReadFailure as unread:
+        if not layer.get("signed_ndvi_verified"):
+            if required:
+                raise
+            layer["image_unreadable"] = True
+            return layer, None
         prior = await layer_lookup.rehydrate_field_layer_from_db(
             field_id,
             "ndvi",
@@ -283,13 +308,26 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
         if prior is None:
             if required:
                 raise
+            layer["image_unreadable"] = True
             return layer, None
-        if required:
-            prior = {**prior, "_report_cog_io_failure": True}
-        result = await run_raster_io(reader, prior, index, date, grid)
+        try:
+            result = await read(prior)
+        except layer_lookup.CogReadFailure:
+            if required:
+                raise
+            layer["image_unreadable"] = prior["image_unreadable"] = True
+            return layer, None
         if required and result is None:
             raise layer_lookup.CogReadFailure(str(unread)) from unread
         return prior, result and as_replaced(result)
+
+
+def image_unreadable(field_id: str, index: str, day: str) -> bool:
+    """Whether the last reading of this day's image, for this tenant, failed."""
+    layer = layer_lookup.find_field_layer(
+        _layers, _field_layers, field_id, index, day, tenant_id=_REQ_TENANT.get()
+    )
+    return bool(layer and layer.get("image_unreadable"))
 
 
 async def _real_field_grid(
@@ -299,6 +337,7 @@ async def _real_field_grid(
     grid: int,
     *,
     required: bool = False,
+    confirmed: bool = False,
 ) -> dict | None:
     # Same contract as layer_lookup.real_field_grid, but the COG read runs off the loop (R9).
     import db_persist
@@ -317,7 +356,7 @@ async def _real_field_grid(
             required=True,
         )
     else:
-        layer = await _resolve_field_layer(field_id, index, date)
+        layer = await _resolve_field_layer(field_id, index, date, confirmed=confirmed)
     if layer is None:
         return None
     _, result = await read_resolved_grid(
@@ -689,6 +728,7 @@ def tile_response_version(layer: dict, index: str, date: str, v, version: str, c
     no_cache = (
         date == "latest"
         or not v
+        or bool(layer.get("image_unconfirmed"))  # to be asked for again, not kept
         or cache_path is None
         or bool(authoritative and authoritative != v)
     )

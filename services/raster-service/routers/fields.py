@@ -888,6 +888,7 @@ async def field_indicator_grid(
 
     يجب وجود COG حقيقي مقصوص للحقل. عند غياب المنتج المرصود أو تعذّر قراءته
     يفشل المسار مغلقاً بـ424؛ لا تُنشأ شبكة تركيبية في أي مسار serving إنتاجي.
+    والرمز يفرّق بين غياب الصورة وصورةٍ قائمةٍ تعذّرت قراءتها (field_series.no_grid).
     """
     await _require_field_tenant(field_id)  # تفويض: ملكيّة الحقل (ذاكرة + جدول fields)
 
@@ -895,8 +896,7 @@ async def field_indicator_grid(
     out_index = _display_index(index)
     index = _normalize_index(index)
 
-    layer = await _resolve_field_layer(field_id, index, date)
-    if layer is not None:
+    if (layer := await _resolve_field_layer(field_id, index, date)) is not None:
         _, real = await read_resolved_grid(layer, field_id, out_index, date, grid, _grid_from_cog)
         if real is not None:
             return real
@@ -904,8 +904,7 @@ async def field_indicator_grid(
     raise HTTPException(
         424,
         detail={
-            "code": "RASTER_INDICATOR_PRODUCT_UNAVAILABLE",
-            "message": "لا توجد شبكة مؤشر حقيقية موثقة لهذا الحقل/التاريخ",
+            **field_series.no_grid(layer),
             "field_id": field_id,
             "index": out_index,
             "date": date,
@@ -949,7 +948,7 @@ async def field_indicator_observation_bundle(
     processing_versions: set[str] = set()
     for public_name in requested:
         internal = _normalize_index(public_name)
-        layer = await _resolve_field_layer(field_id, internal, date)
+        layer = await _resolve_field_layer(field_id, internal, date, confirmed=True)
         if layer is None:
             unavailable[public_name] = "product_unavailable"
             continue
@@ -957,7 +956,7 @@ async def field_indicator_observation_bundle(
             layer, field_id, _display_index(public_name), date, grid, _grid_from_cog
         )
         if (product := eligible_observation_product(result)) is None:
-            unavailable[public_name] = field_series.why_unavailable(result)
+            unavailable[public_name] = field_series.why_unavailable(result, layer)
             continue
         observations[public_name] = result
         provenance = product.get("provenance") or {}
@@ -1037,7 +1036,7 @@ async def field_pixel_value(
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, "rasterio غير متوفر لقراءة قيمة البكسل") from e
     path = object_store.to_gdal_path(layer.get("cog_url") or layer.get("raster_url") or "")
-    if not path:
+    if not path or layer.get("image_unreadable"):
         raise HTTPException(404, "مصدر COG غير موجود")
     try:
         value = await run_raster_io(_read_index_pixel, path, lon, lat)  # R9؛ None = nodata/مقنَّع
@@ -1083,7 +1082,7 @@ async def field_prescription(
     await _require_field_tenant(field_id)  # T10: التوكن يُثبت الخدمة لا المستأجر
     import management_zones as mz
 
-    layer = await _resolve_field_layer(field_id, req.index, req.date)
+    layer = await _resolve_field_layer(field_id, req.index, req.date, confirmed=True)
     if layer is None:
         raise HTTPException(
             424,
@@ -1158,8 +1157,8 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
     """
     _require_service_token(x_agent_token)  # توكن خدمة إلزاميّ (مطابقة الشقيقات — منع كشف الحقول)
     await _require_field_tenant(field_id)  # T10: التوكن يُثبت الخدمة لا المستأجر
-    grid_a = await _real_field_grid(field_id, req.index, req.date_a, req.grid)
-    grid_b = await _real_field_grid(field_id, req.index, req.date_b, req.grid)
+    grid_a = await _real_field_grid(field_id, req.index, req.date_a, req.grid, confirmed=True)
+    grid_b = await _real_field_grid(field_id, req.index, req.date_b, req.grid, confirmed=True)
 
     if grid_a is None or grid_b is None:
         missing = [d for d, g in ((req.date_a, grid_a), (req.date_b, grid_b)) if g is None]
@@ -1171,6 +1170,7 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
             "real_data": False,
             "available": False,
             "missing_dates": missing,
+            **field_series.unread_dates(field_id, _normalize_index(req.index), missing),
             "note": "لا COG مقصوص للحقل لأحد التاريخين — شغّل /process أوّلاً "
             "(لا تغيّر مُفبرَك من بيانات غير متوفّرة)",
         }
@@ -1231,8 +1231,8 @@ async def field_timeseries(
     """
     import db_persist
 
-    durable = validated_ndvi and bool(db_persist.DATABASE_URL)
-    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable else {}
+    durable = bool(db_persist.DATABASE_URL)
+    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable and validated_ndvi else {}
     await _require_field_tenant(field_id, **owner)  # تفويض: ملكيّة الحقل
     out_index = _display_index(index)
     index = _normalize_index(index)
@@ -1241,23 +1241,23 @@ async def field_timeseries(
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
     dates_list, window = requested_dates(dates), None
     if not dates_list:
-        cached = [_layers.get(lid) for lid in _field_layers.get(field_id, [])]
         seen = await field_series.archived_days(
             field_id,
             index,
             _REQ_TENANT.get(),
-            cached,
+            [_layers.get(lid) for lid in _field_layers.get(field_id, [])],
             db_persist.list_asset_dates,
             required=durable,
         )
         dates_list, window = rhp.discovered_window(seen, since, before)
+    bound = before if window else None  # of the discovery; dates the caller named have none
 
     points, rejected, gaps = await field_series.read_points(
-        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, not dates
+        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, bound
     )
     if not points:
         archived = window["archived_dates"] if window else 0
-        return rhp.no_series(field_id, out_index, dates_list, archived, rejected)
+        return rhp.no_series(field_id, out_index, dates_list, archived, rejected) | gaps
 
     import time_series as ts
 
@@ -1313,7 +1313,7 @@ async def field_tile(
             )
             key = _tile_cache_key(field_id, index, resolved_date, z, x, y, tenant, v=version)
             cache_path = key if cacheable else None  # remote, unrevisioned ⇒ no cache
-            headers = {**TENANT_PRIVATE_IMAGE_HEADERS, "X-Sahool-Tile-Date": resolved_date}
+            headers = TENANT_PRIVATE_IMAGE_HEADERS | field_series.tile_state(layer, resolved_date)
             headers["X-Sahool-Tile-Version"], no_cache = tile_response_version(
                 layer, index, date, v, version, cache_path
             )
@@ -1607,7 +1607,7 @@ async def field_tilejson(
         "bounds": bounds,
         "center": center,
         "source": "self-rendered",
-        "available": has_data,
+        **field_series.shown_state(has_data, layer),
         "resolved_date": resolved_date,
         "cache_version": resolved_version,
         "legend": __import__("tile_render").index_legend(index),

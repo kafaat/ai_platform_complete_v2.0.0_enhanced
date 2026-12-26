@@ -68,7 +68,9 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     reasons: list[str] = []
     if quality is not None and quality < MIN_QUALITY_SCORE:
         reasons.append("quality_score_below_minimum")
-    reasons += refusal_reasons(layer, layer.get("qa_mask_version"))
+    # A worker's own copy may name a mask that was asked for and never applied.
+    masked = layer.get("cloud_mask_applied") is True
+    reasons += refusal_reasons(layer, layer.get("qa_mask_version") if masked else None)
     if layer.get("successor_unreadable"):
         reasons.append("successor_unreadable")
     return {
