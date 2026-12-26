@@ -124,6 +124,10 @@ GDAL_HTTP_DEFAULTS = {
 
 def gdal_http_defaults() -> None:
     """Bound every GDAL HTTP read; an operator-set variable of the same name wins."""
+    # Rasterio can otherwise select certifi instead of the operator's CA bundle.
+    bundle = os.getenv("CURL_CA_BUNDLE") or os.getenv("SSL_CERT_FILE")
+    if bundle:
+        os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
     for key, value in GDAL_HTTP_DEFAULTS.items():
         os.environ.setdefault(key, value)
 
@@ -168,9 +172,18 @@ def _write_once(client, local_path: str, key: str) -> None:
                 raise
             # boto3 repeats a request whose answer was lost, and then finds its own first one.
             with open(local_path, "rb") as body:
-                if client.get_object(Bucket=S3_BUCKET, Key=key)["Body"].read() != body.read():
-                    raise ObjectStoreUploadError("this name already holds another image") from exc
-            return
+                remote = client.get_object(Bucket=S3_BUCKET, Key=key)["Body"]
+                try:
+                    while True:
+                        chunk = remote.read(1024 * 1024)
+                        if chunk == b"" and not body.read(1):
+                            return
+                        if not chunk or chunk != body.read(len(chunk)):
+                            raise ObjectStoreUploadError(
+                                "this name already holds another image"
+                            ) from exc
+                finally:
+                    remote.close()
 
 
 def upload_cog(local_path: str, key: str) -> str:

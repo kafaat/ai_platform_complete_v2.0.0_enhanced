@@ -8,6 +8,7 @@
 import io
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -219,3 +220,61 @@ if __name__ == "__main__":
     test_disabled_behavior()
     test_exists_locally()
     print("ALL OBJECT_STORE ASSERTIONS PASSED")
+
+
+def test_operator_ca_precedence(monkeypatch):
+    monkeypatch.delenv("GDAL_CURL_CA_BUNDLE", raising=False)
+    monkeypatch.delenv("CURL_CA_BUNDLE", raising=False)
+    monkeypatch.setenv("SSL_CERT_FILE", "worker.pem")
+    object_store.gdal_http_defaults()
+    assert os.environ["GDAL_CURL_CA_BUNDLE"] == "worker.pem"
+    monkeypatch.delenv("GDAL_CURL_CA_BUNDLE")
+    monkeypatch.setenv("CURL_CA_BUNDLE", "curl.pem")
+    object_store.gdal_http_defaults()
+    assert os.environ["GDAL_CURL_CA_BUNDLE"] == "curl.pem"
+    monkeypatch.setenv("GDAL_CURL_CA_BUNDLE", "explicit.pem")
+    object_store.gdal_http_defaults()
+    assert os.environ["GDAL_CURL_CA_BUNDLE"] == "explicit.pem"
+
+
+def test_the_service_gives_gdal_the_operators_ca():
+    """Rasterio names certifi's bundle when it is imported, unless one is named already: the
+    service has to load this module first."""
+    env = {**os.environ, "SSL_CERT_FILE": os.path.abspath(__file__)}
+    for name in ("GDAL_CURL_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        env.pop(name, None)
+    said = subprocess.run(
+        [sys.executable, "-c", "import main, os; print(os.environ['GDAL_CURL_CA_BUNDLE'])"],
+        cwd=os.path.dirname(os.path.abspath(__file__)),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert said.stdout.splitlines()[-1:] == [env["SSL_CERT_FILE"]], said.stderr[-2000:]
+
+
+@pytest.mark.parametrize("suffix", [b"x", b"", b"xy", b"y"])
+def test_collision_streams_and_closes(tmp_path, suffix):
+    class ShortReads(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= 1024 * 1024
+            return super().read(min(size, 8191))
+
+    class Occupied:
+        def put_object(self, **kwargs):
+            raise _Refused(412)
+
+        def get_object(self, **kwargs):
+            return {"Body": stream}
+
+    prefix = b"a" * (2 * 1024 * 1024)
+    local = tmp_path / "input.tif"
+    local.write_bytes(prefix + b"x")
+    stream = ShortReads(prefix + suffix)
+    if suffix == b"x":
+        object_store._write_once(Occupied(), local, "occupied")
+    else:
+        with pytest.raises(object_store.ObjectStoreUploadError, match="another image"):
+            object_store._write_once(Occupied(), local, "occupied")
+    assert stream.closed
