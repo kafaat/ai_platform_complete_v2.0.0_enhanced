@@ -1540,6 +1540,30 @@ def test_an_age_limit_on_an_unsigned_date_is_not_accepted(monkeypatch):
     assert refused.value.status_code == 503
 
 
+def test_half_a_set_of_keys_signs_and_accepts_nothing(monkeypatch, receipt_signature_keys):
+    """The key before this one never stands alone, nor does a private key without its public one:
+    the service says its keys are unavailable, it does not fall back to an unsigned record."""
+    signed = contract.sign_configured_stamp(_stamp())
+    public = "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED")
+    monkeypatch.delenv(public)
+    for block in (signed, _stamp()):  # the private key alone
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            _check_signed(block)
+        assert refused.value.status_code == 503
+    # The key that signs is the one before, and nobody named the current one.
+    own = receipt_signature_keys.public_key().public_bytes_raw().hex()
+    monkeypatch.setenv("ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY", own)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
+    monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+    for block in (signed, _stamp()):  # the key before this one alone
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            _check_signed(block)
+        assert refused.value.status_code == 503
+
+
 def test_keys_change_without_a_gap_and_the_old_one_can_be_withdrawn(
     monkeypatch, receipt_signature_keys
 ):

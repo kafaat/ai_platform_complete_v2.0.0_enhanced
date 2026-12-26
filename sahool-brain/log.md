@@ -13195,6 +13195,7 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - **هذا الحامل:** [#2102](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2102) (اقتراح الماء مربوط بإصدار قيد يومه، والمطر المسجَّل بعد رصيد اليوم يوقف الحقل) و[#2104](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2104) (صورة لا تُعرَف نسبة تغطيتها للحقل تُعرَض ولا تُعتمَد) و[#2105](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2105) (اختبارات للفجوات السبع التي سمّاها المختبر). لا هجرة ولا تبعيّة جديدة. [#2094](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2094) ليس فيه.
 - **قبل النشر:** لا تُنشَر `raster-service` من `main` قبل دخول [#2104](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2104).
 - **لا هجرة طُبِّقت ولا نشر بدأ:** أحدث نشر في Railway بعد دمج [#2103](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2103) ما زال نشر 2026-12-23T22:19:59Z.
+- 2026-12-26 — **فحصٌ لا يُسقِط حذفُه اختباراً ليس محروساً:** أُضيفت اختباراتٌ لتشغيلٍ مختوم لا تخصّه سجلّاتُه، ولنصف مجموعة مفاتيح، ولمقارنة الصور. وسُجِّل حدٌّ لصفوف الدفتر القديمة. `SEALED-DELIVERY-TEST-GAPS-01`، `LEDGER-RAIN-AFTER-OLD-WRITTEN-OVER-ROW-01`.
 - 2026-12-26 — **قاعدةٌ على «كلّ المؤشّرات» تُختبَر على المؤشّر الذي له طريقه الخاصّ:** متوسّطُ الرادار يُحسَب من ملفّه مباشرةً، ففاتته قاعدةُ الـ60٪. المصدر: `services/raster-service/routers/observability.py`، والفجوة `RADAR-MEAN-WITHOUT-FIELD-SHARE-01`.
 
 ## 2026-12-26 — مساراتُ المجال التي لا تحفظ إيصالاً ترفض الاستشهاد بنصيحة
