@@ -1480,3 +1480,58 @@ def test_a_new_field_boundary_without_matching_history_is_not_evidence(farm):
         json.dumps(_geometry(west=WEST + 300, east=EAST + 300)),
     )
     _reason(farm, "drone_quality_record_of_another_image")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "field_id",
+        "tenant_id",
+        "scene_id",
+        "geometry_revision",
+        "cog_uri",
+        "product_identity_key",
+        "acquired_at",
+        "indicator",
+    ],
+)
+def test_a_valid_payload_digest_does_not_bind_it_to_the_inspected_image(farm, key):
+    farm.image()
+    record = farm.record().json()["record_id"]
+    payload = json.loads(
+        farm.sql(
+            "SELECT (provenance->'observation_payload')::text FROM raster_assets WHERE field_id=$1",
+            farm.field,
+        )
+    )
+    other = Farm(farm.client, farm.folder, tenant=farm.tenant)
+    payload[key] = {
+        "field_id": other.field,
+        "indicator": "ndre",
+        "product_identity_key": "different-product",
+        "acquired_at": "2000-01-01T22:00:00Z",
+        "tenant_id": str(uuid4()),
+        "scene_id": "another-flight",
+        "geometry_revision": payload["geometry_revision"] + 1,
+        "cog_uri": "file:///another-product.tif",
+    }[key]
+    digest = drone_quality_records.outbox.payload_sha256(payload)
+    farm.sql(
+        "UPDATE raster_assets SET provenance=provenance || jsonb_build_object("
+        "'observation_payload',$2::jsonb,'observation_payload_sha256',$3::text) WHERE field_id=$1",
+        farm.field,
+        json.dumps(payload),
+        digest,
+    )
+    answer = farm.review(record)
+    assert (answer.status_code, answer.json()["observation_offered"]) == (201, False)
+    if key == "field_id":
+        # The publication query also excludes assets attributed to another field.
+        _reason(farm, drone_quality.NOT_READ)
+    else:
+        assert farm.readers() == (True, set())
+    assert _offers(farm)[0] == [(None, False)]
+    assert (
+        farm.sql("SELECT count(*) FROM raster_observation_outbox WHERE field_id=$1", other.field)
+        == 0
+    )

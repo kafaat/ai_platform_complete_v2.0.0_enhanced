@@ -4694,6 +4694,29 @@
     ]
   },
   {
+    "path": "services/raster-service/test_drone_quality_record_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-001",
+        "score": 12,
+        "signals": [
+          "content:satellite scene",
+          "content:sentinel",
+          "content:stac"
+        ]
+      },
+      {
+        "capability_id": "FM-003",
+        "score": 10,
+        "signals": [
+          "content:field boundary",
+          "content:field geometry"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/raster-service/test_element84_vrt_defect_witnesses.py",
     "kind": "tests",
     "candidates": [

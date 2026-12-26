@@ -3,10 +3,10 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `4c21a8eefeaa7a35722e47aa522133eb102dfd42cb44d79a86e204c124d6f85f`
+- fingerprint: `1d6d34cb83ec969fae61097dcab94d37a8449ecd54c3c64bf7373c61b8c9af62`
 - components: **37** (backend: 33)
-- route rows: **1209** → unique method/path: **1085**
-- capabilities (derived, uncurated): **859**
+- route rows: **1213** → unique method/path: **1089**
+- capabilities (derived, uncurated): **860**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
 - UI waivers pending U4 classification: **55**
@@ -36,7 +36,7 @@
 | notification-agent | worker | notifications | sahool-notification-agent | 0 | None |
 | qdrant-seed | init_job | knowledge | sahool-qdrant-seed | 0 | None |
 | rag-retrieval | service | knowledge | sahool-rag-retrieval | 2 | True |
-| raster-service | service | remote-sensing-truth | sahool-raster-backfill-scan-worker, sahool-raster-cache-invalidation-worker, sahool-raster-service | 15 | True |
+| raster-service | service | remote-sensing-truth | sahool-raster-backfill-scan-worker, sahool-raster-cache-invalidation-worker, sahool-raster-service | 16 | True |
 | raster-tiler-service | service | remote-sensing-truth | — | 0 | True |
 | realtime-agent | worker | realtime-voice-experimental | sahool-realtime-agent | 0 | True |
 | realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session | 0 | True |

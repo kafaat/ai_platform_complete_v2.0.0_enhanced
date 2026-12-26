@@ -3276,6 +3276,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v336_drone_quality_records.down.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v33_fields_extended.sql",
     "kind": "database"
   },
@@ -6056,6 +6060,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/drone_quality.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/follow_up_store.py",
     "kind": "backend"
   },
@@ -6228,6 +6236,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/routers/drone_quality_records.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/routers/follow_up.py",
     "kind": "backend"
   },
@@ -6325,6 +6337,10 @@
   },
   {
     "path": "services/raster-service/test_display_grid_identity.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_drone_quality.py",
     "kind": "tests"
   },
   {
@@ -13005,6 +13021,10 @@
   },
   {
     "path": "tests_v9/test_documents.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_drone_quality_records_live_pg.py",
     "kind": "tests"
   },
   {

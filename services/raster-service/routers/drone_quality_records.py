@@ -27,6 +27,7 @@ import observation_transaction as outbox
 import rasterio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from raster_available_dates import utc_day
 from raster_indices_evidence import refusal_reasons
 from raster_pixel_processing import _ground_pixel_size_m
 
@@ -166,7 +167,7 @@ SELECT product_uri, index_name, capture_date::text AS day FROM drone_quality_eve
 """
 _PRODUCT = """
 SELECT cog_uri AS cog_url, field_id, index_name AS index, acquisition_date::text AS acquisition_date,
-       scene_id, geometry_revision, field_geometry_hash, satellite AS source_format,
+       scene_id, geometry_revision, field_geometry_hash, product_identity_key, satellite AS source_format,
        provenance::text AS provenance
   FROM raster_assets
  WHERE tenant_id = $1::uuid AND field_id = $2 AND cog_uri = $3 AND index_name = $4
@@ -211,10 +212,27 @@ async def _offer(conn, tenant, field_id, image) -> str | None:
         return None
     layer = dict(product)
     provenance = json.loads(layer.pop("provenance") or "{}")
+    # A digest covers the payload, not its association with the inspected asset.
+    if not isinstance(provenance, dict):
+        return None
     payload = provenance.get(outbox.PROVENANCE_PAYLOAD_KEY)
+    try:
+        acquired = utc_day(payload.get("acquired_at")) if isinstance(payload, dict) else None
+    except OverflowError:
+        return None
     if (
         not isinstance(payload, dict)
         or payload.get("indicator") != layer["index"]
+        or payload.get("tenant_id") != str(tenant)
+        or payload.get("field_id") != field_id
+        or payload.get("scene_id") != layer["scene_id"]
+        or type(payload.get("geometry_revision")) is not int
+        or payload["geometry_revision"] != layer["geometry_revision"]
+        or payload.get("cog_uri") != layer["cog_url"]
+        or not (layer["product_identity_key"] or "").strip()
+        or payload.get("product_identity_key") != layer["product_identity_key"]
+        or not acquired
+        or acquired != layer["acquisition_date"]
         or outbox.payload_sha256(payload) != provenance.get(outbox.PROVENANCE_DIGEST_KEY)
     ):
         logger.warning("accepted drone image has no published observation field_id=%s", field_id)
