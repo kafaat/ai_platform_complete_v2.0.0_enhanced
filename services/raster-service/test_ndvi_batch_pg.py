@@ -62,7 +62,9 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
         async def use(owner):
             await conn.execute("SELECT set_config('app.current_tenant',$1,false)", owner)
 
-        async def insert(scene, value, age=2, quality=80, algorithm="test-v1", cloud=None):
+        async def insert(
+            scene, value, age=2, quality=80, algorithm="test-v1", cloud=None, share=0.9375
+        ):
             uri = tmp_path / (scene + ".tif")
             with rasterio.open(
                 uri,
@@ -84,7 +86,7 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                   index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
                   quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash,
                   processing_job_id,cloud_pct)
-                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,'{}','ready',$7::text,$8,0.9375,1,1,$1,$7,$9)""",
+                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,'{}','ready',$7::text,$8,$10,1,1,$1,$7,$9)""",
                 fid,
                 tenant,
                 scene,
@@ -94,6 +96,7 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 uuid4().hex,
                 quality,
                 cloud,
+                share,
             )
             return uri.as_uri()
 
@@ -147,6 +150,15 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await compare("clean", 0.5, age=1)
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert ("clean", 5) in {(row["scene_id"], row["cloud_pct"]) for row in listed}
+            # Lab 2091-v1, B08 and B10. An image nobody scored does not outrank a scored one, and one
+            # without a valid pixel is no image of its day. Both are newer rows of a newer day.
+            await insert("scored", 0.4, age=0, quality=50, cloud=5)
+            await insert("unscored", 0.9, age=0, quality=None, cloud=5)
+            await insert("sightless", 0.9, age=0, quality=99, cloud=5, share=0)
+            await compare("scored", 0.4, age=0)
+            await conn.execute(
+                "DELETE FROM raster_assets WHERE field_id=$1 AND acquisition_date=$2", fid, today
+            )
             # Two images equal in every respect: the list names the scene the map shows.
             for scene in ("earlier", "later"):
                 await insert(scene, 0.3, age=3, quality=90, cloud=2)
