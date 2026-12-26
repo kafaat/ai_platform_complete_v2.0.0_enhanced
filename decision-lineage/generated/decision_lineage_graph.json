@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1030,
+      "evidence_count": 1040,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -305,12 +305,14 @@
         "services/raster-service/db_persist.py",
         "services/raster-service/dem_quality.py",
         "services/raster-service/eo_season.py",
+        "services/raster-service/field_series.py",
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/follow_up_store.py",
         "services/raster-service/imagery_source_gate.py",
         "services/raster-service/landsat_st.py",
         "services/raster-service/layer_lookup.py",
         "services/raster-service/main.py",
+        "services/raster-service/ndvi_batch.py",
         "services/raster-service/ndvi_revision.py",
         "services/raster-service/ndvi_revision_inventory.py",
         "services/raster-service/observation_outbox.py",
@@ -325,6 +327,7 @@
         "services/raster-service/raster_cloud_mask_strategies.py",
         "services/raster-service/raster_field_ownership.py",
         "services/raster-service/raster_field_runtime.py",
+        "services/raster-service/raster_http_policy.py",
         "services/raster-service/raster_indicator_product.py",
         "services/raster-service/raster_indices_evidence.py",
         "services/raster-service/raster_layer_publication.py",
@@ -350,10 +353,14 @@
         "services/raster-service/test_eo_season.py",
         "services/raster-service/test_field_change_alignment.py",
         "services/raster-service/test_field_product_ownership_pg.py",
+        "services/raster-service/test_geo_cold.py",
         "services/raster-service/test_imagery_source_gate.py",
         "services/raster-service/test_indicator_observation_bundle.py",
         "services/raster-service/test_landsat_qa_pixel_all_bits.py",
+        "services/raster-service/test_ndvi_batch.py",
+        "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_ndvi_publication_pg.py",
+        "services/raster-service/test_ndvi_qualification.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_ndvi_same_day_withdrawal.py",
@@ -368,6 +375,7 @@
         "services/raster-service/test_stac_c1_processing.py",
         "services/raster-service/test_time_series_input_contract.py",
         "services/raster-service/test_timeseries_point_asset_identity.py",
+        "services/raster-service/test_validated_ndvi_series.py",
         "services/raster-service/tile_render.py",
         "services/raster-service/time_series.py",
         "services/raster-service/trial_zonal_outcomes.py",
@@ -957,6 +965,8 @@
         "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
         "services/vegetation-analysis-service/test_diagnosis_engine.py",
         "services/vegetation-analysis-service/test_evidence_producer_contract.py",
+        "services/vegetation-analysis-service/test_geo_bulk.py",
+        "services/vegetation-analysis-service/test_geo_current_integrity.py",
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "services/vegetation-analysis-service/test_indicator_registry.py",
         "services/vegetation-analysis-service/test_last_recorded_ndvi.py",
@@ -1079,7 +1089,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 665,
+      "evidence_count": 671,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1268,7 +1278,9 @@
         "services/raster-service/cache_invalidation_worker.py",
         "services/raster-service/cdse_native_product.py",
         "services/raster-service/follow_up_store.py",
+        "services/raster-service/geo_snapshot_files.py",
         "services/raster-service/layer_lookup.py",
+        "services/raster-service/ndvi_batch.py",
         "services/raster-service/ndvi_revision_inventory.py",
         "services/raster-service/raster_api_models.py",
         "services/raster-service/raster_cdse_tile_runtime.py",
@@ -1282,8 +1294,12 @@
         "services/raster-service/terrain_source_registry.py",
         "services/raster-service/test_cdse_native_product.py",
         "services/raster-service/test_cdse_timeline_pg.py",
+        "services/raster-service/test_geo_cold.py",
         "services/raster-service/test_layer_lookup_chronology.py",
+        "services/raster-service/test_ndvi_batch.py",
+        "services/raster-service/test_ndvi_qualification.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
+        "services/raster-service/test_validated_ndvi_series.py",
         "services/realtime-agent/realtime_agent/providers.py",
         "services/realtime-session/realtime_session/engine.py",
         "services/realtime-session/realtime_session/store.py",
@@ -2059,7 +2075,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 537,
+      "evidence_count": 538,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2275,6 +2291,7 @@
         "services/raster-service/routers/stac.py",
         "services/raster-service/stac_search.py",
         "services/raster-service/test_cloud_native_catalog.py",
+        "services/raster-service/test_geo_review.py",
         "services/raster-service/test_imagery_source_gate_no_bypass_static.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_observation_outbox.py",
@@ -2723,7 +2740,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 347,
+      "evidence_count": 349,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2851,6 +2868,7 @@
         "services/raster-service/raster_security_context.py",
         "services/raster-service/routers/fields.py",
         "services/raster-service/routers/follow_up.py",
+        "services/raster-service/test_cache_qualification.py",
         "services/raster-service/test_cdse_durable_diagnostics.py",
         "services/raster-service/test_cdse_recovery.py",
         "services/raster-service/test_cors_preflight_tenant_order.py",
@@ -3081,6 +3099,7 @@
         "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
         "services/vegetation-analysis-service/test_diagnosis_engine.py",
         "services/vegetation-analysis-service/test_evidence_producer_contract.py",
+        "services/vegetation-analysis-service/test_geo_bulk.py",
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "services/vegetation-analysis-service/test_last_recorded_ndvi.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py",
@@ -3377,7 +3396,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 518,
+      "evidence_count": 519,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3561,6 +3580,7 @@
         "services/raster-service/stac_vrt.py",
         "services/raster-service/test_cdse_maintenance_retry.py",
         "services/raster-service/test_element84_vrt_defect_witnesses.py",
+        "services/raster-service/test_local_tile_revision.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_quotient_index_validity.py",
         "services/raster-service/test_raster_batch_postgres_integration.py",
@@ -4006,12 +4026,17 @@
         "services/raster-service/cdse_native_product.py",
         "services/raster-service/follow_up_store.py",
         "services/raster-service/layer_lookup.py",
+        "services/raster-service/ndvi_batch.py",
         "services/raster-service/ndvi_revision_inventory.py",
         "services/raster-service/raster_api_models.py",
         "services/raster-service/raster_cdse_tile_runtime.py",
         "services/raster-service/stac_search.py",
         "services/raster-service/test_cdse_native_product.py",
+        "services/raster-service/test_geo_cold.py",
+        "services/raster-service/test_ndvi_batch.py",
+        "services/raster-service/test_ndvi_qualification.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
+        "services/raster-service/test_validated_ndvi_series.py",
         "services/remote-sensing-workspace-bff/main.py",
         "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
         "services/sahool-platform/api/agronomic_consistency.py",
@@ -4025,15 +4050,10 @@
         "services/sahool-platform/api/canonical_salinity_state.py",
         "services/sahool-platform/api/canonical_vri_prescription.py",
         "services/sahool-platform/api/canonical_well_capability.py",
-        "services/sahool-platform/api/confidence_engine.py",
-        "services/sahool-platform/api/crop_decision_bridge.py",
-        "services/sahool-platform/api/decision_service_client.py",
-        "services/sahool-platform/api/decision_sor_mode.py",
-        "services/sahool-platform/api/event_bus.py",
-        "services/sahool-platform/api/event_catalog.py"
+        "services/sahool-platform/api/confidence_engine.py"
       ],
-      "source_evidence_count": 1030,
-      "target_evidence_count": 665,
+      "source_evidence_count": 1040,
+      "target_evidence_count": 671,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4144,7 +4164,7 @@
         "services/sahool-platform/api/routers/recommendations.py",
         "services/sahool-platform/api/routers/seasons.py"
       ],
-      "source_evidence_count": 665,
+      "source_evidence_count": 671,
       "target_evidence_count": 253,
       "static_supported": true,
       "runtime_verified": false
@@ -4257,7 +4277,7 @@
         "services/sahool-platform/tests/test_specialty_authority.py"
       ],
       "source_evidence_count": 253,
-      "target_evidence_count": 537,
+      "target_evidence_count": 538,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4316,7 +4336,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 537,
+      "source_evidence_count": 538,
       "target_evidence_count": 71,
       "static_supported": true,
       "runtime_verified": false
@@ -4378,7 +4398,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 71,
-      "target_evidence_count": 347,
+      "target_evidence_count": 349,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4429,7 +4449,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 347,
+      "source_evidence_count": 349,
       "target_evidence_count": 61,
       "static_supported": true,
       "runtime_verified": false
@@ -4561,7 +4581,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 80,
-      "target_evidence_count": 518,
+      "target_evidence_count": 519,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4571,5 +4591,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "7b01dd8538f4e8d33b84b969427f42a3c5cb1f5920fa27c1ef9982c1056ab573"
+  "content_sha256": "6a1b5d7fade0f5a02e2e601d46167ce44babb11f0b0cdc1b1c7261e462cf4f56"
 }

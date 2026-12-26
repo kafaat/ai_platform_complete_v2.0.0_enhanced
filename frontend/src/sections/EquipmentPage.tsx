@@ -27,6 +27,7 @@ import { DataTable, type Column } from '../components/ds/table';
 import { equipStatusAr, equipStatusTone } from '../components/ds/status';
 import { T } from '../components/ds/tokens';
 import { EquipmentReadinessCard } from '../components/EquipmentReadinessCard';
+import { FarmAssets } from './FarmAssets';
 
 // ── أسماء عربيّة للأنواع/حالات/أنواع الصيانة ─────────────────────
 const TYPE_LABELS: Record<string, string> = {
@@ -411,6 +412,8 @@ function EquipmentSession() {
           <MaintenanceHistory equipment={selected} />
         </Card>
       )}
+
+      <Card><FarmAssets equipment={data} equipmentFailed={isError} /></Card>
     </div>
   );
 }

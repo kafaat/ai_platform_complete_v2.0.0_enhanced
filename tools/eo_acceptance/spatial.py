@@ -15,6 +15,11 @@ def run(connection, repeats=20):
         with connection.cursor() as cur:
             cur.execute("SELECT postgis_full_version()")
             version = cur.fetchone()[0]
+            cur.execute(
+                "SELECT extname, extversion FROM pg_extension "
+                "WHERE extname IN ('postgis', 'postgis_raster')"
+            )
+            extensions = dict(cur.fetchall())
             cur.execute("""CREATE TEMP TABLE eo_fields ON COMMIT DROP AS
                 SELECT i AS id, (i % 2) AS tenant_id,
                 ST_Buffer(ST_SetSRID(ST_MakePoint(400000 + (i%10)*2000,
@@ -76,6 +81,7 @@ def run(connection, repeats=20):
         "fixture": "synthetic_100_fields_not_production",
         "cache": "warm",
         "postgis": version,
+        "extensions": extensions,
         "correctness_pass": True,
         "timings": summary,
         "p95_gain": gain,

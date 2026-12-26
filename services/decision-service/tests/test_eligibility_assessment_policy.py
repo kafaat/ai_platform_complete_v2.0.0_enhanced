@@ -416,3 +416,8 @@ def test_the_policies_declare_which_thresholds_are_adjudicated():
         assert policy.provenance, f"{policy.version}: بلا provenance"
         assert policy.adjudicated is False, "سياسة تُقدَّم مُحكَّمة بلا تحكيم"
         assert "generate_indicator_artifacts" in policy.provenance
+
+
+def test_unrepresentably_large_pixel_pct_denied():
+    result = assess(snapshot(quality_gate={"valid_pixel_pct": 10**400}))
+    assert "OUT_OF_RANGE_VALID_PIXEL_PCT" in codes(result)

@@ -15,8 +15,10 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import backfill_admission_policy as scan_policy
+import field_series
 import raster_http_policy as rhp
 import raster_security_context
+from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 from fastapi.responses import Response
 from radiometry_containment import single_scene_detail as _radiometry_single_scene_detail
@@ -83,7 +85,6 @@ from raster_field_runtime import (
     _stac_search,
     _stac_search_landsat_unique,
     _tile_cache_key,
-    _timeseries_point,
     _upload_dir,
     _write_tile_cache,
     logger,
@@ -1218,6 +1219,7 @@ async def field_timeseries(
     since: Annotated[str, Query(description="discovered dates from YYYY-MM-DD on")] = "",
     latest: Annotated[int | None, Query(ge=1, le=rhp.TIMESERIES_MAX_DATES)] = None,
     before: Annotated[str, Query(description="discovered dates before YYYY-MM-DD")] = "",
+    validated_ndvi: Annotated[bool, Query(description="Only traced NDVI passing pixel QA")] = False,
 ):
     """السلسلة الزمنيّة الحقيقيّة لمتوسّط المؤشّر للحقل عبر التواريخ المتاحة.
 
@@ -1227,44 +1229,35 @@ async def field_timeseries(
 
     أُزيل x_agent_token (كان مُعلَناً بلا فرض — مسار متصفّح). التفويض عبر ملكيّة الحقل.
     """
-    await _require_field_tenant(field_id)  # تفويض: ملكيّة الحقل (DB مصدر الحقيقة + ذاكرة)
+    import db_persist
+
+    durable = validated_ndvi and bool(db_persist.DATABASE_URL)
+    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable else {}
+    await _require_field_tenant(field_id, **owner)  # تفويض: ملكيّة الحقل
     out_index = _display_index(index)
     index = _normalize_index(index)
+    if validated_ndvi and index != "ndvi":
+        raise HTTPException(422, detail="validated_ndvi requires index=ndvi")
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
     dates_list, window = requested_dates(dates), None
     if not dates_list:
-        # كلّ تواريخ الطبقات الحقيقيّة المتاحة للحقل+المؤشّر. نبدأ بالذاكرة، ثم
-        # نقرأ raster_assets عند إعادة التشغيل/worker آخر؛ وإلّا يصبح الـtimeline
-        # فارغاً رغم وجود COGs مخزّنة. لا نُنشئ نقاطاً، فقط نكتشف التواريخ.
-        seen: set[str] = set()
-        for lid in _field_layers.get(field_id, []):
-            lyr = _layers.get(lid)
-            if not layer_serves_timeseries(lyr, index, _REQ_TENANT.get()):
-                continue
-            d = lyr.get("acquisition_date")
-            if d:
-                seen.add(str(d)[:10])
-        # A cached historical day does not exhaust the durable date index: a
-        # different worker can publish a later acquisition between two requests.
-        if not seen or index == "ndvi":
-            try:
-                import db_persist
-
-                seen.update(
-                    await db_persist.list_asset_dates(field_id, index, tenant_id=_REQ_TENANT.get())
-                )
-            except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
-                logger.warning("raster_assets dates rehydrate skipped (%s): %s", field_id, e)
+        cached = [_layers.get(lid) for lid in _field_layers.get(field_id, [])]
+        seen = await field_series.archived_days(
+            field_id,
+            index,
+            _REQ_TENANT.get(),
+            cached,
+            db_persist.list_asset_dates,
+            required=durable,
+        )
         dates_list, window = rhp.discovered_window(seen, since, before)
 
-    async def _point(date: str):  # S4-a asset identity + RS-4 quality
-        real = await _real_field_grid(field_id, index, date, grid)
-        return None if real is None else _timeseries_point(real, date)
-
-    points = await rhp.latest_points(dates_list, _point, latest)
+    points, rejected, gaps = await field_series.read_points(
+        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, not dates
+    )
     if not points:
         archived = window["archived_dates"] if window else 0
-        return rhp.no_series(field_id, out_index, dates_list, archived)
+        return rhp.no_series(field_id, out_index, dates_list, archived, rejected)
 
     import time_series as ts
 
@@ -1277,7 +1270,7 @@ async def field_timeseries(
         "available": True,
         "real_data": True,
         "points": points,
-        **analysis,
+        **(analysis | gaps),
         # Discovered dates only: which slice of the archive the points and the trend cover.
         **({"window": window} if window is not None else {}),
     }
@@ -1313,7 +1306,11 @@ async def field_tile(
             import tile_render
 
             cog_path = object_store.to_gdal_path(layer["cog_url"])
-            resolved_date, version, cacheable = tile_asset_revision(layer, cog_path, date, v)
+            # A few ``stat`` calls, off the loop but not in the raster I/O queue: a cached
+            # tile must not wait for slow COG reads.
+            resolved_date, version, cacheable = await to_thread.run_sync(
+                tile_asset_revision, layer, cog_path, date, v
+            )
             key = _tile_cache_key(field_id, index, resolved_date, z, x, y, tenant, v=version)
             cache_path = key if cacheable else None  # remote, unrevisioned ⇒ no cache
             headers = {**TENANT_PRIVATE_IMAGE_HEADERS, "X-Sahool-Tile-Date": resolved_date}
@@ -1559,8 +1556,11 @@ async def field_tilejson(
     index = _normalize_index(index)
     _obs_inc("tilejson_requests_total", index)
     layer = await _resolve_field_layer(field_id, index, date)
+    resolved_date, resolved_version = await to_thread.run_sync(
+        tilejson_asset_version, layer, date, v
+    )
     bounds = None
-    if layer is not None and layer.get("bounds_4326"):
+    if resolved_version and layer is not None and layer.get("bounds_4326"):
         b = layer["bounds_4326"]
         if b and len(b) == 4 and any(v != 0.0 for v in b):
             bounds = [round(float(v), 6) for v in b]
@@ -1577,7 +1577,6 @@ async def field_tilejson(
         round((bounds[1] + bounds[3]) / 2.0, 6),
         14,
     ]
-    resolved_date, resolved_version = tilejson_asset_version(layer, date, v)
     # TileJSON is fetched by JS, but the returned tiles are loaded later as <img>
     # requests and cannot rely on axios headers. Propagate the tenant hint from the
     # already-validated request into the tile URL so restart/DB rehydration keeps

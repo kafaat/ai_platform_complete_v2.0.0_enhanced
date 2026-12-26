@@ -2,7 +2,7 @@
 
 Owner decision of 2026-11-16: indicators-service PULLS published observations from
 raster-service; raster-service never calls indicators-service (that push closed a cycle in the
-architecture graph). These two service-to-service routes are the only way the outbox
+architecture graph). The outbox routes are the only way the outbox
 (``raster_observation_outbox``, v286, owned here) leaves this service:
 
 * ``GET /internal/v1/observation-outbox`` — the asserted tenant's entries in ``status``
@@ -19,6 +19,8 @@ architecture graph). These two service-to-service routes are the only way the ou
   ``RASTER_OBSERVATION_OUTBOX_OPERATOR_TOKEN``; unset ⇒ 503, the action is off), an ``actor``
   and a ``reason``; who, when and why are appended to the row's ``requeue_history``. Nothing
   in either service calls it on its own.
+* ``POST /internal/v1/ndvi/current-batch`` — the current validated NDVI of up to 100 fields of the
+  asserted tenant, for vegetation-analysis-service. Off unless ``RASTER_NDVI_BATCH_READ=1``.
 
 Auth, as the other owner routes of this service (``routers/registry_writes.py``): the mesh
 service token in ``X-Agent-Token`` (``require_service_token``) and the tenant asserted in the
@@ -33,10 +35,14 @@ import os
 from typing import Literal
 
 import db_persist
+import field_series
+import geo_summary_store
+import ndvi_batch
 import observation_outbox
 import raster_security_context
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from raster_field_runtime import read_resolved_grid
 
 router = APIRouter()
 
@@ -173,3 +179,18 @@ async def requeue_observations(
     except observation_outbox.OutboxUnavailable as exc:
         raise HTTPException(503, "observation outbox unavailable") from exc
     return {"tenant_id": tenant, "actor": body.actor, "results": results}
+
+
+@router.post("/internal/v1/ndvi/current-batch")
+async def current_ndvi_batch(
+    request: ndvi_batch.CurrentFields, x_agent_token: str | None = Header(None)
+):
+    """Service-only, bounded current observations. Never return storage locations."""
+    if os.getenv("RASTER_NDVI_BATCH_READ") != "1":
+        raise HTTPException(404, "batch_read_disabled")
+    raster_security_context.require_service_token(x_agent_token)
+    tenant = field_series.asserted_tenant()
+    await geo_summary_store.warm_tenant(tenant)
+    return await ndvi_batch.observe(
+        request.field_ids, tenant, read_resolved_grid, field_series.validated_ndvi_point
+    )
