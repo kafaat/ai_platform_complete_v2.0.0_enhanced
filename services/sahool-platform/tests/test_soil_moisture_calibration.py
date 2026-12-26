@@ -17,6 +17,7 @@ from api.water_ledger_inputs import (
     MeasuredStart,
     RainInput,
     Withdrawal,
+    _calibration_gone,
     anchor_not_before,
     apply_calibration,
     balance_disagreement,
@@ -736,7 +737,7 @@ def test_an_anchored_row_without_a_readable_start_is_not_rebuilt(note):
 
 
 @pytest.mark.parametrize(
-    "observation_id", ["sob_0f", "lab:7;calibrated_start:1", "100%", "a b/é:حقل", "%3A"]
+    "observation_id", ["sob_0f", "lab:7;calibrated_start:1", "100%", "a b/é:حقل", "%3A", "a@b@"]
 )
 def test_the_observation_behind_the_start_is_read_back_whatever_its_id(observation_id):
     """``observation_id`` is free text (v155); ``:`` and ``;`` are the notes' own separators."""
@@ -750,6 +751,40 @@ def test_the_observation_behind_the_start_is_read_back_whatever_its_id(observati
     row["decision"] = "auto:prior_depletion_from_calibrated_sensor;" + named.note()
     assert measured_start(row) == named and named.note().count(":") == START.note().count(":")
     assert start.calibration_id == ""
+
+
+@pytest.mark.parametrize(
+    "named,reading,records,why",
+    [
+        ("cal-1", READING, [_cal()], None),
+        # The reading is gone: the calibration answers for itself, and a deleted one cannot.
+        ("cal-1", None, [_cal()], None),
+        ("cal-1", None, [_cal(calibration_id="cal-2")], "no_calibration"),
+        (
+            "cal-1",
+            None,
+            [_cal(status="rejected"), _cal(calibration_id="cal-2")],
+            "calibration_not_approved",
+        ),
+        # A named calibration must still cover the reading, not only be approved.
+        ("cal-1", READING, [_cal(payload={"source_ids": ["probe-8"]})], "calibration_other_sensor"),
+        ("cal-1", READING, [_cal(payload={"depth_to_cm": 20})], "calibration_other_depth"),
+        (
+            "cal-1",
+            READING,
+            [_cal(payload={"valid_until": "2026-12-19T00:00:00+03:00"})],
+            "calibration_expired_or_not_yet_valid",
+        ),
+        # A note from before the id was stored: any that covers the reading; without it, unasked.
+        ("", READING, [_cal(calibration_id="cal-2")], None),
+        ("", READING, [_cal(status="rejected")], "calibration_not_approved"),
+        ("", None, [_cal(status="rejected")], None),
+        ("", None, [], None),
+    ],
+)
+def test_which_calibration_answers_for_a_stored_start(named, reading, records, why):
+    found = _calibration_gone(replace(START, calibration_id=named), reading, records)
+    assert found == why
 
 
 def test_the_archives_rain_for_the_day_keeps_what_the_probe_said_about_the_day_before():
