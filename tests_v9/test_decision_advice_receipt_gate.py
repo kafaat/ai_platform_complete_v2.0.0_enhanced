@@ -1133,6 +1133,9 @@ def test_half_a_set_of_keys_signs_and_accepts_nothing(monkeypatch, receipt_signa
         contract.sign_configured_stamp(_stamp())
     assert refused.value.status_code == 503
     monkeypatch.delenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.sign_configured_stamp(_stamp())
+    assert refused.value.status_code == 503
     for block in (signed, _stamp()):  # the key before this one alone
         with pytest.raises(contract.AdviceReceiptRefused) as refused:
             _check_signed(block)
