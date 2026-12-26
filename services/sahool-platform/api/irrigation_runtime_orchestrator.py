@@ -523,7 +523,8 @@ async def _domain_changed_since_snapshot(
         changed.append("season")
     ledger = await conn.fetchrow(
         "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm "
-        "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 ORDER BY ledger_date DESC LIMIT 1",
+        "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 "
+        "AND (ledger_date<$2 OR depletion_mm IS NOT NULL) ORDER BY ledger_date DESC LIMIT 1",
         field_id,
         last_entry_day(),
     )

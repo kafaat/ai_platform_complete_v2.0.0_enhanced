@@ -492,7 +492,8 @@ def ledger_today() -> _dt.date:
 def last_entry_day() -> _dt.date:
     """The latest day an entry may be dated: tomorrow, for a balance measured after the evening's
     water. Whoever reads the field's newest day reads up to it. A row dated later is a mistyped
-    date from before the route refused it, and says nothing of the field."""
+    date from before the route refused it, and says nothing of the field. Neither does tomorrow
+    itself without a balance: read as the newest day, one that was cleared would hide today's."""
     return ledger_today() + _dt.timedelta(days=1)
 
 

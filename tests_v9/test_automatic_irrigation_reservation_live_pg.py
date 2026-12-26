@@ -1990,6 +1990,10 @@ async def test_a_run_nobody_measured_stops_every_later_dose_until_a_person_state
     assert datetime.fromisoformat(said["since"]) == run.closed and said["stated_before"] is None
     assert run.plan.execution_plan_id in said["message_ar"] and "depletion_mm" in said["message_ar"]
     assert await _refused(ctx, later(await _later(ctx))) == UNBOOKED
+    # A date that no entry may have says nothing, not even that a decision came before it.
+    before_it = (datetime.now(UTC) - 4 * MINUTE).isoformat()
+    await _state_balance(ctx, "f1", day=-2)
+    assert await _refused(ctx, later(before_it)) == UNBOOKED
     await _state_balance(ctx, "f1", day=1)  # the balance of a day before the run holds none of it
     assert await _refused(ctx, later(await _later(ctx))) == UNBOOKED
     await _state_balance(ctx, "f1")  # closed 5 minutes ago, stated 2 minutes ago

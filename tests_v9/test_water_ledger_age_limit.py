@@ -43,7 +43,18 @@ def test_one_ledger_age_constant_everywhere():
 
 def test_todays_row_is_current():
     out = guard.water_ledger_row_freshness(date(2026, 11, 8), _NOW)
-    assert out == {"current": True, "age_hours": 12.0, "limitation": None, "max_age_hours": 72.0}
+    # 12:00 UTC is 15:00 where the field is.
+    assert out == {"current": True, "age_hours": 15.0, "limitation": None, "max_age_hours": 72.0}
+
+
+@pytest.mark.parametrize("hour, current", [(20, False), (21, True), (23, True)])
+def test_a_row_is_of_today_from_the_first_hour_of_the_fields_day(hour, current):
+    """From midnight to 03:00 in Aden the day of the ledger is one ahead of the UTC date: the
+    balance stated for it was refused as dated in the future."""
+    now = datetime(2026, 11, 7, hour, 30, tzinfo=UTC)
+    out = guard.water_ledger_row_freshness(date(2026, 11, 8), now)
+    assert out["current"] is current
+    assert out["limitation"] == (None if current else guard.LIMIT_WATER_LEDGER_DATE_IN_FUTURE)
 
 
 def test_iso_string_and_datetime_dates_are_accepted():
@@ -52,14 +63,14 @@ def test_iso_string_and_datetime_dates_are_accepted():
 
 
 def test_row_older_than_72h_is_stale():
-    out = guard.water_ledger_row_freshness(date(2026, 11, 5), _NOW)  # 84 h
+    out = guard.water_ledger_row_freshness(date(2026, 11, 5), _NOW)  # 87 h
     assert out["current"] is False
     assert out["limitation"] == guard.LIMIT_STALE_WATER_LEDGER == "stale_water_ledger"
-    assert out["age_hours"] == pytest.approx(84.0)
+    assert out["age_hours"] == pytest.approx(87.0)
 
 
 def test_boundary_is_inclusive_at_72h():
-    now = datetime(2026, 11, 8, 0, 0, tzinfo=UTC)
+    now = datetime(2026, 11, 7, 21, 0, tzinfo=UTC)
     assert guard.water_ledger_row_freshness(date(2026, 11, 5), now)["current"] is True
     later = now + timedelta(minutes=1)
     assert guard.water_ledger_row_freshness(date(2026, 11, 5), later)["current"] is False
@@ -81,7 +92,7 @@ def test_future_date_proves_nothing():
 
 def test_naive_now_is_read_as_utc():
     naive = datetime(2026, 11, 8, 12, 0)
-    assert guard.water_ledger_row_freshness(date(2026, 11, 8), naive)["age_hours"] == 12.0
+    assert guard.water_ledger_row_freshness(date(2026, 11, 8), naive)["age_hours"] == 15.0
 
 
 def test_stale_block_carries_no_class_and_no_escalation():
@@ -136,7 +147,7 @@ def test_whoever_reads_the_newest_day_leaves_out_a_mistyped_date():
         r"FROM water_ledger\b(?:(?!FROM water_ledger).){0,600}?ORDER BY (?:\w+\.)?ledger_date DESC",
         re.S,
     )
-    seen, open_ended = 0, []
+    seen, open_ended, cleared_too = 0, [], []
     for path in sorted((_PLATFORM / "api").rglob("*.py")):
         for found in newest.finditer(path.read_text(encoding="utf-8")):
             seen += 1
@@ -145,8 +156,13 @@ def test_whoever_reads_the_newest_day_leaves_out_a_mistyped_date():
                 found.group(0),
             ):
                 open_ended.append(f"{path.name}: {found.group(0)[:160]}")
+            if not re.search(r"depletion_mm\s*IS NOT NULL|et0_mm IS NOT NULL", found.group(0)):
+                cleared_too.append(path.name)
     assert seen >= 11, "the readers of the newest ledger day are written in another way now"
     assert not open_ended, open_ended
+    # Tomorrow without a balance hides today's. Two readers may take it: the bridge asks for the
+    # day of its proposal, and the other looks for each day's own water, of which it holds none.
+    assert cleared_too == ["water_decision_bridge.py", "water_ledger_auto.py"], cleared_too
 
 
 def _calls_in(path: Path, name: str) -> int:

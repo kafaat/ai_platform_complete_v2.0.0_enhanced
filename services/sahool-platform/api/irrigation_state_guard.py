@@ -20,6 +20,7 @@ import json
 import logging
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
@@ -47,6 +48,7 @@ LATEST_LEDGER_ROW_SQL = (
     " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
     " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
     " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"
+    " AND (ledger_date < $3 OR depletion_mm IS NOT NULL)"
     " ORDER BY ledger_date DESC LIMIT 1"
 )
 
@@ -150,6 +152,15 @@ def _as_ledger_date(value: object) -> date | None:
     return None
 
 
+def ledger_row_age_hours(day: date, now: datetime) -> float:
+    """Hours since the ledger day began where the field is: negative for a day not begun. Counted
+    from midnight UTC, today's own row was dated in the future for the first hours of each day."""
+    from api.water_ledger_compute import ledger_timezone
+
+    start = datetime.combine(day, datetime.min.time(), tzinfo=ZoneInfo(ledger_timezone()))
+    return (now - start).total_seconds() / 3600.0
+
+
 def water_ledger_row_freshness(
     ledger_date: object,
     now: datetime,
@@ -158,7 +169,7 @@ def water_ledger_row_freshness(
 ) -> dict:
     """هل صفّ الدفتر حاضرٌ بما يكفي ليُعامَل حالةً جارية؟ — نقيّة، fail-closed.
 
-    العمر = ``now`` − بداية ``ledger_date`` بتوقيت UTC (نفس اصطلاح
+    العمر = ``now`` − بداية ``ledger_date`` بتوقيت الدفتر (نفس اصطلاح
     ``canonical_water_state``). تاريخ مفقود/غير صالح ⇒ غير مُثبَت؛ تاريخ في
     المستقبل ⇒ لا يُثبت شيئاً؛ أقدم من العتبة ⇒ قديم. في الثلاث ``current=False``
     والقيد مُعلَن — المستهلك يعامل الصفّ غير متاح لا حالة حاضرة.
@@ -175,8 +186,7 @@ def water_ledger_row_freshness(
             "max_age_hours": max_age_hours,
         }
     now_aware = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    start = datetime.combine(d, datetime.min.time(), tzinfo=UTC)
-    age_hours = (now_aware - start).total_seconds() / 3600.0
+    age_hours = ledger_row_age_hours(d, now_aware)
     if age_hours < 0:
         limitation: str | None = LIMIT_WATER_LEDGER_DATE_IN_FUTURE
     elif age_hours > max_age_hours:
