@@ -123,7 +123,7 @@ async def healthy(field, mean):
 
 @pytest.fixture
 def service(monkeypatch):
-    """The routes as a tenant's caller reaches them, with no layer in memory."""
+    """The routes as a tenant's caller reaches them, with no layer in memory. TEST_ONLY"""
     monkeypatch.setattr(raster_settings, "AGENT_TOKEN", "service")
     monkeypatch.setattr(observability, "AGENT_TOKEN", "service")
     if "main" in sys.modules:
@@ -228,7 +228,7 @@ def test_the_replaced_version_is_shown_and_never_decided_on(store, how, earlier_
         await healthy("replaced-f", 0.6)
         spoil(newest, how)
         await check("replaced-f", "replaced-g", how)
-        # The layer stays in memory for the time the store is down; what it is stays with it.
+        # The layer stays in memory for the time the store is down; what it is stays with it. TEST_ONLY
         store.down.append(True)
         await refused_for_decisions("replaced-f")
         assert (await grid("replaced-f"))["successor_unreadable"] is True
@@ -240,7 +240,7 @@ def test_the_replaced_version_is_shown_and_never_decided_on(store, how, earlier_
 
 
 def test_the_worker_that_made_both_versions_knows_it_too(store):
-    """Its own copies lie in memory beside the catalogue's, and answer while the store is down."""
+    """Its own copies lie in memory beside the catalogue's, and answer while the store is down. TEST_ONLY"""
 
     async def run():
         field = "replaced-made"
@@ -257,7 +257,7 @@ def test_the_worker_that_made_both_versions_knows_it_too(store):
         store.down.append(True)
         await refused_for_decisions(field)
         assert (await grid(field))["successor_unreadable"] is True
-        # The newer version is withdrawn: the earlier one is the day's own again, in memory too.
+        # The newer version is withdrawn: the earlier one is the day's own again, in memory too. TEST_ONLY
         store.down.clear()
         store.withdraw(field, DAY)
         assert (await prescription(field, DAY))["real_data"] is True
