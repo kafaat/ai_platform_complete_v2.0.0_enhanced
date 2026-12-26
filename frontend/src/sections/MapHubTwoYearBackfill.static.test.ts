@@ -47,7 +47,8 @@ describe('MapHub two-year historical imagery backfill UI', () => {
     }
     expect(source).toContain('CORE_TIMELINE_THUMBNAIL_INDEX_IDS');
     expect(source).toContain('ADVANCED_ANALYSIS_INDEX_IDS');
-    expect(indicesBlock).toContain("idx === 'salinity' ? 'ndsi' : idx");
+    expect(indicesBlock).toContain('.map(processedIndexOf)');
+    expect(source).toContain("(layer === 'salinity' ? 'ndsi' : layer)");
   });
 
   // Regression (raw historical imagery trace revalidation 2026-07-12): the

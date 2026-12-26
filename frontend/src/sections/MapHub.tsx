@@ -166,6 +166,8 @@ function withoutIdempotency<T extends Record<string, unknown>>(source: T): Omit<
 // كلّ المؤشّرات التي يحسبها raster-service (CDSE INDEX_EXPR) مع لوحة DS موجودة.
 // ('moisture' المكافئ لـNDMI مُستثنى تفادياً للتكرار.)
 const RAW_IMAGERY_INDEX_ID = 'truecolor';
+// Salinity is processed and stored as NDSI; every other layer under its own name.
+const processedIndexOf = (layer: string) => (layer === 'salinity' ? 'ndsi' : layer);
 const CORE_TIMELINE_THUMBNAIL_INDEX_IDS = new Set([
   RAW_IMAGERY_INDEX_ID, 'ndvi', 'ndre', 'ndmi', 'msavi', 'ndwi', 'salinity',
 ]);
@@ -1006,7 +1008,6 @@ function MapHubCore() {
         'reci', 'gci', 'arvi', 'sipi', 'nbr', 'ccci', 'vari', 'gli', 'bsi',
         'msi', 'msavi', 'ndwi', 'salinity',
       ];
-      const toBackfillIndex = (idx: string) => (idx === 'salinity' ? 'ndsi' : idx);
       const CORE_BACKFILL_INDICES = [
         RAW_IMAGERY_INDEX_ID, 'ndvi', 'ndre', 'ndmi', 'msavi', 'ndwi', 'salinity',
       ];
@@ -1020,7 +1021,7 @@ function MapHubCore() {
         new Set(
           requestedBackfillIndices
             .filter((i) => BACKFILL_SUPPORTED_INDICES.includes(i))
-            .map(toBackfillIndex),
+            .map(processedIndexOf),
         ),
       );
       if (indices.length === 0) indices.push('truecolor', 'ndvi', 'ndre', 'ndmi', 'msavi', 'ndwi', 'ndsi');
@@ -1191,9 +1192,11 @@ function MapHubCore() {
   const selectedDateHasCog = dateHasPersistedCog(indicatorActive, selectedImageryDate, availableImageryDates);
 
   // المشهد المختار (لعرض تاريخ الالتقاط الحقيقيّ). عند 'latest' نعرض أحدث مشهد جاهز.
+  // A day nobody has processed is only in the strip, with the days of the provider.
+  const chosenDay = (d: FieldImageryDateOption) => d.date === selectedImageryDate;
   const selectedScene =
     selectedImageryDate !== 'latest'
-      ? availableImageryDates.find((d) => d.date === selectedImageryDate) ?? null
+      ? availableImageryDates.find(chosenDay) ?? timelineImageryDates.find(chosenDay) ?? null
       : (dateSelectorDates.find((d) => d.has_cog) ?? dateSelectorDates[0] ?? null);
   // تاريخ الالتقاط بصدق: وقت المشهد الحقيقيّ (STAC) إن توفّر، وإلّا التاريخ وحده (بلا
   // اختلاق ساعة). لا يظهر شيء إن لم نعرف مشهداً. T5: سياسة البطاقات نفسها (captureTime) —
@@ -2385,7 +2388,7 @@ function MapHubCore() {
                           له مُعرّف مشهد. reused_existing_job ⇒ لا معالجة مكرّرة. */}
                       {(() => {
                         if (selectedImageryDate === 'latest' || !selected?.id) return null;
-                        const opt = availableImageryDates.find((d) => d.date === selectedImageryDate);
+                        const opt = selectedScene;
                         if (!opt || opt.has_cog || !opt.scene_id) return null;
                         const image = JSON.stringify([drawingOwnerScope, selected.id, selectedImageryDate, activeIndicator]);
                         const busy = processingImages.has(image);
@@ -2404,7 +2407,7 @@ function MapHubCore() {
                               try {
                                 const res = await processFieldImageryDate(selected.id, {
                                   date: selectedImageryDate,
-                                  index: activeIndicator ?? 'ndvi',
+                                  index: processedIndexOf(activeIndicator ?? 'ndvi'),
                                   scene_id: sceneId,
                                   geometry: selected.geometry ?? undefined,
                                 });

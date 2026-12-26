@@ -912,6 +912,43 @@ it('an earlier reading does not make a prepared day unprepared', async () => {
   expect(shownDates()).toEqual([chosen]);
 });
 
+it('a day only the provider has is offered for processing, under the name its layer is stored by', async () => {
+  const [chosen] = DATES[A.field_id];
+  const asked: unknown[] = [];
+  vi.mocked(kongApi.post).mockImplementation(async (path, body) => {
+    if (path === pathOf(A.field_id, 'imagery/process-date')) asked.push(body);
+    return { data: {} };
+  });
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('salinity');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  // The two answers of raster: what is stored, and what is stored with what the provider has.
+  await act(async () => { dates.held[0].answer([]); dates.held[1].answer([day(chosen)]); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  pick(chosen);
+  await waitFor(() => expect(titles()).toContain('التاريخ غير مُجهَّز'));
+  expect(asked).toEqual([]);
+  fireEvent.click(await screen.findByTestId('btn-process-date'));
+  await waitFor(() => expect(asked).toEqual([
+    expect.objectContaining({ date: chosen, index: 'ndsi', scene_id: `scene-${chosen}` })]));
+});
+
+it('a day that the strip says is ready is not offered for processing', async () => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  await act(async () => { dates.held[0].fail(); dates.held[1].answer([day(chosen, { has_cog: true })]); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  pick(chosen);
+  await settle();
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+});
+
 it('a refusal is the last word on the readings asked before it', async () => {
   const [chosen] = DATES[A.field_id];
   const { own, run } = await runEndsWhileALayerIsRead(chosen);
