@@ -6,9 +6,12 @@ from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from shared.ai import advice_audit_receipt as receipt
+
+pytestmark = pytest.mark.unit
 
 AGE = "ADVICE_RECEIPT_MAX_AGE_SECONDS"
 
