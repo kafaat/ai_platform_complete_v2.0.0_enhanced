@@ -232,8 +232,12 @@ def test_a_radar_pair_has_no_grid_of_the_index(tmp_path):
         ({"successor_unreadable": True}, ["successor_unreadable"]),
     ],
 )
-def test_a_radar_mean_needs_the_share_every_index_needs(monkeypatch, tmp_path, measured, reasons):
-    """It was served as real data from an image over a fifth of the field."""
+@pytest.mark.parametrize("asked", ["rvi", "SAR"])
+def test_a_radar_mean_needs_the_share_every_index_needs(
+    monkeypatch, tmp_path, measured, reasons, asked
+):
+    """It was served as real data from an image over a fifth of the field, and under the image's
+    own name as the plain power of its first band."""
     from routers import observability
 
     path = _sar_cog(tmp_path / "s.tif", VV, VH, ("linear", "linear"))
@@ -242,20 +246,23 @@ def test_a_radar_mean_needs_the_share_every_index_needs(monkeypatch, tmp_path, m
         return {**_image(path, NEW), **measured} if index == "sar" else None
 
     monkeypatch.setattr(observability, "AGENT_TOKEN", "test-token")
+    monkeypatch.setattr(observability, "resolve_field_layer", resolve)
     monkeypatch.setattr(layer_lookup, "resolve_field_layer", resolve)
     result = asyncio.run(
         observability.field_indices(
-            "f1", date="latest", indices="rvi", cloud_cover=None, x_agent_token="test-token"
+            "f1", date="latest", indices=asked, cloud_cover=None, x_agent_token="test-token"
         )
     )
+    name = asked.lower()
+    assert set(result["evidence"]) == {name}
     assert result["evidence_insufficient_reasons"] == reasons
     assert result["evidence_sufficient"] is result["real_data"] is (not reasons)
     if reasons:
-        assert result["rvi"] is None and result["field_valid_pixel_ratio"] is None
-        assert result["withheld_values"] == {"rvi": pytest.approx(EXPECTED, abs=1e-4)}
+        assert result[name] is None and result["field_valid_pixel_ratio"] is None
+        assert result["withheld_values"] == {name: pytest.approx(EXPECTED, abs=1e-4)}
         assert result["note"].startswith("evidence_insufficient")
     else:
-        assert result["rvi"] == pytest.approx(EXPECTED, abs=1e-4)
+        assert result[name] == pytest.approx(EXPECTED, abs=1e-4)
         assert result["field_valid_pixel_ratio"] == 1.0
 
 

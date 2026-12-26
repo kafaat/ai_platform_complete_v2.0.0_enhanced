@@ -365,7 +365,7 @@ async def field_indices(
     coverage_val = None
     for idx in requested:
         # rvi رادارية: تُحسب من COG ثنائي النطاق (VV/VH) لا band واحد
-        if idx == "rvi":
+        if idx in radar_names:  # ``sar`` names the image: its first band is power, not an index
             m, radar = await rvi_from_sar_cog(
                 field_id,
                 date,
@@ -376,11 +376,11 @@ async def field_indices(
                 object_store_module=object_store,
             )
             if radar is not None:
-                out.setdefault("evidence", {})["rvi"] = radar
+                out.setdefault("evidence", {})[idx] = radar
                 if not radar["sufficient"] and m is not None:
-                    out.setdefault("withheld_values", {})["rvi"] = m
+                    out.setdefault("withheld_values", {})[idx] = m
                     m = None
-            out["rvi"] = m
+            out[idx] = m
             if m is not None:
                 observed_spacings.add(None)  # SAR helper returns a mean without grid metadata.
                 out["real_data"] = True
