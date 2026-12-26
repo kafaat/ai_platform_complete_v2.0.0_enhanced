@@ -995,6 +995,10 @@ async def _hold_water(
     if reused and current[1]["state"] != "reserved":
         # Already started or settled: its request exists, the owner answers the replay.
         return []
+    # The sweep only settles a decision for a whole field. A zone's parent
+    # supplies no zone area. Leave prior holds and their reconciliation alone.
+    if not reused and any(str(zone) != fields[0] for zone in plan.get("target_zone_ids") or []):
+        raise AutomaticReservationRefused("target_zone_mismatch")
     area = await conn.fetchval(_FIELD_AREA_SQL, fields[0])
     signed_volume = None
     # A retry is checked again before it reuses the hold, until the owner's clock must have
