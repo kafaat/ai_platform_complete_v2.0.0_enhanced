@@ -1,0 +1,4148 @@
+diff --git a/execution-audit/generated/.audit.sha256 b/execution-audit/generated/.audit.sha256
+index 3794b0cf..30113db9 100644
+--- a/execution-audit/generated/.audit.sha256
++++ b/execution-audit/generated/.audit.sha256
+@@ -1 +1 @@
+-39a346eba6cf506e8b358de3a996467ba8875c59ea0a600f136f3ea8b1ae0c73
++fcfe0f435a3f96595e54cfe79f7587a7e53ad37a85935c640e162fda40f1ee76
+diff --git a/execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md b/execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
+index 6d1a65d3..a67d5b38 100644
+--- a/execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
++++ b/execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
+@@ -4,11 +4,11 @@
+ 
+ ## Summary
+ 
+-- Python files parsed: **2513**
++- Python files parsed: **2514**
+ - FastAPI-style route handlers: **1126**
+-- Static function-call edges: **159852**
++- Static function-call edges: **159935**
+ - Registration/dynamic-import edges (not tool executions): **1212**
+-- Unresolved decorator applications for review: **2803**
++- Unresolved decorator applications for review: **2811**
+ - Dead-code candidates: **709**
+ - Duplicate function groups: **72**
+ - Automatic deletions: **0**
+diff --git a/execution-audit/generated/dead_code_candidates.csv b/execution-audit/generated/dead_code_candidates.csv
+index d1ac0a83..91b81b48 100644
+--- a/execution-audit/generated/dead_code_candidates.csv
++++ b/execution-audit/generated/dead_code_candidates.csv
+@@ -144,7 +144,7 @@ medium,sahool-platform,function,suggest_best_fit_plane,services/sahool-platform/
+ medium,sahool-platform,function,parse_survey_points_csv,services/sahool-platform/api/earthworks.py,1003,0,review_before_delete,False,False,False
+ medium,sahool-platform,function,grid_from_survey_points,services/sahool-platform/api/earthworks.py,1061,0,review_before_delete,False,False,False
+ medium,sahool-platform,class,EventReplay,services/sahool-platform/api/event_replay.py,613,0,review_before_delete,False,False,False
+-medium,sahool-platform,function,ndvi_evidence_entry,services/sahool-platform/api/evidence_policy.py,114,0,review_before_delete,False,False,False
++medium,sahool-platform,function,ndvi_evidence_entry,services/sahool-platform/api/evidence_policy.py,118,0,review_before_delete,False,False,False
+ medium,sahool-platform,function,highest_severity,services/sahool-platform/api/failure_modes.py,355,0,review_before_delete,False,False,False
+ medium,sahool-platform,function,insert_tenant_grants,services/sahool-platform/api/farm_scope.py,266,0,review_before_delete,False,False,False
+ medium,sahool-platform,function,monitoring_summary,services/sahool-platform/api/field_cameras.py,144,0,review_before_delete,False,False,False
+@@ -223,7 +223,7 @@ medium,sahool-platform,class,BusinessUnitType,services/sahool-platform/core/farm
+ medium,sahool-platform,class,ProductionUnitType,services/sahool-platform/core/farm_operations_ledger.py,33,0,review_before_delete,False,False,False
+ medium,sahool-platform,function,fetch_season_revenue,services/sahool-platform/core/farm_operations_ledger.py,1088,0,review_before_delete,False,False,False
+ medium,sahool-platform,function,utc_now_iso,services/sahool-platform/core/field_event_sourcing.py,78,0,review_before_delete,False,False,False
+-medium,sahool-platform,function,make_candidate_evaluator,services/sahool-platform/core/field_intelligence_coordinator.py,538,0,review_before_delete,False,False,False
++medium,sahool-platform,function,make_candidate_evaluator,services/sahool-platform/core/field_intelligence_coordinator.py,550,0,review_before_delete,False,False,False
+ medium,sahool-platform,function,state_explanation_ar,services/sahool-platform/core/field_lifecycle.py,119,0,review_before_delete,False,False,False
+ medium,sahool-platform,class,ConfidenceComposer,services/sahool-platform/core/guardrails.py,283,0,review_before_delete,False,False,False
+ medium,sahool-platform,function,evaluate_harvest_feedback,services/sahool-platform/core/harvest_feedback.py,48,0,review_before_delete,False,False,False
+diff --git a/execution-audit/generated/execution_audit_summary.json b/execution-audit/generated/execution_audit_summary.json
+index 12f0d677..00ff53bd 100644
+--- a/execution-audit/generated/execution_audit_summary.json
++++ b/execution-audit/generated/execution_audit_summary.json
+@@ -2,11 +2,11 @@
+   "schema_version": 1,
+   "evidence_scope": "static_repository_only",
+   "runtime_verified": false,
+-  "python_files_parsed": 2513,
++  "python_files_parsed": 2514,
+   "route_handlers": 1126,
+-  "call_edges": 159852,
++  "call_edges": 159935,
+   "registration_or_dynamic_import_edges": 1212,
+-  "unresolved_decorator_edges": 2803,
++  "unresolved_decorator_edges": 2811,
+   "dead_code_candidates": 709,
+   "duplicate_function_groups": 72,
+   "route_owners": 27,
+diff --git a/execution-audit/generated/execution_dependency_audit.json b/execution-audit/generated/execution_dependency_audit.json
+index b373050f..e156c731 100644
+--- a/execution-audit/generated/execution_dependency_audit.json
++++ b/execution-audit/generated/execution_dependency_audit.json
+@@ -3,11 +3,11 @@
+ "schema_version":1,
+ "evidence_scope":"static_repository_only",
+ "runtime_verified":false,
+-"python_files_parsed":2513,
++"python_files_parsed":2514,
+ "route_handlers":1126,
+-"call_edges":159852,
++"call_edges":159935,
+ "registration_or_dynamic_import_edges":1212,
+-"unresolved_decorator_edges":2803,
++"unresolved_decorator_edges":2811,
+ "dead_code_candidates":709,
+ "duplicate_function_groups":72,
+ "route_owners":27,
+@@ -269071,218 +269071,204 @@
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+-"target":"assess_layer",
++"target":"append",
+ "line":635
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+-"target":"get",
+-"line":636
+-},
+-{
+-"owner":"raster-service",
+-"file":"services/raster-service/layer_lookup.py",
+-"source":"rvi_from_sar_cog",
+-"target":"utc_day",
+-"line":636
+-},
+-{
+-"owner":"raster-service",
+-"file":"services/raster-service/layer_lookup.py",
+-"source":"rvi_from_sar_cog",
+-"target":"append",
+-"line":637
++"target":"assess_layer",
++"line":635
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+ "target":"get",
+-"line":640
++"line":638
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+ "target":"utc_day",
+-"line":640
++"line":638
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+ "target":"max",
+-"line":641
++"line":639
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+ "target":"zip",
+-"line":641
++"line":639
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+ "target":"sort",
+-"line":643
++"line":641
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+ "target":"_rvi_mean",
+-"line":645
++"line":643
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"rvi_from_sar_cog",
+ "target":"to_gdal_path",
+-"line":645
++"line":643
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"_rvi_mean",
+ "target":"open",
+-"line":659
++"line":657
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"_rvi_mean",
+ "target":"read_rvi",
+-"line":660
++"line":658
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"_rvi_mean",
+ "target":"warning",
+-"line":664
++"line":662
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"_rvi_mean",
+ "target":"isfinite",
+-"line":666
++"line":664
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"_rvi_mean",
+ "target":"float",
+-"line":667
++"line":665
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"_rvi_mean",
+ "target":"mean",
+-"line":667
++"line":665
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"_rvi_mean",
+ "target":"round",
+-"line":667
++"line":665
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"real_field_grid",
+ "target":"resolve_field_layer",
+-"line":683
++"line":681
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"real_field_grid",
+ "target":"grid_from_cog",
+-"line":695
++"line":693
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"eligible_observation_product",
+-"line":714
++"line":712
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"get",
+-"line":718
++"line":716
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"append",
+-"line":719
++"line":717
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"append",
+-"line":722
++"line":720
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"model_validate",
+-"line":722
++"line":720
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"append",
+-"line":724
++"line":722
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"change_grid_alignment_error",
+-"line":727
++"line":725
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"append",
+-"line":729
++"line":727
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"model_dump",
+-"line":731
++"line":729
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"get",
+-"line":733
++"line":731
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/layer_lookup.py",
+ "source":"field_change_refusal",
+ "target":"get",
+-"line":734
++"line":732
+ },
+ {
+ "owner":"raster-service",
+@@ -282652,203 +282638,238 @@
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"_number",
+ "target":"isinstance",
+-"line":26
++"line":27
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"_number",
+ "target":"isinstance",
+-"line":26
++"line":27
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"_number",
+ "target":"float",
+-"line":28
++"line":29
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"_number",
+ "target":"isfinite",
+-"line":28
++"line":29
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"_number",
+-"line":41
++"line":42
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"get",
+-"line":41
++"line":42
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"get",
+-"line":42
++"line":43
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"_number",
+-"line":43
++"line":44
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"get",
+-"line":43
++"line":44
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"isinstance",
+-"line":43
++"line":44
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"cloud_is_unmasked",
+-"line":45
++"line":46
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"get",
+-"line":45
++"line":46
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"get",
+-"line":46
++"line":47
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"append",
+-"line":48
++"line":49
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"append",
+-"line":50
++"line":51
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"refusal_reasons",
+ "target":"append",
+-"line":52
++"line":53
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"get",
+-"line":65
++"line":66
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"_number",
+-"line":66
++"line":67
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"get",
+-"line":66
++"line":67
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"isinstance",
+-"line":66
++"line":67
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"_number",
+-"line":67
++"line":68
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"get",
+-"line":67
++"line":68
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"append",
+-"line":70
++"line":71
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"get",
+-"line":71
++"line":72
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"refusal_reasons",
+-"line":71
++"line":72
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"get",
+-"line":72
++"line":73
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"append",
+-"line":73
++"line":74
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/raster_indices_evidence.py",
++"source":"assess_layer",
++"target":"get",
++"line":75
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/raster_indices_evidence.py",
++"source":"assess_layer",
++"target":"utc_instant",
++"line":75
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/raster_indices_evidence.py",
++"source":"assess_layer",
++"target":"get",
++"line":79
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/raster_indices_evidence.py",
++"source":"assess_layer",
++"target":"utc_day",
++"line":79
++},
++{
++"owner":"raster-service",
++"file":"services/raster-service/raster_indices_evidence.py",
++"source":"assess_layer",
++"target":"isoformat",
++"line":80
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"_number",
+-"line":81
++"line":86
+ },
+ {
+ "owner":"raster-service",
+ "file":"services/raster-service/raster_indices_evidence.py",
+ "source":"assess_layer",
+ "target":"get",
+-"line":81
++"line":86
+ },
+ {
+ "owner":"raster-service",
+@@ -350948,6 +350969,13 @@
+ },
+ {
+ "owner":"raster-service",
++"file":"services/raster-service/test_indicator_observation_bundle.py",
++"source":"test_the_evidence_of_an_index_names_its_own_day",
++"target":"assess_layer",
++"line":285
++},
++{
++"owner":"raster-service",
+ "file":"services/raster-service/test_indicator_product_identity.py",
+ "source":"test_identity_is_stable_and_version_sensitive",
+ "target":"ProductIdentity",
+@@ -466219,92 +466247,99 @@
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"current_ndvi",
+-"target":"today",
+-"line":39
++"target":"date",
++"line":40
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/api/evidence_policy.py",
++"source":"current_ndvi",
++"target":"now",
++"line":40
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"float",
+-"line":73
++"line":75
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"float",
+-"line":74
++"line":78
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"bool",
+-"line":78
++"line":82
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"bool",
+-"line":78
++"line":82
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"bool",
+-"line":78
++"line":82
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"float",
+-"line":89
++"line":93
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"append",
+-"line":95
++"line":99
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"append",
+-"line":97
++"line":101
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"append",
+-"line":99
++"line":103
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"join",
+-"line":107
++"line":111
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"classify_ndvi_evidence",
+ "target":"float",
+-"line":110
++"line":114
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+ "source":"ndvi_evidence_entry",
+ "target":"classify_ndvi_evidence",
+-"line":116
++"line":120
+ },
+ {
+ "owner":"sahool-platform",
+@@ -698088,1372 +698123,1715 @@
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_is_truthy",
+ "target":"lower",
+-"line":41
++"line":42
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_is_truthy",
+ "target":"strip",
+-"line":41
++"line":42
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_get_json",
+ "target":"_auth_headers",
+-"line":73
++"line":74
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_get_json",
+ "target":"str",
+-"line":77
++"line":78
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_get_json",
+ "target":"Client",
+-"line":79
++"line":80
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_get_json",
+ "target":"get",
+-"line":80
++"line":81
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_get_json",
+ "target":"raise_for_status",
+-"line":81
++"line":82
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_get_json",
+ "target":"json",
+-"line":82
++"line":83
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"fetch_provider_status",
+ "target":"get_provider_status_sync",
+-"line":94
++"line":95
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"fetch_soil_baseline",
+ "target":"_get_json",
+-"line":106
++"line":107
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"fetch_terrain_summary",
+ "target":"get_field_terrain_sync",
+-"line":120
++"line":121
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_post_json",
+ "target":"_auth_headers",
+-"line":139
++"line":140
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_post_json",
+ "target":"Client",
+-"line":143
++"line":144
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_post_json",
+ "target":"post",
+-"line":144
++"line":145
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_post_json",
+ "target":"raise_for_status",
+-"line":145
++"line":146
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_post_json",
+ "target":"json",
+-"line":146
++"line":147
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"_get_json",
+-"line":159
++"line":160
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"getattr",
+-"line":163
++"line":164
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":167
++"line":168
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"isinstance",
+-"line":169
++"line":170
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"float",
+-"line":170
++"line":171
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"max",
+-"line":170
++"line":171
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"min",
+-"line":170
++"line":171
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":172
++"line":173
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":173
++"line":174
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":173
++"line":174
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":174
++"line":175
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":174
++"line":175
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":176
++"line":177
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":177
++"line":178
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_adapter",
+ "target":"get",
+-"line":178
++"line":179
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"_is_truthy",
+-"line":188
++"line":189
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"getenv",
+-"line":188
++"line":189
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"_get_json",
+-"line":192
++"line":193
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"getattr",
+-"line":197
++"line":198
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"get",
+-"line":201
++"line":202
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"isinstance",
+-"line":202
++"line":203
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"get",
+-"line":205
++"line":206
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"get",
+-"line":206
++"line":207
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"get",
+-"line":206
++"line":207
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"weather_forecast_adapter",
+ "target":"get",
+-"line":207
++"line":208
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_run_coroutine_sync",
+ "target":"get_running_loop",
+-"line":221
++"line":222
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_run_coroutine_sync",
+ "target":"run",
+-"line":223
++"line":224
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_run_coroutine_sync",
+ "target":"ThreadPoolExecutor",
+-"line":226
++"line":227
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_run_coroutine_sync",
+ "target":"result",
+-"line":227
++"line":228
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_run_coroutine_sync",
+ "target":"submit",
+-"line":227
++"line":228
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_is_ds_per_m",
+ "target":"lower",
+-"line":231
++"line":232
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_is_ds_per_m",
+ "target":"replace",
+-"line":231
++"line":232
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_is_ds_per_m",
+ "target":"str",
+-"line":231
++"line":232
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"isinstance",
+-"line":247
++"line":248
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":249
++"line":250
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":250
++"line":251
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"isinstance",
+-"line":250
++"line":251
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":252
++"line":253
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"isinstance",
+-"line":253
++"line":254
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_depth",
+ "target":"get",
+-"line":257
++"line":258
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":257
++"line":258
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_depth",
+ "target":"float",
+-"line":258
++"line":259
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_depth",
+ "target":"float",
+-"line":258
++"line":259
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_depth",
+ "target":"isinstance",
+-"line":258
++"line":259
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"float",
+-"line":258
++"line":259
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"float",
+-"line":258
++"line":259
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"isinstance",
+-"line":258
++"line":259
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"isinstance",
+-"line":260
++"line":261
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"sorted",
+-"line":260
++"line":261
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":261
++"line":262
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":262
++"line":263
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"isinstance",
+-"line":262
++"line":263
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"isinstance",
+-"line":263
++"line":264
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":265
++"line":266
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+-"target":"isinstance",
+-"line":266
++"target":"_is_number",
++"line":267
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+-"target":"isinstance",
+-"line":266
++"target":"_is_ds_per_m",
++"line":269
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+-"target":"_is_ds_per_m",
+-"line":268
++"target":"get",
++"line":269
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":268
++"line":269
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":268
++"line":273
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"soil_signal_from_profile",
++"target":"_instant",
++"line":278
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":272
++"line":278
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"soil_signal_from_profile",
++"target":"now",
++"line":279
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"soil_signal_from_profile",
++"target":"date",
++"line":283
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"soil_signal_from_profile",
++"target":"date",
++"line":283
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"float",
+-"line":275
++"line":287
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":276
++"line":288
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":278
++"line":290
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":279
++"line":291
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":280
++"line":292
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":281
++"line":293
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_signal_from_profile",
+ "target":"get",
+-"line":282
++"line":294
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_adapter",
+ "target":"getattr",
+-"line":294
++"line":306
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_adapter",
+ "target":"getattr",
+-"line":295
++"line":307
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_adapter",
+ "target":"_run_coroutine_sync",
+-"line":303
++"line":315
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_adapter",
+ "target":"resolve_canonical_soil_state",
+-"line":304
++"line":316
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_adapter",
+ "target":"str",
+-"line":304
++"line":316
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_adapter",
+ "target":"str",
+-"line":304
++"line":316
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"soil_adapter",
+ "target":"soil_signal_from_profile",
+-"line":306
++"line":318
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_is_number",
++"target":"isinstance",
++"line":329
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_is_number",
++"target":"isinstance",
++"line":329
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_is_number",
++"target":"isfinite",
++"line":332
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_own",
++"target":"get",
++"line":339
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_own",
++"target":"isinstance",
++"line":339
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_own",
++"target":"isinstance",
++"line":340
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_approved",
++"target":"get",
++"line":349
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_approved",
++"target":"_is_number",
++"line":350
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_approved",
++"target":"get",
++"line":350
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_approved",
++"target":"_is_number",
++"line":351
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_approved",
++"target":"get",
++"line":351
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"get",
++"line":362
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"get",
++"line":363
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"_instant",
++"line":364
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"_instant",
++"line":366
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"len",
++"line":367
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"str",
++"line":367
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"now",
++"line":368
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"abs",
++"line":369
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"date",
++"line":369
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"date",
++"line":369
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"get",
++"line":372
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"all",
++"line":374
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"current_ndvi",
++"line":374
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_index_observation",
++"target":"date",
++"line":374
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_instant",
++"target":"fromisoformat",
++"line":381
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_instant",
++"target":"astimezone",
++"line":382
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_instant",
++"target":"replace",
++"line":382
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_measured_cloud",
++"target":"get",
++"line":400
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_measured_cloud",
++"target":"get",
++"line":400
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_measured_cloud",
++"target":"_own",
++"line":405
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_measured_cloud",
++"target":"_is_number",
++"line":406
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_measured_cloud",
++"target":"get",
++"line":406
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_measured_cloud",
++"target":"_index_observation",
++"line":408
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_measured_cloud",
++"target":"append",
++"line":409
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"_measured_cloud",
++"target":"max",
++"line":410
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"getattr",
+-"line":314
++"line":418
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get_indices_sync",
+-"line":317
++"line":421
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"str",
+-"line":318
++"line":422
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get",
+-"line":325
++"line":429
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get",
+-"line":327
++"line":431
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get",
+-"line":331
++"line":435
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get",
+-"line":332
++"line":436
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get",
+-"line":335
++"line":437
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"isinstance",
++"line":438
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"_index_observation",
++"line":440
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"_own",
++"line":440
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"_approved",
++"line":441
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"_own",
++"line":441
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"_is_number",
++"line":447
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get",
+-"line":337
++"line":447
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"_is_number",
++"line":450
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get",
+-"line":340
++"line":450
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"_measured_cloud",
++"line":452
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"get",
+-"line":342
++"line":454
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_adapters.py",
++"source":"sensing_adapter",
++"target":"get",
++"line":456
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"sensing_adapter",
+ "target":"list",
+-"line":342
++"line":456
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"memory_adapter",
+ "target":"_get_json",
+-"line":355
++"line":469
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"memory_adapter",
+ "target":"get",
+-"line":362
++"line":476
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"memory_adapter",
+ "target":"get",
+-"line":372
++"line":486
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"memory_adapter",
+ "target":"get",
+-"line":373
++"line":487
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"memory_adapter",
+ "target":"items",
+-"line":374
++"line":488
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"memory_adapter",
+ "target":"len",
+-"line":377
++"line":491
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"get",
+-"line":388
++"line":502
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"get",
+-"line":389
++"line":503
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"isinstance",
+-"line":390
++"line":504
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"isinstance",
+-"line":390
++"line":504
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"isfinite",
+-"line":392
++"line":506
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"isinstance",
+-"line":394
++"line":508
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"strip",
+-"line":394
++"line":508
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"float",
+-"line":396
++"line":510
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_amount",
+ "target":"strip",
+-"line":396
++"line":510
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_time",
+ "target":"get",
+-"line":401
++"line":515
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_time",
+ "target":"isinstance",
+-"line":402
++"line":516
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_time",
+ "target":"strip",
+-"line":402
++"line":516
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_time",
+ "target":"fromisoformat",
+-"line":405
++"line":519
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_time",
+ "target":"strip",
+-"line":405
++"line":519
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_selected_action_time",
+ "target":"strip",
+-"line":408
++"line":522
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"selected_action_from_decision",
+ "target":"get",
+-"line":417
++"line":531
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"selected_action_from_decision",
+ "target":"isinstance",
+-"line":418
++"line":532
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"selected_action_from_decision",
+ "target":"strip",
+-"line":418
++"line":532
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"selected_action_from_decision",
+ "target":"get",
+-"line":420
++"line":534
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"selected_action_from_decision",
+ "target":"isinstance",
+-"line":421
++"line":535
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"selected_action_from_decision",
+ "target":"strip",
+-"line":424
++"line":538
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"selected_action_from_decision",
+ "target":"_selected_action_amount",
+-"line":425
++"line":539
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"selected_action_from_decision",
+ "target":"_selected_action_time",
+-"line":426
++"line":540
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_simulation_not_run",
+ "target":"get",
+-"line":445
++"line":559
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"selected_action_from_decision",
+-"line":462
++"line":576
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"_simulation_not_run",
+-"line":464
++"line":578
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"_post_json",
+-"line":472
++"line":586
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"_simulation_not_run",
+-"line":476
++"line":590
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":479
++"line":593
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":480
++"line":594
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":481
++"line":595
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"isinstance",
+-"line":482
++"line":596
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"_simulation_not_run",
+-"line":483
++"line":597
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"_simulation_not_run",
+-"line":486
++"line":600
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":486
++"line":600
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":488
++"line":602
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":489
++"line":603
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":497
++"line":611
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":500
++"line":614
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_adapter",
+ "target":"get",
+-"line":503
++"line":617
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"get",
+-"line":550
++"line":664
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"isinstance",
+-"line":551
++"line":665
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"append",
+-"line":552
++"line":666
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"lower",
+-"line":552
++"line":666
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"strip",
+-"line":552
++"line":666
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"get",
+-"line":553
++"line":667
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"isinstance",
+-"line":554
++"line":668
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"get",
+-"line":555
++"line":669
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"isinstance",
+-"line":556
++"line":670
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"append",
+-"line":557
++"line":671
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"lower",
+-"line":557
++"line":671
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"strip",
+-"line":557
++"line":671
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"_map_decision_to_guardrails_action",
+ "target":"get",
+-"line":559
++"line":673
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"_map_decision_to_guardrails_action",
+-"line":578
++"line":692
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"getattr",
+-"line":593
++"line":707
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"getattr",
+-"line":594
++"line":708
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"getattr",
+-"line":595
++"line":709
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":599
++"line":713
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"isinstance",
+-"line":600
++"line":714
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"update",
+-"line":601
++"line":715
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":602
++"line":716
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"getattr",
+-"line":610
++"line":724
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":611
++"line":725
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":612
++"line":726
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":613
++"line":727
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":614
++"line":728
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":615
++"line":729
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":616
++"line":730
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":616
++"line":730
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"items",
+-"line":619
++"line":733
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"str",
+-"line":626
++"line":740
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"_post_json",
+-"line":631
++"line":745
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":642
++"line":756
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":646
++"line":760
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":647
++"line":761
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":648
++"line":762
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":654
++"line":768
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":655
++"line":769
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":656
++"line":770
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_adapter",
+ "target":"get",
+-"line":657
++"line":771
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"build_live_adapters",
+ "target":"memory_adapter",
+-"line":682
++"line":796
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"memory_fn",
+ "target":"memory_adapter",
+-"line":682
++"line":796
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"build_live_adapters",
+ "target":"simulate_adapter",
+-"line":685
++"line":799
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"simulate_fn",
+ "target":"simulate_adapter",
+-"line":685
++"line":799
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"build_live_adapters",
+ "target":"weather_forecast_adapter",
+-"line":689
++"line":803
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"forecast_fn",
+ "target":"weather_forecast_adapter",
+-"line":689
++"line":803
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"build_live_adapters",
+ "target":"guardrails_adapter",
+-"line":704
++"line":818
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_adapters.py",
+ "source":"guardrails_fn",
+ "target":"guardrails_adapter",
+-"line":704
++"line":818
+ },
+ {
+ "owner":"sahool-platform",
+@@ -700865,772 +701243,821 @@
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
++"source":"_own_image",
++"target":"get",
++"line":90
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_coordinator.py",
++"source":"_own_image",
++"target":"get",
++"line":91
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":100
++"line":106
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_coordinator.py",
++"source":"normalize_signals",
++"target":"_own_image",
++"line":111
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"append",
+-"line":104
++"line":112
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"SignalInput",
+-"line":105
++"line":113
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":109
++"line":117
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":110
++"line":118
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":111
++"line":119
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":117
++"line":120
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_coordinator.py",
++"source":"normalize_signals",
++"target":"get",
++"line":126
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_coordinator.py",
++"source":"normalize_signals",
++"target":"_own_image",
++"line":127
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"append",
+-"line":118
++"line":128
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"SignalInput",
+-"line":119
++"line":129
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":123
++"line":133
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":124
++"line":134
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":125
++"line":135
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":130
++"line":136
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":131
++"line":141
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_coordinator.py",
++"source":"normalize_signals",
++"target":"get",
++"line":142
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"append",
+-"line":132
++"line":143
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"SignalInput",
+-"line":133
++"line":144
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":137
++"line":148
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":142
++"line":149
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":143
++"line":154
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/core/field_intelligence_coordinator.py",
++"source":"normalize_signals",
++"target":"get",
++"line":155
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"append",
+-"line":144
++"line":156
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"SignalInput",
+-"line":145
++"line":157
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":150
++"line":162
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":155
++"line":167
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":156
++"line":168
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"append",
+-"line":157
++"line":169
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"SignalInput",
+-"line":158
++"line":170
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"normalize_signals",
+ "target":"get",
+-"line":162
++"line":174
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_direct_executable_enabled",
+ "target":"getenv",
+-"line":197
++"line":209
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_direct_executable_enabled",
+ "target":"lower",
+-"line":197
++"line":209
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_direct_executable_enabled",
+ "target":"strip",
+-"line":197
++"line":209
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"governance_permits_dispatch",
+ "target":"get",
+-"line":208
++"line":220
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"governance_permits_dispatch",
+ "target":"lower",
+-"line":208
++"line":220
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"governance_permits_dispatch",
+ "target":"str",
+-"line":208
++"line":220
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"governance_permits_dispatch",
+ "target":"strip",
+-"line":208
++"line":220
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"isoformat",
+-"line":269
++"line":281
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"now",
+-"line":269
++"line":281
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"collect_signals",
+-"line":272
++"line":284
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"normalize_signals",
+-"line":273
++"line":285
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"compose_field_state",
+-"line":276
++"line":288
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"append",
+-"line":287
++"line":299
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"assess_economics",
+-"line":290
++"line":302
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"_derive_policy",
+-"line":291
++"line":303
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"get",
+-"line":298
++"line":310
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"guardrails_fn",
+-"line":300
++"line":312
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"memory_fn",
+-"line":310
++"line":322
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"get",
+-"line":314
++"line":326
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"setdefault",
+-"line":316
++"line":328
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"append",
+-"line":317
++"line":329
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"join",
+-"line":318
++"line":330
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"get",
+-"line":327
++"line":339
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"simulate_fn",
+-"line":329
++"line":341
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"dict",
+-"line":331
++"line":343
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"get",
+-"line":335
++"line":347
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"get",
+-"line":336
++"line":348
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"forecast_fn",
+-"line":354
++"line":366
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"governance_permits_dispatch",
+-"line":364
++"line":376
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"bool",
+-"line":365
++"line":377
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"get",
+-"line":365
++"line":377
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"_direct_executable_enabled",
+-"line":369
++"line":381
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"get",
+-"line":372
++"line":384
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"get",
+-"line":374
++"line":386
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"lower",
+-"line":374
++"line":386
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"str",
+-"line":374
++"line":386
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"strip",
+-"line":374
++"line":386
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"run_field_intelligence",
+ "target":"FieldIntelligenceResult",
+-"line":385
++"line":397
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":406
++"line":418
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":413
++"line":425
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":418
++"line":430
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":422
++"line":434
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":427
++"line":439
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":429
++"line":441
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":434
++"line":446
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":434
++"line":446
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":437
++"line":449
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":439
++"line":451
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":443
++"line":455
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":448
++"line":460
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":453
++"line":465
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":454
++"line":466
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":462
++"line":474
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":469
++"line":481
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":469
++"line":481
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":470
++"line":482
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":472
++"line":484
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":476
++"line":488
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":477
++"line":489
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"get",
+-"line":482
++"line":494
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":486
++"line":498
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":490
++"line":502
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":494
++"line":506
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"_derive_policy",
+ "target":"append",
+-"line":498
++"line":510
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"preview_model_advisory",
+ "target":"load_current_canonical",
+-"line":522
++"line":534
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"preview_model_advisory",
+ "target":"load_owner_candidates",
+-"line":523
++"line":535
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"preview_model_advisory",
+ "target":"evidence_fingerprint",
+-"line":526
++"line":538
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"preview_model_advisory",
+ "target":"preview_advisory",
+-"line":528
++"line":540
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"urlsplit",
+-"line":548
++"line":560
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"ValueError",
+-"line":557
++"line":569
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"ValueError",
+-"line":559
++"line":571
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"evaluate",
+ "target":"post",
+-"line":562
++"line":574
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"post",
+-"line":562
++"line":574
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"evaluate",
+ "target":"rstrip",
+-"line":563
++"line":575
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"rstrip",
+-"line":563
++"line":575
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"evaluate",
+ "target":"RuntimeError",
+-"line":570
++"line":582
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"RuntimeError",
+-"line":570
++"line":582
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"evaluate",
+ "target":"json",
+-"line":571
++"line":583
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"json",
+-"line":571
++"line":583
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"evaluate",
+ "target":"isinstance",
+-"line":572
++"line":584
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"isinstance",
+-"line":572
++"line":584
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"evaluate",
+ "target":"RuntimeError",
+-"line":573
++"line":585
+ },
+ {
+ "owner":"sahool-platform",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+ "source":"make_candidate_evaluator",
+ "target":"RuntimeError",
+-"line":573
++"line":585
+ },
+ {
+ "owner":"sahool-platform",
+@@ -739609,6 +740036,132 @@
+ },
+ {
+ "owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"_state",
++"target":"CollectorResult",
++"line":9
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"_state",
++"target":"compose_field_state",
++"line":9
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"_state",
++"target":"normalize_signals",
++"line":9
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_unbound_or_stale_cloud_cannot_shift_radar_weight",
++"target":"_state",
++"line":20
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_unbound_or_stale_cloud_cannot_shift_radar_weight",
++"target":"_state",
++"line":21
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_current_and_legacy_cloud_are_preserved",
++"target":"_state",
++"line":35
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_soil_currency_reaches_salinity_gate",
++"target":"_state",
++"line":40
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_soil_currency_reaches_salinity_gate",
++"target":"get",
++"line":41
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_uses_its_own_day",
++"target":"date",
++"line":53
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_uses_its_own_day",
++"target":"now",
++"line":53
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_uses_its_own_day",
++"target":"isoformat",
++"line":59
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_uses_its_own_day",
++"target":"timedelta",
++"line":59
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_uses_its_own_day",
++"target":"isoformat",
++"line":63
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_uses_its_own_day",
++"target":"soil_signal_from_profile",
++"line":66
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_uses_its_own_day",
++"target":"_state",
++"line":68
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_rejects_invalid_numbers_without_losing_zero",
++"target":"isoformat",
++"line":82
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_rejects_invalid_numbers_without_losing_zero",
++"target":"now",
++"line":82
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_rejects_invalid_numbers_without_losing_zero",
++"target":"soil_signal_from_profile",
++"line":84
++},
++{
++"owner":"sahool-platform",
+ "file":"services/sahool-platform/tests/test_absent_reading_is_not_zero_at_the_edge.py",
+ "source":"_stub_fetch",
+ "target":"setattr",
+@@ -957332,232 +957885,239 @@
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
++"target":"_decision_eligible",
++"line":248
++},
++{
++"owner":"soil-service",
++"file":"services/soil-service/profile_composer.py",
++"source":"compose_snapshot",
+ "target":"dict",
+-"line":246
++"line":250
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"get",
+-"line":246
++"line":250
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"append",
+-"line":249
++"line":253
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"SoilLayer",
+-"line":250
++"line":254
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"ValueError",
+-"line":254
++"line":258
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"len",
+-"line":258
++"line":262
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"len",
+-"line":258
++"line":262
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"min",
+-"line":258
++"line":262
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"round",
+-"line":258
++"line":262
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"items",
+-"line":276
++"line":280
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"_num",
+ "target":"get",
+-"line":279
++"line":283
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"get",
+-"line":279
++"line":283
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"_num",
+ "target":"float",
+-"line":280
++"line":284
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"_num",
+ "target":"isinstance",
+-"line":280
++"line":284
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"float",
+-"line":280
++"line":284
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"isinstance",
+-"line":280
++"line":284
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"SoilModelInputs",
+-"line":282
++"line":286
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"_num",
+-"line":283
++"line":287
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"_num",
+-"line":284
++"line":288
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"_num",
+-"line":285
++"line":289
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"_num",
+-"line":286
++"line":290
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"insert",
+-"line":292
++"line":296
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"all",
+-"line":293
++"line":297
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"any",
+-"line":301
++"line":305
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"startswith",
+-"line":301
++"line":305
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"uuid4",
+-"line":304
++"line":308
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"max",
+-"line":309
++"line":313
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"model_dump",
+-"line":313
++"line":317
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"set",
+-"line":372
++"line":376
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"sorted",
+-"line":372
++"line":376
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"model_dump",
+-"line":374
++"line":378
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"canonical_soil_profile_hash",
+-"line":379
++"line":383
+ },
+ {
+ "owner":"soil-service",
+ "file":"services/soil-service/profile_composer.py",
+ "source":"compose_snapshot",
+ "target":"model_validate",
+-"line":380
++"line":384
+ },
+ {
+ "owner":"soil-service",
+@@ -968992,6 +969552,27 @@
+ },
+ {
+ "owner":"soil-service",
++"file":"services/soil-service/test_canonical_soil_profile.py",
++"source":"test_other_accepted_property_cannot_validate_lab_ec",
++"target":"compose_snapshot",
++"line":306
++},
++{
++"owner":"soil-service",
++"file":"services/soil-service/test_canonical_soil_profile.py",
++"source":"test_other_accepted_property_cannot_validate_lab_ec",
++"target":"row",
++"line":310
++},
++{
++"owner":"soil-service",
++"file":"services/soil-service/test_canonical_soil_profile.py",
++"source":"test_other_accepted_property_cannot_validate_lab_ec",
++"target":"row",
++"line":311
++},
++{
++"owner":"soil-service",
+ "file":"services/soil-service/test_farmland_drainage_design.py",
+ "source":"drainage_input",
+ "target":"dict",
+@@ -1134152,6 +1134733,14 @@
+ },
+ {
+ "owner":"raster-service",
++"file":"services/raster-service/test_indicator_observation_bundle.py",
++"source":"test_the_evidence_of_an_index_names_its_own_day",
++"target":"parametrize",
++"line":273,
++"edge_kind":"unresolved_decorator"
++},
++{
++"owner":"raster-service",
+ "file":"services/raster-service/test_indicator_provenance_transport.py",
+ "source":"test_rehydration_preserves_metadata_without_timestamp_fallback",
+ "target":"parametrize",
+@@ -1138240,6 +1138829,54 @@
+ },
+ {
+ "owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_unbound_or_stale_cloud_cannot_shift_radar_weight",
++"target":"parametrize",
++"line":12,
++"edge_kind":"unresolved_decorator"
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_current_and_legacy_cloud_are_preserved",
++"target":"parametrize",
++"line":27,
++"edge_kind":"unresolved_decorator"
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_current_and_legacy_cloud_are_preserved",
++"target":"parametrize",
++"line":28,
++"edge_kind":"unresolved_decorator"
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_soil_currency_reaches_salinity_gate",
++"target":"parametrize",
++"line":38,
++"edge_kind":"unresolved_decorator"
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_uses_its_own_day",
++"target":"parametrize",
++"line":47,
++"edge_kind":"unresolved_decorator"
++},
++{
++"owner":"sahool-platform",
++"file":"services/sahool-platform/tests/test_a9_signal_currency.py",
++"source":"test_lab_ec_rejects_invalid_numbers_without_losing_zero",
++"target":"parametrize",
++"line":71,
++"edge_kind":"unresolved_decorator"
++},
++{
++"owner":"sahool-platform",
+ "file":"services/sahool-platform/tests/test_activity_lifecycle.py",
+ "source":"test_lifecycle_transitions_apply",
+ "target":"parametrize",
+@@ -1147408,6 +1148045,14 @@
+ },
+ {
+ "owner":"soil-service",
++"file":"services/soil-service/test_canonical_soil_profile.py",
++"source":"test_other_accepted_property_cannot_validate_lab_ec",
++"target":"parametrize",
++"line":304,
++"edge_kind":"unresolved_decorator"
++},
++{
++"owner":"soil-service",
+ "file":"services/soil-service/test_p3_numeric_contract.py",
+ "source":"test_drainage_rejects_nonfinite_measurements",
+ "target":"parametrize",
+@@ -1162008,7 +1162653,7 @@
+ "symbol":"ndvi_evidence_entry",
+ "kind":"function",
+ "file":"services/sahool-platform/api/evidence_policy.py",
+-"line":114,
++"line":118,
+ "owner":"sahool-platform",
+ "decorated_route":false,
+ "has_registration_decorator":false,
+@@ -1163035,7 +1163680,7 @@
+ "symbol":"make_candidate_evaluator",
+ "kind":"function",
+ "file":"services/sahool-platform/core/field_intelligence_coordinator.py",
+-"line":538,
++"line":550,
+ "owner":"sahool-platform",
+ "decorated_route":false,
+ "has_registration_decorator":false,
+diff --git a/release/FILE_CHECKSUMS.sha256 b/release/FILE_CHECKSUMS.sha256
+index 9624fc21..e836ad6c 100644
+--- a/release/FILE_CHECKSUMS.sha256
++++ b/release/FILE_CHECKSUMS.sha256
+@@ -2039,12 +2039,12 @@ ba91549cc99920ece18abbc86771b72fde09df3420dcc04ea64097abcbae6a48  examples/custo
+ e30af51d7a98a8ecfa0a0c836ee4a7b1222749f64753fc267bd2c4df0d106b3e  examples/customer_practice_review/field_bindings_synthetic.json
+ b016c6eb11d12a469bbaae60b115c1aa88e39d447223ea84729b141280f4e6af  examples/customer_practice_review/fieldview_synthetic.geojson
+ 177c0e8f5d63ce44938bf9b8e7ad24d402687c8fa30e9eab2090f9ae318956f0  examples/customer_practice_review/practice_dataset_synthetic.json
+-91867ac4b12a221a0697121e58c977eb79822337f904e3af54d49232ca98a34d  execution-audit/generated/.audit.sha256
+-eb22ca0b679ef0a7346d11c56113b1f0531521b65ac62373a2d9135e907aafd0  execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
+-bb6e6dd6e9de00d2e31fcc5de5152f0b32c27cea79f1e8e88b2c2be88306015c  execution-audit/generated/dead_code_candidates.csv
++8779d2e8aa5c5c7a3ca0bda5c838d8327222ecb387ea86ec27c4dfd4fa0280e6  execution-audit/generated/.audit.sha256
++5f842bb85ba71c6b7a2fad1ce5caf3ea8939f08ef5a05f068f1835e13aaee8e9  execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
++a7363374386e32a38e20576a2d1579c375019e1ffbf6687c394217258f475f58  execution-audit/generated/dead_code_candidates.csv
+ 5a09191b758ae97dff2836c67696cca28f87d6975bca818faf1ab74c5a269a3b  execution-audit/generated/duplicate_definitions.json
+-1feaa22b33fd7ab09dfec0d7556b4370d664c588a91b3997d00c47e87b992604  execution-audit/generated/execution_audit_summary.json
+-8bf2fc7375b9f172b9197e5721e4aa0a0a74352d0452e3c1b99abae071bd72db  execution-audit/generated/execution_dependency_audit.json
++77a7a8133da09180fe66839b1e185c07d533b8f1aca913c92a3322278ac84d4c  execution-audit/generated/execution_audit_summary.json
++55e871d6ab0949dac31f9040bcdaea6b5c7a952b99e3e38c9bd6866cf62908bb  execution-audit/generated/execution_dependency_audit.json
+ 8e0dee9f360108a51ab4530675251a699a71926e8d3f38f79d4e1306c943e596  execution-audit/generated/route_conflicts.json
+ e47ab8c74a1cb16dcdd2d45c5c2491f83a4424ac7067f2c6e67d2b7d65760761  execution-audit/generated/route_handlers.csv
+ 846f5c8c433471c5afd090957e7cc54c19f2e6a8fbcc96ef08054741951570bc  execution-audit/generated/router_reachability.json
+diff --git a/release/SAHOOL_RELEASE_MANIFEST_20260626.json b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
+index e149ee5d..83249295 100644
+--- a/release/SAHOOL_RELEASE_MANIFEST_20260626.json
++++ b/release/SAHOOL_RELEASE_MANIFEST_20260626.json
+@@ -133,5 +133,5 @@
+     "bash scripts/chaos/run_chaos_tests.sh",
+     "bash scripts/recovery/recovery_smoke.sh"
+   ],
+-  "total_size_bytes": 133729511
++  "total_size_bytes": 133745103
+ }
