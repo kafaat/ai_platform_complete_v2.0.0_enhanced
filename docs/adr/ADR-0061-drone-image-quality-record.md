@@ -168,8 +168,10 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
   raster-service itself does not reuse a name; a person with write access to the bucket could. PR
   #2094 sets `CPL_VSIL_CURL_NON_CACHED` for the bucket. Tried here with GDAL 3.12.2 on a local
   stand-in for S3: without it the old pixels came back, with it the new ones. Not tried on a real S3.
-- A new boundary refuses the image when the invalidation worker marks it `stale`, not at the
-  moment the boundary is saved. Until then it is served with its record for the old boundary.
+- Each drone evidence read checks the latest history revision matching the tenant's current field
+  geometry in the same query as the inspection. A missing or different revision disqualifies that
+  record even while the invalidation worker has yet to mark the asset `stale`. An in-flight query
+  still sees its own snapshot. This check applies to evidence readers, not tiles or thumbnails.
 - Re-inspecting takes a new record for every index of the flight.
 
 ## Before enabling

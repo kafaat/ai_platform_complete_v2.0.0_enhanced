@@ -1388,3 +1388,32 @@ def test_nobody_holds_the_specialty_until_an_owner_grants_it(client, tmp_path):
     farm.image()
     assert farm.record(headers=farm.person("inspector", role="owner")).status_code == 403
     _reason(farm, "drone_quality_record_missing")
+
+
+def test_a_new_field_boundary_invalidates_drone_evidence_before_the_worker(farm):
+    farm.accepted_image()
+    assert farm.readers() == (True, set())
+    revision = farm.sql(
+        "WITH changed AS (UPDATE fields SET geometry=$3::jsonb WHERE field_id=$2 "
+        "AND tenant_id=$1::uuid RETURNING tenant_id, field_id, geometry) "
+        "INSERT INTO field_geometry_history(tenant_id,field_id,revision,geometry) "
+        "SELECT tenant_id,field_id,2,geometry FROM changed RETURNING revision",
+        farm.tenant,
+        farm.field,
+        json.dumps(_geometry(west=WEST + 300, east=EAST + 300)),
+    )
+    assert revision == 2
+    assert (
+        farm.sql("SELECT geometry_revision FROM raster_assets WHERE field_id=$1", farm.field) == 1
+    )
+    _reason(farm, "drone_quality_record_of_another_image")
+
+
+def test_a_new_field_boundary_without_matching_history_is_not_evidence(farm):
+    farm.accepted_image()
+    farm.sql(
+        "UPDATE fields SET geometry=$2::jsonb WHERE field_id=$1",
+        farm.field,
+        json.dumps(_geometry(west=WEST + 300, east=EAST + 300)),
+    )
+    _reason(farm, "drone_quality_record_of_another_image")
