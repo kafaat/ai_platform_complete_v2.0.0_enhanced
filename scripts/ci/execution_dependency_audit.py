@@ -374,17 +374,18 @@ def _canonical(node) -> str:
     return repr(node)
 
 
-def duplicate_blocks(parsed):
-    buckets = defaultdict(list)
-    for p, tree in parsed.items():
-        for n in ast.walk(tree):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 3:
-                signature = _canonical([n.args, n.returns, n.body])
-                if len(signature) >= 300:
-                    h = hashlib.sha256(signature.encode()).hexdigest()[:16]
-                    buckets[h].append(
-                        {"file": rel(p), "symbol": n.name, "line": n.lineno, "owner": owner(p)}
-                    )
+def _collect_duplicate_blocks(p, tree, buckets):
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 3:
+            signature = _canonical([n.args, n.returns, n.body])
+            if len(signature) >= 300:
+                h = hashlib.sha256(signature.encode()).hexdigest()[:16]
+                buckets[h].append(
+                    {"file": rel(p), "symbol": n.name, "line": n.lineno, "owner": owner(p)}
+                )
+
+
+def _duplicate_groups(buckets):
     return [
         {
             "fingerprint": h,
@@ -395,9 +396,39 @@ def duplicate_blocks(parsed):
     ]
 
 
+def duplicate_blocks(parsed):
+    buckets = defaultdict(list)
+    for p, tree in parsed.items():
+        _collect_duplicate_blocks(p, tree, buckets)
+    return _duplicate_groups(buckets)
+
+
+def _scan():
+    """Aggregate the same repository-wide evidence without retaining all its ASTs.
+
+    Retain only the facts required for cross-file reference counts and duplicate
+    groups. The AST of a parsed file is released before the next file is parsed.
+    """
+    defs, refs, routes, calls = [], Counter(), [], []
+    buckets = defaultdict(list)
+    parsed_count = 0
+    for p in files():
+        tree = parse(p)
+        if tree is None:
+            continue
+        parsed_count += 1
+        local_defs, local_refs, local_routes, _, local_calls = symbol_index({p: tree})
+        defs.extend(local_defs)
+        refs.update(local_refs)
+        routes.extend(local_routes)
+        calls.extend(local_calls)
+        _collect_duplicate_blocks(p, tree, buckets)
+        del tree
+    return parsed_count, defs, refs, routes, calls, _duplicate_groups(buckets)
+
+
 def generate(out_dir: Path = OUT):
-    parsed = {p: t for p in files() if (t := parse(p)) is not None}
-    defs, refs, routes, imports, calls = symbol_index(parsed)
+    parsed_count, defs, refs, routes, calls, duplicates = _scan()
     registration = [
         edge for edge in calls if edge.get("edge_kind") in {"registration", "dynamic_import"}
     ]
@@ -430,13 +461,12 @@ def generate(out_dir: Path = OUT):
                     "action": "review_before_delete",
                 }
             )
-    duplicates = duplicate_blocks(parsed)
     owners = sorted({r["owner"] for r in routes})
     summary = {
         "schema_version": 1,
         "evidence_scope": "static_repository_only",
         "runtime_verified": False,
-        "python_files_parsed": len(parsed),
+        "python_files_parsed": parsed_count,
         "route_handlers": len(routes),
         "call_edges": len(calls),
         "registration_or_dynamic_import_edges": len(registration),
@@ -460,11 +490,11 @@ def generate(out_dir: Path = OUT):
         "duplicate_function_groups": duplicates,
     }
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "execution_dependency_audit.json").write_text(
-        # Keep line breaks without indentation so the JSON-encoded Git API request fits.
-        json.dumps(payload, indent=0, ensure_ascii=False, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
+    with (out_dir / "execution_dependency_audit.json").open("w", encoding="utf-8") as f:
+        # Keep the byte-identical compact, line-delimited format without constructing
+        # a second full copy in RAM of the large JSON document.
+        json.dump(payload, f, indent=0, ensure_ascii=False, separators=(",", ":"))
+        f.write("\n")
     (out_dir / "execution_audit_summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )

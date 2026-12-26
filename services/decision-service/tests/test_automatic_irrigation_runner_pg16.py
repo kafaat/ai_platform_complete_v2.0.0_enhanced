@@ -51,6 +51,7 @@ class World:
         device="act-1",
         operation="automatic_irrigation",
         value=None,
+        depth_limits=None,
     ):
         """An approved, authorized plan as 003 and 004 store one."""
         tag = uuid4().hex
@@ -60,6 +61,13 @@ class World:
             "soak_sec": SOAK,
             "actuator_device_id": device,
         }
+        version = (value or {}).get(ledger_versions.KEY)
+        if version:
+            signed.update(
+                {"max_irrigation_mm": version["figures"]["deficit_mm"]}
+                if depth_limits is None
+                else depth_limits
+            )
         run = SimpleNamespace(auth=f"a-{tag}", plan=f"p-{tag}", decision=f"d-{tag}", device=device)
         run.field = field
         await self.admin.execute(
@@ -805,14 +813,27 @@ async def test_the_table_too_has_room_for_one_request_without_a_number(world):
 
 
 # ── a day of the water ledger waters its field once ─────────────────────────────────────────
-async def proposal(world, *, deficit=22.13, day="2026-12-26", field="f-1"):
+async def proposal(
+    world,
+    *,
+    deficit=22.13,
+    day="2026-12-26",
+    field="f-1",
+    depth_limits=None,
+    operation="irrigation",
+):
     """What the platform's daily bridge proposes from one ledger row, approved and authorized."""
     version = ledger_versions.ledger_version(
         tenant_id=TENANT,
         field_id=field,
         ledger_date=day,
         applied_water_status="recorded",
-        row={"depletion_mm": 60.0, "deficit_mm": deficit, "taw_mm": 120.0, "raw_mm": 40.0},
+        row={
+            "depletion_mm": 40.0 + deficit,
+            "deficit_mm": deficit,
+            "taw_mm": 120.0,
+            "raw_mm": 40.0,
+        },
     )
     value = {
         "source_type": ledger_versions.SOURCE_TYPE,
@@ -820,7 +841,11 @@ async def proposal(world, *, deficit=22.13, day="2026-12-26", field="f-1"):
         ledger_versions.KEY: version,
     }
     plan = await world.plan(
-        field=field, device=f"valve-{field}", operation="irrigation", value=value
+        field=field,
+        device=f"valve-{field}",
+        operation=operation,
+        value=value,
+        depth_limits=depth_limits,
     )
     plan.word = version["digest"]
     return plan
@@ -952,6 +977,30 @@ async def test_a_ledger_day_that_was_watered_is_not_watered_again(world, became)
     assert await ask_for(again) == refused("water_ledger_day_already_requested")
 
 
+@pytest.mark.parametrize("command", ["close", None])
+async def test_a_person_sent_to_stop_waits_for_nothing_and_opens_no_day(world, command):
+    """An older proposal of the day, no word of the platform and no depth: a stop asks for none."""
+    stop = await proposal(world, operation="stop_irrigation", depth_limits={})
+    new = await proposal(world)
+    out = await persistence.create_execution_request(
+        tenant_id=TENANT,
+        dispatch_authorization_id=stop.auth,
+        requested_by="operator",
+        payload=SimpleNamespace(
+            execution_plan_id=stop.plan,
+            decision_id=stop.decision,
+            target_type="task",
+            target_id=stop.device,
+            operation_type="stop_irrigation",
+            command_payload={"command": command, "field_id": stop.field},
+            idempotency_key="stop",
+        ),
+    )
+    assert out["status"] == "ok", out
+    assert (await day_of(world, new))["requested_decision_id"] is None
+    assert (await ask_for(new))["status"] == "ok"
+
+
 async def receipt_of(world, request, status):
     """The adapter's receipt, which says that it sent nothing."""
     assert (await world.claim(request))["status"] == "ok"
@@ -1036,3 +1085,22 @@ async def test_a_retry_without_the_word_learns_of_the_request_it_waited_for(worl
         await gate.close()
     assert (await asked)["replay"] is False
     assert (await retry)["replay"] is True
+
+
+@pytest.mark.parametrize(
+    ("limits", "reason"),
+    [
+        ({}, ledger_versions.PLAN_DEPTH_UNPROVEN),
+        ({"max_irrigation_mm": 40}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
+    ],
+)
+async def test_legacy_ledger_plan_cannot_open_over_missing_or_excessive_depth(
+    world, limits, reason
+):
+    plan = await proposal(world, depth_limits=limits)
+    assert await ask_for(plan) == refused(reason)
+    assert not await world.admin.fetchval(
+        "SELECT EXISTS(SELECT 1 FROM decision_execution_requests WHERE decision_id=$1)",
+        plan.decision,
+    )
+    assert (await ask_for(plan, "close", word=False))["status"] == "ok"

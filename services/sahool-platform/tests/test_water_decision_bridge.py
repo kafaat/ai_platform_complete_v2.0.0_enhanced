@@ -76,7 +76,14 @@ async def test_auto_plan_chain_stops_before_authorization(monkeypatch):
             season_id="s",
             ledger_date=date.today(),
             # قيدٌ ريُّه مقيس (لا أعلام) — شرطُ الاعتماد الآليّ بعد إغلاق الريّ المجهول.
-            entry={"deficit_mm": 20, "confidence": 0.8, "notes": []},
+            entry={
+                "deficit_mm": 20,
+                "depletion_mm": 60,
+                "raw_mm": 40,
+                "taw_mm": 100,
+                "confidence": 0.8,
+                "notes": [],
+            },
         )
     assert out["status"] == "awaiting_human_authorization", out
     assert out["execution_plan_id"] == "plan1", out
@@ -139,7 +146,14 @@ def test_bridge_needs_no_authorization_or_execution_client(monkeypatch):
             field_id="field-1",
             season_id="season-1",
             ledger_date=date(2026, 7, 12),
-            entry={"deficit_mm": 25.0, "confidence": 0.9, "applied_water_status": "recorded"},
+            entry={
+                "deficit_mm": 25.0,
+                "depletion_mm": 65,
+                "raw_mm": 40,
+                "taw_mm": 100,
+                "confidence": 0.9,
+                "applied_water_status": "recorded",
+            },
         )
     )
     assert result["status"] == "awaiting_human_authorization", result
@@ -242,6 +256,9 @@ async def test_recorded_irrigation_still_auto_executes(monkeypatch):
             ledger_date=date.today(),
             entry={
                 "deficit_mm": 40.0,
+                "depletion_mm": 80,
+                "raw_mm": 40,
+                "taw_mm": 120,
                 "confidence": 0.7,
                 "notes": [],
                 "applied_water_status": "recorded",
@@ -331,7 +348,14 @@ async def test_sod_on_bridge_ends_awaiting_human_authorization(monkeypatch):
             field_id="f",
             season_id="s",
             ledger_date=date(2026, 11, 16),
-            entry={"deficit_mm": 30.0, "confidence": 0.8, "applied_water_status": "recorded"},
+            entry={
+                "deficit_mm": 30.0,
+                "depletion_mm": 70,
+                "raw_mm": 40,
+                "taw_mm": 100,
+                "confidence": 0.8,
+                "applied_water_status": "recorded",
+            },
         )
     assert out["status"] == "awaiting_human_authorization", out
     assert service.authorize_calls == [], f"bridge called authorize: {service.authorize_calls}"
@@ -355,7 +379,14 @@ async def test_human_authoriser_completes_the_plan_the_bridge_left(monkeypatch):
             field_id="f",
             season_id="s",
             ledger_date=date(2026, 11, 16),
-            entry={"deficit_mm": 30.0, "confidence": 0.8, "applied_water_status": "recorded"},
+            entry={
+                "deficit_mm": 30.0,
+                "depletion_mm": 70,
+                "raw_mm": 40,
+                "taw_mm": 100,
+                "confidence": 0.8,
+                "applied_water_status": "recorded",
+            },
         )
     plan_id = out["execution_plan_id"]
     by_policy = await service.authorize(
@@ -570,7 +601,7 @@ def _unusable(refused) -> bool:
     return isinstance(refused.value.__cause__, AutomaticReservationRefused)
 
 
-async def _asked_to_execute():
+async def _asked_to_execute(**changed):
     from types import SimpleNamespace
 
     from api.water_decision_bridge import checked_ledger_version
@@ -581,6 +612,7 @@ async def _asked_to_execute():
         "target_type": "equipment",
         "target_id": "valve",
         "command_payload": {"command": "open"},
+        **changed,
     }
     return await checked_ledger_version(
         "a", request, user=SimpleNamespace(tenant_id="t", user_id="u")
@@ -620,6 +652,31 @@ async def test_an_older_decision_service_leaves_the_question_open(monkeypatch, s
         await _asked_to_open()
     assert (unknown.value.status_code, unknown.value.detail) == (503, "water_preopen_unavailable")
     assert _unusable(unknown)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("operation", ["stop_irrigation", " Close_Valve ", "irrigation", None])
+async def test_a_person_is_sent_to_stop_without_asking_the_ledger(monkeypatch, operation):
+    from fastapi import HTTPException
+
+    _owner_says(monkeypatch, operation_type=operation)
+    monkeypatch.setenv("DECISION_SERVICE_TOKEN", "short")  # nothing here could vouch for a row
+    stops = operation not in ("irrigation", None)
+    for command, waits in (
+        ({"instruction": "go and stop"}, not stops),
+        ({"command": "close"}, not stops),
+        ({"command": "open"}, True),
+        ({"cmd": "open"}, True),
+        ({"payload": {"command": "open"}}, True),
+        ({"command": "close", "payload": {"cmd": "open"}}, True),
+    ):
+        asked = _asked_to_execute(target_type="task", command_payload=command)
+        if not waits:
+            assert await asked is None
+            continue
+        with pytest.raises(HTTPException) as refused:
+            await asked
+        assert refused.value.detail["code"] == "water_ledger_check_unavailable"
 
 
 @pytest.mark.unit
@@ -703,3 +760,208 @@ def test_a_balance_written_ahead_is_not_answered_by_waiting():
     for code, way_out in ((bridge.AHEAD_BALANCE, "امسح"), (bridge.AHEAD_WATER, "صفراً")):
         words = bridge._refusal(code).detail["message_ar"]
         assert way_out in words and "انتظِر" not in words
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"ledger_date": "not-a-date"},
+        {"ledger_date": "20261226"},
+        {"deficit_mm": "20"},
+        {"deficit_mm": True},
+        {"deficit_mm": -1},
+        {"confidence": 1.1},
+        {"applied_water_status": "unknown-spelling"},
+        {"field_id": ""},
+    ],
+)
+def test_a_rehashed_but_semantically_invalid_version_is_not_readable(change):
+    from shared import water_ledger_version as versions
+
+    version = _candidate()[2]["decision_value"][versions.KEY]
+    figures = version["figures"] | change
+    corrupted = {**version, "figures": figures, "digest": versions._digest(figures)}
+    assert versions.readable_version(corrupted) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "change",
+    [{"deficit_mm": True}, {"deficit_mm": -1}, {"confidence": 1.1}],
+)
+def test_a_version_never_promotes_malformed_owner_figures(change):
+    with pytest.raises(ValueError):
+        _candidate(**change)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("constraints", "expected"),
+    [
+        ({}, "water_ledger_plan_depth_unproven"),
+        (None, "water_ledger_plan_depth_unproven"),
+        ({"max_irrigation_mm": True}, "water_ledger_plan_depth_unproven"),
+        ({"max_irrigation_mm": "20"}, "water_ledger_plan_depth_unproven"),
+        ({"max_irrigation_mm": 0}, "water_ledger_plan_depth_unproven"),
+        ({"max_irrigation_mm": float("inf")}, "water_ledger_plan_depth_unproven"),
+        ({"max_irrigation_mm": 20, "max_amount_mm": None}, "water_ledger_plan_depth_unproven"),
+        ({"max_irrigation_mm": 500}, "water_ledger_plan_depth_exceeds_deficit"),
+        ({"max_amount_mm": 21}, "water_ledger_plan_depth_exceeds_deficit"),
+    ],
+)
+async def test_a_current_ledger_digest_cannot_vouch_for_an_unbound_plan_depth(
+    constraints, expected
+):
+    from datetime import UTC, datetime
+
+    from api.irrigation_automatic_reservation import AutomaticReservationRefused
+    from api.water_decision_bridge import _require_current_row
+
+    plan = {
+        "field_id": "f",
+        "ledger_version": _candidate()[2]["decision_value"]["ledger_version"],
+        "constraints": constraints,
+    }
+    with pytest.raises(AutomaticReservationRefused) as refused:
+        await _require_current_row(
+            None,  # refused on the plan alone, before the ledger is asked
+            tenant_id="t",
+            authorization_id="a",
+            plan=plan,
+            device_id="valve",
+            now=datetime.now(UTC),
+        )
+    assert refused.value.detail["code"] == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"depletion_mm": None},
+        {"taw_mm": None},
+        {"raw_mm": None},
+        {"taw_mm": 0},
+        {"depletion_mm": 121},
+        {"raw_mm": 121},
+        {"depletion_mm": 50},
+        {"deficit_mm": 25},
+        {"deficit_mm": 20.001},
+    ],
+)
+async def test_plan_depth_requires_a_complete_physically_possible_balance(change):
+    from datetime import UTC, datetime
+
+    from api.irrigation_automatic_reservation import AutomaticReservationRefused
+    from api.water_decision_bridge import _require_current_row
+
+    from shared import water_ledger_version as versions
+
+    version = _candidate(**change)[2]["decision_value"][versions.KEY]
+    assert versions.readable_version(version)  # old/partial metadata remains inspectable
+    plan = {"field_id": "f", "ledger_version": version, "constraints": {"max_irrigation_mm": 3}}
+    with pytest.raises(AutomaticReservationRefused) as refused:
+        await _require_current_row(
+            None,  # refused on the plan alone, before the ledger is asked
+            tenant_id="t",
+            authorization_id="a",
+            plan=plan,
+            device_id="valve",
+            now=datetime.now(UTC),
+        )
+    assert refused.value.detail["code"] == versions.PLAN_DEPTH_UNPROVEN
+
+
+@pytest.mark.unit
+def test_plan_depth_can_be_conservative_and_compares_rounded_physical_depths():
+    from shared import water_ledger_version as versions
+
+    for change in (
+        {"deficit_mm": 19},  # conservative report
+        {"depletion_mm": 80.001, "raw_mm": 60.001},  # decimal difference equals 20
+    ):
+        version = _candidate(**change)[2]["decision_value"][versions.KEY]
+        assert versions.plan_depth_refusal(version, {"max_irrigation_mm": 3}) is None
+
+
+def _real_daily_entry(raw):
+    from api.water_ledger_auto import compute_daily_ledger_entry
+
+    return {
+        **compute_daily_ledger_entry(
+            prev_depletion_mm=50.0,
+            taw_mm=100.0,
+            raw_mm=raw,
+            et0_mm=0.0,
+            kc=1.0,
+            rain_mm=0.0,
+            irrigation_mm=0.0,
+        ),
+        "taw_mm": 100.0,
+        "raw_mm": raw,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("raw", "reported", "safe"),
+    [(29.994, 20.01, 20.006), (29.996, 20.0, 20.0), (29.9944, 20.01, 20.006)],
+)
+async def test_real_daily_owner_rounding_cannot_inflate_candidate_or_plan(
+    monkeypatch, raw, reported, safe
+):
+    from shared import water_ledger_version as versions
+
+    entry = _real_daily_entry(raw)
+    assert entry["deficit_mm"] == reported
+    _arm_auto(monkeypatch)
+    mods = _auto_mods()
+    with patch.multiple("api.decision_service_client", **mods):
+        result = await process_water_deficit(
+            tenant_id="t", field_id="f", season_id="s", ledger_date=date.today(), entry=entry
+        )
+    assert result["status"] == "awaiting_human_authorization", result
+    value = mods["record_decision"].await_args.args[0]["decision_value"]
+    assert value["deficit_mm"] == reported  # preserve the actual owner's observation
+    assert value["recommended_irrigation_mm"] == result["recommended_irrigation_mm"] == safe
+    constraints = mods["create_execution_plan"].await_args.args[1]["constraints"]
+    assert constraints == {"max_irrigation_mm": safe}
+    assert versions.plan_depth_refusal(value[versions.KEY], constraints) is None
+    assert versions.plan_depth_refusal(
+        value[versions.KEY], {"max_irrigation_mm": safe + 0.001}
+    ) == (versions.PLAN_DEPTH_EXCEEDS_DEFICIT)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("change", [{"deficit_mm": 20.02}, {"raw_mm": None}])
+async def test_missing_or_inflated_owner_depth_cannot_be_auto_planned(monkeypatch, change):
+    entry = _real_daily_entry(29.994) | change
+    _arm_auto(monkeypatch)
+    mods = _auto_mods()
+    with patch.multiple("api.decision_service_client", **mods):
+        result = await process_water_deficit(
+            tenant_id="t", field_id="f", season_id="s", ledger_date=date.today(), entry=entry
+        )
+    assert result["status"] == "held_for_review_ledger_depth_unproven", result
+    value = mods["record_decision"].await_args.args[0]["decision_value"]
+    assert value["recommended_irrigation_mm"] is None
+    assert value["requires_human_review"] is True
+    mods["review_decision"].assert_not_awaited()
+    mods["create_execution_plan"].assert_not_awaited()
+
+
+@pytest.mark.unit
+async def test_true_cap_below_threshold_does_not_create_a_candidate(monkeypatch):
+    entry = _real_daily_entry(40.004)  # reported 10.00, at version precision true cap 9.996
+    assert entry["deficit_mm"] == 10.0
+    _arm_auto(monkeypatch)
+    monkeypatch.setenv("WATER_DEFICIT_DECISION_THRESHOLD_MM", "10")
+    mods = _auto_mods()
+    with patch.multiple("api.decision_service_client", **mods):
+        result = await process_water_deficit(
+            tenant_id="t", field_id="f", season_id="s", ledger_date=date.today(), entry=entry
+        )
+    assert result == {"status": "below_threshold"}
+    mods["record_decision"].assert_not_awaited()
+    mods["create_execution_plan"].assert_not_awaited()

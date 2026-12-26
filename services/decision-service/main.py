@@ -103,6 +103,7 @@ from persistence import (
     register_runtime_worker_tenant,
     review_decision,
     review_model_activation_request,
+    signed_advice_identity,
     snapshot_reference_format_error,
     sor_enabled,
     sor_requested_without_db,
@@ -767,8 +768,14 @@ def derive_decision_id(
     """The decision_id of a write that did not name one — deterministic whenever the write
     carries an identity, so a producer retry REPLAYS instead of minting a duplicate candidate.
 
-    Order: explicit decision_id; else tenant + candidate_lineage_id (a candidate's content
+    A verified signed body determines its own identity, excluding unsigned transport headers.
+    Otherwise: explicit decision_id; else tenant + candidate_lineage_id (a candidate's content
     identity); else tenant + Idempotency-Key; else a fresh random id (no identity to replay)."""
+    sealed_id = signed_advice_identity(
+        tenant_id=tenant_id, payload=payload, carrier_key="decision_value"
+    )
+    if sealed_id is not None:
+        return sealed_id
     if payload.decision_id:
         return payload.decision_id
     lineage = (payload.decision_value or {}).get("candidate_lineage_id")
@@ -1209,6 +1216,14 @@ async def read_execution_plan_state(
     return {"tenant_id": tenant, **result}
 
 
+def derive_dispatch_id(*, tenant_id: str, payload: DispatchDecisionIn) -> str:
+    """After verification, a signed dispatch retries under its existing identity."""
+    return (
+        signed_advice_identity(tenant_id=tenant_id, payload=payload, carrier_key="command")
+        or "disp_" + uuid4().hex[:16]
+    )
+
+
 @app.post("/v1/dispatch/decisions")
 async def record_dispatch(
     payload: DispatchDecisionIn, x_tenant_id: str | None = Header(default=None)
@@ -1249,9 +1264,12 @@ async def record_dispatch(
                     "actual_rank": gate.actual_rank,
                 },
             )
-    did = "disp_" + uuid4().hex[:16]
+    did = derive_dispatch_id(tenant_id=tenant, payload=payload)
     if sor_enabled():
-        await persist_dispatch_decision(tenant_id=tenant, payload=payload, decision_id=did)
+        result = await persist_dispatch_decision(tenant_id=tenant, payload=payload, decision_id=did)
+        result = result or {}
+        if result.get("status") == "conflict":
+            raise HTTPException(status_code=409, detail=result["reason"])
         return {
             "accepted": True,
             "authoritative": True,
@@ -1259,7 +1277,8 @@ async def record_dispatch(
             "tenant_id": tenant,
             "decision_id": did,
             "recommendation_id": payload.recommendation_id,
-            "state": payload.state,
+            "state": result.get("state", payload.state),
+            "replayed": bool(result.get("replayed", False)),
             "outbox": "decision_outbox_events",
         }
     return _mirror_ack(
