@@ -352,6 +352,7 @@ async def test_an_answer_ends_the_count_of_requests_without_one(core_on_path, mo
     worker = imagery.ImageryAutomation()
     field = imagery.TrackedField(field_id="f1", bbox=[44, 15, 45, 16], tenant_id="t")
     unreached: list[str] = []
+    nothing = {"last_ndvi_mean": None, "last_ndvi_date": None, "revision": 1}
     silent = HTTPException(502, "x")
     silent.__cause__ = httpx.ReadTimeout("no answer")
 
@@ -365,7 +366,7 @@ async def test_an_answer_ends_the_count_of_requests_without_one(core_on_path, mo
 
         monkeypatch.setattr(client, "raster_get_json", raster)
         caplog.clear()
-        ndvi = await worker._approved_ndvi(field, None, unreached)
+        ndvi = await worker._approved_ndvi(field, nothing, unreached)
         silences = len(unreached)
         ndmi = await worker._shown_mean(field, "ndmi", unreached)
         return ndvi, ndmi, len(caplog.records), (silences, len(unreached))

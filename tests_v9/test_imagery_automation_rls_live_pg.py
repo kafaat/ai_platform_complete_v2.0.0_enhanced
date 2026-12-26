@@ -491,6 +491,8 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
     async def raster(path, *, tenant_id, params, timeout_s):
         assert tenant_id == _TENANT_A
         answer = shown.get(params["index"])
+        if "before" not in params:
+            answer = answer or shown.get("window")
         if path == f"/v1/fields/{field_id}/timeseries" and answer is None:
             assert (params["validated_ndvi"], params["latest"]) == ("true", 1)
             since, before = params["since"], params.get("before") or "9999"
@@ -630,6 +632,10 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         assert await scan() == 0
         assert await stored() == (0.65, ago(4), *moisture)
         ndvi |= {ago(4): again, ago(9): older}
+        # A value with a newer approved image of this boundary costs one question.
+        asked_days.clear()
+        assert await scan() == 0
+        assert asked_days == [(ago(14).isoformat(), "9999")]
         # An image of another day that waits, or failed, keeps no refused value.
         unpublished = {ago(1), ago(6)}
 
@@ -672,7 +678,27 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         assert await scan() == 0
         ndvi[ago(3)] = point(0.6)
         assert await scan() == 1
+        # Nor does one that raster cannot read, or that was cut on another boundary.
+        value = "UPDATE imagery_automation_fields SET last_ndvi_mean=0.6, last_ndvi_date=$2"
+        value += " WHERE field_id=$1"
+        shown["window"] = HTTPException(503, "raster_image_unreadable")
+        assert await scan() == 0, "the stored day is still approved"
+        assert (await stored())[:2] == (0.6, ago(3))
         ndvi[ago(3)] = None
+        assert await scan() == 1
+        assert await stored() == (None, None, *moisture)
+        del shown["window"]
+        for revision in (None, 2):
+            await admin.execute(value, field_id, ago(3))
+            ndvi[ago(1)] = point(0.9, revision=revision)
+            assert await scan() == 1, revision
+            assert await stored() == (None, None, *moisture), revision
+        ndvi[ago(1)] = None
+        # A value without a day goes only when nothing in the window is on its way.
+        await admin.execute(value, field_id, None)
+        assert await scan() == 0
+        assert (await stored())[:2] == (0.6, None)
+        unpublished.clear()
         assert await scan() == 1
         assert await stored() == (None, None, *moisture)
 

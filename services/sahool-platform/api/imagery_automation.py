@@ -998,7 +998,7 @@ class ImageryAutomation:
                         before = await read_ndvi_projection_state(conn, tf.tenant_id, tf.field_id)
                 if before is None:
                     return False
-                answered, ndvi = await self._approved_ndvi(tf, before["last_ndvi_date"], unreached)
+                answered, ndvi = await self._approved_ndvi(tf, before, unreached)
                 found = {"ndvi": ndvi} if ndvi else {}
                 for index in ("ndmi", "msi"):
                     if mean := await self._shown_mean(tf, index, unreached):
@@ -1040,16 +1040,26 @@ class ImageryAutomation:
                 logger.warning("تعذّر حفظ قيم الصور المعتمَدة للحقل %s: %s", tf.field_id, e)
                 return False
 
-    async def _approved_ndvi(self, tf: TrackedField, had: date | None, unreached: list[str]):
-        """``(raster answered, its newest approved NDVI or None)``. The value stored for ``had``
-        gives way to a newer one. Without one raster is asked about that day alone, and must prove
-        that it approves no image of it: what became of other days says nothing about it."""
+    async def _approved_ndvi(self, tf: TrackedField, stored, unreached: list[str]):
+        """``(raster answered, its newest approved NDVI or None)``. The ``stored`` value gives way
+        to a newer one of this boundary. Without one raster is asked about the stored day alone,
+        and must prove that it approves no image of it: what became of other days, unreadable ones
+        too, says nothing about it. A value without a day needs the proof for the whole window."""
         since = date.today() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS))
+        tenant, had = tf.tenant_id, stored["last_ndvi_date"]
+        undated = had is None and stored["last_ndvi_mean"] is not None
         try:
-            tenant = tf.tenant_id
-            mean = await newest_approved_ndvi(
-                tf.field_id, tenant_id=tenant, since=since, proved=False
-            )
+            try:
+                mean = await newest_approved_ndvi(
+                    tf.field_id, tenant_id=tenant, since=since, proved=undated
+                )
+            except Exception as exc:  # noqa: BLE001
+                if had is None or exc.__cause__ is not None:
+                    raise
+                self._not_answered(tf, "ndvi", exc, unreached)
+                mean = None
+            if mean and (mean[2] is None or mean[2] != stored["revision"]):
+                mean = None  # never stored, so it replaces nothing
             if had is not None and (mean is None or mean[1] < had):
                 own = await newest_approved_ndvi(
                     tf.field_id, tenant_id=tenant, since=had, before=had + timedelta(days=1)
