@@ -700,5 +700,6 @@ def test_only_the_owners_named_conflict_of_the_day_is_put_in_words(status, reaso
 def test_a_balance_written_ahead_is_not_answered_by_waiting():
     from api import water_decision_bridge as bridge
 
-    words = bridge._refusal(bridge.AHEAD_BALANCE).detail["message_ar"]
-    assert "امسح" in words and "انتظِر" not in words
+    for code, way_out in ((bridge.AHEAD_BALANCE, "امسح"), (bridge.AHEAD_WATER, "صفراً")):
+        words = bridge._refusal(code).detail["message_ar"]
+        assert way_out in words and "انتظِر" not in words

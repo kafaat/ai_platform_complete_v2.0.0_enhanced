@@ -1,9 +1,11 @@
 import asyncio
 import functools
+import re
 import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from importlib.util import find_spec
+from pathlib import Path
 
 import pytest
 
@@ -430,6 +432,25 @@ def test_the_day_of_the_ledger_is_the_fields_own(canonical_patches, monkeypatch,
         assert (out["status"], out["reason"]) == ("blocked", reason)
     else:
         assert out.operational_eligible is True, out
+
+
+def test_the_planners_ask_for_the_newest_day_as_the_guard_does():
+    """The guard's own query is proven on PostgreSQL, a cleared day among the cases."""
+    from api.irrigation_state_guard import LATEST_LEDGER_ROW_SQL
+
+    def rule(text):
+        found = re.search(
+            r"AND ledger_date ?<= ?\$\d.*?ORDER BY ledger_date DESC LIMIT 1", text, re.S
+        )
+        return re.sub(r"[\s\"]|(?<=\$)\d", "", found.group(0))
+
+    api = Path(__file__).resolve().parents[1] / "services/sahool-platform/api"
+    for name in (
+        "canonical_water_state.py",
+        "irrigation_runtime_orchestrator.py",
+        "field_state_projection.py",
+    ):
+        assert rule((api / name).read_text(encoding="utf-8")) == rule(LATEST_LEDGER_ROW_SQL), name
 
 
 def test_future_ledger_is_not_fresh(canonical_patches):

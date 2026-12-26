@@ -269,6 +269,7 @@ DAY_HELD = "water_ledger_day_held"
 LATER_BALANCE = "water_ledger_later_balance"
 LATER_DAY_OPEN = "water_ledger_later_day_open"
 AHEAD_BALANCE = "water_ledger_balance_ahead"
+AHEAD_WATER = "water_ledger_water_ahead"
 ROW_UNREADABLE = "water_ledger_row_unreadable"
 
 # An earlier attempt that got no answer may hold water: its request may exist, so nothing gives that
@@ -294,6 +295,10 @@ _REFUSED_AR = {
         "في الدفتر رصيدٌ مكتوب بتاريخٍ لم يأتِ بعد، ولا يؤكِّد أنّ الحقل يحتاج هذه الكمّيّة."
         " إن كان تاريخه خطأً فامسح ذلك القيد، فهو يوقف كلّ اقتراحٍ لهذا الحقل."
     ),
+    AHEAD_WATER: (
+        "سجَّل شخصٌ في الدفتر ريّاً أو مطراً لليوم التالي بلا رصيد، فلا يُعرف هل ما زال الحقل يحتاج"
+        " هذه الكمّيّة. أدخِل رصيد ذلك اليوم، أو اجعل الرقم صفراً إن كان خطأً."
+    ),
     ROW_UNREADABLE: "في قيد دفتر الماء الذي بُني عليه هذا القرار قيمةٌ ليست رقماً. صحِّح القيد.",
     ledger_versions.SUPERSEDED: (
         "صدر اقتراحٌ أحدث لهذا الحقل في اليوم نفسه، فلا يُنفَّذ هذا. راجِع الأحدث."
@@ -313,7 +318,7 @@ _COULD_NOT_LOOK_AR = (
 #: proposed again, whatever a person made of the newest proposal.
 _OF_THE_DAY = {ledger_versions.SUPERSEDED, ledger_versions.DAY_REQUESTED}
 #: The next proposal would meet the same refusal, so waiting for it is no advice either.
-_NOT_FOR_THE_NEXT = _OF_THE_DAY | {AHEAD_BALANCE}
+_NOT_FOR_THE_NEXT = _OF_THE_DAY | {AHEAD_BALANCE, AHEAD_WATER}
 
 
 def _refusal(code: str, *, attempt: str = _THIS_ATTEMPT_AR, **facts: Any) -> Exception:
@@ -408,12 +413,14 @@ async def _require_current_row(
         raise _refusal(ROW_CHANGED, **facts)
     # The newest day that has begun says what the field needs now: without a balance (cleared, or not
     # yet computed) the need is unknown. A balance written for a day still ahead can only refuse; it
-    # never stands in for the day that has begun.
+    # never stands in for the day that has begun. So does water stated for tomorrow, the latest day
+    # an entry may have: no balance holds it yet.
     today = now.astimezone(ZoneInfo(ledger_timezone())).date()
     newer = await conn.fetch(
         "SELECT ledger_date, depletion_mm, deficit_mm, raw_mm FROM water_ledger"
         " WHERE tenant_id = $1::uuid AND field_id = $2 AND ledger_date > $3"
         " AND ((ledger_date > $4 AND depletion_mm IS NOT NULL)"
+        "  OR (ledger_date = $4::date + 1 AND (irrigation_mm > 0 OR rain_mm > 0))"
         "  OR ledger_date = (SELECT max(ledger_date) FROM water_ledger"
         "   WHERE tenant_id = $1::uuid AND field_id = $2 AND ledger_date BETWEEN $3 AND $4))"
         " ORDER BY ledger_date",
@@ -424,8 +431,9 @@ async def _require_current_row(
     )
     for later in newer:
         said = {**facts, "later_date": later["ledger_date"].isoformat()}
+        ahead = later["ledger_date"] > today
         if later["depletion_mm"] is None:
-            raise _refusal(LATER_DAY_OPEN, **said)
+            raise _refusal(AHEAD_WATER if ahead else LATER_DAY_OPEN, **said)
         # Both what the day says it lacks and what its balance shows: an entry can state a deficit
         # that its own depletion does not have.
         raw = figures["raw_mm"] if later["raw_mm"] is None else later["raw_mm"]
@@ -433,7 +441,6 @@ async def _require_current_row(
         wanted = (figures["deficit_mm"] or 0) - SAME_BALANCE_MM
         # NaN confirms nothing either.
         if not all(mm is not None and mm >= wanted for mm in lacks):
-            ahead = later["ledger_date"] > today
             raise _refusal(AHEAD_BALANCE if ahead else LATER_BALANCE, **said)
     # decision-service asks this once more when it writes the request, with the field locked.
     if of_the_day := ledger_versions.day_refusal(plan[ledger_versions.DAY_KEY]):
