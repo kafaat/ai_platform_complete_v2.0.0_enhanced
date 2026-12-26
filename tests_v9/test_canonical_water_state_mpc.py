@@ -396,6 +396,42 @@ def test_invalid_ledger_is_blocked(canonical_patches, key, bad, reason):
     assert out["reason"] == reason
 
 
+@pytest.mark.parametrize("ahead, reason", [(1, None), (2, "water_ledger_date_in_future")])
+def test_the_day_of_the_ledger_is_the_fields_own(canonical_patches, monkeypatch, ahead, reason):
+    """At 22:00 UTC tomorrow has begun in Aden: its balance is today's, and the next day's is not."""
+    from api import canonical_water_state as c
+
+    today = datetime.now(UTC).date()
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.combine(today, datetime.min.time(), tzinfo=UTC).replace(hour=22)
+
+    forecast = c.get_weather_forecast
+
+    async def weather(*args, **kwargs):
+        out = await forecast(*args, **kwargs)
+        out["timezone"] = "Asia/Aden"
+        out["days"][0]["date"] = (today + timedelta(days=1)).isoformat()
+        return out
+
+    monkeypatch.setattr(c, "datetime", Clock)
+    monkeypatch.setattr(c, "get_weather_forecast", weather)
+    out = asyncio.run(
+        c.resolve_canonical_water_state(
+            FakeConn(ledger_values={"ledger_date": today + timedelta(days=ahead)}),
+            tenant_id="tenant-1",
+            field_id="fld-1",
+            horizon_days=1,
+        )
+    )
+    if reason:
+        assert (out["status"], out["reason"]) == ("blocked", reason)
+    else:
+        assert out.operational_eligible is True, out
+
+
 def test_future_ledger_is_not_fresh(canonical_patches):
     from api.canonical_water_state import resolve_canonical_water_state
 

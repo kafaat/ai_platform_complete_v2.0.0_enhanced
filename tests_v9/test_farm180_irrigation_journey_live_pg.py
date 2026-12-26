@@ -1007,6 +1007,15 @@ async def test_the_product_turns_the_advised_net_depth_into_gross_volume(farm):
     path = f"/api/v1/fields/{farm.fields['A']}/irrigation-recommendation"
     body = {"submit_to_decision": True, "manual_execution": declared}
     headers = {"Authorization": f"Bearer {farm.token('agronomist', farm.tenant)}"}
+    # Water a person stated for tomorrow, before its balance is known: no full dose on top of it.
+    await _stated(farm, days_ago=-1, irrigation_mm=60.0)
+    response = await farm.platform.post(path, json=body, headers=headers)
+    assert (response.status_code, "manual_canonical_water" in response.text) == (409, True)
+    await farm._planted(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
+        farm.fields["A"],
+        _today(),
+    )
     response = await farm.platform.post(path, json=body, headers=headers)
     if response.status_code == 500:
         raise GapStillOpen(response.text)

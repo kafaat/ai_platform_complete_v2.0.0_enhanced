@@ -147,6 +147,10 @@ def test_whoever_reads_the_newest_day_leaves_out_a_mistyped_date():
         r"FROM water_ledger\b(?:(?!FROM water_ledger).){0,600}?ORDER BY (?:\w+\.)?ledger_date DESC",
         re.S,
     )
+    figures = (
+        r"COALESCE\((?:wl\.)?depletion_mm, (?:wl\.)?irrigation_mm, (?:wl\.)?rain_mm\) IS NOT NULL"
+        r"|(?:AND|WHERE) (?:\w+\.)?depletion_mm IS NOT NULL|et0_mm IS NOT NULL"
+    )
     seen, open_ended, cleared_too = 0, [], []
     for path in sorted((_PLATFORM / "api").rglob("*.py")):
         for found in newest.finditer(path.read_text(encoding="utf-8")):
@@ -156,13 +160,28 @@ def test_whoever_reads_the_newest_day_leaves_out_a_mistyped_date():
                 found.group(0),
             ):
                 open_ended.append(f"{path.name}: {found.group(0)[:160]}")
-            if not re.search(r"depletion_mm\s*IS NOT NULL|et0_mm IS NOT NULL", found.group(0)):
+            if not re.search(figures, found.group(0)):
                 cleared_too.append(path.name)
     assert seen >= 11, "the readers of the newest ledger day are written in another way now"
     assert not open_ended, open_ended
-    # Tomorrow without a balance hides today's. Two readers may take it: the bridge asks for the
-    # day of its proposal, and the other looks for each day's own water, of which it holds none.
+    # Tomorrow cleared of its figures hides today's balance. Two readers may take it: the bridge asks
+    # for the day of its proposal, and the other looks for each day's own water, of which it has none.
     assert cleared_too == ["water_decision_bridge.py", "water_ledger_auto.py"], cleared_too
+
+
+def test_the_window_of_a_manual_run_ends_when_its_balance_is_too_old():
+    """Counted from midnight UTC, the window outlived the balance's age limit by three hours."""
+    from api.irrigation_engineering_workspace import manual_canonical_snapshot
+
+    canonical = {"ledger_date": "2026-11-05", "season_id": "s"}
+    until = datetime.fromisoformat(
+        manual_canonical_snapshot(canonical, "s", "s", guard.DEFAULT_MAX_LEDGER_AGE_HOURS)[
+            "valid_until"
+        ]
+    )
+    day = date(2026, 11, 5)
+    assert guard.water_ledger_row_freshness(day, until)["current"] is True
+    assert guard.water_ledger_row_freshness(day, until + timedelta(seconds=1))["current"] is False
 
 
 def _calls_in(path: Path, name: str) -> int:

@@ -20,7 +20,6 @@ import json
 import logging
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
-from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
@@ -48,7 +47,7 @@ LATEST_LEDGER_ROW_SQL = (
     " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
     " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
     " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"
-    " AND (ledger_date < $3 OR depletion_mm IS NOT NULL)"
+    " AND (ledger_date < $3 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL)"
     " ORDER BY ledger_date DESC LIMIT 1"
 )
 
@@ -153,12 +152,10 @@ def _as_ledger_date(value: object) -> date | None:
 
 
 def ledger_row_age_hours(day: date, now: datetime) -> float:
-    """Hours since the ledger day began where the field is: negative for a day not begun. Counted
-    from midnight UTC, today's own row was dated in the future for the first hours of each day."""
-    from api.water_ledger_compute import ledger_timezone
+    """Hours since the ledger day began: negative for a day not begun."""
+    from api.water_ledger_compute import ledger_day_start
 
-    start = datetime.combine(day, datetime.min.time(), tzinfo=ZoneInfo(ledger_timezone()))
-    return (now - start).total_seconds() / 3600.0
+    return (now - ledger_day_start(day)).total_seconds() / 3600.0
 
 
 def water_ledger_row_freshness(

@@ -931,6 +931,25 @@ async def test_a_balance_dated_after_tomorrow_answers_for_no_water(monkeypatch):
                 row = await fetch_latest_ledger_row(live.admin, live.field_id)
                 assert row["ledger_date"].isoformat() == dated(newest), stated
                 assert row["depletion_mm"] is not None
+            # Water a person stated for tomorrow is seen, with no balance to hold it.
+            for figure in ("irrigation_mm", "rain_mm"):
+                await live.post(ledger_date=dated(1), **{figure: 60.0})
+                row = await fetch_latest_ledger_row(live.admin, live.field_id)
+                assert (row["ledger_date"].isoformat(), row["depletion_mm"]) == (dated(1), None)
+                await live.admin.execute(
+                    "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+                    live.field_id,
+                    _today() + _dt.timedelta(days=1),
+                )
+            # An empty row of today is no reason to read yesterday's balance.
+            await live.admin.execute(
+                "UPDATE water_ledger SET depletion_mm = NULL, irrigation_mm = NULL, rain_mm = NULL"
+                " WHERE field_id = $1 AND ledger_date = $2",
+                live.field_id,
+                _today(),
+            )
+            row = await fetch_latest_ledger_row(live.admin, live.field_id)
+            assert (row["ledger_date"], row["depletion_mm"]) == (_today(), None)
         finally:
             for table in ("irrigation_runs", "irrigation_valves"):
                 await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
