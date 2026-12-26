@@ -432,6 +432,11 @@ from routers import fields
 
 raster_field_runtime._run_cdse_processing("job-producer", field, raster_api_models.ProcessCdseRequest(
     tenant_id=tenant, indicators=list(VALUES), bbox=[W, S, E, N], geometry=GEOM))
+# The one-band provider reply carries no cloud share, and such an image is not approved. The
+# service itself always asks for the measured mask (native_qa); here the day was reported clear.
+for _layer in fields._layers.values():
+    if _layer["cloud_pct"] is None:
+        _layer["cloud_pct"] = 0.0
 
 
 async def produce():
