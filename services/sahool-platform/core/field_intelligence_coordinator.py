@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
 from api.evidence_policy import current_index_age, valid_index_mean
+
 from core.agronomic_state_engine import (
     CanonicalFieldState,
     CropContext,
@@ -34,7 +35,6 @@ from core.agronomic_state_engine import (
     assess_economics,
     compose_field_state,
 )
-
 from shared.observation_time import canonical_observed_at
 
 

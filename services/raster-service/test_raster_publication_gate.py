@@ -157,19 +157,20 @@ def test_persistence_exception_leaves_nothing_readable(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("share", "cloud", "mask", "quality", "reasons"),
+    ("share", "cloud", "mask", "applied", "quality", "reasons"),
     [
-        (1.0, 0.0, None, 0.9, []),
-        (1.0, 30.0, "cdse-native-scl-datamask/3", 0.9, []),
-        (1.0, 30.0, None, 0.9, ["cloud_not_accounted_for"]),
-        (1.0, None, None, 0.9, ["cloud_not_accounted_for"]),
-        (0.59, 0.0, None, 0.9, ["valid_pixel_share_below_minimum"]),
-        (None, 0.0, None, 0.9, ["valid_pixel_share_not_measured"]),
-        (1.0, 0.0, None, 0.5, ["quality_score_below_minimum"]),
+        (1.0, 0.0, None, False, 0.9, []),
+        (1.0, 30.0, "cdse-native-scl-datamask/3", True, 0.9, []),
+        (1.0, 30.0, "cdse-native-scl-datamask/3", False, 0.9, ["cloud_not_accounted_for"]),
+        (1.0, 30.0, None, False, 0.9, ["cloud_not_accounted_for"]),
+        (1.0, None, None, False, 0.9, ["cloud_not_accounted_for"]),
+        (0.59, 0.0, None, False, 0.9, ["valid_pixel_share_below_minimum"]),
+        (None, 0.0, None, False, 0.9, ["valid_pixel_share_not_measured"]),
+        (1.0, 0.0, None, False, 0.5, ["quality_score_below_minimum"]),
     ],
 )
 def test_the_result_of_a_job_says_whether_its_image_is_approved(
-    tmp_path, share, cloud, mask, quality, reasons
+    tmp_path, share, cloud, mask, applied, quality, reasons
 ):
     """The platform kept the mean of an image that every other reader refused."""
     from raster_job_orchestration import run_processing
@@ -179,7 +180,7 @@ def test_the_result_of_a_job_says_whether_its_image_is_approved(
 
     def process(*args):
         stats, *rest = pixels(*args)
-        product = {"provenance": {"qa_mask_version": mask}}
+        product = {"provenance": {"qa_mask_version": mask}, "cloud_mask_applied": applied}
         measured = {
             "cloud_pct": cloud,
             "quality_score": quality,
