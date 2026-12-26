@@ -2033,7 +2033,7 @@
       "function": "devices_fleet_health",
       "method": "GET",
       "path": "/api/v1/devices/fleet-health",
-      "line": 345,
+      "line": 353,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/devices.py::GET /api/v1/devices/fleet-health::devices_fleet_health"
@@ -2043,7 +2043,7 @@
       "function": "list_telemetry",
       "method": "GET",
       "path": "/api/v1/devices/{device_id}/telemetry",
-      "line": 317,
+      "line": 325,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/devices.py::GET /api/v1/devices/{device_id}/telemetry::list_telemetry"
@@ -2053,7 +2053,7 @@
       "function": "list_devices",
       "method": "GET",
       "path": "/api/v1/devices",
-      "line": 186,
+      "line": 198,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/devices.py::GET /api/v1/devices::list_devices"
@@ -2063,7 +2063,7 @@
       "function": "ingest_telemetry",
       "method": "POST",
       "path": "/api/v1/devices/{device_id}/telemetry",
-      "line": 224,
+      "line": 232,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/devices.py::POST /api/v1/devices/{device_id}/telemetry::ingest_telemetry"

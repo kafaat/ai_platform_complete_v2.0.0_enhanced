@@ -58,11 +58,12 @@ describe('MapHub two-year historical imagery backfill UI', () => {
   it('normalizes RAW_IMAGERY_INDEX_ID to undefined on the backfill-refresh timeline fetch', () => {
     const handler = source.slice(source.indexOf('const refreshImageryTimeline'));
     const refreshDef = source.slice(
-      source.indexOf('const baseRefreshIndex'),
-      source.indexOf('const refreshImageryTimeline'),
+      source.indexOf('const datesIndex ='),
+      source.indexOf('const datesIndexRef'),
     );
-    expect(refreshDef).toContain('baseRefreshIndex !== RAW_IMAGERY_INDEX_ID');
+    expect(refreshDef).toContain('activeIndicator !== RAW_IMAGERY_INDEX_ID');
     expect(refreshDef).toContain(': undefined');
+    expect(handler).toContain('const refreshIndex = datesIndexRef.current;');
     expect(handler).toContain('fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true');
   });
 });

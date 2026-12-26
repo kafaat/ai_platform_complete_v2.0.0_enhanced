@@ -31,7 +31,8 @@ let backfills: Record<string, Answer>;
 let datesHeld: Record<string, () => void> | null;
 let runStatus: string;
 let polls: string[];
-let answers: Record<string, () => Promise<unknown>>;
+type DatesAsked = { index?: string } | undefined;
+let answers: Record<string, (params?: DatesAsked) => Promise<unknown>>;
 
 const pathOf = (fieldId: string, tail: string) => `/api/v1/fields/${fieldId}/${tail}`;
 const shownDates = () => screen.queryAllByTestId('imagery-timeline-items')
@@ -56,9 +57,9 @@ beforeEach(() => {
   sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
   sessionStorage.setItem(STORAGE_KEYS.accessToken, 'session');
   useAuthStore.setState({ user, tenantId: 'map-switch', token: 'session', isAuthenticated: true });
-  vi.spyOn(kongApi, 'get').mockImplementation(async path => {
+  vi.spyOn(kongApi, 'get').mockImplementation(async (path, config) => {
     if (path === '/api/v1/fields') return { data: FIELDS };
-    if (answers[path]) return { data: await answers[path]() };
+    if (answers[path]) return { data: await answers[path](config?.params as DatesAsked) };
     for (const [id, days] of Object.entries(DATES)) {
       if (path === pathOf(id, 'available-dates')) {
         if (datesHeld) await new Promise<void>(go => { datesHeld![id] = go; });
@@ -731,8 +732,139 @@ it('puts a device where it was installed, and one without a record at its field'
   await waitFor(() => expect(map.shown.deviceMarkers).toHaveLength(2));
   const [placed, refused] = map.shown.deviceMarkers as Record<string, unknown>[];
   expect(placed).toMatchObject({ id: 'placed', installed: true, lat: 15.123, lng: 44.321 });
-  expect(refused).toMatchObject({ id: 'refused', installed: false });
+  expect(refused).toMatchObject({ id: 'refused', installed: false, refused: true });
   expect([refused.lat, refused.lng]).not.toEqual([15.123, 44.321]);
   const asked = vi.mocked(kongApi.get).mock.calls.find(([path]) => path === '/api/v1/devices');
   expect(asked?.[1]).toEqual({ params: { include_installation: true } });
+});
+
+// The dates each layer has; every reading is kept, to be answered when the test says so.
+const layerDates = (days: Record<string, object[]>) => {
+  const held: Array<{ index?: string; answer: (dates?: object[]) => void }> = [];
+  const state = { hold: false, held };
+  answers[pathOf(A.field_id, 'available-dates')] = params => new Promise(done => {
+    const index = params?.index;
+    const answer = (dates = days[index ?? '']) => done({ dates });
+    if (state.hold) held.push({ index, answer });
+    else answer();
+  });
+  return state;
+};
+const layers = () => [...document.querySelectorAll('select')].find(list => list.querySelector('option[value="ndmi"]'))!;
+const showLayer = (id: string) => fireEvent.change(layers(), { target: { value: id } });
+const day = (date: string, more: object = {}) => ({ date, has_cog: false, scene_id: `scene-${date}`, ...more });
+
+it('a run that ends after a change of layer reads the dates of the layer shown', async () => {
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const days = { ndvi: [day('2026-03-01')], ndmi: [day('2026-04-01')] };
+  const dates = layerDates(days);
+  fireEvent.click(prepare());
+  dates.hold = true;
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  expect(dates.held.map(read => read.index)).toEqual(['ndvi', 'ndvi']);
+  const late = dates.held.splice(0);
+  dates.hold = false;
+  showLayer('ndmi');
+  await waitFor(() => expect(shownDates()).toEqual(['2026-04-01']));
+  days.ndmi = [day('2026-04-09')];
+  await act(async () => { late.forEach(read => read.answer()); });
+  await waitFor(() => expect(prepare()).toBeEnabled());
+  expect(shownDates()).toEqual(['2026-04-09']);
+});
+
+it('the dates of the last layer are not shown while those of the new one are read', async () => {
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const dates = layerDates({ ndvi: [day('2026-03-01')], ndmi: [day('2026-04-01')] });
+  fireEvent.click(prepare());
+  dates.hold = true;
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held.map(read => read.index)).toEqual(['ndvi', 'ndvi', 'ndmi', 'ndmi']));
+  await act(async () => { dates.held.slice(0, 2).forEach(read => read.answer()); });
+  await settle();
+  expect(shownDates()).toEqual([]);
+});
+
+it('an earlier reading of the dates does not replace a later one', async () => {
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  fireEvent.click(prepare());
+  const dates = layerDates({ ndmi: [day('2026-04-09')] });
+  dates.hold = true;
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  dates.hold = false;
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  await waitFor(() => expect(shownDates()).toEqual(['2026-04-09']));
+  await act(async () => { dates.held.forEach(read => read.answer([day('2026-04-01')])); });
+  await settle();
+  expect(shownDates()).toEqual(['2026-04-09']);
+});
+
+it('a change of layer takes the dates of the last one away at once, and keeps the chosen day', async () => {
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const chosen = DATES[A.field_id][0];
+  pick(chosen);
+  expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+  toastStore.getAll().forEach(toast => toastStore.remove(toast.id));
+  const dates = layerDates({ ndmi: [day(chosen, { has_cog: true, indices: ['ndmi'] })] });
+  dates.hold = true;
+  showLayer('ndmi');
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+  expect(shownDates()).toEqual([]);
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  // Nothing is said of a day before the new layer's dates are known.
+  expect(titles()).toBe('');
+  await act(async () => { dates.held.forEach(read => read.answer()); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  expect(titles()).toBe('');
+  expect(map.shown.imageryDate).toBe(chosen);
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+});
+
+it('says once that the chosen day is not prepared for the layer shown', async () => {
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const [chosen] = DATES[A.field_id];
+  layerDates({ ndvi: [day(chosen, { has_cog: true })], ndmi: [day(chosen)] });
+  pick(chosen);
+  await waitFor(() => expect(titles()).toBe('التاريخ غير مُجهَّز'));
+  toastStore.getAll().forEach(toast => toastStore.remove(toast.id));
+  showLayer('ndmi');
+  await waitFor(() => expect(titles()).toBe('التاريخ غير مُجهَّز'));
+  expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+});
+
+it.each([[403, 0], [500, 1]])('after a refusal (%s) of the devices, %s stay where they were read', async (status, left) => {
+  const read = [{ device_id: 'placed', field_id: A.field_id, type: 'actuator', name: 'صمّام', online: true,
+    last_seen_at: null, installation: { lat: 15.123, lon: 44.321, height_m: 2 } }];
+  answers['/api/v1/devices'] = async () => read;
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-devices'));
+  await waitFor(() => expect(map.shown.deviceMarkers).toHaveLength(1));
+  const refused = vi.fn(async () => { throw Object.assign(new Error('no'), { isAxiosError: true, response: { status } }); });
+  answers['/api/v1/devices'] = refused;
+  await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+  expect(refused).toHaveBeenCalled();
+  expect(map.shown.deviceMarkers).toHaveLength(left);
+});
+
+it('a run that ends under the raw image reads the dates of every layer', async () => {
+  await visit();
+  showLayer('truecolor');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  fireEvent.click(prepare());
+  const dates = layerDates({ '': [day('2026-03-01')] });
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  await waitFor(() => expect(shownDates()).toEqual(['2026-03-01']));
+  expect(dates.held).toEqual([]);
 });

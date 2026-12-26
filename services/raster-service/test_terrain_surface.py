@@ -525,3 +525,16 @@ def test_a_model_too_curved_for_straight_steps_gives_no_places():
     assert ta._lonlat_grid(wide, rasterio.crs.CRS.from_epsg(3857), surface) == {}
     near = rasterio.Affine(30, 0, 4_900_000, 0, -30, 1_680_000)
     assert ta._lonlat_grid(near, rasterio.crs.CRS.from_epsg(3857), surface)["lonlat"]
+
+
+@pytest.mark.parametrize("shape,block", [((40, 160), [1, 4]), ((160, 40), [4, 1])])
+def test_a_place_in_a_long_field_is_found_where_the_two_steps_differ(tmp_path, shape, block):
+    path, ring = model(tmp_path / "d.tif", 100 + 2.0 * np.indices(shape)[0])
+    surface = ask(path, ring)["surface"]
+    assert surface["block"] == block
+    row, col = shape[0] - 9, shape[1] - 7
+    with rasterio.open(path) as src:
+        x, y = src.transform * (col + 0.5, row + 0.5)
+        (lon,), (lat,) = transform(src.crs, "EPSG:4326", [x], [y])
+    expected = [(col + 0.5) / block[1] - 0.5, (row + 0.5) / block[0] - 0.5]
+    assert drawn_at(surface, lon, lat) == pytest.approx(expected, abs=0.02)

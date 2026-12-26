@@ -166,6 +166,20 @@ def _survey_boundary(raw: str | None):
         return None
 
 
+async def _boundaries(conn, rows, tenant_id: str) -> dict:
+    """The boundary of each field that has a device with a record: read once, not per device."""
+    wanted = {r["field_id"] for r in rows if r["installation"] not in (None, "null")} - {None}
+    if not wanted:
+        return {}
+    found = await conn.fetch(
+        "SELECT field_id, geometry::text AS geometry FROM fields"
+        " WHERE field_id = ANY($1::text[]) AND tenant_id = $2::uuid",
+        sorted(wanted),
+        tenant_id,
+    )
+    return {f["field_id"]: _survey_boundary(f["geometry"]) for f in found}
+
+
 def _installation(row, tenant_id: str, boundaries: dict) -> dict:
     """``refused`` tells a record that does not fit this field from a device without a record."""
     from shapely.geometry import Point
@@ -175,9 +189,7 @@ def _installation(row, tenant_id: str, boundaries: dict) -> dict:
     field_id = row["field_id"]
     point = _surveyed_point(row["installation"], tenant_id, field_id, row["device_id"])
     if point:
-        if field_id not in boundaries:
-            boundaries[field_id] = _survey_boundary(row["field_geometry"])
-        boundary = boundaries[field_id]
+        boundary = boundaries.get(field_id)
         if boundary is None or not boundary.covers(Point(point["lon"], point["lat"])):
             point = None
     return {"installation": point, "installation_refused": point is None}
@@ -194,17 +206,13 @@ async def list_devices(
             f"""SELECT device_id, name, type, field_id, status, last_seen_at, firmware_version,
                       (last_seen_at IS NOT NULL
                        AND last_seen_at > NOW() - make_interval(mins => $1)) AS online,
-                      CASE WHEN $2 THEN (metadata -> 'installation')::text END AS installation,
-                      CASE WHEN $2 AND metadata ? 'installation' THEN
-                          (SELECT f.geometry::text FROM fields f
-                            WHERE f.field_id = iot_devices.field_id
-                              AND f.tenant_id = iot_devices.tenant_id)
-                      END AS field_geometry
+                      CASE WHEN $2 THEN (metadata -> 'installation')::text END AS installation
                FROM iot_devices WHERE {ON_VISIBLE_DEVICE} ORDER BY type, name""",
             _DEVICE_ONLINE_WINDOW_MIN,
             include_installation,
         )
-    boundaries: dict = {}
+        tenant_id = str(user.tenant_id)
+        boundaries = await _boundaries(conn, rows, tenant_id) if include_installation else {}
     return [
         {
             "device_id": r["device_id"],
@@ -215,7 +223,7 @@ async def list_devices(
             "online": r["online"],
             "last_seen_at": r["last_seen_at"].isoformat() if r["last_seen_at"] else None,
             "firmware_version": r["firmware_version"],
-            **(_installation(r, str(user.tenant_id), boundaries) if include_installation else {}),
+            **(_installation(r, tenant_id, boundaries) if include_installation else {}),
         }
         for r in rows
     ]

@@ -90,6 +90,10 @@ describe('OverlayMarkers — وضع العلامات التراكبيّة (صد�
     const [mixed] = deviceGroups([{ ...at('6', 15.3, true), installed: true }, at('7', 15.3, true)]);
     expect(mixed.lines[1]).toBe('جهاز 7 · soil · متصل');
     expect(mixed.lines[2]).toContain('موضع تقريبي');
+    // ومن رُفض سجلّه لا يُعرَض كمن لا سجلّ له.
+    const [bad] = deviceGroups([{ ...at('8', 15.3, true), refused: true }]);
+    expect(bad.lines[0]).toBe('جهاز 8 · soil · متصل · سجلّ موقعه لا يطابق حقله');
+    expect(bad.lines[1]).toContain('موضع تقريبي');
   });
 
   it('(د) DeviceOverlay بمصفوفة فارغة ⇒ لا علامة', () => {

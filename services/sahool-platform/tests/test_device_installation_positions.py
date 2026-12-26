@@ -72,7 +72,17 @@ def device_rows(monkeypatch):
         installation=json.dumps(dict(SURVEY, private_notes="sensitive")),
         field_geometry=json.dumps(FIELD),
     )
-    conn = SimpleNamespace(fetch=AsyncMock(return_value=[row]))
+    conn = SimpleNamespace(rows=[row])
+
+    async def fetch(sql, *args):
+        if "FROM iot_devices" in sql:
+            return conn.rows
+        # What the fields table holds of the fields asked for.
+        fields = {r["field_id"]: r["field_geometry"] for r in conn.rows}
+        assert args[1] == T and "tenant_id = $2" in sql
+        return [{"field_id": f, "geometry": fields[f]} for f in args[0]]
+
+    conn.fetch = AsyncMock(side_effect=fetch)
 
     @asynccontextmanager
     async def tenant_connection(actor):
@@ -88,7 +98,7 @@ def test_scope_and_opt_in(device_rows):
     assert asyncio.run(devices.list_devices(user)) == [device]
     result = asyncio.run(devices.list_devices(user, include_installation=True))
     assert result == [dict(device, installation=POINT, installation_refused=False)]
-    sql, _, enabled = conn.fetch.await_args.args
+    sql, _, enabled = conn.fetch.await_args_list[-2].args
     assert devices.ON_VISIBLE_DEVICE in sql and enabled is True
 
 
@@ -119,6 +129,8 @@ def test_a_device_without_a_record_is_not_a_refused_one(device_rows, stored):
         {**FIELD, "coordinates": [[[44, 15], ["45", 15], *OUTER[2:]]]},
         {**FIELD, "coordinates": [[[44, 15], [181, 15], *OUTER[2:]]]},
         {**FIELD, "coordinates": [[[44, 15], [float("inf"), 15], *OUTER[2:]]]},
+        # A field over the date line, written with both signs, would be the rest of the globe.
+        {**FIELD, "coordinates": [[[-179, 15], [179, 15], [179, 16], [-179, 16], [-179, 15]]]},
         {"type": "MultiPolygon", "coordinates": [[OUTER, HOLE], [OTHER]]},
         {"type": "MultiPolygon", "coordinates": [[OUTER], []]},
         {"type": "MultiPolygon", "coordinates": [[OUTER], [HOLE]]},
@@ -148,7 +160,7 @@ def test_disjoint_parts_and_geometry_edits_are_observed_per_request(device_rows)
     second = dict(
         row, device_id="d2", installation=json.dumps(dict(SURVEY, device_id="d2", lon=46.5))
     )
-    conn.fetch.return_value = [row, second]
+    conn.rows = [row, second]
     result = asyncio.run(devices.list_devices(user, True))
     assert result == [
         dict(device, installation=POINT, installation_refused=False),
@@ -156,11 +168,12 @@ def test_disjoint_parts_and_geometry_edits_are_observed_per_request(device_rows)
             device, device_id="d2", installation=dict(POINT, lon=46.5), installation_refused=False
         ),
     ]
-    conn.fetch.assert_awaited_once()
+    # Two devices of one field: its boundary is asked for once.
+    assert [call.args[1] for call in conn.fetch.await_args_list[1:]] == [["f1"]]
     row["field_geometry"] = second["field_geometry"] = json.dumps(dict(FIELD, coordinates=[OTHER]))
     changed = asyncio.run(devices.list_devices(user, True))
     assert changed[0]["installation"] is None and changed[1] == result[1]
-    assert conn.fetch.await_count == 2
+    assert conn.fetch.await_count == 4
 
 
 def test_each_device_is_judged_by_its_own_field(device_rows):
@@ -168,6 +181,6 @@ def test_each_device_is_judged_by_its_own_field(device_rows):
     other = dict(row, device_id="d2", field_id="f2")
     other["installation"] = json.dumps(dict(SURVEY, device_id="d2", field_id="f2"))
     other["field_geometry"] = json.dumps(dict(FIELD, coordinates=[OTHER]))
-    conn.fetch.return_value = [row, other]
+    conn.rows = [row, other]
     result = asyncio.run(devices.list_devices(user, True))
     assert [r["installation"] for r in result] == [POINT, None]

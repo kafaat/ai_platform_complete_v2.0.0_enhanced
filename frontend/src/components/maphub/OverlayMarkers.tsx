@@ -27,6 +27,8 @@ export interface DeviceMarker {
   online: boolean;
   /** الموضع من سجلّ التركيب، لا نقطة الحقل. */
   installed?: boolean;
+  /** له سجلّ تركيب لا يطابق حقله أو حدوده، فلم يُؤخَذ به. */
+  refused?: boolean;
 }
 
 export interface WeatherMarker {
@@ -90,7 +92,7 @@ export function deviceGroups(markers: DeviceMarker[]) {
     count: devices.length,
     online: devices.every((d) => d.online),
     lines: [
-      ...devices.map((d) => `${d.name} · ${d.dtype} · ${onlineAr(d.online)}${d.installed ? ' · موقع التركيب المسجّل' : ''}`),
+      ...devices.map((d) => `${d.name} · ${d.dtype} · ${onlineAr(d.online)}${d.installed ? ' · موقع التركيب المسجّل' : d.refused ? ' · سجلّ موقعه لا يطابق حقله' : ''}`),
       ...(devices.every((d) => d.installed) ? [] : ['موضع تقريبي: نقطة الحقل لا موقع الجهاز']),
     ],
   }));

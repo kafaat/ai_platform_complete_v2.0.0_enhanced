@@ -540,6 +540,7 @@ function MapHubCore() {
   // عميل-فقط: التصدير يقرأ الحالة الحاليّة، والاستيراد يستدعي الـsetters القائمة.
   const projectInputRef = useRef<HTMLInputElement>(null);
   const imageryRefreshKeyRef = useRef<string>('');
+  const unpreparedNoticeDueRef = useRef(false);
   // الحقل المعروض الآن (null بعد تفكيك المكوّن): ردٌّ متأخّر لحقلٍ آخر لا يكتب فوق حالته.
   const shownFieldRef = useRef<string | null>(null);
   // Every run followed for one person on this page holds the same token. Leaving the page or the
@@ -625,10 +626,25 @@ function MapHubCore() {
   // لا يُعرَض له ولا يُجهَّز ولا يُسترجَع عليه.
   const shownFor = JSON.stringify([fieldId, tenantId, drawingOwnerScope]);
   const [dataFor, setDataFor] = useState(shownFor);
-  if (dataFor !== shownFor) {
-    setDataFor(shownFor);
+  // The dates are those of one layer: another layer's are cleared with it, the chosen day is kept.
+  // FINDING-006: نمرّر المؤشّر النشط كي يقصر الخادم التواريخ على ما له COG لهذا
+  // المؤشّر تحديداً — فلا يُعرَض تاريخ «جاهز» لمؤشّر آخر فتظهر بلاطة شفّافة عند اختياره.
+  const datesIndex = activeIndicator && activeIndicator !== RAW_IMAGERY_INDEX_ID ? activeIndicator : undefined;
+  const datesIndexRef = useRef(datesIndex);
+  datesIndexRef.current = datesIndex;
+  const [datesOf, setDatesOf] = useState(datesIndex);
+  const [datesRead, setDatesRead] = useState(false);
+  // An answer asked for earlier never replaces one asked for later.
+  const datesAskedRef = useRef(0);
+  const datesShownRef = useRef(0);
+  if (dataFor !== shownFor || datesOf !== datesIndex) {
+    setDatesOf(datesIndex);
+    setDatesRead(false);
     setAvailableImageryDates([]);
     setTimelineImageryDates([]);
+  }
+  if (dataFor !== shownFor) {
+    setDataFor(shownFor);
     setSelectedImageryDate('latest');
     setCompareRightDate('latest');
     setGeometryHistory([]);
@@ -641,9 +657,8 @@ function MapHubCore() {
     // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
     if (!fieldId || mode !== '2d') return;
     let cancelled = false;
-    // FINDING-006: نمرّر المؤشّر النشط كي يقصر الخادم التواريخ على ما له COG لهذا
-    // المؤشّر تحديداً — فلا يُعرَض تاريخ «جاهز» لمؤشّر آخر فتظهر بلاطة شفّافة عند اختياره.
-    const idx = activeIndicator && activeIndicator !== RAW_IMAGERY_INDEX_ID ? activeIndicator : undefined;
+    const idx = datesIndex;
+    const asked = ++datesAskedRef.current;
     Promise.all([
       fetchFieldImageryAvailableDates(fieldId, idx, 240),
       // TIMELINE-PROVIDER-DATES (طلب المستخدم 2026-07-12): شريط الصور التاريخيّ يعرض
@@ -652,7 +667,8 @@ function MapHubCore() {
       fetchFieldImageryAvailableDates(fieldId, idx, 240, { includeProvider: true, months: timelineMonths }),
     ])
       .then(([dates, allDates]) => {
-        if (cancelled) return;
+        if (cancelled || asked < datesShownRef.current) return;
+        datesShownRef.current = asked;
         // تصفية دفاعيّة على العميل أيضاً: أبقِ التواريخ التي تملك المؤشّر النشط فعليّاً
         // (أو التي لا تحمل قائمة indices — لا نُخفي بلا دليل من الخادم).
         const filtered = idx
@@ -662,19 +678,20 @@ function MapHubCore() {
         const timelineSorted = [...(allDates.length ? allDates : filtered)].sort((a, b) => b.date.localeCompare(a.date));
         setAvailableImageryDates(sorted);
         setTimelineImageryDates(timelineSorted);
+        setDatesRead(true);
         setSelectedImageryDate((prev) => {
           if (prev === 'latest') return prev;
           return timelineSorted.some((d) => d.date === prev) ? prev : 'latest';
         });
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!cancelled && asked > datesShownRef.current) {
           setAvailableImageryDates([]);
           setTimelineImageryDates([]);
         }
       });
     return () => { cancelled = true; };
-  }, [fieldId, mode, activeIndicator, timelineMonths, tenantId, drawingOwnerScope]);
+  }, [fieldId, mode, datesIndex, timelineMonths, tenantId, drawingOwnerScope]);
 
   // V8-05 PR2 — الثابت (invariant): اختيار المؤشّر/التاريخ **بلا أثر جانبيّ**. لا معالجة
   // تُطلَق من الاختيار إطلاقاً (لا «latest» ولا تاريخ محدَّد). التصيير يأتي من COG جاهز
@@ -683,10 +700,14 @@ function MapHubCore() {
   useEffect(() => {
     if (!fieldId || !activeIndicator || mode !== '2d') return;
     const key = `${tenantId ?? UNAUTH_TENANT_KEY}:${fieldId}:${activeIndicator}:${selectedImageryDate}`;
-    if (imageryRefreshKeyRef.current === key) return;
-    imageryRefreshKeyRef.current = key;
-    setImageryTs(Date.now()); // كسر الكاش/تبديل الطبقة فقط — لا شبكة، لا معالجة.
-    if (selectedImageryDate !== 'latest') {
+    if (imageryRefreshKeyRef.current !== key) {
+      imageryRefreshKeyRef.current = key;
+      unpreparedNoticeDueRef.current = selectedImageryDate !== 'latest';
+      setImageryTs(Date.now()); // كسر الكاش/تبديل الطبقة فقط — لا شبكة، لا معالجة.
+    }
+    // Said once per choice, and by the dates of the layer shown: not before they are read.
+    if (unpreparedNoticeDueRef.current && datesRead) {
+      unpreparedNoticeDueRef.current = false;
       const readyOption = availableImageryDates.find((d) => d.date === selectedImageryDate);
       if (!readyOption?.has_cog) {
         toastStore.add(
@@ -696,7 +717,7 @@ function MapHubCore() {
         );
       }
     }
-  }, [fieldId, activeIndicator, mode, tenantId, selectedImageryDate, availableImageryDates]);
+  }, [fieldId, activeIndicator, mode, tenantId, selectedImageryDate, availableImageryDates, datesRead]);
 
   useEffect(() => {
     if (!fieldId) {
@@ -1007,19 +1028,19 @@ function MapHubCore() {
       // اكتمال العامل، حتى يرى المستخدم تواريخ الـbackfill دون refresh يدوي.
       const isAsync = (result as { mode?: string })?.mode === 'async';
       const runId = Number((result as { run_id?: number })?.run_id ?? 0);
-      // يجب أن يطابق منطق التحميل الأوّليّ (سطر ~486): طبقة الصورة الخام (truecolor)
-      // لا تملك COG مخزّناً، فتمرير معرّفها يُصفّي التواريخ على مؤشّر غير موجود ⇒
-      // شريط زمنيّ فارغ بعد الـbackfill. نُحوّله إلى undefined فيُجلَب كامل المحور.
-      const baseRefreshIndex = activeIndicator ?? indices[0];
-      const refreshIndex =
-        baseRefreshIndex && baseRefreshIndex !== RAW_IMAGERY_INDEX_ID ? baseRefreshIndex : undefined;
       const refreshImageryTimeline = async () => {
+        // The layer on screen now, not the one shown when the run was asked for.
+        const refreshIndex = datesIndexRef.current;
+        const asked = ++datesAskedRef.current;
         const [dates, allDates] = await Promise.all([
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240).catch(() => [] as FieldImageryDateOption[]),
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true, months }).catch(() => [] as FieldImageryDateOption[]),
         ]);
-        if (ended() || !stillShown()) return;
+        if (ended() || !stillShown() || datesIndexRef.current !== refreshIndex) return;
+        if (asked < datesShownRef.current) return;
+        if (dates.length > 0 || allDates.length > 0) datesShownRef.current = asked;
         if (Array.isArray(dates) && dates.length > 0) {
+          setDatesRead(true);
           setAvailableImageryDates([...dates].sort((a, b) => b.date.localeCompare(a.date)));
         }
         if (Array.isArray(allDates) && allDates.length > 0) {
@@ -1303,6 +1324,9 @@ function MapHubCore() {
   // طلبات؛ مفعّل دائماً ويُعاد الاستخدام من الكاش). نُظهرها فقط حين التبديل مفعّل.
   const alertsQ = useAlerts({ status: 'active' });
   const devicesQ = useDevices(true);
+  // Access taken away while the page is open: what was read before is no longer shown.
+  const devicesDenied = [401, 403].includes(asApiError(devicesQ.error).response?.status ?? 0);
+  const devices = devicesDenied ? undefined : devicesQ.data;
   const equipmentQ = useEquipment();
   const tasksQ = useTasks();
 
@@ -1344,7 +1368,7 @@ function MapHubCore() {
   // علامات الأجهزة: عند موقع التركيب المسجَّل إن قبله الخادم، وإلّا عند النقطة الممثِّلة
   // لحقل الجهاز. جهاز بلا أيٍّ منهما غير قابل للعرض ⇒ يُحتسَب، لا تُختلَق إحداثيّة.
   const { deviceMarkers, devicesUnplaceable } = useMemo(() => {
-    const list = devicesQ.data ?? [];
+    const list = devices ?? [];
     const markers: DeviceMarker[] = [];
     let unplaceable = 0;
     for (const d of list) {
@@ -1354,6 +1378,7 @@ function MapHubCore() {
       markers.push({
         id: d.device_id,
         installed: !!at,
+        refused: !!d.installation_refused,
         lat: pt[0], lng: pt[1],
         name: d.name,
         dtype: d.type,
@@ -1361,7 +1386,7 @@ function MapHubCore() {
       });
     }
     return { deviceMarkers: markers, devicesUnplaceable: unplaceable };
-  }, [devicesQ.data, fieldPointById]);
+  }, [devices, fieldPointById]);
 
 
   // طبقات تشغيلية على نفس الخريطة: المعدّات/المهام/المحوري. لا تُختلق إحداثيات؛
@@ -2691,7 +2716,7 @@ function MapHubCore() {
                   elevationM={detailQ.data?.elevation_m ?? null}
                   slopePct={detailQ.data?.slope_pct ?? null}
                   aspect={detailQ.data?.aspect ?? null}
-                  devices={devicesQ.data}
+                  devices={devices}
                 />
               </Suspense>
             ) : compare ? (
