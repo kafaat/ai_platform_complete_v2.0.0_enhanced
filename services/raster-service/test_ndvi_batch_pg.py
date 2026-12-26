@@ -174,6 +174,22 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await insert("asked", 0.7, age=0, cloud=100, mask="sentinel2_scl/1", applied=False)
             await compare("clean", 0.5, age=1)
             await conn.execute("DELETE FROM raster_assets WHERE scene_id='asked'")
+            # The word true is no receipt that a mask was applied, nor is a one.
+            for word in ("true", "TRUE", 1):
+                await insert("word", 0.7, age=0, cloud=1, mask="sentinel2_scl/1", applied=word)
+                await compare("clean", 0.5, age=1)
+                await conn.execute("DELETE FROM raster_assets WHERE scene_id='word'")
+            # Nor is a sentence about the share the measurement itself.
+            for share in ('{"valid_pixel_ratio": 1.0}', "null", None, [1.0]):
+                await insert("sentence", 0.7, age=0)
+                await conn.execute(
+                    "UPDATE raster_assets SET provenance=$1::jsonb WHERE scene_id='sentence' "
+                    "AND field_id=$2",
+                    json.dumps({"field_coverage": share}),
+                    fid,
+                )
+                await compare("clean", 0.5, age=1)
+                await conn.execute("DELETE FROM raster_assets WHERE scene_id='sentence'")
             # Nothing says whether there was cloud; then a scene that covers half of the field.
             await insert("silent", 0.7, age=0, cloud=None)
             await compare("clean", 0.5, age=1)
@@ -706,8 +722,22 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
     import test_replaced_image as replaced
 
     async def steps(conn, add, field, neighbour):
+        async def receipt(applied):
+            assert "UPDATE 1" == await conn.execute(
+                """UPDATE raster_assets SET provenance=
+                jsonb_set(provenance,'{stats,cloud_mask_applied}',$2::jsonb)
+                WHERE field_id=$1 AND cog_uri=$3""",
+                field,
+                json.dumps(applied),
+                newest.as_uri(),
+            )
+
         await add(field, replaced.DAY, 0.4, "replaced")
         newest = await add(field, replaced.DAY, 0.6, "newest", ndvi_revision.SIGNED_NATIVE)
+        await replaced.healthy(field, 0.6)
+        await receipt("true")  # the word is no receipt: the signed image is not taken
+        await replaced.healthy(field, 0.4)
+        await receipt(True)
         await replaced.healthy(field, 0.6)
         replaced.spoil(newest, how)
         await replaced.check(field, neighbour, how)

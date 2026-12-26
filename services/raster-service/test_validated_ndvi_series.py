@@ -574,6 +574,16 @@ def test_a_discovered_past_still_names_its_gap_and_the_present_is_refused(series
         assert get(dates=dates).status_code == 503, "the present"
 
 
+def test_the_days_before_today_are_a_past_and_those_before_tomorrow_are_not(series):
+    image, get, day = series
+    image(5, 0.5)
+    image(1, "bad")
+    yesterday = get(before=day(0)).json()
+    assert [p["mean"] for p in yesterday["points"]] == [0.5]
+    assert yesterday["unreadable_dates"] == [day(1)]
+    assert get(before=day(-1)).status_code == 503, "today is still open"
+
+
 def test_dates_that_name_no_day_are_a_discovery_throughout(series):
     image, get, day = series
     image(1, -9999)

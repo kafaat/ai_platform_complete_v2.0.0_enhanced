@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 from shared.storage.s3_endpoint_security import (
     EndpointPolicyError,
@@ -102,6 +103,11 @@ def gdal_configure() -> None:
     # تحسين القراءة الجزئيّة من /vsis3 (لا فهرسة دليل عند الفتح).
     os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "EMPTY_DIR"
     os.environ["CPL_VSIL_CURL_ALLOWED_EXTENSIONS"] = ".tif"
+    # GDAL remembers what it read of an object, and also that it could not read it: after one failed
+    # answer of the store the image stayed unreadable until the process ended. Every open asks again.
+    prefix, asked = f"/vsis3/{S3_BUCKET}/", os.environ.get("CPL_VSIL_CURL_NON_CACHED", "")
+    if prefix not in asked.split(":"):
+        os.environ["CPL_VSIL_CURL_NON_CACHED"] = f"{asked}:{prefix}".lstrip(":")
 
 
 # R9: بلا مهلة، قراءة GDAL HTTP (/vsicurl · /vsis3) من COG بطيء تنتظر بلا حدّ وتحبس خيطاً.
@@ -122,6 +128,32 @@ def gdal_http_defaults() -> None:
 
 class ObjectStoreUploadError(RuntimeError):
     """رفع COG إلى S3 المُهيّأة فشل — fail-closed (لا تدهور صامت إلى file://)."""
+
+
+#: The file name of an NDVI image. Figures prepared from it are given out by this name without
+#: opening it again (``layer_lookup.stored_object_key``), so it must never come to mean another image.
+WRITTEN_ONCE = re.compile(r"ndvi_[0-9a-f]{8}\.tif")
+
+
+def _write_once(client, local_path: str, key: str) -> None:
+    """Store an image under a name nobody has used; the store itself decides, in one step."""
+    try:
+        with open(local_path, "rb") as body:
+            client.put_object(Bucket=S3_BUCKET, Key=key, Body=body, IfNoneMatch="*")
+    except Exception as exc:  # noqa: BLE001 — botocore's ClientError, imported only with boto3
+        status = (getattr(exc, "response", None) or {}).get("ResponseMetadata", {})
+        status = status.get("HTTPStatusCode")
+        if status in (400, 501):
+            raise ObjectStoreUploadError(
+                f"the store answered {status} to a write that must not replace anything; "
+                f"NDVI images need a store that supports If-None-Match on PutObject ({exc})"
+            ) from exc
+        if status != 412:
+            raise
+        # boto3 repeats a request whose answer was lost, and then finds its own first one.
+        with open(local_path, "rb") as body:
+            if client.get_object(Bucket=S3_BUCKET, Key=key)["Body"].read() != body.read():
+                raise ObjectStoreUploadError("this name already holds another image") from exc
 
 
 def upload_cog(local_path: str, key: str) -> str:
@@ -170,7 +202,10 @@ def upload_cog(local_path: str, key: str) -> str:
                 client.create_bucket(Bucket=S3_BUCKET)
             except Exception as _ce:  # noqa: BLE001 — قد يكون موجوداً (سباق) أو لا صلاحية
                 logger.warning("create_bucket(%s) failed (continuing): %s", S3_BUCKET, _ce)
-        client.upload_file(local_path, S3_BUCKET, key)
+        if WRITTEN_ONCE.fullmatch(key.rpartition("/")[2]):
+            _write_once(client, local_path, key)
+        else:
+            client.upload_file(local_path, S3_BUCKET, key)
         return f"s3://{S3_BUCKET}/{key}"
     except Exception as _e:  # noqa: BLE001 — نقرّر حسب سياسة fail-closed أدناه
         if _allow_file_fallback():

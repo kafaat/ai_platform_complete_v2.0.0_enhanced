@@ -179,21 +179,22 @@ def _is_field_product(layer, index, grid, tenant):
 def stored_object_key(layer, index, date, grid, tenant):
     """The same for an image this service put into its own bucket, without asking the store.
 
-    Such a name is drawn for one image and never written again (``cog_uid`` in
-    ``raster_pixel_processing``), so the row says which image it is. An object somebody replaces by
-    hand under its old name is not noticed.
+    Such a name is drawn for one image (``cog_uid`` in ``raster_pixel_processing``) and this service
+    cannot write it twice (``object_store._write_once``), so the row says which image it is. An object
+    somebody else replaces or deletes by hand is not noticed here.
     """
     import hashlib
     import json
-    import re
 
     import object_store
 
     if not (_is_field_product(layer, index, grid, tenant) and object_store.S3_BUCKET):
         return None
-    name = f"s3://{object_store.S3_BUCKET}/{layer['field_id']}/ndvi_"
+    folder = f"s3://{object_store.S3_BUCKET}/{layer['field_id']}/"
     uri = layer["cog_url"]
-    if not (uri.startswith(name) and re.fullmatch(r"[0-9a-f]{8}\.tif", uri[len(name) :])):
+    if not (
+        uri.startswith(folder) and object_store.WRITTEN_ONCE.fullmatch(uri.removeprefix(folder))
+    ):
         return None
     try:
         descriptor = json.dumps([layer, date, grid], sort_keys=True, allow_nan=False)

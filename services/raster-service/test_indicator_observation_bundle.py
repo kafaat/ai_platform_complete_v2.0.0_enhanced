@@ -199,6 +199,7 @@ CLEAR = {
     "quality_score": 0.95,
     "cloud_pct": 5.0,
     "qa_mask_version": "sentinel2_scl/1",
+    "cloud_mask_applied": True,
     "valid_pixel_ratio": 0.7,
     "field_coverage": {"valid_pixel_ratio": 0.97},
 }
@@ -246,6 +247,8 @@ async def test_clear_values_are_served_with_sufficient_evidence(monkeypatch):
         ({"cloud_pct": 0.0, "qa_mask_version": None}, None),
         ({"qa_mask_version": None}, "cloud_not_accounted_for"),
         ({"cloud_pct": None, "qa_mask_version": None}, "cloud_not_accounted_for"),
+        ({"cloud_mask_applied": False}, "cloud_not_accounted_for"),
+        ({"cloud_mask_applied": "true"}, "cloud_not_accounted_for"),
         ({"field_coverage": None}, "valid_pixel_share_not_measured"),
         ({"field_coverage": None, "valid_pixel_ratio": 1.0}, "valid_pixel_share_not_measured"),
         ({"field_coverage": {"valid_pixel_ratio": 0.6}}, None),

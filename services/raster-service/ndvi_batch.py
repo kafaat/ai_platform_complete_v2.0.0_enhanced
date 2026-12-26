@@ -44,8 +44,9 @@ SELECT DISTINCT ON (o.fid, a.acquisition_date)
     o.fid, o.owned, a.acquisition_date, a.scene_id, a.cog_uri,
     a.valid_pixel_ratio, a.coverage_ratio, a.cloud_pct,
     a.geometry_revision, a.field_geometry_hash, a.algorithm_version,
-    a.provenance ->> 'field_coverage' AS field_coverage,
-    CASE WHEN a.provenance #>> '{stats,cloud_mask_applied}' = 'true'
+    CASE WHEN jsonb_typeof(a.provenance -> 'field_coverage') = 'object'
+         THEN a.provenance ->> 'field_coverage' END AS field_coverage,
+    CASE WHEN a.provenance #> '{stats,cloud_mask_applied}' = 'true'::jsonb
          THEN a.qa_mask_version END AS qa_mask_version
 FROM owners o
 LEFT JOIN raster_assets a

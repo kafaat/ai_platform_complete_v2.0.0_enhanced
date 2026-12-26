@@ -149,6 +149,27 @@ def test_an_older_radar_image_does_not_stand_in_for_an_unreadable_newer_one(
         assert answer["unavailable"] == {"rvi": "raster_image_unreadable"}
 
 
+@pytest.mark.parametrize("undated", ["rvi", "sar"])
+def test_a_radar_image_without_a_day_is_the_oldest(monkeypatch, tmp_path, undated):
+    """No reader hands one over today. If one did, it could not pass for the latest."""
+    import object_store
+
+    _sar_cog(tmp_path / "sar.tif", VV, VH, ("linear", "linear"))
+
+    async def resolved(field, index, date, **_):
+        layer = {"cog_url": (tmp_path / f"{index}.tif").as_uri()}  # there is no rvi.tif
+        return layer if index == undated else layer | {"acquisition_date": "2026-01-03"}
+
+    monkeypatch.setattr(layer_lookup, "resolve_field_layer", resolved)
+    asked = dict(layers={}, field_layers={}, tenant_getter=lambda: "t", logger=logging.getLogger())
+    mean = layer_lookup.rvi_from_sar_cog("f", "latest", object_store_module=object_store, **asked)
+    if undated == "rvi":
+        assert asyncio.run(mean) == pytest.approx(EXPECTED, abs=1e-4)
+    else:
+        with pytest.raises(layer_lookup.CogReadFailure):
+            asyncio.run(mean)
+
+
 @pytest.mark.parametrize("stored", [True, False])
 def test_the_radar_index_is_read_before_the_radar_image(monkeypatch, tmp_path, stored):
     answer = _radar_day(
