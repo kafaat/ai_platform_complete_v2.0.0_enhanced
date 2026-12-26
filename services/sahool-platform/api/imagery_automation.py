@@ -1020,6 +1020,13 @@ class ImageryAutomation:
                             had = row[f"last_{index}_date"]
                             if revision is None or revision != row["revision"]:
                                 continue
+                            # Nor is the answer newer than it: a day does not order two
+                            # computations of that day. The next pass asks again.
+                            if any(
+                                row[c] != before[c]
+                                for c in (f"last_{index}_mean", f"last_{index}_date")
+                            ):
+                                continue
                             if had is not None and (
                                 (day < had and not (index == "ndvi" and asked_about))
                                 or (day == had and mean == row[f"last_{index}_mean"])

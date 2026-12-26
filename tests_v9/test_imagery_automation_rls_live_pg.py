@@ -727,11 +727,42 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         assert (await stored())[:2] == (0.8, ago(1))
         ndvi[ago(1)] = point(0.8)
 
+        # Same-day recomputations that completed while a worker was asking raster must win.
+        # The answer's acquisition day cannot order two revisions of the same day's value.
+        ndvi[ago(1)] = point(0.7)
+        shown["ndmi"] = image(0.1, ago(11))
+        shown["msi"] = image(0.5, ago(9), index="msi")
+        async with admin.transaction():
+            await admin.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"imagery-means:{_TENANT_A}:{field_id}",
+            )
+            waiting = asyncio.create_task(scan())
+            for _ in range(200):
+                if await admin.fetchval(
+                    "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted"
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("the second worker did not wait")
+            await admin.execute(
+                f"UPDATE {_TABLE} SET last_ndvi_mean=0.82, last_ndmi_mean=0.22,"
+                " last_msi_mean=0.72 WHERE field_id=$1",
+                field_id,
+            )
+        assert await waiting == 0
+        assert await stored() == (0.82, ago(1), 0.22, ago(11), 0.72, ago(9))
+        # Restore the currently approved answer before exercising the boundary race.
+        ndvi[ago(1)] = point(0.82)
+        shown["ndmi"] = image(0.22, ago(11))
+        shown["msi"] = image(0.72, ago(9), index="msi")
+
         # A newer boundary: raster's value of the earlier one is not of this field any more.
         await admin.execute(history, _TENANT_A, field_id, 2, polygon)
         ndvi[ago(0)] = point(0.9)
         assert await scan() == 0
-        assert (await stored())[:2] == (0.8, ago(1))
+        assert (await stored())[:2] == (0.82, ago(1))
     finally:
         if pool is not None:
             await pool.close()
