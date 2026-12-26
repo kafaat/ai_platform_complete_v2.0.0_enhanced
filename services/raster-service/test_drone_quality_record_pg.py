@@ -330,7 +330,8 @@ def test_a_reviewed_inspection_makes_one_drone_image_evidence_for_every_reader(f
         f"drone-quality-record/{record}"
     )
 
-    # Withdrawn by its reviewer: the very next read refuses it, whatever a worker has in memory.
+    # Withdrawn by its reviewer: the very next read refuses it.
+    # TEST_ONLY: that holds whatever a worker still has in memory.
     assert farm.follow(record, "withdrawal").status_code == 201
     _reason(farm, "drone_quality_record_withdrawn", index=index)
 

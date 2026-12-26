@@ -6,7 +6,8 @@ for the lab, reviews it (``drone_quality_events``, v336). Such a record replaces
 mask and nothing else: the share of the field is raster's own measurement and keeps its 60 %.
 
 The verdict is asked of the database on every read, so that a withdrawal takes effect at once, and
-is never kept with the layer in memory. Not being able to ask is a refusal with its own reason.
+is never kept with the layer in memory (DOC_ONLY: that cache is of layers, not of verdicts). Not
+being able to ask is a refusal with its own reason.
 The pixels are read after the verdict, so every reader then asks whether the file is still the one
 that was hashed (:func:`after_read`).
 """
