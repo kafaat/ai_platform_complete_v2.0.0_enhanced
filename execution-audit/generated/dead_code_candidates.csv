@@ -103,7 +103,6 @@ medium,raster-service,function,classify_soil_texture,services/raster-service/soi
 medium,raster-service,function,encode_terrain_rgb,services/raster-service/terrain_source_registry.py,224,0,review_before_delete,False,False,False
 medium,raster-service,function,decode_terrain_rgb,services/raster-service/terrain_source_registry.py,234,0,review_before_delete,False,False,False
 medium,raster-service,function,terrain_rgb_metadata,services/raster-service/terrain_source_registry.py,239,0,review_before_delete,False,False,False
-medium,raster-service,class,Review,services/raster-service/test_geo_review.py,19,0,review_before_delete,False,False,False
 medium,raster-service,function,fetch_wapor_mapsets,services/raster-service/wapor_worldcereal.py,46,0,review_before_delete,False,False,False
 medium,sahool-platform,class,AgroZone,services/sahool-platform/api/agro_climate_zones.py,26,0,review_before_delete,False,False,False
 medium,sahool-platform,function,consume_phenology_state,services/sahool-platform/api/agronomic_state_consumers.py,55,0,review_before_delete,False,False,False

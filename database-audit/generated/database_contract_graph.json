@@ -315,6 +315,7 @@
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
       "v335_as_applied_run_openings.sql",
+      "v336_drone_quality_records.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -2639,6 +2640,15 @@
       "name": "tenant_isolation",
       "source": "v332_harvest_outcome_links.sql",
       "table": "harvest_outcome_links"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 109,
+      "name": "tenant_isolation",
+      "source": "v336_drone_quality_records.sql",
+      "table": "drone_quality_events"
     }
   ],
   "policy_declarations": [
@@ -4954,6 +4964,15 @@
       "name": "tenant_isolation",
       "source": "v332_harvest_outcome_links.sql",
       "table": "harvest_outcome_links"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 109,
+      "name": "tenant_isolation",
+      "source": "v336_drone_quality_records.sql",
+      "table": "drone_quality_events"
     }
   ],
   "policy_history": [
@@ -9393,6 +9412,24 @@
     },
     {
       "action": "drop",
+      "in_manifest_projection": true,
+      "line": 108,
+      "name": "tenant_isolation",
+      "source": "v336_drone_quality_records.sql",
+      "table": "drone_quality_events"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 109,
+      "name": "tenant_isolation",
+      "source": "v336_drone_quality_records.sql",
+      "table": "drone_quality_events"
+    },
+    {
+      "action": "drop",
       "in_manifest_projection": false,
       "line": 15,
       "name": "sc_farm_scope",
@@ -9638,6 +9675,7 @@
       "v332_harvest_outcome_links.sql",
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
+      "v336_drone_quality_records.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9647,6 +9685,7 @@
       "v307_r27_owner_write_functions.down.sql",
       "v310_staging_ownership_sync.down.sql",
       "v320_corrective_findings_assets_as_built.down.sql",
+      "v336_drone_quality_records.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -9699,6 +9738,7 @@
       "v333_harvest_farm_snapshot.down.sql",
       "v334_as_applied_evidence_append_only.down.sql",
       "v335_as_applied_run_openings.down.sql",
+      "v336_drone_quality_records.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10024,6 +10064,7 @@
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
       "v335_as_applied_run_openings.sql",
+      "v336_drone_quality_records.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10161,6 +10202,7 @@
       "v330_season_learning_refresh.sql",
       "v332_harvest_outcome_links.sql",
       "v334_as_applied_evidence_append_only.sql",
+      "v336_drone_quality_records.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -10188,26 +10230,27 @@
       "v332_harvest_outcome_links.down.sql",
       "v333_harvest_farm_snapshot.down.sql",
       "v335_as_applied_run_openings.down.sql",
+      "v336_drone_quality_records.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 315,
+    "manifest_entries": 316,
     "manifest_missing_count": 0,
-    "policies": 257,
-    "policy_declarations": 257,
+    "policies": 258,
+    "policy_declarations": 258,
     "production_certified": false,
-    "rls_enabled": 249,
-    "rls_forced": 232,
+    "rls_enabled": 250,
+    "rls_forced": 233,
     "runtime_verified": false,
-    "sql_files": 365,
-    "surviving_policies": 250,
-    "tables": 380,
+    "sql_files": 367,
+    "surviving_policies": 251,
+    "tables": 381,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 138,
-    "tenant_tables": 363,
+    "tenant_tables": 364,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -10597,6 +10640,15 @@
       "name": "tenant_isolation",
       "source": "v230_drawing_features.sql",
       "table": "drawing_features"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 109,
+      "name": "tenant_isolation",
+      "source": "v336_drone_quality_records.sql",
+      "table": "drone_quality_events"
     },
     {
       "has_using": true,
@@ -14727,6 +14779,40 @@
     },
     {
       "code_readers": [
+        "services/raster-service/drone_quality.py",
+        "services/raster-service/routers/drone_quality_records.py",
+        "services/raster-service/test_drone_quality_record_pg.py"
+      ],
+      "code_writers": [
+        "services/raster-service/routers/drone_quality_records.py",
+        "services/raster-service/test_drone_quality_record_pg.py"
+      ],
+      "created_in": "v336_drone_quality_records.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 313,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "drone_quality_events",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 38,
+          "source": "v336_drone_quality_records.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
+      "code_readers": [
         "services/decision-service/tests/test_migration_034_pg16.py",
         "services/sahool-platform/api/routers/edge.py",
         "services/scout-ingest-service/detection_link_api.py"
@@ -16276,13 +16362,17 @@
     {
       "code_readers": [
         "services/raster-service/db_persist.py",
+        "services/raster-service/drone_quality.py",
         "services/raster-service/follow_up_runtime.py",
+        "services/raster-service/routers/drone_quality_records.py",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/seasons.py"
       ],
       "code_writers": [
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_single_scene_concurrent_pg.py",
         "services/sahool-platform/api/spatial_sync.py",
         "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py"
@@ -16686,9 +16776,11 @@
         "services/field-management-service/fm_verification_store.py",
         "services/field-management-service/main.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/drone_quality.py",
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/routers/follow_up.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_raster_read_pool.py",
         "services/sahool-platform/api/calibration_ingest.py",
@@ -16785,6 +16877,7 @@
         "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_raster_read_pool.py",
         "services/raster-service/test_single_scene_concurrent_pg.py",
@@ -20940,10 +21033,12 @@
         "services/raster-service/observation_sweep.py",
         "services/raster-service/raster_field_ownership.py",
         "services/raster-service/raster_layer_publication.py",
+        "services/raster-service/routers/drone_quality_records.py",
         "services/raster-service/test_backfill_processing_version_preflight.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_cdse_timeline_pg.py",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
         "services/raster-service/test_field_product_ownership_pg.py",
         "services/raster-service/test_ndvi_batch_pg.py",
@@ -20964,6 +21059,7 @@
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_cdse_timeline_pg.py",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_field_product_ownership_pg.py",
         "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_ndvi_publication_pg.py",
@@ -21106,7 +21202,8 @@
       "code_readers": [
         "services/raster-service/observation_outbox.py",
         "services/raster-service/observation_sweep.py",
-        "services/raster-service/observation_transaction.py"
+        "services/raster-service/observation_transaction.py",
+        "services/raster-service/test_drone_quality_record_pg.py"
       ],
       "code_writers": [
         "services/raster-service/observation_outbox.py",
@@ -23817,9 +23914,11 @@
     },
     {
       "code_readers": [
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/api/routers/rbac.py"
       ],
       "code_writers": [
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/api/routers/rbac.py"
       ],
       "created_in": "v317_user_specialty_grants.sql",

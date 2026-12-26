@@ -2801,6 +2801,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_drone_quality_record_pg.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_field_boundary_contracts.py",
           "signal": "filename:contract_without_integration_signal"
         },
@@ -2888,6 +2893,7 @@
       "title": "Field registry and boundaries",
       "unit_test_paths": [
         "mobile/sahool_app/test/features/fields/field_workspace_test.dart",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/tests/test_field_boundary_contracts.py",
         "services/sahool-platform/tests/test_field_boundary_graph.py",
         "services/sahool-platform/tests/test_field_boundary_pipeline.py",
@@ -9761,6 +9767,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_drone_quality_record_pg.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_element84_vrt_containment_runtime.py",
           "signal": "pytest.mark.unit"
         },
@@ -9996,6 +10007,7 @@
         "services/raster-service/test_clip_polygon_stored_geometry.py",
         "services/raster-service/test_cloud_native_catalog.py",
         "services/raster-service/test_clp_encoding_contract.py",
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
         "services/raster-service/test_element84_vrt_defect_witnesses.py",
         "services/raster-service/test_historical_backfill.py",

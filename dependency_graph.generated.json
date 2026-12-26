@@ -1,5 +1,5 @@
 {
-  "edge_count": 1547,
+  "edge_count": 1565,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2202,7 +2202,47 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/drone_quality.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://drone_quality_events",
+      "to": "db://drone_quality_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/routers/drone_quality_records.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://drone_quality_events",
+      "to": "db://drone_quality_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://drone_quality_events",
+      "to": "db://drone_quality_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/drone_quality.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2222,7 +2262,37 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/routers/drone_quality_records.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/drone_quality.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2253,6 +2323,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2362,6 +2442,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/routers/drone_quality_records.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_backfill_processing_version_preflight.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -2393,6 +2483,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_timeline_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2592,6 +2692,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_observation_outbox",
+      "to": "db://raster_observation_outbox",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -2609,6 +2719,16 @@
       "relation": "READS",
       "resource": "db://stac_item_registry",
       "to": "db://stac_item_registry",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://user_specialty_events",
+      "to": "db://user_specialty_events",
       "to_kind": "resource"
     },
     {
@@ -11662,6 +11782,36 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/routers/drone_quality_records.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://drone_quality_events",
+      "to": "db://drone_quality_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://drone_quality_events",
+      "to": "db://drone_quality_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_single_scene_concurrent_pg.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -11683,6 +11833,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11793,6 +11953,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_timeline_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12029,6 +12199,16 @@
       "relation": "WRITES",
       "resource": "db://stac_item_registry",
       "to": "db://stac_item_registry",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://user_specialty_events",
+      "to": "db://user_specialty_events",
       "to_kind": "resource"
     },
     {
@@ -15490,9 +15670,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 900,
+    "READS": 912,
     "ROUTES_TO": 86,
-    "WRITES": 486
+    "WRITES": 492
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15507,8 +15687,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1388,
-      "resolved": 1386,
+      "observed": 1406,
+      "resolved": 1404,
       "unresolved_component_paths": 0
     }
   }

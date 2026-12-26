@@ -2289,6 +2289,38 @@
   },
   {
     "service": "raster-service",
+    "file": "services/raster-service/routers/drone_quality_records.py",
+    "line": 226,
+    "method": "GET",
+    "path": "/v1/fields/{field_id}/drone-quality-records",
+    "function": "read_records"
+  },
+  {
+    "service": "raster-service",
+    "file": "services/raster-service/routers/drone_quality_records.py",
+    "line": 247,
+    "method": "POST",
+    "path": "/v1/fields/{field_id}/drone-quality-records",
+    "function": "record_inspection"
+  },
+  {
+    "service": "raster-service",
+    "file": "services/raster-service/routers/drone_quality_records.py",
+    "line": 308,
+    "method": "POST",
+    "path": "/v1/fields/{field_id}/drone-quality-records/{record_id}/review",
+    "function": "review_record"
+  },
+  {
+    "service": "raster-service",
+    "file": "services/raster-service/routers/drone_quality_records.py",
+    "line": 313,
+    "method": "POST",
+    "path": "/v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal",
+    "function": "withdraw_record"
+  },
+  {
+    "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
     "line": 110,
     "method": "GET",
@@ -2786,7 +2818,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 77,
+    "line": 93,
     "method": "POST",
     "path": "/v1/upload/raster",
     "function": "upload_raster"
@@ -2794,7 +2826,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 87,
+    "line": 123,
     "method": "POST",
     "path": "/v1/upload/drone",
     "function": "upload_drone"
@@ -2802,7 +2834,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 102,
+    "line": 145,
     "method": "GET",
     "path": "/v1/storage/stats",
     "function": "storage_stats"
@@ -2810,7 +2842,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 111,
+    "line": 154,
     "method": "POST",
     "path": "/v1/storage/cleanup",
     "function": "storage_cleanup"
@@ -2818,7 +2850,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 124,
+    "line": 167,
     "method": "GET",
     "path": "/v1/offline/packs",
     "function": "list_offline_packs"
@@ -2826,7 +2858,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 152,
+    "line": 195,
     "method": "GET",
     "path": "/v1/offline/packs/{pack_name}",
     "function": "download_offline_pack"
