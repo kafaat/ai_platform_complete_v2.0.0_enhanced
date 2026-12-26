@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -42,6 +43,26 @@ def is_safe_direction(command: Any) -> bool:
     if not isinstance(command, str):
         return False
     return command.strip().lower() in SAFE_DIRECTION_COMMANDS
+
+
+def asks_only_to_close(request: Any) -> bool:
+    """Whether an execution plan or an execution request asks for nothing but a close or a stop.
+
+    Its commands say so when it names any, each of them, in the envelope and in its ``payload``;
+    else its operation does. ``valve_close`` and ``Close valve`` name the same operation.
+    """
+    operation_type = request.operation_type
+    command = getattr(request, "command_payload", None)  # a plan has none
+    envelope = command if isinstance(command, Mapping) else {}
+    inner = envelope.get("payload")
+    layers = [envelope, inner if isinstance(inner, Mapping) else {}]
+    commands = [layer[k] for layer in layers for k in ("command", "cmd") if layer.get(k)]
+    if commands:
+        return all(is_safe_direction(one) for one in commands)
+    if not isinstance(operation_type, str) or len(operation_type) > 100:
+        return False
+    words = set(re.split(r"[\W_]+", operation_type.lower())) - {"valve", "irrigation", ""}
+    return bool(words) and words <= {"close", "off", "stop"}
 
 
 #: Every character ``str.strip`` removes (a test derives the same set). SQL ``btrim`` removes

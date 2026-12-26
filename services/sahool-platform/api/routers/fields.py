@@ -2817,7 +2817,7 @@ async def create_activity(
     """
     import uuid as _uuid
 
-    refuse_unbound_advice(body, unless=body.transition in ("cancel", "skip"))
+    await refuse_unbound_advice(body, unless=body.transition in ("cancel", "skip"))
     if body.is_lifecycle:
         response.status_code = 200
         return await agg.activity_lifecycle_command(field_id, body, idem, user)

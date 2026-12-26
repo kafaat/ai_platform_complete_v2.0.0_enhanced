@@ -24,19 +24,22 @@ A write that has nowhere to keep a verified receipt refuses a body that cites ad
 The scan runs on the event loop that also serves a valve CLOSE, so it visits each value once and
 its size is bounded; a body over a bound is refused, never passed unchecked. Plain numbers and
 the bytes of an embedded file cannot cite anything, so a large polygon or photo is not refused.
+The wider bounds of the domain writes take up to 0.4 s, so there the scan lets the loop serve
+other requests every few milliseconds (``_TURN``). A thread would not do: it holds the same GIL.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
 import re
 import unicodedata
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Generator, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, PrivateAttr, model_validator
@@ -80,6 +83,11 @@ DOMAIN_MAX_VALUES = 200_000
 DOMAIN_MAX_CHARS = 5_000_000
 # Numbers, booleans and nulls: polygons and tracks. About 330,000 points.
 MAX_PLAIN = 1_000_000
+# How much one turn of the event loop reads: values, and characters at ``_CHARS_PER_VALUE`` each.
+_TURN = 2048
+_PAUSE_S = 0.001  # more than a bare turn: a dependency in a thread gets the GIL too
+_CHARS_PER_VALUE = 128
+_PIECE = 65_536
 BODY_TOO_LARGE = "body_too_large_to_check"
 UNBOUND_ADVICE = "advice_requires_governed_decision"
 
@@ -90,6 +98,8 @@ _UUID_TEXT = re.compile(
     r"(?<![0-9a-f])[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])"
 )
 _NOT_ALNUM = re.compile(r"[\W_]+")
+_SPACE = re.compile(r"\s")
+_DIGIT = re.compile(r"\d")
 _FILE_HEAD = re.compile(r"data:[\w.+/=;-]{0,200};base64", re.ASCII | re.IGNORECASE)
 _PLAIN = frozenset({int, float, bool, type(None)})
 _END_OF_SENTENCE = ".!?:\u2026\u060c\u061b\u061f"
@@ -166,7 +176,54 @@ def _too_large() -> AdviceReceiptRefused:
     return AdviceReceiptRefused(UNVERIFIED, BODY_TOO_LARGE)
 
 
-def _fold(text: str, room: int) -> str:
+@dataclass
+class ScanRoom:
+    """What a scan may still read. One scan has its own, or a batch shares one among its parts."""
+
+    values: int = MAX_VALUES
+    chars: int = MAX_CHARS
+    plain: int = MAX_PLAIN
+
+    def half(self) -> ScanRoom:
+        """What one part of a batch may use: a part that is too large leaves room for the rest."""
+        return ScanRoom(self.values // 2, self.chars // 2, self.plain // 2)
+
+    def take(self, part: ScanRoom, left: ScanRoom) -> None:
+        """Take what was used of ``part``, of which ``left`` is left."""
+        self.values -= part.values - left.values
+        self.chars -= part.chars - left.chars
+        self.plain -= part.plain - left.plain
+
+
+def domain_room() -> ScanRoom:
+    """What one request to a domain write may make the scan read, however many parts it has."""
+    return ScanRoom(DOMAIN_MAX_VALUES, DOMAIN_MAX_CHARS, MAX_PLAIN)
+
+
+# A scan is a generator that yields after each turn of work and returns its result, so one body
+# of code serves a caller that runs it through and one that lets the event loop run in between.
+_T = TypeVar("_T")
+_Turns = Generator[None, None, _T]
+
+
+def _run_through(scan: _Turns[_T]) -> _T:
+    while True:
+        try:
+            next(scan)
+        except StopIteration as done:
+            return done.value
+
+
+async def _run_in_turns(scan: _Turns[_T]) -> _T:
+    while True:
+        try:
+            next(scan)
+        except StopIteration as done:
+            return done.value
+        await asyncio.sleep(_PAUSE_S)
+
+
+def _fold(text: str, room: int) -> _Turns[str]:
     """The text folded for comparison, or a refusal once it is longer than ``room``.
 
     Folding is done in pieces: one character can become eighteen, and a long run of combining
@@ -182,11 +239,22 @@ def _fold(text: str, room: int) -> str:
         room -= len(pieces[-1])
         if room < 0:
             raise _too_large()
+        if len(pieces) % 8 == 0:
+            yield
     return "".join(pieces)
 
 
 def _token(folded: str) -> str:
     return _NOT_ALNUM.sub("", folded)
+
+
+def _long_token(folded: str) -> _Turns[str]:
+    pieces = []
+    for start in range(0, len(folded), _PIECE):
+        if start:
+            yield
+        pieces.append(_token(folded[start : start + _PIECE]))
+    return "".join(pieces)
 
 
 # What the key says about the value under it. A list passes its role on; an object does not.
@@ -247,30 +315,30 @@ def _is_uuid(text: str) -> bool:
 
 
 def _is_word(token: str) -> bool:
-    return all(ch.isalpha() or unicodedata.combining(ch) for ch in token)
+    return len(token) <= 256 and all(ch.isalpha() or unicodedata.combining(ch) for ch in token)
 
 
-def _referenced_ids(folded: str) -> set[str]:
+def _referenced_ids(folded: str) -> _Turns[set[str]]:
     """The ids ``ai_advice:<id>`` references in this text name; ``""`` for one with no id.
 
     Prose is not a reference: "AI-advice: add 10mm", "ai_advice: none", "no_ai_advice:true".
     Whatever a consumer could read as one still is: a UUID anywhere in a text that has the
     marker, a long id after a space, and anything but a plain word attached to the marker.
     """
-    if "advice" not in folded:
-        return set()
     ids: set[str] = set()
     prose = False
-    for match in _EVIDENCE_REF.finditer(folded):
+    for turn, match in enumerate(_EVIDENCE_REF.finditer(folded), 1):
+        if turn % 1024 == 0:
+            yield
         before = folded[match.start() - 1 : match.start()]
         if before.isascii() and before.isalnum():
             continue
         gap, token = match.group(1), match.group(2).rstrip(_END_OF_SENTENCE)
         if not token or _is_uuid(token) or "advice:" in token:
             ids.add(_canonical_id(token))
-        elif any(ch.isspace() for ch in gap):
-            letters = _token(token)
-            if len(letters) >= 20 and any(ch.isdigit() for ch in letters):
+        elif _SPACE.search(gap):
+            letters = yield from _long_token(token)
+            if len(letters) >= 20 and _DIGIT.search(letters):
                 ids.add(token)
             prose = True
         elif _is_word(token):
@@ -280,7 +348,13 @@ def _referenced_ids(folded: str) -> set[str]:
         if len(ids) > 1:
             return ids  # refused as ambiguous, or without an id: nothing more to learn
     if prose:
-        ids.update(_canonical_id(one) for one in _UUID_TEXT.findall(folded))
+        for start in range(0, len(folded), _PIECE):
+            if start:
+                yield
+            # One that begins in this piece ends within the 37 characters after it.
+            for match in _UUID_TEXT.finditer(folded, start, start + _PIECE + 37):
+                if match.start() < start + _PIECE:
+                    ids.add(_canonical_id(match.group()))
     return ids
 
 
@@ -290,8 +364,6 @@ def advice_citation(
     created_by: str | None = None,
     provenance: Mapping[str, Any] | None = None,
     beside: Mapping[str, Any] | None = None,
-    max_values: int = MAX_VALUES,
-    max_chars: int = MAX_CHARS,
 ) -> AdviceCitation:
     """Whether a decision value / dispatch command derives from advice, and the receipt it cites.
 
@@ -304,22 +376,34 @@ def advice_citation(
     the one place the owner writes it.
 
     Each value is read once and only text is compared, so the work is linear in the body. A body
-    over ``MAX_DEPTH``, ``max_values``, ``max_chars`` or ``MAX_PLAIN`` is refused.
+    over ``MAX_DEPTH``, ``MAX_VALUES``, ``MAX_CHARS`` or ``MAX_PLAIN`` is refused.
     """
+    return _run_through(_scan(carrier, created_by, provenance, beside, ScanRoom()))
+
+
+def _scan(
+    carrier: Mapping[str, Any] | None,
+    created_by: str | None,
+    provenance: Mapping[str, Any] | None,
+    beside: Mapping[str, Any] | None,
+    room: ScanRoom,
+) -> _Turns[AdviceCitation]:
+    """``advice_citation`` within ``room``, which holds what is left of it when the scan ends."""
     value = carrier if isinstance(carrier, Mapping) else {}
     block = value.get(RECEIPT_KEY)
     cited = block is not None
     ids: set[str] = set()
     fields: set[str] = set()
-    values = plain = chars = 0
     roles: dict[Any, int] = {}
+    work = 0
 
-    def read(text: str) -> str:
+    def read(text: str) -> _Turns[str]:
         """The text folded for comparison, after its references are taken and it is counted."""
-        nonlocal chars, cited
-        folded = _fold(text, max_chars - chars)
-        chars += len(folded)
-        if found := _referenced_ids(folded):
+        nonlocal cited, work
+        folded = yield from _fold(text, room.chars)
+        room.chars -= len(folded)
+        work += len(folded) // _CHARS_PER_VALUE
+        if "advice" in folded and (found := (yield from _referenced_ids(folded))):
             cited = True
             name(*found)
         return folded
@@ -328,6 +412,17 @@ def advice_citation(
         ids.update(one for one in found if one)
         if len(ids) > 1:
             raise AdviceReceiptRefused(UNVERIFIED, "ambiguous_receipt")
+
+    def spend(plain: int) -> None:
+        """Count one value: ``plain`` numbers, or with 0 one that has to be looked at."""
+        nonlocal work
+        work += 1 + plain // _CHARS_PER_VALUE
+        if plain:
+            room.plain -= plain
+        else:
+            room.values -= 1
+        if room.values < 0 or room.plain < 0:
+            raise _too_large()
 
     stack: list[tuple[Any, int, int]] = [
         (
@@ -341,7 +436,11 @@ def advice_citation(
         (beside, _TEXT, 1),
     ]
     while stack:
+        if work >= _TURN:
+            work = 0
+            yield
         node, role, depth = stack.pop()
+        work += 1
         if isinstance(node, BaseModel):
             node = {**node.__dict__, **(node.__pydantic_extra__ or {})}
         if isinstance(node, Mapping | list | tuple | set):
@@ -350,28 +449,28 @@ def advice_citation(
             if not isinstance(node, Mapping):
                 for one in node:
                     # A number names a receipt or a field only under a key that says so.
-                    if role not in (_RECEIPT_ID, _FIELD) and (count := _plain_values(one)):
-                        plain += count
-                    else:
-                        values += 1
+                    plain = 0 if role in (_RECEIPT_ID, _FIELD) else _plain_values(one)
+                    spend(plain)
+                    if not plain:
                         stack.append((one, role, depth + 1))
-                    if values > max_values or plain > MAX_PLAIN:
-                        raise _too_large()
+                    if work >= _TURN:
+                        work = 0
+                        yield
                 continue
             if role == _RECEIPT_ID:
                 raise AdviceReceiptRefused(UNVERIFIED, "malformed_receipt_id")
             for key, item in node.items():
+                if work >= _TURN:
+                    work = 0
+                    yield
                 if key not in roles:
-                    roles[key] = _ROLES.get(_token(read(str(key))), _TEXT)
+                    folded = yield from read(str(key))
+                    roles[key] = _ROLES.get((yield from _long_token(folded)), _TEXT)
                 item_role = roles[key]
-                if item is None or (item_role == _TEXT and (count := _plain_values(item))):
-                    plain += 1 if item is None else count
-                    if plain > MAX_PLAIN:
-                        raise _too_large()
+                plain = 1 if item is None else _plain_values(item) if item_role == _TEXT else 0
+                spend(plain)
+                if plain:
                     continue
-                values += 1
-                if values > max_values:
-                    raise _too_large()
                 if item_role == _STAMP:
                     raise AdviceReceiptRefused(UNVERIFIED, "unknown_receipt_position")
                 if item_role == _REPLY_ID and role == _REPLY:
@@ -384,13 +483,13 @@ def advice_citation(
         elif isinstance(node, str):
             if role not in (_RECEIPT_ID, _FIELD) and _is_file(node):
                 continue
-            folded = read(node)
+            folded = yield from read(node)
             if role == _RECEIPT_ID:
                 name(_canonical_id(node))
             elif role == _FIELD:
                 fields.add(node.strip())
-            elif role == _PRODUCER and _token(folded) in ADVISOR_PRODUCERS:
-                cited = True
+            elif role == _PRODUCER:
+                cited = cited or (yield from _long_token(folded)) in ADVISOR_PRODUCERS
         elif role == _RECEIPT_ID and node is not None:
             name(_canonical_id(node))
         elif role == _FIELD and isinstance(node, int):
@@ -405,27 +504,31 @@ def advice_citation(
     )
 
 
-def refuse_unbound_advice(
-    body: KeepsUndeclaredKeys | Mapping[str, Any], *, producer: str | None = None
+async def refuse_unbound_advice(
+    body: KeepsUndeclaredKeys | Mapping[str, Any],
+    *,
+    producer: str | None = None,
+    room: ScanRoom | None = None,
 ) -> None:
     """Refuse a body that cites advice, for a write that has nowhere to keep a verified receipt.
 
-    ``producer`` is who the row will say made it, when that is not in the body. A body that cites
-    nothing passes. Actions that stop, close, cancel or reject must not call this.
+    ``producer`` is who the row will say made it, when that is not in the body. ``room`` is what
+    is left for this body of a batch that shares one. A body that cites nothing passes. Actions
+    that stop, close, cancel or reject must not call this.
     """
     sent = body.beside() if isinstance(body, KeepsUndeclaredKeys) else body
+    whole = room if room is not None else domain_room()
+    part = whole.half() if room is not None else whole
+    before = replace(part)
     try:
-        cited = advice_citation(
-            None,
-            created_by=producer,
-            beside=sent,
-            max_values=DOMAIN_MAX_VALUES,
-            max_chars=DOMAIN_MAX_CHARS,
-        ).cited
+        cited = (await _run_in_turns(_scan(None, producer, None, sent, part))).cited
     except AdviceReceiptRefused as exc:
         if exc.reason == BODY_TOO_LARGE:
             raise
         cited = True  # two receipts, a malformed one or a stamp: a citation all the same
+    finally:
+        if part is not whole:
+            whole.take(before, part)
     if cited:
         raise AdviceReceiptRefused(REQUIRED, UNBOUND_ADVICE)
 

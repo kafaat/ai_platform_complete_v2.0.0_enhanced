@@ -519,7 +519,7 @@ async def record_outcome(
     ثانية (ON CONFLICT) — فلا يتضخّم sample_count الذي يحرس عتبة field_verified (سلامة
     حلقة التعلّم). الإعادة تُعيد القياس القائم (replayed=true) بلا حدث جديد.
     """
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req)
     planned = req.planned.model_dump()
     metrics = measure_outcome(planned, req.actual.model_dump())
     success = _derive_success(metrics["metrics"])

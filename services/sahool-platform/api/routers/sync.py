@@ -45,6 +45,7 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.sync_delta import filter_since, newest_cursor
+from shared.ai.advice_audit_receipt import BODY_TOO_LARGE, domain_room
 
 router = APIRouter()
 
@@ -184,6 +185,7 @@ async def sync(
     replayed_status: dict[str, str] = {}
     taken_status: dict[str, str] = {}
     advice_status: dict[str, str] = {}
+    too_large_status: dict[str, str] = {}
     try:
         incoming = [normalize_offline_operation(raw_op) for raw_op in incoming_ops]
     except ValueError as exc:
@@ -213,9 +215,17 @@ async def sync(
                 stored = await stored_operations(conn, sorted(named))
         except Exception as exc:  # noqa: BLE001
             raise _db_unavailable("المزامنة", exc) from exc
-    for sent, normalized, not_granted in zip(incoming_ops, incoming, off_farm, strict=True):
+    denied = [
+        off or not sync_op_allowed(user, one["kind"])
+        for one, off in zip(incoming, off_farm, strict=True)
+    ]
+    # Before the loop, which must not wait between looking an id up and keeping its operation.
+    refusals = await _advice_refusals(incoming_ops, incoming, denied)
+    for normalized, not_granted, not_allowed, refusal in zip(
+        incoming, off_farm, denied, refusals, strict=True
+    ):
         raw_kind = normalized["kind"]
-        if not_granted or not sync_op_allowed(user, raw_kind):
+        if not_allowed:
             denied_id = normalized.get("op_id") or str(uuid.uuid4())
             from core.tenant_audit import AUDIT
 
@@ -270,20 +280,10 @@ async def sync(
                     replayed_status[existing.op_id] = "conflict"
                     continue
 
-        try:
-            # An operation is kept with its payload as sent, so the rule of the direct routes
-            # applies to it: one that cites advice is not kept. A skip or a cancel always is.
-            refuse_unbound_advice(
-                sent,
-                unless=kind == OperationKind.ACTIVITY_SKIP
-                or (
-                    kind == OperationKind.TASK_UPDATE
-                    and normalized["payload"].get("status") == "cancelled"
-                ),
-            )
-        except HTTPException as exc:
+        if refusal is not None:
             refused_id = normalized.get("op_id") or str(uuid.uuid4())
-            advice_status[refused_id] = exc.detail["reason"]
+            refused = too_large_status if refusal == BODY_TOO_LARGE else advice_status
+            refused[refused_id] = refusal
             op_ids.append(refused_id)
             continue
 
@@ -330,7 +330,9 @@ async def sync(
         **queue_full_status,
         **replayed_status,
         **advice_status,
+        **too_large_status,
     }
+    unkept = len(advice_status) + len(too_large_status)
     forbidden = len(forbidden_status)
     queue_full = len(queue_full_status)
     if platform_runtime._DB_POOL is not None:
@@ -468,7 +470,7 @@ async def sync(
     duration_ms = round((datetime.now(UTC) - started).total_seconds() * 1000, 2)
     if not batch and not forbidden and not queue_full and replayed_status:
         if all(v == "synced" for v in replayed_status.values()):
-            reason = f"{'⚠️' if taken or advice_status else '✅'} عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
+            reason = f"{'⚠️' if taken or unkept else '✅'} عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
         else:
             replayed_failed = sum(1 for v in replayed_status.values() if v == "failed")
             replayed_synced = sum(1 for v in replayed_status.values() if v == "synced")
@@ -480,7 +482,7 @@ async def sync(
             if replayed_failed:
                 parts.append(f"{replayed_failed} فاشلة")
             reason = f"⚠️ إعادة إرسال منتهية: {'، '.join(parts)}"
-    elif not batch and (taken or advice_status) and not forbidden and not queue_full:
+    elif not batch and (taken or unkept) and not forbidden and not queue_full:
         reason = "⚠️ لم تُنفَّذ أيّ عمليّة"
     elif not batch and not forbidden and not queue_full:
         reason = "✅ لا عمليّات معلّقة للـsync"
@@ -488,7 +490,7 @@ async def sync(
         reason = f"⚠️ طابور المزامنة ممتلئ: تعذّر قبول {queue_full} عمليّة"
     elif not batch:
         reason = f"⛔ {forbidden} عمليّة مرفوضة لنقص الصلاحية"
-    elif not (pending_retry or conflicted or queue_full or taken or advice_status):
+    elif not (pending_retry or conflicted or queue_full or taken or unkept):
         reason = f"✅ {synced} عمليّة sync بنجاح"
     else:
         reason = f"⚠️ {synced} sync، {pending_retry} معلّقة لإعادة المحاولة"
@@ -500,6 +502,11 @@ async def sync(
         reason += f"، {queue_full} مرفوضة لامتلاء الطابور"
     if advice_status:
         reason += f"، {len(advice_status)} مرفوضة: تستشهد بنصيحة المستشار، ومسارها قرار محكوم"
+    if too_large_status:
+        reason += (
+            f"، {len(too_large_status)} مرفوضة: أكبر من حدّ فحص الدفعة، فلم تُحفَظ؛ "
+            "أعِد إرسالها في دفعة أصغر"
+        )
     if taken:
         reason += f"، {taken} بمعرّف مستعمَل لعمليّة أخرى: أعِد إرسالها بمعرّف جديد"
     if superseded:
@@ -523,6 +530,8 @@ async def sync(
         "op_id_taken": taken,
         # تستشهد بنصيحة (ADR-0055): لم تُدوَّن ولم تُحفَظ؛ السبب في op_status.
         "advice_refused": len(advice_status),
+        # أكبر من حدّ الفحص الواحد للدفعة كلّها: لم تُدوَّن ولم تُحفَظ، وتُعاد في دفعة أصغر.
+        "too_large": len(too_large_status),
         "superseded": superseded,
         "duration_ms": duration_ms,
         "reason_ar": reason,
@@ -542,6 +551,30 @@ async def sync(
         result["delta_applied"] = True
 
     return result
+
+
+async def _advice_refusals(sent: list, incoming: list[dict], denied: list[bool]) -> list:
+    """Why each operation cannot be kept (``None``: it can), read within one bound for the batch.
+
+    An operation is kept with its payload as sent, so the rule of the direct routes applies to
+    it: one that cites advice is not kept. The batch costs what one direct request may, and one
+    operation takes at most half of what is left, so a large one does not cost the rest their
+    place. A skip or a cancel is always kept, and a denied one is not read.
+    """
+    room = domain_room()
+    refusals: list[str | None] = []
+    for one, normalized, not_allowed in zip(sent, incoming, denied, strict=True):
+        kind, payload = normalized["kind"], normalized["payload"]
+        stops = kind == OperationKind.ACTIVITY_SKIP.value or (
+            kind == OperationKind.TASK_UPDATE.value and payload.get("status") == "cancelled"
+        )
+        try:
+            await refuse_unbound_advice(one, unless=not_allowed or stops, room=room)
+        except HTTPException as exc:
+            refusals.append(exc.detail["reason"])
+        else:
+            refusals.append(None)
+    return refusals
 
 
 def _resolve_unclaimed_op(tenant_id: str, op_id: str, durable_status: str | None) -> str:

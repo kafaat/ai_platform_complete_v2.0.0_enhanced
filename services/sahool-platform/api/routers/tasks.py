@@ -222,7 +222,7 @@ async def update_task(
     الحاليّة)؛ الانتقالُ غيرُ المسموح ⇒ 409. ``completed_at`` من الجهاز (مزامنةٌ دون اتّصال)
     يُحفَظ كما هو، وبغيابه يُختَم بوقت الخادم مرّةً واحدة (إعادةُ الإنجاز لا تُزيحه)؛ وإعادةُ
     فتح مهمّةٍ منجَزة تمسحه."""
-    refuse_unbound_advice(req, unless=req.status == "cancelled")
+    await refuse_unbound_advice(req, unless=req.status == "cancelled")
     if req.status is not None and req.status not in _TASK_STATUSES:
         raise HTTPException(status_code=422, detail="حالة مهمّة غير معروفة")
     if (

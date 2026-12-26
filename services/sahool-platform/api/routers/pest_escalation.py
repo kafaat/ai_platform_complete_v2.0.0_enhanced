@@ -37,7 +37,13 @@ async def pest_escalation_run(
     أوّل نداء (بـpest_type/severity): يصل لخطوة الموافقة ثمّ يُعلَّق (suspended).
     نداء ثانٍ بنفس workflow_id + approval_status=approved: يُستأنف فينفّذ ثمّ يُتابع.
     سيادة: tenant_id من التوكن (لا من الجسم). HIL: لا تنفيذ قبل موافقة الخبير."""
-    refuse_unbound_advice(req, unless=req.approval_status == "rejected")
+    cites_advice = False
+    try:
+        await refuse_unbound_advice(req)
+    except HTTPException:
+        if req.approval_status != "rejected":
+            raise
+        cites_advice = True  # a rejection is never refused; only its status is kept then
     import asyncio as _aio
 
     from core.chemical_lineage import ChemicalBoundary, audit_chemical_lineage
@@ -92,6 +98,8 @@ async def pest_escalation_run(
         initial["field_id"] = req.field_id
     if req.approval_status:
         initial["approval_status"] = req.approval_status
+    if cites_advice:  # the context outlives the rejection: a later approval would carry it on
+        initial = {"approval_status": "rejected"}
 
     # W0-01: بوّابة السلامة الكيميائيّة من الخادم (لا من المتصفّح). خطوة التنفيذ لا ترشّ
     # إلّا إذا أعاد guardrails-engine allowed is True؛ الرفض/401/422/المهلة/الخطأ حجب.

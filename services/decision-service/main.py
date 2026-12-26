@@ -112,6 +112,7 @@ from persistence import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from shared.actuation_killswitch import asks_only_to_close
 from shared.ai.advice_audit_receipt import (
     AdviceReceiptRefused,
     KeepsUndeclaredKeys,
@@ -1033,7 +1034,7 @@ async def review_candidate(
     if payload.action not in ("approve", "reject"):
         raise HTTPException(status_code=422, detail="action must be 'approve' or 'reject'")
     if payload.action == "approve":  # a rejection never depends on this check
-        refuse_unbound_advice(payload, producer=reviewed_by)
+        await refuse_unbound_advice(payload, producer=reviewed_by)
     if not payload.candidate_lineage_id:
         raise HTTPException(status_code=422, detail="candidate_lineage_id is required")
     if not payload.idempotency_key:
@@ -1135,7 +1136,8 @@ async def build_execution_plan(
     created_by = (x_created_by or "").strip()
     if not created_by:
         raise HTTPException(status_code=400, detail="X-Created-By is required")
-    refuse_unbound_advice(payload, producer=created_by)
+    if not asks_only_to_close(payload):  # a close never depends on this check
+        await refuse_unbound_advice(payload, producer=created_by)
     if not payload.review_id or not payload.candidate_lineage_id or not payload.idempotency_key:
         raise HTTPException(
             status_code=422,
@@ -1298,7 +1300,7 @@ async def record_outcome(
     payload: OutcomeRecordIn, x_tenant_id: str | None = Header(default=None)
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
-    refuse_unbound_advice(payload)
+    await refuse_unbound_advice(payload)
     oid = payload.outcome_id or "out_" + uuid4().hex[:16]
     if sor_enabled():
         persisted = await persist_outcome_record(tenant_id=tenant, payload=payload, outcome_id=oid)
@@ -1326,7 +1328,7 @@ async def record_recommendation_outcome(
     payload: RecommendationOutcomeIn, x_tenant_id: str | None = Header(default=None)
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
-    refuse_unbound_advice(payload)
+    await refuse_unbound_advice(payload)
     if sor_enabled():
         try:
             persisted = await persist_recommendation_outcome(tenant_id=tenant, payload=payload)
@@ -1750,7 +1752,7 @@ async def authorize_execution_plan_dispatch(
     )
 
 
-class ExecutionRequestIn(BaseModel):
+class ExecutionRequestIn(KeepsUndeclaredKeys):
     dispatch_authorization_id: str
     execution_plan_id: str
     decision_id: str
@@ -1790,6 +1792,8 @@ async def execute_authorized_dispatch(
     ):
         if not str(getattr(payload, name, "") or "").strip():
             raise HTTPException(status_code=422, detail=f"{name} is required")
+    if not asks_only_to_close(payload):  # a closing command is never asked
+        await refuse_unbound_advice(payload, producer=requested_by)
     if not sor_enabled():
         raise HTTPException(
             status_code=503,
@@ -2504,7 +2508,7 @@ async def verify_terminal_execution_outcome(
     verified_by = (x_verified_by or "").strip()
     if not verified_by:
         raise HTTPException(status_code=400, detail="X-Verified-By is required")
-    refuse_unbound_advice(payload, producer=verified_by)
+    await refuse_unbound_advice(payload, producer=verified_by)
     if payload.verification_state not in {"verified_success", "verified_failure"}:
         raise HTTPException(
             status_code=422,

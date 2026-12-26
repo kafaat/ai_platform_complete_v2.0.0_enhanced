@@ -52,6 +52,22 @@ _CASES = [
         {"metrics": {"reference": f"ai_advice:{_RECEIPT}"}},
         {"status": "ok", "outcome_id": "o"},
     ),
+    (
+        "/v1/dispatch-authorizations/a/execute",
+        "create_execution_request",
+        {
+            "dispatch_authorization_id": "a",
+            "execution_plan_id": "p",
+            "decision_id": "d",
+            "target_type": "equipment",
+            "target_id": "v",
+            "operation_type": "irrigation",
+            "command_payload": {"command": "open_valve"},
+            "idempotency_key": "id",
+        },
+        {"command_payload": {"command": "open_valve", "payload": {"why": [_CITATION]}}},
+        {"status": "ok", "execution_request_id": "x"},
+    ),
 ]
 
 
@@ -71,6 +87,7 @@ def test_direct_owner_refuses_declared_and_undeclared_advice_but_allows_manual(
         "X-Tenant-Id": _TENANT,
         "X-Created-By": "human",
         "X-Verified-By": "human",
+        "X-Requested-By": "human",
     }
     for marker in (extra, _CITATION):
         response = http.post(path, headers=headers, json={**body, **marker})
@@ -79,6 +96,46 @@ def test_direct_owner_refuses_declared_and_undeclared_advice_but_allows_manual(
     save.assert_not_awaited()
     response = http.post(path, headers=headers, json=body)
     assert response.status_code == 200, response.text
+    save.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "case,closing,opening",
+    [
+        (0, {"operation_type": "valve_close"}, {"operation_type": "close_inspection"}),
+        (
+            4,
+            {"command_payload": {"command": "close_valve", "payload": {"cmd": "off"}}},
+            {"command_payload": {"command": "close_valve", "payload": {"cmd": "open_valve"}}},
+        ),
+        (
+            4,
+            {"operation_type": "valve_close", "command_payload": {}},
+            {"operation_type": "valve_close", "command_payload": {"cmd": "open_valve"}},
+        ),
+    ],
+    ids=["plan", "command", "operation"],
+)
+def test_a_close_is_never_refused_for_what_it_cites(monkeypatch, case, closing, opening):
+    import main
+
+    path, writer, body, _, result = _CASES[case]
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", _TOKEN)
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    save = AsyncMock(return_value=result)
+    monkeypatch.setattr(main, writer, save)
+    http = TestClient(main.app)
+    headers = {
+        "Authorization": f"Bearer {_TOKEN}",
+        "X-Tenant-Id": _TENANT,
+        "X-Created-By": "human",
+        "X-Requested-By": "human",
+    }
+    refused = http.post(path, headers=headers, json={**body, **opening, **_CITATION})
+    assert refused.status_code == 422, refused.text
+    save.assert_not_awaited()
+    closed = http.post(path, headers=headers, json={**body, **closing, **_CITATION})
+    assert closed.status_code == 200, closed.text
     save.assert_awaited_once()
 
 
@@ -136,7 +193,9 @@ _APPROVAL = (
 )
 
 
-@pytest.mark.parametrize("path,writer,body,extra,result", [_CASES[0], _CASES[3], _APPROVAL])
+@pytest.mark.parametrize(
+    "path,writer,body,extra,result", [_CASES[0], _CASES[3], _CASES[4], _APPROVAL]
+)
 def test_the_advisor_cannot_be_the_actor_of_an_approval_a_plan_or_a_verification(
     monkeypatch, path, writer, body, extra, result
 ):
@@ -154,6 +213,7 @@ def test_the_advisor_cannot_be_the_actor_of_an_approval_a_plan_or_a_verification
             "X-Created-By": "service:ai_agronomist",
             "X-Verified-By": "service:ai_agronomist",
             "X-Reviewed-By": "service:ai_agronomist",
+            "X-Requested-By": "service:ai_agronomist",
         },
         json=body,
     )

@@ -22,16 +22,22 @@ from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.ai.structured_advisory import MAX_ADVICE_EVIDENCE_IDS
 
 
-def refuse_unbound_advice(body: KeepsUndeclaredKeys | dict, *, unless: bool = False) -> None:
+async def refuse_unbound_advice(
+    body: KeepsUndeclaredKeys | dict,
+    *,
+    unless: bool = False,
+    room: advice_receipt.ScanRoom | None = None,
+) -> None:
     """422 for a body that cites advice, on a write that cannot keep a verified receipt.
 
     ``unless`` is true for a request that stops, closes, cancels or rejects, which must never
-    depend on this check, and for a preview that writes nothing.
+    depend on this check, and for a preview that writes nothing. ``room`` is what is left of a
+    batch's bound.
     """
     if unless:
         return
     try:
-        advice_receipt.refuse_unbound_advice(body)
+        await advice_receipt.refuse_unbound_advice(body, room=room)
     except advice_receipt.AdviceReceiptRefused as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
 

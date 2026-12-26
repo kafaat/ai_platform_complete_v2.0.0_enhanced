@@ -597,7 +597,7 @@ async def record_execution_outcome(
         raise HTTPException(
             status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH)."
         )
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req)
     try:
         outcome = normalize_outcome(req.outcome)
     except ValueError as e:

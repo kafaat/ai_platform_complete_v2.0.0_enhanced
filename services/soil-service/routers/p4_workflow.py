@@ -72,10 +72,10 @@ async def _save_evidence(**kwargs):
         raise HTTPException(409, "P4 evidence identity unavailable") from exc
 
 
-def _refuse_unbound_advice(body: dict) -> None:
+async def _refuse_unbound_advice(body: dict) -> None:
     """422 for a body that cites advice: an execution row keeps no verified receipt (ADR-0055)."""
     try:
-        refuse_unbound_advice(body)
+        await refuse_unbound_advice(body)
     except AdviceReceiptRefused as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
 
@@ -93,7 +93,7 @@ async def create_execution(
     # FastAPI caches the parsed model's JSON body; use it to inspect undeclared keys
     # without changing the existing request schema. Direct internal calls use the model.
     body = await request.json() if request is not None else payload.model_dump(mode="json")
-    _refuse_unbound_advice(body)
+    await _refuse_unbound_advice(body)
     from execution_authority import require_approval
 
     approval = await require_approval(payload)

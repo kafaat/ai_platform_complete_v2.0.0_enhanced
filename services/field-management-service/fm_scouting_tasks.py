@@ -142,7 +142,7 @@ async def store_create(
     service: str | None,
 ) -> tuple[dict[str, Any], bool]:
     """Insert the task, or return the stored one for an exact replay. (task, replayed)."""
-    refuse_unbound_advice(req, producer=service)
+    await refuse_unbound_advice(req, producer=service)
     # Serialize retries of one key, including concurrent ones, before reading.
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",

@@ -199,7 +199,9 @@ async def _farm_scope_applies(conn) -> bool:
     return False
 
 
-def refuse_unbound_advice(body: Any, *, producer: str | None = None, unless: bool = False) -> None:
+async def refuse_unbound_advice(
+    body: Any, *, producer: str | None = None, unless: bool = False
+) -> None:
     """422 for a body that cites advice: a field task has nowhere to keep a verified receipt.
 
     ``producer`` is the caller the row names as its source. ``unless`` is true for a request that
@@ -208,7 +210,7 @@ def refuse_unbound_advice(body: Any, *, producer: str | None = None, unless: boo
     if unless:
         return
     try:
-        advice_receipt.refuse_unbound_advice(body, producer=producer)
+        await advice_receipt.refuse_unbound_advice(body, producer=producer)
     except advice_receipt.AdviceReceiptRefused as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
 

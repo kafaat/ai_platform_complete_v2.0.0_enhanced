@@ -376,7 +376,7 @@ async def request_scouting_draft(
     raw_role: str | None = Header(None, alias="X-User-Role"),
 ) -> dict[str, Any]:
     assert_drafts_enabled()
-    refuse_unbound_advice(body)
+    await refuse_unbound_advice(body)
     bearer = await verified_draft_bearer(request, caller.tenant_id, caller.user_id, raw_role)
     approval_id = _approval_id(caller, idempotency_key)
     # A stored request needs its original body and today's field permission. Its past

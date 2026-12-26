@@ -2591,7 +2591,7 @@ async def weather_create_task_from_operation_plan(
     dry_run=true يعيد المسودة فقط ولا يكتب في قاعدة البيانات؛ للواجهة قبل «إنشاء مهمة».
     """
     # A plan carries no receipt, so a body that cites advice saves nothing; a dry run saves nothing.
-    refuse_unbound_advice(req, unless=req.dry_run)
+    await refuse_unbound_advice(req, unless=req.dry_run)
     plan = await weather_operation_plan(
         lat=req.lat, lon=req.lon, operations=req.operation, hours=req.hours, model=req.model
     )
@@ -2672,7 +2672,7 @@ async def weather_recommendation_from_operation_plan(
     user=Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ):
     """يحفظ توصية طقس تشغيلية في جدول recommendations أو يعيدها كـdry-run."""
-    refuse_unbound_advice(req, unless=req.dry_run)
+    await refuse_unbound_advice(req, unless=req.dry_run)
     plan = await weather_operation_plan(
         lat=req.lat,
         lon=req.lon,

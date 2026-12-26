@@ -450,7 +450,7 @@ async def create_scouting_pin(
     """
     if req.field_id != field_id:
         raise HTTPException(422, "معرّف الحقل لا يطابق المسار")
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req)
     try:
         pin = make_pin(
             req.pin_id,

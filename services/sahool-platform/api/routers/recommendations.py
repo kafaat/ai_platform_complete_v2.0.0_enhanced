@@ -558,7 +558,7 @@ async def record_recommendation_outcome(
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ):
     """Record with one authoritative writer. Cutover requires its durable outcome_id."""
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req)
     if req.matured_within_lag and req.actual_yield_t_ha is None:
         raise HTTPException(
             status_code=422,

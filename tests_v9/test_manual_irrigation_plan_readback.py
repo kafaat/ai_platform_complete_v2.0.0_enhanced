@@ -121,6 +121,10 @@ def _proof(req):
     }
 
 
+async def _asks_nothing(req, *, unless=False):
+    return None
+
+
 def _handler(monkeypatch, response, *, connection=None):
     remote = ModuleType("api.decision_service_client")
     remote.create_execution_plan = AsyncMock(return_value=response)
@@ -157,7 +161,8 @@ def _handler(monkeypatch, response, *, connection=None):
             "tenant_connection": tenant_connection,
             "json": json,
             # The loaded function alone is under test; its own tests are in the platform suite.
-            "refuse_unbound_advice": lambda req: None,
+            "refuse_unbound_advice": _asks_nothing,
+            "asks_only_to_close": lambda req: False,
         }
     )
     from api import farm_scope  # the real one: its switch is off, so it asks nothing

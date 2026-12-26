@@ -269,9 +269,23 @@ Measured on `main` (c7701008):
   (`refuse_unbound_advice`). Advice becomes an irrigation schedule, an open valve, a task, an
   activity, a prescription or an outcome only through a governed decision, or without the
   citation. A request that stops, closes, cancels, skips, rejects or sends back is never asked,
-  and what it cites is then dropped or kept as plain text, as before. In `POST /api/v1/sync`
-  only the operation that cites advice is refused, and it is not queued. These writes had no
-  bound before, so theirs is wider: 200,000 values and 5,000,000 characters. The routes this
-  covers, and the domain writes that still do not check, are listed in gap
-  `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`.
+  and what it cites is then dropped or kept as plain text, as before. That holds for an execution
+  plan whose operation only closes (`valve_close`, `stop_irrigation`) and for an execution request
+  whose every command does (`asks_only_to_close`); the stored decision behind them is still asked
+  as the item above says. A rejected pest escalation that cites advice keeps only its status, so
+  that a later approval of the same workflow does not carry the citation on.
+- These writes had no bound before, so theirs is wider: 200,000 values, 5,000,000 characters and
+  1,000,000 numbers. `POST /api/v1/sync` has that bound once for the whole batch: what one direct
+  request may cost. One operation takes at most half of what is left, so a large one does not cost
+  the small ones after it their place. Only the operation that cites advice, or that is over the
+  bound, is refused; it is named with its own reason and not queued. A skip or a cancel is always
+  kept.
+- The check runs on the loop that also serves a valve close, and pauses for a millisecond every
+  2,048 values or 262,144 characters. A thread would hold the same GIL. Measured over HTTP on a
+  shared machine, the slowest close beside one request at a bound: 50 operations of 199,000
+  strings, 9.1 s before and 0.46 s now, of which 0.4 to 0.5 s is reading 70 MB of JSON (the same
+  with the check left out); a direct request, 72 to 368 ms before and 13 to 99 ms now (9 to 117 ms
+  with the check left out). The check itself takes up to 1 s of the large request's own time.
+- The routes this covers, and the domain writes that still do not check, are listed in gap
+  `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`, with the citations the scan does not see.
 - `events` is append-only. The live test uses fresh tenants and does not delete events.

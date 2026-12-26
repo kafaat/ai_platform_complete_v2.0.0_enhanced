@@ -19,6 +19,7 @@ import importlib
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -266,13 +267,17 @@ def test_a_body_over_a_bound_is_refused_not_passed(within, over):
 )
 def test_a_number_under_a_receipt_key_is_still_a_citation(value):
     with pytest.raises(contract.AdviceReceiptRefused) as refused:
-        contract.refuse_unbound_advice({"plan": value})
+        _refuse_unbound({"plan": value})
     assert refused.value.reason == "advice_requires_governed_decision"
 
 
 def test_a_number_under_a_field_key_is_still_a_named_field():
     assert contract.advice_citation({"field_ids": [7, 8]}).field_ids == {"7", "8"}
     assert contract.advice_citation({"field_id": 7}).field_ids == {"7"}
+
+
+def _refuse_unbound(body, **beside) -> None:
+    asyncio.run(contract.refuse_unbound_advice(body, **beside))
 
 
 _PHOTO = "data:image/jpeg;base64," + "Zm9v" * contract.MAX_CHARS
@@ -322,7 +327,7 @@ def test_a_write_that_keeps_no_receipt_refuses_every_citation_with_one_reason(bo
 
     for sent in (body, Body.model_validate(body), {"details": [body]}):
         with pytest.raises(contract.AdviceReceiptRefused) as refused:
-            contract.refuse_unbound_advice(sent)
+            _refuse_unbound(sent)
         assert refused.value.status_code == 422
         assert refused.value.detail() == {
             "code": contract.REQUIRED,
@@ -331,18 +336,87 @@ def test_a_write_that_keeps_no_receipt_refuses_every_citation_with_one_reason(bo
 
 
 def test_a_write_that_keeps_no_receipt_accepts_a_body_that_cites_nothing():
-    contract.refuse_unbound_advice({"note": "نصيحة الجار: زد الري", "source": "manual"})
-    contract.refuse_unbound_advice({}, producer="weather-engine")
+    _refuse_unbound({"note": "نصيحة الجار: زد الري", "source": "manual"})
+    _refuse_unbound({}, producer="weather-engine")
     with pytest.raises(contract.AdviceReceiptRefused):
-        contract.refuse_unbound_advice({}, producer="ai-agronomist")
+        _refuse_unbound({}, producer="ai-agronomist")
+
+
+# A body at the bound, and how often its scan lets the loop go: about once in 2,048 values or in
+# a quarter of a million characters.
+_WHOLE = {
+    "values": (lambda: ["abc"] * 199_000, 175),
+    "keys": (lambda: {f"k{n}": "abc" for n in range(199_000)}, 175),
+    "numbers": (lambda: [[1, 2]] * 330_000, 145),
+    "references": (lambda: "ai_advice: none " * 300_000, 330),
+    "folded": (lambda: "\ufdfa" * 270_000, 30),
+    "one-token": (lambda: "ai_advice: " + "a" * 4_900_000, 135),
+    "ids": (lambda: "ai_advice: none " + "abcdef01-" * 540_000, 68),
+    "one-key": (lambda: {"a-" * 2_400_000: 1}, 66),
+}
+
+
+@pytest.mark.parametrize("shape", _WHOLE)
+def test_a_body_at_the_bound_does_not_hold_the_loop_a_valve_close_waits_for(monkeypatch, shape):
+    """Counted, not timed. The measured latency of a close is in ADR-0055."""
+    body, least = _WHOLE[shape]
+    pauses = []
+
+    async def pause(seconds):
+        pauses.append(seconds)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(contract, "asyncio", SimpleNamespace(sleep=pause))
+    _refuse_unbound({"v": body()})
+    assert len(pauses) >= least
+
+
+def test_another_request_is_served_while_a_large_body_is_read():
+    async def both():
+        order = []
+
+        async def close():
+            order.append("closed")
+
+        large = asyncio.create_task(contract.refuse_unbound_advice({"v": ["abc"] * 100_000}))
+        large.add_done_callback(lambda _: order.append("read"))
+        await asyncio.sleep(0)
+        await asyncio.gather(large, close())
+        return order
+
+    assert asyncio.run(both()) == ["closed", "read"]
+
+
+@pytest.mark.parametrize("at", [-40, -36, -20, -1, 0, 5])
+def test_an_id_across_two_pieces_of_a_long_text_is_found_whole(at):
+    marker = "ai_advice: none "
+    pad = "-" * (contract._PIECE + at - len(marker) - 1) + " "
+    found = contract.advice_citation({"note": marker + pad + RECEIPT})
+    assert found.receipt_id == RECEIPT
+    # Forty hex digits are not an id, though the first piece ends after thirty-two of them.
+    assert not contract.advice_citation({"note": marker + pad + "a" * 40}).cited
+
+
+def test_a_batch_shares_one_bound_and_one_part_leaves_room_for_the_rest():
+    room = contract.ScanRoom(values=1_000, chars=10_000, plain=100)
+    for large in ({"v": ["a"] * 600}, {"v": "x" * 6_000}, {"v": [[1] * 60]}):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            asyncio.run(contract.refuse_unbound_advice(large, room=room))
+        assert refused.value.reason == contract.BODY_TOO_LARGE
+    # Half of the values were spent on the first; a text over the bound is not read.
+    assert 480 <= room.values <= 500 and room.chars > 9_000
+    _refuse_unbound({"v": ["a"] * 200}, room=room)
+    with pytest.raises(contract.AdviceReceiptRefused):
+        _refuse_unbound({"v": ["a"] * 200}, room=room)
+    assert room.values >= 0
 
 
 def test_a_domain_write_has_a_larger_bound_and_it_is_a_bound():
-    contract.refuse_unbound_advice({"v": [""] * (contract.DOMAIN_MAX_VALUES - 3)})
-    contract.refuse_unbound_advice({"v": "x" * (contract.DOMAIN_MAX_CHARS - 100)})
+    _refuse_unbound({"v": [""] * (contract.DOMAIN_MAX_VALUES - 3)})
+    _refuse_unbound({"v": "x" * (contract.DOMAIN_MAX_CHARS - 100)})
     for over in ([""] * contract.DOMAIN_MAX_VALUES, "x" * contract.DOMAIN_MAX_CHARS):
         with pytest.raises(contract.AdviceReceiptRefused) as refused:
-            contract.refuse_unbound_advice({"v": over})
+            _refuse_unbound({"v": over})
         assert refused.value.reason == contract.BODY_TOO_LARGE
 
 

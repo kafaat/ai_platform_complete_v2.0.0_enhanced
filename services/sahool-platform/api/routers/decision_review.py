@@ -29,6 +29,7 @@ from api.irrigation_engineering_workspace import (
 from api.irrigation_runtime_orchestrator import ExecutionRequest, refuse_opening_on_blocked_water
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.routers.rbac import signed_review_approver
+from shared.actuation_killswitch import asks_only_to_close
 
 router = APIRouter()
 
@@ -128,7 +129,7 @@ async def review_decision_candidate(
     من المستخدم. **fail-closed:** نجاحٌ بإثبات الخدمة فقط (آمِر مُدام، المستأجر والقرار والمراجِع
     والنَّسَب والبصمة مطابقة، state حالةُ الإجراء المطلوب)، وإلّا 503. لا تنفيذ."""
     approver, token = await signed_review_approver(request, user, decision_id, req.action)
-    refuse_unbound_advice(req, unless=req.action == "reject")
+    await refuse_unbound_advice(req, unless=req.action == "reject")
     payload = req.model_dump()  # كلُّ حقول الطلب، ومنها بصمةُ النسخة المعروضة ومفتاحُ عدم التكرار
     try:
         result = await farm_scope.granted(user, ds_review_decision, decision_id=decision_id)(
@@ -160,8 +161,7 @@ async def review_decision_candidate(
     )
     if not proven:
         raise HTTPException(
-            status_code=503,
-            detail="decision-service did not confirm an authoritative review — fail-closed",
+            503, "decision-service did not confirm an authoritative review — fail-closed"
         )
     return {
         "authoritative": True,
@@ -201,7 +201,7 @@ async def create_decision_execution_plan(
     user: UserSchema = Depends(require_permission(Permission.DECISION_APPROVE)),
 ):
     """WX-10.9 thin BFF. Creates a planned record only; no dispatch/task/equipment effects."""
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req, unless=asks_only_to_close(req))
     from api.decision_service_client import create_execution_plan as ds_create_execution_plan
 
     try:
@@ -246,8 +246,7 @@ async def create_decision_execution_plan(
             )
         if req.planned_start is None or req.planned_end is None:
             raise HTTPException(
-                status_code=422,
-                detail="planned_start and planned_end are required for manual irrigation",
+                422, "planned_start and planned_end are required for manual irrigation"
             )
         try:
             requested = manual_plan_window_and_quantities(
@@ -344,6 +343,7 @@ async def create_authorized_execution_request(
     from api.irrigation_automatic_reservation import execute_dispatch_authorization, request_state
 
     await farm_scope.require_visible_opening(user, req)
+    await refuse_unbound_advice(req, unless=asks_only_to_close(req))
     await refuse_opening_on_blocked_water(req, user)
     call = farm_scope.granted(user, execute_dispatch_authorization, decision_id=req.decision_id)
     try:  # the farm is asked before any water is held
@@ -402,7 +402,7 @@ async def verify_execution_outcome_boundary(
     user: UserSchema = Depends(require_permission(Permission.DECISION_EXECUTE)),
 ):
     """WX-10.12 thin BFF; decision-service persists the immutable canonical outcome."""
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req)
     from api.decision_service_client import verify_execution_outcome as ds_verify_execution_outcome
 
     try:

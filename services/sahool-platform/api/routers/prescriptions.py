@@ -225,7 +225,7 @@ async def create_prescription(
     (إعادة الإرسال لا تُكرّر). يُرجِع الوصفة المحفوظة. صدق: القاعدة غير مفعّلة
     (``DATABASE_URL``) ⇒ 503 موثَّق (لا ادّعاء حفظ)؛ نوع منتج غير مدعوم ⇒ 422.
     """
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req)
     season_mode = os.getenv("FII_PRESCRIPTION_SEASON_MODE", "audit").strip().lower()
     if season_mode not in {"audit", "enforce"}:
         season_mode = "audit"

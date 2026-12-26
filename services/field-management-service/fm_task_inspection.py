@@ -411,7 +411,7 @@ async def assign_pin_inspection(
     req: PinInspectionRequest,
     caller: Caller = Depends(caller_dependency(FIELD_EDIT)),
 ):
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req)
     try:
         async with caller_connection(caller) as conn:
             await _require_pin(conn, caller, field_id, pin_id)
@@ -492,7 +492,7 @@ async def _append(
 
 
 async def _transition(field_id: str, task_id: UUID, req, caller: Caller):
-    refuse_unbound_advice(req)
+    await refuse_unbound_advice(req)
     reassignment = isinstance(req, Reassignment)
     action = "reassign" if reassignment else "accept"
     new_assignee = str(req.assigned_to) if reassignment else caller.user_id
@@ -615,7 +615,7 @@ async def _record_version(
 async def _finding(field_id: str, task_id: UUID, req: InspectionFinding, caller: Caller):
     submit = req.action == "submit"
     require(caller, OBSERVATION_RECORD if submit else INSPECTION_REVIEW)
-    refuse_unbound_advice(req, unless=req.action == "return")
+    await refuse_unbound_advice(req, unless=req.action == "return")
     async with caller_connection(caller) as conn:
         task, events = await _load(conn, caller, field_id, task_id, write=True)
         await refuse_unwritable_field(conn, field_id)

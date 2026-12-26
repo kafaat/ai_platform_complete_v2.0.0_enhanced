@@ -138,7 +138,7 @@ async def store_create(conn, tenant, req: TaskCreateRequest, key, digest, actor)
     The stored task's ``decision_id``, when its request named one, is part of a replay and of the
     refusal of another request under the same key: the caller learns which decision it stands on.
     """
-    refuse_unbound_advice(req, producer=req.source_agent)
+    await refuse_unbound_advice(req, producer=req.source_agent)
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"field-task:{tenant}:{key}"
     )
@@ -271,7 +271,7 @@ async def store_update(conn, tenant, task_id: str, req: TaskUpdateRequest, actor
     It runs in its own transaction (a savepoint inside the caller's), so the acting user's
     transaction-local GUC reaches the triggers that read it in every caller.
     """
-    refuse_unbound_advice(req, unless=req.status == "cancelled")
+    await refuse_unbound_advice(req, unless=req.status == "cancelled")
     async with conn.transaction():
         now = now or datetime.now(UTC)
         update, vals, changed, differs, where = _update_sql(req, task_id, now)

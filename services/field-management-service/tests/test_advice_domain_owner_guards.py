@@ -247,6 +247,15 @@ async def test_an_inspection_write_that_cites_advice_is_refused(monkeypatch, whi
     await _reaches_the_database(write())
 
 
+@pytest.mark.parametrize("which", [3, 4], ids=["submit", "approve"])
+async def test_who_may_not_write_a_finding_is_told_so_and_not_what_it_cites(monkeypatch, which):
+    monkeypatch.setenv("DATABASE_URL", NOBODY)
+    write, _ = _inspections(_caller(role="viewer"))[which]
+    with pytest.raises(HTTPException) as caught:
+        await write(**CITATION)
+    assert caught.value.status_code == 403
+
+
 async def test_sending_an_inspection_back_never_depends_on_the_check(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", NOBODY)
     body = {"expected_revision": 2, "action": "return", "evidence_version": 1}
