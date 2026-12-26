@@ -286,9 +286,11 @@ def rain_reconcile_start(
 # (``plan_verified_chain_recompute``). It is replaced only when the evidence shows the reading
 # may not follow yesterday's water; the row then says so, with the value it had.
 
-#: ``calibrated_start:<mm>:<uncertainty mm>:<observation id>:<time of the reading>``. The id is the
-#: evidence the start rests on: two readings can have one instant (a correction, another probe). It
-#: is free text (v155), so it is percent-encoded: no ``:`` or ``;`` of its own reaches the note.
+#: ``calibrated_start:<mm>:<uncertainty mm>:<observation id>@<calibration id>:<time of the
+#: reading>``. The ids are the evidence the start rests on: two readings can have one instant (a
+#: correction, another probe), and two approved calibrations can cover one reading. They are free
+#: text, so they are percent-encoded: no ``:``, ``;`` or ``@`` of their own reaches the note. A
+#: note from before 2026-12-26 has no ``@<calibration id>``.
 CALIBRATED_START_NOTE = "calibrated_start"
 #: ``calibrated_sensor_not_used:<reason>[:<detail>][:<run>]`` on a day that could not anchor.
 CALIBRATED_NOT_USED_NOTE = "calibrated_sensor_not_used"
@@ -306,11 +308,15 @@ class MeasuredStart:
     uncertainty_mm: float
     observed_at: datetime
     observation_id: str
+    calibration_id: str = ""  # "": not recorded
 
     def note(self) -> str:
+        evidence = "@".join(
+            quote(i, safe="") for i in (self.observation_id, self.calibration_id) if i
+        )
         return (
             f"{CALIBRATED_START_NOTE}:{self.depletion_mm}:{self.uncertainty_mm}"
-            f":{quote(self.observation_id, safe='')}:{self.observed_at.isoformat()}"
+            f":{evidence}:{self.observed_at.isoformat()}"
         )
 
 
@@ -327,9 +333,14 @@ def measured_start(row) -> MeasuredStart | None:
         kind, _, rest = note.partition(":")
         if kind == CALIBRATED_START_NOTE:
             try:
-                mm, sigma, observation, at = rest.split(":", 3)
+                mm, sigma, evidence, at = rest.split(":", 3)
+                observation, _, calibration = evidence.partition("@")
                 start = MeasuredStart(
-                    float(mm), float(sigma), datetime.fromisoformat(at), unquote(observation)
+                    float(mm),
+                    float(sigma),
+                    datetime.fromisoformat(at),
+                    unquote(observation),
+                    unquote(calibration),
                 )
             except ValueError:
                 return None
@@ -1605,10 +1616,27 @@ def _not_used(refusal: str, *, stated: bool = True, gone: Sequence[str] = ()) ->
     }
 
 
+def _calibration_gone(start: MeasuredStart, reading: dict | None, records: list) -> str | None:
+    """Why the calibration behind ``start`` no longer serves it, or ``None``.
+
+    It is asked of the calibration alone when the reading is not stored or was not read.
+    """
+    if start.calibration_id:
+        records = [r for r in records if r["calibration_id"] == start.calibration_id]
+    if reading is not None and "source_id" in reading:
+        record, refused = select_calibration(_numbers(reading), records)
+        return None if record else refused
+    if not start.calibration_id:
+        return None
+    return calibration_problem(records[0]) if records else "no_calibration"
+
+
 async def _start_refusal(conn, day, start: MeasuredStart, read=_read) -> Withdrawal:
     """Does the evidence stored now still let ``start`` begin the day?
 
-    Refused now (superseded, a later stop, no approved calibration for it any more) is withdrawn.
+    Refused now (superseded, a later stop, its calibration not approved any more) is withdrawn.
+    Another calibration that covers the reading does not answer for the one the start was made
+    with: it gives another start. A start that does not name its calibration asks for any.
     A reading no longer stored at all is not evidence against it. One that cannot be read is still
     compared with the last stop.
     A reason found holds whatever was not read; without one, ``unread`` says none can be ruled out.
@@ -1623,13 +1651,12 @@ async def _start_refusal(conn, day, start: MeasuredStart, read=_read) -> Withdra
         )
         why = refused if refused != "no_sensor_reading" else None
         not_read = not_read or (reading or {}).get("unread", False)
-        if reading is not None and "source_id" in reading:
+        if not why:
             rows = await read(conn, "fetch", SENSOR_CALIBRATIONS_SQL, *day[:2], PRODUCT_TYPE)
             if rows is _UNREAD:
                 not_read = True
             else:
-                record, refused = select_calibration(_numbers(reading), _calibrations(rows))
-                why = None if record else refused
+                why = _calibration_gone(start, reading, _calibrations(rows))
     return Withdrawal(why, window.unbooked, not_read)
 
 
@@ -1735,7 +1762,11 @@ async def _calibrated_sensor_prior(conn, day, zone):
     if prior is None:
         return _not_used(trace["reason"])
     start = MeasuredStart(
-        prior, trace["uncertainty_mm"], reading["observed_at"], reading["observation_id"]
+        prior,
+        trace["uncertainty_mm"],
+        reading["observed_at"],
+        reading["observation_id"],
+        trace["calibration_id"],
     )
     trace["day_notes"] = [start.note()]
     if _rain_unknown(water):

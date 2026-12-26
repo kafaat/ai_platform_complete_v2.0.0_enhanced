@@ -745,6 +745,11 @@ def test_the_observation_behind_the_start_is_read_back_whatever_its_id(observati
     row["decision"] += start.note()
     assert measured_start(row) == start
     assert ";" not in start.note() and start.note().count(":") == START.note().count(":")
+    # The calibration's id is as free, and a note from before it was stored still reads.
+    named = replace(start, calibration_id=f"smc@{observation_id}")
+    row["decision"] = "auto:prior_depletion_from_calibrated_sensor;" + named.note()
+    assert measured_start(row) == named and named.note().count(":") == START.note().count(":")
+    assert start.calibration_id == ""
 
 
 def test_the_archives_rain_for_the_day_keeps_what_the_probe_said_about_the_day_before():
@@ -760,6 +765,21 @@ def test_the_archives_rain_for_the_day_keeps_what_the_probe_said_about_the_day_b
         "calibrated_sensor_disagrees_with_balance",
         "irrigation_response_less_than_booked",
     ]
+
+
+@pytest.mark.parametrize("uncertainty_mm,compared", [(25.0, True), (45.0, False)])
+def test_a_rebuilt_day_compares_against_the_root_zones_whole_water(uncertainty_mm, compared):
+    """TAW is 90 mm and RAW 45: a limit of 50 mm still compares, one of 90 mm says nothing."""
+    decision = "auto:prior_depletion_from_calibrated_sensor;"
+    decision += replace(START, uncertainty_mm=uncertainty_mm).note()
+    rows = [
+        _entry(-1, start=3.0, irrigation=8.0, rain_source="reanalysis"),
+        _entry(0, start=57.0, decision=decision),
+    ]
+    assert START.depletion_mm - rows[0]["depletion_mm"] > 50.0
+    updates, _ = _rebuild(rows, _archive(d0=10.0))
+    assert ("calibrated_sensor_disagrees_with_balance" in updates[DAY]["decision"]) is compared
+    assert ("irrigation_response_" in updates[DAY]["decision"]) is compared
 
 
 def test_late_rain_on_the_readings_day_withdraws_the_anchor_and_says_so():
