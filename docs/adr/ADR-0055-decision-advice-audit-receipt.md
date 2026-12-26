@@ -251,7 +251,11 @@ Measured on `main` (c7701008):
     than the limit is refused, both when it is recorded and at each later step. An unreadable limit
     answers 503. The value is the owner's to choose. It is one number, or a list by kind of
     operation (`irrigation=86400,soil=172800,pesticides=172800,other=604800`; the kinds are the
-    specialties of ADR-0052, `other` is the general limit). The kind is read from the type of the
+    specialties of ADR-0052, `other` is the general limit). Fertigation is water and fertilizer at
+    once, so a name that starts with `fertigation` has the shorter limit of `irrigation` and `soil`;
+    a key of its own (`fertigation=43200`) can shorten that and never lengthen it. This is a word for
+    how long advice lasts only: who approves fertigation is still the specialty `soil`. An irrigation
+    whose command or task says fertigation is held to both. The kind is read from the type of the
     decision, or from the operation it declares when its type is general. Where a record names two
     kinds, the shorter limit holds; where it names none, or one that the policy does not know, the
     shortest of the list. (decision-service files a decision sent without a type as
@@ -262,7 +266,8 @@ Measured on `main` (c7701008):
     to stop adds no limit of its own when it is named `stop_irrigation`, `stop`, `close`,
     `close_valve` or `off`; under another name it is held like any plan. A task whose command is
     not a CLOSE is held to the age of irrigation. A device's CLOSE is asked nothing. Give a list only once
-    all three services run a version that reads it: an older one answers 503 to it. The numbers
+    all three services run a version that reads it: an older one answers 503 to it, and to the key
+    `fertigation`. The numbers
     above are an example: the owner has approved none yet.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
@@ -270,10 +275,10 @@ Measured on `main` (c7701008):
   field's material state (`field_material_digest`): its boundary, crop and irrigation type, and of
   its active season the id, crops, cultivar, sowing date, irrigation type and status, and the
   approved soil results the advisor reads. The platform compares it with the present state, so it
-  does not matter when a change was made, by whom, or whether it left an event. A difference, or a field that is gone, is
-  `field_changed_since_advice`: 422 when a decision that cites the advice is recorded, 409 when that
-  decision is to be carried out or the advisor's own approval is approved or resumed. No
-  setting switches this on, and it needs no signature keys.
+  does not matter when a change was made, by whom, or whether it left an event. A difference, or a
+  field that is gone, is `field_changed_since_advice`: 422 when a decision that cites the advice is
+  recorded, 409 when that decision is to be carried out or the advisor's own approval is approved or
+  resumed. No setting switches this on, and it needs no signature keys.
   - It is the field **as the advisor read it**: the platform gives the digest with the state
     (`GET /internal/fields/{id}/state?ai_context=true`), taken before the rest of that answer, and
     the advisor hands it back with the advice. Without it, which is also when another service
@@ -291,8 +296,9 @@ Measured on `main` (c7701008):
     second measurement with the same number is a change. A sample older than one already approved for
     the same measurement is read by nobody and changes nothing. They are the rows of the advisor's
     own query (`lab_store._advisor_soil_rows`), however many: past 256 the advisor is shown none, and
-    a change is still seen. If they cannot be read nothing is said about the field: 503 when it is compared, when the advisor asks for the
-    field's state and when advice is recorded without a digest; water that already ran is recorded.
+    a change is still seen. If they cannot be read nothing is said about the field: 503 when it is
+    compared, when the advisor asks for the field's state and when advice is recorded without a
+    digest; water that already ran is recorded.
   - The text is compared as it is written. **Another letter case of a crop, and one more point on
     a straight edge of the boundary, void the advice** although the field is the same: advice is
     asked for again, never followed wrongly.

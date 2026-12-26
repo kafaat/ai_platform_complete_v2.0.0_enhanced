@@ -559,6 +559,13 @@ def _stored_advice_refusal(
     if layers is not None and _opens_water(layers):
         if target_type == "equipment" or _layer_values(layers, ("command", "cmd")):
             done.append({"operation_type": "irrigation"})
+        named = _layer_values(layers, ("command", "cmd", "operation_type", "action_type"))
+        # An irrigation whose command says fertigation is held to the age of the soil as well.
+        done += [
+            {"operation_type": name}
+            for name in named
+            if normalize_operation_type(name).startswith("fertigation")
+        ]
     try:
         citation = check_stamped_receipt(
             record["decision_value"],

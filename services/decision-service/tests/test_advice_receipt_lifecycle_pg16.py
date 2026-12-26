@@ -296,6 +296,49 @@ async def test_a_command_that_opens_water_is_an_irrigation_whatever_its_plan_is_
     assert (await world.step(name))["reason"] == "receipt_expired"
 
 
+@pytest.mark.parametrize("name", STEPS)
+async def test_fertigation_has_the_shorter_age_of_water_and_soil(world, name):
+    """30 hours old: the same advice still serves work on the soil, and no fertigation."""
+    old, limits = 30 * 3600, "irrigation=86400,soil=172800"
+    for kind, passes in ((" Fertigation ", False), ("soil_execution", True)):
+        world.env.delenv(MAX_AGE, raising=False)
+        await world.start(kind=kind, task=kind.strip().lower(), age_s=old)
+        await world.until(name)
+        before = await world.rows()
+        world.env.setenv(MAX_AGE, limits)
+        out = await world.step(name)
+        if passes:
+            assert out["status"] == "ok", out
+        else:
+            assert out == {"status": "conflict", "reason": "receipt_expired"}
+            assert await world.rows() == before
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+@pytest.mark.parametrize(
+    "told",
+    [
+        {"command": " Fertigation "},
+        {"cmd": "fertigation_start"},
+        {"command": "open_valve", "payload": {"operation_type": "fertigation"}},
+        {"action_type": "FERTIGATION"},
+    ],
+)
+async def test_an_irrigation_whose_command_is_fertigation_has_the_age_of_soil_too(
+    world, name, told
+):
+    limits = "irrigation=172800,soil=86400"
+    for told_now, passes in ((told, False), ({"command": "open_valve"}, True)):
+        world.env.delenv(MAX_AGE, raising=False)
+        await world.start(task="irrigation", age_s=30 * 3600)
+        world.told = told_now
+        await world.until(name)
+        world.env.setenv(MAX_AGE, limits)
+        out = await world.step(name)
+        assert (out["status"] == "ok") is passes, out
+        assert passes or out["reason"] == "receipt_expired"
+
+
 async def test_a_stop_waits_no_less_than_its_decision_allows(world):
     """A plan to stop is no irrigation, and its name is unknown to the policy: neither may hold it."""
     world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)

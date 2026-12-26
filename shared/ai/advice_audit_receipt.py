@@ -815,11 +815,14 @@ def check_decision_receipt(payload: Any, carrier_key: str, *, tenant_id: str) ->
 
 
 _ANY_KIND = "other"
+# Water and fertilizer at once. Its specialty, which says who approves it, is and stays ``soil``.
+_FERTIGATION = "fertigation"
 
 
 def _age_limits() -> dict[str, int]:
     """The owner's limits in seconds by kind of operation: one number for all, or a list such as
-    ``irrigation=86400,soil=172800,other=604800``. The kinds are the specialties of ADR-0052."""
+    ``irrigation=86400,soil=172800,other=604800``. The kinds are the specialties of ADR-0052, and
+    ``fertigation``: a word for how long advice lasts, not for who may approve."""
     from shared.security.specialty_authority import SPECIALTIES
 
     raw = os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "")
@@ -830,7 +833,7 @@ def _age_limits() -> dict[str, int]:
         kind, _, seconds = part.partition("=")
         if (
             kind in limits
-            or kind not in SPECIALTIES | {_ANY_KIND}
+            or kind not in SPECIALTIES | {_ANY_KIND, _FERTIGATION}
             or not re.fullmatch(r"[1-9][0-9]{0,8}", seconds)
         ):
             raise AdviceReceiptRefused(
@@ -844,6 +847,7 @@ def _age_limit(limits: Mapping[str, int], *sources: Any) -> int:
     """The limit for what ``sources`` say is being done; the shortest one where that is not clear.
 
     A record may name its operation in more than one place, and the shortest of them holds.
+    Fertigation is an irrigation and work on the soil: its own limit can only shorten those two.
     """
     from shared.security.specialty_authority import GENERIC_DECISION_TYPES, resolve_operation
 
@@ -862,6 +866,9 @@ def _age_limit(limits: Mapping[str, int], *sources: Any) -> int:
             known, specialty = resolve_operation(kind)
             if kind in GENERIC_DECISION_TYPES:
                 generic = True
+            elif kind.startswith(_FERTIGATION):
+                own = {_FERTIGATION} & limits.keys()
+                found |= {limits.get(k, general) for k in {"irrigation", "soil"} | own}
             elif known:
                 found.add(limits.get(specialty or _ANY_KIND, general))
             elif key != "category":  # a category is a free label; the others name an operation
