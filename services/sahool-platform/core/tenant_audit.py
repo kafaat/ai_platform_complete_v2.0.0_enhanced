@@ -318,9 +318,13 @@ class DenialStore:
         ``max_attempts`` consecutive failures the head batch is counted in ``dropped`` and
         released, so one unwritable row cannot block the rest. The queue lives in the
         process and is not spooled to disk: a process exit still loses what is pending.
+        A commit that lands after ``write_timeout`` is written again: the row carries no key.
+
+        An empty queue still waits for the write of another flush, whose records are in no queue:
+        ``stop`` must not close the pool under it.
         """
         pool = self._pool()
-        if pool is None or not self._pending:
+        if pool is None:
             return 0
         written = 0
         async with self._current_lock():
@@ -330,6 +334,11 @@ class DenialStore:
                     batch.append(self._pending.popleft())
                 try:
                     await asyncio.wait_for(self._write(pool, batch), timeout=self.write_timeout)
+                except (
+                    asyncio.CancelledError
+                ):  # the loop is closing: whether it was stored is unknown
+                    self.dropped += len(batch)
+                    raise
                 except Exception as exc:  # noqa: BLE001 — فشل التدقيق لا يكسر شيئاً
                     self.failed += len(batch)
                     self.last_error = type(exc).__name__

@@ -390,6 +390,50 @@ def test_a_stop_that_was_cut_short_can_be_repeated(monkeypatch):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("started", ["the last flush", "a reader"])
+def test_a_stop_waits_for_a_write_that_another_flush_began(monkeypatch, started):
+    """Its records are in no queue, so the queue looks empty while they can still be refused."""
+
+    async def run():
+        store, _, writing, answer = _held_store(monkeypatch)
+        TenantAuditLog(store=store).record("permission", user_id="u", tenant_id=_TENANT)
+        first = asyncio.create_task(
+            store.stop()
+            if started == "the last flush"
+            else store.read_durable(None, _TENANT, 5, capacity=200)
+        )
+        await asyncio.wait_for(writing.wait(), 5)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+
+        async def refuse(_pool, _batch):
+            raise RuntimeError("database unavailable")
+
+        monkeypatch.setattr(store, "_write", refuse)
+        stopping = asyncio.create_task(store.stop())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert store.bound and not stopping.done()
+        answer.set()
+        await asyncio.wait_for(stopping, 5)
+        assert (store.written, store.dropped, store.bound) == (1, 0, False)
+
+    asyncio.run(run())
+
+
+def test_a_loop_that_closes_during_a_write_counts_its_records(monkeypatch):
+    async def run():
+        store, _, writing, _ = _held_store(monkeypatch)
+        TenantAuditLog(store=store).record("permission", user_id="u", tenant_id=_TENANT)
+        store.start()
+        await asyncio.wait_for(writing.wait(), 5)
+        return store
+
+    store = asyncio.run(run())  # closing the loop cancels the worker
+    assert (store.written, store.dropped) == (0, 1)
+
+
 def test_a_reader_that_goes_away_takes_no_denial_with_it(monkeypatch):
     """The admin page flushes before it reads; its request may be cancelled during that write."""
 
