@@ -64,3 +64,187 @@ def test_the_callers_own_cloud_is_heard(monkeypatch, answer, heard):
     signals = normalize_signals(CollectorResult(raw={"sensing": sensing}))
     (cloud,) = [s for s in signals if s.source == "cloud_cover"]
     assert (cloud.value, cloud.current) == (90.0, heard)
+
+
+@pytest.mark.parametrize("age, expected", [(364, True), (365, False), (-1, False), (None, False)])
+def test_lab_ec_uses_its_own_day(age, expected):
+    from datetime import UTC, datetime, timedelta
+
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    today = datetime.now(UTC).date()
+    ec = {
+        "value": 9.0,
+        "unit": "dS/m",
+        "selected_source": "laboratory",
+        "verification_required": False,
+        "observed_at": (today - timedelta(days=age)).isoformat() if age is not None else None,
+    }
+    profile = {
+        "quality_gate": {"passed": True},
+        "effective_at": today.isoformat(),
+        "layers": [{"properties": {"ec": ec}}],
+    }
+    soil = soil_signal_from_profile(profile)
+    assert soil["current"] is expected
+    assert ("salinity_risk" in _state(soil=soil).operational_truths) is expected
+
+
+def _ec(value, *, days=10, verified=True, **layer):
+    from datetime import UTC, datetime, timedelta
+
+    ec = {
+        "value": value,
+        "unit": "dS/m",
+        "selected_source": "laboratory",
+        "verification_required": not verified,
+        "observed_at": (datetime.now(UTC) - timedelta(days=days)).isoformat(),
+    }
+    return {"properties": {"ec": ec}, **layer}
+
+
+@pytest.mark.parametrize(
+    "surface, expected",
+    [
+        # The subsoil does not answer for a surface whose reading does not count ...
+        ([_ec(9.0, verified=False, depth_from_cm=0, depth_to_cm=30)], None),
+        ([_ec(9.0, days=400, depth_from_cm=0, depth_to_cm=30)], None),
+        # ... but another reading of the surface does.
+        (
+            [
+                _ec(1.0, days=400, depth_from_cm=0, depth_to_cm=20),
+                _ec(9.0, depth_from_cm=0, depth_to_cm=30),
+            ],
+            "critical",
+        ),
+    ],
+)
+def test_the_salinity_of_the_surface_is_its_own_or_unknown(surface, expected):
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    layers = [_ec(1.0, depth_from_cm=60, depth_to_cm=90), *surface]
+    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
+    assert soil["depth_from_cm"] == 0
+    state = _state(soil=soil)
+    assert state.operational_truths.get("salinity_class") == expected
+    assert any("soil_ec" in missing for missing in state.missing_signals) is (expected is None)
+
+
+@pytest.mark.parametrize(
+    "sample_age, approved, expected",
+    [(800, True, None), (10, True, "critical"), (10, False, None)],
+)
+def test_a_lab_sample_typed_today_is_judged_by_the_day_it_was_collected(
+    monkeypatch, sample_age, approved, expected
+):
+    """The platform's payload, soil-service's own intake and profile, and back to the signal."""
+    import asyncio
+    import importlib.util
+    import json
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+
+    from api import soil_evidence_bridge as bridge
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    def soil_service(name):
+        path = Path(__file__).resolve().parents[2] / "soil-service" / f"{name}.py"
+        spec = importlib.util.spec_from_file_location(f"a9_soil_{name}", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    sent = {}
+
+    class _Client:
+        def __init__(self, **_kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            return False
+
+        async def post(self, _url, json, headers):
+            sent.update(json)
+            raise RuntimeError("only the payload is needed")
+
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-only")
+    monkeypatch.setattr(bridge.httpx, "AsyncClient", _Client)
+    now = datetime.now(UTC)
+    row = {"observed_at": now, "method_code": "saturated_paste"}
+    tenant = "00000000-0000-0000-0000-000000000001"
+    with pytest.raises(RuntimeError, match="only the payload"):
+        asyncio.run(
+            bridge.publish_soil_lab_evidence(
+                tenant_id=tenant,
+                field_id="f1",
+                sample={
+                    "sample_id": "s-1",
+                    "sampled_on": now.date() - timedelta(days=sample_age),
+                    "created_at": now,
+                },
+                results={"ec_dsm": 9.0, "ph": 7.0},
+                result_rows=[
+                    {**row, "analyte": "ec_dsm", "result_id": "r-1", "value_json": "9.0"},
+                    {**row, "analyte": "ph", "result_id": "r-2", "value_json": "7.0"},
+                ],
+            )
+        )
+    wire = json.loads(json.dumps(sent))
+    times = {k: datetime.fromisoformat(v) for k, v in wire["observed_at_by_property"].items()}
+    take = soil_service("evidence_adapters").observations_from_properties
+    stored = []
+    for name, value in wire["properties"].items():
+        [item] = take(
+            tenant_id=tenant,
+            field_id="f1",
+            source_type=soil_service("evidence_adapters").SoilObservationSource.LABORATORY,
+            source_id=wire["source_id"],
+            properties={name: value},
+            observed_at_by_property=times,
+            approved=approved or name == "ph",  # an accepted pH passes the profile's gate
+            provenance=wire["provenance"],
+        )
+        stored.append(
+            item.model_dump()
+            | {
+                "value_json": item.value,
+                "source_type": item.source_type.value,
+                "quality_status": item.quality_status.value,
+                "provenance": json.dumps(item.provenance),  # as PostgreSQL gives it back
+            }
+        )
+    snapshot = soil_service("profile_composer").compose_snapshot(
+        tenant_id=tenant, field_id="f1", observations=stored
+    )
+    profile = snapshot.model_dump(mode="json")
+    assert profile["quality_gate"]["passed"] is True
+    state = _state(soil=soil_signal_from_profile(profile))
+    assert state.operational_truths.get("salinity_class") == expected
+
+
+def test_a_sample_without_a_collection_day_is_of_the_day_it_was_registered():
+    from datetime import UTC, date, datetime
+
+    from api.soil_evidence_bridge import _sampled_on
+
+    registered = datetime(2026, 3, 4, 23, 30, tzinfo=UTC)
+    assert _sampled_on({"sampled_on": date(2026, 3, 1), "created_at": registered}) == "2026-03-01"
+    assert _sampled_on({"sampled_on": None, "created_at": registered}) == "2026-03-04"
+    assert _sampled_on({}) is None
+
+
+def test_the_age_of_a_lab_reading_is_in_calendar_days_and_a_later_instant_is_ahead():
+    from datetime import UTC, datetime, time, timedelta
+
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    now = datetime.now(UTC)
+    last_moment = datetime.combine(now.date() - timedelta(days=365), time.max, UTC)
+    for sampled in (last_moment, now + timedelta(minutes=5)):
+        layer = _ec(9.0, depth_from_cm=0)
+        layer["properties"]["ec"]["observed_at"] = sampled.isoformat()
+        soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [layer]})
+        assert soil["current"] is False, sampled

@@ -22,6 +22,8 @@ from api.raster_service_client import (
     get_provider_status_sync,
 )
 
+from core.salinity_policy import MAX_AGE_DAYS
+
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
 SOIL_URL = os.getenv("SOIL_SERVICE_URL", "http://sahool-soil-service:8000")
@@ -240,10 +242,13 @@ def soil_signal_from_profile(profile) -> dict | None:
     ``canonical_field_state`` عبر ``resolve_canonical_soil_state``.
 
     صدق (لا اختلاق): EC يُؤخذ من أضحل طبقة تحمله فقط حين يكون **ECe مختبريّاً**
-    (``selected_source="laboratory"`` و``verification_required=False``؛ EC الحسّاس
-    موصليّةٌ كلّيّة لا ECe)، وبوحدة dS/m، وبوّابة جودة اللقطة
+    (``selected_source="laboratory"``؛ EC الحسّاس موصليّةٌ كلّيّة لا ECe)، وبوحدة dS/m،
+    وبوّابة جودة اللقطة
     ``passed=True`` (أي فيها دليلٌ مقبول). قيمة نموذجيّة (SoilGrids/نموذج) أو لقطة بلا دليل
     مقبول ⇒ ``None``؛ فإشارة ``soil_ec`` عالية الثقة لا تُبنى على تقدير.
+
+    وقياسٌ مخبريّ قديم أو بلا يوم أو غير مقبول (``verification_required``) في أضحل طبقة يُسلَّم
+    ``current=False`` فيُعلَن ناقصاً؛ ولا تحلّ محلّه طبقةٌ أعمق لا تصف سطح التربة.
     """
     if not isinstance(profile, dict):
         return None
@@ -258,7 +263,10 @@ def soil_signal_from_profile(profile) -> dict | None:
         value = layer.get("depth_from_cm")
         return float(value) if isinstance(value, (int, float)) else float("inf")
 
+    found = None
     for layer in sorted((x for x in layers if isinstance(x, dict)), key=_depth):
+        if found and _depth(layer) != _depth(found):
+            break
         props = layer.get("properties")
         ec = props.get("ec") if isinstance(props, dict) else None
         if not isinstance(ec, dict):
@@ -266,13 +274,23 @@ def soil_signal_from_profile(profile) -> dict | None:
         value = ec.get("value")
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        if ec.get("verification_required") is not False or not _is_ds_per_m(ec.get("unit")):
+        if not _is_ds_per_m(ec.get("unit")):
             continue
         # ``soil_ec`` is compared with ECe thresholds, so only a laboratory ECe backs it:
         # a sensor's bulk EC (9 dS/m read as "critical" salinity) or a field meter is not ECe.
         if ec.get("selected_source") != "laboratory":
             continue
-        return {
+        # The profile may have been refreshed by a different analyte.
+        sampled = _instant(ec.get("observed_at"))
+        now = datetime.now(UTC)
+        current = (
+            ec.get("verification_required") is False
+            and sampled is not None
+            and sampled <= now
+            and (now.date() - sampled.date()).days < MAX_AGE_DAYS
+        )
+        reading = {
+            "current": current,
             "ec_dsm": float(value),
             "sampled_at": ec.get("observed_at"),
             "source": "soil-service:/v1/fields/{field_id}/soil/profile",
@@ -282,7 +300,11 @@ def soil_signal_from_profile(profile) -> dict | None:
             "depth_from_cm": layer.get("depth_from_cm"),
             "depth_to_cm": layer.get("depth_to_cm"),
         }
-    return None
+        # Of layers that start at the same depth, one that counts speaks for them.
+        if current:
+            return reading
+        found = found or reading
+    return found
 
 
 def soil_adapter(req) -> dict | None:
@@ -435,7 +457,7 @@ def sensing_adapter(req) -> dict | None:
     # ``cloud_cover`` first, else the cloud percentage measured on the images that are used.
     if _is_number(data.get("cloud_cover"), 0, 100):
         out["cloud_cover"] = data["cloud_cover"]
-        # The caller speaks of now; the figure is of no image.
+        # The caller's figure is of no image and has no day: whoever sends one answers for its age.
         out["index_observations"]["cloud_cover"] = {"current": True}
     elif not evidence:
         if _is_number(data.get("cloud_pct"), 0, 100):
