@@ -423,7 +423,7 @@ def test_the_migration_applies_twice_goes_down_and_comes_up_again():
     _run(empty)
 
 
-@pytest.mark.parametrize("wait_on", ["record", "specialties"])
+@pytest.mark.parametrize("wait_on", ["record", "specialties", "their index"])
 def test_a_waiting_review_needs_a_lab_grant_still_valid_after_the_wait(wait_on):
     async def body(live):
         record = await live.event()
@@ -441,10 +441,12 @@ def test_a_waiting_review_needs_a_lab_grant_still_valid_after_the_wait(wait_on):
                     "SELECT pg_advisory_xact_lock(hashtextextended('drone_quality:' || $1::text,0))",
                     record,
                 )
-            else:
+            elif wait_on == "specialties":
                 await live.admin.execute(
                     "LOCK TABLE user_specialty_events IN ACCESS EXCLUSIVE MODE"
                 )
+            else:  # an index being rebuilt: the table itself stays readable
+                await live.admin.execute("REINDEX INDEX idx_user_specialty_events_current")
             review = asyncio.create_task(live.event("reviewed", user="reviewer", record_id=record))
             for _ in range(100):
                 if await live.admin.fetchval(

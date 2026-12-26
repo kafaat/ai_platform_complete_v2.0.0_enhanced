@@ -145,10 +145,9 @@ BEGIN
             RAISE EXCEPTION 'drone_quality_record_withdrawn' USING ERRCODE = '23514';
         END IF;
     END IF;
-    -- The time is read after every wait: for the record above, and for the grants here. A grant that
-    -- ran out while this event waited is no longer held.
+    -- A grant that ran out while this event waited (for the record above, or for the grants here) is
+    -- no longer held: the clock is read inside the query, after its own waits.
     LOCK TABLE public.user_specialty_events IN ACCESS SHARE MODE;
-    NEW.recorded_at := clock_timestamp();
     -- The newest event of each specialty says whether it is held now.
     SELECT max(newest.event_seq) INTO NEW.authority_event_seq
       FROM (SELECT DISTINCT ON (specialty) event_seq, action, expires_at
@@ -157,7 +156,8 @@ BEGIN
                AND specialty = ANY (needed)
              ORDER BY specialty, event_seq DESC) AS newest
      WHERE newest.action = 'grant'
-       AND (newest.expires_at IS NULL OR newest.expires_at > NEW.recorded_at);
+       AND (newest.expires_at IS NULL OR newest.expires_at > clock_timestamp());
+    NEW.recorded_at := clock_timestamp();
     -- A recorder may always take back their own record.
     IF NEW.authority_event_seq IS NULL
        AND NOT (NEW.record_event = 'withdrawn' AND recorder = NEW.actor_user_id) THEN
