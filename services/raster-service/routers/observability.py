@@ -414,7 +414,6 @@ async def field_indices(
             out[idx] = None
             continue
         evidence = raster_indices_evidence.assess_layer(layer)
-        evidence["observed_at"] = layer.get("acquisition_date") or real.get("date")
         out.setdefault("evidence", {})[idx] = evidence
         if not evidence["sufficient"]:
             # Withheld, not presented as usable: the measured mean stays visible beside its reasons.

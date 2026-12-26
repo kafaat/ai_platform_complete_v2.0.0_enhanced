@@ -687,11 +687,9 @@ async def rvi_from_sar_cog(
         )
         if layer is not None:
             evidence = raster_indices_evidence.assess_layer({**layer, "index": index})
-            evidence["observed_at"] = utc_day(layer.get("acquisition_date"))
-            # Preserve a known observation instant, without assigning midnight to a date.
-            instant = utc_instant(layer.get("acquisition_date"))
-            if instant is not None:
-                evidence["captured_at"] = instant.isoformat()
+            # Older consumers use captured_at for a precise radar acquisition.
+            if evidence["acquisition_datetime"] is not None:
+                evidence["captured_at"] = evidence["acquisition_datetime"]
             found.append((layer, evidence))
     if not found:
         return None, None
