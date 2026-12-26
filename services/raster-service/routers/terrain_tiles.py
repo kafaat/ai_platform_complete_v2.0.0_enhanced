@@ -7,7 +7,7 @@ routers/terrain_tiles.py — طبقات التضاريس الثلاث كنقاط
   • Contours  — خطوط Vector (GeoJSON): GET /v1/fields/{field_id}/contours.geojson
   • TileJSON موحّد للطبقتين النقطيّتين: GET /v1/terrain/tilejson?layer=hillshade|slope
 
-صدق صارم: بلا ``FIELD_DEM_PATH`` مُهيّأ ⇒ بلاطة شفّافة / ``features: []`` +
+صدق صارم: بلا مصدر ارتفاع قابل للفتح (السجلّ أو ``FIELD_DEM_PATH``) ⇒ بلاطة شفّافة / ``features: []`` +
 ``available:false``/``computed:false`` — لا تلفيق تضاريس. auth كبلاطات CDSE: ``tid``
 في الرابط (``<img>`` بلا ترويسات) ⇒ سياق مستأجِر؛ بلا سياق ⇒ شفّاف (لا وصول مجهول).
 """
@@ -19,6 +19,7 @@ import os
 from typing import Annotated
 
 import terrain_render as _tr
+import terrain_source_registry as _tsr
 from fastapi import APIRouter, Query, Response
 from raster_clip_query import parse_mask_parts as _parse_poly_points
 from raster_runtime_state import FIELD_LAYERS, LAYERS
@@ -32,9 +33,31 @@ router = APIRouter()
 _PUBLIC_PREFIX = os.getenv("RASTER_PUBLIC_PREFIX", "/api/raster").rstrip("/")
 
 
-def _dem_path() -> str | None:
-    p = os.getenv("FIELD_DEM_PATH") or None
-    return p if (p and os.path.isfile(p)) else None
+def _dem_for(bbox: list[float] | None) -> str | None:
+    """The elevation file to read for this area: the preferred one that covers all of it."""
+    return _tsr.resolve_terrain_source(_tsr.servable_sources(), field_bbox=bbox)["dem_path"]
+
+
+def _tile_cache(png: bytes | None) -> dict[str, str]:
+    """An empty tile is not kept: a source supplied later must show, not a week-old blank. A drawn
+    one is the browser's alone, its address carries the tenant."""
+    return {"Cache-Control": "private, max-age=3600" if png else "no-store"}
+
+
+def _tile_dem(z: int, x: int, y: int) -> str | None:
+    """As ``_dem_for``; where no source holds the whole tile, one that holds a part of it (the
+    rest of the tile stays transparent)."""
+    west, south, east, north = box = _tr.tile_lonlat_bounds(z, x, y)
+    sources = _tsr.servable_sources()  # asked once: a file that appears meanwhile changes nothing
+    whole = _tsr.resolve_terrain_source(sources, field_bbox=box)["dem_path"]
+    if whole:
+        return whole
+    for source in _tsr.by_preference(sources):
+        # A global one would have held the whole tile.
+        w, s, e, n = map(float, source["coverage_bbox"])
+        if w < east and west < e and s < north and south < n:
+            return source["uri"]
+    return None
 
 
 def _tenant_ctx_ok() -> bool:
@@ -50,18 +73,22 @@ async def terrain_status():
     مُزوَّد ⇒ ``dem_configured:false`` + سبب (OPERATOR_BLOCKED) — لا تلفيق تفعيل. يبقى الحقل
     القديم ``dem_configured`` للتوافق، لكنّه الآن مشتقّ من وجود أيّ مصدر مُزوَّد لا من env وحده.
     """
-    import terrain_source_registry as tsr
-
+    tsr = _tsr
     sources = tsr.load_terrain_sources()
     provisioned = [s for s in sources if s.get("provisioned")]
-    configured = bool(provisioned)
+    configured = bool(tsr.servable_sources(sources))
     registry_ok = tsr.registry_readable()
     if configured:
         reason = None
     else:
         # I2: سجلٌّ غائب عيبُ بناء لا «لم يُزوِّد المشغّل» — سببان مختلفان لا يُدمجان.
         reason = (
-            "no_provisioned_terrain_source" if registry_ok else "terrain_source_registry_missing"
+            "terrain_source_registry_missing"
+            if not registry_ok
+            # Switched on, but its file cannot be opened here or its status is not a usable one.
+            else "terrain_source_not_servable"
+            if provisioned
+            else "no_provisioned_terrain_source"
         )
     return {
         "dem_configured": configured,
@@ -72,7 +99,8 @@ async def terrain_status():
         "reason": reason,
         "user_message": None
         if configured
-        else (
+        else tsr.refusal(sources).get("user_message")
+        or (
             "طبقات التضاريس غير مفعّلة: لا مصدر DEM مُزوَّد. الأساس المعتمد Copernicus GLO-30 (30م) "
             "يُفعَّل بتزويد بياناته؛ ويُدعَم 10م/5م موثّق عند التزويد."
         ),
@@ -83,13 +111,13 @@ async def terrain_status():
 async def hillshade_tile(z: int, x: int, y: int, tid: Annotated[str | None, Query()] = None):
     """بلاطة Hillshade (شكل الأرض). شفّافة عند غياب DEM/السياق (fail-closed صادق)."""
     if not _tenant_ctx_ok():
-        return Response(content=TRANSPARENT_PNG, media_type="image/png")
-    dem = _dem_path()
+        return Response(content=TRANSPARENT_PNG, media_type="image/png", headers=_tile_cache(None))
+    dem = _tile_dem(z, x, y)
     png = _tr.render_hillshade_tile(dem, z, x, y) if dem else None
     return Response(
         content=png or TRANSPARENT_PNG,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=604800"},
+        headers=_tile_cache(png),
     )
 
 
@@ -97,13 +125,13 @@ async def hillshade_tile(z: int, x: int, y: int, tid: Annotated[str | None, Quer
 async def slope_tile(z: int, x: int, y: int, tid: Annotated[str | None, Query()] = None):
     """بلاطة Slope مُصنّفة بالألوان (الأهمّ زراعيّاً). شفّافة عند غياب DEM/السياق."""
     if not _tenant_ctx_ok():
-        return Response(content=TRANSPARENT_PNG, media_type="image/png")
-    dem = _dem_path()
+        return Response(content=TRANSPARENT_PNG, media_type="image/png", headers=_tile_cache(None))
+    dem = _tile_dem(z, x, y)
     png = _tr.render_slope_tile(dem, z, x, y) if dem else None
     return Response(
         content=png or TRANSPARENT_PNG,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=604800"},
+        headers=_tile_cache(png),
     )
 
 
@@ -119,7 +147,8 @@ async def terrain_tilejson(layer: Annotated[str, Query()] = "hillshade"):
     ``slopeTileUrl`` (تُضيف access_token). لا تُستهلَك ``tiles`` مباشرةً بلا حقن توكن.
     """
     layer = "slope" if layer == "slope" else "hillshade"
-    dem_configured = _dem_path() is not None
+    bounds = _tsr.coverage_bounds(_tsr.servable_sources())
+    dem_configured = bounds is not None
     tenant = REQ_TENANT.get()
     path = "slope" if layer == "slope" else "elevation/hillshade"
     tid_q = f"?tid={tenant}" if tenant else ""
@@ -130,15 +159,15 @@ async def terrain_tilejson(layer: Annotated[str, Query()] = "hillshade"):
         "tiles": [f"{_PUBLIC_PREFIX}/v1/{path}/{{z}}/{{x}}/{{y}}.png{tid_q}"],
         "minzoom": 8,
         "maxzoom": 17,
-        "bounds": [-180.0, -85.0, 180.0, 85.0],
+        "bounds": bounds or [-180.0, -85.0, 180.0, 85.0],
         "available": dem_configured,
         "layer": layer,
     }
     if not dem_configured:
         out["reason"] = "dem-not-configured"
-        out["user_message"] = (
+        out["user_message"] = _tsr.refusal(_tsr.load_terrain_sources()).get("user_message") or (
             "نموذج الارتفاع (DEM) غير مُهيّأ: اضبط FIELD_DEM_PATH إلى ملفّ DEM "
-            "(مثل Copernicus GLO‑30) في بيئة خدمة الراستر ثمّ أعِد التشغيل."
+            "(مثل Copernicus GLO‑30) أو زوِّد مصدراً في config/terrain_sources.yml، ثمّ أعِد التشغيل."
         )
     if layer == "slope":
         out["legend"] = _tr.slope_legend()
@@ -171,8 +200,9 @@ async def field_contours(
                 parsed_bbox = parts
         except (TypeError, ValueError):
             parsed_bbox = None
-    result = _tr.compute_field_contours(
-        _dem_path(), parsed_bbox, interval_m, _parse_poly_points(poly)
-    )
+    dem = _dem_for(parsed_bbox)
+    result = _tr.compute_field_contours(dem, parsed_bbox, interval_m, _parse_poly_points(poly))
+    if dem is None:
+        result.update(_tsr.outside_coverage(parsed_bbox, _tsr.load_terrain_sources()))
     result["field_id"] = field_id
     return result

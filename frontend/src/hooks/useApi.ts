@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import type { WaterLedgerPeriod } from '../lib/seasonWaterEvidence';
 import {
-  kongApi, indicatorsApi, vegetationApi,
+  accessDenied, kongApi, indicatorsApi, vegetationApi,
   weatherApi, soilApi, authApi, rasterApi,
   fetchSoilProfileSnapshot, fetchSoilClosedLoop, fetchSoilProfileHistory,
   fetchMpcCapabilities, type MpcCapabilities,
@@ -2157,12 +2157,13 @@ export function useFieldImageryTimeline(
 // GET /api/v1/fields/{id}/terrain. مُفعَّل مع fieldId فقط. retry:false كي تُكشَف
 // حالة `computed:false` (لا DEM/لا bbox) فوراً وتُعرَض بصدق. المفتاح يضمّ المستأجِر.
 export function useFieldTerrain(fieldId?: string): UseQueryResult<FieldTerrain, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<FieldTerrain, Error>({
-    queryKey: ['field-terrain', tid, fieldId ?? 'none'],
-    queryFn:  () => fetchFieldTerrain(fieldId as string),
-    enabled:  !!fieldId,
-    staleTime:10 * 60_000,
+    queryKey: ['field-terrain', identity, fieldId ?? 'none'],
+    queryFn: () => fetchFieldTerrain(fieldId as string),
+    enabled: !!fieldId && !!identity,
+    staleTime: 0,
+    placeholderData: undefined,
     retry:    false,
   });
 }
@@ -3028,11 +3029,19 @@ export function useLogMaintenance(
 // ── IoT Devices: أجهزة استشعار (حيّة، tenant-scoped + RBAC device:view) ──
 // لا fallback وهميّ: عند الخطأ (503 DB / 403 RBAC / انقطاع) يُرفض الاستعلام
 // لتعرض الواجهة حالة صادقة (StateViews) بدل قراءة مُلفَّقة.
-export function useDevices(): UseQueryResult<Device[]> {
+export function useDevices(installation = false): UseQueryResult<Device[]> {
+  const identity = useAuthSessionQueryIdentity();
   const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const client = useQueryClient();
+  const queryKey = [...QK.devices(tid), identity, installation];
   return useQuery<Device[]>({
-    queryKey:        QK.devices(tid),
-    queryFn:         () => listDevices(),
+    queryKey,
+    // Access taken away: the places read before are kept nowhere, so neither a later failure of
+    // another kind nor a return to the page shows them. Only a reading that succeeds does.
+    queryFn:         () => listDevices(installation).catch((cause: unknown) => {
+      if (installation && accessDenied(cause)) client.setQueryData(queryKey, []);
+      throw cause;
+    }),
     staleTime:       60_000,
     refetchInterval: 60_000, // online مُحتسَب خادميّاً ⇒ نُحدّث دوريّاً
     retry:           false,

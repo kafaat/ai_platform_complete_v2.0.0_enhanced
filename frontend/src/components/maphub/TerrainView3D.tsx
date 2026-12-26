@@ -1,35 +1,11 @@
-// ═══════════════════════════════════════════════════════════════
-// SAHOOL — Map Hub · وضع التضاريس ثلاثيّ الأبعاد (Terrain 3D) — كسول
-// ───────────────────────────────────────────────────────────────
-// هذا المكوّن هدفُه نهائيّاً: عرض MapLibre GL ثلاثيّ الأبعاد يكسو حدود الحقل
-// فوق نموذج ارتفاع رقميّ (DEM) + تظليل تضاريس (hillshade)، مع تراكب بلاطات
-// المؤشّرات/الصور الحاليّة (نفس روابط XYZ المستخدمة في 2D).
-//
-// لماذا «جذع» (stub) اليوم ولِمَ لم يُشحَن العرض ثلاثيّ الأبعاد كاملاً:
-//   • لا توجد خدمة DEM/hillshade داخل المنصّة: نقطة النهاية
-//     `/api/v1/fields/{id}/terrain` غير موجودة في الواجهة الخلفيّة — التضاريس
-//     تصل اليوم *كبيانات وصفيّة* مضمَّنة في `GET /api/v1/fields/{id}/workspace`
-//     (ارتفاع/ميل/جهة فقط، لا بلاطات نقش). شحن عرض ثلاثيّ الأبعاد يستلزم مصدر
-//     بلاطات terrain-RGB (راستر ارتفاع) لا تُنتجه المنصّة بعد.
-//   • تكليف المرحلة 1 صريح: «إن تعذّر إبقاء `npm run build` أخضر ضمن النطاق،
-//     اشحن خريطة 2D واترك زرّ 3D جذعاً كسولاً بـTODO واضح» — لا تُعَطَّل
-//     المرحلة على 3D. لذا نتجنّب إضافة تبعيّة `maplibre-gl` الثقيلة بلا مصدر
-//     بيانات حقيقيّ يبرّرها (صدق البيانات: لا نخترع نقشاً مزيّفاً).
-//
-// مع ذلك يبقى المكوّن **مقسوماً بالكود** (React.lazy في MapHub) فلا يُثقِل
-// الحزمة الأساسيّة، ويحترم `prefers-reduced-motion` (لا حركة/دوران تلقائيّ).
-//
-// TODO(maphub-3d): حين تتوفّر بلاطات DEM/terrain-RGB + hillshade من الراستر:
-//   1) `npm install maplibre-gl` (مفتوح المصدر، بلا توكن) ثمّ `npm audit`.
-//   2) استبدل هذا الجذع بـ<Map> من maplibre-gl يضبط `terrain` على مصدر
-//      raster-dem، ويكسو حدود الحقل (GeoJSON) كطبقة fill-extrusion/line،
-//      ويضيف بلاطات المؤشّر (fieldIndicatorTileUrl) كمصدر raster متراكب.
-//   3) أبقِ التحميل كسولاً (هذا الملفّ) واحترم prefers-reduced-motion (ثبّت
-//      pitch/bearing بلا دوران تلقائيّ حين يُفضَّل تقليل الحركة).
-// ═══════════════════════════════════════════════════════════════
+// وضع «تضاريس الحقل» في مركز الخرائط: سطحُ الارتفاع المقيس داخل حدّ الحقل، وتحته أرقامه.
+// السطحُ شبكةٌ من نموذج الارتفاع نفسه (`include_surface`) بمقياسٍ واحد للأفق والرأس. فإن لم
+// تتوفّر بقي الملخّص بسببه. لا مبانٍ. والجهاز يُعلَّم حين يكون له موقع تركيب مسجَّل.
+import TerrainSurfaceView from './TerrainSurfaceView';
 import { Mountain, Info } from 'lucide-react';
 import { T, RADIUS } from '../ds';
 import { useFieldTerrain } from '../../hooks/useApi';
+import type { Device } from '../../services/api';
 
 export interface TerrainView3DProps {
   fieldId?: string;
@@ -39,6 +15,7 @@ export interface TerrainView3DProps {
   slopePct?: number | null;
   aspect?: string | null;
   height?: number | string;
+  devices?: Device[];
 }
 
 function fmt(v: number | null | undefined, unit: string): string {
@@ -56,12 +33,14 @@ export default function TerrainView3D({
   slopePct,
   aspect,
   height = 460,
+  devices,
 }: TerrainView3DProps) {
   // إحصاءات محسوبة من DEM حقيقيّ (مقصوص على الحقل) حين تتوفّر؛ وإلّا نُبقي البيانات
   // الوصفيّة من workspace. صدق: لا نعرض رقماً لم يُرجِعه الخادم.
   const terrainQ = useFieldTerrain(fieldId);
   const t = terrainQ.data;
   const computed = !!t?.computed;
+  const surface = terrainQ.isError ? undefined : t?.surface;
   const elevDisplay = computed ? round1(t?.elevation_m?.mean) : (elevationM ?? null);
   const slopeDisplay = computed ? round1(t?.slope_deg?.mean) : (slopePct ?? null);
   const slopeUnit = computed ? '°' : '%';
@@ -69,41 +48,49 @@ export default function TerrainView3D({
   // مظروف صادق لتعذّر الحساب (لا DEM مُهيّأ / لا bbox) — لا نُخفيه.
   const terrainReason =
     terrainQ.isSuccess && t && !computed
-      ? t.source === 'dem-not-configured'
+      ? surface ? 'الأرقام أدناه مُدخَلة للحقل، والسطح من نموذج الارتفاع.'
+        : t.source === 'dem-not-configured'
         ? 'مصدر نموذج الارتفاع (DEM) غير مُهيّأ بعد على الخادم.'
         : t.source === 'field-bbox-unavailable'
           ? 'حدود الحقل غير متاحة لحساب التضاريس.'
-          : (t.reason ?? 'تعذّر حساب التضاريس.')
+          : (t.user_message ?? t.reason ?? 'تعذّر حساب التضاريس.')
       : null;
   return (
     <div
       dir="rtl"
       style={{
         height,
+        overflowY: 'auto',
         borderRadius: RADIUS.md,
         border: `1px solid ${T.line}`,
-        background:
+        backgroundColor: '#1b2a1f',
+        backgroundImage:
           'linear-gradient(160deg, #1b2a1f 0%, #14201a 60%, #0f1813 100%)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'center',
+        justifyContent: 'safe center',
         gap: 12,
         padding: 24,
         textAlign: 'center',
         position: 'relative',
-        overflow: 'hidden',
+        flexShrink: 0,
       }}
     >
-      <Mountain style={{ width: 44, height: 44, color: '#5cbf6e' }} aria-hidden="true" />
-      <div style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0' }}>
-        وضع التضاريس ثلاثيّ الأبعاد
-      </div>
-      <p style={{ fontSize: 13, color: '#9fb3a6', lineHeight: 1.7, maxWidth: 460, margin: 0 }}>
-        العرض ثلاثيّ الأبعاد (MapLibre GL على نموذج ارتفاع رقميّ + تظليل تضاريس)
-        بانتظار مصدر بلاطات DEM من خدمة الراستر. لا نعرض نقشاً مزيّفاً —
-        التضاريس المتاحة اليوم بيانات وصفيّة من مساحة عمل الحقل، معروضة أدناه.
-      </p>
+      {surface ? (
+        <TerrainSurfaceView key={fieldId} surface={surface} datum={t?.terrainSource?.vertical_datum}
+          devices={devices?.filter((d) => d.field_id === fieldId)} />
+      ) : (
+        <>
+          <Mountain style={{ width: 44, height: 44, color: '#5cbf6e' }} aria-hidden="true" />
+          <div style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0' }}>ملخّص تضاريس الحقل</div>
+          <p style={{ fontSize: 13, color: '#9fb3a6', lineHeight: 1.7, maxWidth: 460, margin: 0 }}>
+            {terrainQ.isLoading ? 'جارٍ تحميل قياسات الحقل…'
+              : terrainQ.isError ? 'تعذّر السؤال عن تضاريس الحقل الآن، فلا يُعرَف إن كانت لها شبكة ارتفاعات. أعد المحاولة لاحقاً.'
+              : 'لا شبكة ارتفاعاتٍ تُعرَض لهذا الحقل. والتظليل والانحدار طبقتان مسطّحتان على الخريطة ثنائيّة الأبعاد.'}
+          </p>
+        </>
+      )}
 
       {/* بيانات التضاريس الوصفيّة الحقيقيّة (من workspace) — لا تلفيق */}
       <div

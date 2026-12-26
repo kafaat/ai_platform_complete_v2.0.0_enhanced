@@ -199,6 +199,10 @@ def test_t4_route_groups_provider_offset_timestamp_on_utc_day(monkeypatch):
     )
     assert [d["date"] for d in result["dates"]] == ["2026-09-30"]
     assert result["dates"][0]["acquisition_datetime"] == OFFSET_TS
+    assert result["dates"][0]["scene_by_index"] == {}
+    provider = result["dates"][0]["provider_scene"]
+    assert provider["scene_id"] == "S" and provider["has_cog"] is False
+    assert provider["acquisition_datetime"] == OFFSET_TS
 
 
 # ─── T3: تاريخ صريح غير صالح ⇒ 422 / لا أصل، لا «الأحدث» ───────────────────────
@@ -467,3 +471,151 @@ def test_t4_registry_product_date_is_the_same_utc_day_as_the_asset(monkeypatch):
         db_persist.insert_raster_registry_entry(product_date="2026-13-45", **kwargs)
     )
     assert seen == [], "تاريخ منتَج غير صالح لا يُكتب مقصوصاً"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_ready_indices_match_the_contributing_asset_not_the_scene_or_day(reverse):
+    from raster_available_dates import select_available_dates
+
+    by_date, add = _accumulator()
+    assets = [("truecolor", False), ("ndvi", True), ("ndvi", False), ("evi", True)]
+    for idx, ready in reversed(assets) if reverse else assets:
+        add("2026-10-15", idx=idx, has_cog=ready, scene_id="shared")
+    add("2026-10-14", idx="ndvi", has_cog=False)
+    add("2026-10-13", has_cog=False)
+    mixed, pending, catalogue = select_available_dates(by_date, cutoff=None, limit=3)
+    assert mixed["indices"] == ["evi", "ndvi", "truecolor"]
+    assert mixed["ready_indices"] == ["evi", "ndvi"]
+    assert mixed["has_cog"] is True
+    assert pending["ready_indices"] == catalogue["ready_indices"] == []
+    assert pending["has_cog"] is catalogue["has_cog"] is False
+
+
+def test_available_dates_uses_only_explicit_product_readiness(monkeypatch):
+    from types import SimpleNamespace
+
+    import db_persist
+    from routers import fields
+
+    async def authorize(field_id, *, hide_existence):
+        assert field_id == "F" and hide_existence
+
+    async def stored(field_id, *, tenant_id, indices, limit):
+        assert field_id == "F" and tenant_id == "t" and indices is None
+        return [
+            {"date": "2026-10-12", "index_name": "ndvi", "has_cog": True},
+            {"date": "2026-10-12", "index_name": "truecolor", "has_cog": False},
+            {"date": "2026-10-11", "index_name": "ndvi"},
+            {"date": "2026-10-11", "index_name": "truecolor", "has_cog": "false"},
+        ]
+
+    monkeypatch.setattr(fields, "_require_field_tenant", authorize)
+    monkeypatch.setattr(fields, "_REQ_TENANT", SimpleNamespace(get=lambda: "t"))
+    monkeypatch.setattr(fields, "_field_layers", {})
+    monkeypatch.setattr(db_persist, "list_available_asset_dates", stored)
+    payload = asyncio.run(
+        fields.field_available_dates("F", index=None, limit=10, include_provider=False, months=1)
+    )
+    mixed, unknown = payload["dates"]
+    assert mixed["ready_indices"] == ["ndvi"]
+    assert mixed["indices"] == ["ndvi", "truecolor"]
+    assert mixed["scene_by_index"]["ndvi"]["has_cog"] is True
+    assert mixed["scene_by_index"]["truecolor"]["has_cog"] is False
+    assert mixed["provider_scene"] is None
+    assert unknown["has_cog"] is False and unknown["ready_indices"] == []
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_scene_by_index_keeps_each_products_own_readiness_and_evidence(reverse):
+    from layer_lookup import display_index
+    from raster_available_dates import create_date_accumulator, select_available_dates
+
+    by_date, add = create_date_accumulator(
+        display_index=display_index, high_quality_clear_pct=80, min_clear_pct=50
+    )
+    day = "2026-10-15"
+    entries = [
+        dict(idx="evi", scene_id="daily", cloud_pct=0),
+        dict(idx="NDVU", scene_id="shared", cloud_pct=2),
+        dict(idx="truecolor", scene_id="shared", has_cog=False, cloud_pct=90),
+        dict(idx="ndsi", scene_id="salt", cloud_pct=80),
+        dict(idx="ndsi", scene_id="salt", aoi_cloud_pct=25),
+        dict(idx="ndsi", scene_id="other", cloud_pct=45),
+        dict(idx="ndsi", scene_id="pending", has_cog=False, cloud_pct=0),
+        dict(scene_id="shared", has_cog=False, acquisition_datetime=day + "T12:00:00Z"),
+    ]
+    for item in reversed(entries) if reverse else entries:
+        add(day, **item)
+    (record,) = select_available_dates(by_date, cutoff=None, limit=1)
+    assert record["scene_id"] == "daily" and record["has_cog"] is True
+    assert record["ready_indices"] == ["evi", "ndsi", "ndvi"]
+    assert record["contributors"] == len(entries)
+    products = record["scene_by_index"]
+    assert set(products) == {"ndvi", "truecolor", "ndsi", "evi"}
+    assert products["ndvi"]["has_cog"] is True and products["ndvi"]["cloud_pct"] == 2
+    assert products["truecolor"]["has_cog"] is False and products["truecolor"]["cloud_pct"] == 90
+    assert products["ndsi"] == dict(
+        scene_id="salt",
+        acquisition_datetime=None,
+        has_cog=True,
+        scene_cloud_pct=80,
+        cloud_pct=80,
+        aoi_cloud_pct=25,
+        clear_pct=75,
+        quality_label="medium",
+    )
+    assert record["provider_scene"]["has_cog"] is False
+    assert record["provider_scene"]["cloud_pct"] is None
+    assert record["provider_scene"]["acquisition_datetime"] == day + "T12:00:00Z"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_provider_scene_requires_identity_and_never_uses_another_products_id(reverse):
+    by_date, add = _accumulator()
+    day = "2026-10-15"
+    add(day, idx="ndvi", scene_id="ready")
+    add(day, idx="truecolor", has_cog=False)
+    add(day, scene_id=" ", has_cog=False, cloud_pct=0)
+    add(day, scene_id=True, has_cog=False, cloud_pct=0)
+    add(day, has_cog=False, cloud_pct=0)
+    record = by_date[day]
+    assert record["provider_scene"] is None
+    assert record["scene_by_index"]["truecolor"]["scene_id"] is None
+    entries = [("early", 4, "08"), ("late", 4, "12"), ("cloudy", 95, "14")]
+    for sid, cloud, hour in reversed(entries) if reverse else entries:
+        add(
+            day,
+            scene_id=sid,
+            has_cog=False,
+            cloud_pct=cloud,
+            acquisition_datetime=f"{day}T{hour}:00:00Z",
+        )
+    assert record["provider_scene"] == dict(
+        scene_id="late",
+        acquisition_datetime=day + "T12:00:00Z",
+        has_cog=False,
+        scene_cloud_pct=4,
+        cloud_pct=4,
+        aoi_cloud_pct=None,
+        clear_pct=96,
+        quality_label="high",
+    )
+    assert record["scene_id"] == "ready"
+    assert record["ready_indices"] == {"ndvi"}
+
+
+def test_the_scenes_of_one_day_say_nothing_of_the_next():
+    by_date, add = _accumulator()
+    add("2026-10-15", idx="ndvi", scene_id="clear", cloud_pct=1)
+    add("2026-10-16", idx="ndvi", scene_id="cloudy", cloud_pct=60)
+    add("2026-10-15", scene_id="first", has_cog=False, cloud_pct=1)
+    add("2026-10-16", scene_id="second", has_cog=False, cloud_pct=60)
+    later = by_date["2026-10-16"]
+    assert later["scene_by_index"]["ndvi"]["scene_id"] == "cloudy"
+    assert later["provider_scene"]["scene_id"] == "second"
+
+
+def test_a_ready_image_that_names_no_product_is_not_a_scene_to_prepare():
+    by_date, add = _accumulator()
+    add("2026-10-15", scene_id="made", has_cog=True)
+    assert by_date["2026-10-15"]["provider_scene"] is None

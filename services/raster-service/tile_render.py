@@ -96,18 +96,55 @@ def mask_array_by_polygon(arr, transform, src_crs, poly_lonlat):
         raise ValueError(f"polygon_mask_failed: {type(exc).__name__}") from exc
 
 
-def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lonlat=None):
+def whole_cells(window):
+    """``window`` grown to whole cells: one that starts inside a cell makes GDAL repeat one cell
+    and skip another, which reads as a flat step on an even slope."""
+    from rasterio.windows import Window
+
+    col, row = math.floor(window.col_off + 1e-6), math.floor(window.row_off + 1e-6)
+    right = math.ceil(window.col_off + window.width - 1e-6)
+    bottom = math.ceil(window.row_off + window.height - 1e-6)
+    return Window(col, row, right - col, bottom - row)
+
+
+def read_measured(src, **read):
+    """Heights as float32, ``NaN`` where nothing was measured: outside the file's mask, and where
+    the value is no number or the one declared for "no data". A file's own mask silences that declaration, so a
+    cell of -9999 it calls valid would be a height."""
+    import numpy as np
+
+    band = src.read(1, masked=True, **read)
+    values = band.astype("float32").filled(np.nan)
+    if src.nodata is not None:
+        values[band.data == src.nodata] = np.nan
+    values[~np.isfinite(values)] = np.nan
+    return values
+
+
+def _read_valid(src, **read):
+    """Band 1 as float32, ``NaN`` outside the file's mask."""
+    import numpy as np
+
+    return src.read(1, masked=True, **read).astype("float32").filled(np.nan)
+
+
+def read_field_window(
+    src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lonlat=None, cells: bool = False
+):
     """يقرأ نافذة الحقل من raster مفتوح مع **تصحيح CRS** و**سقف حجم** و**قصّ اختياريّ على
     مضلّع الحقل** — مسار القراءة الموحَّد لكلّ الإحصاءات المتجهيّة (تضاريس/تربة/مناطق).
 
     - يُعيد إسقاط ``lonlat_bbox`` (EPSG:4326) إلى ``src.crs`` قبل ``from_bounds`` حين لا
       يكون المصدر بـEPSG:4326 (وإلّا نافذة خاطئة على raster مُسقَط: UTM/Homolosine…).
+    - ``cells``: خلايا المصدر كما هي (للتضاريس، حيث يُحسَب الفرق بين خليّة وجارتها). أمّا مصدرٌ
+      خليّتُه أوسع من الحقل (تربة 250م) فقد لا يقع مركزُ خليّةٍ داخل الحقل، فيبقى بلا هذا القيد.
     - يسقف أبعاد القراءة عند ``max_dim`` (تخفيض عيّنة عند القراءة) لتفادي نافذة ضخمة.
     - إن مُرِّر ``poly_lonlat`` (حلقة/حلقات/مضلّعات بثقوب، انظر ``mask_array_by_polygon``) قصّ
       خارج المضلّع وداخل ثقوبه إلى ``NaN`` (حدّ الحقل لا bbox).
     - يُعيد ``(arr, scale_x, scale_y)``: arr float32 بـ``NaN`` للـnodata، وscale = أبعاد
       النافذة ÷ أبعاد المخرَج (عامل التخفيض؛ 1.0 بلا تخفيض) كي يضبط المُستدعي حجم البكسل.
       يُعيد ``None`` عند فشل القراءة أو نافذة فارغة (لا تلفيق).
+      ومع ``cells`` عنصرٌ رابع: أفينُ المصفوفة المُعادة نفسها في ``src.crs``.
     """
     import numpy as np
     import rasterio
@@ -127,28 +164,43 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
         window = from_bounds(minx, miny, maxx, maxy, transform=src.transform)
         # Rasterio clips non-boundless reads to the dataset. Clip before computing
         # the affine and scale so the mask describes the pixels actually read.
-        window = window.intersection(Window(0, 0, src.width, src.height))
+        asked, window = window, window.intersection(Window(0, 0, src.width, src.height))
+        if cells:
+            asked, window = whole_cells(asked), whole_cells(window)
         win_w, win_h = float(window.width), float(window.height)
         if win_w <= 0 or win_h <= 0:
             return None
         wt = src.window_transform(window)  # أفين النافذة في src.crs
+        read = read_measured if cells else _read_valid
         if win_w <= max_dim and win_h <= max_dim:
-            arr = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+            arr = read(src, window=window)
             sx = sy = 1.0
             eff_t = wt
+            if cells and poly_lonlat and max(asked.width, asked.height) <= max_dim:
+                # The part of the field beyond the model is a gap, not a smaller field.
+                above, left = window.row_off - asked.row_off, window.col_off - asked.col_off
+                below, right = asked.height - above - win_h, asked.width - left - win_w
+                sides = ((int(above), int(below)), (int(left), int(right)))
+                arr = np.pad(arr, sides, constant_values=np.nan)
+                eff_t = src.window_transform(asked)
         else:
             out_w = int(min(max_dim, math.ceil(win_w)))
             out_h = int(min(max_dim, math.ceil(win_h)))
-            arr = (
-                src.read(1, window=window, out_shape=(out_h, out_w), masked=True)
-                .astype("float32")
-                .filled(np.nan)
-            )
+            arr = read(src, window=window, out_shape=(out_h, out_w))
             sx, sy = win_w / out_w, win_h / out_h
             eff_t = wt * rasterio.Affine.scale(sx, sy)  # أفين المصفوفة المُخفَّضة
         if poly_lonlat:
             arr = mask_array_by_polygon(arr, eff_t, src.crs, poly_lonlat)
-        return arr, sx, sy
+            if cells:
+                # Edge cells whose centre is outside the field are no neighbours to measure
+                # against. By the boundary alone: unmeasured ground inside it stays a gap.
+                field = np.zeros(arr.shape, dtype="float32")
+                field = np.isfinite(mask_array_by_polygon(field, eff_t, src.crs, poly_lonlat))
+                if field.any():
+                    rows, cols = np.flatnonzero(field.any(1)), np.flatnonzero(field.any(0))
+                    arr = arr[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
+                    eff_t *= rasterio.Affine.translation(int(cols[0]), int(rows[0]))
+        return (arr, sx, sy, eff_t) if cells else (arr, sx, sy)
     except Exception:  # noqa: BLE001
         return None
 

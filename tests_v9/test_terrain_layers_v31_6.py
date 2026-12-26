@@ -34,7 +34,10 @@ def test_terrain_render_module_is_honest_and_masks_nodata():
     # honest fail-closed envelopes for contours — no fabricated lines.
     assert "dem-not-configured" in src and "field-bbox-unavailable" in src
     # DEM nodata masked (same lesson as compute_field_terrain) — masked read + fill NaN.
-    assert "masked=True" in src and ".filled(np.nan)" in src
+    assert "dem = read_measured(src, window=window)" in src
+    reader = _RENDER.with_name("tile_render.py").read_text(encoding="utf-8")
+    reader = reader.split("def read_measured(", 1)[1].split("\ndef ", 1)[0]
+    assert "masked=True" in reader and ".filled(np.nan)" in reader and "src.nodata" in reader
 
 
 def test_terrain_endpoints_exist_and_fail_closed():

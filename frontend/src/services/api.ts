@@ -83,6 +83,9 @@ export {
 } from './api/auth';
 // إعادة التصدير أعلاه لا تربط الأسماء في نطاق هذه الوحدة — الواجهة تستخدمها داخليّاً.
 import { asApiError } from './api/auth';
+
+/** هل رُفض الوصول (401/403)؟ يختلف عن تعذّر القراءة: ما قُرئ قبله لا يُعرَض بعده. */
+export const accessDenied = (cause: unknown): boolean => [401, 403].includes(asApiError(cause).response?.status ?? 0);
 import { getAccessToken } from '../lib/authStorage';
 export type {
   LoginPayload,
@@ -2209,7 +2212,13 @@ export type DeviceType =
   | 'soil_moisture' | 'weather_station' | 'water_meter'
   | 'camera' | 'actuator' | 'other';
 
+/** موقع التركيب المسجَّل كما قبله الخادم داخل حدّ حقله. الارتفاع بالمتر فوق سطح الأرض. */
+export interface DeviceInstallation { lat: number; lon: number; height_m: number }
+
 export interface Device {
+  installation?: DeviceInstallation | null;
+  /** للجهاز سجلّ موقع لا يطابقه أو لا يقع في حقله، فلم يُرسَل. */
+  installation_refused?: boolean;
   device_id:         string;
   name:              string;
   type:              DeviceType;
@@ -2248,8 +2257,8 @@ export interface TelemetryRecordInput {
 }
 
 /** قائمة الأجهزة (device:view). online مُحتسَب على الخادم. */
-export const listDevices = (): Promise<Device[]> =>
-  kongApi.get<Device[]>('/api/v1/devices').then(r => (Array.isArray(r.data) ? r.data : []));
+export const listDevices = (installation = false): Promise<Device[]> =>
+  kongApi.get<Device[]>('/api/v1/devices', installation ? { params: { include_installation: true } } : undefined).then(r => (Array.isArray(r.data) ? r.data : []));
 
 /** تسجيل جهاز جديد (device:manage). */
 export const registerDevice = (payload: DeviceRegisterInput): Promise<Device> =>
@@ -3122,6 +3131,11 @@ export interface FieldImageryDateOption {
   // FINDING-006: المؤشّرات المتوفّرة لهذا التاريخ (الخادم يُرجِعها) — كي لا يُختار
   // تاريخٌ «جاهز» لمؤشّر غير المؤشّر النشط فتظهر بلاطة شفّافة. تُستعمَل للتصفية.
   indices?: string[];
+  // The ones whose image is ready. Missing only from an older raster-service; empty means none.
+  ready_indices?: string[];
+  // The scene of each product of the day, and the one the provider lists. Missing: older service.
+  scene_by_index?: unknown;
+  provider_scene?: unknown;
   // وقت الالتقاط الحقيقيّ (ISO8601 UTC) من كتالوج STAC حين يتوفّر — لعرض «تاريخ الالتقاط».
   // غيابه (null) ⇒ الواجهة تعرض التاريخ وحده بصدق (acquisition_date تاريخ بلا وقت).
   acquisition_datetime?: string | null;
@@ -3134,20 +3148,6 @@ export interface FieldImageryDateOption {
 /** تواريخ Sentinel/CDSE المتاحة للحقل؛ تُستخدم لربط زر التاريخ فعلياً برابط البلاطات.
  *  index اختياريّ: عند تمريره يقصر الخادم التواريخ على ما له COG لذلك المؤشّر
  *  (يُغني عن اختيار تاريخ لا يملك المؤشّر النشط — FINDING-006). */
-// إحصاءات تضاريس الحقل (ارتفاع/انحدار/اتّجاه + حصاد المياه) من DEM حقيقيّ عبر
-// المنصّة → raster-service. صدق: قد يعود `computed:false` بمصدره (لا DEM/لا bbox)
-// وتعرضه الواجهة كحالة صادقة بدل رقم مفبرك.
-export interface FieldTerrain {
-  computed: boolean;
-  source?: string;
-  reason?: string;
-  elevation_m?: { min: number | null; max: number | null; mean: number | null };
-  slope_deg?: { min: number; max: number; mean: number };
-  flat_pct?: number;
-  steep_pct?: number;
-  dominant_aspect?: string | null;
-  water_harvesting?: { recommended_technique?: string; suitability?: string };
-}
 // مصدر الحقيقة الموحّد للحقل: قراءة واحدة تجمع (field/geometry/season/canonical_state/
 // soil_samples/irrigation/…) لتفادي تشتّت الشاشات عبر عدّة نداءات. الأقسام غير المتاحة
 // تُعلَن available:false بصدق (لا تلفيق) — انظر backend /state/full.
@@ -3200,15 +3200,8 @@ export const fetchFieldImageryTimeline = (fieldId: string, months = 24): Promise
     .get(`/api/v1/fields/${fieldId}/imagery/timeline`, { params: { months } })
     .then((r) => r.data as ImageryTimeline);
 
-export const fetchFieldTerrain = (fieldId: string): Promise<FieldTerrain> =>
-  kongApi.get(`/api/v1/fields/${fieldId}/terrain`).then((r) => {
-    // الخادم يُرجِع تفسير enrich_terrain + dem_auto_fill.computed (المظروف الخام من
-    // حساب DEM الحيّ). نقرأ الكتلة المحسوبة؛ غيابها ⇒ computed=false صادق.
-    const c = r.data?.dem_auto_fill?.computed;
-    return (c && typeof c === 'object' ? c : { computed: false }) as FieldTerrain;
-  });
-
-export const fetchFieldImageryAvailableDates = (
+/** The dates of a field's images; a failed read rejects, so that nobody takes it for "none". */
+export const readFieldImageryAvailableDates = (
   fieldId: string,
   index?: string,
   limit = 240,
@@ -3243,6 +3236,11 @@ export const fetchFieldImageryAvailableDates = (
           quality_label: typeof obj.quality_label === 'string' ? obj.quality_label : null,
           has_cog: Boolean(obj.has_cog ?? obj.ready ?? false),
           scene_id: typeof obj.scene_id === 'string' ? obj.scene_id : null,
+          scene_by_index: obj.scene_by_index,
+          provider_scene: obj.provider_scene,
+          ready_indices: Array.isArray(obj.ready_indices)
+            ? obj.ready_indices.filter((v): v is string => typeof v === 'string')
+            : undefined,
           indices: Array.isArray(obj.indices)
             ? (obj.indices as unknown[]).map((v) => String(v))
             : undefined,
@@ -3251,7 +3249,11 @@ export const fetchFieldImageryAvailableDates = (
         } as FieldImageryDateOption;
       })
       .filter(Boolean) as FieldImageryDateOption[];
-  }).catch(() => []);
+  });
+
+export const fetchFieldImageryAvailableDates = (
+  ...asked: Parameters<typeof readFieldImageryAvailableDates>
+): Promise<FieldImageryDateOption[]> => readFieldImageryAvailableDates(...asked).catch(() => []);
 
 
 export type ImageryBackfillPreset = 'auto_12_months' | 'extended_3_years' | 'research_5_years' | 'custom';
@@ -3822,4 +3824,5 @@ export * from './api/fieldWeather';
 export * from './api/fieldIrrigation';
 
 // FIELD WORKSPACE TIMELINE FACADE — UI-32 compatibility export
+export * from './api/fieldTerrain';
 export * from './api/fieldTimeline';

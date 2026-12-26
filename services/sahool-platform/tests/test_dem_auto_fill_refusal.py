@@ -77,3 +77,17 @@ def test_new_terrain_refusals_are_passed_through(source, reason):
     assert out["reason"] == reason
     assert source in out["note_ar"] and reason in out["note_ar"]
     assert "FIELD_DEM_PATH" not in out["note_ar"]
+
+
+def test_the_words_for_people_come_before_the_code():
+    out = build_dem_auto_fill(
+        {
+            "computed": False,
+            "source": "field-outside-dem",
+            "reason": "field-outside-dem-coverage",
+            "user_message": "نموذج الارتفاع المتاح لا يغطّي هذا الحقل كاملاً.",
+        }
+    )
+    assert "لا يغطّي هذا الحقل" in out["note_ar"]
+    assert "field-outside-dem-coverage" not in out["note_ar"]
+    assert out["reason"] == "field-outside-dem-coverage"

@@ -548,11 +548,14 @@ async def get_indicator_grid(
 async def get_field_terrain(
     field_id: str,
     *,
+    include_surface: bool = False,
     tenant_id: str,
     bbox: list[float] | tuple[float, ...] | None = None,
     timeout_s: float = 20.0,
 ) -> dict[str, Any]:
     params: dict[str, Any] = {}
+    if include_surface:
+        params["include_surface"] = "true"
     if bbox and len(bbox) == 4:
         params["bbox"] = ",".join(str(v) for v in bbox)
     return await raster_get_json(

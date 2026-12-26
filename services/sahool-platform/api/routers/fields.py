@@ -1005,6 +1005,7 @@ async def get_field(
 async def get_field_terrain(
     field_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    include_surface: bool = False,
 ):
     """تفسير تضاريسيّ للحقل (ارتفاع/منحدر/اتّجاه → دلالة زراعيّة) — طبقة استرشاد/عرض.
 
@@ -1016,7 +1017,7 @@ async def get_field_terrain(
     صادقاً (``dem_auto_fill.available=false``) دون تلفيق، مع إمكان الإدخال اليدويّ عبر
     PATCH /api/v1/fields/{field_id}.
     """
-    from core.engines.dem_enrichment import build_dem_auto_fill, enrich_terrain
+    from core.engines.dem_enrichment import build_dem_auto_fill, enrich_terrain, terrain_preview
 
     try:
         async with tenant_connection(user) as conn:
@@ -1036,9 +1037,15 @@ async def get_field_terrain(
     aspect = row["aspect"]
 
     # DEM auto-fill: تُحسب من DEM حيّ فقط حين تغيب القيم المخزّنة (لا تدهس إدخالاً يدويّاً).
-    computed = None
-    if elevation_m is None and slope_pct is None and (aspect is None or aspect == ""):
-        computed = await _compute_field_terrain_from_dem(field_id, row["geometry"], user)
+    envelope = computed = None
+    missing = elevation_m is None and slope_pct is None and (aspect is None or aspect == "")
+    if missing or include_surface:
+        envelope = await _compute_field_terrain_from_dem(
+            field_id, row["geometry"], user, include_surface=include_surface
+        )
+    if missing or not (envelope or {}).get("computed"):
+        computed = envelope
+    if missing:
         if computed and computed.get("computed"):
             import math as _math
 
@@ -1052,24 +1059,17 @@ async def get_field_terrain(
 
     result = enrich_terrain(elevation_m=elevation_m, slope_pct=slope_pct, aspect=aspect)
     result["field_id"] = field_id
-    # DEM auto-fill envelope, built by core.engines.dem_enrichment.build_dem_auto_fill
-    # so this router stays within its size ratchet:
-    #   - raster computed=True => available=True and the live-DEM note;
-    #   - raster refusal whose source is not "dem-not-configured" (for example
-    #     "dem-no-valid-pixels" when every DEM cell inside the field is nodata)
-    #     => that source and reason are passed through and shown as the note,
-    #     instead of the FIELD_DEM_PATH configuration message, which would hide
-    #     that a configured DEM refused this field;
-    #   - no envelope (call skipped or failed) or "dem-not-configured"
-    #     => the configuration message, with manual entry via PATCH.
-    # The raw raster envelope stays under dem_auto_fill.computed for the UI.
-    # Line count of this block is kept stable for platform_extraction_map anchors.
+    # The surface is the model's, whoever entered the numbers: it travels beside them under
+    # its own name, for this field only. A refusal keeps raster's own source and reason,
+    # entered numbers or not: "not configured" would hide a model that refused this field.
+    if include_surface and (preview := terrain_preview(envelope)):
+        result["terrain_preview"] = {"field_id": field_id, **preview}
     result["dem_auto_fill"] = build_dem_auto_fill(computed)
     return result
 
 
 async def _compute_field_terrain_from_dem(
-    field_id: str, geometry: object, user: UserSchema
+    field_id: str, geometry: object, user: UserSchema, *, include_surface: bool = False
 ) -> dict | None:
     """Best-effort DEM terrain compute via raster-service (raster-owned field mask).
 
@@ -1080,11 +1080,11 @@ async def _compute_field_terrain_from_dem(
         if isinstance(geometry, str):
             geometry = json.loads(geometry)
         guard_field_geometry(geometry)  # validate; raster resolves the tenant-owned polygon
-        return await raster_get_field_terrain(
-            field_id,
-            tenant_id=str(user.tenant_id),
-            timeout_s=20.0,
+        asked = {"include_surface": True} if include_surface else {}
+        envelope = await raster_get_field_terrain(
+            field_id, tenant_id=str(user.tenant_id), timeout_s=20.0, **asked
         )
+        return envelope if envelope.get("field_id", field_id) == field_id else None
     except Exception:  # noqa: BLE001 — best-effort؛ التعذّر ⇒ لا تعبئة، لا كسر
         return None
 
