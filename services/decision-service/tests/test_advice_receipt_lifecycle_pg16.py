@@ -259,7 +259,7 @@ async def test_an_irrigation_under_another_decision_keeps_the_age_of_irrigation(
 @pytest.mark.parametrize("name", ["authorize", "claim"])
 async def test_a_stored_plan_that_names_nothing_has_the_shortest_age(world, name):
     """No such plan is made today, but the table takes a tab for a name: it is no general work.
-    (A request names its operation, so it is refused as another one's before its age is read.)"""
+    (A request that names a real operation is refused as another one's before its age is read.)"""
     await world.start(kind="recommendation", task="soil_sampling")
     await world.until(name)
     async with world.admin.transaction():
