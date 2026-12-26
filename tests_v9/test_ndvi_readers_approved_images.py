@@ -171,11 +171,11 @@ def test_no_platform_code_reads_the_unqualified_statistics():
     assert found == []
 
 
-def _bulletin(rows, **fields):
+def _bulletin(rows, floor=5, **fields):
     from core.regional_bulletin import build_regional_bulletin, bulletin_rows_to_records
 
     records = [r | fields for r in bulletin_rows_to_records(rows)]
-    return build_regional_bulletin(records)
+    return build_regional_bulletin(records, min_fields_privacy=floor)
 
 
 def _rows(*values, gov="Ibb"):
@@ -211,6 +211,15 @@ def test_the_mean_of_a_few_fields_is_not_published():
     hidden = _bulletin(_rows(*[0.6] * 6) + _rows(*[0.6] * 3, gov="Taiz"))["governorates"]
     assert [g["status"] for g in hidden] == ["suppressed_for_privacy"] * 2
     assert not any("mean_ndvi_current" in g for g in hidden)
+
+
+def test_a_higher_floor_asked_for_holds_for_the_mean_too():
+    # Ten fields, eight of them measured: enough for the usual floor, not for the one asked for.
+    rows = _rows(*[0.6] * 8, None, None)
+    assert _bulletin(rows)["governorates"][0]["mean_ndvi_current"] == 0.6
+    area = _bulletin(rows, floor=10)["governorates"][0]
+    assert (area["status"], area["mean_ndvi_current"]) == ("published", None)
+    assert area["fields_with_current_ndvi"] == 8
 
 
 def test_the_bulletin_route_says_what_its_figures_rest_on(monkeypatch):
