@@ -129,7 +129,7 @@ DEC-003,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/
 DEC-003,api,POST /v1/approvals/approve @ services/ai_agronomist/main.py:236,2,applied
 DEC-003,api,POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42,2,applied
 DEC-003,api,POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:1017,3,applied
-DEC-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:433,2,applied
+DEC-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,2,applied
 DEC-003,api,POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2806,3,applied
 DEC-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:405,2,applied
 DEC-003,api,POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91,2,applied
@@ -716,7 +716,7 @@ FM-003,api,GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-servic
 FM-003,api,GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291,4,applied
 FM-003,api,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146,4,applied
 FM-003,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,4,applied
-FM-003,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:330,4,applied
+FM-003,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:348,4,applied
 FM-003,api,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144,4,applied
 FM-003,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643,4,applied
 FM-003,api,GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881,4,applied
@@ -859,9 +859,9 @@ FM-003,api,POST /v1/fields/analytics/geoparquet/export @ services/raster-service
 FM-003,api,POST /v1/fields/{field_id}/baseline-comparisons @ services/vegetation-analysis-service/routers/baselines.py:35,4,applied
 FM-003,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,4,applied
 FM-003,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1151,4,applied
-FM-003,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:351,4,applied
-FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:433,4,applied
-FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:438,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:369,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:456,4,applied
 FM-003,api,POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735,4,applied
 FM-003,api,POST /v1/fields/{field_id}/imagery-ingestion-requests @ services/raster-service/routers/follow_up.py:101,4,applied
 FM-003,api,POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284,4,applied
@@ -2568,7 +2568,7 @@ SAT-009,api,GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-servi
 SAT-009,api,GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291,5,applied
 SAT-009,api,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146,5,applied
 SAT-009,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,3,applied
-SAT-009,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:330,3,applied
+SAT-009,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:348,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881,3,applied
@@ -2626,9 +2626,9 @@ SAT-009,api,POST /v1/cog/registry/preview @ services/raster-service/routers/imag
 SAT-009,api,POST /v1/fields/analytics/geoparquet/export @ services/raster-service/routers/fields.py:764,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1151,3,applied
-SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:351,3,applied
-SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:433,3,applied
-SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:438,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:369,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:451,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:456,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/imagery-ingestion-requests @ services/raster-service/routers/follow_up.py:101,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284,3,applied
