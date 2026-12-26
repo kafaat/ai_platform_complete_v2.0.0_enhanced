@@ -184,10 +184,12 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert ("clean", 5) in {(row["scene_id"], row["cloud_pct"]) for row in listed}
             # Lab 2091-v1, B08 and B10. An image nobody scored does not outrank a scored one, and one
-            # without a valid pixel is no image of its day. Both are newer rows of a newer day.
-            await insert("scored", 0.4, age=0, quality=50, cloud=5)
-            await insert("unscored", 0.9, age=0, quality=None, cloud=5)
-            await insert("sightless", 0.9, age=0, quality=99, cloud=5, share=0)
+            # without a valid pixel is no image of its day. Both are newer rows of a newer day, and all
+            # three name the mask that took their cloud out, so only the choice of row can fail here.
+            scl = "sentinel2_scl/1"
+            await insert("scored", 0.4, age=0, quality=50, cloud=5, mask=scl)
+            await insert("unscored", 0.9, age=0, quality=None, cloud=5, mask=scl)
+            await insert("sightless", 0.9, age=0, quality=99, cloud=5, mask=scl, share=0)
             await compare("scored", 0.4, age=0)
             await conn.execute(
                 "DELETE FROM raster_assets WHERE field_id=$1 AND acquisition_date=$2", fid, today
