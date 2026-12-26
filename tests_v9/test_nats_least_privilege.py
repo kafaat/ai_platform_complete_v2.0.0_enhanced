@@ -1068,12 +1068,13 @@ async def _connect(broker: _Broker, user: str, **kw):
     import nats
 
     client = _Client()
-    # Without TLS on the broker the client waits for ever, whatever its own ``connect_timeout`` says.
+    # Without TLS on the broker nats-py 2.17 retries for ever, whatever ``connect_timeout`` says.
+    # The bound leaves room for its second attempt, 5 s after the first.
     nc = await asyncio.wait_for(
         nats.connect(
             broker.url(user), error_cb=client.err, max_reconnect_attempts=0, connect_timeout=3, **kw
         ),
-        5,
+        10,
     )
     return nc, client
 
