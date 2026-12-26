@@ -2083,7 +2083,7 @@
       "function": "diagnosis_symptom_catalog",
       "method": "GET",
       "path": "/api/v1/diagnose/symptoms",
-      "line": 90,
+      "line": 91,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/diagnose.py::GET /api/v1/diagnose/symptoms::diagnosis_symptom_catalog"
