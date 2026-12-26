@@ -1512,6 +1512,172 @@ def test_a_devices_surveyed_place_is_told_inside_its_own_field_only(monkeypatch,
     _records_run(monkeypatch, flag, case)
 
 
+def test_a_boundary_is_read_once_per_field_and_as_it_is_now(monkeypatch):
+    async def case(w):
+        from api.routers import devices
+
+        read, judge = [], devices._survey_boundary
+        w.mp.setattr(devices, "_survey_boundary", lambda raw: read.append(raw) or judge(raw))
+        place = {"tenant_id": w.tenant, "verified": True, "crs": "EPSG:4326", "height_m": 2}
+        spots = [
+            ("d1", "a", 44.005),
+            ("d2", "a", 44.006),
+            ("d3", "b", 44.005),
+            ("d4", None, 44.005),
+        ]
+        for device, key, lon in spots:
+            row = {"device_id": f"{device}-{w.tag}", "field_id": w.field.get(key)}
+            record = {"installation": place | row | {"lon": lon, "lat": 15.005}}
+            await _put(w, "iot_devices", name="d", type="other", metadata=record, **row)
+        on = {"field_id": w.field["none"]}
+        await _put(w, "iot_devices", device_id=f"d5-{w.tag}", name="d", type="other", **on)
+
+        async def told(**asked) -> dict:
+            rows = await w.ok("owner", "GET", "/api/v1/devices", **asked)
+            return {r["device_id"][:2]: r.get("installation", "unsaid") for r in rows}
+
+        async def bound(key: str, geometry: str):
+            await w.admin.execute(
+                "UPDATE fields SET geometry = $2::jsonb WHERE field_id = $1", w.field[key], geometry
+            )
+
+        await bound("a", SQUARE)
+        assert set((await told()).values()) == {"unsaid"} and read == []
+        spot = {"lat": 15.005, "height_m": 2}
+        inside = {"d1": spot | {"lon": 44.005}, "d2": spot | {"lon": 44.006}}
+        nobody = dict.fromkeys(["d3", "d4", "d5"])
+        # Field B has no boundary yet, d4 is on no field, d5 has no record: its field is not read.
+        assert await told(include_installation=True) == inside | nobody
+        assert len(read) == 2
+        await bound("a", SQUARE.replace("44.0", "45.0"))
+        await bound("b", SQUARE)
+        assert await told(include_installation=True) == {
+            **dict.fromkeys(inside), **nobody, "d3": spot | {"lon": 44.005}
+        }  # fmt: skip
+
+    _run(monkeypatch, None, case)
+
+
+# ── the terrain of a field: what a person entered and what the model measured ──────────────────
+SURFACE = {"rows_m": [[1, 2], [3, None]], "dx_m": 30, "dy_m": 30}
+MODEL = {
+    "computed": True,
+    "source": "dem",
+    "surface": SURFACE,
+    "terrain_source": {"vertical_datum": "EGM2008"},
+    "elevation_m": {"min": 1190, "max": 1210, "mean": 1200},
+    "slope_deg": {"min": 0, "max": 2, "mean": 1},
+    "dominant_aspect": "N",
+}
+ENTERED = {"elevation_m": 77, "slope_pct": 3, "aspect": "S"}
+
+
+def _terrain(monkeypatch, case, answer=MODEL, flag=None, **entered):
+    """``case(ask, asked, field)`` with raster's ``answer`` and the numbers a person entered."""
+
+    async def world(w):
+        from api.routers import fields
+
+        field, asked = w.field["a"], []
+        await w.admin.execute(
+            "UPDATE fields SET geometry = $2::jsonb, elevation_m = $3, slope_pct = $4, aspect = $5"
+            " WHERE field_id = $1",
+            field, SQUARE, *(entered.get(name) for name in ENTERED),
+        )  # fmt: skip
+
+        async def raster(field_id, **question):
+            asked.append((field_id, question))
+            if isinstance(answer, Exception):
+                raise answer
+            return {"field_id": field_id} | answer
+
+        w.mp.setattr(fields, "raster_get_field_terrain", raster)
+
+        async def ask(who="a", **question):
+            return await w.ask(who, "GET", f"/api/v1/fields/{field}/terrain", **question)
+
+        await case(ask, asked, w)
+
+    _run(monkeypatch, flag, world)
+
+
+def test_the_terrain_surface_comes_only_when_asked_for_and_in_one_read(monkeypatch):
+    async def case(ask, asked, w):
+        plain = (await ask()).json()
+        assert "terrain_preview" not in plain and plain["dem_auto_fill"]["available"] is True
+        question = {"tenant_id": w.tenant, "timeout_s": 20.0}
+        assert asked == [(w.field["a"], question)]
+        asked.clear()
+        shown = (await ask(include_surface=True)).json()
+        assert asked == [(w.field["a"], question | {"include_surface": True})]
+        assert shown["elevation"]["elevation_m"] == 1200
+        assert shown["terrain_preview"]["surface"] == SURFACE
+        assert "surface" not in shown["dem_auto_fill"]["computed"]
+
+    _terrain(monkeypatch, case)
+
+
+def test_entered_terrain_numbers_stay_and_the_surface_travels_beside_them(monkeypatch):
+    async def case(ask, asked, w):
+        plain = (await ask()).json()
+        assert plain["elevation"]["elevation_m"] == 77 and asked == []
+        shown = (await ask(include_surface=True)).json()
+        assert shown["elevation"] == plain["elevation"]
+        assert shown["terrain_preview"] == {
+            "field_id": w.field["a"],
+            "surface": SURFACE,
+            "source": {"vertical_datum": "EGM2008"},
+        }
+        filled = shown["dem_auto_fill"]
+        assert (filled["available"], filled["computed"]) == (False, None)
+
+    _terrain(monkeypatch, case, **ENTERED)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {**MODEL, "field_id": "another"},
+        {"computed": False, "source": "dem-not-configured", "surface": SURFACE},
+        {key: value for key, value in MODEL.items() if key != "surface"},
+        RuntimeError("raster is away"),
+    ],
+    ids=["another field", "not computed", "no surface", "no answer"],
+)
+def test_no_terrain_surface_without_a_measured_one_for_this_field(monkeypatch, answer):
+    async def case(ask, asked, w):
+        shown = await ask(include_surface=True)
+        assert shown.status_code == 200 and len(asked) == 1
+        assert "terrain_preview" not in shown.json()
+        # Nor a number: only the model that has no surface measured this field's height.
+        measured = isinstance(answer, dict) and answer["computed"] and "field_id" not in answer
+        told = (await ask()).json()
+        assert told["elevation"].get("elevation_m") == (1200 if measured else None)
+        assert told["dem_auto_fill"]["available"] is measured
+
+    _terrain(monkeypatch, case, answer)
+
+
+@pytest.mark.parametrize("entered", [{}, {"elevation_m": 77}], ids=["nothing", "a height"])
+def test_a_terrain_refusal_keeps_its_reason_whatever_was_entered(monkeypatch, entered):
+    refusal = {
+        "computed": False,
+        "source": "field-outside-dem",
+        "reason": "outside",
+        "user_message": "الحقل خارج النموذج",
+    }
+
+    async def case(ask, asked, w):
+        shown = (await ask(include_surface=True)).json()
+        filled = shown["dem_auto_fill"]
+        assert (filled["source"], filled["reason"]) == ("field-outside-dem", "outside")
+        assert filled["computed"]["user_message"] == refusal["user_message"]
+        assert "FIELD_DEM_PATH" not in filled["note_ar"]
+        assert shown["elevation"].get("elevation_m") == entered.get("elevation_m")
+
+    _terrain(monkeypatch, case, refusal, **entered)
+
+
 @FLAGS
 def test_one_record_is_read_on_a_granted_farm_only(monkeypatch, flag):
     async def case(w, ids):
