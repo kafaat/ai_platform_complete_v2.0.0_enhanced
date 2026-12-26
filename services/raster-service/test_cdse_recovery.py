@@ -204,23 +204,36 @@ async def test_default_queue_outlasts_six_hour_maintenance_and_recovers_without_
         return {"cdse_results": {"ndvi": "known-layer"}, "cdse_persisted": {"ndvi": True}}
 
     monkeypatch.setattr(recovery, "_run", provider)
+    # Observe the real settlement. now() is the transaction start, whereas
+    # lease_expires_at is anchored to clock_timestamp() inside the UPDATE.
+    original_settle = store.settle
+    scheduled = []
+
+    async def observe_settle(conn, row, state, status, delay, error):
+        before = await conn.fetchval("SELECT clock_timestamp()")
+        await original_settle(conn, row, state, status, delay, error)
+        if status == "pending":
+            after = await conn.fetchval("SELECT clock_timestamp()")
+            scheduled.append((before, after, delay))
+
+    monkeypatch.setattr(store, "settle", observe_settle)
     async with store.connection(tenant) as clock:
-        for _ in range(129):
+        for attempt in range(129):
             assert await recovery.work_one(tenant)
             row = await clock.fetchrow(
-                "SELECT status,extract(epoch FROM lease_expires_at-updated_at)::float8 AS delay "
-                "FROM raster_batch_jobs WHERE job_id=$1",
-                jid,
+                "SELECT status,lease_expires_at FROM raster_batch_jobs WHERE job_id=$1", jid
             )
             if row["status"] == "completed":
                 break
             assert row["status"] == "pending", "retry budget was exhausted before provider recovery"
+            assert len(scheduled) == attempt + 1
+            before, after, delay = scheduled[-1]
+            assert delay == min(300, 5 * 2**attempt)
+            offset = timedelta(seconds=delay)
+            assert before + offset <= row["lease_expires_at"] <= after + offset
             assert not await recovery.work_one(tenant), (
                 "job was eligible before PostgreSQL deadline"
             )
-            # now() and clock_timestamp() differ by transaction overhead; round out that jitter.
-            delay = round(row["delay"])
-            assert 5 <= delay <= 300
             elapsed += delay
             await clock.execute(
                 "UPDATE raster_batch_jobs SET lease_expires_at=now() WHERE job_id=$1", jid
