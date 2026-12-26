@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8453,
+    "files_scanned": 8461,
     "files_by_kind": {
-      "backend": 1365,
-      "database": 429,
+      "backend": 1367,
+      "database": 431,
       "governance": 92,
       "mobile": 431,
-      "other": 2376,
-      "tests": 3104,
+      "other": 2377,
+      "tests": 3107,
       "web": 656
     },
-    "unmapped_artifacts": 3985,
+    "unmapped_artifacts": 3990,
     "ambiguous_artifacts": 325,
     "files_by_reading": {
-      "python_functional": 4678,
-      "raw": 3775
+      "python_functional": 4683,
+      "raw": 3778
     },
-    "test_dependency_files": 2428,
-    "test_dependency_edges": 8297,
-    "test_dependency_bounded_files": 1392,
+    "test_dependency_files": 2430,
+    "test_dependency_edges": 8316,
+    "test_dependency_bounded_files": 1393,
     "test_dependency_unresolved_relations": 27
   },
   "capabilities": [
@@ -23084,6 +23084,15 @@
           ]
         },
         {
+          "path": "services/raster-service/test_drone_quality_record_pg.py",
+          "score": 12,
+          "signals": [
+            "content:satellite scene",
+            "content:sentinel",
+            "content:stac"
+          ]
+        },
+        {
           "path": "services/raster-service/test_element84_vrt_containment_runtime.py",
           "score": 12,
           "signals": [
@@ -24111,7 +24120,7 @@
         "events": 30,
         "web": 6,
         "mobile": 0,
-        "tests": 72,
+        "tests": 73,
         "governance": 0,
         "other_evidence": 99
       },
@@ -26838,6 +26847,14 @@
           ]
         },
         {
+          "path": "scripts/raster_pg/required_cases.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "shared/field_change_summary.py",
           "score": 8,
           "signals": [
@@ -26903,7 +26920,7 @@
         "mobile": 5,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 36
+        "other_evidence": 37
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -31660,7 +31677,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 945,
+        "database": 951,
         "tests": 5
       },
       "evidence_counts": {
@@ -41402,6 +41419,10 @@
       "kind": "database"
     },
     {
+      "path": "migrations/v336_drone_quality_records.down.sql",
+      "kind": "database"
+    },
+    {
       "path": "migrations/v33_fields_extended.sql",
       "kind": "database"
     },
@@ -44182,6 +44203,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/raster-service/drone_quality.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/raster-service/follow_up_store.py",
       "kind": "backend"
     },
@@ -44354,6 +44379,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/raster-service/routers/drone_quality_records.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/raster-service/routers/follow_up.py",
       "kind": "backend"
     },
@@ -44451,6 +44480,10 @@
     },
     {
       "path": "services/raster-service/test_display_grid_identity.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/raster-service/test_drone_quality.py",
       "kind": "tests"
     },
     {
@@ -51131,6 +51164,10 @@
     },
     {
       "path": "tests_v9/test_documents.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_drone_quality_records_live_pg.py",
       "kind": "tests"
     },
     {
@@ -66934,6 +66971,104 @@
       "unresolved": []
     },
     {
+      "test": "services/raster-service/test_drone_quality.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/drone_quality.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/raster-service/object_store.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "services/raster-service/raster_indices_evidence.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/raster-service/raster_quality.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_drone_quality_record_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/raster-service/drone_quality.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "services/raster-service/main.py",
+          "kind": "import",
+          "line": 285
+        },
+        {
+          "source": "services/raster-service/raster_cloud_mask_strategies.py",
+          "kind": "import",
+          "line": 488
+        },
+        {
+          "source": "services/raster-service/raster_field_runtime.py",
+          "kind": "import",
+          "line": 1155
+        },
+        {
+          "source": "services/raster-service/raster_runtime_state.py",
+          "kind": "import",
+          "line": 22
+        },
+        {
+          "source": "services/raster-service/raster_security_context.py",
+          "kind": "import",
+          "line": 23
+        },
+        {
+          "source": "services/raster-service/raster_settings.py",
+          "kind": "import",
+          "line": 24
+        },
+        {
+          "source": "services/raster-service/routers/__init__.py",
+          "kind": "import",
+          "line": 28
+        },
+        {
+          "source": "services/raster-service/routers/drone_quality_records.py",
+          "kind": "import",
+          "line": 28
+        },
+        {
+          "source": "services/raster-service/routers/observability.py",
+          "kind": "import",
+          "line": 286
+        },
+        {
+          "source": "services/raster-service/routers/storage.py",
+          "kind": "import",
+          "line": 286
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/raster-service/test_element84_vrt_containment_runtime.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -67617,12 +67752,12 @@
         {
           "source": "services/raster-service/routers/__init__.py",
           "kind": "import",
-          "line": 420
+          "line": 421
         },
         {
           "source": "services/raster-service/routers/analysis.py",
           "kind": "import",
-          "line": 420
+          "line": 421
         }
       ],
       "unresolved": []
@@ -69035,7 +69170,7 @@
         {
           "source": "services/raster-service/cog_writer.py",
           "kind": "import",
-          "line": 238
+          "line": 239
         },
         {
           "source": "services/raster-service/db_persist.py",
@@ -69055,22 +69190,22 @@
         {
           "source": "services/raster-service/raster_asset_persistence.py",
           "kind": "import",
-          "line": 332
+          "line": 333
         },
         {
           "source": "services/raster-service/raster_job_orchestration.py",
           "kind": "import",
-          "line": 126
+          "line": 127
         },
         {
           "source": "services/raster-service/raster_pixel_processing.py",
           "kind": "import",
-          "line": 284
+          "line": 285
         },
         {
           "source": "services/raster-service/raster_processing_runtime.py",
           "kind": "import",
-          "line": 215
+          "line": 216
         }
       ],
       "unresolved": []
@@ -69143,6 +69278,11 @@
         },
         {
           "source": "services/raster-service/routers/cdse_tiles.py",
+          "kind": "import",
+          "line": 54
+        },
+        {
+          "source": "services/raster-service/routers/drone_quality_records.py",
           "kind": "import",
           "line": 54
         },
@@ -69924,17 +70064,22 @@
         {
           "source": "services/raster-service/raster_lifecycle.py",
           "kind": "import",
-          "line": 30
+          "line": 31
+        },
+        {
+          "source": "services/raster-service/raster_security_context.py",
+          "kind": "import",
+          "line": 146
         },
         {
           "source": "services/raster-service/raster_settings.py",
           "kind": "import",
-          "line": 145
+          "line": 147
         },
         {
           "source": "services/raster-service/routers/storage.py",
           "kind": "import",
-          "line": 31
+          "line": 32
         }
       ],
       "unresolved": []
@@ -81103,7 +81248,6 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [
@@ -81120,7 +81264,7 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 487
+          "line": 494
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
@@ -81130,7 +81274,7 @@
         {
           "source": "services/sahool-platform/api/irrigation_state_guard.py",
           "kind": "import",
-          "line": 487
+          "line": 494
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -81160,7 +81304,7 @@
         {
           "source": "shared/automatic_irrigation_run.py",
           "kind": "import",
-          "line": 489
+          "line": 496
         },
         {
           "source": "shared/security/__init__.py",
@@ -107696,12 +107840,17 @@
         {
           "source": "scripts/lab/run_certification.py",
           "kind": "loader",
-          "line": 50
+          "line": 51
         },
         {
           "source": "scripts/lab/run_certification.py",
           "kind": "source_read",
-          "line": 51
+          "line": 52
+        },
+        {
+          "source": "services/raster-service/test_drone_quality_record_pg.py",
+          "kind": "source_read",
+          "line": 33
         },
         {
           "source": "services/raster-service/test_ndvi_batch_pg.py",
@@ -107716,7 +107865,7 @@
         {
           "source": "services/raster-service/test_raster_read_pool.py",
           "kind": "source_read",
-          "line": 33
+          "line": 34
         },
         {
           "source": "services/raster-service/test_single_scene_concurrent_pg.py",
@@ -107726,37 +107875,37 @@
         {
           "source": "tests_v9/test_commissioning_owner_certificate_live_pg.py",
           "kind": "source_read",
-          "line": 81
+          "line": 82
         },
         {
           "source": "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
           "kind": "source_read",
-          "line": 82
+          "line": 83
         },
         {
           "source": "tests_v9/test_harvest_season_filter_live_pg.py",
           "kind": "source_read",
-          "line": 80
+          "line": 81
         },
         {
           "source": "tests_v9/test_mcp_servers.py",
           "kind": "source_read",
-          "line": 471
+          "line": 472
         },
         {
           "source": "tests_v9/test_mfa_hardening_integration_v29_5.py",
           "kind": "source_read",
-          "line": 252
+          "line": 253
         },
         {
           "source": "tests_v9/test_season_supersession_boundary_live_pg.py",
           "kind": "source_read",
-          "line": 83
+          "line": 84
         },
         {
           "source": "tests_v9/test_services_functional.py",
           "kind": "source_read",
-          "line": 253
+          "line": 254
         }
       ],
       "unresolved": []
