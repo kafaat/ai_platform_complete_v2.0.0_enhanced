@@ -421,3 +421,51 @@ def test_the_migration_applies_twice_goes_down_and_comes_up_again():
         assert left == ["SELECT", "INSERT"]
 
     _run(empty)
+
+
+@pytest.mark.parametrize("wait_on", ["record", "specialties"])
+def test_a_waiting_review_needs_a_lab_grant_still_valid_after_the_wait(wait_on):
+    async def body(live):
+        record = await live.event()
+        await live.session(live.app, T1, "the-owner", "owner")
+        until = await live.app.fetchval(
+            "INSERT INTO user_specialty_events(tenant_id,user_id,specialty,action,actor_user_id,"
+            "reason,expires_at) VALUES($1::uuid,'reviewer',$2,'grant','the-owner',"
+            "'time limited assignment',clock_timestamp()+interval '2 seconds') RETURNING expires_at",
+            T1,
+            LAB,
+        )
+        async with live.admin.transaction():
+            if wait_on == "record":
+                await live.admin.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended('drone_quality:' || $1::text,0))",
+                    record,
+                )
+            else:
+                await live.admin.execute(
+                    "LOCK TABLE user_specialty_events IN ACCESS EXCLUSIVE MODE"
+                )
+            review = asyncio.create_task(live.event("reviewed", user="reviewer", record_id=record))
+            for _ in range(100):
+                if await live.admin.fetchval(
+                    "SELECT $1::int = ANY(pg_blocking_pids($2::int))",
+                    live.admin.get_server_pid(),
+                    live.app.get_server_pid(),
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("the review never waited for the lock")
+            assert await live.admin.fetchval("SELECT clock_timestamp() < $1::timestamptz", until)
+            await live.admin.execute(
+                "SELECT pg_sleep(GREATEST(0,extract(epoch from $1::timestamptz-clock_timestamp()))"
+                "::double precision + 0.05)",
+                until,
+            )
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match="lab_specialty_required"):
+            await asyncio.wait_for(review, 10)
+        assert not await live.admin.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM drone_quality_events WHERE record_id=$1::uuid)", record
+        )
+
+    _run(body)
