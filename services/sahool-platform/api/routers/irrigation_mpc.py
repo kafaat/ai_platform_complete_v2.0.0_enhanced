@@ -54,9 +54,7 @@ from api.irrigation_source_binding import (
     resolve_active_bindings,
     summarize_blend_water_quality,
 )
-from api.lexicographic_irrigation_mpc import (
-    solve_lexicographic_irrigation,
-)
+from api.lexicographic_irrigation_mpc import solve_lexicographic_irrigation
 from api.lexicographic_mpc_bridge import bridge_enabled, emit_mpc_candidate
 from api.platform_runtime import get_current_user, tenant_connection
 from api.water_ledger_compute import last_entry_day
@@ -103,8 +101,9 @@ async def _latest_ledger_depletion(user: UserSchema, field_id: str) -> float | N
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
-                "SELECT wl.depletion_mm FROM water_ledger wl JOIN fields f USING (tenant_id, field_id)"
-                " WHERE field_id=$1 AND wl.ledger_date<=$2 ORDER BY wl.ledger_date DESC LIMIT 1",
+                "SELECT wl.depletion_mm FROM water_ledger wl INNER JOIN fields f "
+                "ON f.field_id = wl.field_id AND f.tenant_id = wl.tenant_id WHERE wl.field_id=$1 "
+                "AND wl.ledger_date<=$2 ORDER BY wl.ledger_date DESC LIMIT 1",
                 field_id,
                 last_entry_day(),
             )
