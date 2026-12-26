@@ -235,8 +235,9 @@ Measured on `main` (c7701008):
     no id gets one from the signed body itself, so a retry finds the stored row whatever its
     `Idempotency-Key` says, and a direct write under another id is refused
     (`receipt_decision_id_mismatch`). A stored signed dispatch is not written again: a replay
-    answers with the state it has reached. **This version must run before the keys are set.** A
-    signed row written by an older version has a random id, and a retry of it would be a second row.
+    answers with the state it has reached. A retry signed again with another key, while keys are
+    being changed, answers 409 and writes nothing: the row under that id is the stored one.
+    **This version must run before the keys are set.** A signed row written by an older version has a random id, and a retry of it would be a second row.
     No environment has the keys, so no such row exists and nothing looks for one.
   - **The stamp is sealed to one body.** When a decision or a dispatch command leaves for
     decision-service the platform signs the stamp again with the SHA-256 of the whole body

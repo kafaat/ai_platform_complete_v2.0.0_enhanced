@@ -820,6 +820,14 @@ def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch):
         ({}, ledger_versions.PLAN_DEPTH_UNPROVEN),
         ({"max_irrigation_mm": 11.0}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
         ({"max_irrigation_mm": 10.0}, None),
+        # Either name is a limit, and the tighter of the two is the plan's.
+        ({"max_amount_mm": 11.0}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
+        ({"max_irrigation_mm": 10.0, "max_amount_mm": 500.0}, None),
+        ({"max_irrigation_mm": 500.0, "max_amount_mm": 10.0}, None),
+        (
+            {"max_irrigation_mm": 11.0, "max_amount_mm": 500.0},
+            ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT,
+        ),
     ],
 )
 def test_ledger_plan_cannot_grant_more_than_its_version(constraints, reason):
@@ -834,6 +842,17 @@ def test_ledger_plan_cannot_grant_more_than_its_version(constraints, reason):
         )
         == reason
     )
+
+
+@pytest.mark.parametrize("operation", ["close", "close_valve", "stop", " Stop_Irrigation "])
+def test_a_plan_to_stop_is_asked_for_no_depth(operation):
+    decision = {
+        "decision_id": "wtrdec_1",
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+    }
+    plan = SimpleNamespace(constraints={})
+    assert persistence._plan_operation_violation(decision, operation, plan) is None
 
 
 @pytest.mark.parametrize(

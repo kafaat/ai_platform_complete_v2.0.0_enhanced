@@ -3228,7 +3228,10 @@ def _plan_operation_violation(decision: Any, operation_type: Any, payload: Any) 
     Keyed on the canonical operation, never the raw spelling, so a padded or case-variant
     ``manual_irrigation`` cannot skip the manual-irrigation binding. A decision that carries an
     automatic source accepts that run's plan and no other, whatever operation the caller names.
+    A plan to stop states no depth; what it may open is asked again when a command is requested.
     """
+    from shared.actuation_killswitch import is_safe_direction
+
     row = dict(decision)
     value = _decision_value(row.get("decision_value"))
     if (
@@ -3240,7 +3243,7 @@ def _plan_operation_violation(decision: Any, operation_type: Any, payload: Any) 
     elif normalize_operation_type(operation_type) == MANUAL_IRRIGATION_OPERATION:
         if violation := _manual_irrigation_plan_violation(decision, payload):
             return violation
-    if ledger_versions.rests_on_ledger_row(
+    if not is_safe_direction(operation_type) and ledger_versions.rests_on_ledger_row(
         decision_id=row.get("decision_id"),
         decision_type=row.get("decision_type"),
         decision_value=value,

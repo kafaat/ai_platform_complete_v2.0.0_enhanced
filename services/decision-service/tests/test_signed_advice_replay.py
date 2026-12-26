@@ -87,6 +87,47 @@ def test_signed_exact_body_replays_same_identity_despite_header(signed_body, mon
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(("kind", "key"), [("record", "decision_value"), ("dispatch", "command")])
+def test_another_body_or_another_tenant_is_another_identity(signed_body, kind, key):
+    model = main.DecisionRecordIn if kind == "record" else main.DispatchDecisionIn
+    body = signed_body(kind)
+    stamp = body[key][receipts.RECEIPT_KEY]
+    other = {**body, key: {**body[key], receipts.RECEIPT_KEY: {**stamp, "body_sha256": "b" * 64}}}
+
+    def identity(tenant, what):
+        return persistence.signed_advice_identity(
+            tenant_id=tenant, payload=model(**what), carrier_key=key
+        )
+
+    ids = {identity(TENANT, body), identity(TENANT, other), identity(str(uuid4()), body)}
+    assert None not in ids and len(ids) == 3
+
+
+@pytest.mark.unit
+def test_the_route_answers_a_replayed_dispatch_with_its_state_and_a_conflict_with_409(
+    signed_body, monkeypatch
+):
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", TOKEN)
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    body = signed_body("dispatch")
+    http = TestClient(main.app)
+
+    def send(answer):
+        monkeypatch.setattr(main, "persist_dispatch_decision", AsyncMock(return_value=answer))
+        return http.post(
+            "/v1/dispatch/decisions",
+            headers={"Authorization": f"Bearer {TOKEN}", "X-Tenant-Id": TENANT},
+            json=body,
+        )
+
+    replayed = send({"decision_id": "d", "replayed": True, "state": "completed"})
+    assert replayed.status_code == 200
+    assert (replayed.json()["state"], replayed.json()["replayed"]) == ("completed", True)
+    refused = send({"status": "conflict", "reason": "signed_dispatch_immutable"})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "signed_dispatch_immutable")
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("kind", ["record", "dispatch"])
 def test_signed_direct_writer_cannot_choose_another_identity(signed_body, monkeypatch, kind):
     body = signed_body(kind, **({"decision_id": "dec_signed"} if kind == "record" else {}))

@@ -539,6 +539,10 @@ async def test_a_signed_dispatch_sent_again_is_one_row_and_keeps_its_state(world
     assert await stored() == ([payload.state], 1)
     await world.admin.execute("UPDATE dispatch_decisions SET state='completed'")
     assert await send() == {"decision_id": did, "replayed": True, "state": "completed"}
+    # A stored row that says something else is no replay of this body.
+    await world.admin.execute("UPDATE dispatch_decisions SET recommendation_id='r-9'")
+    assert await send() == {"status": "conflict", "reason": "decision_id_payload_mismatch"}
+    await world.admin.execute("UPDATE dispatch_decisions SET recommendation_id='r-1'")
     # Nor does an unsigned write reset it by naming its id, with the verifier on or off.
     plain = DispatchDecisionIn(recommendation_id="r-2", action_type="irrigation")
     refused = {"status": "conflict", "reason": "signed_dispatch_immutable"}
