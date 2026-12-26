@@ -1,14 +1,11 @@
 """R15. Failed processing cannot leave a product awaiting publication."""
 
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import raster_pixel_processing
-import rasterio
-from raster_api_models import BatchProcessRequest, JobStatus, ProcessRequest
-from raster_job_orchestration import run_batch_processing, run_processing
 
 pytestmark = pytest.mark.unit
 
@@ -16,6 +13,14 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize("mode", ["best_effort", "required"])
 @pytest.mark.parametrize("broken_reader", [False, True])
 def test_failed_raster_has_no_publishable_product(tmp_path, monkeypatch, mode, broken_reader):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services/raster-service")
+    )
+    import raster_pixel_processing
+    import rasterio
+    from raster_api_models import BatchProcessRequest, JobStatus, ProcessRequest
+    from raster_job_orchestration import run_batch_processing, run_processing
+
     monkeypatch.setenv("RASTER_PERSISTENCE_MODE", mode)
     path = tmp_path / "source.tif"
     if broken_reader:

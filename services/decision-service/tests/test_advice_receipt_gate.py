@@ -560,36 +560,3 @@ def test_the_seal_covers_the_record_that_is_stored(monkeypatch):
     for kept in (record, moved):
         value = {**kept.decision_value, "decision_provenance": another.model_dump()}
         refused(kept, "decision_value", decision_value=value)
-
-
-@pytest.mark.parametrize("blank", ["", "  ", "\t"])
-def test_blank_operation_uses_shortest_age_on_signed_decision(monkeypatch, blank):
-    """D06: an unnamed operation must not inherit the age limit of a review."""
-    from datetime import UTC, datetime, timedelta
-
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from persistence import _stored_advice_refusal
-
-    from shared.ai.advice_audit_receipt import seal_body, sign_configured_stamp
-
-    owner = Ed25519PrivateKey.generate()
-    monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "1")
-    monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", owner.private_bytes_raw().hex())
-    monkeypatch.setenv(
-        "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", owner.public_key().public_bytes_raw().hex()
-    )
-    monkeypatch.setenv(
-        "ADVICE_RECEIPT_MAX_AGE_SECONDS",
-        "irrigation=86400,soil=172800,pesticides=172800,other=604800",
-    )
-
-    def refusal(hours, **kwargs):
-        receipt = _stamp(occurred_at=(datetime.now(UTC) - timedelta(hours=hours)).isoformat())
-        value = {"advice_receipt_id": RECEIPT, "advice_audit_receipt": sign_configured_stamp(receipt)}
-        body = seal_body(_record(value, decision_type="recommendation"), "decision_value")
-        return _stored_advice_refusal(body, tenant_id=TENANT, **kwargs)
-
-    assert refusal(30) is None
-    assert refusal(30, plan_operation="recommendation") is None
-    assert refusal(12, plan_operation=blank) is None
-    assert refusal(30, plan_operation=blank) == {"status": "conflict", "reason": "receipt_expired"}

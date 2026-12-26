@@ -9,7 +9,9 @@ pytestmark = pytest.mark.unit
 
 
 def test_stale_ndvi_reduces_confidence_without_feeding_crop_truth(monkeypatch):
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services/sahool-platform")
+    )
     from core.agronomic_state_engine import SignalInput, compose_field_state
 
     now = datetime.now(UTC)
