@@ -976,12 +976,13 @@ async def test_figures_without_water_or_balance_on_today_give_way_to_the_worker(
         async with Live(monkeypatch) as live:
             if worker_first:
                 await live.worker()
-            await live.post(decision="do not irrigate", rain_mm=3.0, **said)
+            await live.post(decision="do not irrigate", stage="ripening", rain_mm=3.0, **said)
             assert (await live.today_row())["deficit_mm"] == 77.0
             await live.worker()
             row = await live.today_row()
             assert row["created_by"] != live.farmer
             assert not [key for key, value in said.items() if row[key] == value]
+            assert row["stage"] != "ripening" and row["rain_mm"] == 3.0
             after.append((row["decision"], row["rain_mm"], *(row[key] for key in said)))
     assert after[0] == after[1] and "do not irrigate" not in after[0][0]
 
