@@ -21,6 +21,7 @@ from main import DecisionRecordIn
 from test_migration_033_pg16 import TENANT
 from test_migration_033_pg16 import database as database
 
+from shared import water_ledger_version as ledger_versions
 from shared.ai import advice_audit_receipt as receipts
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
@@ -58,7 +59,7 @@ class World:
     def __init__(self, admin, owner, monkeypatch):
         self.admin, self.owner, self.env = admin, owner, monkeypatch
 
-    async def start(self, *, cites=True, age_s=300, valve=None):
+    async def start(self, *, cites=True, age_s=300, valve=None, value=None):
         """A stored candidate, written as the platform writes it: stamped, then sealed."""
         tag = uuid4().hex
         self.valve = valve  # the command for one, or none: a person's task
@@ -68,7 +69,7 @@ class World:
             "decision_type": "irrigation",
             "field_id": "f-1",
             "created_by": "originator",
-            "decision_value": {"candidate_lineage_id": f"lin_{tag}"},
+            "decision_value": {"candidate_lineage_id": f"lin_{tag}"} | (value or {}),
         }
         if cites:
             with self.env.context() as platform:
@@ -310,3 +311,32 @@ async def test_a_candidate_that_appears_between_the_two_statements_is_not_approv
         "SELECT review_state FROM decision_record WHERE decision_id = $1", world.decision
     )
     assert state != "approved"
+
+
+@pytest.mark.parametrize("command", ["open", "close"])
+async def test_a_ledger_proposal_that_cites_advice_answers_for_both(world, command):
+    """The advice is named first, the ledger's word is still asked, and a close waits for neither."""
+    version = ledger_versions.ledger_version(
+        tenant_id=TENANT,
+        field_id="f-1",
+        ledger_date="2026-12-26",
+        applied_water_status="recorded",
+        row={"depletion_mm": 60.0, "deficit_mm": 22.0, "taw_mm": 120.0, "raw_mm": 40.0},
+    )
+    value = {
+        "source_type": ledger_versions.SOURCE_TYPE,
+        "ledger_date": "2026-12-26",
+        ledger_versions.KEY: version,
+    }
+    await world.start(valve=command, value=value)
+    await world.until("request")
+    world.env.setenv(MAX_AGE, "60")
+    if command == "close":
+        assert (out := await world.step("request"))["status"] == "ok", out
+        return
+    assert await world.step("request") == {"status": "conflict", "reason": "receipt_expired"}
+    world.env.setenv(MAX_AGE, "3600")
+    assert await world.step("request") == {
+        "status": "conflict",
+        "reason": "water_ledger_check_required",
+    }

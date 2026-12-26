@@ -46,7 +46,9 @@ LATEST_LEDGER_ROW_SQL = (
     "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, taw_mm, raw_mm,"
     " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
     " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
-    " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1"
+    " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"
+    " AND (ledger_date < $3 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL)"
+    " ORDER BY ledger_date DESC LIMIT 1"
 )
 
 LIMIT_DEPLETION_UPPER_BOUND = "applied_water_unknown_depletion_is_upper_bound"
@@ -56,9 +58,9 @@ LIMIT_NOT_DUE_UNPROVEN = "not_due_unproven_forecast_rain"
 
 async def fetch_latest_ledger_row(conn, field_id: str):
     """The field's newest ledger row, aged against the ledger's own day boundary."""
-    from api.water_ledger_compute import ledger_timezone
+    from api.water_ledger_compute import last_entry_day, ledger_timezone
 
-    return await conn.fetchrow(LATEST_LEDGER_ROW_SQL, field_id, ledger_timezone())
+    return await conn.fetchrow(LATEST_LEDGER_ROW_SQL, field_id, ledger_timezone(), last_entry_day())
 
 
 def unknown_applied_water_state(
@@ -149,6 +151,13 @@ def _as_ledger_date(value: object) -> date | None:
     return None
 
 
+def ledger_row_age_hours(day: date, now: datetime) -> float:
+    """Hours since the ledger day began: negative for a day not begun."""
+    from api.water_ledger_compute import ledger_day_start
+
+    return (now - ledger_day_start(day)).total_seconds() / 3600.0
+
+
 def water_ledger_row_freshness(
     ledger_date: object,
     now: datetime,
@@ -157,7 +166,7 @@ def water_ledger_row_freshness(
 ) -> dict:
     """هل صفّ الدفتر حاضرٌ بما يكفي ليُعامَل حالةً جارية؟ — نقيّة، fail-closed.
 
-    العمر = ``now`` − بداية ``ledger_date`` بتوقيت UTC (نفس اصطلاح
+    العمر = ``now`` − بداية ``ledger_date`` بتوقيت الدفتر (نفس اصطلاح
     ``canonical_water_state``). تاريخ مفقود/غير صالح ⇒ غير مُثبَت؛ تاريخ في
     المستقبل ⇒ لا يُثبت شيئاً؛ أقدم من العتبة ⇒ قديم. في الثلاث ``current=False``
     والقيد مُعلَن — المستهلك يعامل الصفّ غير متاح لا حالة حاضرة.
@@ -174,8 +183,7 @@ def water_ledger_row_freshness(
             "max_age_hours": max_age_hours,
         }
     now_aware = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    start = datetime.combine(d, datetime.min.time(), tzinfo=UTC)
-    age_hours = (now_aware - start).total_seconds() / 3600.0
+    age_hours = ledger_row_age_hours(d, now_aware)
     if age_hours < 0:
         limitation: str | None = LIMIT_WATER_LEDGER_DATE_IN_FUTURE
     elif age_hours > max_age_hours:

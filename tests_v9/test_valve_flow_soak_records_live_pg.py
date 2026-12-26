@@ -461,10 +461,11 @@ async def test_only_the_run_that_was_authorised_may_open(
         for over in ({"execution_plan_id": "plan-unknown"}, {"execution_plan_id": None}):
             assert await unanswered(**over) == "water_preopen_unavailable"
 
-        # An actuator that does not know runs: nothing is looked up while no run may open. Once one
-        # may, a plan it names is looked at, and a plan it does not name holds the valve.
+        # An actuator that does not know runs names no opening. The plan it names is looked at as a
+        # run's only while one may open; a plan it does not name holds the valve, since the opening
+        # may be of a proposal read from the water ledger.
         old = {"execution_plan_id": None, "run_opening": None}
-        assert await run.ask(**old) is None
+        assert await unanswered(**old) == "water_preopen_unavailable"
         assert await run.ask(run_opening=None) is None
         monkeypatch.setenv("AUTOMATIC_IRRIGATION_RUNNER_ENABLED", "1")
         assert await unanswered(**old) == "water_preopen_unavailable"

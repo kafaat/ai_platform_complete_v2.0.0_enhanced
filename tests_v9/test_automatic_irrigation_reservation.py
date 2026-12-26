@@ -223,6 +223,7 @@ WATER_PROOF_REASONS = {
     "water_quality_sample_required",
     "automatic_run_evidence_changed",
     "automatic_run_not_in_force",
+    "water_ledger_decision_not_current",
 }
 #: Values passed on from another place that is read here itself.
 #: The unavailable sentinel pauses the request before any terminal receipt is written.

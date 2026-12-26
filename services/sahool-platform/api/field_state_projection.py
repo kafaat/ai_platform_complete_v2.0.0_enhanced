@@ -39,6 +39,7 @@ from .field_operational_state import resolve_field_state
 from .field_readiness import compute_field_readiness
 from .field_state_gateway import _days_since, build_state_inputs
 from .irrigation_state_guard import water_ledger_row_freshness
+from .water_ledger_compute import last_entry_day
 
 # علم تصعيد الإجهاد المائيّ (D2b) — default OFF (قرار المستخدم 2026-06-23): مراقبة
 # ميدانيّة قبل تغيير القرار الإنتاجيّ. ليس علم راوتر ⇒ لا يُسجَّل في feature_registry.
@@ -1079,9 +1080,11 @@ async def recompute_field_state(
     # غياب Dr موثوق ⇒ لا كتلة (صدق، لا قرار على غياب).
     try:
         lrow = await conn.fetchrow(
-            "SELECT depletion_mm, soil_moisture_pct, confidence, ledger_date "
-            "FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1",
+            "SELECT depletion_mm, soil_moisture_pct, confidence, ledger_date FROM water_ledger "
+            "WHERE field_id = $1 AND ledger_date <= $2 "
+            "AND (ledger_date < $2 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) ORDER BY ledger_date DESC LIMIT 1",
             field_id,
+            last_entry_day(),
         )
         # أحدث صفّ ليس بالضرورة حاضراً: أقدم من 72 س (irrigation_state_guard) ⇒ كتلة غير
         # متاحة بقيد مُعلَن، لا صنف إجهاد ولا تصعيد على استنزاف قديم.

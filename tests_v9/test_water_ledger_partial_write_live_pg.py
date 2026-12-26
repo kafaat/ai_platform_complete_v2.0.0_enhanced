@@ -229,7 +229,7 @@ class Live:
 
     async def post(self, **body):
         """A full (non-report) entry, as an API caller or an older client sends it."""
-        req = self.router.WaterLedgerUpsertRequest(ledger_date=_today().isoformat(), **body)
+        req = self.router.WaterLedgerUpsertRequest(**{"ledger_date": _today().isoformat(), **body})
         return await self.router.upsert_water_ledger(
             req=req, field_id=self.field_id, user=_user(self.tenant, self.farmer)
         )
@@ -858,6 +858,98 @@ async def test_a_valve_that_ran_after_the_days_water_was_stated_holds_the_field(
             else:
                 assert held == [run]
                 assert facts["applied_water_status"] != "recorded", facts
+        finally:
+            for table in ("irrigation_runs", "irrigation_valves"):
+                await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
+
+
+async def test_a_balance_dated_after_tomorrow_answers_for_no_water(monkeypatch):
+    """Tomorrow's balance, stated once the valve had closed, frees the field; a mistyped date does
+    not, is not accepted, and can still be cleared."""
+    _platform()
+    from api.irrigation_state_guard import fetch_latest_ledger_row
+    from api.water_ledger_auto import (
+        NOT_RECOMPUTED,
+        _ledger_until_tomorrow,
+        applied_water_hold,
+        marked_days,
+        provisional_automatic_runs,
+    )
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+
+        async def held():
+            hold = await applied_water_hold(live.admin, live.field_id, None)
+            blocking = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+            assert bool(hold) is bool(blocking)
+            return blocking
+
+        def dated(days: int) -> str:
+            return (_today() + _dt.timedelta(days=days)).isoformat()
+
+        try:
+            await _note_yesterday(live, hour=6, irrigation_mm=5.0)
+            run = await _valve_ran_yesterday(live, hour=10, minutes=60, mm=20.0)
+            await live.report(0.0)
+            await live.worker()
+            assert await held() == [run]
+            for figure in ("depletion_mm", "irrigation_mm", "deficit_mm"):
+                with pytest.raises(HTTPException) as caught:
+                    await live.post(ledger_date=dated(2), **{figure: 30.0})
+                assert caught.value.status_code == 422 and "التاريخ" in caught.value.detail
+            # One that is stored already, as the route let it in before.
+            await live.post(ledger_date=dated(1), depletion_mm=30.0)
+            assert await held() == []
+            await live.admin.execute(
+                "UPDATE water_ledger SET ledger_date = ledger_date + 1"
+                " WHERE field_id = $1 AND ledger_date > $2",
+                live.field_id,
+                _today(),
+            )
+            assert await held() == [run]
+            assert (await fetch_latest_ledger_row(live.admin, live.field_id))[
+                "ledger_date"
+            ] == _today()
+            # The mark of a day that waits for its past is read past the mistyped date too.
+            await live.admin.execute(
+                "UPDATE water_ledger SET decision = 'auto:irrigation_unknown_inherited'"
+                " WHERE field_id = $1 AND ledger_date = $2",
+                live.field_id,
+                _today(),
+            )
+            rows = await _ledger_until_tomorrow(live.admin, live.field_id)
+            assert marked_days(rows) == [f"{NOT_RECOMPUTED}:{_today()}"]
+            await live.post(ledger_date=dated(2), depletion_mm=None)
+            assert await held() == [run]
+            assert (await fetch_latest_ledger_row(live.admin, live.field_id))[
+                "ledger_date"
+            ] == _today()  # and the emptied row does not hide today's balance either
+            # Nor does tomorrow's own row, once its balance is withdrawn.
+            for stated, newest in ((30.0, 1), (None, 0)):
+                await live.post(ledger_date=dated(1), depletion_mm=stated)
+                row = await fetch_latest_ledger_row(live.admin, live.field_id)
+                assert row["ledger_date"].isoformat() == dated(newest), stated
+                assert row["depletion_mm"] is not None
+            # Water a person stated for tomorrow is seen, with no balance to hold it.
+            for figure in ("irrigation_mm", "rain_mm"):
+                await live.post(ledger_date=dated(1), **{figure: 60.0})
+                row = await fetch_latest_ledger_row(live.admin, live.field_id)
+                assert (row["ledger_date"].isoformat(), row["depletion_mm"]) == (dated(1), None)
+                await live.admin.execute(
+                    "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+                    live.field_id,
+                    _today() + _dt.timedelta(days=1),
+                )
+            # An empty row of today is no reason to read yesterday's balance.
+            await live.admin.execute(
+                "UPDATE water_ledger SET depletion_mm = NULL, irrigation_mm = NULL, rain_mm = NULL"
+                " WHERE field_id = $1 AND ledger_date = $2",
+                live.field_id,
+                _today(),
+            )
+            row = await fetch_latest_ledger_row(live.admin, live.field_id)
+            assert (row["ledger_date"], row["depletion_mm"]) == (_today(), None)
         finally:
             for table in ("irrigation_runs", "irrigation_valves"):
                 await live.admin.execute(f"DELETE FROM {table} WHERE field_id = $1", live.field_id)
