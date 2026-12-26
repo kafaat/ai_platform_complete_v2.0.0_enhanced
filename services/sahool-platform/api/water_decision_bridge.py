@@ -274,6 +274,8 @@ _THIS_ATTEMPT_AR = (
     "هذه المحاولة لم تحجز ماءً ولم ترسل أمراً."
     " وإن حجزت محاولةٌ سابقة ماءً فإنّه يبقى محجوزاً حتى يثبت أنّها لم ترسل شيئاً."
 )
+#: The same after water was held: decision-service refused what the check had just let through.
+_AFTER_HOLDING_AR = "هذه المحاولة لم ترسل أمراً، وما حجزته من ماءٍ يُعاد ما لم تعتمد عليه محاولةٌ أخرى."
 _NEXT_PROPOSAL_AR = "انتظِر الاقتراح التالي وراجِعه من جديد."
 _REFUSED_AR = {
     VERSION_MISSING: "هذا القرار لا يحمل نسخة قيد دفتر الماء الذي بُني عليه، فلا يمكن التحقّق منه.",
@@ -282,7 +284,10 @@ _REFUSED_AR = {
     DAY_HELD: "رصيد الماء في الدفتر موقوف لأنّه قد لا يكون كاملاً، فلا يُنفَّذ قرارٌ مبنيّ عليه.",
     LATER_BALANCE: "في الدفتر رصيدٌ ليومٍ لاحق لا يؤكِّد أنّ الحقل يحتاج هذه الكمّيّة.",
     ROW_UNREADABLE: "في قيد دفتر الماء الذي بُني عليه هذا القرار قيمةٌ ليست رقماً. صحِّح القيد.",
-    ledger_versions.SUPERSEDED: "صدر اقتراحٌ أحدث لهذا الحقل في اليوم نفسه، ولا يُنفَّذ إلّا الأحدث.",
+    ledger_versions.SUPERSEDED: (
+        "صدر اقتراحٌ أحدث لهذا الحقل في اليوم نفسه، فلا يُنفَّذ هذا. راجِع الأحدث."
+        " وإن كان مرفوضاً فهذا يبقى موقوفاً، وقد لا يصدر اقتراحٌ آخر لهذا اليوم."
+    ),
     ledger_versions.DAY_REQUESTED: "نُفِّذ أو طُلب تنفيذ اقتراحٍ آخر لهذا الحقل في اليوم نفسه.",
     "field_irrigated_by_hand_since": "رُوي الحقل يدويّاً أو بدأ ريّه بعد هذا الاقتراح.",
     "field_valve_opened_by_another_command": "فُتح صمّام الحقل بأمرٍ آخر بعد هذا الاقتراح.",
@@ -293,19 +298,33 @@ _COULD_NOT_LOOK_AR = (
     "تعذّر الآن التحقّق من قيد دفتر الماء الذي بُني عليه هذا القرار. هذا لا يعني أنّه لم يتغيّر."
     f" {_THIS_ATTEMPT_AR} أعِد المحاولة بعد قليل."
 )
-#: Refusals that no later proposal of the day changes.
-_FINAL_FOR_THE_DAY = {ledger_versions.DAY_REQUESTED}
+#: Said of the day's other proposals. None promises another one: a balance that stands still is not
+#: proposed again, whatever a person made of the newest proposal.
+_OF_THE_DAY = {ledger_versions.SUPERSEDED, ledger_versions.DAY_REQUESTED}
 
 
-def _refusal(code: str, **facts: Any) -> Exception:
+def _refusal(code: str, *, attempt: str = _THIS_ATTEMPT_AR, **facts: Any) -> Exception:
     from api.irrigation_automatic_reservation import AutomaticReservationRefused
 
     if code == ledger_versions.CHECK_UNAVAILABLE:
         return AutomaticReservationRefused(code, 503, to_do={"message_ar": _COULD_NOT_LOOK_AR})
-    words = [_REFUSED_AR.get(code, "تغيّر ماء الحقل بعد هذا الاقتراح."), _THIS_ATTEMPT_AR]
-    if code not in _FINAL_FOR_THE_DAY:
+    words = [_REFUSED_AR.get(code, "تغيّر ماء الحقل بعد هذا الاقتراح."), attempt]
+    if code not in _OF_THE_DAY:
         words.append(_NEXT_PROPOSAL_AR)
     return AutomaticReservationRefused(code, to_do={"message_ar": " ".join(words), **facts})
+
+
+def refused_meanwhile(answer: Any) -> Any:
+    """decision-service's refusal of what changed in the day after the check, with its words for a
+    person; any other answer as it is."""
+    from fastapi import HTTPException
+
+    from api.irrigation_automatic_reservation import refusal_reason
+
+    code = refusal_reason(answer.detail)
+    if answer.status_code != 409 or code not in _OF_THE_DAY:
+        return answer
+    return HTTPException(409, _refusal(code, attempt=_AFTER_HOLDING_AR).detail)
 
 
 async def _require_current_row(

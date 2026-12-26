@@ -602,12 +602,16 @@ async def _asked_to_open(authorization="a"):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("key", ["ledger_version", "ledger_day", "decided_at"])
-async def test_an_older_decision_service_leaves_the_question_open(monkeypatch, key):
+@pytest.mark.parametrize(
+    "said",
+    [{"ledger_version": "absent"}, {"ledger_day": "absent"}, {"ledger_day": None}]
+    + [{"decided_at": "absent"}],
+)
+async def test_an_older_decision_service_leaves_the_question_open(monkeypatch, said):
     from fastapi import HTTPException
 
     monkeypatch.setenv("DECISION_SERVICE_TOKEN", "k" * 48)
-    _owner_says(monkeypatch, **{key: "absent"})
+    _owner_says(monkeypatch, **said)
     with pytest.raises(HTTPException) as refused:
         await _asked_to_execute()
     assert refused.value.status_code == 503
@@ -641,6 +645,11 @@ async def test_an_opening_is_known_by_its_plan_and_its_authorization(monkeypatch
     with pytest.raises(HTTPException) as unknown:  # the plan is not the authorized one
         await _asked_to_open("another")
     assert unknown.value.status_code == 503
+    for nobody in (None, ""):  # a plan of no decision is nobody's
+        _owner_says(monkeypatch, **ordinary | {"decision_id": nobody})
+        with pytest.raises(HTTPException) as unknown:
+            await _asked_to_open()
+        assert unknown.value.status_code == 503 and _unusable(unknown)
     for mismatch in ({"field_id": "another"}, {"dispatch_authorization_id": "another"}):
         _owner_says(monkeypatch, **mismatch)
         assert await _asked_to_open() == "water_ledger_decision_not_current", mismatch
@@ -652,7 +661,7 @@ async def test_an_opening_is_known_by_its_plan_and_its_authorization(monkeypatch
 @pytest.mark.unit
 @pytest.mark.parametrize("figure", [float("nan"), float("inf")])
 async def test_a_row_that_holds_no_number_is_not_proposed(monkeypatch, figure):
-    """One such row must not stop the worker for every other field."""
+    """Named, so that the event says why. (The worker already skipped such a field alone.)"""
     monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "true")
     recorder = AsyncMock()
     with patch("api.decision_service_client.record_decision", recorder):

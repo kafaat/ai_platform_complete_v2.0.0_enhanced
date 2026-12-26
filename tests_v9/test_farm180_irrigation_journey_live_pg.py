@@ -1975,6 +1975,61 @@ async def test_an_old_proposal_does_not_come_back_with_its_balance(farm, monkeyp
     assert await farm.dispatch() == 1
 
 
+async def test_a_rejected_newest_proposal_is_no_promise_of_another(farm):
+    """The older one stays refused, and while the balance stands still nothing new is proposed."""
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    old = await _authorized_proposal(farm)
+    newest = await _worker_proposes(farm, policy="another-policy")
+    await farm.review(newest["decision_id"], action="reject")
+    code, words = _named(await farm.execute("A", old, expect=409))
+    assert code == "water_ledger_proposal_superseded" and "انتظِر" not in words
+    assert "وقد لا يصدر اقتراحٌ آخر" in words
+    held = len(await _proposals(farm))
+    await _worker_proposes(farm, policy="another-policy")
+    assert len(await _proposals(farm)) == held
+
+
+@pytest.mark.parametrize("reserving", ["true", "false"])
+async def test_a_refusal_met_after_the_check_has_its_words_too(farm, monkeypatch, reserving):
+    """A newer proposal is recorded, or carried out, between the platform's check and the request:
+    decision-service alone sees it. What the late one held is given back."""
+    from api import decision_service_client
+
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", reserving)
+    await farm.budget(SHARE_M3)
+    await _ledger_ages(farm)
+    late = await _authorized_proposal(farm)
+    ask, held = decision_service_client.create_execution_request, []
+
+    async def holding():
+        return await farm.admin.fetchval(
+            "SELECT count(*) FROM irrigation_resource_reservations"
+            " WHERE tenant_id = $1::uuid AND state = 'reserved'",
+            farm.tenant,
+        )
+
+    async def meanwhile(*args, **kwargs):
+        monkeypatch.setattr(decision_service_client, "create_execution_request", ask)
+        held.append(await holding())
+        newer = await _authorized_proposal(farm, policy="another-policy")
+        if reserving == "false":  # else the field's water is held for the late one
+            await farm.execute("A", newer)
+        return await ask(*args, **kwargs)
+
+    monkeypatch.setattr(decision_service_client, "create_execution_request", meanwhile)
+    code, words = _named(await farm.execute("A", late, expect=409))
+    assert (
+        code
+        == {
+            "true": "water_ledger_proposal_superseded",
+            "false": "water_ledger_day_already_requested",
+        }[reserving]
+    )
+    assert (held[0] > 0) is (reserving == "true") and await holding() == 0
+    assert "لم تحجز ماءً" not in words and "ما حجزته" in words
+
+
 async def test_a_task_is_checked_whatever_its_command_is_called(farm, monkeypatch):
     """A person reads the whole task, not its command alone."""
     await farm.budget(SHARE_M3)

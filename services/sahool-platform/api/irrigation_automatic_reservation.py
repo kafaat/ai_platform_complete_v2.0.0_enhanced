@@ -1578,7 +1578,7 @@ async def execute_dispatch_authorization(
     proposal of the daily bridge is first compared with the ledger row it was read from.
     """
     from api.decision_service_client import create_execution_request
-    from api.water_decision_bridge import checked_ledger_version
+    from api.water_decision_bridge import checked_ledger_version, refused_meanwhile
 
     vouched = await checked_ledger_version(dispatch_authorization_id, request, user=user)
     held, flags = None, []
@@ -1630,7 +1630,7 @@ async def execute_dispatch_authorization(
             raise HTTPException(
                 status_code=503, detail="decision-service execution unavailable"
             ) from exc
-        raise
+        raise refused_meanwhile(exc)  # noqa: B904 — the owner's own answer, in words
     if held is not None:
         return {**result, "water_reservation": held.evidence}
     if flags:

@@ -872,11 +872,77 @@ async def test_only_the_newest_proposal_of_a_ledger_day_is_requested(world):
     assert (await ask_for(new))["replay"] is True
 
 
-@pytest.mark.parametrize("became", ["queued", "accepted", "failed"])
+async def test_a_rejected_newest_proposal_still_stops_the_older_ones(world):
+    """A person said no to the day's newest figure; an older figure is not the way around it."""
+    old, new = await proposal(world), await proposal(world, deficit=25.13)
+    await world.admin.execute(
+        "UPDATE decision_record SET review_state = 'rejected' WHERE decision_id = $1", new.decision
+    )
+    assert (await day_of(world, old))["newer_decision_id"] == new.decision
+    assert await ask_for(old) == refused("water_ledger_proposal_superseded")
+
+
+async def test_of_two_proposals_of_one_instant_one_is_the_newest(world):
+    one, two = await proposal(world), await proposal(world)
+    await world.admin.execute(
+        "UPDATE decision_record SET created_at = now() WHERE decision_id = ANY($1::text[])",
+        [one.decision, two.decision],
+    )
+    last, first = sorted((one, two), key=lambda plan: plan.decision, reverse=True)
+    assert (await day_of(world, last))["newer_decision_id"] is None
+    assert (await day_of(world, first))["newer_decision_id"] == last.decision
+    assert await ask_for(first) == refused("water_ledger_proposal_superseded")
+    assert (await ask_for(last))["status"] == "ok"
+
+
+async def test_a_proposal_made_before_versions_were_kept_is_one_of_its_day(world):
+    """It names its day beside the version it does not have."""
+    kept = await proposal(world)
+    before = await world.plan(
+        operation="irrigation",
+        value={"source_type": ledger_versions.SOURCE_TYPE, "ledger_date": "2026-12-26"},
+    )
+    assert (await day_of(world, kept))["newer_decision_id"] == before.decision
+    assert await ask_for(kept) == refused("water_ledger_proposal_superseded")
+
+
+async def test_another_tenants_proposals_are_not_of_this_day(world):
+    """Asked past the row security, which hides them as well."""
+    own = await proposal(world)
+    await world.admin.execute(
+        "INSERT INTO decision_record(decision_id,tenant_id,decision_type,stage,field_id,"
+        "decision_value,review_state,candidate_lineage_id) SELECT 'd-other',$2::uuid,"
+        "decision_type,stage,field_id,decision_value,review_state,'d-other'"
+        " FROM decision_record WHERE decision_id = $1",
+        own.decision,
+        OTHER,
+    )
+    assert 2 == await world.admin.fetchval("SELECT count(*) FROM decision_record")
+    day = await persistence._ledger_day(world.admin, tenant_id=TENANT, decision_id=own.decision)
+    assert day == {"newer_decision_id": None, "requested_decision_id": None}
+
+
+async def window_closes(world, plan, end):
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        await world.admin.execute(
+            f"UPDATE decision_execution_plans SET planned_end = {end} WHERE execution_plan_id = $1",
+            plan.plan,
+        )
+
+
+@pytest.mark.parametrize(
+    "became", ["queued", "delivering", "accepted", "failed", "accepted_and_unsent"]
+)
 async def test_a_ledger_day_that_was_watered_is_not_watered_again(world, became):
     first = await proposal(world)
     request = await ask_for(first)
-    if became != "queued":
+    if became == "delivering":  # in the actuator's hands, and it may open after the window too
+        assert (await world.claim(request))["status"] == "ok"
+        await window_closes(world, first, "now() - interval '2 minutes'")
+    elif became == "accepted_and_unsent":  # the two contradict each other: it is taken as sent
+        await receipt_of(world, request, "accepted")
+    elif became != "queued":
         await world.delivered(request, status=became)  # failed, and nothing says it was not sent
     again = await proposal(world, deficit=18.0)
     assert await day_of(world, again) == {
@@ -886,30 +952,38 @@ async def test_a_ledger_day_that_was_watered_is_not_watered_again(world, became)
     assert await ask_for(again) == refused("water_ledger_day_already_requested")
 
 
+async def receipt_of(world, request, status):
+    """The adapter's receipt, which says that it sent nothing."""
+    assert (await world.claim(request))["status"] == "ok"
+    out = await persistence.record_execution_receipt(
+        tenant_id=TENANT,
+        execution_request_id=request["execution_request_id"],
+        adapter_id="actuator",
+        delivery_token="t" * 32,
+        receipt_id="r-unsent",
+        receipt_status=status,
+        receipt_payload={"reason": ledger_versions.NOT_CURRENT, "nothing_sent": True},
+    )
+    assert out["status"] == "ok", out
+
+
+@pytest.mark.parametrize("end", ["now() - interval '30 seconds'", "NULL"])
+async def test_a_request_that_may_still_be_handed_out_keeps_its_ledger_day(world, end):
+    """Another instance's clock may be behind this one's, and a window without an end stays open."""
+    first = await proposal(world)
+    await ask_for(first)
+    await window_closes(world, first, end)
+    assert await ask_for(await proposal(world)) == refused("water_ledger_day_already_requested")
+
+
 @pytest.mark.parametrize("proof", ["nothing_sent", "window_closed"])
 async def test_a_request_that_sent_nothing_leaves_its_ledger_day_open(world, proof):
     first = await proposal(world)
     request = await ask_for(first)
     if proof == "nothing_sent":
-        assert (await world.claim(request))["status"] == "ok"
-        out = await persistence.record_execution_receipt(
-            tenant_id=TENANT,
-            execution_request_id=request["execution_request_id"],
-            adapter_id="actuator",
-            delivery_token="t" * 32,
-            receipt_id="r-unsent",
-            receipt_status="failed",
-            receipt_payload={"reason": ledger_versions.NOT_CURRENT, "nothing_sent": True},
-        )
-        assert out["status"] == "ok", out
+        await receipt_of(world, request, "failed")
     else:  # nobody is handed a request after the window of its plan
-        async with world.admin.transaction():
-            await world.admin.execute("SET LOCAL session_replication_role = replica")
-            await world.admin.execute(
-                "UPDATE decision_execution_plans SET planned_end = now() - interval '2 minutes'"
-                " WHERE execution_plan_id = $1",
-                first.plan,
-            )
+        await window_closes(world, first, "now() - interval '2 minutes'")
         assert await world.claim(request) == refused("plan_expired")
     assert (await ask_for(await proposal(world)))["status"] == "ok"
 
