@@ -1845,7 +1845,7 @@ async def test_a_proposal_runs_only_while_its_ledger_row_is_the_one_it_was_read_
         farm.fields["A"],
         _today(),
     )
-    await refused("water_ledger_later_balance")
+    await refused("water_ledger_balance_ahead")
     await farm._planted(
         "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
         farm.fields["A"],
@@ -2117,6 +2117,7 @@ async def test_the_comparison_is_of_one_tenant_one_field_and_one_plan(farm):
     """Asked past the row security, and with versions that are whole but of something else."""
     from api import water_decision_bridge as bridge
     from api.irrigation_automatic_reservation import AutomaticReservationRefused
+    from api.water_ledger_compute import ledger_timezone
 
     from shared import water_ledger_version as versions
 
@@ -2163,7 +2164,10 @@ async def test_the_comparison_is_of_one_tenant_one_field_and_one_plan(farm):
             farm.fields["A"],
             _today(),
         )
-        assert await said() == "water_ledger_later_balance"
+        assert await said() == "water_ledger_balance_ahead"
+        assert await said(now=dt.datetime.now(UTC) + dt.timedelta(days=1)) == (
+            "water_ledger_later_balance"
+        )
         await farm._planted(
             "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
             farm.fields["A"],
@@ -2198,7 +2202,43 @@ async def test_the_comparison_is_of_one_tenant_one_field_and_one_plan(farm):
             farm.fields["A"],
             _today(),
         )
-        assert await said() == answer, (depletion, deficit, its_raw)
+        assert await said(now=tomorrow) == answer, (depletion, deficit, its_raw)
+        ahead = answer.replace("later_balance", "balance_ahead")
+        assert await said() == ahead, (depletion, deficit, its_raw)
+    # A dry balance written for a day still ahead never speaks for the day that has begun.
+    await farm._planted(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, deficit_mm,"
+        " raw_mm, created_by, created_at, updated_at) SELECT tenant_id, field_id, ledger_date + 2,"
+        f" {raw + lacks}, {lacks}, {raw}, 'farm180-operator',"
+        " now() - interval '1 day', now() - interval '1 day'"
+        " FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        farm.fields["A"],
+        _today(),
+    )
+    for its_figures, answer in (
+        ("depletion_mm = NULL, deficit_mm = NULL", "water_ledger_later_day_open"),
+        ("depletion_mm = 1, deficit_mm = 0", "water_ledger_later_balance"),
+        (f"depletion_mm = {raw + lacks}, deficit_mm = {lacks}", version["digest"]),
+    ):
+        await farm._planted(
+            f"UPDATE water_ledger SET {its_figures}, raw_mm = {raw}"
+            " WHERE field_id = $1 AND ledger_date = $2::date + 1",
+            farm.fields["A"],
+            _today(),
+        )
+        assert await said(now=tomorrow) == answer, its_figures
+    # A day begins at the field's midnight (Aden, three hours before UTC's).
+    await farm._planted(
+        "UPDATE water_ledger SET depletion_mm = NULL, deficit_mm = NULL"
+        " WHERE field_id = $1 AND ledger_date > $2",
+        farm.fields["A"],
+        _today(),
+    )
+    midnight = dt.datetime.combine(
+        _today() + dt.timedelta(days=1), dt.time(), ZoneInfo(ledger_timezone())
+    )
+    assert await said(now=midnight - dt.timedelta(minutes=1)) == version["digest"]
+    assert await said(now=midnight) == "water_ledger_later_day_open"
     await farm._planted(
         "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
         farm.fields["A"],

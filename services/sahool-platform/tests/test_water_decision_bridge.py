@@ -675,3 +675,30 @@ async def test_a_row_that_holds_no_number_is_not_proposed(monkeypatch, figure):
             )
             assert out == {"status": "blocked:water_ledger_row_unreadable"}
     recorder.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "status, reason, reworded",
+    [
+        (409, "water_ledger_proposal_superseded", True),
+        (503, "water_ledger_proposal_superseded", False),
+        (409, "execution_plan_id_mismatch", False),
+    ],
+)
+def test_only_the_owners_named_conflict_of_the_day_is_put_in_words(status, reason, reworded):
+    from api.water_decision_bridge import refused_meanwhile
+    from fastapi import HTTPException
+
+    answer = HTTPException(status, reason)
+    said = refused_meanwhile(answer)
+    assert (said is not answer) is reworded
+    assert said.status_code == status
+    if reworded:
+        assert said.detail["code"] == reason and "إن تعذّرت إعادته" in said.detail["message_ar"]
+
+
+def test_a_balance_written_ahead_is_not_answered_by_waiting():
+    from api import water_decision_bridge as bridge
+
+    words = bridge._refusal(bridge.AHEAD_BALANCE).detail["message_ar"]
+    assert "امسح" in words and "انتظِر" not in words
