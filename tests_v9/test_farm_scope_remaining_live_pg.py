@@ -1514,10 +1514,21 @@ def test_a_devices_surveyed_place_is_told_inside_its_own_field_only(monkeypatch,
 
 def test_a_boundary_is_read_once_per_field_and_as_it_is_now(monkeypatch):
     async def case(w):
-        from api.routers import devices
+        import asyncpg
 
-        read, judge = [], devices._survey_boundary
-        w.mp.setattr(devices, "_survey_boundary", lambda raw: read.append(raw) or judge(raw))
+        read, fetch = [], asyncpg.Connection.fetch
+
+        async def watched(connection, sql, *args, **kw):
+            if "geometry" in sql:
+                read.append((*args, "tenant_id = $2" in sql))
+            return await fetch(connection, sql, *args, **kw)
+
+        # d5 stands on a field and has no record.
+        on = {"field_id": w.field["none"]}
+        await _put(w, "iot_devices", device_id=f"d5-{w.tag}", name="d", type="other", **on)
+        w.mp.setattr(asyncpg.Connection, "fetch", watched)
+        await w.ok("owner", "GET", "/api/v1/devices", include_installation=True)
+        assert read == []
         place = {"tenant_id": w.tenant, "verified": True, "crs": "EPSG:4326", "height_m": 2}
         spots = [
             ("d1", "a", 44.005),
@@ -1529,8 +1540,6 @@ def test_a_boundary_is_read_once_per_field_and_as_it_is_now(monkeypatch):
             row = {"device_id": f"{device}-{w.tag}", "field_id": w.field.get(key)}
             record = {"installation": place | row | {"lon": lon, "lat": 15.005}}
             await _put(w, "iot_devices", name="d", type="other", metadata=record, **row)
-        on = {"field_id": w.field["none"]}
-        await _put(w, "iot_devices", device_id=f"d5-{w.tag}", name="d", type="other", **on)
 
         async def told(**asked) -> dict:
             rows = await w.ok("owner", "GET", "/api/v1/devices", **asked)
@@ -1546,9 +1555,9 @@ def test_a_boundary_is_read_once_per_field_and_as_it_is_now(monkeypatch):
         spot = {"lat": 15.005, "height_m": 2}
         inside = {"d1": spot | {"lon": 44.005}, "d2": spot | {"lon": 44.006}}
         nobody = dict.fromkeys(["d3", "d4", "d5"])
-        # Field B has no boundary yet, d4 is on no field, d5 has no record: its field is not read.
+        # Field B has no boundary yet, d4 is on no field. One question for the four, by tenant.
         assert await told(include_installation=True) == inside | nobody
-        assert len(read) == 2
+        assert read == [(sorted([w.field["a"], w.field["b"]]), w.tenant, True)]
         await bound("a", SQUARE.replace("44.0", "45.0"))
         await bound("b", SQUARE)
         assert await told(include_installation=True) == {
@@ -1617,10 +1626,14 @@ def test_the_terrain_surface_comes_only_when_asked_for_and_in_one_read(monkeypat
     _terrain(monkeypatch, case)
 
 
-def test_entered_terrain_numbers_stay_and_the_surface_travels_beside_them(monkeypatch):
+@pytest.mark.parametrize(
+    "names", [["elevation_m", "slope_pct", "aspect"], ["elevation_m"], ["aspect"]]
+)
+def test_entered_terrain_numbers_stay_and_the_surface_travels_beside_them(monkeypatch, names):
     async def case(ask, asked, w):
         plain = (await ask()).json()
-        assert plain["elevation"]["elevation_m"] == 77 and asked == []
+        assert plain["elevation"].get("elevation_m") == (77 if "elevation_m" in names else None)
+        assert asked == []  # one entered number is enough
         shown = (await ask(include_surface=True)).json()
         assert shown["elevation"] == plain["elevation"]
         assert shown["terrain_preview"] == {
@@ -1631,7 +1644,16 @@ def test_entered_terrain_numbers_stay_and_the_surface_travels_beside_them(monkey
         filled = shown["dem_auto_fill"]
         assert (filled["available"], filled["computed"]) == (False, None)
 
-    _terrain(monkeypatch, case, **ENTERED)
+    _terrain(monkeypatch, case, **{name: ENTERED[name] for name in names})
+
+
+@pytest.mark.parametrize("who,status", [("owner", 200), ("a", 200), ("nobody", 404)])
+def test_the_terrain_of_another_farm_is_not_found_and_not_asked_of_raster(monkeypatch, who, status):
+    async def case(ask, asked, w):
+        assert (await ask(who, include_surface=True)).status_code == status
+        assert len(asked) == (status == 200)
+
+    _terrain(monkeypatch, case, flag="on")
 
 
 @pytest.mark.parametrize(
