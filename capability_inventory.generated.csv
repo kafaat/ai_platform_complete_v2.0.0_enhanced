@@ -174,6 +174,7 @@ raster-service.fields.field_id.cdse-tilejson,query,raster-service,GET /v1/fields
 raster-service.fields.field_id.cdse-tiles,query,raster-service,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png,frontend,route,False
 raster-service.fields.field_id.change,command,raster-service,POST /v1/fields/{field_id}/change,frontend,route,False
 raster-service.fields.field_id.contours.geojson,query,raster-service,GET /v1/fields/{field_id}/contours.geojson,frontend,route,False
+raster-service.fields.field_id.drone-quality-records,mixed,raster-service,GET /v1/fields/{field_id}/drone-quality-records|POST /v1/fields/{field_id}/drone-quality-records|POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review|POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal,frontend,route,False
 raster-service.fields.field_id.geometry,command,raster-service,POST /v1/fields/{field_id}/geometry/versions,frontend,route,False
 raster-service.fields.field_id.imagery,mixed,raster-service,GET /v1/fields/{field_id}/imagery/backfill/{run_id}|POST /v1/fields/{field_id}/imagery/backfill|POST /v1/fields/{field_id}/imagery/process-date,frontend,route,False
 raster-service.fields.field_id.imagery-ingestion-requests,mixed,raster-service,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id}|POST /v1/fields/{field_id}/imagery-ingestion-requests,frontend,route,False
