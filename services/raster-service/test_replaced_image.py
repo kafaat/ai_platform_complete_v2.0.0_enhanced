@@ -102,6 +102,7 @@ async def check(field, neighbour, how):
     assert shown["stats"]["mean"] == pytest.approx(0.4) and shown["real_data"] is True
     assert shown["successor_unreadable"] is True
     assert shown["indicator_product"]["quality_gate_passed"] is False
+    assert shown["indicator_product"]["quality_gate_reasons"] == ["successor_unreadable"]
     if how == "missing":  # a corrupt image has no pixel to show, as before
         point = await pixel(field)
         assert point["value"] == pytest.approx(0.4)
@@ -177,6 +178,7 @@ async def unconfirmed(field, mean):
         assert shown["stats"]["mean"] == pytest.approx(mean) and shown["real_data"] is True
         assert shown["image_unconfirmed"] is True
         assert shown["indicator_product"]["quality_gate_passed"] is False
+        assert shown["indicator_product"]["quality_gate_reasons"] == ["image_unconfirmed"]
     point = await pixel(field)
     assert (point["value"], point["quality_reason"]) == (pytest.approx(mean), "image_unconfirmed")
     described = await fields.field_tilejson(field, index="ndvi", date=DAY, v=None)
