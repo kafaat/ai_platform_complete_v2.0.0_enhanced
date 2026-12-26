@@ -162,7 +162,6 @@ def _handler(monkeypatch, response, *, connection=None):
             "json": json,
             # The loaded function alone is under test; its own tests are in the platform suite.
             "refuse_unbound_advice": _asks_nothing,
-            "asks_only_to_close": lambda req: False,
         }
     )
     from api import farm_scope  # the real one: its switch is off, so it asks nothing

@@ -89,6 +89,8 @@ _PAUSE_S = 0.001  # more than a bare turn: a dependency in a thread gets the GIL
 _CHARS_PER_VALUE = 128
 _PIECE = 65_536
 BODY_TOO_LARGE = "body_too_large_to_check"
+# A part that what its batch had left did not hold. On its own it may still be small enough.
+BATCH_TOO_LARGE = "batch_too_large_to_check"
 UNBOUND_ADVICE = "advice_requires_governed_decision"
 
 _HEX64 = re.compile(r"[a-f0-9]{64}\Z")
@@ -172,6 +174,10 @@ class KeepsUndeclaredKeys(BaseModel):
         return {"sent": body, "stored": changed, "dropped": was} if changed or was else body
 
 
+class _TooDeep(AdviceReceiptRefused):
+    """Too large in any batch: the depth of a body has nothing to do with what is beside it."""
+
+
 def _too_large() -> AdviceReceiptRefused:
     return AdviceReceiptRefused(UNVERIFIED, BODY_TOO_LARGE)
 
@@ -183,13 +189,21 @@ class ScanRoom:
     values: int = MAX_VALUES
     chars: int = MAX_CHARS
     plain: int = MAX_PLAIN
+    # Read since the loop last had a turn, by any part: a batch of small parts pauses as well.
+    work: int = 0
+    untouched: bool = True  # no part of a batch has been read yet
+
+    def spend_text(self, length: int) -> None:
+        self.chars -= length
+        self.work += length // _CHARS_PER_VALUE
 
     def half(self) -> ScanRoom:
         """What one part of a batch may use: a part that is too large leaves room for the rest."""
-        return ScanRoom(self.values // 2, self.chars // 2, self.plain // 2)
+        return ScanRoom(self.values // 2, self.chars // 2, self.plain // 2, self.work)
 
     def take(self, part: ScanRoom, left: ScanRoom) -> None:
         """Take what was used of ``part``, of which ``left`` is left: below zero, all of it."""
+        self.work, self.untouched = left.work, False
         self.values -= part.values - max(left.values, 0)
         self.chars -= part.chars - max(left.chars, 0)
         self.plain -= part.plain - max(left.plain, 0)
@@ -223,21 +237,22 @@ async def _run_in_turns(scan: _Turns[_T]) -> _T:
         await asyncio.sleep(_PAUSE_S)
 
 
-def _fold(text: str, room: int) -> _Turns[str]:
-    """The text folded for comparison, or a refusal once it is longer than ``room``.
+def _fold(text: str, room: ScanRoom) -> _Turns[str]:
+    """The text folded for comparison and taken from ``room``, or a refusal once it is too long.
 
     Folding is done in pieces: one character can become eighteen, and a long run of combining
     marks is sorted in more than linear time.
     """
-    if len(text) > room:
+    if len(text) > room.chars:
         raise _too_large()
     if text.isascii():
+        room.spend_text(len(text))
         return text.casefold()
     pieces = []
     for start in range(0, len(text), 1024):
         pieces.append(unicodedata.normalize("NFKC", text[start : start + 1024]).casefold())
-        room -= len(pieces[-1])
-        if room < 0:
+        room.spend_text(len(pieces[-1]))
+        if room.chars < 0:
             raise _too_large()
         if len(pieces) % 8 == 0:
             yield
@@ -395,14 +410,11 @@ def _scan(
     ids: set[str] = set()
     fields: set[str] = set()
     roles: dict[Any, int] = {}
-    work = 0
 
     def read(text: str) -> _Turns[str]:
-        """The text folded for comparison, after its references are taken and it is counted."""
-        nonlocal cited, work
-        folded = yield from _fold(text, room.chars)
-        room.chars -= len(folded)
-        work += len(folded) // _CHARS_PER_VALUE
+        """The text folded for comparison, after its references are taken."""
+        nonlocal cited
+        folded = yield from _fold(text, room)
         if "advice" in folded and (found := (yield from _referenced_ids(folded))):
             cited = True
             name(*found)
@@ -415,8 +427,7 @@ def _scan(
 
     def spend(plain: int) -> None:
         """Count one value: ``plain`` numbers, or with 0 one that has to be looked at."""
-        nonlocal work
-        work += 1 + plain // _CHARS_PER_VALUE
+        room.work += 1 + plain // _CHARS_PER_VALUE
         if plain:
             room.plain -= plain
         else:
@@ -436,16 +447,16 @@ def _scan(
         (beside, _TEXT, 1),
     ]
     while stack:
-        if work >= _TURN:
-            work = 0
+        if room.work >= _TURN:
+            room.work = 0
             yield
         node, role, depth = stack.pop()
-        work += 1
+        room.work += 1
         if isinstance(node, BaseModel):
             node = {**node.__dict__, **(node.__pydantic_extra__ or {})}
         if isinstance(node, Mapping | list | tuple | set):
             if depth > MAX_DEPTH:
-                raise _too_large()
+                raise _TooDeep(UNVERIFIED, BODY_TOO_LARGE)
             if not isinstance(node, Mapping):
                 for one in node:
                     # A number names a receipt or a field only under a key that says so.
@@ -453,15 +464,15 @@ def _scan(
                     spend(plain)
                     if not plain:
                         stack.append((one, role, depth + 1))
-                    if work >= _TURN:
-                        work = 0
+                    if room.work >= _TURN:
+                        room.work = 0
                         yield
                 continue
             if role == _RECEIPT_ID:
                 raise AdviceReceiptRefused(UNVERIFIED, "malformed_receipt_id")
             for key, item in node.items():
-                if work >= _TURN:
-                    work = 0
+                if room.work >= _TURN:
+                    room.work = 0
                     yield
                 if key not in roles:
                     folded = yield from read(str(key))
@@ -513,7 +524,8 @@ async def refuse_unbound_advice(
     """Refuse a body that cites advice, for a write that has nowhere to keep a verified receipt.
 
     ``producer`` is who the row will say made it, when that is not in the body. ``room`` is what
-    is left for this body of a batch that shares one. A body that cites nothing passes. Actions
+    is left for this body of a batch that shares one; ``BATCH_TOO_LARGE`` is the reason when it is
+    not known that this body is too large on its own. A body that cites nothing passes. Actions
     that stop, close, cancel or reject must not call this.
     """
     sent = body.beside() if isinstance(body, KeepsUndeclaredKeys) else body
@@ -524,7 +536,9 @@ async def refuse_unbound_advice(
         cited = (await _run_in_turns(_scan(None, producer, None, sent, part))).cited
     except AdviceReceiptRefused as exc:
         if exc.reason == BODY_TOO_LARGE:
-            raise
+            if whole.untouched or isinstance(exc, _TooDeep):
+                raise
+            raise AdviceReceiptRefused(UNVERIFIED, BATCH_TOO_LARGE) from exc
         cited = True  # two receipts, a malformed one or a stamp: a citation all the same
     finally:
         if part is not whole:

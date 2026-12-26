@@ -348,6 +348,7 @@ _WHOLE = {
     "values": (lambda: ["abc"] * 199_000, 175),
     "keys": (lambda: {f"k{n}": "abc" for n in range(199_000)}, 175),
     "numbers": (lambda: [[1, 2]] * 330_000, 145),
+    "texts": (lambda: ["x" * 1_000] * 4_900, 18),
     "references": (lambda: "ai_advice: none " * 300_000, 330),
     "folded": (lambda: "\ufdfa" * 270_000, 30),
     "one-token": (lambda: "ai_advice: " + "a" * 4_900_000, 135),
@@ -356,18 +357,41 @@ _WHOLE = {
 }
 
 
-@pytest.mark.parametrize("shape", _WHOLE)
-def test_a_body_at_the_bound_does_not_hold_the_loop_a_valve_close_waits_for(monkeypatch, shape):
-    """Counted, not timed. The measured latency of a close is in ADR-0055."""
-    body, least = _WHOLE[shape]
-    pauses = []
+@pytest.fixture
+def pauses(monkeypatch):
+    """How long each pause of the check was."""
+    taken = []
 
     async def pause(seconds):
-        pauses.append(seconds)
+        taken.append(seconds)
         await asyncio.sleep(0)
 
     monkeypatch.setattr(contract, "asyncio", SimpleNamespace(sleep=pause))
+    return taken
+
+
+@pytest.mark.parametrize("shape", _WHOLE)
+def test_a_body_at_the_bound_does_not_hold_the_loop_a_valve_close_waits_for(pauses, shape):
+    """Counted, not timed. The measured latency of a close is in ADR-0055."""
+    body, least = _WHOLE[shape]
     _refuse_unbound({"v": body()})
+    assert len(pauses) >= least
+
+
+@pytest.mark.parametrize(
+    ("part", "count", "least"),
+    [
+        (["abc"] * 1_000, 190, 90),  # values: each part alone is under one turn
+        ("x" * 20_000, 190, 14),  # text: a value or two in each part
+        ([1] * 5_000, 190, 3),  # numbers
+        ("", 5_000, 7),  # nothing to read, and still a scan each
+    ],
+    ids=["values", "text", "numbers", "empty"],
+)
+def test_small_parts_of_a_batch_pause_as_one_large_body_does(pauses, part, count, least):
+    room = contract.domain_room()
+    for _ in range(count):
+        _refuse_unbound({"v": part}, room=room)
     assert len(pauses) >= least
 
 
@@ -402,13 +426,46 @@ def test_a_batch_shares_one_bound_and_one_part_leaves_room_for_the_rest():
     for large in ({"v": ["a"] * 600}, {"v": "x" * 6_000}, {"v": [[1] * 60]}):
         with pytest.raises(contract.AdviceReceiptRefused) as refused:
             asyncio.run(contract.refuse_unbound_advice(large, room=room))
-        assert refused.value.reason == contract.BODY_TOO_LARGE
+        # The first had a whole share, so it is too large itself; the rest might fit elsewhere.
+        first = large == {"v": ["a"] * 600}
+        assert refused.value.reason == (
+            contract.BODY_TOO_LARGE if first else contract.BATCH_TOO_LARGE
+        )
     # Half of the values were spent on the first; a text over the bound is not read.
     assert 480 <= room.values <= 500 and room.chars > 9_000
     _refuse_unbound({"v": ["a"] * 200}, room=room)
     with pytest.raises(contract.AdviceReceiptRefused):
         _refuse_unbound({"v": ["a"] * 200}, room=room)
     assert room.values >= 0
+
+
+def test_the_text_of_each_part_is_taken_from_what_the_batch_shares():
+    room = contract.ScanRoom(values=1_000, chars=10_000, plain=100)
+    for left in (7_000, 4_000):
+        _refuse_unbound({"v": "x" * 3_000}, room=room)
+        assert left - 50 <= room.chars <= left  # and the names of the keys
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"v": "x" * 3_000}, room=room)
+    assert refused.value.reason == contract.BATCH_TOO_LARGE
+
+
+def test_a_text_that_grows_past_the_bound_is_paid_for_as_far_as_it_was_read():
+    room = contract.ScanRoom(values=1_000, chars=1_000_000, plain=100)
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"v": "\ufdfa" * 30_000}, room=room)  # each folds to eighteen
+    assert refused.value.reason == contract.BODY_TOO_LARGE
+    assert 400_000 <= room.chars <= 500_000
+
+
+def test_a_part_nested_too_deeply_is_too_large_in_any_batch():
+    room = contract.domain_room()
+    _refuse_unbound({"note": "مشاهدة"}, room=room)
+    deep: list = []
+    for _ in range(contract.MAX_DEPTH + 1):
+        deep = [deep]
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        _refuse_unbound({"v": deep}, room=room)
+    assert refused.value.reason == contract.BODY_TOO_LARGE
 
 
 def test_a_part_far_over_the_bound_does_not_overdraw_what_the_rest_share():

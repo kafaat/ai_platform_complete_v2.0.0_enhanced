@@ -21,7 +21,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -45,24 +44,40 @@ def is_safe_direction(command: Any) -> bool:
     return command.strip().lower() in SAFE_DIRECTION_COMMANDS
 
 
-def asks_only_to_close(request: Any) -> bool:
-    """Whether an execution plan or an execution request asks for nothing but a close or a stop.
+def command_layers(command: Any) -> list[dict[str, Any]]:
+    """The command envelope and its nested ``payload``: the two places the adapter reads."""
+    if not isinstance(command, dict):
+        return []
+    inner = command.get("payload")
+    return [command, inner] if isinstance(inner, dict) else [command]
 
-    Its commands say so when it names any, each of them, in the envelope and in its ``payload``;
-    else its operation does. ``valve_close`` and ``Close valve`` name the same operation.
+
+def opens_water(layers: Iterable[Mapping[str, Any]]) -> bool:
+    """Unless every command named in the layers is a safe-direction close/stop, it may open.
+
+    Reads both ``command`` and ``cmd`` on both layers: the actuator's parser accepts either
+    key (``_parse_dispatch_command``), so a decoy ``payload.command = "close"`` beside an
+    outer ``cmd = "open_valve"`` must not pass as a close.
     """
-    operation_type = request.operation_type
-    command = getattr(request, "command_payload", None)  # a plan has none
-    envelope = command if isinstance(command, Mapping) else {}
-    inner = envelope.get("payload")
-    layers = [envelope, inner if isinstance(inner, Mapping) else {}]
-    commands = [layer[k] for layer in layers for k in ("command", "cmd") if layer.get(k)]
-    if commands:
-        return all(is_safe_direction(one) for one in commands)
-    if not isinstance(operation_type, str) or len(operation_type) > 100:
-        return False
-    words = set(re.split(r"[\W_]+", operation_type.lower())) - {"valve", "irrigation", ""}
-    return bool(words) and words <= {"close", "off", "stop"}
+    commands = [
+        layer[k] for layer in layers for k in ("command", "cmd") if layer.get(k) not in (None, "")
+    ]
+    return not commands or not all(is_safe_direction(c) for c in commands)
+
+
+def acts(target_type: Any, layers: Iterable[Mapping[str, Any]]) -> bool:
+    """Everything but a device's CLOSE, which must never wait for the state of some advice.
+
+    The one rule for who is asked about advice on the way to a valve: a request's name does not
+    count, a request that names no command counts as acting, and only ``equipment``, as it is
+    written, is a device. A person's task is read by a person, whatever command it names.
+    """
+    return target_type != "equipment" or opens_water(layers)
+
+
+def closes_a_device(request: Any) -> bool:
+    """Whether an execution request is a device's CLOSE and nothing else."""
+    return not acts(request.target_type, command_layers(request.command_payload))
 
 
 #: Every character ``str.strip`` removes (a test derives the same set). SQL ``btrim`` removes

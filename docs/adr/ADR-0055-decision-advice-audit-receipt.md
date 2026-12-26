@@ -268,25 +268,42 @@ Measured on `main` (c7701008):
   receipt: `422 ADVICE_AUDIT_RECEIPT_REQUIRED`, reason `advice_requires_governed_decision`
   (`refuse_unbound_advice`). Advice becomes an irrigation schedule, an open valve, a task, an
   activity, a prescription or an outcome only through a governed decision, or without the
-  citation. A request that stops, closes, cancels, skips, rejects or sends back is never asked,
-  and what it cites is then dropped or kept as plain text, as before. That holds for an execution
-  plan whose operation only closes (`valve_close`, `stop_irrigation`) and for an execution request
-  whose every command does (`asks_only_to_close`); the stored decision behind them is still asked
-  as the item above says. A rejected pest escalation that cites advice keeps only its status, so
-  that a later approval of the same workflow does not carry the citation on.
+  citation.
+- These, and no others, are never asked, and what they cite is dropped or kept as plain text, as
+  before: a valve state `closed`; an execution request to `equipment`, written exactly so, that
+  names a command and whose every command is one of `close`, `close_valve`, `off`, `stop` and
+  `stop_irrigation` (`closes_a_device`, the rule the item above uses); a task `cancelled`; an
+  activity `cancel` or `skip`; a rejected review or pest escalation; an inspection sent back. The
+  five names are the only stop vocabulary there is: `SAFE_DIRECTION_COMMANDS`, which the actuator
+  turns into a CLOSE. A command by another name (`emergency_stop`, `shut_off`) is no stop to the
+  actuator either, and nothing in the repository sends one. It is asked, and so is a person's task
+  and a request that names no command: refused if it cites advice, and goes on without.
+- Every execution plan is asked, one named `stop_irrigation` too: it carries no command, so its
+  name does not say what will be done under it, and it moves no valve itself. One stop is held up
+  by this: a new plan to stop whose own body cites advice. It is sent again without the citation.
+  The name does bind what follows: under a plan whose operation is one of the five,
+  decision-service refuses an opening with 409 `closing_plan_opens_nothing`, a device's or one a
+  person is told to do.
+- A rejected pest escalation that cites advice is recorded as a rejection of what it names, without
+  the fields that cite, so that a later approval of the same workflow does not carry them on.
 - These writes had no bound before, so theirs is wider: 200,000 values, 5,000,000 characters and
   1,000,000 numbers. `POST /api/v1/sync` has that bound once for the whole batch: what one direct
   request may cost. One operation takes at most half of what is left, so a large one does not cost
   the small ones after it their place. Only the operation that cites advice, or that is over the
-  bound, is refused; it is named with its own reason and not queued. A skip or a cancel is always
-  kept.
-- The check runs on the loop that also serves a valve close, and pauses for a millisecond every
-  2,048 values or 262,144 characters. A thread would hold the same GIL. Measured over HTTP on a
-  shared machine, the slowest close beside one request at a bound: 50 operations of 199,000
-  strings, 9.1 s before and 0.46 s now, of which 0.4 to 0.5 s is reading 70 MB of JSON (the same
+  bound, is refused; it is named with its own reason and not queued. `body_too_large_to_check`: no
+  batch would take it (nested too deeply, or over the share of the first operation of a batch).
+  `batch_too_large_to_check`: what the batch had left did not hold it, so it is sent again alone.
+  A skip or a cancel is always kept.
+- The check runs on the loop that also serves a valve close, and pauses for a millisecond about
+  every 2,048 values or 262,144 characters of text, counted across all the operations of a batch.
+  A thread would hold the same GIL. Measured over HTTP on a shared machine, the slowest close
+  beside one request at a bound: 50 operations of 199,000 strings, 9.1 s before and 0.46 s now, of which 0.4 to 0.5 s is reading 70 MB of JSON (the same
   with the check left out); a direct request, 72 to 368 ms before and 10 to 99 ms now on a quiet
   machine. On a busy one single closes took up to 232 ms, and up to 217 ms with the check left
-  out: that is the reading of the body and the machine, not the check. The check itself takes up to 1 s of the large request's own time.
+  out: that is the reading of the body and the machine, not the check. 198 operations of 1,000
+  strings, each less than one turn: 237 to 258 ms while each operation counted for itself, 9 to
+  14 ms with one count for the batch (12 to 16 ms with the check left out). The check itself
+  takes up to 1 s of the large request's own time.
 - The routes this covers, and the domain writes that still do not check, are listed in gap
   `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`, with the citations the scan does not see.
 - `events` is append-only. The live test uses fresh tenants and does not delete events.

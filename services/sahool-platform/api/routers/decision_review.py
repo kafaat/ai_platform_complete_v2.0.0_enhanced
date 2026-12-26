@@ -29,7 +29,7 @@ from api.irrigation_engineering_workspace import (
 from api.irrigation_runtime_orchestrator import ExecutionRequest, refuse_opening_on_blocked_water
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.routers.rbac import signed_review_approver
-from shared.actuation_killswitch import asks_only_to_close
+from shared.actuation_killswitch import closes_a_device
 
 router = APIRouter()
 
@@ -201,7 +201,7 @@ async def create_decision_execution_plan(
     user: UserSchema = Depends(require_permission(Permission.DECISION_APPROVE)),
 ):
     """WX-10.9 thin BFF. Creates a planned record only; no dispatch/task/equipment effects."""
-    await refuse_unbound_advice(req, unless=asks_only_to_close(req))
+    await refuse_unbound_advice(req)  # a plan names no command, so it is never a CLOSE
     from api.decision_service_client import create_execution_plan as ds_create_execution_plan
 
     try:
@@ -343,7 +343,7 @@ async def create_authorized_execution_request(
     from api.irrigation_automatic_reservation import execute_dispatch_authorization, request_state
 
     await farm_scope.require_visible_opening(user, req)
-    await refuse_unbound_advice(req, unless=asks_only_to_close(req))
+    await refuse_unbound_advice(req, unless=closes_a_device(req))
     await refuse_opening_on_blocked_water(req, user)
     call = farm_scope.granted(user, execute_dispatch_authorization, decision_id=req.decision_id)
     try:  # the farm is asked before any water is held

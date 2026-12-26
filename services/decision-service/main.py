@@ -112,7 +112,7 @@ from persistence import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from shared.actuation_killswitch import asks_only_to_close
+from shared.actuation_killswitch import closes_a_device
 from shared.ai.advice_audit_receipt import (
     AdviceReceiptRefused,
     KeepsUndeclaredKeys,
@@ -1136,8 +1136,8 @@ async def build_execution_plan(
     created_by = (x_created_by or "").strip()
     if not created_by:
         raise HTTPException(status_code=400, detail="X-Created-By is required")
-    if not asks_only_to_close(payload):  # a close never depends on this check
-        await refuse_unbound_advice(payload, producer=created_by)
+    # Every plan, whatever its operation is called: a plan carries no command to tell a CLOSE by.
+    await refuse_unbound_advice(payload, producer=created_by)
     if not payload.review_id or not payload.candidate_lineage_id or not payload.idempotency_key:
         raise HTTPException(
             status_code=422,
@@ -1792,7 +1792,7 @@ async def execute_authorized_dispatch(
     ):
         if not str(getattr(payload, name, "") or "").strip():
             raise HTTPException(status_code=422, detail=f"{name} is required")
-    if not asks_only_to_close(payload):  # a closing command is never asked
+    if not closes_a_device(payload):  # a CLOSE is never asked
         await refuse_unbound_advice(payload, producer=requested_by)
     if not sor_enabled():
         raise HTTPException(

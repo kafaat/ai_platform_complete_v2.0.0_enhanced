@@ -58,10 +58,11 @@ class World:
     def __init__(self, admin, owner, monkeypatch):
         self.admin, self.owner, self.env = admin, owner, monkeypatch
 
-    async def start(self, *, cites=True, age_s=300, valve=None):
+    async def start(self, *, cites=True, age_s=300, valve=None, operation="irrigation"):
         """A stored candidate, written as the platform writes it: stamped, then sealed."""
         tag = uuid4().hex
         self.valve = valve  # the command for one, or none: a person's task
+        self.operation = operation if valve else "inspection"
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
@@ -113,7 +114,7 @@ class World:
                 review_id=self.review,
                 created_by="operator",
                 payload=SimpleNamespace(
-                    operation_type="irrigation" if self.valve else "inspection",
+                    operation_type=self.operation,
                     planned_start=None,
                     planned_end=None,
                     target_zone_ids=[],
@@ -144,7 +145,7 @@ class World:
                 {
                     "target_type": "equipment",
                     "target_id": "valve-1",
-                    "operation_type": "irrigation",
+                    "operation_type": self.operation,
                     "command_payload": {
                         "command": self.valve,
                         "payload": {"device_id": "valve-1", "field_id": "f-1"}
@@ -155,7 +156,7 @@ class World:
                 else {
                     "target_type": "task",
                     "target_id": "t-1",
-                    "operation_type": "inspection",
+                    "operation_type": self.operation,
                     "command_payload": {},
                 }
             )
@@ -251,6 +252,20 @@ async def test_an_opening_is_asked_as_a_task_is(world, name):
     world.env.setenv(MAX_AGE, "60")
     assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
     assert await world.rows() == before
+
+
+async def test_a_plan_to_stop_opens_nothing_and_its_close_is_queued(world):
+    await world.start(cites=False, valve="open_valve", operation="stop_irrigation")
+    await world.until("request")
+    before = await world.rows()
+    assert await world.step("request") == {
+        "status": "conflict",
+        "reason": "closing_plan_opens_nothing",
+    }
+    assert await world.rows() == before
+    world.valve = "close"
+    for name in ("request", "claim"):
+        assert (out := await world.step(name))["status"] == "ok", (name, out)
 
 
 async def test_what_was_already_claimed_is_answered_with_no_time_left(world):

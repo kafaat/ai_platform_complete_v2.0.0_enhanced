@@ -99,44 +99,60 @@ def test_direct_owner_refuses_declared_and_undeclared_advice_but_allows_manual(
     save.assert_awaited_once()
 
 
-@pytest.mark.parametrize(
-    "case,closing,opening",
-    [
-        (0, {"operation_type": "valve_close"}, {"operation_type": "close_inspection"}),
-        (
-            4,
-            {"command_payload": {"command": "close_valve", "payload": {"cmd": "off"}}},
-            {"command_payload": {"command": "close_valve", "payload": {"cmd": "open_valve"}}},
-        ),
-        (
-            4,
-            {"operation_type": "valve_close", "command_payload": {}},
-            {"operation_type": "valve_close", "command_payload": {"cmd": "open_valve"}},
-        ),
-    ],
-    ids=["plan", "command", "operation"],
-)
-def test_a_close_is_never_refused_for_what_it_cites(monkeypatch, case, closing, opening):
+_CLOSE = {"command": "close_valve", "payload": {"cmd": "off"}}
+
+
+@pytest.fixture
+def ask(monkeypatch):
+    """One request to a route of ``_CASES``: the answer, and whether the record was written."""
     import main
 
-    path, writer, body, _, result = _CASES[case]
     monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", _TOKEN)
     monkeypatch.setattr(main, "sor_enabled", lambda: True)
-    save = AsyncMock(return_value=result)
-    monkeypatch.setattr(main, writer, save)
-    http = TestClient(main.app)
-    headers = {
-        "Authorization": f"Bearer {_TOKEN}",
-        "X-Tenant-Id": _TENANT,
-        "X-Created-By": "human",
-        "X-Requested-By": "human",
-    }
-    refused = http.post(path, headers=headers, json={**body, **opening, **_CITATION})
-    assert refused.status_code == 422, refused.text
-    save.assert_not_awaited()
-    closed = http.post(path, headers=headers, json={**body, **closing, **_CITATION})
-    assert closed.status_code == 200, closed.text
-    save.assert_awaited_once()
+
+    def send(case, **changed):
+        path, writer, body, _, result = _CASES[case]
+        save = AsyncMock(return_value=result)
+        monkeypatch.setattr(main, writer, save)
+        response = TestClient(main.app).post(
+            path,
+            headers={
+                "Authorization": f"Bearer {_TOKEN}",
+                "X-Tenant-Id": _TENANT,
+                "X-Created-By": "human",
+                "X-Requested-By": "human",
+            },
+            json={**body, **changed},
+        )
+        return response, save.await_count
+
+    return send
+
+
+@pytest.mark.parametrize("operation", ["irrigation", "valve_close"])
+def test_a_close_is_never_refused_for_what_it_cites(ask, operation):
+    response, written = ask(4, operation_type=operation, command_payload=_CLOSE, **_CITATION)
+    assert (response.status_code, written) == (200, 1), response.text
+
+
+@pytest.mark.parametrize(
+    ("case", "changed"),
+    [
+        # A plan carries no command, so its name does not say what will be done under it.
+        (0, {"operation_type": "stop_irrigation"}),
+        (0, {"operation_type": "stop_irrigation", "constraints": {"why": f"ai_advice:{_RECEIPT}"}}),
+        (4, {"command_payload": {"command": "close_valve", "payload": {"cmd": "open_valve"}}}),
+        (4, {"operation_type": "stop_irrigation", "command_payload": {"cmd": "open_valve"}}),
+        (4, {"operation_type": "stop_irrigation", "command_payload": {}}),
+        (4, {"target_type": "task", "command_payload": _CLOSE}),
+        (4, {"target_type": "task", "command_payload": {**_CLOSE, "instructions": "x"}}),
+    ],
+    ids=["plan", "plan-why", "decoy", "opens", "no-command", "task", "task-instructions"],
+)
+def test_what_is_not_a_devices_close_is_asked(ask, case, changed):
+    response, written = ask(case, **changed, **_CITATION)
+    assert (response.status_code, written) == (422, 0), response.text
+    assert response.json()["detail"]["reason"] == "advice_requires_governed_decision"
 
 
 def test_review_approval_cannot_inject_advice_rejection_and_manual_persist(monkeypatch):

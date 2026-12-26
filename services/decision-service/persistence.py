@@ -3671,21 +3671,31 @@ def _plan_not_started(planned_start: Any, now: datetime) -> bool:
 
 
 def _opens_water(layers: list[dict[str, Any]]) -> bool:
-    """Unless every command named in the envelope is a safe-direction close/stop, it may open.
+    """Unless every command named in either layer is a safe-direction close/stop, it may open."""
+    from shared.actuation_killswitch import opens_water
 
-    Reads both ``command`` and ``cmd`` on both layers: the actuator's parser accepts either
-    key (``_parse_dispatch_command``), so a decoy ``payload.command = "close"`` beside an
-    outer ``cmd = "open_valve"`` must not pass as a close.
-    """
-    from shared.actuation_killswitch import is_safe_direction
-
-    commands = _layer_values(layers, ("command", "cmd"))
-    return not commands or not all(is_safe_direction(c) for c in commands)
+    return opens_water(layers)
 
 
 def _acts(target_type: str, layers: list[dict[str, Any]]) -> bool:
     """Everything but a device's CLOSE, which must never wait for the state of some advice."""
-    return target_type != "equipment" or _opens_water(layers)
+    from shared.actuation_killswitch import acts
+
+    return acts(target_type, layers)
+
+
+def _opens_under_a_closing_plan(
+    plan_operation: str, target_type: str, layers: list[dict[str, Any]]
+) -> bool:
+    """An approved stop covers no opening: not a device's, nor one a person is told to do.
+
+    A task that names no command ("go and stop the irrigation") opens nothing.
+    """
+    from shared.actuation_killswitch import is_safe_direction
+
+    if not is_safe_direction(plan_operation) or not _opens_water(layers):
+        return False
+    return target_type == "equipment" or bool(_layer_values(layers, ("command", "cmd")))
 
 
 def _execution_request_max_age_s() -> float:
@@ -3701,14 +3711,9 @@ def _execution_request_max_age_s() -> float:
 
 def _command_layers(command_payload: Any) -> list[dict[str, Any]]:
     """The command envelope and its nested ``payload`` — the two places the adapter reads."""
-    command = _jsonish(command_payload)
-    if not isinstance(command, dict):
-        return []
-    layers = [command]
-    inner = command.get("payload")
-    if isinstance(inner, dict):
-        layers.append(inner)
-    return layers
+    from shared.actuation_killswitch import command_layers
+
+    return command_layers(_jsonish(command_payload))
 
 
 def _layer_values(layers: list[dict[str, Any]], keys: tuple[str, ...]) -> list[Any]:
@@ -3796,6 +3801,8 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
         return "operation_type_mismatch"
 
     layers = _command_layers(payload.command_payload)
+    if _opens_under_a_closing_plan(plan_operation, payload.target_type, layers):
+        return "closing_plan_opens_nothing"
     # ADR-0060: a sealed run is several openings with soaks. A command opens the valve in its name
     # only as one numbered opening of it, exactly as long as was signed; a close stays free.
     if problem := _automatic_opening_violation(plan, plan_operation, payload, layers):

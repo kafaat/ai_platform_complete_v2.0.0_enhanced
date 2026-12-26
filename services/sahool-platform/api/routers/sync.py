@@ -45,7 +45,7 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.sync_delta import filter_since, newest_cursor
-from shared.ai.advice_audit_receipt import BODY_TOO_LARGE, domain_room
+from shared.ai.advice_audit_receipt import BATCH_TOO_LARGE, UNBOUND_ADVICE, domain_room
 
 router = APIRouter()
 
@@ -282,7 +282,7 @@ async def sync(
 
         if refusal is not None:
             refused_id = normalized.get("op_id") or str(uuid.uuid4())
-            refused = too_large_status if refusal == BODY_TOO_LARGE else advice_status
+            refused = advice_status if refusal == UNBOUND_ADVICE else too_large_status
             refused[refused_id] = refusal
             op_ids.append(refused_id)
             continue
@@ -502,10 +502,16 @@ async def sync(
         reason += f"، {queue_full} مرفوضة لامتلاء الطابور"
     if advice_status:
         reason += f"، {len(advice_status)} مرفوضة: تستشهد بنصيحة المستشار، ومسارها قرار محكوم"
-    if too_large_status:
+    no_room = sum(status == BATCH_TOO_LARGE for status in too_large_status.values())
+    if never := len(too_large_status) - no_room:  # no smaller batch would help these
         reason += (
-            f"، {len(too_large_status)} مرفوضة: أكبر من حدّ فحص الدفعة، فلم تُحفَظ؛ "
-            "أعِد إرسالها في دفعة أصغر"
+            f"، {never} مرفوضة: أكبر من حدّ العمليّة الواحدة أو متداخلة أكثر ممّا يُفحَص، "
+            "فلن تُقبَل كما هي"
+        )
+    if no_room:
+        reason += (
+            f"، {no_room} مرفوضة: لم يتّسع لها ما بقي من حدّ الدفعة، فلم تُحفَظ؛ "
+            "أعِد إرسال كلّ منها وحدها"
         )
     if taken:
         reason += f"، {taken} بمعرّف مستعمَل لعمليّة أخرى: أعِد إرسالها بمعرّف جديد"
@@ -530,7 +536,7 @@ async def sync(
         "op_id_taken": taken,
         # تستشهد بنصيحة (ADR-0055): لم تُدوَّن ولم تُحفَظ؛ السبب في op_status.
         "advice_refused": len(advice_status),
-        # أكبر من حدّ الفحص الواحد للدفعة كلّها: لم تُدوَّن ولم تُحفَظ، وتُعاد في دفعة أصغر.
+        # أكبر من حدّها أو ممّا بقي للدفعة: لم تُدوَّن ولم تُحفَظ؛ وأيُّهما في op_status.
         "too_large": len(too_large_status),
         "superseded": superseded,
         "duration_ms": duration_ms,
@@ -559,7 +565,8 @@ async def _advice_refusals(sent: list, incoming: list[dict], denied: list[bool])
     An operation is kept with its payload as sent, so the rule of the direct routes applies to
     it: one that cites advice is not kept. The batch costs what one direct request may, and one
     operation takes at most half of what is left, so a large one does not cost the rest their
-    place. A skip or a cancel is always kept, and a denied one is not read.
+    place. One that would be too large in any batch is told apart from one this batch had no
+    room for. A skip or a cancel is always kept, and a denied one is not read.
     """
     room = domain_room()
     refusals: list[str | None] = []
