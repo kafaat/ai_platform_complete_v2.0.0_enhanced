@@ -503,7 +503,8 @@ async def checked_ledger_version(
     dispatch_authorization_id: str, request: dict[str, Any], *, user: Any
 ) -> str | None:
     """What the platform may vouch for when it asks for this execution; ``None`` for a request that
-    needs no such word: another decision's, one that only closes, or one that exists already.
+    needs no such word: another decision's, one that only closes, a person sent to stop under a plan
+    to stop, or one that exists already.
 
     Asked before any water is held. A refusal is an ``HTTPException`` with its name and its words;
     "could not look" is one of its own (503), never "unchanged".
@@ -516,6 +517,7 @@ async def checked_ledger_version(
     from api.decision_service_client import can_sign_ledger_version
     from api.irrigation_automatic_reservation import AutomaticReservationRefused, may_open_water
     from api.platform_runtime import tenant_connection
+    from shared.actuation_killswitch import command_layers, sends_a_person_to_stop
 
     # A task is read by a person, whole: a command named close says nothing of the rest of it.
     if request.get("target_type") == "equipment" and not may_open_water(
@@ -533,6 +535,12 @@ async def checked_ledger_version(
             or plan["execution_request"]
         ):
             return None  # not this plan's, or it exists: the owner refuses or replays
+        if sends_a_person_to_stop(
+            plan.get("operation_type"),
+            request.get("target_type"),
+            command_layers(request.get("command_payload")),
+        ):
+            return None
         if not can_sign_ledger_version():
             raise unavailable
         async with tenant_connection(user) as conn:

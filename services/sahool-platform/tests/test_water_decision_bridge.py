@@ -601,7 +601,7 @@ def _unusable(refused) -> bool:
     return isinstance(refused.value.__cause__, AutomaticReservationRefused)
 
 
-async def _asked_to_execute():
+async def _asked_to_execute(**changed):
     from types import SimpleNamespace
 
     from api.water_decision_bridge import checked_ledger_version
@@ -612,6 +612,7 @@ async def _asked_to_execute():
         "target_type": "equipment",
         "target_id": "valve",
         "command_payload": {"command": "open"},
+        **changed,
     }
     return await checked_ledger_version(
         "a", request, user=SimpleNamespace(tenant_id="t", user_id="u")
@@ -651,6 +652,29 @@ async def test_an_older_decision_service_leaves_the_question_open(monkeypatch, s
         await _asked_to_open()
     assert (unknown.value.status_code, unknown.value.detail) == (503, "water_preopen_unavailable")
     assert _unusable(unknown)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("operation", ["stop_irrigation", " Close_Valve ", "irrigation", None])
+async def test_a_person_is_sent_to_stop_without_asking_the_ledger(monkeypatch, operation):
+    from fastapi import HTTPException
+
+    _owner_says(monkeypatch, operation_type=operation)
+    monkeypatch.setenv("DECISION_SERVICE_TOKEN", "short")  # nothing here could vouch for a row
+    stops = operation not in ("irrigation", None)
+    for command, waits in (
+        ({"instruction": "go and stop"}, not stops),
+        ({"command": "close"}, not stops),
+        ({"command": "open"}, True),
+        ({"command": "close", "payload": {"cmd": "open"}}, True),
+    ):
+        asked = _asked_to_execute(target_type="task", command_payload=command)
+        if not waits:
+            assert await asked is None
+            continue
+        with pytest.raises(HTTPException) as refused:
+            await asked
+        assert refused.value.detail["code"] == "water_ledger_check_unavailable"
 
 
 @pytest.mark.unit

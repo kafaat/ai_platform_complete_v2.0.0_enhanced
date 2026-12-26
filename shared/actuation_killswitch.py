@@ -65,6 +65,19 @@ def opens_water(layers: Iterable[Mapping[str, Any]]) -> bool:
     return not commands or not all(is_safe_direction(c) for c in commands)
 
 
+def sends_a_person_to_stop(
+    plan_operation: Any, target_type: Any, layers: list[Mapping[str, Any]]
+) -> bool:
+    """A task under an approved plan to stop, which names no opening: "go and stop the irrigation".
+    Like a device's CLOSE it waits for nothing. Without such a plan a task is read whole."""
+    named = any(layer.get(name) is not None for layer in layers for name in ("command", "cmd"))
+    return (
+        target_type == "task"
+        and is_safe_direction(plan_operation)
+        and not (named and opens_water(layers))
+    )
+
+
 def acts(target_type: Any, layers: Iterable[Mapping[str, Any]]) -> bool:
     """Everything but a device's CLOSE, which must never wait for the state of some advice.
 

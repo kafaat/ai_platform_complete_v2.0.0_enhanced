@@ -11789,7 +11789,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - **لم يُؤخذ من الحزمة:** ربطُ الختم بجسم القرار (الفرع الأساس يفعله بطريقته)، وفحصُ ما تُرجعه خدمة القرار إلى خدمة التربة، واختباران باتّصالٍ وهميّ.
   - **الشاهد:** `services/sahool-platform/tests/test_advice_domain_write_guards.py` و`services/decision-service/tests/test_advice_decision_owner_guards.py` و`services/field-management-service/tests/test_advice_domain_owner_guards.py` و`services/soil-service/test_soil_execution_authority.py`، وعلى PostgreSQL 16 `services/field-management-service/test_fm_task_authority_live_pg.py`.
   - **دفترُ المياه اليوميّ (2026-12-26، من مراجعة الجمع مع `claude/ledger-join-20261226`):** كان `POST /api/v1/fields/{field_id}/water-ledger` يقبل استشهاداً ولم تذكره القائمة. واقتراحُ الريّ التالي يُحسَب من الرصيد الذي يُكتَب هناك، ولا يحمل الاستشهاد معه. فصار يرفضه بالسبب نفسه، ومن قاس الرصيد يعيد إرساله بلا الاستشهاد. والشاهد في `test_advice_domain_write_guards.py`.
-  - **حدٌّ معلوم في الجمع:** مهمّةٌ لشخصٍ بالإغلاق تحت خطّة إيقاف لقرارٍ من الدفتر تنتظر جواب الدفتر (503 إن تعذّر)، وإن دخلت الطابور حُسبت فتحةَ ذلك اليوم فرُفض اقتراحُه الأحدث (`water_ledger_day_already_requested`). تميل إلى ماءٍ أقلّ. أمّا أمرُ الإغلاق إلى الجهاز فيمرّ دائماً.
+  - **رُفع حدٌّ كان معلوماً في الجمع:** مهمّةُ إيقافٍ تحت خطّة إيقاف لقرارٍ من الدفتر كانت تنتظر جواب الدفتر، وتُحسَب فتحةَ يومها. صارت كأمر الإغلاق إلى الجهاز: تمرّ ولا تُحسَب.
 
 ## ADVICE-AGE-BY-OPERATION-01 — مدّةٌ واحدة لصلاحية النصيحة، والريُّ يتقادم أسرع من التخطيط
 
@@ -11814,7 +11814,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — أُصلح في الفرع `claude/owner-a9-r7-20261226`، بلا دمج ولا نشر.
 - **المصدر:** حزمة المالك A9 R7، 2026-12-26، على `edf876f11`، ومعها رقعةٌ واختباراتها.
 - **العطل:** يتحقّق المسار من أنّ رصيد الدفتر لم يتغيّر، ولا يقارن به عمقَ الخطّة: قرارٌ عجزُه 20 مم قَبِل خطّةً بـ500 مم، أو بلا حدٍّ أصلاً.
-- **العلاج:** `plan_depth_refusal` (`shared/water_ledger_version.py`) تُسأل عند إنشاء الخطّة وقبل الفتح في خدمة القرارات، وقبل الحجز في المنصّة. الخطّةُ بلا حدٍّ رقميّ ترفض `water_ledger_plan_depth_unproven`، والأكبرُ من العجز `water_ledger_plan_depth_exceeds_deficit`. وخطّةُ الإيقاف وأمرُ الإغلاق لا يُسألان (وجدت المراجعة المستقلّة أنّ خطّة الإيقاف كانت تُرفض في الصيغة الأولى).
+- **العلاج:** `plan_depth_refusal` (`shared/water_ledger_version.py`) تُسأل عند إنشاء الخطّة وقبل الفتح في خدمة القرارات، وقبل الحجز في المنصّة. الخطّةُ بلا حدٍّ رقميّ ترفض `water_ledger_plan_depth_unproven`، والأكبرُ من العجز `water_ledger_plan_depth_exceeds_deficit`. وخطّةُ الإيقاف وأمرُ الإغلاق ومهمّةُ الإيقاف تحت خطّة إيقاف لا تُسأل (`sends_a_person_to_stop` في `shared/actuation_killswitch.py`)، ولا تُحسَب المهمّةُ فتحةَ يومها. وجدت المراجعة المستقلّة أنّ الخطّة ثمّ المهمّة كانتا تُرفضان.
 - **ولا يُقترَح أكثرُ من العجز:** تقريبُ العجز إلى رقمين كان قد يزيده 0.006 مم على فرق الاستنزاف وRAW، فصارت الجرعةُ المقترَحة الأصغرَ منهما.
 - **الشاهد:** `services/decision-service/tests/test_execution_request_plan_binding.py`، و`tests/test_advice_receipt_lifecycle_pg16.py`، و`services/sahool-platform/tests/test_water_decision_bridge.py`.
 - **يُعرَف (1):** عجزُ الدفتر عمقٌ **صافٍ**، والحجزُ يقرأ `max_irrigation_mm` عمقاً **مضخوخاً** (ADR-0060). فخطّةُ الاقتراح لا تتجاوز الصافي، والحقلُ يأخذ أقلَّ من حاجته بقدر كفاءة الريّ. محافظٌ لا خطِر؛ وحملُ كفاءة الريّ في الاقتراح قرارٌ للمالك.

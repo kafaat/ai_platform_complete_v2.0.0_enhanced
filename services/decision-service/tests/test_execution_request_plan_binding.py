@@ -884,3 +884,48 @@ def test_legacy_ledger_plan_needs_depth_bound_before_open_not_close(
     del command["payload"]["duration_sec"]
     result, conn = _create(monkeypatch, plan, _request(command_payload=command))
     assert result["status"] == "ok" and conn.inserted is not None
+
+
+_STOP_TASKS = [{"instruction": "go and stop"}, _command("close"), _command(None)]
+
+
+@pytest.mark.parametrize("operation", _CLOSES)
+@pytest.mark.parametrize("command", _STOP_TASKS)
+def test_a_person_is_sent_to_stop_without_asking_the_ledger(monkeypatch, operation, command):
+    ledger = {
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+        "constraints": {},
+    }
+    task = {"target_type": "task", "command_payload": command}
+    plan = _plan(**ledger, plan_operation_type=operation)
+    result, conn = _create(monkeypatch, plan, _request(**task, operation_type=operation))
+    assert result["status"] == "ok" and conn.inserted is not None
+    # The same words under a plan to irrigate are read whole, and wait for the ledger.
+    result, conn = _create(monkeypatch, _plan(**ledger), _request(**task))
+    assert result == {"status": "conflict", "reason": "water_ledger_check_required"}
+    assert conn.inserted is None
+
+
+@pytest.mark.parametrize("command", _STOP_TASKS)
+def test_a_person_sent_to_stop_is_not_the_opening_of_the_day(command):
+    request = {
+        "target_type": "task",
+        "command_payload": json.dumps(command),
+        "status": "completed",
+        "receipt_status": None,
+        "receipt_payload": None,
+        "planned_end": None,
+    }
+
+    def counts(operation, **changed):
+        row = {**request, "plan_operation_type": operation, **changed}
+        return persistence._may_have_moved_water(row, now=NOW)
+
+    assert not counts("stop_irrigation")
+    assert counts("irrigation") and counts(None)
+    # An opening queued under a plan to stop before such requests were refused did open.
+    opening = {"command_payload": json.dumps(_command("open_valve"))}
+    assert counts("stop_irrigation", **opening)
+    assert counts("stop_irrigation", **opening, target_type="equipment")
+    assert counts("stop_irrigation", command_payload="{}", target_type="equipment")

@@ -4108,6 +4108,14 @@ def _acts(target_type: str, layers: list[dict[str, Any]]) -> bool:
     return acts(target_type, layers)
 
 
+def _sends_a_person_to_stop(
+    plan_operation: Any, target_type: str, layers: list[dict[str, Any]]
+) -> bool:
+    from shared.actuation_killswitch import sends_a_person_to_stop
+
+    return sends_a_person_to_stop(plan_operation, target_type, layers)
+
+
 def _opens_under_a_closing_plan(
     plan_operation: str, target_type: str, layers: list[dict[str, Any]]
 ) -> bool:
@@ -4654,7 +4662,8 @@ WITH proposals AS (
 SELECT o.decision_id, o.decision_type, o.decision_value,
        (o.created_at, o.decision_id) > (own.created_at, own.decision_id) AS newer,
        x.execution_request_id, x.target_type, x.command_payload, x.status, x.receipt_status,
-       x.receipt_payload, NULL::float8 AS receipt_age_s, p.planned_end
+       x.receipt_payload, NULL::float8 AS receipt_age_s, p.planned_end,
+       p.operation_type AS plan_operation_type
   FROM proposals own
   JOIN proposals o ON o.day = own.day AND o.decision_id <> own.decision_id
   LEFT JOIN decision_execution_requests x
@@ -4681,9 +4690,13 @@ async def _ledger_day(conn: Any, *, tenant_id: str, decision_id: str) -> dict[st
 
 
 def _may_have_moved_water(request: Any, *, now: datetime) -> bool:
-    """False only for a valve's CLOSE, a request the adapter proves it never sent, and one that was
-    still queued when its plan's window closed: nobody is handed that one any more."""
-    if not _acts(request["target_type"], _command_layers(request["command_payload"])):
+    """False only for a valve's CLOSE, a person sent to stop, a request the adapter proves it never
+    sent, and one that was still queued when its plan's window closed: nobody is handed that one any
+    more."""
+    layers = _command_layers(request["command_payload"])
+    if not _acts(request["target_type"], layers) or _sends_a_person_to_stop(
+        request["plan_operation_type"], request["target_type"], layers
+    ):
         return False
     if request["status"] == "queued":
         end = _as_utc(request["planned_end"])
@@ -4706,8 +4719,8 @@ async def _ledger_opening_refusal(
     )
     if _ledger_row_unvouched(auth, vouched):
         return ledger_versions.CHECK_REQUIRED
-    # Plans written before the depth gate must be checked as well. This path is called
-    # only for commands that can act; CLOSE remains exempt from the ledger gates.
+    # Plans written before the depth gate must be checked as well. A CLOSE and a person sent to
+    # stop do not come here.
     if refusal := ledger_versions.plan_depth_refusal(
         _decision_value(auth["decision_value"]).get(ledger_versions.KEY),
         _jsonish(auth["constraints"]),
@@ -4804,7 +4817,10 @@ async def create_execution_request(
                 )
             ):
                 return refused
-            if _acts(payload.target_type, layers) and (
+            stops = _sends_a_person_to_stop(
+                auth["plan_operation_type"], payload.target_type, layers
+            )
+            if (not stops and _acts(payload.target_type, layers)) and (
                 refusal := await _ledger_opening_refusal(
                     conn, tenant_id=tenant_id, auth=auth, vouched=ledger_version
                 )

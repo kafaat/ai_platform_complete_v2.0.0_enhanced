@@ -401,8 +401,11 @@ The other preconditions are in `.env.example`.
   decision's `recommended_irrigation_mm` when the plan is made, before the reservation and again
   before the opening. That is the smaller of the stored version's deficit and its depletion less
   RAW: the shown deficit is rounded and can be 0.006 mm more. A plan without a limit, or a version
-  without all four depths, is refused. A plan to stop and a CLOSE are never asked. The deficit is a NET depth and the reservation reads the limit as GROSS
-  water, so such a plan gives less than the field needs by the irrigation efficiency: the ledger's
+  without all four depths, is refused. A plan to stop, a device's CLOSE and a
+  task under a plan to stop are never asked: neither about the depth, nor whether the row still
+  stands, nor as the opening of their day. Such a task may name no opening command; its free text is
+  for the person who reads it. The deficit is a NET depth and the reservation reads the limit as
+  GROSS water, so such a plan gives less than the field needs by the irrigation efficiency: the ledger's
   decision carries none. Left for the owner to decide.
 - **Outside this gate.** actuator-service's own `POST /v1/command` and automation rules publish
   without an authorization. Both are off by default (`FEATURE_MANUAL_ACTUATOR_COMMANDS`,
