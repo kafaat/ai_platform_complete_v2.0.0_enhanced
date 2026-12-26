@@ -223,3 +223,22 @@ def test_v54_migration_in_manifest_before_append_only():
     assert "v54_imagery_ndvi_value.sql" in lines
     assert lines.index("v54_imagery_ndvi_value.sql") < lines.index("v9_append_only_enforcement.sql")
     assert os.path.exists(os.path.join(ROOT, "migrations", "v54_imagery_ndvi_value.sql"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("age", [14, 15, None, -2, -1])
+async def test_only_current_ndvi_feeds_agronomic_truths(core_on_path, age):
+    from datetime import date, timedelta
+
+    from api.field_state_projection import recompute_field_state
+
+    today = date.today()
+    observed = None if age is None else today - timedelta(days=age)
+    conn = _Conn(ndvi_mean=0.62, ndvi_date=observed, image_date=today)
+    state = (await recompute_field_state(conn, "fld_1"))["state"]
+    # The stored measurement stays visible with its own date.
+    assert state["remote_sensing"]["ndvi_mean"] == 0.62
+    # It speaks for the crop of today under the same rule as ETc and the stress alert.
+    truths = state["agronomic"]["operational_truths"]
+    assert ("crop_vigor" in truths) is (age in (14, -1))
+    assert ("lai" in truths) is (age in (14, -1))
