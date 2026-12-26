@@ -234,9 +234,11 @@ def symbol_index(parsed):
     defs, refs, routes, imports, call_edges = [], Counter(), [], [], []
     for p, tree in parsed.items():
         module = rel(p)
+        module_owner = owner(p)
+        nodes = list(ast.walk(tree))
         names, routers = _bindings(tree)
         decorator_calls = set()
-        for n in ast.walk(tree):
+        for n in nodes:
             if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
             kinds = set()
@@ -250,7 +252,7 @@ def symbol_index(parsed):
                 if kind != "transform":
                     call_edges.append(
                         {
-                            "owner": owner(p),
+                            "owner": module_owner,
                             "file": module,
                             "source": n.name,
                             "target": _qualified(fn, {}).split(".")[-1] or "<expression>",
@@ -266,7 +268,7 @@ def symbol_index(parsed):
                         "kind": "class" if isinstance(n, ast.ClassDef) else "function",
                         "file": module,
                         "line": n.lineno,
-                        "owner": owner(p),
+                        "owner": module_owner,
                         "decorated_route": bool(r),
                         "has_registration_decorator": "registration" in kinds,
                         "has_unresolved_decorator": "unresolved_decorator" in kinds,
@@ -275,7 +277,7 @@ def symbol_index(parsed):
                 if r:
                     routes.append(
                         {
-                            "owner": owner(p),
+                            "owner": module_owner,
                             "file": module,
                             "line": n.lineno,
                             "handler": n.name,
@@ -303,7 +305,7 @@ def symbol_index(parsed):
                 )
                 call_edges.append(
                     {
-                        "owner": owner(p),
+                        "owner": module_owner,
                         "file": module,
                         "source": "<module>",
                         "target": "register",
@@ -312,7 +314,7 @@ def symbol_index(parsed):
                         "callback": _qualified(callback, {}) or "<expression>",
                     }
                 )
-        for n in ast.walk(tree):
+        for n in nodes:
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
                 refs[n.id] += 1
             elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load):
@@ -337,7 +339,7 @@ def symbol_index(parsed):
                                 evidence["edge_kind"] = "dynamic_import"
                             call_edges.append(
                                 {
-                                    "owner": owner(p),
+                                    "owner": module_owner,
                                     "file": module,
                                     "source": src,
                                     "target": dst,
@@ -374,17 +376,20 @@ def _canonical(node) -> str:
     return repr(node)
 
 
-def duplicate_blocks(parsed):
-    buckets = defaultdict(list)
-    for p, tree in parsed.items():
-        for n in ast.walk(tree):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 3:
-                signature = _canonical([n.args, n.returns, n.body])
-                if len(signature) >= 300:
-                    h = hashlib.sha256(signature.encode()).hexdigest()[:16]
-                    buckets[h].append(
-                        {"file": rel(p), "symbol": n.name, "line": n.lineno, "owner": owner(p)}
-                    )
+def _collect_duplicate_blocks(p, tree, buckets):
+    module = rel(p)
+    module_owner = owner(p)
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 3:
+            signature = _canonical([n.args, n.returns, n.body])
+            if len(signature) >= 300:
+                h = hashlib.sha256(signature.encode()).hexdigest()[:16]
+                buckets[h].append(
+                    {"file": module, "symbol": n.name, "line": n.lineno, "owner": module_owner}
+                )
+
+
+def _group_duplicate_blocks(buckets):
     return [
         {
             "fingerprint": h,
@@ -395,9 +400,32 @@ def duplicate_blocks(parsed):
     ]
 
 
+def duplicate_blocks(parsed):
+    buckets = defaultdict(list)
+    for p, tree in parsed.items():
+        _collect_duplicate_blocks(p, tree, buckets)
+    return _group_duplicate_blocks(buckets)
+
+
 def generate(out_dir: Path = OUT):
-    parsed = {p: t for p in files() if (t := parse(p)) is not None}
-    defs, refs, routes, imports, calls = symbol_index(parsed)
+    # Accumulate identical per-file evidence in inventory order without retaining
+    # every parsed AST in memory. Global grouping still occurs after the scan.
+    defs, refs, routes, imports, calls = [], Counter(), [], [], []
+    buckets = defaultdict(list)
+    parsed_count = 0
+    for p in files():
+        tree = parse(p)
+        if tree is None:
+            continue
+        parsed_count += 1
+        file_defs, file_refs, file_routes, file_imports, file_calls = symbol_index({p: tree})
+        defs.extend(file_defs)
+        refs.update(file_refs)
+        routes.extend(file_routes)
+        imports.extend(file_imports)
+        calls.extend(file_calls)
+        _collect_duplicate_blocks(p, tree, buckets)
+    duplicates = _group_duplicate_blocks(buckets)
     registration = [
         edge for edge in calls if edge.get("edge_kind") in {"registration", "dynamic_import"}
     ]
@@ -430,13 +458,12 @@ def generate(out_dir: Path = OUT):
                     "action": "review_before_delete",
                 }
             )
-    duplicates = duplicate_blocks(parsed)
     owners = sorted({r["owner"] for r in routes})
     summary = {
         "schema_version": 1,
         "evidence_scope": "static_repository_only",
         "runtime_verified": False,
-        "python_files_parsed": len(parsed),
+        "python_files_parsed": parsed_count,
         "route_handlers": len(routes),
         "call_edges": len(calls),
         "registration_or_dynamic_import_edges": len(registration),

@@ -181,10 +181,35 @@ _SQLITE_IMPORT_ROOTS = {"sqlite3", "aiosqlite"}
 _POSTGRES_IMPORT_ROOTS = {"asyncpg", "psycopg", "psycopg2", "pg8000"}
 
 
-def _import_roots(tree: ast.AST) -> set[str]:
+class _AstEvidence:
+    """Index relevant nodes once per parsed file; preserve ast.walk ordering.
+
+    This is invocation-local scanner evidence, not a cross-run source cache. The
+    four relevant node types are exactly the ones consumed by backend, write,
+    read, and table-name-value scanners. Nested f-string subtree exclusion still
+    uses the original AST descendants and identity, not a lexical approximation.
+    """
+
+    def __init__(self, tree: ast.AST):
+        self.nodes = tuple(
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Import, ast.ImportFrom, ast.JoinedStr))
+            or (isinstance(node, ast.Constant) and isinstance(node.value, str))
+        )
+
+
+_ScanTree = ast.AST | _AstEvidence
+
+
+def _evidence_nodes(tree: _ScanTree):
+    return tree.nodes if isinstance(tree, _AstEvidence) else ast.walk(tree)
+
+
+def _import_roots(tree: _ScanTree) -> set[str]:
     """Top-level imported module names; aliases do not change backend identity."""
     roots: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _evidence_nodes(tree):
         if isinstance(node, ast.Import):
             roots.update(alias.name.split(".", 1)[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
@@ -192,7 +217,7 @@ def _import_roots(tree: ast.AST) -> set[str]:
     return roots
 
 
-def _db_backend(tree: ast.AST) -> str:
+def _db_backend(tree: _ScanTree) -> str:
     """Conservative backend evidence: unknown remains PostgreSQL-scan in-scope."""
     roots = _import_roots(tree)
     sqlite = bool(roots & _SQLITE_IMPORT_ROOTS)
@@ -204,8 +229,8 @@ def _db_backend(tree: ast.AST) -> str:
     return "unknown"
 
 
-def _sql_literals(tree: ast.AST):
-    for node in ast.walk(tree):
+def _sql_literals(tree: _ScanTree):
+    for node in _evidence_nodes(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             if len(node.value) >= _MIN_SQL_LEN:
                 yield node.value
@@ -225,7 +250,7 @@ def _python_sources(base: Path):
         yield rel, tree
 
 
-def _write_operations(rel: Path, tree: ast.AST):
+def _write_operations(rel: Path, tree: _ScanTree):
     service = _service_of(rel)
     for sql in _sql_literals(tree):
         for match in _WRITE.finditer(sql):
@@ -233,7 +258,7 @@ def _write_operations(rel: Path, tree: ast.AST):
             yield key, match.group().split()[0].upper()
 
 
-def _write_keys(rel: Path, tree: ast.AST):
+def _write_keys(rel: Path, tree: _ScanTree):
     for key, _ in _write_operations(rel, tree):
         yield key
 
@@ -805,13 +830,13 @@ _HOLE = "{…}"
 _RUNTIME_ROOTS = ("services", "shared", "agents", "bots")
 
 
-def _sql_texts(tree: ast.AST):
+def _sql_texts(tree: _ScanTree):
     """كلُّ نصٍّ ≥ ``_MIN_SQL_LEN``: الحرفيّاتُ كما هي، وكلُّ f-string نصّاً واحداً بثقوب."""
     inside: set[int] = set()
-    for node in ast.walk(tree):
+    for node in _evidence_nodes(tree):
         if isinstance(node, ast.JoinedStr):
             inside.update(id(part) for value in node.values for part in ast.walk(value))
-    for node in ast.walk(tree):
+    for node in _evidence_nodes(tree):
         if id(node) in inside:
             continue
         if isinstance(node, ast.JoinedStr):
@@ -869,7 +894,7 @@ def read_scan(
                 if isinstance(contract.get(table), dict):
                     reads.setdefault(f"{table}::{service}", set()).add(path)
         if rel.parts[0] in _RUNTIME_ROOTS:
-            for node in ast.walk(tree):
+            for node in _evidence_nodes(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
                     if isinstance(contract.get(node.value), dict):
                         named.setdefault(node.value, set()).add(path)
@@ -904,8 +929,9 @@ def _scan_snapshot(root: Path, contract: dict[str, Any]):
     dynamic: dict[str, int] = {}
     named: dict[str, list[str]] = {}
     for rel, tree in _python_sources(root):
-        source = [(rel, tree)]
-        if _db_backend(tree) == "sqlite":
+        evidence = _AstEvidence(tree)
+        source = [(rel, evidence)]
+        if _db_backend(evidence) == "sqlite":
             for key, entry in excluded_write_sites(root, contract, sources=source).items():
                 if key not in excluded:
                     excluded[key] = entry

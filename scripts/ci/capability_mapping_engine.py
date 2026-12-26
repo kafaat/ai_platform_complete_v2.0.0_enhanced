@@ -23,6 +23,8 @@ import csv
 import hashlib
 import io
 import json
+import multiprocessing
+import os
 import re
 import subprocess
 import sys
@@ -30,7 +32,9 @@ import tempfile
 import tokenize
 from collections import Counter
 from collections.abc import Iterable
-from functools import cache
+from concurrent.futures import ProcessPoolExecutor
+from functools import cache, lru_cache
+from itertools import chain
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -179,7 +183,12 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "SOIL-002": ("soil sampling", "sampling plan"),
     "SOIL-003": ("lab result", "laboratory"),
     "SOIL-004": ("soil nutrient", "organic matter", "soil analysis"),
-    "SOIL-005": ("field capacity", "wilting point", "soil water holding", "total available water"),
+    "SOIL-005": (
+        "field capacity",
+        "wilting point",
+        "soil water holding",
+        "total available water",
+    ),
     "IRR-001": ("water source", "well registry"),
     "IRR-002": ("water quality", "water sample"),
     "IRR-003": ("field water source", "source binding"),
@@ -213,7 +222,12 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "OPS-005": ("offline sync", "sync queue"),
     "OPS-006": ("farm equipment", "machinery"),
     "OPS-007": ("equipment maintenance", "maintenance record"),
-    "OPS-008": ("workforce", "operator assignment", "inspection assignees", "inspector roles"),
+    "OPS-008": (
+        "workforce",
+        "operator assignment",
+        "inspection assignees",
+        "inspector roles",
+    ),
     "DEC-001": ("decision evidence", "evidence packet"),
     "DEC-002": ("decision candidate", "candidate recommendation"),
     "DEC-003": ("approval workflow", "decision approval"),
@@ -239,7 +253,8 @@ ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 ROUTE_RE = re.compile(
-    r"@(?:\w+\.)?(?:get|post|put|patch|delete|options|head)\(\s*[rf]?['\"]([^'\"]+)", re.I
+    r"@(?:\w+\.)?(?:get|post|put|patch|delete|options|head)\(\s*[rf]?['\"]([^'\"]+)",
+    re.I,
 )
 SUBJECT_RE = re.compile(r"['\"]([a-zA-Z][a-zA-Z0-9_-]*(?:\.[a-zA-Z0-9_*>-]+){1,8})['\"]")
 #: `CREATE|ALTER TABLE [IF [NOT] EXISTS] [ONLY] [schema.]name` — والكلمات المفتاحيّة
@@ -339,7 +354,11 @@ def norm(s: str) -> str:
 # and tests. A schema naming a receipt column does not verify an execution.
 WORKFLOW_TERMS: dict[str, tuple[str, ...]] = {
     # Execution receipts must concern actual irrigation, not generic worker jobs.
-    "as applied irrigation": ("verification status", "receipt digest", "verified as applied truth"),
+    "as applied irrigation": (
+        "verification status",
+        "receipt digest",
+        "verified as applied truth",
+    ),
     # Fertilizer leaching alone is not a drainage-safety assessment.
     "leaching feasible": ("drainage",),
     "leaching fraction": ("drainage",),
@@ -406,6 +425,22 @@ def _scoring_terms(cid: str, title: str) -> tuple[tuple[str, tuple[str, ...]], .
 _DISPLAYS = (ast.Dict, ast.List, ast.Tuple, ast.Set)
 
 
+def _walk(tree: ast.AST):
+    cached = getattr(tree, "_capability_scan_nodes", None)
+    if cached is None:
+        return ast.walk(tree)
+    return chain((tree,), cached)
+
+
+def _index_module_tree(tree: ast.Module) -> None:
+    # ast.walk is breadth-first. Keep its exact order and original object identities;
+    # no persistent source cache. Exclude the root to avoid a reference cycle.
+    if not hasattr(tree, "_capability_scan_nodes"):
+        walk = ast.walk(tree)
+        next(walk)
+        tree._capability_scan_nodes = tuple(walk)
+
+
 def _span(node: ast.AST) -> tuple[tuple[int, int], tuple[int, int]]:
     return (
         (node.lineno, node.col_offset),
@@ -416,14 +451,21 @@ def _span(node: ast.AST) -> tuple[tuple[int, int], tuple[int, int]]:
 def _non_functional_string_spans(
     tree: ast.AST, *, fixture_data: bool
 ) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    if not fixture_data:
+        return []
     spans: list[tuple[tuple[int, int], tuple[int, int]]] = []
-    for node in ast.walk(tree):
-        if fixture_data and isinstance(node, _DISPLAYS):
-            for inner in ast.walk(node):
-                if isinstance(inner, ast.JoinedStr) or (
-                    isinstance(inner, ast.Constant) and isinstance(inner.value, str)
-                ):
-                    spans.append(_span(inner))
+    # Walk each subtree once, carrying whether an enclosing fixture display exists.
+    # The old nested walks collected the same literals repeatedly inside nested displays.
+    pending = [(tree, False)]
+    while pending:
+        node, in_display = pending.pop()
+        in_display = in_display or isinstance(node, _DISPLAYS)
+        if in_display and (
+            isinstance(node, ast.JoinedStr)
+            or (isinstance(node, ast.Constant) and isinstance(node.value, str))
+        ):
+            spans.append(_span(node))
+        pending.extend((child, in_display) for child in ast.iter_child_nodes(node))
     merged: list[tuple[tuple[int, int], tuple[int, int]]] = []
     for start, end in sorted(set(spans)):
         if merged and start <= merged[-1][1]:
@@ -434,15 +476,18 @@ def _non_functional_string_spans(
     return merged
 
 
-def python_functional_text(text: str, *, fixture_data: bool) -> str | None:
+def python_functional_text(
+    text: str, *, fixture_data: bool, tree: ast.Module | None = None
+) -> str | None:
     """Python source without comments and (optionally) test fixture literals.
 
     ``None`` when the source does not parse — the caller then keeps the raw text.
     """
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
+    if tree is None:
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
     spans = _non_functional_string_spans(tree, fixture_data=fixture_data)
     starts = [start for start, _ in spans]
     kept: list[str] = []
@@ -520,11 +565,11 @@ class ScoringText(NamedTuple):
     reading: str
 
 
-def scoring_text(rel: str, text: str, kind: str) -> ScoringText:
+def scoring_text(rel: str, text: str, kind: str, *, tree: ast.Module | None = None) -> ScoringText:
     functional: str | None = None
     reading = "raw"
     if rel.endswith(".py"):
-        functional = python_functional_text(text, fixture_data=kind == "tests")
+        functional = python_functional_text(text, fixture_data=kind == "tests", tree=tree)
         if functional is not None:
             reading = "python_functional"
     body = text if functional is None else functional
@@ -589,7 +634,12 @@ def _path_parts(node: ast.AST) -> list[str] | None:
             if sub:
                 parts.extend(sub)
         return parts or None
-    if isinstance(node, ast.Call) and _call_name(node) in {"str", "Path", "PurePath", "fspath"}:
+    if isinstance(node, ast.Call) and _call_name(node) in {
+        "str",
+        "Path",
+        "PurePath",
+        "fspath",
+    }:
         if len(node.args) == 1:
             return _path_parts(node.args[0])
     return None
@@ -641,6 +691,11 @@ def _resolve_path(parts: list[str], test_dir: PurePosixPath, index: _RepoIndex) 
     joined = "/".join(p.strip("/") for p in parts if p and p.strip("/") not in {"", "."})
     if not joined or not _PATH_LIKE.match(joined) or ".." in joined.split("/"):
         return None
+    return _resolve_joined_path(joined, test_dir, index)
+
+
+@lru_cache(maxsize=16384)
+def _resolve_joined_path(joined: str, test_dir: PurePosixPath, index: _RepoIndex) -> str | None:
     candidates = [PurePosixPath(joined)]
     candidates += [anc / joined for anc in (test_dir, *test_dir.parents) if str(anc) != "."]
     for candidate in candidates:
@@ -650,6 +705,7 @@ def _resolve_path(parts: list[str], test_dir: PurePosixPath, index: _RepoIndex) 
     return None
 
 
+@lru_cache(maxsize=16384)
 def _module_file(root: PurePosixPath | None, dotted: str, index: _RepoIndex) -> str | None:
     base = PurePosixPath(*dotted.split(".")) if root is None else root.joinpath(*dotted.split("."))
     for candidate in (f"{base.as_posix()}.py", f"{base.as_posix()}/__init__.py"):
@@ -681,7 +737,7 @@ def _standalone_path_literal(value: str) -> bool:
 def _constant_loader_paths(tree: ast.Module, rel: str):
     """Trace module-level paths from __file__ without executing test code."""
     bindings: Counter[str] = Counter()
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
             bindings[node.id] += 1
         elif isinstance(node, ast.arg):
@@ -786,7 +842,7 @@ def _constant_rows(tree, names, seq):
             len(assigned) != 1
             or sum(
                 isinstance(n, ast.Name) and n.id == seq.id and isinstance(n.ctx, ast.Store)
-                for n in ast.walk(tree)
+                for n in _walk(tree)
             )
             != 1
         ):
@@ -960,7 +1016,7 @@ def _literal_invocations(tree, function, parents, evaluate=None):
         return []
     names = [a.arg for a in args.args]
     calls = []
-    for item in ast.walk(tree):
+    for item in _walk(tree):
         if item is function:
             continue
         if (
@@ -1051,7 +1107,7 @@ def _dependency_dict_targets(tree, fn, expr, parents, evaluate, index):
     if not _literal_invocations(tree, fn, parents):
         return set()
     found = set()
-    for call in ast.walk(tree):
+    for call in _walk(tree):
         if not (
             isinstance(call, ast.Call)
             and isinstance(call.func, ast.Name)
@@ -1171,7 +1227,11 @@ def _scoped_loader_targets(tree, function, location, parents, rel, index):
                 if isinstance(child, ast.AST):
                     setattr(result, key, fold(child))
                 elif isinstance(child, list):
-                    setattr(result, key, [fold(v) if isinstance(v, ast.AST) else v for v in child])
+                    setattr(
+                        result,
+                        key,
+                        [fold(v) if isinstance(v, ast.AST) else v for v in child],
+                    )
             return result
 
         expr = fold(location)
@@ -1291,10 +1351,10 @@ def _finite_import_targets(tree, node, helper, parents, roots, prepends, index):
         if (
             not variants
             and first.id.isupper()
-            and not any(isinstance(n, ast.arg) and n.arg == first.id for n in ast.walk(tree))
+            and not any(isinstance(n, ast.arg) and n.arg == first.id for n in _walk(tree))
             and sum(
                 isinstance(n, ast.Name) and n.id == first.id and isinstance(n.ctx, ast.Store)
-                for n in ast.walk(tree)
+                for n in _walk(tree)
             )
             == 1
         ):
@@ -1360,12 +1420,12 @@ def _module_location(expr, tree, roots, index):
         or (
             isinstance(n, (ast.ClassDef, ast.AsyncFunctionDef, ast.FunctionDef)) and n.name == local
         )
-        for n in ast.walk(tree)
+        for n in _walk(tree)
     ):
         return None
     bindings = [
         n
-        for n in ast.walk(tree)
+        for n in _walk(tree)
         if isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) == local
     ]
     if len(bindings) != 1:
@@ -1385,7 +1445,9 @@ def _module_location(expr, tree, roots, index):
     return None
 
 
-def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | None:
+def extract_test_dependencies(
+    rel: str, text: str, index: _RepoIndex, *, tree: ast.Module | None = None
+) -> dict | None:
     """Static test → repository-source relations of one Python test file.
 
     Edge kinds: ``import`` (module import resolved to a tracked file), ``source_read``
@@ -1395,13 +1457,15 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
     call passes a resolvable path). ``None`` for unparsable files or files without any
     relation — no claim either way.
     """
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
+    if tree is None:
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+    _index_module_tree(tree)
     test_dir = PurePosixPath(rel).parent
     parents: dict[ast.AST, ast.AST] = {}
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         for child in ast.iter_child_nodes(node):
             parents[child] = node
     edges: dict[tuple[str, str], int] = {}
@@ -1429,7 +1493,7 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
         return _resolve_path(parts, test_dir, index)
 
     # 1. Path expressions naming tracked paths (plain literals and maximal ``/`` chains).
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         holder = parents.get(node)
         if isinstance(node, ast.Constant):
             if isinstance(holder, ast.BinOp) or not isinstance(node.value, str):
@@ -1459,7 +1523,7 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
 
     # 2. Loader calls: resolve the path argument, or record the relation as unresolved.
     pending: list[tuple[ast.Call, ast.AST | None]] = []
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if not isinstance(node, ast.Call):
             continue
         name = _call_name(node)
@@ -1496,7 +1560,7 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
                             isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                             and n.name == name
                         )
-                        for n in ast.walk(tree)
+                        for n in _walk(tree)
                     )
                     and any(
                         isinstance(stmt, ast.ImportFrom)
@@ -1534,7 +1598,7 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
     # name, ROOT / rel_path)``) is resolved when *every* call of that helper in this file
     # passes a resolvable repository path; the helper's targets become ``loader`` edges.
     calls_by_name: dict[str, list[ast.Call]] = {}
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             calls_by_name.setdefault(node.func.id, []).append(node)
     path_from_file = (
@@ -1589,7 +1653,10 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
             for helper_call in helper_calls:
                 found = [
                     t
-                    for arg in [*helper_call.args, *(kw.value for kw in helper_call.keywords)]
+                    for arg in [
+                        *helper_call.args,
+                        *(kw.value for kw in helper_call.keywords),
+                    ]
                     if (t := resolve_expr(arg)) and t in index.files and t.endswith(".py")
                 ]
                 if not found:
@@ -1624,12 +1691,17 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
     #    names, its own directory and ancestors (the sys.path conventions used here), then
     #    the repository root. A non-literal ``import_module`` is an unresolved relation.
     import_roots = [PurePosixPath(d) for d in referenced_dirs]
-    roots = [*import_roots, test_dir, *[p for p in test_dir.parents if str(p) != "."], None]
+    roots = [
+        *import_roots,
+        test_dir,
+        *[p for p in test_dir.parents if str(p) != "."],
+        None,
+    ]
     # Collect explicit search paths only from direct statements, including
     # pytest fixtures in the same scope. Do not infer roots from a basename.
     prepends = []
     if path_from_file:
-        for stmt in ast.walk(tree):
+        for stmt in _walk(tree):
             if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
                 continue
             call = stmt.value
@@ -1664,7 +1736,7 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
                 ):
                     scope = parents[scope]
                 prepends.append((scope, stmt.lineno, directory))
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if isinstance(node, ast.Name) and node.id in _TREE_WIDE_MODULES:
             unbounded.add("subprocess")
         modules: list[tuple[str, list[str], int]] = []
@@ -2004,14 +2076,17 @@ def db_items(rel: str, text: str) -> list[str]:
     ]
 
 
-def _non_event_literals(text: str, *, test_module: bool = False) -> set[tuple[int, int]]:
+def _non_event_literals(
+    text: str, *, test_module: bool = False, tree: ast.Module | None = None
+) -> set[tuple[int, int]]:
     """Python source positions of schema declarations and diagnostic field labels."""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return set()
+    if tree is None:
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return set()
     positions = set()
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         # Exclude only the specific occurrence. A publish call may legitimately
         # use the same string elsewhere, even on the same line.
         if isinstance(node, ast.keyword) and node.arg == "required_capabilities":
@@ -2057,7 +2132,7 @@ def _non_event_literals(text: str, *, test_module: bool = False) -> set[tuple[in
     return positions
 
 
-def event_items(rel: str, text: str) -> list[str]:
+def event_items(rel: str, text: str, *, tree: ast.Module | None = None) -> list[str]:
     out = []
     ignored = None
     for m in SUBJECT_RE.finditer(text):
@@ -2083,7 +2158,7 @@ def event_items(rel: str, text: str) -> list[str]:
             line = text.count(chr(10), 0, m.start()) + 1
             if rel.endswith(".py"):
                 if ignored is None:
-                    ignored = _non_event_literals(text, test_module=is_test_module(rel))
+                    ignored = _non_event_literals(text, test_module=is_test_module(rel), tree=tree)
                 start = text.rfind(chr(10), 0, m.start()) + 1
                 column = len(text[start : m.start()].encode("utf-8"))
                 if (line, column) in ignored:
@@ -2092,14 +2167,124 @@ def event_items(rel: str, text: str) -> list[str]:
     return out
 
 
+class _LiteralVocabulary:
+    """Compiled literal search with exact independent substring counts.
+
+    Alternation tries prefer the longest literal at each start. All vocabulary
+    prefixes of that match are also occurrences; advance by one character to
+    retain overlapping starts for *different* terms. Each term then has its own
+    non-overlap boundary, exactly the behavior of ``str.count(term)``. No word
+    boundaries, token filters, or scoring rules are added.
+    """
+
+    def __init__(self, terms: set[str]):
+        self.terms = frozenset(terms)
+        trie: dict = {}
+        for term in sorted(terms):
+            if not term:
+                raise ValueError("empty literal vocabulary term")
+            node = trie
+            for char in term:
+                node = node.setdefault(char, {})
+            node[None] = {}
+
+        def pattern(node: dict) -> str:
+            branches = [
+                re.escape(char) + pattern(child) for char, child in node.items() if char is not None
+            ]
+            if None in node:
+                branches.append("")  # shorter literal after all its extensions
+            return (
+                "(?:" + "|".join(branches) + ")"
+                if len(branches) > 1
+                else (branches[0] if branches else "")
+            )
+
+        self.pattern = re.compile(pattern(trie) if terms else r"(?!)")
+        self.prefixes = {
+            term: tuple(term[:i] for i in range(1, len(term) + 1) if term[:i] in self.terms)
+            for term in self.terms
+        }
+
+    def matches(self, text: str):
+        search = self.pattern.search
+        pos = 0
+        while match := search(text, pos):
+            start = match.start()
+            yield start, self.prefixes[match.group()]
+            pos = start + 1
+
+    def counts(self, text: str) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        next_pos: dict[str, int] = {}
+        for start, terms in self.matches(text):
+            for term in terms:
+                if start >= next_pos.get(term, 0):
+                    counts[term] = counts.get(term, 0) + 1
+                    next_pos[term] = start + len(term)
+        return counts
+
+    def present(self, text: str) -> set[str]:
+        found: set[str] = set()
+        for _, terms in self.matches(text):
+            found.update(terms)
+        return found
+
+
+class _FileScoreCache:
+    """One file's immutable scoring input; never retains text across files."""
+
+    def __init__(
+        self,
+        hay: str,
+        raw_text: str,
+        *,
+        terms: _LiteralVocabulary | None = None,
+        ids: _LiteralVocabulary | None = None,
+    ):
+        self.hay = hay
+        self.raw_lower = raw_text.lower()
+        self.terms = terms
+        self.ids = ids
+        self.counts = terms.counts(hay) if terms is not None else {}
+        self.id_hits = ids.present(self.raw_lower) if ids is not None else set()
+        self.contexts: dict[tuple[str, ...], bool] = {}
+
+    def count(self, term: str) -> int:
+        if self.terms is not None and term in self.terms.terms:
+            return self.counts.get(term, 0)
+        if term not in self.counts:
+            self.counts[term] = self.hay.count(term)
+        return self.counts[term]
+
+    def explicit_id(self, cid: str) -> bool:
+        forms = cid.lower(), cid.lower().replace("-", "_")
+        if self.ids is not None and all(form in self.ids.terms for form in forms):
+            return any(form in self.id_hits for form in forms)
+        return any(form in self.raw_lower for form in forms)
+
+    def has_context(self, context: tuple[str, ...]) -> bool:
+        if context not in self.contexts:
+            self.contexts[context] = _has_context(self.hay, context)
+        return self.contexts[context]
+
+
 def score_blob(
-    cid: str, cap: dict, rel: str, hay_path: str, hay: str, raw_text: str
+    cid: str,
+    cap: dict,
+    rel: str,
+    hay_path: str,
+    hay: str,
+    raw_text: str,
+    *,
+    file_cache: _FileScoreCache | None = None,
 ) -> tuple[int, list[str]]:
     """Score one file against one capability.
 
     ``hay`` / ``raw_text`` are the file's *functional* text (see ``scoring_text``); each
     normalized term is weighted once (R1) and contextual terms need their context (R2).
     """
+    file_cache = file_cache if file_cache is not None else _FileScoreCache(hay, raw_text)
     hits = []
     score = 0
     terms = _scoring_terms(cid, cap.get("title", {}).get("en", ""))
@@ -2111,21 +2296,24 @@ def score_blob(
     # title repeated the alias and the same word was scored twice.
     saturation = 8 if len(terms) == 1 else 6
     for t, spellings in terms:
+        path_hit = t in hay_path
+        count = file_cache.count(t)
+        if not path_hit and not count:
+            continue
         if t in WORKFLOW_TERMS:
             if not rel.endswith(".py") or not rel.startswith(("services/", "tests/", "tests_v9/")):
                 continue
-            if not _has_context(hay, WORKFLOW_TERMS[t]):
+            if not file_cache.has_context(WORKFLOW_TERMS[t]):
                 continue
         context = CONTEXTUAL_TERMS.get(t)
-        if context and not _has_context(hay, context):
+        if context and not file_cache.has_context(context):
             continue
         label = spellings[0]
         hit = False
-        if t in hay_path:
+        if path_hit:
             score += 8
             hits.append(f"path:{label}")
             hit = True
-        count = hay.count(t)
         if count:
             score += min(saturation, 2 + count)
             hits.append(f"content:{label}")
@@ -2134,8 +2322,7 @@ def score_blob(
             hits.append("dedup:" + "=".join(spellings))
     # Direct capability ID references are authoritative static links — when they occur in
     # functional text, not in a comment or a test fixture row.
-    raw_lower = raw_text.lower()
-    if cid.lower() in raw_lower or cid.lower().replace("-", "_") in raw_lower:
+    if file_cache.explicit_id(cid):
         score += 20
         hits.append("explicit_id")
     return score, hits
@@ -2199,7 +2386,119 @@ def cap_evidence_dimensions(rec: dict, dedup) -> None:
         rec["evidence_truncated"] = truncated
 
 
-def build() -> dict:
+def _scanning_context(by_id: dict[str, dict]):
+    terms = _LiteralVocabulary(
+        {
+            term
+            for cid, cap in by_id.items()
+            for term, _ in _scoring_terms(cid, cap.get("title", {}).get("en", ""))
+        }
+    )
+    ids = _LiteralVocabulary(
+        {form for cid in by_id for form in (cid.lower(), cid.lower().replace("-", "_"))}
+    )
+    term_owners: dict[str, set[str]] = {}
+    id_owners: dict[str, set[str]] = {}
+    for cid, cap in by_id.items():
+        for term, _ in _scoring_terms(cid, cap.get("title", {}).get("en", "")):
+            term_owners.setdefault(term, set()).add(cid)
+        for form in (cid.lower(), cid.lower().replace("-", "_")):
+            id_owners.setdefault(form, set()).add(cid)
+    return terms, ids, term_owners, id_owners
+
+
+def _scan_one(p: Path, index: _RepoIndex, by_id: dict[str, dict], context):
+    terms, ids, term_owners, id_owners = context
+    rel = p.relative_to(ROOT).as_posix()
+    kind = classify(rel)
+    try:
+        text = p.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return rel, kind, None, None, [], [], [], []
+    tree = None
+    if rel.endswith(".py"):
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            pass  # Existing consumer-specific parse fallback is preserved.
+    relations = (
+        extract_test_dependencies(rel, text, index, tree=tree) if is_test_module(rel) else None
+    )
+    scored = []
+    reading = scoring_text(rel, text, kind, tree=tree)
+    file_cache = _FileScoreCache(reading.hay, reading.id_text, terms=terms, ids=ids)
+    candidates: set[str] = set()
+    for term in file_cache.counts.keys() | terms.present(reading.hay_path):
+        candidates.update(term_owners[term])
+    for form in file_cache.id_hits:
+        candidates.update(id_owners[form])
+    # A capability with neither a content/path term nor an explicit ID is
+    # necessarily scored zero. All other candidates still use score_blob,
+    # including its context checks, weights, tie-breaking and thresholds.
+    for cid in candidates:
+        score, hits = score_blob(
+            cid,
+            by_id[cid],
+            rel,
+            reading.hay_path,
+            reading.hay,
+            reading.id_text,
+            file_cache=file_cache,
+        )
+        if score >= 8:
+            scored.append((score, cid, hits))
+    scored.sort(reverse=True)
+    selected = [x for x in scored if x[0] >= max(8, scored[0][0] - 3)][:4] if scored else []
+    # Signals depend only on this file, not on the selected capability score.
+    implementation = bool(selected) and supplies_implementation_evidence(rel)
+    return (
+        rel,
+        kind,
+        reading.reading,
+        relations,
+        selected,
+        route_items(rel, text) if implementation else [],
+        db_items(rel, text) if implementation else [],
+        event_items(rel, text, tree=tree) if implementation else [],
+    )
+
+
+_worker_index = None
+_worker_caps = None
+_worker_context = None
+
+
+def _init_scan(root, index, caps):
+    global ROOT, _worker_index, _worker_caps, _worker_context
+    ROOT = root
+    _worker_index = index
+    _worker_caps = caps
+    _worker_context = _scanning_context(caps)
+
+
+def _scan_worker(path):
+    return _scan_one(path, _worker_index, _worker_caps, _worker_context)
+
+
+def _scan_files(files, index, caps, workers):
+    if workers == 1:
+        context = _scanning_context(caps)
+        yield from (_scan_one(p, index, caps, context) for p in files)
+        return
+    # Workers have independent file-local ASTs and caches. The parent preserves
+    # tracked-file order, is the sole reducer and output writer. Batches bound
+    # outstanding work and results; spawn avoids inheriting parent process state.
+    with ProcessPoolExecutor(
+        max_workers=workers,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=_init_scan,
+        initargs=(ROOT, index, caps),
+    ) as pool:
+        for i in range(0, len(files), 512):
+            yield from pool.map(_scan_worker, files[i : i + 512], chunksize=4)
+
+
+def build(*, workers: int = 1) -> dict:
     caps = load_registry()
     by_id = {c["id"]: c for c in caps}
     maps = {
@@ -2234,32 +2533,19 @@ def build() -> dict:
         bootstrap=bootstrap.read_text(encoding="utf-8") if bootstrap.is_file() else "",
     )
     files = list(iter_files())
-    for p in files:
-        rel = p.relative_to(ROOT).as_posix()
-        kind = classify(rel)
+    for rel, kind, reading, relations, selected, routes, tables, events in _scan_files(
+        files, index, by_id, workers
+    ):
         inventory[kind] += 1
-        try:
-            text = p.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
+        if reading is None:
             continue
-        if is_test_module(rel):
-            relations = extract_test_dependencies(rel, text, index)
-            if relations is not None:
-                test_dependencies.append(relations)
-        scored = []
-        reading = scoring_text(rel, text, kind)
-        readings[reading.reading] += 1
-        for cid, cap in by_id.items():
-            score, hits = score_blob(cid, cap, rel, reading.hay_path, reading.hay, reading.id_text)
-            if score >= 8:
-                scored.append((score, cid, hits))
-        scored.sort(reverse=True)
-        if not scored:
+        readings[reading] += 1
+        if relations is not None:
+            test_dependencies.append(relations)
+        if not selected:
             if kind in {"backend", "database", "web", "mobile", "tests"}:
                 unmapped.append({"path": rel, "kind": kind})
             continue
-        top = scored[0][0]
-        selected = [x for x in scored if x[0] >= max(8, top - 3)][:4]
         if len(selected) > 1:
             ambiguous.append(
                 {
@@ -2291,13 +2577,11 @@ def build() -> dict:
             # Routes, tables and events are implementation evidence: a plan, doc, evidence
             # file or CI gate that names a schema id or a route documents or checks it; it
             # does not implement it.
-            if not supplies_implementation_evidence(rel):
-                continue
-            for r in route_items(rel, text):
+            for r in routes:
                 target["routes"].append({"value": r, "score": score})
-            for d in db_items(rel, text):
+            for d in tables:
                 target["database"].append({"value": d, "score": score})
-            for e in event_items(rel, text):
+            for e in events:
                 target["events"].append({"value": e, "score": score})
 
     def dedup(items, key):
@@ -2308,7 +2592,10 @@ def build() -> dict:
                 best[k] = x
         return sorted(
             best.values(),
-            key=lambda x: (-x.get("score", 0), x.get(key) or x.get("path") or x.get("value")),
+            key=lambda x: (
+                -x.get("score", 0),
+                x.get(key) or x.get("path") or x.get("value"),
+            ),
         )
 
     mapped = 0
@@ -2328,7 +2615,15 @@ def build() -> dict:
         # authoritative mapped/unmapped state (see ``authoritative`` below).
         rec["coverage_dimensions"] = sum(
             bool(rec[k])
-            for k in ("backend", "routes", "database", "events", "web", "mobile", "tests")
+            for k in (
+                "backend",
+                "routes",
+                "database",
+                "events",
+                "web",
+                "mobile",
+                "tests",
+            )
         )
         rec["mapped"] = rec["coverage_dimensions"] > 0
         if rec["mapped"]:
@@ -2508,7 +2803,11 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
         return 2
-    data = build()
+    # Bound CLI workers by host affinity. Imported build() stays serial by default.
+    available = (
+        len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    )
+    data = build(workers=min(4, available))
     if a.check:
         if not check_outputs(data):
             print(

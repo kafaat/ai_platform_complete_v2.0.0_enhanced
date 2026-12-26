@@ -94,6 +94,8 @@ def python_edges(nodes: dict[str, dict]) -> list[dict]:
     for sid, node in nodes.items():
         for rel in node["paths"]:
             path_owner.append((ROOT / rel, sid))
+    targets = [(target, target.replace("-", "_")) for target in nodes]
+    targets = [(target, norm, norm.removesuffix("_service")) for target, norm in targets]
     edges = []
     seen = set()
     for base, src in path_owner:
@@ -108,7 +110,8 @@ def python_edges(nodes: dict[str, dict]) -> list[dict]:
             ):
                 continue
             try:
-                tree = ast.parse(py.read_text(encoding="utf-8", errors="ignore"))
+                text = py.read_text(encoding="utf-8", errors="ignore")
+                tree = ast.parse(text)
             except SyntaxError:
                 continue
             imports = []
@@ -117,28 +120,33 @@ def python_edges(nodes: dict[str, dict]) -> list[dict]:
                     imports.extend(a.name for a in n.names)
                 elif isinstance(n, ast.ImportFrom) and n.module:
                     imports.append(n.module)
-            text = py.read_text(encoding="utf-8", errors="ignore")
-            for target, _tnode in nodes.items():
+            # Record each part's contract origin. An import of shared.contracts.X
+            # is a schema edge for X, but its other parts can still be actual
+            # references to other targets, just as in the original per-target scan.
+            contract_domains = set()
+            part_origins = defaultdict(set)
+            for imp in imports:
+                parts = imp.split(".")
+                domain = (
+                    parts[2] if len(parts) >= 3 and parts[:2] == ["shared", "contracts"] else None
+                )
+                if domain is not None:
+                    contract_domains.add(domain)
+                for part in parts:
+                    part_origins[part.lower().replace("-", "_")].add(domain)
+            env_bases = {
+                m.group(1).lower().removesuffix("_service") for m in ENV_SERVICE_RE.finditer(text)
+            }
+            for target, target_norm, target_base in targets:
                 if target == src:
                     continue
-                target_norm = target.replace("-", "_")
-                target_base = target_norm.removesuffix("_service")
-                matched = False
-                contract = False
-                for imp in imports:
-                    # A domain in shared.contracts is a schema dependency. Continue
-                    # looking for actual imports and endpoints in the same file.
-                    if imp.split(".")[:3] == ["shared", "contracts", target_base]:
-                        contract = True
-                        continue
-                    parts = {part.lower().replace("-", "_") for part in imp.split(".")}
-                    if target_norm in parts or (target_base and target_base in parts):
-                        matched = True
-                        break
-                env_match = any(
-                    m.group(1).lower().removesuffix("_service") == target_base
-                    for m in ENV_SERVICE_RE.finditer(text)
-                )
+                contract = target_base in contract_domains
+                matched = any(origin != target_base for origin in part_origins.get(target_norm, ()))
+                if target_base and not matched:
+                    matched = any(
+                        origin != target_base for origin in part_origins.get(target_base, ())
+                    )
+                env_match = target_base in env_bases
                 if matched or env_match or contract:
                     kind = "code-reference" if matched or env_match else "shared-contract"
                     evidence = str(py.relative_to(ROOT))
