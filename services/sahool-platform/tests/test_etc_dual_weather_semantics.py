@@ -15,6 +15,7 @@ import pytest
 from api import weather_service_client
 from api.routers import etc_dual
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 pytestmark = pytest.mark.unit
 
@@ -228,3 +229,17 @@ async def test_manual_ndvi_has_no_owner_acquisition_date(monkeypatch):
         monkeypatch, freshness={"ndvi_mean": 0.6, "ndvi_date": date.today()}, ndvi=0.0
     )
     assert result["ndvi"] == {"source": "request", "used": 0.0, "date": None}
+
+
+@pytest.mark.parametrize(
+    "value", [True, False, "0.5", "NaN", "Inf", float("nan"), float("inf"), -1.001, 1.001]
+)
+def test_invalid_manual_ndvi_cannot_override_field_evidence(value):
+    with pytest.raises(ValidationError) as error:
+        etc_dual.EtcDualRequest(ndvi=value)
+    assert error.value.errors()[0]["loc"] == ("ndvi",)
+
+
+@pytest.mark.parametrize("value", [-1, 0, 0.5, 1, None])
+def test_manual_ndvi_accepts_numeric_boundaries_or_no_override(value):
+    assert etc_dual.EtcDualRequest(ndvi=value).ndvi == value

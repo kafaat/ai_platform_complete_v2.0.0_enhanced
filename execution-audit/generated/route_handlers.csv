@@ -559,7 +559,7 @@ sahool-platform,GET,/api/v1/equipment,list_equipment,services/sahool-platform/ap
 sahool-platform,POST,/api/v1/equipment/{equipment_id}/maintenance,log_maintenance,services/sahool-platform/api/routers/equipment.py,175
 sahool-platform,GET,/api/v1/equipment/{equipment_id}/maintenance,list_maintenance,services/sahool-platform/api/routers/equipment.py,312
 sahool-platform,POST,/api/v1/escalation/assess,escalation_assess,services/sahool-platform/api/routers/escalation.py,25
-sahool-platform,POST,/api/v1/fields/{field_id}/etc-dual,field_etc_dual,services/sahool-platform/api/routers/etc_dual.py,252
+sahool-platform,POST,/api/v1/fields/{field_id}/etc-dual,field_etc_dual,services/sahool-platform/api/routers/etc_dual.py,259
 sahool-platform,GET,/api/v1/events/{entity_type}/{entity_id},entity_events,services/sahool-platform/api/routers/events.py,31
 sahool-platform,POST,/api/v1/evidence/corroborate,evidence_corroborate,services/sahool-platform/api/routers/evidence.py,28
 sahool-platform,GET,/api/v1/evidence/map,evidence_map_endpoint,services/sahool-platform/api/routers/evidence_map.py,118
@@ -584,7 +584,7 @@ sahool-platform,GET,/api/v1/farms,list_farms,services/sahool-platform/api/router
 sahool-platform,GET,/api/v1/farms/{farm_id}/fields,list_farm_fields,services/sahool-platform/api/routers/farms.py,140
 sahool-platform,GET,/api/v1/features,get_features,services/sahool-platform/api/routers/features.py,60
 sahool-platform,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,services/sahool-platform/api/routers/field_ai_context.py,604
-sahool-platform,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,services/sahool-platform/api/routers/field_completeness.py,55
+sahool-platform,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,services/sahool-platform/api/routers/field_completeness.py,56
 sahool-platform,POST,/api/v1/field-intelligence/analyze,field_intelligence_analyze,services/sahool-platform/api/routers/field_intelligence.py,533
 sahool-platform,GET,/api/v1/field-intelligence/analyze/jobs/{job_id},field_intelligence_analyze_job_status,services/sahool-platform/api/routers/field_intelligence.py,593
 sahool-platform,POST,/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel,field_intelligence_analyze_job_cancel,services/sahool-platform/api/routers/field_intelligence.py,603

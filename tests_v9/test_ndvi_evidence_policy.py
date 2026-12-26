@@ -107,3 +107,85 @@ def test_resolve_field_state_has_no_ndvi_value_param():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+@pytest.mark.parametrize("age", [-1, 0, 14, 15, None])
+def test_decision_and_projection_use_same_observation_window(age):
+    from datetime import date, timedelta
+
+    from api.evidence_policy import current_ndvi
+
+    today = date(2026, 12, 26)
+    observed = None if age is None else today - timedelta(days=age)
+    expected = age in (0, 14)
+    assert (current_ndvi(0.0, observed, today) == 0.0) is expected
+    scene = dict(_FULL, ndvi_age_days=age, max_age_days=90)
+    result = classify_ndvi_evidence(ndvi_mean=0.0, **scene)
+    assert (result["role"] == EVIDENCE_DECISION_BLOCKING) is expected
+
+
+@pytest.mark.parametrize("mean", [True, -1.01, 1.01, float("nan"), float("inf"), "0.5"])
+def test_unusable_mean_is_never_an_observation(mean):
+    result = classify_ndvi_evidence(ndvi_mean=mean, **_FULL)
+    assert result["role"] == EVIDENCE_INFORMATIONAL
+    assert result["ndvi_mean"] is None
+
+
+@pytest.mark.parametrize("cloud", [None, False, -1, float("nan"), "0"])
+def test_unknown_or_invalid_cloud_cannot_promote_evidence(cloud):
+    result = classify_ndvi_evidence(ndvi_mean=0.5, **dict(_FULL, cloud_pct=cloud))
+    assert result["role"] == EVIDENCE_SUPPORTING
+
+
+@pytest.mark.parametrize("value", [False, True, 1.01, -1.01, float("nan"), float("inf"), "0.5"])
+def test_invalid_mean_cannot_be_used_as_evidence(value):
+    result = classify_ndvi_evidence(ndvi_mean=value, **_FULL)
+    assert result["role"] == EVIDENCE_INFORMATIONAL
+    assert result["ndvi_mean"] is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"cloud_pct": None},
+        {"cloud_pct": -1},
+        {"cloud_pct": False},
+        {"ndvi_age_days": None},
+        {"ndvi_age_days": -1},
+        {"ndvi_age_days": True},
+        {"locally_calibrated": "false"},
+        {"scl_valid": 0},
+        {"crop": " "},
+        {"crop": True},
+        {"planting_date": "2026-02-31"},
+    ],
+)
+def test_incomplete_or_invalid_metadata_cannot_escalate(change):
+    assert classify_ndvi_evidence(ndvi_mean=0, **(_FULL | change))["role"] == EVIDENCE_SUPPORTING
+
+
+@pytest.mark.parametrize("mean", [-1, 0, 1])
+def test_valid_measurement_boundaries_are_inclusive(mean):
+    metadata = _FULL | {"cloud_pct": 20, "ndvi_age_days": 14}
+    assert classify_ndvi_evidence(ndvi_mean=mean, **metadata)["role"] == EVIDENCE_DECISION_BLOCKING
+
+
+@pytest.mark.parametrize("zone", ["Etc/GMT-14", "Etc/GMT+12"])
+def test_ndvi_uses_utc_day_in_every_server_timezone(monkeypatch, zone):
+    import time
+    from datetime import UTC, datetime, timedelta
+
+    from api.evidence_policy import current_ndvi
+
+    try:
+        with monkeypatch.context() as environment:
+            environment.setenv("TZ", zone)
+            time.tzset()
+            today = datetime.now(UTC).date()
+            assert current_ndvi(0.4, today) == 0.4
+            assert current_ndvi(0.4, today - timedelta(days=14)) == 0.4
+            assert current_ndvi(0.4, today - timedelta(days=15)) is None
+            assert current_ndvi(0.4, today + timedelta(days=1)) is None
+            assert current_ndvi(0.4, today + timedelta(days=1), allow_clock_skew=True) == 0.4
+    finally:
+        time.tzset()

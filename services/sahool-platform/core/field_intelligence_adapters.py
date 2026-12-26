@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import math
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 
 from api.raster_service_client import (
     get_field_terrain_sync,
     get_indices_sync,
     get_provider_status_sync,
 )
+
+from shared.observation_time import current_index_age
 
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
@@ -306,6 +308,98 @@ def soil_adapter(req) -> dict | None:
     return soil_signal_from_profile(profile)
 
 
+_INDICES = ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi")
+_RADAR = ("rvi", "sar")  # radar sees through cloud
+_FUSED_OPTICAL = ("ndvi", "ndre", "ndsi", "ndwi")  # what ``fuse_health`` weighs against it
+_LOWEST = dict.fromkeys(("ndvi", "ndre", "ndsi", "ndwi", "bsi"), -1.0) | {"rvi": 0.0}
+
+
+def _is_number(value: object, low: float, high: float) -> bool:
+    """A finite number within the limits; NaN is within none, nor is one too large to compute with."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return math.isfinite(value) and low <= value <= high
+    except OverflowError:
+        return False
+
+
+def _own(evidence: object, index: str) -> dict:
+    """What raster says of this index's own image; anything but an object says nothing."""
+    item = evidence.get(index) if isinstance(evidence, dict) else None
+    return item if isinstance(item, dict) else {}
+
+
+def _approved(index: str, value: object, evidence: dict) -> bool:
+    """raster approved this very image, measured its share of the field, and the mean can be one.
+
+    How large the share must be is judged by the state, which names it in its refusal.
+    """
+    return (
+        evidence.get("sufficient") is True
+        and _is_number(evidence.get("field_valid_pixel_ratio"), 0, 1)
+        and _is_number(value, _LOWEST.get(index, -math.inf), 1 if index in _LOWEST else math.inf)
+    )
+
+
+def _index_observation(evidence: dict) -> dict:
+    """When this index's own image was taken and how much of the field it shows.
+
+    The answer's own ``observed_at`` is that of its first index: the others may be weeks older.
+    An index whose day is unknown, ahead or older than the platform's limit is not current, nor one
+    whose day and instant are not of one image: they may lie a time zone apart, not more.
+    """
+    day = evidence.get("observed_at")
+    instant = evidence.get("acquisition_datetime") or evidence.get("captured_at")
+    taken = _instant(day)
+    # A day alone has no hour to be ahead of; ``current_index_age`` says how far ahead it may be.
+    at = _instant(instant)
+    now = datetime.now(UTC)
+    ahead = any(t is not None and t > now for t in (at, taken))
+    apart = taken and at and abs((at.date() - taken.date()).days) > 1
+    return {
+        "observed_at": (instant if at else day) if taken else None,
+        "field_coverage": evidence.get("field_valid_pixel_ratio"),
+        "current": not (ahead or apart)
+        and taken is not None
+        and all(current_index_age((now.date() - t.date()).days) for t in (taken, at or taken)),
+    }
+
+
+def _instant(value: object) -> datetime | None:
+    """A day or a timestamp in UTC; one without a zone is raster's own, already in UTC."""
+    try:
+        read = datetime.fromisoformat(value)
+        return read.astimezone(UTC) if read.tzinfo else read.replace(tzinfo=UTC)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
+    """The cloud over the images that are used, and what is known of the cloudiest of them.
+
+    ``cloud_pct`` of the answer is the highest of every optical image, also of one that is weeks
+    old, was withheld or is never fused. Such an image must not move today's weight to the radar.
+    Only where no optical image is fused does a recent one say how cloudy it is.
+    """
+    from core.agronomic_state_engine import MIN_FIELD_COVERAGE
+
+    fused = [
+        k
+        for k in _FUSED_OPTICAL
+        if seen.get(k, {}).get("current") is True
+        and seen[k]["field_coverage"] >= MIN_FIELD_COVERAGE
+    ]
+    clouds = []
+    for index in fused or [k for k in evidence if k not in _RADAR and k not in seen]:
+        item = _own(evidence, index)
+        if not _is_number(item.get("cloud_pct"), 0, 100):
+            continue  # not measured, or not a share: today's cloud stays unknown
+        if (own := _index_observation(item))["current"]:
+            clouds.append((item["cloud_pct"], own))
+    return max(clouds, key=lambda row: row[0]) if clouds else None
+
+
 def sensing_adapter(req) -> dict | None:
     """يجلب مؤشّرات الاستشعار → {ndvi, ndre, ...}. None عند التعذّر.
 
@@ -317,42 +411,45 @@ def sensing_adapter(req) -> dict | None:
     data = get_indices_sync(
         req.field_id, tenant_id=str(tenant_id), lat=req.lat, lon=req.lon, timeout_s=HTTP_TIMEOUT
     )
-    if not data:
+    if not isinstance(data, dict) or not data or data.get("real_data", True) is not True:
         return None
+    # تمرير المؤشّرات المتاحة فقط (الغائب يُعلَن في المايسترو)
     from core.agronomic_state_engine import MIN_FIELD_COVERAGE
 
-    # A legacy aggregate date or share must never vouch for a radar image. Keep
-    # legacy optical responses readable while rolling out per-index evidence.
-    evidence = data.get("evidence")
     out = {}
-    if isinstance(evidence, dict):
-        out["index_evidence"] = evidence
-    for k in ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"):
-        if data.get(k) is None:
-            continue
-        if k == "rvi" or "evidence" in data:
-            item = evidence.get(k) if isinstance(evidence, dict) else None
-            if not isinstance(item, dict) or item.get("sufficient") is not True:
+    for k in _INDICES:
+        if k == "rvi":
+            radar = _own(data.get("evidence"), k)
+            if (
+                radar.get("sufficient") is not True
+                or not radar.get("observed_at")
+                or not _is_number(radar.get("field_valid_pixel_ratio"), MIN_FIELD_COVERAGE, 1)
+            ):
                 continue
-            share = item.get("field_valid_pixel_ratio")
-            if type(share) not in (int, float) or not MIN_FIELD_COVERAGE <= share <= 1:
-                continue
-            if k == "rvi" and not item.get("observed_at"):
-                continue
-        out[k] = data[k]
+        if data.get(k) is not None:
+            out[k] = data[k]
     out["resolution_m"] = data.get("resolution_m", 10.0)
     # Coverage of the field polygon by the presented values (raster ``field_valid_pixel_ratio``);
     # None when not measured. The grid-cell ``field_coverage`` counts the bounding box, so it
     # is not a field coverage for non-rectangular fields and is not used to gate signals.
     out["field_coverage"] = data.get("field_valid_pixel_ratio")
     out["observed_at"] = data.get("observed_at")
-    # غطاء السحب — يُمرَّر ليُفعّل تحويل الوزن للرادار في fuse_health. Caller-supplied
-    # ``cloud_cover`` first, else the cloud percentage measured on the field layers.
-    cloud = data.get("cloud_cover")
-    if cloud is None:
-        cloud = data.get("cloud_pct")
-    if cloud is not None:
-        out["cloud_cover"] = cloud
+    evidence = data.get("evidence") or {}
+    evidence = evidence if isinstance(evidence, dict) else {"": evidence}  # says nothing of any
+    out["index_observations"] = {
+        k: (seen := _index_observation(_own(evidence, k)))
+        | {"current": seen["current"] and _approved(k, out[k], _own(evidence, k))}
+        for k in _INDICES
+        if k in out
+    }
+    if not evidence:
+        cloud = data.get("cloud_cover")
+        if cloud is None:
+            cloud = data.get("cloud_pct")
+        if _is_number(cloud, 0, 100):
+            out["cloud_cover"] = cloud
+    elif measured := _measured_cloud(evidence, out["index_observations"]):
+        out["cloud_cover"], out["index_observations"]["cloud_cover"] = measured
     if data.get("evidence_sufficient") is False:
         # raster withheld low-quality / low-coverage values; keep why, never the values.
         out["evidence_insufficient_reasons"] = list(data.get("evidence_insufficient_reasons") or [])

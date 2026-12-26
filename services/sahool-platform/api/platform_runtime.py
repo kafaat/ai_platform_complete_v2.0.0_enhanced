@@ -803,7 +803,7 @@ async def _read_alert_policy(conn):
 # counts: a new image that is refused leaves the older mean in its place.
 _CURRENT_NDVI = (
     f"CASE WHEN last_ndvi_date BETWEEN CURRENT_DATE - {int(DEFAULT_MAX_NDVI_AGE_DAYS)}"
-    " AND CURRENT_DATE + 1"
+    " AND CURRENT_DATE AND last_ndvi_mean BETWEEN -1 AND 1"
     " THEN last_ndvi_mean END AS ndvi"
 )
 

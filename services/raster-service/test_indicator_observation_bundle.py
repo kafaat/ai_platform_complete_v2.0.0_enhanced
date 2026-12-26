@@ -271,3 +271,19 @@ def test_radar_needs_no_cloud_mask():
     seen = CLEAR | {"cloud_pct": None, "qa_mask_version": None}
     assert assess_layer(seen | {"index": "rvi"})["sufficient"] is True
     assert assess_layer(seen | {"index": "ndvi"})["sufficient"] is False
+
+
+@pytest.mark.parametrize(
+    ("taken", "day", "instant"),
+    [
+        ("2026-12-26T00:15:00+03:00", "2026-12-25", "2026-12-25T21:15:00+00:00"),
+        ("2026-12-26", "2026-12-26", None),
+        ("not-a-date", None, None),
+        (None, None, None),
+    ],
+)
+def test_the_evidence_of_an_index_names_its_own_day(taken, day, instant):
+    from raster_indices_evidence import assess_layer
+
+    evidence = assess_layer(CLEAR | {"index": "ndvi", "acquisition_date": taken})
+    assert (evidence["observed_at"], evidence["acquisition_datetime"]) == (day, instant)

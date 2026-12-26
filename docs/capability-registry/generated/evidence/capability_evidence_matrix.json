@@ -10731,6 +10731,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_field_intelligence_cloud.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_ndvi_enrichment.py",
           "signal": "pytest.mark.unit"
         },
@@ -10752,11 +10757,6 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_fvc.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_imagery_batch_wait_before_read.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10885,11 +10885,11 @@
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",
+        "tests_v9/test_field_intelligence_cloud.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_field_state_projection.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_fvc.py",
-        "tests_v9/test_imagery_batch_wait_before_read.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
         "tests_v9/test_ndvi_evidence_policy.py",

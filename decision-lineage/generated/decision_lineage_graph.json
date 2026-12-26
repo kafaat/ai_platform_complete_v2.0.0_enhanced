@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1060,
+      "evidence_count": 1062,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -355,6 +355,7 @@
         "services/raster-service/test_change_detection_grid.py",
         "services/raster-service/test_cloud_mask_strategies.py",
         "services/raster-service/test_clp_encoding_contract.py",
+        "services/raster-service/test_drone_inspection_gate.py",
         "services/raster-service/test_eo_season.py",
         "services/raster-service/test_field_change_alignment.py",
         "services/raster-service/test_field_product_ownership_pg.py",
@@ -729,6 +730,7 @@
         "services/sahool-platform/tests/test_eo_quality_gating.py",
         "services/sahool-platform/tests/test_eo_stage_mismatch.py",
         "services/sahool-platform/tests/test_equipment_intelligence_wiring.py",
+        "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
         "services/sahool-platform/tests/test_event_catalog_completeness.py",
         "services/sahool-platform/tests/test_evidence_class.py",
         "services/sahool-platform/tests/test_evidence_graph.py",
@@ -4123,7 +4125,7 @@
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_energy_microgrid_capability.py"
       ],
-      "source_evidence_count": 1060,
+      "source_evidence_count": 1062,
       "target_evidence_count": 679,
       "static_supported": true,
       "runtime_verified": false
@@ -4685,5 +4687,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b540934c1ee71c7eca7a5dbc546d1f8a1e8b9e45d831edbadc2819f6aef6b710"
+  "content_sha256": "e5be09315a99aacd8d28be8256341b4c0a0d767ea56844cb2c42cd77d352be7f"
 }

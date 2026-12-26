@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from raster_available_dates import utc_day, utc_instant
 from raster_cloud_mask_strategies import cloud_is_unmasked
 
 MIN_QUALITY_SCORE = 0.55
@@ -25,15 +26,21 @@ RADAR_INDICES = frozenset({"rvi", "sar"})  # radar sees through cloud
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
-def _quality(payload: dict[str, Any]) -> float | None:
-    score = _number(payload.get("quality_score"))
-    return score if score is not None else _number(payload.get("confidence"))
+def quality_score(payload: dict[str, Any]) -> float | None:
+    """Only an absent native score permits fallback to confidence."""
+    score = payload.get("quality_score")
+    return _number(score if score is not None else payload.get("confidence"))
 
 
-def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
+def refusal_reasons(
+    payload: dict[str, Any], mask: str | None, *, provenance: dict[str, Any] | None = None
+) -> list[str]:
     """Why an image may be shown but not approved as a measurement of its field.
 
     The owner's rule: cloud must be accounted for, by a known mask or a reported share of zero, and
@@ -47,13 +54,22 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
     coverage = payload.get("field_coverage")
     share = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
     reasons = []
-    quality = _quality(payload)
-    if quality is not None and quality < MIN_QUALITY_SCORE:
+    quality = quality_score(payload)
+    supplied = payload.get("quality_score") is not None or payload.get("confidence") is not None
+    if supplied and (quality is None or not 0 <= quality <= 1):
+        reasons.append("quality_score_invalid")
+    elif quality is not None and quality < MIN_QUALITY_SCORE:
         reasons.append("quality_score_below_minimum")
+    if payload.get("quality_gate_passed", True) is not True:
+        reasons.append("upstream_quality_gate_failed")
+    if payload.get("real_data", True) is not True:
+        reasons.append("not_real_data")
     # Drone imagery has no native QA mask. A numeric zero is not a recorded inspection.
     if any(
-        str(payload.get(key) or "").strip().lower().replace("-", "_")
+        str(record.get(key) or "").strip().lower().replace("-", "_")
         in {"drone", "drone_orthomosaic"}
+        for record in (payload, payload.get("provenance"), provenance)
+        if isinstance(record, dict)
         for key in ("source_format", "satellite", "source", "provider")
     ):
         reasons.append("drone_inspection_unverified")
@@ -79,15 +95,23 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     """
     coverage = layer.get("field_coverage")
     field_ratio = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
-    quality = _quality(layer)
+    quality = quality_score(layer)
     reasons: list[str] = []
     # A worker's own copy may name a mask that was asked for and never applied.
     masked = layer.get("cloud_mask_applied") is True
     reasons += refusal_reasons(layer, layer.get("qa_mask_version") if masked else None)
     if layer.get("successor_unreadable"):
         reasons.append("successor_unreadable")
+    acquired = layer.get("acquisition_date")
+    try:
+        instant = utc_instant(acquired)
+        day = utc_day(acquired)
+    except OverflowError:
+        instant = day = None
     return {
         "sufficient": not reasons,
+        "observed_at": day,
+        "acquisition_datetime": instant.isoformat() if instant else None,
         "reasons": reasons,
         "quality_score": quality,
         "min_quality_score": MIN_QUALITY_SCORE,

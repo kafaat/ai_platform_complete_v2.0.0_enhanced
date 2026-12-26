@@ -17,7 +17,9 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
+
+from shared.observation_time import DEFAULT_MAX_NDVI_AGE_DAYS, current_index_age, valid_index_mean
 
 # أدوار الدليل (مجموعة مغلقة).
 EVIDENCE_INFORMATIONAL = "informational"
@@ -26,7 +28,6 @@ EVIDENCE_DECISION_BLOCKING = "decision_blocking"
 
 # عتبات جودة المشهد الافتراضيّة لاعتماد NDVI حاجباً (قابلة للضبط عند الاستدعاء).
 DEFAULT_MAX_CLOUD_PCT = 20.0
-DEFAULT_MAX_NDVI_AGE_DAYS = 14.0
 
 
 def current_ndvi(
@@ -34,19 +35,18 @@ def current_ndvi(
     observed_on: date | None,
     today: date | None = None,
     *,
-    allow_clock_skew: bool = True,
+    allow_clock_skew: bool = False,
 ) -> float | None:
     """The stored mean while it still speaks for the crop of today, else ``None``: an undated one
-    does not, nor one dated ahead (a day of clock difference apart). The age limit is that of the stress alert (``platform_runtime._CURRENT_NDVI``)."""
+    does not, nor one dated ahead by default. The age limit is that of the stress alert (``platform_runtime._CURRENT_NDVI``)."""
     if (
-        type(mean) not in (int, float)
-        or not -1 <= mean <= 1
+        not valid_index_mean(mean)
         or not isinstance(observed_on, date)
         or isinstance(observed_on, datetime)
     ):
         return None
-    age = ((today or date.today()) - observed_on).days
-    return mean if (-1 if allow_clock_skew else 0) <= age <= DEFAULT_MAX_NDVI_AGE_DAYS else None
+    age = ((today or datetime.now(UTC).date()) - observed_on).days
+    return mean if current_index_age(age) or (allow_clock_skew and age == -1) else None
 
 
 def classify_ndvi_evidence(
@@ -68,7 +68,7 @@ def classify_ndvi_evidence(
     **ثابت السلامة:** لا يُرجِع ``decision_blocking`` أبداً ما لم تكن
     ``locally_calibrated=True`` **و** سياق المحصول كامل **و** جودة المشهد مقبولة.
     """
-    if ndvi_mean is None:
+    if not valid_index_mean(ndvi_mean):
         return {
             "role": EVIDENCE_INFORMATIONAL,
             "confidence": 0.0,
@@ -79,14 +79,28 @@ def classify_ndvi_evidence(
 
     # جودة المشهد: غيوم تحت العتبة + ليس بايتاً + SCL غير مرفوض.
     quality_ok = (
-        (cloud_pct is None or float(cloud_pct) <= max_cloud_pct)
-        and (ndvi_age_days is None or float(ndvi_age_days) <= max_age_days)
-        and (scl_valid is not False)
+        type(cloud_pct) in (int, float)
+        and 0 <= cloud_pct <= 100
+        and cloud_pct <= max_cloud_pct
+        and current_index_age(ndvi_age_days)
+        and ndvi_age_days <= max_age_days
+        and (scl_valid is None or scl_valid is True)
     )
     # سياق زراعيّ كامل (لا عتبة عالميّة — العتبة تعتمد المحصول/الطور).
-    context_ok = bool(crop) and bool(growth_stage) and bool(planting_date)
+    if isinstance(planting_date, str):
+        try:
+            planting_date = date.fromisoformat(planting_date)
+        except ValueError:
+            planting_date = None
+    context_ok = (
+        isinstance(crop, str)
+        and bool(crop.strip())
+        and isinstance(growth_stage, str)
+        and bool(growth_stage.strip())
+        and isinstance(planting_date, date)
+    )
 
-    if locally_calibrated and context_ok and quality_ok:
+    if locally_calibrated is True and context_ok and quality_ok:
         return {
             "role": EVIDENCE_DECISION_BLOCKING,
             "confidence": 0.85,
@@ -100,7 +114,7 @@ def classify_ndvi_evidence(
 
     # الافتراضيّ: داعم لا حاجب — يُبيّن السبب الناقص بصدق.
     missing: list[str] = []
-    if not locally_calibrated:
+    if locally_calibrated is not True:
         missing.append("معايرة محليّة")
     if not context_ok:
         missing.append("سياق محصول كامل (محصول/طور/تاريخ زراعة)")

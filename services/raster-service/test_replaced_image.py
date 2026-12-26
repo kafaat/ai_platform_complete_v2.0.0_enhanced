@@ -170,7 +170,7 @@ async def undecided(field):
     assert exc.value.status_code == 503
 
 
-async def unconfirmed(field, mean):
+async def unconfirmed(field, mean, reasons):
     """The store cannot be asked, and this worker holds an image of DAY: it is for looking at."""
     await undecided(field)
     for day in (DAY, "latest"):
@@ -178,7 +178,7 @@ async def unconfirmed(field, mean):
         assert shown["stats"]["mean"] == pytest.approx(mean) and shown["real_data"] is True
         assert shown["image_unconfirmed"] is True
         assert shown["indicator_product"]["quality_gate_passed"] is False
-        assert shown["indicator_product"]["quality_gate_reasons"] == ["image_unconfirmed"]
+        assert shown["indicator_product"]["quality_gate_reasons"] == reasons
     point = await pixel(field)
     assert (point["value"], point["quality_reason"]) == (pytest.approx(mean), "image_unconfirmed")
     described = await fields.field_tilejson(field, index="ndvi", date=DAY, v=None)
@@ -469,7 +469,13 @@ def test_with_no_version_left_to_read_the_day_is_named_unreadable(store, how, ea
 
 
 @pytest.mark.parametrize("producer", ["legacy", "signed", "another"])
-def test_an_image_the_store_cannot_confirm_is_shown_and_never_decided_on(store, producer):
+@pytest.mark.parametrize(
+    ("score", "reasons"),
+    [(0.99, ["image_unconfirmed"]), (99.0, ["quality_score_invalid", "image_unconfirmed"])],
+)
+def test_an_image_the_store_cannot_confirm_is_shown_and_never_decided_on(
+    store, producer, score, reasons
+):
     """It may have been withdrawn since: this worker has not heard, and cannot ask."""
 
     async def run():
@@ -482,16 +488,29 @@ def test_an_image_the_store_cannot_confirm_is_shown_and_never_decided_on(store, 
         kind = "another/1" if producer == "another" else None
         store(field, DAY, 0.4, "first", signed=producer == "signed", algorithm=kind)
         await healthy(field, 0.4)
-        made_here(field)
+        made_here(field, quality_score=score)
         for _ in (1, 2):
             store.down.append(True)
-            await unconfirmed(field, 0.4)
+            await unconfirmed(field, 0.4, reasons)
             store.down.clear()
-            await confirmed_again(field, 0.4)
+            if producer == "another" and score > 1:
+                # The non-native path keeps the maker's metadata for the same file.
+                # Reconfirming identity cannot repair an invalid quality score.
+                for day in (DAY, "latest"):
+                    shown = await grid(field, day)
+                    assert "image_unconfirmed" not in shown
+                    assert shown["indicator_product"]["quality_gate_reasons"] == [
+                        "quality_score_invalid"
+                    ]
+                    await refusal(
+                        prescription(field, day), 424, "RASTER_PRODUCT_NOT_DECISION_ELIGIBLE"
+                    )
+            else:
+                await confirmed_again(field, 0.4)
         # Withdrawn elsewhere, then the outage: the case the refusal is for.
         store.withdraw(field, DAY)
         store.down.append(True)
-        await unconfirmed(field, 0.4)
+        await unconfirmed(field, 0.4, reasons)
         store.down.clear()
         await withdrawn(field)
 

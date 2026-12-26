@@ -42,7 +42,8 @@ async def _ndvi_present(conn, field_id: str) -> bool:
         async with conn.transaction():  # SAVEPOINT
             val = await conn.fetchval(
                 "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id = $1"
-                " AND last_ndvi_date BETWEEN CURRENT_DATE - $2::int AND CURRENT_DATE + 1",
+                " AND last_ndvi_date BETWEEN CURRENT_DATE - $2::int AND CURRENT_DATE"
+                " AND last_ndvi_mean BETWEEN -1 AND 1",
                 field_id,
                 DEFAULT_MAX_NDVI_AGE_DAYS,
             )
