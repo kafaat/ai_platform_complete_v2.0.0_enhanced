@@ -36,8 +36,9 @@ These are not moved in P2 because they are larger domain seams or require a
 raster-service summary endpoint first:
 
 - `api/imagery_automation.py`: background scene search/processing trigger.
-- `api/routers/regional_bulletin.py`: transitional read of `zonal_stats` until a
-  raster-service regional NDVI summary endpoint exists.
+- `api/routers/regional_bulletin.py`: reads the approved current NDVI the platform keeps in
+  `imagery_automation_fields`; its comparison with history waits for a raster-service regional
+  NDVI summary endpoint.
 - field intelligence/AI context aggregation: read-only consumers that need their
   own follow-up cleanup once the field card contracts are stabilized.
 
