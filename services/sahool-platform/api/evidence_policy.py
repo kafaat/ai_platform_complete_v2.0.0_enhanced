@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 # أدوار الدليل (مجموعة مغلقة).
 EVIDENCE_INFORMATIONAL = "informational"
@@ -33,10 +33,11 @@ def current_ndvi(
     mean: float | None, observed_on: date | None, today: date | None = None
 ) -> float | None:
     """The stored mean while it still speaks for the crop of today, else ``None``: an undated one
-    does not, nor one dated ahead (a day of clock difference apart). The age limit is that of the stress alert (``platform_runtime._CURRENT_NDVI``)."""
+    does not, nor one dated ahead (a day of clock difference apart). The age limit is that of the
+    stress alert (``platform_runtime._CURRENT_NDVI``). Images are dated in UTC, and so is today."""
     if mean is None or observed_on is None:
         return None
-    age = ((today or date.today()) - observed_on).days
+    age = ((today or datetime.now(UTC).date()) - observed_on).days
     return mean if -1 <= age <= DEFAULT_MAX_NDVI_AGE_DAYS else None
 
 
@@ -70,8 +71,11 @@ def classify_ndvi_evidence(
 
     # جودة المشهد: غيوم تحت العتبة + ليس بايتاً + SCL غير مرفوض.
     quality_ok = (
-        (cloud_pct is None or float(cloud_pct) <= max_cloud_pct)
-        and (ndvi_age_days is None or float(ndvi_age_days) <= max_age_days)
+        # Neither a cloud share nor a scene mask: an unreported sky is not a clear one.
+        (scl_valid is True if cloud_pct is None else 0 <= float(cloud_pct) <= max_cloud_pct)
+        # As in ``current_ndvi``: an undated image proves nothing of today, nor one dated ahead.
+        and ndvi_age_days is not None
+        and -1 <= float(ndvi_age_days) <= max_age_days
         and (scl_valid is not False)
     )
     # سياق زراعيّ كامل (لا عتبة عالميّة — العتبة تعتمد المحصول/الطور).

@@ -1110,11 +1110,11 @@ jobs:
             run_group services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py
             run_group services/ai_agronomist/test_ai_field_memory_v49.py services/ai_agronomist/test_ai_outcome_loop.py
             run_group services/auth/tests/test_router_decomposition_guard.py
-            run_group services/decision-service/tests/test_correlation_http_projection.py services/decision-service/tests/test_decision_provenance_integrity.py services/decision-service/tests/test_eligibility_assessment_policy.py services/decision-service/tests/test_execution_plan_boundary_normalisation.py services/decision-service/tests/test_manual_irrigation_source_binding.py services/decision-service/tests/test_automatic_irrigation_source_binding.py services/decision-service/tests/test_migration_runner_readonly.py services/decision-service/tests/test_outcome_reconcile.py services/decision-service/tests/test_specialist_review_separation.py services/decision-service/tests/test_tenant_boundary_migration_static.py services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py services/decision-service/tests/test_tenant_binding_force_rls.py services/decision-service/tests/test_advice_receipt_gate.py
+            run_group services/decision-service/tests/test_correlation_http_projection.py services/decision-service/tests/test_decision_provenance_integrity.py services/decision-service/tests/test_eligibility_assessment_policy.py services/decision-service/tests/test_execution_plan_boundary_normalisation.py services/decision-service/tests/test_manual_irrigation_source_binding.py services/decision-service/tests/test_automatic_irrigation_source_binding.py services/decision-service/tests/test_migration_runner_readonly.py services/decision-service/tests/test_outcome_reconcile.py services/decision-service/tests/test_specialist_review_separation.py services/decision-service/tests/test_tenant_boundary_migration_static.py services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py services/decision-service/tests/test_tenant_binding_force_rls.py services/decision-service/tests/test_advice_receipt_gate.py services/decision-service/tests/test_signed_advice_replay.py services/decision-service/tests/test_advice_decision_owner_guards.py
             # edge-inference: عقود AI-02/AI-03 (المصادقة قبل التحقّق · إيقاف مهمّة المزامنة)؛ كانت
             # تُشغَّل في `runtime-real-smoke.yml` وحدها وهي ليست فحصاً مطلوباً ⇒ تحمرّ ولا تحجب.
             run_group services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py services/edge-inference/tests/test_entrypoint_validation_lifecycle.py services/edge-inference/tests/test_model_artifact_gate_endpoints.py
-            run_group services/field-management-service/tests/test_field_management_service_contract.py services/field-management-service/tests/test_field_task_routes_unit.py services/field-management-service/tests/test_scouting_tasks_unit.py
+            run_group services/field-management-service/tests/test_field_management_service_contract.py services/field-management-service/tests/test_field_task_routes_unit.py services/field-management-service/tests/test_scouting_tasks_unit.py services/field-management-service/tests/test_advice_domain_owner_guards.py
             run_group services/field-segmentation/test_exg_preprocess.py services/field-segmentation/test_segmentation.py
             run_group services/guardrails-engine/test_guardrails_router_decomposition_guard.py
             run_group services/indicators-service/tests/test_indicators_service_honest_boundary.py services/indicators-service/tests/test_indicators_service_static_route_smoke.py services/indicators-service/tests/test_observation_runtime.py services/indicators-service/tests/test_observation_timeline.py services/indicators-service/tests/test_observation_store.py services/indicators-service/tests/test_observation_drain.py
@@ -2868,6 +2868,11 @@ jobs:
       - name: service-token guard middleware
         working-directory: services/decision-service
         run: pytest tests/test_service_token_guard.py -q -p no:cacheprovider
+      # ADR-0055: the writes that keep no advice receipt (review approval, execution plan, the
+      # outcomes) refuse a body that cites advice before they write. HTTP, no DB.
+      - name: advice citations refused where no receipt is kept
+        working-directory: services/decision-service
+        run: pytest tests/test_advice_decision_owner_guards.py -q -p no:cacheprovider
       # LOOP_TABLES drift (no phantom table) + WebSocket auth guard (no WS route bypasses the
       # service-token middleware). Static, no DB.
       - name: loop-tables + websocket governance guards
@@ -3032,6 +3037,7 @@ jobs:
           pytest -q -p no:cacheprovider
           tests/test_execution_outcome_receipt_gate.py
           tests/test_execution_request_plan_binding.py
+          tests/test_signed_advice_replay.py
           tests/test_automatic_irrigation_source_binding.py
           tests/test_model_promotion_guardrail_direction.py
       # AC-9→terminal lineage static contracts (pure token checks, no DB).

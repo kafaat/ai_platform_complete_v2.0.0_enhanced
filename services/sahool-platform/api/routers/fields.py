@@ -48,6 +48,7 @@ from api.api_models import (
     WalkPlanRequest,
     YieldEstimateRequest,
     ZoningRequest,
+    refuse_unbound_advice,
 )
 from api.command_store import CommandStore
 from api.farm_scope import ON_VISIBLE_ROTATION
@@ -63,8 +64,7 @@ from api.field_context import (
 )
 from api.field_geometry_save_guard import sanitize_boundary_metadata, validate_boundary_for_save
 
-# نماذج/مساعدات الحقل نُقِلت إلى api.field_models (تفكيك B1 — نقل عنقوديّ) وتُستورَد
-# من هناك مباشرةً؛ معالِج الحفظ _persist_field يُعرَّف محليّاً أدناه (مستهلِكه الوحيد).
+# نماذج الحقل في api.field_models؛ معالِج الحفظ _persist_field محليّ أدناه (مستهلِكه الوحيد).
 from api.field_models import (
     _FIELD_DETAIL_SELECT,
     ActivityLifecycleSummary,
@@ -2818,6 +2818,7 @@ async def create_activity(
     """
     import uuid as _uuid
 
+    await refuse_unbound_advice(body, unless=body.transition in ("cancel", "skip"))
     if body.is_lifecycle:
         response.status_code = 200
         return await agg.activity_lifecycle_command(field_id, body, idem, user)
@@ -2833,7 +2834,6 @@ async def create_activity(
     try:
         json.dumps(req.details or {})  # تحقّق مبكّر؛ الإدراج بعد بوّابة PHI
     except (TypeError, ValueError) as e:
-        # محتوى details غير قابل للتسلسل ⇒ خطأ إدخال صريح (422) لا 500/503.
         raise HTTPException(
             status_code=422, detail="تفاصيل العمليّة غير قابلة للتسلسل (JSON)"
         ) from e

@@ -1102,7 +1102,9 @@ async def test_rain_nobody_recorded_is_named_beside_the_anchor(row, unknown):
         start = f"calibrated_start:57.0:10.2:{trace['observation_id']}@{trace['calibration_id']}:"
         start += trace["day_notes"][0].split(":", 4)[4]
         assert datetime.fromisoformat(start.split(":", 4)[4]) == _at("18:00")
-        assert trace["day_notes"] == [start] + ["calibrated_day_rain_unknown"] * unknown
+        assert trace["day_notes"][0] == start
+        assert trace["day_notes"][1].startswith("calibrated_revision:v1:")
+        assert trace["day_notes"][2:] == ["calibrated_day_rain_unknown"] * unknown
 
 
 async def test_a_failed_read_keeps_the_start_and_what_it_said_of_the_rain(monkeypatch):
@@ -1127,7 +1129,7 @@ async def test_a_failed_read_keeps_the_start_and_what_it_said_of_the_rain(monkey
         dr, trace = await live.prior()
         assert (dr, trace["uncertainty_mm"]) == (57.0, 10.2)
         assert trace["day_notes"] == [
-            first["day_notes"][0],
+            *first["day_notes"][:2],
             "calibrated_sensor_not_checked:sensor_read_failed:RuntimeError",
             "calibrated_day_rain_unknown",
         ]
@@ -1150,7 +1152,8 @@ async def test_a_start_is_kept_when_the_water_of_the_day_before_cannot_be_read(m
         )
         dr, trace = await live.prior()
         assert (dr, trace["reason"]) == (57.0, "stored_start_kept")
-        assert trace["day_notes"][1:] == [
+        assert trace["day_notes"][:2] == first["day_notes"][:2]
+        assert trace["day_notes"][2:] == [
             "calibrated_sensor_not_checked:sensor_read_failed:DivisionByZeroError",
             "calibrated_day_rain_unknown",
         ]
@@ -1336,3 +1339,104 @@ async def test_a_field_without_a_calibration_says_nothing_about_the_sensor():
         )
         dr, trace = await live.prior()
         assert (dr, trace["reason"], trace["day_notes"]) == (None, "no_calibration", [])
+
+
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        ("coefficients", "calibration_revision_changed"),
+        ("revoked", "calibration_not_approved"),
+        ("raw", "observation_revision_changed"),
+        ("unchanged", None),
+    ],
+)
+async def test_historical_anchor_revalidates_exact_owner_revision(change, reason):
+    async with _Measured() as live:
+        dr, trace = await live.prior()
+        assert dr == 57.0
+        row = {
+            "ledger_date": LEDGER_DAY,
+            "decision": "auto:prior_depletion_from_calibrated_sensor;"
+            + ";".join(trace["day_notes"]),
+        }
+        if change == "coefficients":
+            await live.admin.execute(
+                "UPDATE soil_regional_calibrations SET payload = jsonb_set(payload, '{slope}', '1.1') WHERE tenant_id=$1 AND field_id=$2",
+                live.tenant,
+                live.field,
+            )
+        elif change == "revoked":
+            await live.admin.execute(
+                "UPDATE soil_regional_calibrations SET status='draft' WHERE tenant_id=$1 AND field_id=$2",
+                live.tenant,
+                live.field,
+            )
+        elif change == "raw":
+            await live.admin.execute(
+                "UPDATE soil_observations SET value_json='26'::jsonb WHERE tenant_id=$1::uuid AND field_id=$2",
+                live.tenant,
+                live.field,
+            )
+
+        async def reconcile(conn):
+            return await _module().withdrawn_anchors(
+                conn, tenant_id=live.tenant, field_id=live.field, ledger_tz=TZ, rows=[row]
+            )
+
+        result = await live.as_app(reconcile)
+        assert result[LEDGER_DAY].why == reason
+        assert not result[LEDGER_DAY].unread
+        start = _module().measured_start(row)
+        assert start.calibration_id == trace["calibration_id"]
+        assert len(start.calibration_revision) == len(start.observation_revision) == 64
+
+
+async def test_historical_anchor_without_revision_is_not_retroactively_verified():
+    async with _Measured() as live:
+        dr, trace = await live.prior()
+        assert dr == 57.0
+        row = {
+            "ledger_date": LEDGER_DAY,
+            "decision": "auto:prior_depletion_from_calibrated_sensor;" + trace["day_notes"][0],
+        }
+
+        async def reconcile(conn):
+            return await _module().withdrawn_anchors(
+                conn, tenant_id=live.tenant, field_id=live.field, ledger_tz=TZ, rows=[row]
+            )
+
+        result = await live.as_app(reconcile)
+        assert result[LEDGER_DAY].unread and result[LEDGER_DAY].why is None
+
+
+async def test_failed_historical_water_owner_read_is_not_a_verified_anchor(monkeypatch):
+    """... and does not keep the anchor of the next day from being looked at."""
+    async with _Measured() as live:
+        dr, trace = await live.prior()
+        assert dr == 57.0
+        row = {
+            "ledger_date": LEDGER_DAY,
+            "decision": "auto:prior_depletion_from_calibrated_sensor;"
+            + ";".join(trace["day_notes"]),
+        }
+        fails = f"1 / (CASE WHEN $3::date = '{LEDGER_DAY}' THEN 0 ELSE 1 END)"
+        monkeypatch.setattr(
+            _module(),
+            "YESTERDAY_BOOKED_WATER_SQL",
+            f"WITH asked AS MATERIALIZED ({_module().YESTERDAY_BOOKED_WATER_SQL.strip()})"
+            f" SELECT asked.* FROM (SELECT {fails} AS one) q LEFT JOIN asked ON one = 1",
+        )
+        # The next day names a calibration that is not there, which only a look at it can say.
+        after = {
+            "ledger_date": LEDGER_DAY + timedelta(days=1),
+            "decision": row["decision"].replace(trace["calibration_id"], "smc_gone"),
+        }
+
+        async def reconcile(conn):
+            return await _module().withdrawn_anchors(
+                conn, tenant_id=live.tenant, field_id=live.field, ledger_tz=TZ, rows=[row, after]
+            )
+
+        result = await live.as_app(reconcile)
+        assert result[LEDGER_DAY].unread and result[LEDGER_DAY].why is None
+        assert result[after["ledger_date"]].why is not None, result

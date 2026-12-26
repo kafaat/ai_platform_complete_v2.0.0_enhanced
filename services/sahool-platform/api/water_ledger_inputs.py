@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -292,6 +293,7 @@ def rain_reconcile_start(
 #: text, so they are percent-encoded: no ``:``, ``;`` or ``@`` of their own reaches the note. A
 #: note from before 2026-12-26 has no ``@<calibration id>``.
 CALIBRATED_START_NOTE = "calibrated_start"
+CALIBRATED_REVISION_NOTE = "calibrated_revision"
 #: ``calibrated_sensor_not_used:<reason>[:<detail>][:<run>]`` on a day that could not anchor.
 CALIBRATED_NOT_USED_NOTE = "calibrated_sensor_not_used"
 #: ``calibrated_sensor_anchor_withdrawn:<mm it had>:<reason>[:<run>]``.
@@ -309,6 +311,8 @@ class MeasuredStart:
     observed_at: datetime
     observation_id: str
     calibration_id: str = ""  # "": not recorded
+    calibration_revision: str | None = None
+    observation_revision: str | None = None
 
     def note(self) -> str:
         evidence = "@".join(
@@ -318,6 +322,15 @@ class MeasuredStart:
             f"{CALIBRATED_START_NOTE}:{self.depletion_mm}:{self.uncertainty_mm}"
             f":{evidence}:{self.observed_at.isoformat()}"
         )
+
+    def evidence_notes(self) -> list[str]:
+        notes = [self.note()]
+        if self.calibration_id and self.calibration_revision and self.observation_revision:
+            notes.append(
+                f"{CALIBRATED_REVISION_NOTE}:v1:{quote(self.calibration_id, safe='')}:"
+                f"{self.calibration_revision}:{self.observation_revision}"
+            )
+        return notes
 
 
 def measured_start(row) -> MeasuredStart | None:
@@ -351,7 +364,19 @@ def measured_start(row) -> MeasuredStart | None:
                 and start.observation_id
                 and start.note() == note
             ):
-                return start
+                revisions = [n for n in notes if n.partition(":")[0] == CALIBRATED_REVISION_NOTE]
+                if len(revisions) != 1:
+                    return start
+                parts = revisions[0].split(":")
+                if (
+                    len(parts) != 5
+                    or parts[1] != "v1"
+                    or not start.calibration_id
+                    or parts[2] != quote(start.calibration_id, safe="")
+                    or not all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in parts[3:])
+                ):
+                    return start
+                return replace(start, calibration_revision=parts[3], observation_revision=parts[4])
     return None
 
 
@@ -374,7 +399,8 @@ def _is_anchor_note(note: str) -> bool:
     return (
         note in {CALIBRATED_ANCHOR_NOTE, CALIBRATED_RAIN_UNKNOWN_NOTE, _DISAGREES_NOTE}
         or note.startswith("irrigation_response_")
-        or note.partition(":")[0] in {CALIBRATED_START_NOTE, CALIBRATED_NOT_CHECKED_NOTE}
+        or note.partition(":")[0]
+        in {CALIBRATED_START_NOTE, CALIBRATED_REVISION_NOTE, CALIBRATED_NOT_CHECKED_NOTE}
     )
 
 
@@ -410,7 +436,7 @@ def _rain_unknown(day_before) -> bool:
 
 def _anchor_notes(start: MeasuredStart, day_before, taw_mm: float) -> list[str]:
     """The notes of a day anchored on ``start``, against the day before as it is stored now."""
-    notes = [CALIBRATED_ANCHOR_NOTE, start.note()]
+    notes = [CALIBRATED_ANCHOR_NOTE, *start.evidence_notes()]
     if _rain_unknown(day_before):
         notes.append(CALIBRATED_RAIN_UNKNOWN_NOTE)
     if day_before is not None:
@@ -737,6 +763,19 @@ def rebuild_rain_chain(
         if anchor is not None:
             if not unread:
                 current = _without_not_checked(row)
+            elif found is not None and not why:
+                notes = ledger_notes_from_decision(row["decision"]) or []
+                if not start_not_checked(notes):
+                    reason = (
+                        "calibration_revision_unrecorded"
+                        if not anchor.calibration_revision
+                        else "calibration_revision_unread"
+                    )
+                    current = {
+                        **dict(row),
+                        "decision": "auto:"
+                        + ";".join([*notes, _reason(CALIBRATED_NOT_CHECKED_NOTE, reason)]),
+                    }
             why = why or rain_refusal(day_before)
             archived = observed.get(day - timedelta(days=1))
             if (
@@ -1656,7 +1695,12 @@ async def _start_refusal(conn, day, start: MeasuredStart, read=_read) -> Withdra
             if rows is _UNREAD:
                 not_read = True
             else:
-                why = _calibration_gone(start, reading, _calibrations(rows))
+                records = _calibrations(rows)
+                why = _calibration_gone(start, reading, records)
+                if not why:
+                    revision_why, revision_unread = _revision_refusal(start, reading, records)
+                    why = revision_why
+                    not_read = not_read or revision_unread
     return Withdrawal(why, window.unbooked, not_read)
 
 
@@ -1715,7 +1759,7 @@ async def _start_kept(conn, day, failure: str) -> tuple[float | None, dict]:
         return _not_used(failure, gone=_gone(row))
     if why:
         return _not_used(failure, gone=_gone(row, why))
-    notes = [start.note(), _reason(CALIBRATED_NOT_CHECKED_NOTE, failure)]
+    notes = [*start.evidence_notes(), _reason(CALIBRATED_NOT_CHECKED_NOTE, failure)]
     if _rain_unknown(water):
         notes.append(CALIBRATED_RAIN_UNKNOWN_NOTE)
     return start.depletion_mm, {
@@ -1745,6 +1789,53 @@ def _numbers(reading: dict) -> dict:
     }
 
 
+def _revision(value: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        ).encode()
+    ).hexdigest()
+
+
+def _calibration_revision(record: dict) -> str:
+    return _revision(
+        {key: record[key] for key in ("calibration_id", "product_type", "status", "payload")}
+    )
+
+
+def _observation_revision(reading: dict) -> str:
+    at = _when(reading["observed_at"])
+    values = {
+        key: reading[key]
+        for key in (
+            "observation_id",
+            "source_id",
+            "unit",
+            "quality_status",
+            "value",
+            "depth_from_cm",
+            "depth_to_cm",
+        )
+    }
+    return _revision({**values, "observed_at": at.astimezone(UTC).isoformat()})
+
+
+def _revision_refusal(start, reading, records) -> tuple[str | None, bool]:
+    """Never infer historical revision identity from a current row alone."""
+    if not start.calibration_revision or not start.observation_revision:
+        return None, True
+    record = next((r for r in records if r["calibration_id"] == start.calibration_id), None)
+    if record is None:
+        return "calibration_revision_missing", False
+    if _calibration_revision(record) != start.calibration_revision:
+        return "calibration_revision_changed", False
+    if not reading or reading.get("unread"):
+        return None, True
+    if _observation_revision(_numbers(reading)) != start.observation_revision:
+        return "observation_revision_changed", False
+    return None, False
+
+
 async def _calibrated_sensor_prior(conn, day, zone):
     rows = await conn.fetch(SENSOR_CALIBRATIONS_SQL, *day[:2], PRODUCT_TYPE)
     if not rows:
@@ -1758,17 +1849,22 @@ async def _calibrated_sensor_prior(conn, day, zone):
     reading, why_not = await _sensor_reading(conn, day, window)
     if reading is None:
         return _not_used(why_not)
-    prior, trace = calibrated_prior_depletion(_numbers(reading), _calibrations(rows), zone)
+    normalized = _numbers(reading)
+    records = _calibrations(rows)
+    prior, trace = calibrated_prior_depletion(normalized, records, zone)
     if prior is None:
         return _not_used(trace["reason"])
+    record = next(r for r in records if r["calibration_id"] == trace["calibration_id"])
     start = MeasuredStart(
         prior,
         trace["uncertainty_mm"],
         reading["observed_at"],
         reading["observation_id"],
         trace["calibration_id"],
+        _calibration_revision(record),
+        _observation_revision(normalized),
     )
-    trace["day_notes"] = [start.note()]
+    trace["day_notes"] = start.evidence_notes()
     if _rain_unknown(water):
         trace["day_notes"].append(CALIBRATED_RAIN_UNKNOWN_NOTE)
     return prior, trace
@@ -1798,21 +1894,28 @@ async def withdrawn_anchors(
         if (start := measured_start(row))
         or (_gone(row) and _STALE_CHAIN_NOTE not in row["decision"].split(";"))
     ]
-    if not asked:
-        return out
-    for read in (_read, _read_or):
-        try:
-            async with conn.transaction():
-                for ledger_date, start in asked:
-                    day = (tenant_id, field_id, ledger_date, ledger_tz)
+    for ledger_date, start in asked:
+        # A failed owner read is not a successful historical check. Isolate each day
+        # so a missing table or malformed revision cannot hide the later anchors.
+        out[ledger_date] = Withdrawal(None, unread=True)
+        day = (tenant_id, field_id, ledger_date, ledger_tz)
+        for read in (_read, _read_or):
+            try:
+                async with conn.transaction():
                     if start is not None:
-                        out[ledger_date] = await _start_refusal(conn, day, start, read)
+                        result = await _start_refusal(conn, day, start, read)
                     else:
                         window, _water = await _anchor_window(conn, day, read)
-                        out[ledger_date] = Withdrawal(None, window.unbooked)
-            return out
-        except Exception as exc:  # noqa: BLE001 — the measured starts stay as they are
-            _log.warning("calibrated anchors not checked for %s: %s", field_id, type(exc).__name__)
+                        result = Withdrawal(None, window.unbooked, window.unread)
+                out[ledger_date] = result
+                break
+            except Exception as exc:  # noqa: BLE001 — keep unread, not verified
+                _log.warning(
+                    "calibrated anchor not checked for %s on %s: %s",
+                    field_id,
+                    ledger_date,
+                    type(exc).__name__,
+                )
     return out
 
 

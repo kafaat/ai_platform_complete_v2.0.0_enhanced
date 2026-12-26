@@ -90,7 +90,9 @@ Measured on `main` (c7701008):
    never turned into text), and there is no recursion. A body deeper than 100 levels, with more
    than 20,000 values, or with more than 500,000 characters of text (after folding) is refused
    with `body_too_large_to_check`, whether or not it cites advice, because an unfinished search
-   proves nothing. A route that searched the body and bound the receipt marks its payload
+   proves nothing. A number cites nothing unless it stands under a key that names a receipt, so
+   numbers, and lists of them such as a polygon's points, have their own bound of 1,000,000. The
+   bytes of a photo sent as a base64 data URI are not text either. A route that searched the body and bound the receipt marks its payload
    (`AdviceChecked`), and the client does not search it or look it up again.
 5. **The owner resolves the receipt before anything is stored.** `bind_advice_payload` runs in
    each route that writes a platform table, before the write, and the bound (stamped) value is
@@ -229,12 +231,22 @@ Measured on `main` (c7701008):
     200, and decision-service refuses the copy sent to it: 422 when only the readers have the key,
     503 when only the platform signs. The copy is then missing there. A platform that has the
     public key without the private one refuses before it stores anything.
+  - **A signed body has one identity.** With the public key set, a decision or a dispatch that named
+    no id gets one from the signed body itself, so a retry finds the stored row whatever its
+    `Idempotency-Key` says, and a direct write under another id is refused
+    (`receipt_decision_id_mismatch`). A stored signed dispatch is not written again: a replay
+    answers with the state it has reached. A retry signed again with another key, while keys are
+    being changed, answers 409 and writes nothing: the row under that id is the stored one.
+    **This version must run before the keys are set.** A signed row written by an older version has a random id, and a retry of it would be a second row.
+    No environment has the keys, so no such row exists and nothing looks for one.
   - **The stamp is sealed to one body.** When a decision or a dispatch command leaves for
     decision-service the platform signs the stamp again with the SHA-256 of the whole body
     (`body_sha256`). decision-service, once it has the public key, refuses a stamp that is not
     sealed or that is sealed for another body: a holder of the service token cannot move a stamp
-    to another decision. The platform itself still may cite one receipt in two decisions on a
-    field. **This version is deployed while the keys are off**, the platform first. With the keys
+    to another decision. The record it is about to store must also be the one that was sealed: a
+    value changed inside decision-service after the body arrived is refused the same way, and only
+    the move of a typed provenance into the decision value is expected. The platform itself still
+    may cite one receipt in two decisions on a field. **This version is deployed while the keys are off**, the platform first. With the keys
     already set neither order works: a new decision-service refuses the older platform's unsealed
     stamp (`receipt_sealed_for_another_body`), an older one refuses the sealed stamp
     (`receipt_signature_invalid`).
@@ -245,7 +257,21 @@ Measured on `main` (c7701008):
     From then on a decision whose advice it signed takes none of the steps listed below.
   - **Age:** with `ADVICE_RECEIPT_MAX_AGE_SECONDS` set, the signature is required and advice older
     than the limit is refused, both when it is recorded and at each later step. An unreadable limit
-    answers 503. The value is the owner's to choose.
+    answers 503. The value is the owner's to choose. It is one number, or a list by kind of
+    operation (`irrigation=86400,soil=172800,pesticides=172800,other=604800`; the kinds are the
+    specialties of ADR-0052, `other` is the general limit). The kind is read from the type of the
+    decision, or from the operation it declares when its type is general. Where a record names two
+    kinds, the shorter limit holds; where it names none, or one that the policy does not know, the
+    shortest of the list. (decision-service files a decision sent without a type as
+    `recommendation`, which is general.) The advisor's own approve and resume name no operation, so
+    the shortest holds there. From the plan on, what is being done counts as well: advice behind a
+    general decision is held to the age of irrigation when the plan is an irrigation or the command
+    opens water, and to the shortest age when the policy does not know the plan's operation. A plan
+    to stop adds no limit of its own when it is named `stop_irrigation`, `stop`, `close`,
+    `close_valve` or `off`; under another name it is held like any plan. A task whose command is
+    not a CLOSE is held to the age of irrigation. A device's CLOSE is asked nothing. Give a list only once
+    all three services run a version that reads it: an older one answers 503 to it. The numbers
+    above are an example: the owner has approved none yet.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
@@ -262,6 +288,54 @@ Measured on `main` (c7701008):
   adapter had already claimed is answered with no time left, so that it gets its receipt and opens
   nothing. A verifier without its keys answers 503, to a repeated claim as well. The platform's
   notification queue (`dispatch_decisions` to a message for a person) does not ask again.
-  Domain-owner writes that do not check a citation yet are listed in gap
-  `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`.
+- A write that keeps no receipt refuses a body that cites advice, even one with a verified
+  receipt: `422 ADVICE_AUDIT_RECEIPT_REQUIRED`, reason `advice_requires_governed_decision`
+  (`refuse_unbound_advice`). Advice becomes an irrigation schedule, an open valve, a task, an
+  activity, a prescription, an outcome or a day of the water ledger only through a governed
+  decision, or without the citation. The ledger is in the list because the next proposal to
+  irrigate is computed from the balance a person states there, and it carries no citation.
+  **Two records of what was done are not in it:** an operation of the farm's book
+  (`POST /api/v1/farm-ledger/operations`), whose completed irrigation is projected to the day of
+  the ledger, and the as-applied record of a manual irrigation. Water that reached the field is
+  booked whatever the note beside it cites: refusing it would hide real consumption.
+- These, and no others, are never asked, and what they cite is dropped or kept as plain text, as
+  before: a valve state `closed`; an execution request to `equipment`, written exactly so, that
+  names a command and whose every command is one of `close`, `close_valve`, `off`, `stop` and
+  `stop_irrigation` (`closes_a_device`, the rule the item above uses); a task `cancelled`; an
+  activity `cancel` or `skip`; a rejected review or pest escalation; an inspection sent back; a dry
+  run of the two weather writes, which saves nothing. The
+  five names are the only stop vocabulary there is: `SAFE_DIRECTION_COMMANDS`, which the actuator
+  turns into a CLOSE. A command by another name (`emergency_stop`, `shut_off`) is no stop to the
+  actuator either, and nothing in the repository sends one. It is asked, and so is a person's task
+  and a request that names no command: refused if it cites advice, and goes on without.
+- Every execution plan is asked, one named `stop_irrigation` too: it carries no command, so its
+  name does not say what will be done under it, and it moves no valve itself. One stop is held up
+  by this: a new plan to stop whose own body cites advice. It is sent again without the citation.
+  The name does bind what follows: under a plan whose operation is one of the five,
+  decision-service refuses an opening with 409 `closing_plan_opens_nothing`, a device's or one a
+  person is told to do. Of a person's task only `command` or `cmd` is read: one that says it in
+  another field or in its title is stored and moves no valve, and one that names a command
+  outside the five (`inspect`, `shut_off`) is refused as an opening would be.
+- A rejected pest escalation that cites advice is recorded as a rejection of what it names, without
+  the fields that cite, so that a later approval of the same workflow does not carry them on.
+- These writes had no bound before, so theirs is wider: 200,000 values, 5,000,000 characters and
+  1,000,000 numbers. `POST /api/v1/sync` has that bound once for the whole batch: what one direct
+  request may cost. One operation takes at most half of what is left, so a large one does not cost
+  the small ones after it their place. Only the operation that cites advice, or that is over the
+  bound, is refused; it is named with its own reason and not queued. `body_too_large_to_check`: no
+  batch would take it (nested too deeply, or over the share of the first operation of a batch).
+  `batch_too_large_to_check`: what the batch had left did not hold it, so it is sent again alone.
+  A skip or a cancel is always kept.
+- The check runs on the loop that also serves a valve close, and pauses for a millisecond about
+  every 2,048 values or 262,144 characters of text, counted across all the operations of a batch.
+  A thread would hold the same GIL. Measured over HTTP on a shared machine, the slowest close
+  beside one request at a bound: 50 operations of 199,000 strings, 9.1 s before and 0.46 s now, of which 0.4 to 0.5 s is reading 70 MB of JSON (the same
+  with the check left out); a direct request, 72 to 368 ms before and 10 to 99 ms now on a quiet
+  machine. On a busy one single closes took up to 232 ms, and up to 217 ms with the check left
+  out: that is the reading of the body and the machine, not the check. 198 operations of 1,000
+  strings, each less than one turn: 237 to 258 ms while each operation counted for itself, 9 to
+  14 ms with one count for the batch (12 to 16 ms with the check left out). The check itself
+  takes up to 1 s of the large request's own time.
+- The routes this covers, and the domain writes that still do not check, are listed in gap
+  `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`, with the citations the scan does not see.
 - `events` is append-only. The live test uses fresh tenants and does not delete events.

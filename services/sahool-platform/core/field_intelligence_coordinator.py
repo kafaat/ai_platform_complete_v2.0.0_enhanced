@@ -85,6 +85,12 @@ def collect_signals(
     return result
 
 
+def _own_image(sensing: dict, name: str) -> dict:
+    """بيانات صورة هذا المؤشّر. مصدرٌ يعلن صور مؤشّراته ولا يذكر هذا: يومُه مجهول، لا يومُ غيره."""
+    images = sensing.get("index_observations")
+    return sensing if images is None else images.get(name) or {"current": False}
+
+
 # ── الطبقة ٢: Normalizers — تحويل كلّ مصدر لـSignalInput موحّد ──
 def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
     """يطبّع المصادر الخام لإشارات موحّدة (NormalizedSignal من المراجعة).
@@ -101,28 +107,32 @@ def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
     # rvi = مؤشّر الغطاء الراداري ([0,1]) — يُدمج كـSAR (مقاومة السحاب)
     for idx in ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"):
         if idx in sensing and sensing[idx] is not None:
+            # كلّ مؤشّر بتاريخ صورته وتغطيتها (المحوّل الحيّ)؛ وإلّا فبيانات المصدر المحقون.
+            own = _own_image(sensing, idx)
             signals.append(
                 SignalInput(
                     source=idx,
                     value=sensing[idx],
                     confidence="medium",
-                    observed_at=sensing.get("observed_at"),
+                    observed_at=own.get("observed_at"),
                     spatial_resolution_m=sensing.get("resolution_m", 10.0),
-                    field_coverage=sensing.get("field_coverage"),
+                    field_coverage=own.get("field_coverage"),
+                    current=own.get("current", True),
                 )
             )
 
     # غطاء السحب → إشارة منفصلة (لا تدخل الدمج الطيفي، لكنّها تُفعّل تحويل الوزن
     # إلى SAR في fuse_health). كانت مفقودة ⇒ cloud دائماً 0 في المسار الحيّ.
     if sensing.get("cloud_cover") is not None:
+        own = _own_image(sensing, "cloud_cover")
         signals.append(
             SignalInput(
                 source="cloud_cover",
                 value=sensing["cloud_cover"],
                 confidence="high",
-                observed_at=sensing.get("observed_at"),
+                observed_at=own.get("observed_at"),
                 spatial_resolution_m=sensing.get("resolution_m", 10.0),
-                field_coverage=sensing.get("field_coverage"),
+                field_coverage=own.get("field_coverage"),
             )
         )
 

@@ -311,6 +311,7 @@ jobs:
             tests/architecture/test_runtime_contract_generator.py \
             tests/architecture/test_decision_lineage_graph.py \
             tests/architecture/test_execution_dependency_audit.py \
+            tests/architecture/test_execution_audit_streaming.py \
             tests/architecture/test_duplicate_definition_guard.py \
             tests/architecture/test_router_reachability_guard.py \
             tests/architecture/test_route_conflict_guard.py \

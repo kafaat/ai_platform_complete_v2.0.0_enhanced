@@ -232,7 +232,7 @@ async def bind_advice_payload(
     from fastapi import HTTPException
 
     from api.routers.internal_service import bind_advice_receipt
-    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY, AdviceReceiptRefused, check_advice_age
 
     carrier = payload.get(carrier_key)
     beside = {**{k: v for k, v in payload.items() if k != carrier_key}, "beside": beside}
@@ -252,6 +252,8 @@ async def bind_advice_payload(
             field_id=payload.get("field_id"),
             beside=beside,
         )
+        if bound is not carrier:
+            check_advice_age(bound[RECEIPT_KEY], carrier, beside)
     except AdviceReceiptRefused as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
     return payload if bound is carrier else {**payload, carrier_key: bound}

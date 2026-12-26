@@ -30,9 +30,12 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from fastapi import Header, HTTPException
+
+from shared.ai import advice_audit_receipt as advice_receipt
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +197,22 @@ async def _farm_scope_applies(conn) -> bool:
         return True
     logger.warning("%s is on but v287 is not applied: farm scope stays off", FARM_SCOPE_FLAG)
     return False
+
+
+async def refuse_unbound_advice(
+    body: Any, *, producer: str | None = None, unless: bool = False
+) -> None:
+    """422 for a body that cites advice: a field task has nowhere to keep a verified receipt.
+
+    ``producer`` is the caller the row names as its source. ``unless`` is true for a request that
+    cancels or sends work back, which must never depend on this check.
+    """
+    if unless:
+        return
+    try:
+        await advice_receipt.refuse_unbound_advice(body, producer=producer)
+    except advice_receipt.AdviceReceiptRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
 
 
 async def refuse_unwritable_field(conn, field_id: str) -> None:

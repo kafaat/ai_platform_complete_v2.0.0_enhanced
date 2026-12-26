@@ -839,6 +839,46 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         monkeypatch.setattr(imagery, "search_imagery_scenes", one_scene)
         await worker.scan_all(min_hours_since_last_capture=0)
         assert next(scenes) == 4 and await stored() == kept
+
+        # N22: the scene path must lock before rereading, just like the daily scan.
+        # A newer commit between the scene's computation and its write must win.
+        async with pool.acquire() as scene, scene.transaction():
+            snapshot = imagery.TrackedField(
+                field_id=field_id,
+                tenant_id=_TENANT_A,
+                bbox=[44, 15, 44.001, 15.001],
+                means_before=await imagery.read_ndvi_projection_state(scene, _TENANT_A, field_id),
+                last_ndvi_mean=0.31,
+                last_ndvi_date=ago(1).isoformat(),
+            )
+            assert snapshot.means_before["last_ndvi_date"] == ago(1)
+            async with admin.transaction():
+                await imagery._lock_means(admin, snapshot)
+                pending = asyncio.create_task(worker._still_current_means(scene, snapshot))
+                try:
+                    for _ in range(200):
+                        if pending.done() or await admin.fetchval(
+                            "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))",
+                            scene.get_server_pid(),
+                        ):
+                            break
+                        await asyncio.sleep(0.01)
+                    else:
+                        pytest.fail("scene neither completed nor waited on the competing writer")
+                    await admin.execute(
+                        f"UPDATE {_TABLE} SET last_ndvi_mean=0.91, last_ndvi_date=$2"
+                        " WHERE field_id=$1",
+                        field_id,
+                        ago(0),
+                    )
+                except BaseException:
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+                    raise
+            filtered = await asyncio.wait_for(pending, 5)
+            await worker._write_indicators(scene, filtered)
+        assert (await stored())[:2] == (0.91, ago(0)), "scene overwrote a newer NDVI"
+        assert filtered.last_ndvi_mean is None
     finally:
         if pool is not None:
             await pool.close()
@@ -944,3 +984,56 @@ async def test_the_bulletin_and_the_card_read_only_what_raster_approved():
         for table in ("zonal_stats", _TABLE):
             await admin.execute(f"DELETE FROM {table} WHERE field_id = ANY($1::text[])", every)
         await admin.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "uri", "expected"),
+    [
+        ("failed", None, False),
+        ("pending", None, False),
+        ("failed", "s3://test/scene.tif", True),
+        ("pending", "s3://test/scene.tif", True),
+        ("ready", "s3://test/scene.tif", False),
+    ],
+)
+async def test_publication_requires_a_raster_artifact(monkeypatch, status, uri, expected):
+    """R15: a processing failure without a COG is not a publication backlog."""
+    from importlib import import_module
+
+    db = import_module("services.raster-service.db_persist")
+    schema = f"r15_{uuid.uuid4().hex}"
+    app = await asyncpg.connect(_APP_DSN)
+    try:
+        reader = await app.fetchval("SELECT quote_ident(current_user)")
+    finally:
+        await app.close()
+
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        # The production connector opens its own session. Limit that reader to this fixture.
+        await admin.execute(f"CREATE SCHEMA {schema}")
+        await admin.execute(
+            f"""CREATE TABLE {schema}.raster_assets (
+                field_id text, index_name text, tenant_id uuid, asset_status text,
+                cog_uri text, valid_pixel_ratio double precision, acquisition_date date
+            )"""
+        )
+        await admin.execute(f"GRANT USAGE ON SCHEMA {schema} TO {reader}")
+        await admin.execute(f"GRANT SELECT ON {schema}.raster_assets TO {reader}")
+        await admin.execute(
+            f"""INSERT INTO {schema}.raster_assets
+               VALUES ('r15', 'ndvi', $1::uuid, $2, $3, 0.9, DATE '2026-12-01')""",
+            _TENANT_A,
+            status,
+            uri,
+        )
+        separator = "&" if "?" in _APP_DSN else "?"
+        monkeypatch.setattr(db, "DATABASE_URL", f"{_APP_DSN}{separator}search_path={schema}")
+        waiting = await db.has_unpublished_asset("r15", "ndvi", tenant_id=_TENANT_A)
+        assert waiting is expected
+    finally:
+        try:
+            await admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+        finally:
+            await admin.close()

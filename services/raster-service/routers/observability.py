@@ -351,6 +351,8 @@ async def field_indices(
     from shared.gis.cloud_native_gis import parse_resolution_m
 
     requested = [i.strip() for i in indices.split(",") if i.strip()]
+    radar_names = raster_indices_evidence.RADAR_INDICES
+    requested = [i.lower() if i.lower() in radar_names else i for i in requested]
     observed_spacings: set[float | None] = set()
     out: dict = {
         "field_id": field_id,
@@ -361,10 +363,11 @@ async def field_indices(
         "resolution_m": None,
     }
     coverage_val = None
+    radar_observed_at = None
     for idx in requested:
         # rvi رادارية: تُحسب من COG ثنائي النطاق (VV/VH) لا band واحد
-        if idx == "rvi":
-            m = await rvi_from_sar_cog(
+        if idx in radar_names:  # ``sar`` names the image: its first band is power, not an index
+            m, radar = await rvi_from_sar_cog(
                 field_id,
                 date,
                 layers=LAYERS,
@@ -373,10 +376,16 @@ async def field_indices(
                 logger=logger,
                 object_store_module=object_store,
             )
-            out["rvi"] = m
+            if radar is not None:
+                out.setdefault("evidence", {})[idx] = radar
+                if not radar["sufficient"] and m is not None:
+                    out.setdefault("withheld_values", {})[idx] = m
+                    m = None
+            out[idx] = m
             if m is not None:
                 observed_spacings.add(None)  # SAR helper returns a mean without grid metadata.
                 out["real_data"] = True
+                radar_observed_at = radar_observed_at or radar.get("observed_at")
             continue
         layer = await resolve_field_layer(
             field_id,
@@ -414,11 +423,16 @@ async def field_indices(
             coverage_val = (
                 round(sum(v is not None for v in cells) / len(cells), 4) if cells else None
             )
+    out["observed_at"] = out["observed_at"] or radar_observed_at
     if len(observed_spacings) == 1:
         out["resolution_m"] = observed_spacings.pop()
     out["field_coverage"] = coverage_val
     evidence = out.get("evidence") or {}
-    clouds = [e["cloud_pct"] for e in evidence.values() if e["cloud_pct"] is not None]
+    clouds = [
+        e["cloud_pct"]
+        for i, e in evidence.items()
+        if i not in radar_names and e["cloud_pct"] is not None
+    ]
     out["cloud_pct"] = max(clouds) if clouds else None
     # Polygon-based coverage of the presented values (conservative minimum); the grid-cell
     # ``field_coverage`` above counts the bounding box and undercounts non-rectangular fields.
@@ -434,8 +448,8 @@ async def field_indices(
     out["evidence_insufficient_reasons"] = sorted(
         {r for e in evidence.values() for r in e["reasons"]}
     )
-    if out.get("withheld_values") and not out["real_data"]:
-        out["note"] = "evidence_insufficient: values withheld (low quality or field coverage)"
+    if evidence and not out["real_data"]:
+        out["note"] = "evidence_insufficient: no approved value, see the reasons"
     else:
         out["note"] = (
             None if out["real_data"] else "لا COG مقصوص للحقل — شغّل /process أوّلاً (لا قيم مخترعة)"

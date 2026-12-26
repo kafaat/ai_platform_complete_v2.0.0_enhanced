@@ -24,7 +24,7 @@ from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.api_models import TaskListResponse, TaskSummary, TaskUpdateRequest
+from api.api_models import TaskListResponse, TaskSummary, TaskUpdateRequest, refuse_unbound_advice
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent, request_digest
 from api.platform_runtime import (
@@ -222,6 +222,7 @@ async def update_task(
     الحاليّة)؛ الانتقالُ غيرُ المسموح ⇒ 409. ``completed_at`` من الجهاز (مزامنةٌ دون اتّصال)
     يُحفَظ كما هو، وبغيابه يُختَم بوقت الخادم مرّةً واحدة (إعادةُ الإنجاز لا تُزيحه)؛ وإعادةُ
     فتح مهمّةٍ منجَزة تمسحه."""
+    await refuse_unbound_advice(req, unless=req.status == "cancelled")
     if req.status is not None and req.status not in _TASK_STATUSES:
         raise HTTPException(status_code=422, detail="حالة مهمّة غير معروفة")
     if (

@@ -299,3 +299,37 @@ async def test_execution_inside_the_window_matches():
         started_at=now - timedelta(minutes=30), completed_at=now - timedelta(minutes=5)
     )
     assert _matches(record, approval()) is True
+
+
+@pytest.mark.parametrize("placement", ["extra", "planned", "evidence", "manual"])
+async def test_execution_refuses_unbound_advice(monkeypatch, placement):
+    from fastapi import FastAPI
+
+    receipt = "624ee5a8-a3a1-4651-9af0-c4f99066fc24"
+    citation = {"advice_receipt_id": receipt}
+    payload = execution().model_dump(mode="json")
+    if placement == "extra":
+        payload.update(citation)
+    elif placement == "planned":
+        payload["planned"].update(citation)
+    elif placement == "evidence":
+        payload["evidence_ids"] = [f"ai_advice:{receipt}"]
+    monkeypatch.setattr(api, "_ctx", AsyncMock(return_value="t"))
+    save = AsyncMock(return_value={"persisted": True})
+    monkeypatch.setattr(api, "_save_evidence", save)
+    remote = AsyncMock(return_value=approval())
+    monkeypatch.setattr("execution_authority.require_approval", remote)
+    app = FastAPI()
+    app.include_router(api.router)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post("/v1/fields/f/soil/executions", json=payload)
+    if placement == "manual":
+        assert response.status_code == 201, response.text
+        save.assert_awaited_once()
+        return
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["reason"] == "advice_requires_governed_decision"
+    save.assert_not_awaited()
+    remote.assert_not_awaited()

@@ -33,11 +33,11 @@
     "test_witness_total": 27,
     "test_witness_reads": 5,
     "test_witness_writes": 22,
-    "decision_service_total": 66
+    "decision_service_total": 68
   },
   "edge_fingerprint_sha256": "34f240e7e3ca33dcdcc3b54dd88e3ce6c9052b4bb540ee3901ad2f3801088c1a",
   "edge_fingerprint_scope": "historical full selected graph at the original S5-EXEC-01 freeze; compatibility receipt only",
-  "observed_edge_fingerprint_sha256": "b19d1ab7c228fd56bf8f35ff4c16f0303a42ff1a7154ebd70b0d5e4ff0e842c7",
+  "observed_edge_fingerprint_sha256": "a1ed80c9ac809ef5e07ddc01b608cb24a54412760251e0b1bebec38e6c126efb",
   "runtime_migration_surface_frozen_sha256": "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec",
   "runtime_migration_surface_fingerprint_sha256": "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec",
   "runtime_writer_surface_frozen_sha256": "c6820171e88b4f785d49f88023828bc59fd32a5b260a42d52a1f0d952376786a",

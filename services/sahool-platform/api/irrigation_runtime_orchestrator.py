@@ -17,7 +17,6 @@ from typing import Any
 
 import asyncpg
 from fastapi import HTTPException
-from pydantic import BaseModel
 
 from api.canonical_irrigation_capability_graph import irrigation_capability_graph_blocker
 from api.canonical_water_state import _rowdict, resolve_canonical_water_state
@@ -60,6 +59,7 @@ from api.weather_service_client import get_hourly_etc_product
 from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_killswitch import is_safe_direction
 from shared.agronomy.scheduled_depth import application_block
+from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.knowledge.context_resolver import ContextResolver
 from shared.knowledge.irrigation_context import IRRIGATION_RECOMMENDATION_CONTEXT
 from shared.knowledge.providers import irrigation_capability_provider
@@ -1184,7 +1184,7 @@ async def orchestrate_irrigation_recommendation(
 
 
 # ─── DECISION-02 (ADR-0045) at the execute endpoint: no opening is queued on blocked water ───
-class ExecutionRequest(BaseModel):
+class ExecutionRequest(KeepsUndeclaredKeys):
     dispatch_authorization_id: str
     execution_plan_id: str
     decision_id: str

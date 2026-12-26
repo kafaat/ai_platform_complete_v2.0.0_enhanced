@@ -35,9 +35,9 @@ IRR-007,irrigation,Pump and valve control,True,2,0,0,1,0,0,0,1,0
 IRR-008,irrigation,Execution verification,True,5,4,1,2,14,0,0,5,0
 IRR-009,irrigation,Water suitability multi-hazard,True,6,10,1,7,4,2,0,14,0
 IRR-010,irrigation,Leaching and drainage safety,True,2,3,0,0,0,0,0,2,0
-OPS-001,operations,Task management,True,4,0,0,24,11,0,1,5,0
+OPS-001,operations,Task management,True,4,0,0,24,12,0,1,5,0
 OPS-002,operations,Work orders,True,6,4,9,6,10,1,0,9,0
-OPS-003,operations,Scouting,True,7,18,57,63,19,6,18,28,0
+OPS-003,operations,Scouting,True,7,18,57,63,19,6,18,29,0
 OPS-004,operations,Field forms,True,6,3,12,14,10,0,21,28,1
 OPS-005,operations,Offline mobile,True,7,2,2,9,14,1,13,12,0
 OPS-006,operations,Equipment registry,True,1,1,0,0,0,0,0,0,0
@@ -50,7 +50,7 @@ PA-004,precision,As-applied data,True,4,1,0,42,2,0,0,3,0
 PA-005,precision,Machine telemetry,True,1,1,0,0,0,0,0,0,0
 SAT-001,satellite,Satellite scene search,True,6,50,100,20,30,6,0,72,0
 SAT-002,satellite,True color imagery,True,4,0,1,0,1,1,0,4,0
-SAT-003,satellite,NDVI,True,7,67,47,5,100,39,5,100,0
+SAT-003,satellite,NDVI,True,7,68,50,5,100,39,5,100,0
 SAT-004,satellite,NDMI,True,6,9,4,5,10,3,0,12,0
 SAT-005,satellite,Cloud screening,True,4,7,6,0,1,0,0,15,0
 SAT-006,satellite,Historical imagery timeline,True,3,1,0,0,1,0,0,3,0

@@ -158,6 +158,51 @@ def test_request_covered_by_the_plan_is_queued(monkeypatch):
     assert conn.inserted is not None and len(conn.outbox) == 1
 
 
+def _command(command, *, inner=None, **outer):
+    payload = {"field_id": "f1", "duration_sec": 600, **(inner or {})}
+    return {"device_id": "valve-7", "command": command, "payload": payload, **outer}
+
+
+_CLOSES = ["close", "close_valve", "off", "stop", "stop_irrigation"]
+
+
+@pytest.mark.parametrize("operation", _CLOSES)
+@pytest.mark.parametrize(
+    "command",
+    [
+        _command("open_valve"),
+        _command("irrigate"),
+        _command("close_valve", inner={"cmd": "open_valve"}),
+        _command("close_valve", cmd="open_valve"),
+        _command(None),
+    ],
+    ids=["open", "irrigate", "inner-decoy", "outer-decoy", "unnamed"],
+)
+def test_a_plan_that_only_closes_covers_no_opening(monkeypatch, operation, command):
+    plan = _plan(plan_operation_type=operation, constraints={"max_irrigation_mm": 40})
+    request = _request(operation_type=operation, command_payload=command)
+    result, conn = _create(monkeypatch, plan, request)
+    assert result == {"status": "conflict", "reason": "closing_plan_opens_nothing"}
+    assert conn.inserted is None and conn.outbox == []
+    # A person sent to a valve is told by the same command.
+    task = _request(operation_type=operation, target_type="task", command_payload=command)
+    result, conn = _create(monkeypatch, plan, task)
+    unnamed = command["command"] is None  # "go and stop the irrigation" names no command
+    assert (result["status"] == "ok") is unnamed and (conn.inserted is not None) is unnamed
+
+
+@pytest.mark.parametrize("operation", [*_CLOSES, "irrigation", "fertigation"])
+@pytest.mark.parametrize("command", [*_CLOSES, " CLOSE_Valve "])
+@pytest.mark.parametrize("target_type", ["equipment", "task"])
+def test_no_plan_refuses_a_close(monkeypatch, operation, command, target_type):
+    plan = _plan(plan_operation_type=operation)
+    request = _request(
+        operation_type=operation, target_type=target_type, command_payload=_command(command)
+    )
+    result, conn = _create(monkeypatch, plan, request)
+    assert result["status"] == "ok" and conn.inserted is not None
+
+
 @pytest.mark.parametrize(
     ("plan", "request_overrides", "reason"),
     [
@@ -712,7 +757,10 @@ _VERSION = ledger_versions.ledger_version(
 )
 def test_a_ledger_depth_is_requested_only_with_the_platforms_word(monkeypatch, marks):
     value = {**marks.get("decision_value", {}), ledger_versions.KEY: _VERSION}
-    plan = _plan(**{**marks, "decision_value": json.dumps(value)})
+    plan = _plan(
+        **{**marks, "decision_value": json.dumps(value)},
+        constraints={"max_irrigation_mm": 10.0},
+    )
     request = _request(decision_id=plan["decision_id"])
     for said in (None, "", "0" * 64):
         result, conn = _create(monkeypatch, plan, request, ledger_version=said)
@@ -764,3 +812,122 @@ def test_a_word_signed_with_a_short_credential_is_no_word(monkeypatch):
         503,
         "water_ledger_check_unavailable",
     )
+
+
+@pytest.mark.parametrize(
+    ("constraints", "reason"),
+    [
+        ({}, ledger_versions.PLAN_DEPTH_UNPROVEN),
+        ({"max_irrigation_mm": 11.0}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
+        ({"max_irrigation_mm": 10.0}, None),
+        # Either name is a limit, and the tighter of the two is the plan's.
+        ({"max_amount_mm": 11.0}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
+        ({"max_irrigation_mm": 10.0, "max_amount_mm": 500.0}, None),
+        ({"max_irrigation_mm": 500.0, "max_amount_mm": 10.0}, None),
+        (
+            {"max_irrigation_mm": 11.0, "max_amount_mm": 500.0},
+            ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT,
+        ),
+    ],
+)
+def test_ledger_plan_cannot_grant_more_than_its_version(constraints, reason):
+    decision = {
+        "decision_id": "wtrdec_1",
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+    }
+    assert (
+        persistence._plan_operation_violation(
+            decision, "irrigation", SimpleNamespace(constraints=constraints)
+        )
+        == reason
+    )
+
+
+@pytest.mark.parametrize("operation", ["close", "close_valve", "stop", " Stop_Irrigation "])
+def test_a_plan_to_stop_is_asked_for_no_depth(operation):
+    decision = {
+        "decision_id": "wtrdec_1",
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+    }
+    plan = SimpleNamespace(constraints={})
+    assert persistence._plan_operation_violation(decision, operation, plan) is None
+
+
+@pytest.mark.parametrize(
+    ("constraints", "reason"),
+    [
+        ({}, ledger_versions.PLAN_DEPTH_UNPROVEN),
+        ({"max_irrigation_mm": 11.0}, ledger_versions.PLAN_DEPTH_EXCEEDS_DEFICIT),
+    ],
+)
+def test_legacy_ledger_plan_needs_depth_bound_before_open_not_close(
+    monkeypatch, constraints, reason
+):
+    plan = _plan(
+        decision_type="irrigation_deficit",
+        decision_value=json.dumps({ledger_versions.KEY: _VERSION}),
+        constraints=constraints,
+    )
+    command = {
+        "device_id": "valve-7",
+        "command": "open",
+        "payload": {"field_id": "f1", "duration_sec": 60},
+    }
+    result, conn = _create(
+        monkeypatch, plan, _request(command_payload=command), ledger_version=_VERSION["digest"]
+    )
+    assert result == {"status": "conflict", "reason": reason}
+    assert conn.inserted is None and conn.outbox == []
+    command["command"] = "close"
+    del command["payload"]["duration_sec"]
+    result, conn = _create(monkeypatch, plan, _request(command_payload=command))
+    assert result["status"] == "ok" and conn.inserted is not None
+
+
+_STOP_TASKS = [{"instruction": "go and stop"}, _command("close"), _command(None)]
+
+
+@pytest.mark.parametrize("operation", _CLOSES)
+@pytest.mark.parametrize("command", _STOP_TASKS)
+def test_a_person_is_sent_to_stop_without_asking_the_ledger(monkeypatch, operation, command):
+    ledger = {
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+        "constraints": {},
+    }
+    task = {"target_type": "task", "command_payload": command}
+    plan = _plan(**ledger, plan_operation_type=operation)
+    result, conn = _create(monkeypatch, plan, _request(**task, operation_type=operation))
+    assert result["status"] == "ok" and conn.inserted is not None
+    # The same words under a plan to irrigate are read whole, and wait for the ledger.
+    result, conn = _create(monkeypatch, _plan(**ledger), _request(**task))
+    assert result == {"status": "conflict", "reason": "water_ledger_check_required"}
+    assert conn.inserted is None
+
+
+@pytest.mark.parametrize("command", _STOP_TASKS)
+def test_a_person_sent_to_stop_is_not_the_opening_of_the_day(command):
+    request = {
+        "target_type": "task",
+        "command_payload": json.dumps(command),
+        "status": "completed",
+        "receipt_status": None,
+        "receipt_payload": None,
+        "planned_end": None,
+    }
+
+    def counts(operation, **changed):
+        row = {**request, "plan_operation_type": operation, **changed}
+        return persistence._may_have_moved_water(row, now=NOW)
+
+    assert not counts("stop_irrigation")
+    assert counts("irrigation") and counts(None)
+    # An opening queued under a plan to stop before such requests were refused did open.
+    opening = {"command_payload": json.dumps(_command("open_valve"))}
+    assert counts("stop_irrigation", **opening)
+    for hidden in ({"cmd": "open"}, {"payload": {"command": "open"}}):
+        assert counts("stop_irrigation", command_payload=json.dumps(hidden))
+    assert counts("stop_irrigation", **opening, target_type="equipment")
+    assert counts("stop_irrigation", command_payload="{}", target_type="equipment")

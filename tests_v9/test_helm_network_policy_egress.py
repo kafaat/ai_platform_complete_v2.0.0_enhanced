@@ -145,6 +145,12 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
     ),
     "sahool-field-management": frozenset(
         {
+            # Read by shared/ai/advice_audit_receipt.py, whose citation check it uses; no address.
+            "ADVICE_RECEIPT_MAX_AGE_SECONDS",
+            "ADVICE_RECEIPT_SIGNATURE_REQUIRED",
+            "ADVICE_RECEIPT_SIGNING_PRIVATE_KEY",
+            "ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY",
+            "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY",
             "DATABASE_URL",
             "FIELD_SERVICE_ALLOWED_CALLERS",
             "FIELD_SERVICE_ASSERTION_REDIS_URL",
