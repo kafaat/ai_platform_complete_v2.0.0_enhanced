@@ -16362,6 +16362,7 @@
     {
       "code_readers": [
         "services/raster-service/db_persist.py",
+        "services/raster-service/drone_quality.py",
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/routers/drone_quality_records.py",
         "services/raster-service/test_drone_quality_record_pg.py",
@@ -16775,6 +16776,7 @@
         "services/field-management-service/fm_verification_store.py",
         "services/field-management-service/main.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/drone_quality.py",
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/routers/follow_up.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",

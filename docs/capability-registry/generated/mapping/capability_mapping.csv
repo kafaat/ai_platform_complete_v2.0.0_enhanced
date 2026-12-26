@@ -11,7 +11,7 @@ DEC-009,decision,Model calibration,True,1,0,0,2,0,0,0,0,0
 DEC-010,decision,Model lifecycle and activation,True,5,4,95,60,13,0,0,10,1
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,51,0
 FM-002,farm_management,Farm registry,True,7,48,59,100,64,28,36,100,0
-FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,18,1
+FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,19,1
 FM-004,farm_management,Season lifecycle,True,7,36,82,82,49,20,19,82,0
 FM-005,farm_management,Crop and cultivar catalog,True,5,14,0,0,17,5,1,9,0
 FM-006,farm_management,Farm economics,True,4,1,0,0,2,3,0,2,0
@@ -48,7 +48,7 @@ PA-002,precision,Variable rate prescription,True,1,2,0,0,0,0,0,0,0
 PA-003,precision,Yield map ingestion,True,5,4,4,12,1,0,0,5,0
 PA-004,precision,As-applied data,True,4,1,0,42,2,0,0,3,0
 PA-005,precision,Machine telemetry,True,1,1,0,0,0,0,0,0,0
-SAT-001,satellite,Satellite scene search,True,6,50,100,20,30,6,0,72,0
+SAT-001,satellite,Satellite scene search,True,6,50,100,20,30,6,0,73,0
 SAT-002,satellite,True color imagery,True,4,0,1,0,1,1,0,4,0
 SAT-003,satellite,NDVI,True,7,67,47,5,100,39,5,100,0
 SAT-004,satellite,NDMI,True,6,9,4,5,10,3,0,12,0
