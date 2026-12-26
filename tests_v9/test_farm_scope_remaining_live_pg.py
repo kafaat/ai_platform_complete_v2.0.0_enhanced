@@ -1542,6 +1542,26 @@ def test_a_device_that_fell_silent_while_the_list_waited_is_told_offline(monkeyp
     _run(monkeypatch, "on", case)
 
 
+def test_the_picture_of_a_day_in_the_timeline_is_of_a_product_that_is_ready(monkeypatch):
+    async def case(w):
+        from datetime import UTC, datetime
+
+        from api.routers import field_workspace_imagery
+
+        async def raster(field_id, **_asked):
+            day = {"date": datetime.now(UTC).date().isoformat(), "indices": ["ndvi", "truecolor"]}
+            return {"dates": [{**day, "has_cog": True, "ready_indices": ["ndvi"]}]}
+
+        w.mp.setattr(field_workspace_imagery, "get_available_dates", raster)
+        path = f"/api/v1/fields/{w.field['a']}/imagery/timeline"
+        (day,) = (await w.ok("owner", "GET", path))["items"]
+        assert (day["indices"], day["ready_indices"]) == (["ndvi", "truecolor"], ["ndvi"])
+        assert day["thumbnail_index"] == "ndvi"
+        assert "?index=ndvi&" in day["thumbnail_url"]
+
+    _run(monkeypatch, "on", case)
+
+
 def test_a_boundary_is_read_once_per_field_and_as_it_is_now(monkeypatch):
     async def case(w):
         import asyncpg

@@ -1163,7 +1163,7 @@ it.each([
   dates.hold = true;
   showLayer('truecolor');
   await waitFor(() => expect(dates.held).toHaveLength(2));
-  const stored = [day(chosen, { has_cog: true, indices, ready_indices })];
+  const stored = [day(chosen, { has_cog: true, indices, ready_indices, provider_scene: day(chosen) })];
   await act(async () => { dates.held[0].answer(stored); dates.held[1].answer(stored); });
   await waitFor(() => expect(shownDates()).toEqual([chosen]));
   pick(chosen);
@@ -1214,7 +1214,7 @@ it('an answer asked for without a layer does not say that the raw image is ready
   await waitFor(() => expect(dates.held).toHaveLength(2));
   showLayer('truecolor');
   await waitFor(() => expect(dates.held).toHaveLength(4));
-  const stored = [day(chosen, { has_cog: true, indices: ['ndvi'], ready_indices: ['ndvi'] })];
+  const stored = [day(chosen, { has_cog: true, indices: ['ndvi'], ready_indices: ['ndvi'], provider_scene: day(chosen) })];
   await act(async () => { dates.held[0].answer(stored); dates.held[1].answer(stored); });
   await settle();
   expect(shownDates()).toEqual([]);
@@ -1232,4 +1232,132 @@ it('the picture of a day is of a product that is ready', async () => {
   showLayer('ndvi');
   await waitFor(() => expect(shownDates()).toEqual([chosen]));
   expect(screen.getByTestId('imagery-thumb-img').getAttribute('src')).toContain('index=ndvi');
+});
+
+it.each(['latest', 'chosen'])('a comparison under the raw image reads the stored image of its own layers (%s)', async which => {
+  const [chosen, other] = DATES[A.field_id];
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('truecolor');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  const products = ['ndvi', 'evi', 'savi', 'ndmi', 'ndre'];
+  const stored = [
+    day(chosen, { has_cog: true, indices: products, ready_indices: products }),
+    day(other, { has_cog: true, indices: ['truecolor'], ready_indices: ['truecolor'] }),
+  ];
+  await act(async () => { dates.held.forEach(read => read.answer(stored)); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen, other]));
+  if (which === 'chosen') pick(chosen);
+  fireEvent.click(screen.getByTestId('btn-compare'));
+  await waitFor(() => expect(map.shown.indicatorId).not.toBe('truecolor'));
+  expect(products).toContain(map.shown.indicatorId); // the right pane, drawn last
+  expect(map.shown.preferPersistedCog).toBe(true);
+  // Two dates of the left layer, the raw image: both days are offered, one of them ready.
+  fireEvent.click(screen.getByRole('button', { name: 'تاريخان' }));
+  const offered = [...screen.getByTestId('compare-right-date').querySelectorAll('option')].map(option => option.textContent);
+  expect(offered.slice(1)).toEqual([chosen, `${other} · جاهز`]);
+});
+
+it('the strip keeps the hour and the cloud of its own answer when the stored one has none', async () => {
+  const [chosen] = DATES[A.field_id];
+  const { own } = await runEndsWhileALayerIsRead();
+  const ready = { has_cog: true, indices: ['ndmi'], ready_indices: ['ndmi'] };
+  await act(async () => {
+    own[0].answer([day(chosen, ready)]);
+    own[1].answer([day(chosen, { ...ready, acquisition_datetime: `${chosen}T07:31:09Z`, cloud_cover: 12 })]);
+  });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  expect(screen.getByTestId('imagery-capture-time')).toHaveTextContent('07:31 UTC');
+  expect(screen.getByTestId('imagery-timeline-items')).toHaveTextContent('غيوم 12%');
+});
+
+it('what one layer has not ready says nothing of the next layer', async () => {
+  const [chosen] = DATES[A.field_id];
+  const ready = [day(chosen, { has_cog: true, indices: ['ndmi'], ready_indices: ['ndmi'] })];
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  showLayer('ndre');
+  await waitFor(() => expect(dates.held).toHaveLength(4));
+  await act(async () => { dates.held[2].answer(ready); dates.held[3].fail(); });
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(6));
+  await act(async () => { dates.held[0].answer(ready); dates.held[1].answer(ready); });
+  await act(async () => { dates.held[4].fail(); dates.held[5].fail(); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  pick(chosen);
+  await settle();
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+});
+
+it('a refusal still holds after another layer was shown, also when an earlier one arrives last', async () => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  showLayer('ndre');
+  await waitFor(() => expect(dates.held).toHaveLength(4));
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(6));
+  await act(async () => { dates.held[4].fail(403); dates.held[5].fail(403); });
+  showLayer('ndre');
+  await waitFor(() => expect(dates.held).toHaveLength(8));
+  await act(async () => { dates.held[2].fail(403); dates.held[3].fail(403); });
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(10));
+  await act(async () => { dates.held[0].answer([day(chosen)]); dates.held[1].answer([day(chosen)]); });
+  await settle();
+  expect(shownDates()).toEqual([]);
+});
+
+it.each(['product', 'provider', 'missing-id', 'absent', 'wrong-day', 'legacy'])('binds the raw processing request to its own scene (%s)', async kind => {
+  const [chosen] = DATES[A.field_id];
+  const asked: unknown[] = [];
+  vi.mocked(kongApi.post).mockImplementation(async (path, body) => {
+    if (path === pathOf(A.field_id, 'imagery/process-date')) asked.push(body);
+    return { data: {} };
+  });
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('truecolor');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  const other = { has_cog: true, scene_id: 'only-ndvi' };
+  const raw = { has_cog: false, scene_id: 'raw-scene', acquisition_datetime: chosen + 'T09:10:00Z' };
+  const sceneMap = kind === 'product' ? { ndvi: other, truecolor: raw }
+    : kind === 'missing-id' ? { ndvi: other, truecolor: { ...raw, scene_id: null } } : { ndvi: other };
+  const rows = [day(chosen, {
+    ...other, indices: ['ndvi', 'truecolor'], ready_indices: ['ndvi'],
+    ...(kind === 'legacy' ? {} : {
+      scene_by_index: sceneMap,
+      provider_scene: kind === 'wrong-day' ? { ...raw, acquisition_datetime: '1997-01-01T10:00:00Z' }
+        : kind === 'absent' ? null : { ...raw, scene_id: 'provider-scene' },
+    }),
+  })];
+  // The stored read does not ask the provider; only the second response can supply that ID.
+  await act(async () => {
+    dates.held[0].answer(rows.map(row => ({ ...row, provider_scene: null })));
+    dates.held[1].answer(rows);
+  });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  pick(chosen);
+  await settle();
+  expect(asked).toEqual([]);
+  if (kind === 'product' || kind === 'provider' || kind === 'missing-id') {
+    fireEvent.click(screen.getByTestId('btn-process-date'));
+    await waitFor(() => expect(asked).toEqual([expect.objectContaining({
+      index: 'truecolor', date: chosen, scene_id: kind === 'product' ? 'raw-scene' : 'provider-scene',
+    })]));
+  } else {
+    expect(screen.queryByTestId('btn-process-date')).toBeNull();
+  }
 });

@@ -129,7 +129,7 @@ import HubMap, {
 import FieldDetailDrawer from '../components/maphub/FieldDetailDrawer';
 import ImageryTimelineThumb from '../components/maphub/ImageryTimelineThumb';
 import { captureLabel, captureTime } from '../components/maphub/captureTime';
-import { dateHasPersistedCog } from '../components/maphub/persistedCog';
+import { bindImageryScene, dateHasPersistedCog, dayServesLayer } from '../components/maphub/persistedCog';
 import FieldSplitMergeTool from '../components/maphub/FieldSplitMergeTool';
 import SceneProvenanceCard from '../components/maphub/SceneProvenanceCard';
 import type { DrawFeature } from '../components/maphub/drawing';
@@ -322,6 +322,13 @@ function fieldDeleteScope(auth: ReturnType<typeof useAuthStore.getState>) {
   return getAuthScope() === scope ? scope : null;
 }
 
+// The days as each of the two reads last answered, and the order they were asked in. `refused`: the
+// last refusal, which no answer asked for before it survives.
+interface DaysRead { asked: number; days: FieldImageryDateOption[] }
+interface ShownDates { refused: number; read: boolean; prepared: DaysRead; strip: DaysRead }
+const NO_DAYS: DaysRead = { asked: 0, days: [] };
+const NO_DATES: ShownDates = { refused: 0, read: false, prepared: NO_DAYS, strip: NO_DAYS };
+
 function MapHubCore() {
   const location = useLocation();
   const initialSearch = useMemo(() => new URLSearchParams(location.search), [location.search]);
@@ -372,19 +379,21 @@ function MapHubCore() {
   const [imageryTs, setImageryTs] = useState(0); // cache-bust للبلاطات بعد معالجة Sentinel/COG
   const [selectedImageryDate, setSelectedImageryDate] = useState<string>('latest');
   const [processingImages, setProcessingImages] = useState<ReadonlySet<string>>(() => new Set()); // PR2: صور قيد المعالجة الصريحة
-  const [preparedDays, setAvailableImageryDates] = useState<FieldImageryDateOption[]>([]);
-  const [stripDays, setTimelineImageryDates] = useState<FieldImageryDateOption[]>([]);
-  const [unreadyDays, setUnreadyDays] = useState<Set<string>>(() => new Set());
-  const [newerList, setNewerList] = useState<'prepared' | 'strip'>('prepared');
-  // A partial refresh can leave one list older: the newer one speaks for the days both know, also
-  // when it says that a day is not ready for this layer.
-  const [availableImageryDates, timelineImageryDates] = useMemo(() => {
-    const stripWins = newerList === 'strip';
-    const newer = new Map((stripWins ? stripDays : preparedDays).map(d => [d.date, d]));
-    const merged = (stripWins ? preparedDays : stripDays).map(d =>
-      !stripWins && unreadyDays.has(d.date) ? { ...d, has_cog: false } : newer.get(d.date) ?? d);
-    return stripWins ? [merged, stripDays] : [preparedDays, merged];
-  }, [preparedDays, stripDays, newerList, unreadyDays]);
+  const [datesShown, setDatesShown] = useState(NO_DATES);
+  // A partial refresh can leave one list older: of a day both know the newer one speaks, also when
+  // it says that nothing is ready; the older one only adds what the newer lacks of the same scene.
+  const [storedImageryDates, availableImageryDates, timelineImageryDates] = useMemo(() => {
+    const { prepared, strip } = datesShown;
+    const [newer, older] = strip.asked > prepared.asked ? [strip, prepared] : [prepared, strip];
+    const before = new Map(older.days.map((d) => [d.date, d]));
+    const now = new Map([...before, ...newer.days.map((d) => [d.date, d] as const)]);
+    const told = ({ date }: FieldImageryDateOption) => bindImageryScene(now.get(date)!, before.get(date), activeIndicator);
+    const stored = prepared.days.map(told);
+    const ready = stored.filter((d) => dayServesLayer(activeIndicator, d));
+    // The strip keeps every day; one prepared for another layer only is not ready for this one.
+    const all = strip.days.map(told).map((d) => (dayServesLayer(activeIndicator, d) ? d : { ...d, has_cog: false }));
+    return [stored, ready, all.length ? all : ready];
+  }, [datesShown, activeIndicator]);
   // نافذة شريط الصور التاريخيّ (بالأشهر). تُقاد بزرّ الفترة المختار (3/6/12/24) — فبدل
   // سحب 24 شهراً دائماً، يعرض الشريط تواريخ المزوّد ضمن الفترة المطلوبة فقط.
   const [timelineMonths, setTimelineMonths] = useState<number>(24);
@@ -601,6 +610,8 @@ function MapHubCore() {
     container.scrollBy({ left: delta, behavior: 'smooth' });
   }, [selectedImageryDate, twoYearTimeline.items]);
   const dateSelectorDates = availableImageryDates.length > 0 ? availableImageryDates : timelineImageryDates;
+  // The panes of a comparison show layers of their own, not the active one.
+  const compareDates = storedImageryDates.length > 0 ? storedImageryDates : timelineImageryDates;
 
   useEffect(() => {
     if (!requestedCdseOpen) return;
@@ -651,16 +662,17 @@ function MapHubCore() {
   const datesWantedRef = useRef(datesWanted);
   datesWantedRef.current = datesWanted;
   const [datesOf, setDatesOf] = useState(activeIndicator);
-  const [datesRead, setDatesRead] = useState(false);
   // An answer asked for earlier never replaces one asked for later. Each list has its own place in
   // that order, as one of the two reads may fail.
   const datesAskedRef = useRef(0);
-  const datesShownRef = useRef({ prepared: 0, timeline: 0 });
+  const datesShownRef = useRef(NO_DATES);
+  const showDates = useCallback((next: ShownDates) => {
+    datesShownRef.current = next;
+    setDatesShown(next);
+  }, []);
   if (dataFor !== shownFor || datesOf !== activeIndicator) {
     setDatesOf(activeIndicator);
-    setDatesRead(false);
-    setAvailableImageryDates([]);
-    setTimelineImageryDates([]);
+    showDates({ ...NO_DATES, refused: datesShownRef.current.refused });
   }
   if (dataFor !== shownFor) {
     setDataFor(shownFor);
@@ -674,8 +686,7 @@ function MapHubCore() {
   }
   const readImageryDates = useCallback(async () => {
     const { key, fieldId: field, idx, months } = datesWantedRef.current;
-    // Raw requests list every capture day. Only the requested product makes it ready.
-    const layer = datesWantedRef.current.layer;
+    const { layer } = datesWantedRef.current;
     if (!field) return;
     const asked = ++datesAskedRef.current;
     let denied = false;
@@ -691,44 +702,26 @@ function MapHubCore() {
     if (datesWantedRef.current.key !== key) return;
     const shown = datesShownRef.current;
     if (denied) {
-      if (asked > Math.max(shown.prepared, shown.timeline)) {
+      if (asked > Math.max(shown.prepared.asked, shown.strip.asked)) {
         // The refusal is the newest word on both lists: an answer asked for before it adds nothing.
-        datesShownRef.current = { prepared: asked, timeline: asked };
-        setAvailableImageryDates([]);
-        setTimelineImageryDates([]);
+        showDates({ ...NO_DATES, read: shown.read, refused: Math.max(asked, shown.refused) });
       }
       return;
     }
     const newestFirst = (list: FieldImageryDateOption[]) => [...list].sort((a, b) => b.date.localeCompare(a.date));
-    const forLayer = (d: FieldImageryDateOption) => {
-      if (!layer) return true;
-      const product = processedIndexOf(layer);
-      if (d.ready_indices) return d.ready_indices.includes(product);
-      // A legacy unfiltered response cannot attribute readiness across products.
-      if (layer === RAW_IMAGERY_INDEX_ID) return d.indices?.length === 1 && d.indices[0] === product;
-      return !d.indices?.length || d.indices.includes(product);
-    };
-    const prepared = dates && newestFirst(dates.filter(forLayer));
-    if (prepared && asked > shown.prepared) {
-      shown.prepared = asked;
-      if (asked >= shown.timeline) setNewerList('prepared');
-      setUnreadyDays(new Set((dates ?? []).filter(d => !forLayer(d)).map(d => d.date)));
-      setAvailableImageryDates(prepared);
-      setDatesRead(true);
+    const next = { ...shown };
+    if (dates && asked > Math.max(shown.prepared.asked, shown.refused)) {
+      next.prepared = { asked, days: newestFirst(dates) };
+      next.read = true;
     }
-    // The strip keeps every day; one prepared for another layer only is not ready for this one.
-    const timeline = allDates?.length ? newestFirst(allDates.map((d) => (forLayer(d) ? d : { ...d, has_cog: false }))) : prepared;
-    if (!timeline || asked <= shown.timeline) return;
-    if (!allDates) {
-      setTimelineImageryDates((known) => (known.length ? known : timeline));
-      return;
-    }
-    shown.timeline = asked;
-    if (asked > shown.prepared) setNewerList('strip');
-    setTimelineImageryDates(timeline);
+    const timeline = allDates?.length ? allDates : dates?.filter((d) => dayServesLayer(layer, d));
+    const stripRead = allDates && timeline && asked > Math.max(shown.strip.asked, shown.refused);
+    if (stripRead) next.strip = { asked, days: newestFirst(allDates) };
+    showDates(next);
+    if (!stripRead) return;
     setSelectedImageryDate((prev) => (
       prev === 'latest' || timeline.some((d) => d.date === prev) ? prev : 'latest'));
-  }, []);
+  }, [showDates]);
   useEffect(() => {
     // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
     if (!fieldId || mode !== '2d') return;
@@ -748,7 +741,7 @@ function MapHubCore() {
       setImageryTs(Date.now()); // كسر الكاش/تبديل الطبقة فقط — لا شبكة، لا معالجة.
     }
     // Said once per choice, and by the dates of the layer shown: not before they are read.
-    if (unpreparedNoticeDueRef.current && datesRead) {
+    if (unpreparedNoticeDueRef.current && datesShown.read) {
       unpreparedNoticeDueRef.current = false;
       const readyOption = [...availableImageryDates, ...timelineImageryDates].find((d) => d.date === selectedImageryDate);
       if (!readyOption?.has_cog) {
@@ -759,7 +752,7 @@ function MapHubCore() {
         );
       }
     }
-  }, [fieldId, activeIndicator, mode, tenantId, selectedImageryDate, availableImageryDates, timelineImageryDates, datesRead]);
+  }, [fieldId, activeIndicator, mode, tenantId, selectedImageryDate, availableImageryDates, timelineImageryDates, datesShown.read]);
 
   useEffect(() => {
     if (!fieldId) {
@@ -2767,8 +2760,8 @@ function MapHubCore() {
                           data-testid="compare-left-date"
                         >
                           <option value="latest">الأحدث</option>
-                          {dateSelectorDates.map((d) => (
-                            <option key={d.date} value={d.date}>{d.date}{d.has_cog ? ' · جاهز' : ''}</option>
+                          {compareDates.map((d) => (
+                            <option key={d.date} value={d.date}>{d.date}{dateHasPersistedCog(leftLayer, d.date, storedImageryDates) ? ' · جاهز' : ''}</option>
                           ))}
                         </select>
                       }
@@ -2782,13 +2775,13 @@ function MapHubCore() {
                           data-testid="compare-right-date"
                         >
                           <option value="latest">الأحدث</option>
-                          {dateSelectorDates.map((d) => (
-                            <option key={d.date} value={d.date}>{d.date}{d.has_cog ? ' · جاهز' : ''}</option>
+                          {compareDates.map((d) => (
+                            <option key={d.date} value={d.date}>{d.date}{dateHasPersistedCog(leftLayer, d.date, storedImageryDates) ? ' · جاهز' : ''}</option>
                           ))}
                         </select>
                       }
-                      left={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(leftLayer, selectedImageryDate, availableImageryDates)} tenantId={tenantId} />}
-                      right={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={compareRightDate === 'latest' ? null : compareRightDate} preferPersistedCog={dateHasPersistedCog(leftLayer, compareRightDate, availableImageryDates)} tenantId={tenantId} />}
+                      left={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(leftLayer, selectedImageryDate, storedImageryDates)} tenantId={tenantId} />}
+                      right={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={compareRightDate === 'latest' ? null : compareRightDate} preferPersistedCog={dateHasPersistedCog(leftLayer, compareRightDate, storedImageryDates)} tenantId={tenantId} />}
                     />
                     <div className="text-[11px] mt-2" style={{ color: T.muted }}>
                       نفس المؤشّر ({LAYER_LEGEND[leftLayer]?.short ?? leftLayer}) بين تاريخَين مخزَّنَين — مقارنة زمنيّة حقيقيّة (للعرض فقط).
@@ -2799,8 +2792,8 @@ function MapHubCore() {
                     <SideBySide
                       leftLabel={<LayerSwitcher layers={INDICATOR_LAYERS.map((l) => ({ id: l.id, label: LAYER_LEGEND[l.id]?.short ?? l.label }))} active={leftLayer} onChange={setLeftLayer} />}
                       rightLabel={<LayerSwitcher layers={INDICATOR_LAYERS.map((l) => ({ id: l.id, label: LAYER_LEGEND[l.id]?.short ?? l.label }))} active={rightLayer} onChange={setRightLayer} />}
-                      left={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(leftLayer, selectedImageryDate, availableImageryDates)} tenantId={tenantId} />}
-                      right={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={rightLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(rightLayer, selectedImageryDate, availableImageryDates)} tenantId={tenantId} />}
+                      left={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(leftLayer, selectedImageryDate, storedImageryDates)} tenantId={tenantId} />}
+                      right={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={rightLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(rightLayer, selectedImageryDate, storedImageryDates)} tenantId={tenantId} />}
                     />
                     <div className="text-[11px] mt-2" style={{ color: T.muted }}>
                       طبقتان حقيقيّتان لنفس الحقل والتاريخ المختار — للموازنة البصريّة.
