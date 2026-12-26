@@ -59,7 +59,7 @@ from observation_transaction import PROVENANCE_DIGEST_KEY as PROVENANCE_DIGEST_K
 from observation_transaction import PROVENANCE_PAYLOAD_KEY as PROVENANCE_PAYLOAD_KEY
 from observation_transaction import enqueue_in_transaction
 from observation_transaction import payload_sha256 as payload_sha256
-from raster_indicator_product import refusal_reasons
+from raster_indices_evidence import refusal_reasons
 
 logger = logging.getLogger("raster-service.observation_outbox")
 
@@ -160,10 +160,11 @@ def build_payload(
         "coverage_ratio": _ratio(quality.get("coverage_ratio")),
         "cloud_pct": cloud if cloud is not None and 0 <= cloud <= 100 else None,
         "quality_score": _finite(stats.get("quality_score", stats.get("confidence"))),
-        # The raster indicator envelope's own rule (raster_indicator_product).
+        # The raster indicator envelope's own rule (raster_indices_evidence).
         "quality_gate_passed": bool(valid_ratio)
         and not refusal_reasons(
             {
+                "index": str(indicator).strip().lower(),
                 "valid_pixel_ratio": valid_ratio,
                 "field_coverage": field_coverage,
                 "cloud_pct": cloud,

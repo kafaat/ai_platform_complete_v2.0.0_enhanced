@@ -144,7 +144,7 @@ async def test_field_indices_reports_spacing_only_when_observed_products_agree(
     from routers import observability
 
     async def resolve(field_id, index, date, **kwargs):
-        return {"index": index}
+        return {"index": index, "cloud_pct": 0.0, "valid_pixel_ratio": 1.0}
 
     def grid(layer, index, date, size, object_store):
         spacing = dict(zip(["ndvi", "ndmi"], spacings, strict=True))[index]
@@ -190,6 +190,8 @@ CLEAR = {
     "mean": 0.62,
     "quality_score": 0.95,
     "cloud_pct": 5.0,
+    "qa_mask_version": "sentinel2_scl/1",
+    "valid_pixel_ratio": 0.7,
     "field_coverage": {"valid_pixel_ratio": 0.97},
 }
 
@@ -211,7 +213,7 @@ async def test_low_field_coverage_mean_is_withheld(monkeypatch):
     sparse = {**CLEAR, "field_coverage": {"valid_pixel_ratio": 0.05}}
     result = await _indices_with_layers(monkeypatch, {"ndvi": CLEAR, "ndmi": sparse})
     assert result["ndvi"] == 0.62 and result["ndmi"] is None
-    assert result["evidence"]["ndmi"]["reasons"] == ["field_coverage_below_minimum"]
+    assert result["evidence"]["ndmi"]["reasons"] == ["valid_pixel_share_below_minimum"]
     assert result["evidence_sufficient"] is False
     assert result["field_valid_pixel_ratio"] == 0.97
 
@@ -226,3 +228,33 @@ async def test_clear_values_are_served_with_sufficient_evidence(monkeypatch):
     assert result["evidence_insufficient_reasons"] == []
     assert "withheld_values" not in result
     assert result["real_data"] is True and result["note"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({}, None),
+        ({"cloud_pct": 0.0, "qa_mask_version": None}, None),
+        ({"qa_mask_version": None}, "cloud_not_accounted_for"),
+        ({"cloud_pct": None, "qa_mask_version": None}, "cloud_not_accounted_for"),
+        ({"field_coverage": None}, None),
+        ({"field_coverage": None, "valid_pixel_ratio": 0.59}, "valid_pixel_share_below_minimum"),
+        ({"field_coverage": {"valid_pixel_ratio": 0.6}}, None),
+        ({"valid_pixel_ratio": None}, "valid_pixel_share_not_measured"),
+        ({"valid_pixel_ratio": 0.0}, "valid_pixel_share_below_minimum"),
+    ],
+)
+async def test_field_means_follow_the_rule_of_every_other_reader(monkeypatch, change, reason):
+    result = await _indices_with_layers(monkeypatch, {"ndvi": CLEAR | change, "ndmi": CLEAR})
+    assert result["ndmi"] == 0.62
+    assert result["ndvi"] == (None if reason else 0.62)
+    assert result["evidence"]["ndvi"]["reasons"] == ([reason] if reason else [])
+
+
+def test_radar_needs_no_cloud_mask():
+    from raster_indices_evidence import assess_layer
+
+    seen = CLEAR | {"cloud_pct": None, "qa_mask_version": None}
+    assert assess_layer(seen | {"index": "rvi"})["sufficient"] is True
+    assert assess_layer(seen | {"index": "ndvi"})["sufficient"] is False

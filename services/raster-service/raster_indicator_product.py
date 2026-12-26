@@ -26,13 +26,11 @@ import math
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
-from raster_cloud_mask_strategies import cloud_is_unmasked
-from raster_indices_evidence import MIN_FIELD_VALID_RATIO
+from raster_indices_evidence import refusal_reasons
 from raster_validated_product import ProvenanceRecord
 
 RASTER_SOURCE = "raster-service"
 SIMULATION_SOURCE = "simulation"
-RADAR_INDICES = frozenset({"rvi", "sar"})  # radar sees through cloud
 
 
 class IndicatorStats(BaseModel):
@@ -96,29 +94,16 @@ class ValidatedIndicatorProduct(BaseModel):
         return self
 
 
-def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
-    """Why an image may be shown but not approved as a measurement of its field.
-
-    The owner's rule: cloud must be accounted for, by a known mask or a reported share of zero, and
-    60 % of the field's pixels must be valid (a first limit, for the agronomist to confirm). A
-    drone image is no exception until it carries a recorded check in place of the mask, which
-    nothing records yet. The share is that of the saved field boundary; an image stored without
-    it is judged by its rectangle, which can only undercount a field it covers whole.
-    """
-    coverage = payload.get("field_coverage")
-    share = _maybe_float(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
-    if share is None:
-        share = _maybe_float(payload.get("valid_pixel_ratio"))
-    reasons = []
-    if payload.get("index") not in RADAR_INDICES and cloud_is_unmasked(
-        payload.get("cloud_pct"), mask
-    ):
-        reasons.append("cloud_not_accounted_for")
-    if share is None or not 0 < share <= 1:
-        reasons.append("valid_pixel_share_not_measured")
-    elif share < MIN_FIELD_VALID_RATIO:
-        reasons.append("valid_pixel_share_below_minimum")
-    return reasons
+def as_replaced(payload: dict[str, Any]) -> dict[str, Any]:
+    """An answer from the version that a newer image of its day replaced and that is read only
+    because the newer one cannot be: for looking at. Its product passes no gate, here or in the
+    services that read the answer."""
+    product = payload.get("indicator_product")
+    if isinstance(product, dict):
+        reasons = [*(product.get("quality_gate_reasons") or []), "successor_unreadable"]
+        product = {**product, "quality_gate_passed": False, "quality_gate_reasons": reasons}
+        payload = {**payload, "indicator_product": product}
+    return {**payload, "successor_unreadable": True}
 
 
 def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
@@ -128,6 +113,8 @@ def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
     because an envelope may be older than those rules.
     """
     if not isinstance(payload, dict) or payload.get("real_data") is not True:
+        return None
+    if payload.get("successor_unreadable"):
         return None
     product = payload.get("indicator_product")
     if not isinstance(product, dict) or product.get("quality_gate_passed") is not True:
@@ -183,7 +170,7 @@ def from_grid_response(
     taken only from what the payload/caller actually carries.
 
     An image refused by :func:`refusal_reasons` keeps its figures and fails the gate:
-    prescriptions, the grid and other services all read this one flag.
+    prescriptions, the grid, the points of a series and other services read this one flag.
     """
     real = bool(payload.get("real_data"))
     src = RASTER_SOURCE if real else SIMULATION_SOURCE
@@ -240,6 +227,7 @@ def from_validated_raster_product(
     valid_ratio = _maybe_float(vrp.get("valid_pixel_ratio"))
     refused = refusal_reasons(
         {
+            "index": index,
             "valid_pixel_ratio": valid_ratio,
             "cloud_pct": (vrp.get("pixel_qa") or {}).get("cloud_pct"),
         },

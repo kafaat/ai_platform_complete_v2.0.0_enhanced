@@ -78,8 +78,9 @@ def test_an_asset_without_identity_or_a_finite_mean_is_not_an_observation(overri
     [(3.0, None, False), (3.0, "sentinel2_scl/2", True), (0.0, None, True), (None, None, False)],
 )
 def test_reported_cloud_without_its_mask_does_not_pass_the_gate(cloud, mask, passed):
-    payload = _build(stats={"mean": 0.4, "cloud_pct": cloud}, qa_mask_version=mask)
-    assert payload["quality_gate_passed"] is passed
+    seen = {"stats": {"mean": 0.4, "cloud_pct": cloud}, "qa_mask_version": mask}
+    assert _build(**seen)["quality_gate_passed"] is passed
+    assert _build(**seen, indicator="RVI")["quality_gate_passed"] is True  # radar
 
 
 @pytest.mark.parametrize(

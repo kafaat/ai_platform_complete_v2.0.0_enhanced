@@ -141,6 +141,11 @@ def test_from_validated_raster_product_pulls_quality_envelope():
         field_id="field_001", index="ndvi", date="latest", stats={}, validated_raster_product=vrp
     )
     assert out["quality_gate_reasons"] == ["cloud_not_accounted_for"]
+    assert out["quality_gate_passed"] is False
+    out = from_validated_raster_product(
+        field_id="field_001", index="rvi", date="latest", stats={}, validated_raster_product=vrp
+    )
+    assert out["quality_gate_passed"] is True  # radar sees through cloud
 
 
 @pytest.mark.parametrize(
@@ -166,6 +171,11 @@ def test_from_validated_raster_product_pulls_quality_envelope():
         ({"field_coverage": "unreadable"}, []),
         ({"field_coverage": {"valid_pixel_ratio": float("nan")}}, []),
         ({"valid_pixel_ratio": None}, ["valid_pixel_share_not_measured"]),
+        (
+            {"valid_pixel_ratio": None, "field_coverage": {"valid_pixel_ratio": 0.9}},
+            ["valid_pixel_share_not_measured"],
+        ),
+        ({"valid_pixel_ratio": 0.0}, ["valid_pixel_share_below_minimum"]),
         (
             {"valid_pixel_ratio": 0.1, "cloud_pct": 40.0},
             ["cloud_not_accounted_for", "valid_pixel_share_below_minimum"],

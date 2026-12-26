@@ -399,6 +399,9 @@ async def rehydrate_field_layer_from_db(
     ``required``: a lookup that could not be made raises ``ConnectionError``; None then means that
     the store answered and holds no such layer. A file missing on this host is then left to the
     reader, which names it unreadable instead of passing the day over.
+
+    A layer returned in place of a newer image that cannot be read says ``successor_unreadable``,
+    and so does every copy of it in memory, until the store names it for itself.
     """
     try:
         import db_persist
@@ -412,6 +415,7 @@ async def rehydrate_field_layer_from_db(
         if confirm_absence:
             extra["confirm_absence"] = True
         demand = {"required": True} if required else {}
+        stands_in = unreadable_signed_uri is not None
         asset = await db_persist.fetch_latest_asset(
             field_id, internal, date, tenant_id=tenant_id, **extra, **demand
         )
@@ -435,6 +439,7 @@ async def rehydrate_field_layer_from_db(
                 tenant_id=tenant_id,
                 unreadable_signed_uri=asset["cog_url"],
             )
+            stands_in = True
             if (
                 not asset
                 or not asset.get("cog_url")
@@ -479,6 +484,13 @@ async def rehydrate_field_layer_from_db(
         field_layers.setdefault(field_id, [])
         if layer_id not in field_layers[field_id]:
             field_layers[field_id].append(layer_id)
+        # The worker that made this image may hold it under a name of its own as well.
+        for key in field_layers[field_id]:
+            row = layers.get(key)
+            if row and row.get("cog_url") == asset["cog_url"]:
+                row.pop("successor_unreadable", None)
+                if stands_in:
+                    row["successor_unreadable"] = True
         return layers[layer_id]
     except ndvi_revision.NoReadyNativeAsset:
         raise
