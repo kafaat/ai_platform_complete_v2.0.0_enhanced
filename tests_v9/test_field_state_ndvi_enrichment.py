@@ -240,5 +240,5 @@ async def test_only_current_ndvi_feeds_agronomic_truths(core_on_path, age):
     assert state["remote_sensing"]["ndvi_mean"] == 0.62
     # It speaks for the crop of today under the same rule as ETc and the stress alert.
     truths = state["agronomic"]["operational_truths"]
-    assert ("crop_vigor" in truths) is (age in (14, -1))
-    assert ("lai" in truths) is (age in (14, -1))
+    assert ("crop_vigor" in truths) is (age == 14)
+    assert ("lai" in truths) is (age == 14)

@@ -23,7 +23,9 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+
+from api.evidence_policy import current_index_age, valid_index_mean
 
 from core.agronomic_state_engine import (
     CanonicalFieldState,
@@ -33,6 +35,7 @@ from core.agronomic_state_engine import (
     assess_economics,
     compose_field_state,
 )
+from shared.observation_time import canonical_observed_at
 
 
 # ── الطبقة ١: Collectors — جلب الحقائق الخام فقط (ممنوع اتّخاذ قرار) ──
@@ -86,6 +89,23 @@ def collect_signals(
 
 
 # ── الطبقة ٢: Normalizers — تحويل كلّ مصدر لـSignalInput موحّد ──
+def _current_capture(observed: object, now: datetime) -> bool:
+    """Accept an acquisition day without inventing a time, or a zoned instant."""
+    if not isinstance(observed, str):
+        return False
+    try:
+        if len(observed) == 10:
+            day = date.fromisoformat(observed)
+        else:
+            stamp = datetime.fromisoformat(canonical_observed_at(observed))
+            if stamp > now:
+                return False
+            day = stamp.date()
+    except (ValueError, OverflowError):
+        return False
+    return current_index_age((now.date() - day).days)
+
+
 def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
     """يطبّع المصادر الخام لإشارات موحّدة (NormalizedSignal من المراجعة).
 
@@ -99,6 +119,11 @@ def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
     # الاستشعار → ndvi/ndre/ndsi/ndwi (دقّة 10م، تغطية من نسبة البكسلات السليمة)
     sensing = raw.get("sensing", {})
     # rvi = مؤشّر الغطاء الراداري ([0,1]) — يُدمج كـSAR (مقاومة السحاب)
+    now = datetime.now(UTC)
+    per_index = "index_evidence" in sensing
+    cloud = None if per_index else sensing.get("cloud_cover")
+    cloud_time = sensing.get("observed_at")
+    cloud_coverage = sensing.get("field_coverage")
     for idx in ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi"):
         if idx in sensing and sensing[idx] is not None:
             item = sensing.get("index_evidence", {}).get(idx)
@@ -109,9 +134,20 @@ def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
             if item is not None:
                 observed = item.get("captured_at") or item.get("observed_at")
                 coverage = item.get("field_valid_pixel_ratio")
+            current = not per_index and observed is None
+            if item is not None or not per_index:
+                current = current or _current_capture(observed, now)
+            if idx == "ndvi":
+                current = current and valid_index_mean(sensing[idx])
+            # Only the optical measurements entering fusion can shift weight to radar.
+            if current and item is not None and idx in ("ndvi", "ndre", "ndsi", "ndwi"):
+                pct = item.get("cloud_pct")
+                if type(pct) in (int, float) and 0 <= pct <= 100 and (cloud is None or pct > cloud):
+                    cloud, cloud_time, cloud_coverage = pct, observed, coverage
             signals.append(
                 SignalInput(
                     source=idx,
+                    current=current,
                     value=sensing[idx],
                     confidence="medium",
                     observed_at=observed,
@@ -122,15 +158,15 @@ def normalize_signals(collected: CollectorResult) -> list[SignalInput]:
 
     # غطاء السحب → إشارة منفصلة (لا تدخل الدمج الطيفي، لكنّها تُفعّل تحويل الوزن
     # إلى SAR في fuse_health). كانت مفقودة ⇒ cloud دائماً 0 في المسار الحيّ.
-    if sensing.get("cloud_cover") is not None:
+    if cloud is not None:
         signals.append(
             SignalInput(
                 source="cloud_cover",
-                value=sensing["cloud_cover"],
+                value=cloud,
                 confidence="high",
-                observed_at=sensing.get("observed_at"),
+                observed_at=cloud_time,
                 spatial_resolution_m=sensing.get("resolution_m", 10.0),
-                field_coverage=sensing.get("field_coverage"),
+                field_coverage=cloud_coverage,
             )
         )
 
