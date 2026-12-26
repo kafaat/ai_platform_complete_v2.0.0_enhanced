@@ -561,7 +561,7 @@ async def resolve_field_layer(
             return None
     mem = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
     audited = ndvi_revision.is_native_layer(mem)
-    if exact and mem is not None and not audited:
+    if exact and mem is not None and not audited and internal != "ndvi":
         return mem
 
     def forget_withdrawn(*, after=None):
@@ -620,7 +620,9 @@ async def resolve_field_layer(
                 row["asset_status"] = "stale"
 
     selected = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
-    if durable and ndvi_revision.is_native_layer(selected):
+    # An NDVI day held in memory only as a non-native layer is asked for as well: the store knows
+    # whether a signed version replaced it since, and whether that version can still be read.
+    if durable and (ndvi_revision.is_native_layer(selected) or (exact and internal == "ndvi")):
         # SQL ranked all persisted scenes after removing superseded/failed rows.
         # Its winner may be an independent scene or the last still-ready date.
         day = utc_day(durable.get("acquisition_date"))
