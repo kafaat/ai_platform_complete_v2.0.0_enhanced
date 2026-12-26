@@ -70,8 +70,11 @@ def classify_ndvi_evidence(
 
     # جودة المشهد: غيوم تحت العتبة + ليس بايتاً + SCL غير مرفوض.
     quality_ok = (
-        (cloud_pct is None or float(cloud_pct) <= max_cloud_pct)
-        and (ndvi_age_days is None or float(ndvi_age_days) <= max_age_days)
+        # Neither a cloud share nor a scene mask: an unreported sky is not a clear one.
+        (scl_valid is True if cloud_pct is None else 0 <= float(cloud_pct) <= max_cloud_pct)
+        # As in ``current_ndvi``: an undated image proves nothing of today, nor one dated ahead.
+        and ndvi_age_days is not None
+        and -1 <= float(ndvi_age_days) <= max_age_days
         and (scl_valid is not False)
     )
     # سياق زراعيّ كامل (لا عتبة عالميّة — العتبة تعتمد المحصول/الطور).

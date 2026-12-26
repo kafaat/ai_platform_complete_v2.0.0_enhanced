@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import inspect
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,7 @@ from api.evidence_policy import (  # noqa: E402
     EVIDENCE_INFORMATIONAL,
     EVIDENCE_SUPPORTING,
     classify_ndvi_evidence,
+    current_ndvi,
 )
 from api.field_operational_state import resolve_field_state  # noqa: E402
 
@@ -76,6 +78,26 @@ def test_stale_ndvi_blocks_promotion():
     stale["ndvi_age_days"] = 60.0
     r = classify_ndvi_evidence(ndvi_mean=0.2, **stale)
     assert r["role"] == EVIDENCE_SUPPORTING
+
+
+@pytest.mark.parametrize("age", [None, 60.0, 15.0, 14.5, -2.0, float("nan"), 14.0, 0.0, -1.0])
+def test_only_an_image_of_today_blocks_a_decision(age):
+    """The same limits as ``current_ndvi``: undated, dated ahead or old, it only supports."""
+    r = classify_ndvi_evidence(ndvi_mean=0.2, **_FULL | {"ndvi_age_days": age})
+    of_today = age in (14.0, 0.0, -1.0)
+    assert r["role"] == (EVIDENCE_DECISION_BLOCKING if of_today else EVIDENCE_SUPPORTING)
+    if age is not None and age % 1 == 0:
+        taken = date(2026, 6, 20) - timedelta(days=age)
+        assert (current_ndvi(0.2, taken, date(2026, 6, 20)) is not None) is of_today
+
+
+@pytest.mark.parametrize(
+    "cloud,mask,blocks",
+    [(None, None, False), (None, True, True), (None, False, False), (0.0, None, True)],
+)
+def test_a_sky_nobody_reported_is_not_a_clear_one(cloud, mask, blocks):
+    r = classify_ndvi_evidence(ndvi_mean=0.2, **_FULL | {"cloud_pct": cloud, "scl_valid": mask})
+    assert (r["role"] == EVIDENCE_DECISION_BLOCKING) is blocks
 
 
 @pytest.mark.parametrize("crop", ["wheat", None])

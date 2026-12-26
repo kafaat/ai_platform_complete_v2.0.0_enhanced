@@ -13208,3 +13208,4 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - 2026-12-26 — **كلُّ متوسّطٍ يحمل يوم صورته:** الرادارُ كان يُجاب بلا يوم. `RADAR-DAY-AND-RAW-POWER-01`.
 - 2026-12-26 — **INTEL-INDEX-BORROWED-DATE-01 (تدقيق المالك A9، الجولة الثانية):** كلّ مؤشّر في ذكاء الحقل بتاريخ صورته وتغطيتها، والقديم أو المجهول اليوم لا يغذّي حقيقة. أُخذت الملاحظة لا الرقعة: يكفي `SignalInput.current` القائم وقاعدةُ العمر الواحدة `current_ndvi`.
 - 2026-12-26 — **سحابُ الصورة المستعمَلة إن جُهل فهو مجهول:** لا يُستعار من صورةٍ محجوبة، ولا من مؤشّرٍ لا يُدمَج. `_measured_cloud` في `services/sahool-platform/core/field_intelligence_adapters.py`، والفجوة `INTEL-INDEX-BORROWED-DATE-01`.
+- 2026-12-26 — **ما جُهل عمرُه لا يحسم:** تصنيفُ دليل NDVI صار بحدود `current_ndvi`. `NDVI-EVIDENCE-CLASS-ACCEPTS-UNDATED-01`، والمصدر `services/sahool-platform/api/evidence_policy.py`.
