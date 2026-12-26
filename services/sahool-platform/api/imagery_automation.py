@@ -1044,15 +1044,12 @@ class ImageryAutomation:
         """``(raster answered, its newest approved NDVI or None)``. The ``stored`` value gives way
         to a newer one of this boundary. Without one raster is asked about the stored day alone,
         and must prove that it approves no image of it: what became of other days, unreadable ones
-        too, says nothing about it. A value without a day needs the proof for the whole window."""
+        too, says nothing about it."""
         since = date.today() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS))
         tenant, had = tf.tenant_id, stored["last_ndvi_date"]
-        undated = had is None and stored["last_ndvi_mean"] is not None
         try:
             try:
-                mean = await newest_approved_ndvi(
-                    tf.field_id, tenant_id=tenant, since=since, proved=undated
-                )
+                mean = await newest_approved_ndvi(tf.field_id, tenant_id=tenant, since=since)
             except Exception as exc:  # noqa: BLE001
                 if had is None or exc.__cause__ is not None:
                     raise

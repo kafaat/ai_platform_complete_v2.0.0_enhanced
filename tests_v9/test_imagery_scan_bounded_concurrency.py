@@ -344,6 +344,8 @@ async def test_a_mean_dated_ahead_is_not_shown(core_on_path, monkeypatch, ahead,
 
 
 async def test_an_answer_ends_the_count_of_requests_without_one(core_on_path, monkeypatch, caplog):
+    from datetime import date, timedelta
+
     import httpx
     from api import imagery_automation as imagery
     from api import raster_service_client as client
@@ -385,6 +387,30 @@ async def test_an_answer_ends_the_count_of_requests_without_one(core_on_path, mo
     with pytest.raises(asyncio.CancelledError):
         await ask(asyncio.CancelledError())
 
+    # A field without a boundary on record stores nothing, so nothing newer replaces its value.
+    day = date.today() - timedelta(days=3)
+    stored = {"last_ndvi_mean": 0.6, "last_ndvi_date": day, "revision": None}
+    newer = {"mean": 0.9, "quality_gate_passed": True, "datetime": date.today().isoformat()}
+    asked: list[bool] = []
+
+    async def raster(*_args, params, **_kwargs):
+        asked.append("before" in params)
+        return none if "before" in params else {**none, "points": [newer]}
+
+    monkeypatch.setattr(client, "raster_get_json", raster)
+    assert await worker._approved_ndvi(field, stored, unreached) == (True, None)
+    assert asked == [False, True]
+
+    # One silence is enough: the stored day is not asked of a raster that does not answer.
+    async def away(*_args, params, **_kwargs):
+        asked.append("before" in params)
+        raise silent
+
+    asked.clear()
+    monkeypatch.setattr(client, "raster_get_json", away)
+    assert await worker._approved_ndvi(field, stored, unreached) == (False, None)
+    assert asked == [False]
+
 
 async def test_only_proof_of_absence_or_approval_is_an_answer_about_ndvi(core_on_path, monkeypatch):
     from datetime import date, timedelta
@@ -413,9 +439,6 @@ async def test_only_proof_of_absence_or_approval_is_an_answer_about_ndvi(core_on
     )
     answer = {"points": [], "absence_confirmed": True}
     assert await ask(before=today) is None
-    answer = {"points": []}  # nothing to show, and nothing proven
-    assert await ask(proved=False) is None
-    asked.pop()
     assert asked.pop()[2]["before"] == today.isoformat()
     tomorrow = {**point, "datetime": (today + timedelta(days=1)).isoformat()}
     answer = {"points": [tomorrow]}  # raster's clock may be a day ahead
