@@ -2822,6 +2822,28 @@
     },
     {
       "approval_required": false,
+      "capability_id": "raster-service.fields.field_id.drone-quality-records",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /v1/fields/{field_id}/drone-quality-records",
+        "POST /v1/fields/{field_id}/drone-quality-records",
+        "POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review",
+        "POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal"
+      ],
+      "idempotency_required": false,
+      "kind": "mixed",
+      "owner": "raster-service",
+      "producer": "raster-service",
+      "required_context": [
+        "field"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "raster-service.fields.field_id.geometry",
       "consumers": [
         "frontend"
@@ -17028,6 +17050,7 @@
       "owns": {
         "tables": [
           "distributed_raster_jobs",
+          "drone_quality_events",
           "farm_digital_twin_snapshots",
           "farm_ledger_economic_snapshots",
           "field_evidence_snapshots",
@@ -18182,9 +18205,9 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 859,
+    "capabilities": 860,
     "capabilities_approval_gated": 6,
-    "capabilities_field_scoped": 101,
+    "capabilities_field_scoped": 102,
     "capabilities_idempotent": 83,
     "capabilities_season_scoped": 10,
     "capabilities_tenant_scoped": 482,
@@ -18193,9 +18216,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1209,
+    "route_rows": 1213,
     "ui_waivers": 55,
-    "unique_method_path": 1085
+    "unique_method_path": 1089
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18458,7 +18481,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "4c21a8eefeaa7a35722e47aa522133eb102dfd42cb44d79a86e204c124d6f85f",
+  "fingerprint": "efcbdb9ee7ac0eb8a6ea8c73093bd286d1eef2c342c96e471c15904d8c42d698",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18512,16 +18535,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1547,
+      "edge_count": 1565,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 900,
+        "READS": 912,
         "ROUTES_TO": 86,
-        "WRITES": 486
+        "WRITES": 492
       }
     },
     "u3_wiring_ownership": {
