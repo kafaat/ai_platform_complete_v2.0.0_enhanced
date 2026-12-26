@@ -995,6 +995,28 @@ def test_the_lab_reviews_and_does_not_inspect_and_the_inspectors_do_not_review(f
     assert farm.follow(second, "withdrawal", "another").status_code == 201
 
 
+def test_a_withdrawal_rests_on_the_newest_grant_still_held(farm):
+    farm.image()
+    farm.grant("both")
+    farm.grant("both", specialty=LAB)
+
+    def withdrawn_under():
+        record = farm.record().json()["record_id"]
+        assert farm.follow(record, "withdrawal", "both").status_code == 201
+        return farm.sql(
+            "SELECT s.specialty || ' ' || s.action FROM drone_quality_events e"
+            " JOIN user_specialty_events s ON s.event_seq = e.authority_event_seq"
+            " WHERE e.record_id = $1::uuid AND e.record_event = 'withdrawn'",
+            record,
+            role="owner",
+        )
+
+    assert withdrawn_under() == f"{LAB} grant"
+    # The newest event of all is now a revoke; the other specialty is still held.
+    farm.grant("both", action="revoke", specialty=LAB)
+    assert withdrawn_under() == "geospatial_quality grant"
+
+
 def test_the_review_is_another_persons_and_given_once(farm):
     farm.image()
     for same in ("inspector", "Inspector"):

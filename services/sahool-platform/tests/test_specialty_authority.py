@@ -89,7 +89,7 @@ def test_same_actor_is_the_decision_service_predicate():
 
 
 def test_vocabulary_matches_the_check_in_force():
-    # v336 (ADR-0061) wrote v317's list again with one name more; no later file touches it.
+    # v336 (ADR-0061) wrote v317's list again with two names more; no later file touches it.
     writers = [
         path.name
         for path in sorted((ROOT / "migrations").glob("v*.sql"))

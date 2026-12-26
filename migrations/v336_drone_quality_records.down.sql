@@ -15,7 +15,7 @@ BEGIN
     IF recorded THEN
         RAISE EXCEPTION 'v336 rollback refused: drone quality records exist';
     END IF;
-    IF EXISTS (SELECT 1 FROM user_specialty_events 
+    IF EXISTS (SELECT 1 FROM user_specialty_events
                 WHERE specialty IN ('geospatial_quality', 'geospatial_lab_review')) THEN
         RAISE EXCEPTION 'v336 rollback refused: a drone quality specialty was granted';
     END IF;
