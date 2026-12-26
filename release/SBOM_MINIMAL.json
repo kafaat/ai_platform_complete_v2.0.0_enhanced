@@ -26525,6 +26525,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "a682e70248c461f6fac4a317abc1a0837e719242f14d176ffc70a32d3a6a88b9"
+        }
+      ],
+      "name": "services/raster-service/test_drone_inspection_gate.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "5214069435eddaf27358c622f6497a8dfc27dc1f549c61ade9b78642327ebe82"
         }
       ],
@@ -29285,7 +29295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3b08df9ba95df7d25d329afc6aa7aa687503fbc2850c0b19fd7746429e17043d"
+          "content": "212af97963631d021239051e716468e01fd20212c197b8c08e3c507cd153de74"
         }
       ],
       "name": "services/sahool-platform/api/evidence_policy.py",
@@ -30435,7 +30445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "716cc688266d28903839b66cc95a61a1fe9d28b2df67c2ad103726c1ef69fd61"
+          "content": "5bb4bc4a3eaf74850f3ca20c14511cf9df15133786defb1b76ac19368935f581"
         }
       ],
       "name": "services/sahool-platform/api/platform_runtime.py",
@@ -31215,7 +31225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c6545f07c6b948235cc891399cd05e0cf9debd37f196ead96db423683fc8d3f6"
+          "content": "e411d46bf86b017e9c4b4f31c320a8c3cf99c10826fefa674f4c740e3adae133"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_completeness.py",
@@ -34935,7 +34945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f172842e23101956c19f1e4dca62b7aa158d279c7c24739e0d8fd3c7104e9dde"
+          "content": "a3c6a585d3db72950e3ee37395f2944ff48476cfd6ae8582e6c9d98af61e1618"
         }
       ],
       "name": "services/sahool-platform/core/field_intelligence_coordinator.py",
@@ -47735,7 +47745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e987f6b0d15e088c343d500ad4f8616de38bac9a4c66d55a0386e1d544b1b74c"
+          "content": "1cbcf9613d3b2459846110412c2042206295aad7cf5a23dcfc74d293ff7c95bf"
         }
       ],
       "name": "shared/observation_time.py",

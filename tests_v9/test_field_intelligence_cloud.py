@@ -197,3 +197,66 @@ def test_live_radar_keeps_its_own_time_and_polygon_share(monkeypatch):
     assert set(signals()) == {"ndvi"}
     del data["evidence"]
     assert set(signals()) == {"ndvi"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("age", [-1, 0, 14, 15, 40, None])
+def test_only_current_optical_images_supply_fusion_cloud(age):
+    from datetime import UTC, datetime, timedelta
+
+    fic = _coordinator()
+    today = datetime.now(UTC).date()
+    current_day = today.isoformat()
+    second = None if age is None else (today - timedelta(days=age)).isoformat()
+
+    def observation(stamp, cloud):
+        return dict(
+            observed_at=stamp, cloud_pct=cloud, sufficient=True, field_valid_pixel_ratio=0.9
+        )
+
+    sensing = {
+        "ndvi": 0.8,
+        "ndre": 0.8,
+        "rvi": 0.1,
+        "observed_at": current_day,
+        "cloud_cover": 95.0,
+        "index_evidence": {
+            "ndvi": observation(current_day, 0.0),
+            "ndre": observation(second, 80.0),
+            "rvi": observation(current_day, 95.0),
+        },
+    }
+    signals = fic.normalize_signals(fic.CollectorResult(raw={"sensing": sensing}))
+    by_name = {s.source: s for s in signals}
+    valid = age in (0, 14)
+    assert by_name["ndre"].current is valid
+    assert by_name["cloud_cover"].observed_at == (second if valid else current_day)
+    truths = fic.compose_field_state("f", signals).operational_truths
+    assert truths["cloud_cover_pct"] == (80.0 if valid else 0.0)
+    if not valid:
+        assert truths["crop_vigor"] == pytest.approx(0.45)
+
+
+@pytest.mark.unit
+def test_unknown_cloud_and_future_or_invalid_capture_do_not_borrow_aggregate():
+    from datetime import UTC, datetime, timedelta
+
+    fic = _coordinator()
+    today = datetime.now(UTC)
+    for stamp in (
+        "bad",
+        (today + timedelta(hours=1)).isoformat(),
+        today.replace(tzinfo=None).isoformat(),
+    ):
+        sensing = {
+            "ndvi": 0.4,
+            "rvi": 0.2,
+            "cloud_cover": 90.0,
+            "observed_at": today.isoformat(),
+            "index_evidence": {
+                "ndvi": {"observed_at": today.date().isoformat(), "captured_at": stamp},
+                "rvi": {"observed_at": today.date().isoformat()},
+            },
+        }
+        signals = fic.normalize_signals(fic.CollectorResult(raw={"sensing": sensing}))
+        assert {s.source: s.current for s in signals} == {"ndvi": False, "rvi": True}
