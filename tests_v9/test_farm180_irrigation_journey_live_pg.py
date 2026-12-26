@@ -1764,16 +1764,38 @@ async def _stated(farm, key="A", days_ago=0, **entry):
     await farm.call("operator", "POST", path, {"ledger_date": day, **entry})
 
 
-async def test_rain_stated_after_a_balance_holds_the_field_until_a_new_one(farm):
-    """The next day starts from the balance alone, so rain put on its day later is in no figure."""
+async def _hold(farm) -> list[tuple[str, str]]:
     from api.water_ledger_auto import applied_water_facts
 
+    async with farm.jobs_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT set_config('app.current_tenant', $1, true)", farm.tenant)
+        facts = await applied_water_facts(conn, farm.fields["A"])
+    reasons = (facts["applied_water_hold"] or {"reasons": []})["reasons"]
+    return [(reason["code"], reason["ledger_date"]) for reason in reasons]
+
+
+@pytest.mark.parametrize("computed", [False, True])
+async def test_rain_on_a_day_a_later_balance_was_stated_before_holds_the_field(farm, computed):
+    """Tomorrow's balance, stated this morning, does not know what fell this evening."""
+    today = _today().isoformat()
+    await farm._planted("DELETE FROM water_ledger WHERE tenant_id = $1::uuid", farm.tenant)
+    await _stated(farm, days_ago=1, depletion_mm=55)
+    if computed:
+        await farm.next_morning()
+    await _stated(farm, days_ago=-1, depletion_mm=60)
+    assert await _hold(farm) == []
+    await _stated(farm, rain_mm=60)
+    await farm.next_morning()
+    assert await _hold(farm) == [("rain_not_in_balance", today)]
+    await _stated(farm, days_ago=-1, depletion_mm=5)
+    assert await _hold(farm) == []
+
+
+async def test_rain_stated_after_a_balance_holds_the_field_until_a_new_one(farm):
+    """The next day starts from the balance alone, so rain put on its day later is in no figure."""
+
     async def hold():
-        async with farm.jobs_pool.acquire() as conn, conn.transaction():
-            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", farm.tenant)
-            facts = await applied_water_facts(conn, farm.fields["A"])
-        reasons = (facts["applied_water_hold"] or {"reasons": []})["reasons"]
-        return [(reason["code"], reason["ledger_date"]) for reason in reasons]
+        return await _hold(farm)
 
     yesterday = (_today() - dt.timedelta(days=1)).isoformat()
     await farm._planted("DELETE FROM water_ledger WHERE tenant_id = $1::uuid", farm.tenant)

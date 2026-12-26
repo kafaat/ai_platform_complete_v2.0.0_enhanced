@@ -725,6 +725,24 @@ class _Balance:
         after = min(d for d in self.balance_days if d > run["day"])
         return self._persons(self.days[after]) or run["ended"] <= self._day_starts(after)
 
+    def _rain_known(self, row, day_ends: _dt.datetime) -> _dt.datetime | None:
+        """When the rain of this row was known: as a person stated it, or once the day of a gauge
+        was over. ``None``: no rain, a model's, an older entry that kept no time, or a gauge's on a
+        day whose balance a person stated: the worker writes there no more, so they came after it.
+        """
+        from api.water_ledger_inputs import (
+            RAIN_SOURCE_FIELD_MEASURED,
+            RAIN_SOURCE_STATION_OBSERVED,
+            stored_rain_provenance,
+        )
+
+        if not row["rain_mm"]:
+            return None
+        if row["rain_source"] in (RAIN_SOURCE_STATION_OBSERVED, RAIN_SOURCE_FIELD_MEASURED):
+            return None if self._persons(row) else day_ends
+        stated = (stored_rain_provenance(row) or {}).get("stated_at")
+        return min(_dt.datetime.fromisoformat(stated), day_ends) if stated else None
+
     def reports_not_reached(self) -> list[str]:
         """Days whose reported water is in a row the newest balance does not rest on."""
         out = []
@@ -732,7 +750,16 @@ class _Balance:
             if day > self.today:
                 continue
             day_ends = self._day_starts(day + _dt.timedelta(days=1))
-            if self._persons(row) and (names := _water_after_balance(row)):
+            names = _water_after_balance(row) if self._persons(row) else []
+            rain = self._rain_known(row, day_ends)
+            if (
+                rain is not None
+                and f"rain_reported_after_balance:{day}" not in names
+                and not self.followed(day, rain)
+                and not self.reaches(day, rain)
+            ):  # a balance dated ahead was stated before this rain
+                out.append(f"rain_not_in_balance:{day}")
+            if names:
                 # Reported after that day's balance, and an entry dated ahead was stated before
                 # the day was over. (The rows since the anchor are in ``missing``.)
                 if not self.followed(day, day_ends):
@@ -778,6 +805,7 @@ _HOLD_REASON_AR = {
     ),
     "irrigation_reported_after_balance": "سُجِّل ريٌّ ليوم {day} بعد إدخال استنزافه، فهو ليس محسوباً فيه",
     "rain_reported_after_balance": "سُجِّل مطرُ يوم {day} أو صُحِّح بعد إدخال استنزافه، فقد لا يكون محسوباً فيه",
+    "rain_not_in_balance": "المطرُ المسجَّل ليوم {day} ليس في الاستنزاف الحاليّ",
     "irrigation_reported_not_in_balance": "الريُّ المسجَّل ليوم {day} ليس في الاستنزاف الحاليّ",
     NOT_RECOMPUTED: (
         "تغيّر ماءُ يوم {day} أو رصيدُ يومٍ قبله ولم يُعَد حسابُ يوم {day} عليه. يُعاد في دورة "

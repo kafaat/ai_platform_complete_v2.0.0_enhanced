@@ -1512,7 +1512,11 @@ def test_an_older_balance_with_irrigation_on_its_day_does_not_say_which_came_fir
 def test_irrigation_known_to_follow_an_older_balance_has_one_name():
     own = {"created_by": "u1", "decision": None, "irrigation_mm": 6.0, "updated_at": _at(5, 19)}
     row = {**_written(_past_day(5, 20.0, reporter="u1"), _at(5, 8)), **own}
-    assert _read(row).missing == [f"irrigation_reported_after_balance:{row['ledger_date']}"]
+    names = [f"irrigation_reported_after_balance:{row['ledger_date']}"]
+    assert _read(row).missing == names
+    assert _read(row).reports_not_reached() == []  # named once
+    ahead = _written(_past_day(6, 60.0, by="u1"), _at(5, 9))
+    assert _read(row, ahead, since=_at(5, 1)).reports_not_reached() == names
 
 
 @pytest.mark.unit
@@ -1521,6 +1525,7 @@ def test_irrigation_known_to_follow_an_older_balance_has_one_name():
     [
         ({}, True),
         ({"rain_mm": 0.0}, False),  # none fell
+        ({"rain_mm": 0.5}, True),  # corrected down: nobody said which amount the balance knew
         ({"rain_provenance": {"stated_at": "2026-11-05T08:00:00+00:00"}}, False),  # said together
         ({"rain_provenance": None}, False),  # of an older row nobody kept the time
         ({"rain_provenance": '{"stated_at": "2026-11-05T19:00:00+00:00"}'}, True),  # jsonb as text
@@ -1538,6 +1543,54 @@ def test_rain_stated_after_a_persons_balance_is_not_in_it(over, held):
     # Tomorrow's balance, stated before the day of the rain was over, does not know it either.
     early = _written(_past_day(6, 9.0), _at(5, 9), created_by="u1", decision=None)
     assert _read(row, early, since=_at(5, 1)).reports_not_reached() == names
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("own", [None, "total", "balance"])
+@pytest.mark.parametrize(
+    ("rain", "ahead_stated", "held"),
+    [
+        # Tomorrow's balance was stated at 9; a person stated today's rain at 19, or at 8.
+        ({"rain_provenance": {"stated_at": "2026-11-05T19:00:00+00:00"}}, _at(5, 9), True),
+        ({"rain_provenance": {"stated_at": "2026-11-05T08:00:00+00:00"}}, _at(5, 9), False),
+        # Stated a day late: by the end of its day a balance knew it, not before.
+        ({"rain_provenance": {"stated_at": "2026-11-07T08:00:00+00:00"}}, _at(6, 9), False),
+        ({"rain_provenance": {"stated_at": "2026-11-07T08:00:00+00:00"}}, _at(5, 23), True),
+        ({"rain_mm": 0.0}, _at(5, 9), False),
+        ({}, _at(5, 9), False),  # an older entry kept no time
+        ({"rain_source": "era5_reanalysis"}, _at(5, 9), False),  # a model's, not seen
+    ],
+)
+def test_rain_a_balance_dated_ahead_did_not_know_is_not_in_it(rain, own, ahead_stated, held):
+    """Whether its day has no balance, one the worker computed, or one a person stated with it."""
+    row = _written(_past_day(5, None, by="u1"), _at(5, 19))
+    if own == "total":
+        row = _written(_past_day(5, 20.0), _at(5, 6), _at(5, 20))
+    elif own == "balance":
+        row = _written(_past_day(5, 20.0, by="u1"), _at(5, 19))
+    row |= {"rain_mm": 60.0, "rain_source": None, "rain_provenance": None, **rain}
+    ahead = _written(_past_day(6, 60.0, by="u1"), ahead_stated)
+    # Stated after its own day's balance too, it keeps the name it has for that: one for one day.
+    after_own = own == "balance" and "11-07" in str(rain.get("rain_provenance"))
+    name = "rain_reported_after_balance" if after_own else "rain_not_in_balance"
+    names = [f"{name}:{row['ledger_date']}"] if held else []
+    assert _read(row, ahead, since=_at(5, 1)).reports_not_reached() == names
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("source", ["station_observed", "field_measured"])
+def test_a_gauges_rain_is_known_once_its_day_is_over(source):
+    rain = {"rain_mm": 60.0, "rain_source": source}
+    computed = _written(_past_day(5, 20.0), _at(5, 6), _at(6, 1), **rain)
+    name = f"rain_not_in_balance:{computed['ledger_date']}"
+    for stated, names in ((_at(5, 21), [name]), (_at(6, 1), [])):
+        ahead = _written(_past_day(6, 60.0, by="u1"), stated)
+        assert _read(computed, ahead, since=_at(5, 1)).reports_not_reached() == names
+    following = _written(_past_day(6, 9.0), _at(6, 1))
+    assert _read(computed, following, since=_at(5, 1)).reports_not_reached() == []
+    # A person who took the day over saw the gauge's figure: the worker writes there no more.
+    own = _written(_past_day(5, 20.0, by="u1"), _at(5, 12), **rain)
+    assert _read(own, following, since=_at(5, 1)).reports_not_reached() == []
 
 
 @pytest.mark.unit

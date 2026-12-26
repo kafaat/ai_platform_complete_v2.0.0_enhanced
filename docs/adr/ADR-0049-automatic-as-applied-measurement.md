@@ -188,7 +188,7 @@ The first version could book the wrong water, and the same water twice, as measu
       holding all their water at the switch, 5 of them wrongly. This rule states 21 and the broad one
       6, none wrongly.
     - **What still needs a new balance:** an older balance with irrigation on its day whose order was
-      not kept; irrigation or rain reported after a person's balance of that day, or irrigation onto an older balance on
+      not kept; irrigation or rain reported after a person's balance of that day or after a balance dated ahead of it, or irrigation onto an older balance on
       a computed day; water that came after a balance and that no computed day holds (unmeasured, not
       booked, or a farm record); a day computed from estimates over a day whose own balance was later
       withdrawn; a computed day whose capacity, ETc or rain was not stored, when the days before it
