@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import uuid
@@ -475,6 +476,17 @@ async def insert_raster_registry_entry(
         metadata=metadata,
     )
     return row is not None
+
+
+def stored_confidence(value):
+    """Parse JSONB ->> text. Invalid evidence must remain distinguishable from SQL NULL."""
+    if value is None:
+        return None
+    try:
+        score = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return "invalid"
+    return score if not isinstance(value, bool) and math.isfinite(score) else "invalid"
 
 
 def _jsonish_text(value: object) -> object:
@@ -1253,10 +1265,7 @@ async def fetch_latest_asset(
         bounds = None
         if row["minx"] is not None:
             bounds = [row["minx"], row["miny"], row["maxx"], row["maxy"]]
-        try:
-            conf = float(row["confidence"]) if row["confidence"] is not None else None
-        except (TypeError, ValueError):
-            conf = None
+        conf = stored_confidence(row["confidence"])
         cloud_pct = float(row["cloud_pct"]) if row["cloud_pct"] is not None else None
         # v131 (v62.3-B): إشارات جودة الصور لمستهلكي المصب (v62.3-C).
         vpr = float(row["valid_pixel_ratio"]) if row["valid_pixel_ratio"] is not None else None

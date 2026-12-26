@@ -26,6 +26,7 @@ import math
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
+from raster_indices_evidence import quality_score as evidence_score
 from raster_indices_evidence import refusal_reasons
 from raster_validated_product import ProvenanceRecord
 
@@ -131,11 +132,9 @@ def eligible_observation_product(payload: Any) -> dict[str, Any] | None:
     provenance = product.get("provenance")
     mask = provenance.get("qa_mask_version") if isinstance(provenance, dict) else None
     checks = dict(payload)
-    if isinstance(provenance, dict):
-        checks["source_format"] = provenance.get("source_format") or checks.get("source_format")
     if checks.get("quality_score") is None:
         checks["quality_score"] = product.get("quality_score")
-    return None if refusal_reasons(checks, mask) else product
+    return None if refusal_reasons(checks, mask, provenance=provenance) else product
 
 
 def _coerce_stats(raw: Any) -> IndicatorStats:
@@ -154,7 +153,10 @@ def _maybe_float(value: Any) -> float | None:
     if isinstance(value, bool):  # bool is a subclass of int — never a quality score
         return None
     if isinstance(value, (int, float)):
-        return float(value) if math.isfinite(value) else None
+        try:
+            return float(value) if math.isfinite(value) else None
+        except OverflowError:
+            return None
     return None
 
 
@@ -185,19 +187,21 @@ def from_grid_response(
     An image refused by :func:`refusal_reasons` keeps its figures and fails the gate:
     prescriptions, the grid, the points of a series and other services read this one flag.
     """
-    real = bool(payload.get("real_data"))
+    real = payload.get("real_data") is True
     src = RASTER_SOURCE if real else SIMULATION_SOURCE
-    qscore = quality_score
-    if qscore is None:
-        qscore = _maybe_float(payload.get("quality_score"))
-    if qscore is None:
-        qscore = _maybe_float(payload.get("confidence"))
+    checks = dict(payload)
+    if quality_score is not None:
+        checks["quality_score"] = quality_score
+    qscore = evidence_score(checks)
     prov = _coerce_provenance(provenance if provenance is not None else payload.get("provenance"))
     valid_ratio = _maybe_float(payload.get("valid_pixel_ratio")) if real else None
-    checks = {**payload, "quality_score": qscore}
-    if prov and prov.source_format:
-        checks["source_format"] = prov.source_format
-    refused = refusal_reasons(checks, prov and prov.qa_mask_version) if real else []
+    refused = (
+        refusal_reasons(
+            checks, prov and prov.qa_mask_version, provenance=prov.model_dump() if prov else None
+        )
+        if real
+        else []
+    )
     product = ValidatedIndicatorProduct(
         field_id=str(payload.get("field_id") or ""),
         index=str(payload.get("index") or ""),
@@ -210,11 +214,7 @@ def from_grid_response(
         quality_score=qscore if real else None,
         valid_pixel_ratio=valid_ratio,
         quality_gate_passed=(
-            real
-            and valid_ratio is not None
-            and 0 < valid_ratio <= 1
-            and payload.get("quality_gate_passed") is not False
-            and not refused
+            real and valid_ratio is not None and 0 < valid_ratio <= 1 and not refused
         ),
         quality_gate_reasons=refused,
         provenance=prov if real else None,
@@ -243,11 +243,9 @@ def from_validated_raster_product(
     valid_ratio = _maybe_float(vrp.get("valid_pixel_ratio"))
     refused = refusal_reasons(
         {
+            **vrp,
             "index": index,
             "valid_pixel_ratio": valid_ratio,
-            "field_coverage": vrp.get("field_coverage"),
-            "source_format": vrp.get("source_format"),
-            "quality_score": vrp.get("quality_score"),
             "cloud_pct": (vrp.get("pixel_qa") or {}).get("cloud_pct"),
         },
         (vrp.get("provenance") or {}).get("qa_mask_version"),
@@ -261,7 +259,7 @@ def from_validated_raster_product(
         estimated=False,
         real_data=True,
         data_available_at=vrp.get("data_available_at"),
-        quality_score=_maybe_float(vrp.get("quality_score")),
+        quality_score=evidence_score(vrp),
         valid_pixel_ratio=valid_ratio,
         quality_gate_passed=not refused,
         quality_gate_reasons=refused,

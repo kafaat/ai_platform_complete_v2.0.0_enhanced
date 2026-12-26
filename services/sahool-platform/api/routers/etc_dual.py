@@ -82,7 +82,14 @@ class EtcDualRequest(BaseModel):
     ndvi_bare: float = 0.15
     ndvi_full: float = 0.85
     # تجاوزات تسبق الحقن من الحقل (None ⇒ يُحقَن من الحقل)
-    ndvi: float | None = Field(default=None, description="تجاوز NDVI (وإلّا طازج COG ثمّ مخزَّن)")
+    ndvi: float | None = Field(
+        default=None,
+        strict=True,
+        ge=-1,
+        le=1,
+        allow_inf_nan=False,
+        description="تجاوز NDVI (وإلّا طازج COG ثمّ مخزَّن)",
+    )
     prefer_fresh_ndvi: bool = Field(
         default=True,
         description="حاوِل جلب NDVI طازجاً من COG (raster-service) قبل المخزَّن؛ False ⇒ مخزَّن فقط.",

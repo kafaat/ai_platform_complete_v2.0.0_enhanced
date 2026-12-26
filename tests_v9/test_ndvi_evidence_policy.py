@@ -135,3 +135,36 @@ def test_unusable_mean_is_never_an_observation(mean):
 def test_unknown_or_invalid_cloud_cannot_promote_evidence(cloud):
     result = classify_ndvi_evidence(ndvi_mean=0.5, **dict(_FULL, cloud_pct=cloud))
     assert result["role"] == EVIDENCE_SUPPORTING
+
+
+@pytest.mark.parametrize("value", [False, True, 1.01, -1.01, float("nan"), float("inf"), "0.5"])
+def test_invalid_mean_cannot_be_used_as_evidence(value):
+    result = classify_ndvi_evidence(ndvi_mean=value, **_FULL)
+    assert result["role"] == EVIDENCE_INFORMATIONAL
+    assert result["ndvi_mean"] is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"cloud_pct": None},
+        {"cloud_pct": -1},
+        {"cloud_pct": False},
+        {"ndvi_age_days": None},
+        {"ndvi_age_days": -1},
+        {"ndvi_age_days": True},
+        {"locally_calibrated": "false"},
+        {"scl_valid": 0},
+        {"crop": " "},
+        {"crop": True},
+        {"planting_date": "2026-02-31"},
+    ],
+)
+def test_incomplete_or_invalid_metadata_cannot_escalate(change):
+    assert classify_ndvi_evidence(ndvi_mean=0, **(_FULL | change))["role"] == EVIDENCE_SUPPORTING
+
+
+@pytest.mark.parametrize("mean", [-1, 0, 1])
+def test_valid_measurement_boundaries_are_inclusive(mean):
+    metadata = _FULL | {"cloud_pct": 20, "ndvi_age_days": 14}
+    assert classify_ndvi_evidence(ndvi_mean=mean, **metadata)["role"] == EVIDENCE_DECISION_BLOCKING

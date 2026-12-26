@@ -87,7 +87,18 @@ def classify_ndvi_evidence(
         and (scl_valid is None or scl_valid is True)
     )
     # سياق زراعيّ كامل (لا عتبة عالميّة — العتبة تعتمد المحصول/الطور).
-    context_ok = bool(crop) and bool(growth_stage) and bool(planting_date)
+    if isinstance(planting_date, str):
+        try:
+            planting_date = date.fromisoformat(planting_date)
+        except ValueError:
+            planting_date = None
+    context_ok = (
+        isinstance(crop, str)
+        and bool(crop.strip())
+        and isinstance(growth_stage, str)
+        and bool(growth_stage.strip())
+        and isinstance(planting_date, date)
+    )
 
     if locally_calibrated is True and context_ok and quality_ok:
         return {
