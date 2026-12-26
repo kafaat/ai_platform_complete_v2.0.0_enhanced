@@ -879,6 +879,39 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
             await worker._write_indicators(scene, filtered)
         assert (await stored())[:2] == (0.91, ago(0)), "scene overwrote a newer NDVI"
         assert filtered.last_ndvi_mean is None
+
+        # The whole save is one transaction: the lock is still held when the values are written,
+        # and values that cannot be written take the snapshot back with them.
+        tracked = worker._tracking_from_row(await worker._read_tracking(field_id, _TENANT_A))
+        async with pool.acquire() as scene, scene.transaction():
+            await scene.execute("SELECT set_config('app.current_tenant', $1, true)", _TENANT_A)
+            tracked.means_before = await imagery.read_ndvi_projection_state(
+                scene, _TENANT_A, field_id
+            )
+        assert tracked.means_before is not None
+        tracked.last_ndvi_mean, tracked.last_ndvi_date = 0.44, ago(0).isoformat()
+        write, free, broken = worker._write_indicators, [], True
+
+        async def watched(conn, means):
+            free.append(
+                await admin.fetchval(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+                    f"imagery-means:{_TENANT_A}:{field_id}",
+                )
+            )
+            await write(conn, means)
+            if broken:
+                raise RuntimeError("the write failed")
+
+        monkeypatch.setattr(worker, "_write_indicators", watched)
+        saved = f"SELECT to_jsonb(t) - 'updated_at' FROM {_TABLE} t WHERE field_id=$1"
+        kept = await admin.fetchval(saved, field_id)
+        assert await worker._persist_field(tracked) is False
+        assert await admin.fetchval(saved, field_id) == kept, "half of the save stayed"
+        broken = False
+        assert await worker._persist_field(tracked) is True
+        assert free == [False, False], "another worker could write between the check and the save"
+        assert (await stored())[:2] == (0.44, ago(0))
     finally:
         if pool is not None:
             await pool.close()
@@ -937,6 +970,13 @@ async def test_publication_requires_a_raster_artifact(monkeypatch, status, uri, 
         monkeypatch.setattr(db, "DATABASE_URL", f"{_APP_DSN}{separator}search_path={schema}")
         waiting = await db.has_unpublished_asset("r15", "ndvi", tenant_id=_TENANT_A)
         assert waiting is expected
+        # What waits for one image says nothing of another field, index or tenant.
+        for field, index, tenant in (
+            ("other", "ndvi", _TENANT_A),
+            ("r15", "ndmi", _TENANT_A),
+            ("r15", "ndvi", _TENANT_B),
+        ):
+            assert await db.has_unpublished_asset(field, index, tenant_id=tenant) is False
     finally:
         try:
             await admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")

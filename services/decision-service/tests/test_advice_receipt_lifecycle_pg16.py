@@ -256,6 +256,27 @@ async def test_an_irrigation_under_another_decision_keeps_the_age_of_irrigation(
     assert await world.rows() == before
 
 
+@pytest.mark.parametrize("name", ["authorize", "claim"])
+async def test_a_stored_plan_that_names_nothing_has_the_shortest_age(world, name):
+    """No such plan is made today, but the table takes a tab for a name: it is no general work.
+    (A request names its operation, so it is refused as another one's before its age is read.)"""
+    await world.start(kind="recommendation", task="soil_sampling")
+    await world.until(name)
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        assert (
+            await world.admin.execute(
+                "UPDATE decision_execution_plans SET operation_type = E'\\t' WHERE decision_id = $1",
+                world.decision,
+            )
+            == "UPDATE 1"
+        )
+    before = await world.rows()
+    world.env.setenv(MAX_AGE, "irrigation=60,soil=3600,other=3600")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+    assert await world.rows() == before
+
+
 @pytest.mark.parametrize("command", ["command", "cmd"])
 @pytest.mark.parametrize("limit", ["irrigation=60,other=3600", "irrigation=3600,other=60"])
 async def test_the_platforms_own_names_of_irrigation_have_its_age(world, command, limit):
