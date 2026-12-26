@@ -262,13 +262,13 @@ def test_an_image_from_before_its_share_was_recorded_is_processed_again(
             job_id="job_share",
         )
 
-    def request():
+    def request(index=INDEX):
         return asyncio.run(
             db_persist.enqueue_single_scene_process(
                 tenant_id=tenant,
                 field_id=field,
                 acquisition_date=DATE,
-                index_name=INDEX,
+                index_name=index,
                 scene_id=SCENE,
                 geometry_revision=1,
                 clip_polygon_geojson=None,
@@ -276,7 +276,7 @@ def test_an_image_from_before_its_share_was_recorded_is_processed_again(
             )
         )
 
-    def ready(asked):
+    def ready(asked, index=INDEX, thermal_key=None):
         async def ask():
             conn = await _connect()
             try:
@@ -285,13 +285,14 @@ def test_an_image_from_before_its_share_was_recorded_is_processed_again(
                     conn,
                     tenant=tenant,
                     field=field,
-                    index=INDEX,
+                    index=index,
                     scene={"item_id": SCENE},
                     scene_id=SCENE,
                     acq=DATE,
                     geom_rev=1,
                     proc_ver=canonical_processing_version(),
                     native=None,
+                    thermal_key=thermal_key,
                     asked=asked,
                 )
             finally:
@@ -352,6 +353,19 @@ def test_an_image_from_before_its_share_was_recorded_is_processed_again(
             )
             == 1
         ), "the same row, processed again"
+
+        # A land surface temperature is found by its product key, and follows the same rule.
+        asyncio.run(
+            sql("UPDATE raster_assets SET product_identity_key='heat' WHERE field_id=$1", field)
+        )
+        assert ready(asked=False, index="lst", thermal_key="heat")
+        store_share("provenance - 'field_coverage'")
+        assert not ready(asked=False, index="lst", thermal_key="heat")
+
+        # A picture decides nothing: without a share it is ready all the same.
+        asyncio.run(sql("UPDATE raster_assets SET index_name='truecolor' WHERE field_id=$1", field))
+        assert request("truecolor")["status"] == "already_ready"
+        assert ready(asked=True, index="truecolor") and ready(asked=False, index="truecolor")
     finally:
         for table in ("raster_assets", "backfill_run_items", "backfill_runs"):
             asyncio.run(sql(f"DELETE FROM {table} WHERE field_id=$1", field))
