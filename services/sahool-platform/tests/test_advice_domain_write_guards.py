@@ -162,6 +162,15 @@ async def _reaches_the_database(call) -> None:
             },
         ),
         (
+            water_ledger.upsert_water_ledger,  # no balance, and the citation under no declared key
+            {
+                "field_id": "f",
+                "req": water_ledger.WaterLedgerUpsertRequest(
+                    ledger_date="2026-12-25", irrigation_mm=12, note=_REF
+                ),
+            },
+        ),
+        (
             decision_dispatch.record_execution_outcome,
             {
                 "req": decision_dispatch.LedgerRecordRequest(
