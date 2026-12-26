@@ -295,7 +295,9 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
 
         chain = await conn.fetch(
             "SELECT ledger_date, depletion_mm, decision FROM water_ledger "
-            "WHERE field_id = $1 AND ledger_date <= $3 ORDER BY ledger_date DESC LIMIT $2",
+            "WHERE field_id = $1 AND ledger_date <= $3 "
+            "AND (ledger_date < $3 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL) "
+            "ORDER BY ledger_date DESC LIMIT $2",
             field_id,
             LEDGER_CHAIN_WINDOW,
             last_entry_day(),
@@ -969,6 +971,7 @@ async def resolve_forecast_rain_in_chain(conn, field_id) -> dict | None:
     chain = await conn.fetch(
         "SELECT ledger_date, depletion_mm, decision, created_by, rain_source, rain_mm, taw_mm "
         "FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3 "
+        "AND (ledger_date < $3 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL) "
         "ORDER BY ledger_date DESC LIMIT $2",
         field_id,
         LEDGER_CHAIN_WINDOW,

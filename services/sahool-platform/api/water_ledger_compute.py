@@ -492,8 +492,16 @@ def ledger_today() -> _dt.date:
 def last_entry_day() -> _dt.date:
     """The latest day an entry may be dated: tomorrow, for a balance measured after the evening's
     water. Whoever reads the field's newest day reads up to it. A row dated later is a mistyped
-    date from before the route refused it, and says nothing of the field."""
+    date from before the route refused it, and says nothing of the field. Neither does tomorrow
+    itself once its figures were cleared: read as the newest day, it would hide today's balance.
+    Water a person stated for tomorrow counts, balance or none: nothing else would name it."""
     return ledger_today() + _dt.timedelta(days=1)
+
+
+def ledger_day_start(day: _dt.date) -> _dt.datetime:
+    """When a ledger day begins where the field is. Counted from midnight UTC, today's own row was
+    dated in the future for the first hours of each day."""
+    return _dt.datetime.combine(day, _dt.time.min, tzinfo=ZoneInfo(ledger_timezone()))
 
 
 async def lock_field_ledger(conn, field_id: str) -> None:

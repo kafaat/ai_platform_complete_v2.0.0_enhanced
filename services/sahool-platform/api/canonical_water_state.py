@@ -21,7 +21,7 @@ from core.season_phenology import crop_kc_profile, resolve_crop_id, stage_kc
 from api.canonical_root_zone_profile import resolve_canonical_root_zone_profile
 from api.connection_lease import released
 from api.field_context import _field_weather_context
-from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS
+from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS, ledger_row_age_hours
 from api.water_ledger_auto import FORECAST_RAIN_LIMITATION, resolve_forecast_rain_in_chain
 from api.water_ledger_compute import last_entry_day
 from api.water_ledger_inputs import depletion_fraction, et0_is_reference, et0_weather_inputs
@@ -135,7 +135,8 @@ async def resolve_canonical_water_state(
 
     ledger = await conn.fetchrow(
         "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm "
-        "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 ORDER BY ledger_date DESC LIMIT 1",
+        "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 "
+        "AND (ledger_date<$2 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL) ORDER BY ledger_date DESC LIMIT 1",
         field_id,
         last_entry_day(),
     )
@@ -157,10 +158,9 @@ async def resolve_canonical_water_state(
     if not isinstance(ledger_date, date) or isinstance(ledger_date, datetime):
         return blocked("invalid_water_ledger_date")
     now = datetime.now(UTC)
-    if ledger_date > now.date():
+    age_hours = ledger_row_age_hours(ledger_date, now)
+    if age_hours < 0:
         return blocked("water_ledger_date_in_future")
-    ledger_dt = datetime.combine(ledger_date, datetime.min.time(), tzinfo=UTC)
-    age_hours = (now - ledger_dt).total_seconds() / 3600.0
 
     crop_id = resolve_crop_id(crop)
     kc_profile = crop_kc_profile(crop_id)

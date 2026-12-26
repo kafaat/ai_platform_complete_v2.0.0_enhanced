@@ -1007,6 +1007,15 @@ async def test_the_product_turns_the_advised_net_depth_into_gross_volume(farm):
     path = f"/api/v1/fields/{farm.fields['A']}/irrigation-recommendation"
     body = {"submit_to_decision": True, "manual_execution": declared}
     headers = {"Authorization": f"Bearer {farm.token('agronomist', farm.tenant)}"}
+    # Water a person stated for tomorrow, before its balance is known: no full dose on top of it.
+    await _stated(farm, days_ago=-1, irrigation_mm=60.0)
+    response = await farm.platform.post(path, json=body, headers=headers)
+    assert (response.status_code, "manual_canonical_water" in response.text) == (409, True)
+    await farm._planted(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
+        farm.fields["A"],
+        _today(),
+    )
     response = await farm.platform.post(path, json=body, headers=headers)
     if response.status_code == 500:
         raise GapStillOpen(response.text)
@@ -1846,11 +1855,12 @@ async def test_a_proposal_runs_only_while_its_ledger_row_is_the_one_it_was_read_
         _today(),
     )
     await refused("water_ledger_balance_ahead")
-    await farm._planted(
-        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date > $2",
-        farm.fields["A"],
-        _today(),
-    )
+    # Water stated for tomorrow before the decision, which no balance holds.
+    for figure in ("irrigation_mm", "rain_mm"):
+        await _row(farm, f"depletion_mm = NULL, deficit_mm = NULL, {figure} = 60", days_ago=-1)
+        await refused("water_ledger_water_ahead")
+        await _row(farm, f"{figure} = 0", days_ago=-1)
+    # Zero is how a person takes it back, and it stops nothing: the same request runs below.
     # Could not look is not "unchanged".
     await farm.admin.execute(f'REVOKE SELECT ON water_ledger FROM "{role}"')
     try:

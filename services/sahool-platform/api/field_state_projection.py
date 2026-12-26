@@ -1079,7 +1079,8 @@ async def recompute_field_state(
     try:
         lrow = await conn.fetchrow(
             "SELECT depletion_mm, soil_moisture_pct, confidence, ledger_date FROM water_ledger "
-            "WHERE field_id = $1 AND ledger_date <= $2 ORDER BY ledger_date DESC LIMIT 1",
+            "WHERE field_id = $1 AND ledger_date <= $2 "
+            "AND (ledger_date < $2 OR COALESCE(depletion_mm, irrigation_mm, rain_mm) IS NOT NULL) ORDER BY ledger_date DESC LIMIT 1",
             field_id,
             last_entry_day(),
         )
