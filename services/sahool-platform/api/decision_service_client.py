@@ -284,7 +284,10 @@ async def cited_advice(
 async def record_decision(
     payload: dict[str, Any], *, tenant_id: str | None = None
 ) -> dict[str, Any]:
+    from shared.ai.advice_audit_receipt import seal_body
+
     payload = await bind_advice_payload(payload, carrier_key="decision_value", tenant_id=tenant_id)
+    payload = seal_body(payload, "decision_value")
     return await decision_post_json("/v1/decisions/record", payload, tenant_id=tenant_id)
 
 
@@ -809,7 +812,10 @@ async def create_learning_attribution(
 async def record_dispatch_decision(
     payload: dict[str, Any], *, tenant_id: str | None = None
 ) -> dict[str, Any]:
+    from shared.ai.advice_audit_receipt import seal_body
+
     payload = await bind_advice_payload(payload, carrier_key="command", tenant_id=tenant_id)
+    payload = seal_body(payload, "command")
     return await decision_post_json("/v1/dispatch/decisions", payload, tenant_id=tenant_id)
 
 

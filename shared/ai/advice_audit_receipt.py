@@ -24,12 +24,14 @@ its size is bounded; a body over a bound is refused, never passed unchecked.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -119,6 +121,10 @@ class KeepsUndeclaredKeys(BaseModel):
         if isinstance(data, Mapping):
             model._sent = dict(data)
         return model
+
+    @property
+    def sent(self) -> dict[str, Any]:
+        return self._sent
 
     @property
     def undeclared(self) -> dict[str, Any]:
@@ -422,6 +428,10 @@ _STAMP_FIELDS = frozenset(
         "advisory_validation_status",
     }
 )
+# Signed into the stamp when the record leaves for decision-service (``seal_body``).
+BODY_DIGEST = "body_sha256"
+# The database that dates the advice and the service that reads the date keep separate clocks.
+CLOCK_SKEW_S = 60
 _HEX128 = re.compile(r"[a-f0-9]{128}\Z")
 
 
@@ -435,7 +445,8 @@ def _signature_required() -> bool:
     value = os.getenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "").strip().lower()
     if value not in {"", "0", "false", "no", "off", "1", "true", "yes", "on"}:
         raise _signature_unavailable()
-    return value in {"1", "true", "yes", "on"}
+    # An age limit on a date nobody signed would limit nothing.
+    return value in {"1", "true", "yes", "on"} or bool(os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS"))
 
 
 def _key_bytes(name: str) -> bytes | None:
@@ -450,11 +461,11 @@ def _key_bytes(name: str) -> bytes | None:
 def _signature_message(block: Mapping[str, Any]) -> bytes:
     # The stamp is not included in the citation walk. Bound every signed field here before
     # encoding it, so a forged deeply nested extra field cannot exhaust the verifier.
-    if len(block) not in {len(_STAMP_FIELDS), len(_STAMP_FIELDS) + 1} or (
-        set(block) - {_SIGNATURE} != _STAMP_FIELDS
+    if len(block) > len(_STAMP_FIELDS) + 2 or (
+        set(block) - {_SIGNATURE, BODY_DIGEST} != _STAMP_FIELDS
     ):
         raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_invalid")
-    value = {key: block[key] for key in _STAMP_FIELDS}
+    value = {key: item for key, item in block.items() if key != _SIGNATURE}
     for key, item in value.items():
         if item is None and key in {"field_id", "advisory_validation_status"}:
             continue
@@ -473,7 +484,11 @@ def sign_configured_stamp(block: dict[str, Any]) -> dict[str, Any]:
     required = _signature_required()
     seed = _key_bytes("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
     if seed is None:
-        if required or os.getenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"):
+        if (
+            required
+            or os.getenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+            or os.getenv("ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY")
+        ):
             raise _signature_unavailable()
         return block  # legacy wire contract until explicit rollout; not signed evidence
     message = _signature_message(block)
@@ -492,14 +507,86 @@ def sign_configured_stamp(block: dict[str, Any]) -> dict[str, Any]:
 
 def signed_stamp(**fields: Any) -> dict[str, Any]:
     """``stamp`` with the owner's signature, where signing is configured."""
-    return sign_configured_stamp(stamp(**fields))
+    block = stamp(**fields)
+    _check_age(block)
+    return sign_configured_stamp(block)
+
+
+def _body_digest(body: Mapping[str, Any], carrier_key: str) -> str:
+    """The body as the wire carries it, the stamp itself left out."""
+    rest = {**body, carrier_key: {k: v for k, v in body[carrier_key].items() if k != RECEIPT_KEY}}
+    wire = json.loads(json.dumps(rest))  # keys become text before they are sorted
+    return hashlib.sha256(json.dumps([carrier_key, wire], sort_keys=True).encode()).hexdigest()
+
+
+def seal_body(body: dict[str, Any], carrier_key: str) -> dict[str, Any]:
+    """Owner only: sign, into the stamp, the one body it leaves the platform with.
+
+    The signature of a stamp alone says that the advice exists, not what cites it: whoever may
+    write to decision-service could move the stamp of one decision to another on the same field.
+    Call it on the final body, with a stamp the owner has just made. Unsigned stamps stay so.
+    """
+    carrier = body.get(carrier_key)
+    block = carrier.get(RECEIPT_KEY) if isinstance(carrier, Mapping) else None
+    if not isinstance(block, Mapping) or _SIGNATURE not in block:
+        return body
+    sealed = {k: v for k, v in block.items() if k != _SIGNATURE}
+    sealed[BODY_DIGEST] = _body_digest(body, carrier_key)
+    return {**body, carrier_key: {**carrier, RECEIPT_KEY: sign_configured_stamp(sealed)}}
+
+
+def check_decision_receipt(payload: Any, carrier_key: str, *, tenant_id: str) -> AdviceCitation:
+    """``check_stamped_receipt`` for a record that has just arrived, and the seal on its body."""
+    if isinstance(payload, KeepsUndeclaredKeys):
+        beside, sent = payload.beside(carrier_key), payload.sent
+    else:  # a direct caller may pass a plain attribute record
+        sent = {**vars(payload), **(getattr(payload, "__pydantic_extra__", None) or {})}
+        beside = {key: value for key, value in sent.items() if key != carrier_key}
+    carrier = getattr(payload, carrier_key)
+    citation = check_stamped_receipt(
+        carrier, tenant_id=tenant_id, field_id=payload.field_id, beside=beside
+    )
+    if citation.cited and os.getenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"):
+        try:
+            same = carrier[RECEIPT_KEY].get(BODY_DIGEST) == _body_digest(sent, carrier_key)
+        except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+            same = False  # what arrived is not a body the platform can have sealed
+        if not same:
+            raise AdviceReceiptRefused(UNVERIFIED, "receipt_sealed_for_another_body")
+    return citation
+
+
+def _check_age(block: Mapping[str, Any]) -> None:
+    """The owner's limit on how old advice may be when it is acted on. No limit unless set."""
+    limit = os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "")
+    if not limit:
+        return
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", limit):
+        raise AdviceReceiptRefused(
+            UNAVAILABLE, "receipt_age_configuration_unavailable", status_code=503
+        )
+    try:
+        occurred = datetime.fromisoformat(block["occurred_at"])
+        age = (datetime.now(UTC) - occurred).total_seconds()  # a date without a zone raises
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_time_invalid") from exc
+    if age < -CLOCK_SKEW_S:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_time_in_the_future")
+    if age > int(limit):
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_expired")
 
 
 def _check_configured_signature(block: Mapping[str, Any]) -> None:
     required = _signature_required()
     public = _key_bytes("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+    previous = _key_bytes("ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY")
     if public is None:
-        if required or _SIGNATURE in block or os.getenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY"):
+        if (
+            required
+            or previous
+            or _SIGNATURE in block
+            or os.getenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+        ):
             raise _signature_unavailable()
         return  # legacy compatibility is not cryptographic verification
     signature = block.get(_SIGNATURE)
@@ -511,10 +598,14 @@ def _check_configured_signature(block: Mapping[str, Any]) -> None:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     except ImportError as exc:
         raise _signature_unavailable() from exc
-    try:
-        Ed25519PublicKey.from_public_bytes(public).verify(bytes.fromhex(signature), message)
-    except (InvalidSignature, ValueError) as exc:
-        raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_invalid") from exc
+    # The key before this one still verifies what it signed while the change of keys lasts.
+    for key in filter(None, (public, previous)):
+        try:
+            Ed25519PublicKey.from_public_bytes(key).verify(bytes.fromhex(signature), message)
+            return
+        except (InvalidSignature, ValueError):
+            continue
+    raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_invalid")
 
 
 def check_stamped_receipt(
@@ -554,4 +645,5 @@ def check_stamped_receipt(
         raise AdviceReceiptRefused(UNVERIFIED, "field_mismatch")
     require_validated(block.get("advisory_validation_status"))
     _check_configured_signature(block)
+    _check_age(block)
     return citation
