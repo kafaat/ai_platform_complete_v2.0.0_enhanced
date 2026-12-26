@@ -15,7 +15,11 @@ describe('MapHub historical imagery timeline thumbnails', () => {
     expect(source).toContain('timelineImageryDates');
     // إصلاح 2026-07-13: نافذة الشريط تتبع الفترة المختارة (timelineMonths) لا 24 شهراً ثابتة.
     expect(source).toContain(
-      'fetchFieldImageryAvailableDates(fieldId, idx, 240, { includeProvider: true, months: timelineMonths })',
+      'readFieldImageryAvailableDates(field, idx, 240, { includeProvider: true, months })',
+    );
+    expect(source).toContain('months: timelineMonths,\n  };');
+    expect(source).toContain(
+      'const { key, fieldId: field, idx, months } = datesWantedRef.current;',
     );
     expect(source).toContain('summarizeTwoYearTimeline(timelineImageryDates)');
     expect(source).toContain('dateSelectorDates');

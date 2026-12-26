@@ -31,7 +31,7 @@ let backfills: Record<string, Answer>;
 let datesHeld: Record<string, () => void> | null;
 let runStatus: string;
 let polls: string[];
-type DatesAsked = { index?: string } | undefined;
+type DatesAsked = { index?: string; include_provider?: boolean; months?: number } | undefined;
 let answers: Record<string, (params?: DatesAsked) => Promise<unknown>>;
 
 const pathOf = (fieldId: string, tail: string) => `/api/v1/fields/${fieldId}/${tail}`;
@@ -738,14 +738,16 @@ it('puts a device where it was installed, and one without a record at its field'
   expect(asked?.[1]).toEqual({ params: { include_installation: true } });
 });
 
+const refusal = (status: number) => Object.assign(new Error('no'), { isAxiosError: true, response: { status } });
 // The dates each layer has; every reading is kept, to be answered when the test says so.
 const layerDates = (days: Record<string, object[]>) => {
-  const held: Array<{ index?: string; answer: (dates?: object[]) => void }> = [];
+  const held: Array<{ index?: string; months?: number; provider: boolean; answer: (dates?: object[]) => void; fail: (status?: number) => void }> = [];
   const state = { hold: false, held };
-  answers[pathOf(A.field_id, 'available-dates')] = params => new Promise(done => {
+  answers[pathOf(A.field_id, 'available-dates')] = params => new Promise((done, reject) => {
     const index = params?.index;
     const answer = (dates = days[index ?? '']) => done({ dates });
-    if (state.hold) held.push({ index, answer });
+    const fail = (status = 503) => reject(refusal(status));
+    if (state.hold) held.push({ index, months: params?.months, provider: !!params?.include_provider, answer, fail });
     else answer();
   });
   return state;
@@ -843,6 +845,162 @@ it('says once that the chosen day is not prepared for the layer shown', async ()
   expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
 });
 
+// A run ends while the dates of a layer chosen meanwhile are read: the screen's own two reads are
+// asked first, the run's two after them, and each may be answered in any order or fail.
+async function runEndsWhileALayerIsRead(chosen?: string) {
+  await visit();
+  showLayer('ndvi');
+  await waitFor(() => expect(shownDates()).toEqual(DATES[A.field_id]));
+  if (chosen) pick(chosen);
+  await settle();
+  toastStore.getAll().forEach(toast => toastStore.remove(toast.id));
+  fireEvent.click(screen.getByTestId('imagery-backfill-month-options').querySelector('button')!); // three months
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  await waitFor(() => expect(dates.held).toHaveLength(4));
+  toastStore.getAll().forEach(toast => toastStore.remove(toast.id));
+  // Both ask for the months chosen for the run.
+  const asked = [['ndmi', false, undefined], ['ndmi', true, 3]];
+  expect(dates.held.map(read => [read.index, read.provider, read.months])).toEqual([...asked, ...asked]);
+  const [ownPrepared, ownTimeline, runPrepared, runTimeline] = dates.held;
+  return { dates, own: [ownPrepared, ownTimeline], run: [runPrepared, runTimeline] };
+}
+
+it('a layer with nothing prepared is told so once, whichever reading of its dates comes first', async () => {
+  const [chosen, other] = DATES[A.field_id];
+  const { dates, own, run } = await runEndsWhileALayerIsRead(chosen);
+  const known = [day(chosen), day(other)];
+  await act(async () => { run[0].answer([]); run[1].answer(known); });
+  await waitFor(() => expect(titles()).toBe('التاريخ غير مُجهَّز'));
+  await act(async () => { own[0].answer([]); own[1].answer(known); });
+  await settle();
+  expect(titles()).toBe('التاريخ غير مُجهَّز');
+  expect(map.shown.imageryDate).toBe(chosen);
+  toastStore.getAll().forEach(toast => toastStore.remove(toast.id));
+  // The same day read again says nothing more; another day does.
+  await waitFor(() => expect(dates.held).toHaveLength(6)); // the run reads them once more at its end
+  await act(async () => { dates.held[4].answer([]); dates.held[5].answer(known); });
+  await waitFor(() => expect(prepare()).toBeEnabled());
+  expect(titles()).not.toContain('التاريخ غير مُجهَّز');
+  pick(other);
+  await waitFor(() => expect(titles()).toContain('التاريخ غير مُجهَّز'));
+});
+
+it.each(['run first', 'layer first'])('one failed read of the dates loses nothing of the other (%s)', async order => {
+  const [chosen] = DATES[A.field_id];
+  const { own, run } = await runEndsWhileALayerIsRead(chosen);
+  const first = () => act(async () => { run[0].fail(); run[1].answer([day(chosen)]); });
+  const second = () => act(async () => { own[0].answer([day(chosen)]); own[1].answer([]); });
+  await (order === 'run first' ? first() : second());
+  await (order === 'run first' ? second() : first());
+  await settle();
+  expect(shownDates()).toEqual([chosen]);
+  expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+  expect(titles()).toBe('التاريخ غير مُجهَّز');
+});
+
+it('an earlier reading does not make a prepared day unprepared', async () => {
+  const [chosen] = DATES[A.field_id];
+  const { own, run } = await runEndsWhileALayerIsRead(chosen);
+  await act(async () => { run.forEach(read => read.answer([day(chosen, { has_cog: true })])); });
+  await act(async () => { own[0].answer([day(chosen)]); own[1].fail(); });
+  await settle();
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+  expect(shownDates()).toEqual([chosen]);
+});
+
+it('a refusal of an earlier reading clears nothing of a later one', async () => {
+  const [chosen] = DATES[A.field_id];
+  const { own, run } = await runEndsWhileALayerIsRead(chosen);
+  await act(async () => { run.forEach(read => read.answer([day(chosen)])); });
+  await act(async () => { own.forEach(read => read.fail(403)); });
+  await settle();
+  expect(shownDates()).toEqual([chosen]);
+});
+
+it('prepared days fill the strip only while its own reading has never succeeded', async () => {
+  const known = DATES[A.field_id];
+  const { dates, own, run } = await runEndsWhileALayerIsRead();
+  await act(async () => { own[0].answer([day(known[0])]); own[1].fail(); });
+  await waitFor(() => expect(shownDates()).toEqual([known[0]]));
+  await act(async () => { run[0].answer([day(known[0])]); run[1].answer(known.map(date => day(date))); });
+  await waitFor(() => expect(shownDates()).toEqual(known));
+  await waitFor(() => expect(dates.held).toHaveLength(6));
+  await act(async () => { dates.held[4].answer([day(known[0])]); dates.held[5].fail(); });
+  await settle();
+  expect(shownDates()).toEqual(known);
+});
+
+it('a chosen day that the layer does not have goes, also when a run read its dates', async () => {
+  const { own, run } = await runEndsWhileALayerIsRead(DATES[A.field_id][0]);
+  await act(async () => { run.forEach(read => read.answer([day('2026-04-09')])); });
+  await act(async () => { own.forEach(read => read.answer([day('2026-04-09')])); });
+  await waitFor(() => expect(shownDates()).toEqual(['2026-04-09']));
+  expect(map.shown.imageryDate).toBeNull();
+});
+
+it.each([[503, DATES[A.field_id][0]], [403, DATES[A.field_id][0]]])(
+  'a read of the dates that fails (%s) does not take the chosen day', async (status, chosen) => {
+    const { own, run } = await runEndsWhileALayerIsRead(chosen);
+    await act(async () => { [...own, ...run].forEach(read => read.fail(status)); });
+    await settle();
+    expect(shownDates()).toEqual([]);
+    expect(titles()).not.toContain('التاريخ غير مُجهَّز');
+    expect(map.shown.imageryDate).toBe(chosen);
+  });
+
+it.each([[503, 1], [401, 0], [403, 0]])('after a failed read (%s) of the same layer %s known days stay', async (status, left) => {
+  await visit();
+  showLayer('ndvi');
+  const dates = layerDates({ ndvi: [day('2026-03-01')] });
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  await waitFor(() => expect(shownDates()).toEqual(['2026-03-01']));
+  await waitFor(() => expect(prepare()).toBeEnabled());
+  dates.hold = true;
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 1 }); });
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  await act(async () => { dates.held.forEach(read => read.fail(status)); });
+  await settle();
+  expect(shownDates()).toHaveLength(left);
+});
+
+it('dates read for the field before are not shown for the next one', async () => {
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  datesHeld = {};
+  choose(B.field_id);
+  await waitFor(() => expect(datesHeld![B.field_id]).toBeTruthy());
+  await act(async () => { dates.held.forEach(read => read.answer([day('2026-04-01')])); });
+  await settle();
+  expect(shownDates()).toEqual([]);
+});
+
+it.each([401, 403])('devices refused (%s) stay away while later reads fail, and come back with one that succeeds', async status => {
+  const read = [{ device_id: 'placed', field_id: A.field_id, type: 'actuator', name: 'صمّام', online: true,
+    last_seen_at: null, installation: { lat: 15.123, lon: 44.321, height_m: 2 } }];
+  answers['/api/v1/devices'] = async () => read;
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-devices'));
+  await waitFor(() => expect(map.shown.deviceMarkers).toHaveLength(1));
+  for (const [answer, shown] of [
+    [async () => { throw refusal(status); }, 0], [async () => { throw refusal(503); }, 0], [async () => read, 1],
+  ] as const) {
+    answers['/api/v1/devices'] = vi.fn(answer);
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+    expect(answers['/api/v1/devices']).toHaveBeenCalled();
+    expect(map.shown.deviceMarkers).toHaveLength(shown);
+  }
+});
+
 it.each([[403, 0], [500, 1]])('after a refusal (%s) of the devices, %s stay where they were read', async (status, left) => {
   const read = [{ device_id: 'placed', field_id: A.field_id, type: 'actuator', name: 'صمّام', online: true,
     last_seen_at: null, installation: { lat: 15.123, lon: 44.321, height_m: 2 } }];
@@ -851,7 +1009,7 @@ it.each([[403, 0], [500, 1]])('after a refusal (%s) of the devices, %s stay wher
   await visit();
   fireEvent.click(screen.getByTestId('btn-devices'));
   await waitFor(() => expect(map.shown.deviceMarkers).toHaveLength(1));
-  const refused = vi.fn(async () => { throw Object.assign(new Error('no'), { isAxiosError: true, response: { status } }); });
+  const refused = vi.fn(async () => { throw refusal(status); });
   answers['/api/v1/devices'] = refused;
   await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
   expect(refused).toHaveBeenCalled();

@@ -96,6 +96,7 @@ def device_rows(monkeypatch):
 def test_scope_and_opt_in(device_rows):
     conn, user, device, row = device_rows
     assert asyncio.run(devices.list_devices(user)) == [device]
+    assert conn.fetch.await_count == 1  # no boundary is read for a list that asks for no position
     result = asyncio.run(devices.list_devices(user, include_installation=True))
     assert result == [dict(device, installation=POINT, installation_refused=False)]
     sql, _, enabled = conn.fetch.await_args_list[-2].args
@@ -104,11 +105,20 @@ def test_scope_and_opt_in(device_rows):
 
 @pytest.mark.parametrize("stored", [None, "null"])
 def test_a_device_without_a_record_is_not_a_refused_one(device_rows, stored):
-    _, user, device, row = device_rows
+    conn, user, device, row = device_rows
     row["installation"] = stored
     assert asyncio.run(devices.list_devices(user, True)) == [
         dict(device, installation=None, installation_refused=False)
     ]
+    assert conn.fetch.await_count == 1  # nor for a device that has none
+
+
+def test_a_device_of_no_field_does_not_break_the_list_of_the_others(device_rows):
+    conn, user, _, row = device_rows
+    conn.rows = [dict(row, device_id="loose", field_id=None), row]
+    loose, placed = asyncio.run(devices.list_devices(user, True))
+    assert (loose["installation"], loose["installation_refused"]) == (None, True)
+    assert placed["installation"] == POINT
 
 
 @pytest.mark.parametrize(

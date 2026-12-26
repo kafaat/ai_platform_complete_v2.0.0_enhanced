@@ -32,7 +32,7 @@ import { MAP_ENGINE } from '../lib/featureFlags';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { useFieldDetail, useAlerts, useDevices, useWeatherForecast, useEquipment, useTasks, useCurrentNDVI, useFieldSoilMoisture, useSoilNRecommendation, useFieldPrescriptions, useFieldPhenology, useFieldStageActions, useFieldWaterEfficiency, useSeasons, useFarmLedgerSummary, useSeasonProfitability, useSeasonVariance, useSeasonEconomicState, useActivities } from '../hooks/useApi';
 import { fieldRepresentativePoint, geomToPolygon } from '../lib/geo';
-import { kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, fetchFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
+import { kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, readFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
 import { toastStore } from '../services/websocket';
 import { useAuthStore, UNAUTH_TENANT_KEY } from '../hooks/useAuth';
 import { getAccessToken, getAuthScope } from '../lib/authStorage';
@@ -166,6 +166,7 @@ function withoutIdempotency<T extends Record<string, unknown>>(source: T): Omit<
 // كلّ المؤشّرات التي يحسبها raster-service (CDSE INDEX_EXPR) مع لوحة DS موجودة.
 // ('moisture' المكافئ لـNDMI مُستثنى تفادياً للتكرار.)
 const RAW_IMAGERY_INDEX_ID = 'truecolor';
+const accessDenied = (cause: unknown) => [401, 403].includes(asApiError(cause).response?.status ?? 0);
 const CORE_TIMELINE_THUMBNAIL_INDEX_IDS = new Set([
   RAW_IMAGERY_INDEX_ID, 'ndvi', 'ndre', 'ndmi', 'msavi', 'ndwi', 'salinity',
 ]);
@@ -630,13 +631,18 @@ function MapHubCore() {
   // FINDING-006: نمرّر المؤشّر النشط كي يقصر الخادم التواريخ على ما له COG لهذا
   // المؤشّر تحديداً — فلا يُعرَض تاريخ «جاهز» لمؤشّر آخر فتظهر بلاطة شفّافة عند اختياره.
   const datesIndex = activeIndicator && activeIndicator !== RAW_IMAGERY_INDEX_ID ? activeIndicator : undefined;
-  const datesIndexRef = useRef(datesIndex);
-  datesIndexRef.current = datesIndex;
+  // What the dates on screen must answer for: this field, person, layer and window of months.
+  const datesWanted = {
+    key: JSON.stringify([shownFor, datesIndex, timelineMonths]), fieldId, idx: datesIndex, months: timelineMonths,
+  };
+  const datesWantedRef = useRef(datesWanted);
+  datesWantedRef.current = datesWanted;
   const [datesOf, setDatesOf] = useState(datesIndex);
   const [datesRead, setDatesRead] = useState(false);
-  // An answer asked for earlier never replaces one asked for later.
+  // An answer asked for earlier never replaces one asked for later. Each list has its own place in
+  // that order, as one of the two reads may fail.
   const datesAskedRef = useRef(0);
-  const datesShownRef = useRef(0);
+  const datesShownRef = useRef({ prepared: 0, timeline: 0 });
   if (dataFor !== shownFor || datesOf !== datesIndex) {
     setDatesOf(datesIndex);
     setDatesRead(false);
@@ -653,45 +659,55 @@ function MapHubCore() {
     setSoilSamplePoints([]);
     setSoilSamplesNote(null);
   }
-  useEffect(() => {
-    // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
-    if (!fieldId || mode !== '2d') return;
-    let cancelled = false;
-    const idx = datesIndex;
+  const readImageryDates = useCallback(async () => {
+    const { key, fieldId: field, idx, months } = datesWantedRef.current;
+    if (!field) return;
     const asked = ++datesAskedRef.current;
-    Promise.all([
-      fetchFieldImageryAvailableDates(fieldId, idx, 240),
+    let denied = false;
+    // A failed read says nothing of the dates: what is known stays, and so does the chosen day.
+    const failed = (cause: unknown) => { denied ||= accessDenied(cause); return null; };
+    const [dates, allDates] = await Promise.all([
+      readFieldImageryAvailableDates(field, idx, 240).catch(failed),
       // TIMELINE-PROVIDER-DATES (طلب المستخدم 2026-07-12): شريط الصور التاريخيّ يعرض
       // محور الالتقاط الحقيقيّ كاملاً حسب الطبقة المختارة — الجاهز لهذا المؤشّر يحمل
       // صورته، وتواريخ المزوّد غير المعالَجة تظهر بتاريخها «ينتظر COG» بلا صورة.
-      fetchFieldImageryAvailableDates(fieldId, idx, 240, { includeProvider: true, months: timelineMonths }),
-    ])
-      .then(([dates, allDates]) => {
-        if (cancelled || asked < datesShownRef.current) return;
-        datesShownRef.current = asked;
-        // تصفية دفاعيّة على العميل أيضاً: أبقِ التواريخ التي تملك المؤشّر النشط فعليّاً
-        // (أو التي لا تحمل قائمة indices — لا نُخفي بلا دليل من الخادم).
-        const filtered = idx
-          ? dates.filter((d) => !d.indices || d.indices.length === 0 || d.indices.includes(idx))
-          : dates;
-        const sorted = [...filtered].sort((a, b) => b.date.localeCompare(a.date));
-        const timelineSorted = [...(allDates.length ? allDates : filtered)].sort((a, b) => b.date.localeCompare(a.date));
-        setAvailableImageryDates(sorted);
-        setTimelineImageryDates(timelineSorted);
-        setDatesRead(true);
-        setSelectedImageryDate((prev) => {
-          if (prev === 'latest') return prev;
-          return timelineSorted.some((d) => d.date === prev) ? prev : 'latest';
-        });
-      })
-      .catch(() => {
-        if (!cancelled && asked > datesShownRef.current) {
-          setAvailableImageryDates([]);
-          setTimelineImageryDates([]);
-        }
-      });
-    return () => { cancelled = true; };
-  }, [fieldId, mode, datesIndex, timelineMonths, tenantId, drawingOwnerScope]);
+      readFieldImageryAvailableDates(field, idx, 240, { includeProvider: true, months }).catch(failed),
+    ]);
+    if (datesWantedRef.current.key !== key) return;
+    const shown = datesShownRef.current;
+    if (denied) {
+      if (asked > Math.max(shown.prepared, shown.timeline)) {
+        setAvailableImageryDates([]);
+        setTimelineImageryDates([]);
+      }
+      return;
+    }
+    const newestFirst = (list: FieldImageryDateOption[]) => [...list].sort((a, b) => b.date.localeCompare(a.date));
+    // تصفية دفاعيّة على العميل أيضاً: أبقِ التواريخ التي تملك المؤشّر النشط فعليّاً
+    // (أو التي لا تحمل قائمة indices — لا نُخفي بلا دليل من الخادم).
+    const prepared = dates && newestFirst(
+      idx ? dates.filter((d) => !d.indices || d.indices.length === 0 || d.indices.includes(idx)) : dates);
+    if (prepared && asked > shown.prepared) {
+      shown.prepared = asked;
+      setAvailableImageryDates(prepared);
+      setDatesRead(true);
+    }
+    const timeline = allDates?.length ? newestFirst(allDates) : prepared;
+    if (!timeline || asked <= shown.timeline) return;
+    if (!allDates) {
+      setTimelineImageryDates((known) => (known.length ? known : timeline));
+      return;
+    }
+    shown.timeline = asked;
+    setTimelineImageryDates(timeline);
+    setSelectedImageryDate((prev) => (
+      prev === 'latest' || timeline.some((d) => d.date === prev) ? prev : 'latest'));
+  }, []);
+  useEffect(() => {
+    // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
+    if (!fieldId || mode !== '2d') return;
+    void readImageryDates();
+  }, [fieldId, mode, datesIndex, timelineMonths, tenantId, drawingOwnerScope, readImageryDates]);
 
   // V8-05 PR2 — الثابت (invariant): اختيار المؤشّر/التاريخ **بلا أثر جانبيّ**. لا معالجة
   // تُطلَق من الاختيار إطلاقاً (لا «latest» ولا تاريخ محدَّد). التصيير يأتي من COG جاهز
@@ -1030,22 +1046,10 @@ function MapHubCore() {
       const runId = Number((result as { run_id?: number })?.run_id ?? 0);
       const refreshImageryTimeline = async () => {
         // The layer on screen now, not the one shown when the run was asked for.
-        const refreshIndex = datesIndexRef.current;
-        const asked = ++datesAskedRef.current;
-        const [dates, allDates] = await Promise.all([
-          fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240).catch(() => [] as FieldImageryDateOption[]),
-          fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true, months }).catch(() => [] as FieldImageryDateOption[]),
-        ]);
-        if (ended() || !stillShown() || datesIndexRef.current !== refreshIndex) return;
-        if (asked < datesShownRef.current) return;
-        if (dates.length > 0 || allDates.length > 0) datesShownRef.current = asked;
-        if (Array.isArray(dates) && dates.length > 0) {
-          setDatesRead(true);
-          setAvailableImageryDates([...dates].sort((a, b) => b.date.localeCompare(a.date)));
-        }
-        if (Array.isArray(allDates) && allDates.length > 0) {
-          setTimelineImageryDates([...allDates].sort((a, b) => b.date.localeCompare(a.date)));
-        }
+        const still = () => !ended() && stillShown();
+        if (!still()) return;
+        await readImageryDates();
+        if (!still()) return;
         setImageryTs(Date.now());
       };
       finalRefreshImageryTimeline = refreshImageryTimeline;
@@ -1122,7 +1126,7 @@ function MapHubCore() {
       if (ended()) setBackfillStatus(({ [statusKey]: _, ...others }) => others);
       setBackfillBusy((busy) => new Set([...busy].filter((other) => other !== statusKey)));
     }
-  }, [activeIndicator, historicalBackfillBusy, selected]);
+  }, [activeIndicator, historicalBackfillBusy, readImageryDates, selected]);
 
   const handleExportProject = useCallback(() => {
     const project = buildProject({
@@ -1324,9 +1328,11 @@ function MapHubCore() {
   // طلبات؛ مفعّل دائماً ويُعاد الاستخدام من الكاش). نُظهرها فقط حين التبديل مفعّل.
   const alertsQ = useAlerts({ status: 'active' });
   const devicesQ = useDevices(true);
-  // Access taken away while the page is open: what was read before is no longer shown.
-  const devicesDenied = [401, 403].includes(asApiError(devicesQ.error).response?.status ?? 0);
-  const devices = devicesDenied ? undefined : devicesQ.data;
+  // Access taken away while the page is open: what was read before is not shown again until a later
+  // reading succeeds, also when the next one fails for another reason.
+  const devicesRefusedAt = useRef(-1);
+  if (accessDenied(devicesQ.error)) devicesRefusedAt.current = devicesQ.dataUpdatedAt;
+  const devices = devicesRefusedAt.current === devicesQ.dataUpdatedAt ? undefined : devicesQ.data;
   const equipmentQ = useEquipment();
   const tasksQ = useTasks();
 

@@ -3234,7 +3234,8 @@ export const fetchFieldTerrain = (fieldId: string): Promise<FieldTerrain> =>
     } as FieldTerrain;
   });
 
-export const fetchFieldImageryAvailableDates = (
+/** The dates of a field's images; a failed read rejects, so that nobody takes it for "none". */
+export const readFieldImageryAvailableDates = (
   fieldId: string,
   index?: string,
   limit = 240,
@@ -3277,7 +3278,11 @@ export const fetchFieldImageryAvailableDates = (
         } as FieldImageryDateOption;
       })
       .filter(Boolean) as FieldImageryDateOption[];
-  }).catch(() => []);
+  });
+
+export const fetchFieldImageryAvailableDates = (
+  ...asked: Parameters<typeof readFieldImageryAvailableDates>
+): Promise<FieldImageryDateOption[]> => readFieldImageryAvailableDates(...asked).catch(() => []);
 
 
 export type ImageryBackfillPreset = 'auto_12_months' | 'extended_3_years' | 'research_5_years' | 'custom';

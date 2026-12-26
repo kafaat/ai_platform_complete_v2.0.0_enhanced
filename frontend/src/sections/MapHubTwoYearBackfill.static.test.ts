@@ -59,11 +59,12 @@ describe('MapHub two-year historical imagery backfill UI', () => {
     const handler = source.slice(source.indexOf('const refreshImageryTimeline'));
     const refreshDef = source.slice(
       source.indexOf('const datesIndex ='),
-      source.indexOf('const datesIndexRef'),
+      source.indexOf('const datesWanted'),
     );
     expect(refreshDef).toContain('activeIndicator !== RAW_IMAGERY_INDEX_ID');
     expect(refreshDef).toContain(': undefined');
-    expect(handler).toContain('const refreshIndex = datesIndexRef.current;');
-    expect(handler).toContain('fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true');
+    // One reader for both, and it asks for the layer on screen when it is called.
+    expect(handler).toContain('await readImageryDates();');
+    expect(source).toContain('idx: datesIndex,');
   });
 });
