@@ -86,6 +86,7 @@ async def regional_bulletin(
     if platform_runtime._DB_POOL is None:
         return {
             **build_regional_bulletin([], period=period, min_fields_privacy=min_fields_privacy),
+            "ndvi_basis": _NDVI_BASIS | {"current": "unavailable"},
             "note_db": "القاعدة غير مفعّلة (DATABASE_URL) — لا بيانات حقول للتجميع",
         }
     try:

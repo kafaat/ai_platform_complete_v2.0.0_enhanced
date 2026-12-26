@@ -62,7 +62,11 @@ def card(monkeypatch):
                 raise answer
             if isinstance(answer, dict):
                 return answer
-            return {"field_id": FIELD, "index": "ndvi", "points": answer}
+            if answer is None:
+                await asyncio.sleep(1)
+                return {"field_id": FIELD, "index": "ndvi", "points": [_point(0.6, 2)]}
+            sure = {"absence_confirmed": True} if answer == [] else {}
+            return {"field_id": FIELD, "index": "ndvi", "points": answer} | sure
 
         held["revision"] = revision
         monkeypatch.setattr(platform_runtime, "_DB_POOL", object() if pool else None)
@@ -82,7 +86,28 @@ def test_figure_history_and_scene_come_from_one_approved_series(card):
     assert (got["ndvi_current"], got["ndvi_history"]) == (0.6, [0.6, 0.5, 0.4])
     scene = got["latest_scene"]
     assert (scene["scene_id"], scene["acquisition_date"]) == ("scene-2", _day(2))
+    assert (scene["geometry_revision"], scene["cloud_cover"]) == (2, 3.0)
     assert "ndvi_unavailable" not in got
+
+
+def test_the_card_as_a_whole_carries_them(card, monkeypatch):
+    from api.routers import field_intelligence
+    from core.canonical_schemas import UserRole, UserSchema
+
+    card([_point(0.6, 2)])
+    user = UserSchema("u", TENANT, UserRole.OWNER, "w")
+    signals = asyncio.run(field_intelligence._fetch_card_signals(user, FIELD))
+    assert signals["ndvi_current"] == 0.6
+    assert signals["latest_scene"]["scene_id"] == "scene-2"
+
+
+def test_a_raster_that_does_not_finish_is_not_waited_for(card, monkeypatch):
+    from api import raster_service_client
+
+    asked = raster_service_client.approved_ndvi_points
+    assert asked.__kwdefaults__["timeout_s"] <= 20.0
+    monkeypatch.setitem(asked.__kwdefaults__, "timeout_s", 0.05)
+    assert card(None) == {"ndvi_unavailable": "approved_images_unavailable"}
 
 
 def test_figures_of_an_older_boundary_are_left_out(card):
@@ -108,6 +133,10 @@ def test_only_a_recent_image_speaks_for_today(card, ago, current):
         {"field_id": "other", "index": "ndvi", "points": []},
         {"field_id": FIELD, "index": "ndmi", "points": []},
         {"field_id": FIELD, "index": "ndvi"},
+        # No image approved so far is not yet "no approved image".
+        {"field_id": FIELD, "index": "ndvi", "points": []},
+        {"field_id": FIELD, "index": "ndvi", "points": [], "absence_confirmed": "true"},
+        [_point(5.0, 2)],
         [_point(0.6, 2, quality_gate_passed=False)],
         [{k: v for k, v in _point(0.6, 2).items() if k != "quality_gate_passed"}],
         [_point(None, 2)],
@@ -142,11 +171,77 @@ def test_no_platform_code_reads_the_unqualified_statistics():
     assert found == []
 
 
-def test_the_bulletin_says_why_it_compares_nothing():
-    from api.routers.regional_bulletin import _NDVI_BASIS
+def _bulletin(rows, **fields):
     from core.regional_bulletin import build_regional_bulletin, bulletin_rows_to_records
 
-    rows = [{"field_id": f"f{i}", "gov": "Ibb", "ndvi_current": 0.6} for i in range(6)]
-    area = build_regional_bulletin(bulletin_rows_to_records(rows))["governorates"][0]
+    records = [r | fields for r in bulletin_rows_to_records(rows)]
+    return build_regional_bulletin(records)
+
+
+def _rows(*values, gov="Ibb"):
+    return [{"field_id": f"f{i}", "gov": gov, "ndvi_current": v} for i, v in enumerate(values)]
+
+
+def test_a_bulletin_that_compares_nothing_claims_no_condition():
+    answer = _bulletin(_rows(*[0.6] * 5, 0.3))
+    area = answer["governorates"][0]
     assert (area["condition"], area["fields_with_history"]) == ("unknown", 0)
-    assert _NDVI_BASIS["history"] == "unavailable"
+    assert area["confidence"] == 0.0
+    assert (area["mean_ndvi_current"], area["fields_with_current_ndvi"]) == (0.55, 6)
+    assert "لا تصنيف في هذه النشرة" in answer["note_ar"]
+    assert "التصنيف من شذوذ" not in answer["note_ar"]
+
+
+def test_a_bulletin_that_does_compare_still_says_how():
+    rows = [r | {"ndvi_historical_mean": 0.6, "scene_count": 6} for r in _rows(*[0.6] * 6)]
+    answer = _bulletin(rows)
+    assert answer["governorates"][0]["condition"] == "favourable"
+    assert answer["governorates"][0]["confidence"] > 0
+    assert "التصنيف من شذوذ" in answer["note_ar"]
+
+
+def test_the_mean_of_a_few_fields_is_not_published():
+    # Six fields, four of them measured: below the floor of five the mean points at the few.
+    area = _bulletin(_rows(0.6, 0.6, 0.6, 0.6, None, None))["governorates"][0]
+    assert (area["mean_ndvi_current"], area["fields_with_current_ndvi"]) == (None, 4)
+    # Nor beside the districts, where a subtraction would give it.
+    split = _bulletin(_rows(*[0.6] * 6), district="Jibla")["governorates"][0]
+    assert split["districts"][0]["status"] == "published"
+    assert "mean_ndvi_current" not in split["districts"][0]
+    hidden = _bulletin(_rows(*[0.6] * 6) + _rows(*[0.6] * 3, gov="Taiz"))["governorates"]
+    assert [g["status"] for g in hidden] == ["suppressed_for_privacy"] * 2
+    assert not any("mean_ndvi_current" in g for g in hidden)
+
+
+def test_the_bulletin_route_says_what_its_figures_rest_on(monkeypatch):
+    from api import platform_runtime
+    from api.routers import regional_bulletin
+    from core.canonical_schemas import UserRole, UserSchema
+
+    user = UserSchema("u", TENANT, UserRole.OWNER, "w")
+
+    def answer():
+        call = regional_bulletin.regional_bulletin(period=None, min_fields_privacy=5, user=user)
+        return asyncio.run(call)
+
+    class Conn:
+        async def fetch(self, _sql, _farms):
+            return _rows(*[0.6] * 6)
+
+    @asynccontextmanager
+    async def connection(_user):
+        yield Conn()
+
+    async def scoped(_conn, _user):
+        return None
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    basis = answer()["ndvi_basis"]
+    assert (basis["current"], basis["history"]) == ("unavailable", "unavailable")
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(regional_bulletin, "tenant_connection", connection)
+    monkeypatch.setattr(regional_bulletin, "require_server_farm_scope", scoped)
+    monkeypatch.setattr(regional_bulletin, "_farm_scope", lambda _user: None)
+    shown = answer()
+    assert shown["ndvi_basis"]["current"] == "raster_approved_and_recent"
+    assert shown["governorates"][0]["mean_ndvi_current"] == 0.6

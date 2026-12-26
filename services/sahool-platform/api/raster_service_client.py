@@ -13,6 +13,7 @@ raster's JSON detail or a 502 service-unavailable envelope.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import os
 from collections.abc import Mapping
@@ -912,28 +913,30 @@ async def approved_ndvi_points(
     field_id: str, *, tenant_id: str, count: int, timeout_s: float = 20.0
 ) -> list[dict[str, Any]]:
     """The field's newest ``count`` NDVI points that raster approves today, newest first, each with
-    the scene and boundary it was measured on. ``[]``: raster approves none. An outage raises.
+    the scene and boundary it was measured on. ``[]``: raster says it looked at every image and
+    approves none. An outage, or none approved so far, raises.
 
     A point raster does not approve by name is an answer to another question, so it is refused."""
     params = {"index": "ndvi", "validated_ndvi": "true", "latest": count}
-    answer = await raster_get_json(
-        f"/v1/fields/{field_id}/timeseries",
-        tenant_id=tenant_id,
-        params=params,
-        timeout_s=timeout_s,
-    )
+    async with asyncio.timeout(timeout_s):  # of the whole answer: httpx counts each read anew
+        answer = await raster_get_json(
+            f"/v1/fields/{field_id}/timeseries",
+            tenant_id=tenant_id,
+            params=params,
+            timeout_s=timeout_s,
+        )
     points = answer.get("points")
     if (answer.get("field_id"), answer.get("index")) != (field_id, "ndvi"):
         raise ValueError("raster answered for something else")
-    if not isinstance(points, list):
+    if not isinstance(points, list) or (not points and answer.get("absence_confirmed") is not True):
         raise ValueError("raster did not answer about approved images")
     approved = []
     for point in points:
         if not isinstance(point, dict) or point.get("quality_gate_passed") is not True:
             raise ValueError("raster showed an image without approving it")
         mean, day = _finite_mean(point), date_type.fromisoformat(str(point.get("datetime"))[:10])
-        if mean is None:
-            raise ValueError("raster approved an image without a figure")
+        if mean is None or not -1.0 <= mean <= 1.0:
+            raise ValueError("raster approved an image without an NDVI figure")
         approved.append(point | {"mean": mean, "datetime": day.isoformat()})
     return sorted(approved, key=lambda p: p["datetime"], reverse=True)[:count]
 
