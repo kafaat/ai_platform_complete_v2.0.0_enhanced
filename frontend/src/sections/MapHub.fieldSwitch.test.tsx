@@ -361,10 +361,20 @@ it.each(['start', 'follow'])('tells the next person nothing of a preparation tha
   expect(titles()).not.toContain('فشل');
 });
 
-it('tells the next person nothing of a boundary the one before restored', async () => {
+it('tells the next person nothing of a preparation accepted late', async () => {
+  await visit();
+  fireEvent.click(prepare());
+  await nextPerson();
+  await act(async () => { backfills[A.field_id].resolve({ jobs_scheduled: 3 }); });
+  expect(titles()).not.toContain(A.name_ar);
+});
+
+it.each(['restored', 'refused'])('tells the next person nothing of a boundary %s for the one before', async end => {
   let finish!: (data: unknown) => void;
   answers[pathOf(A.field_id, 'geometry/history?limit=8')] = async () => ({ revisions: [{ revision: 9 }, { revision: 4 }] });
-  answers[pathOf(A.field_id, 'geometry/revert/4')] = () => new Promise(done => { finish = done; });
+  answers[pathOf(A.field_id, 'geometry/revert/4')] = () => new Promise((done, no) => {
+    finish = data => (end === 'restored' ? done(data) : no(new Error('late')));
+  });
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   await visit();
   fireEvent.click(await screen.findByTestId('revert-geometry-4'));
