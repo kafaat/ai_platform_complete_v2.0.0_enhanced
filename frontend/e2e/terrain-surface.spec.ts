@@ -145,10 +145,47 @@ test('العرض الضيّق يبقي السطح ومقطع الرؤية داخ
   await expect(verdict).toBeInViewport();
   await expectReadableText(verdict);
   await expectReadableText(page.getByText(/لا تعتمد عليه لتوجيه طائرة/));
+  await page.getByLabel('الصف من الشمال').fill('23'); // صفٌّ بعيدٌ عن التلّ
+  await expect(verdict).toContainText('مفتوح');
   await page.getByLabel('ارتفاع الحاجز').fill('30');
   await expect(verdict).toContainText('محجوب');
   const box = (await canvas(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   expect((await picture(page)).share).toBeGreaterThan(0.1);
+});
+
+test.describe('باللمس', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const [width, height] of [[360, 800], [844, 390], [320, 640]] as const) {
+    test(`السطح يُدار ومقطع الرؤية يُجرَّب بالإصبع على ${width}×${height} @gating`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/fields/map-center', { waitUntil: 'domcontentloaded' });
+      await page.getByTestId(`field-${FIRST}`).first().tap();
+      const options = page.getByRole('button', { name: 'خيارات الخريطة' });
+      if (await options.isVisible()) await options.tap();
+      await page.getByTestId('btn-mode-3d').tap();
+      await expect(page.getByText(/المرجع EGM2008/)).toBeVisible();
+      const press = async (target: ReturnType<Page['getByLabel']>, share = 0.5) => {
+        await target.scrollIntoViewIfNeeded();
+        const box = (await target.boundingBox())!;
+        await target.tap({ position: { x: box.width * share, y: box.height / 2 } });
+      };
+      const before = await picture(page);
+      const turn = page.getByRole('slider').first();
+      const from = await turn.inputValue();
+      await press(turn, 0.85);
+      expect(await turn.inputValue()).not.toBe(from);
+      expect((await picture(page)).hash).not.toBe(before.hash);
+      await press(page.getByText('تجربة خط الرؤية على التضاريس'));
+      const verdict = page.getByTestId('terrain-sight');
+      await press(page.getByLabel('الصف من الشمال'), 0.95); // صفٌّ بعيدٌ عن التلّ
+      await expect(verdict).toContainText('مفتوح');
+      await press(page.getByLabel('ارتفاع الحاجز'), 0.4);
+      await expect(verdict).toContainText('محجوب');
+      const box = (await canvas(page).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    });
+  }
 });
