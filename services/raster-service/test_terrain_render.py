@@ -263,3 +263,80 @@ def test_a_file_at_an_angle_is_read_from_all_its_corners(tmp_path):
         ds.set_band_unit(1, "m")
     grid, _ = tr._dem_mercator_tile(path, *TILE)
     assert (grid == 300).all()
+
+
+def _whole(path, z, x, y):
+    """The tile as GDAL draws it from the whole file at once."""
+    west, south, east, north = tile_render.tile_bounds_3857(z, x, y)
+    drawn = np.full((256, 256), np.nan, dtype="float32")
+    with rasterio.open(path) as ds:
+        rasterio.warp.reproject(
+            rasterio.band(ds, 1),
+            drawn,
+            dst_transform=rasterio.transform.from_bounds(west, south, east, north, 256, 256),
+            dst_crs="EPSG:3857",
+            resampling=rasterio.enums.Resampling.bilinear,
+            dst_nodata=np.nan,
+        )
+    return drawn
+
+
+@pytest.mark.parametrize(
+    "crs, cell, corner, lon, lat",
+    [
+        # Ain el Abd in Yemen: PROJ and the warp may choose two datum shifts, some 60 m apart.
+        ("EPSG:20438", 2, 1000, 44.2, 15.35),
+        ("EPSG:20438", 10, 5000, 44.2, 15.35),
+        ("EPSG:4204", 1e-4, 0.05, 44.2, 15.35),
+        ("EPSG:32638", 10, 5000, 44.2, 15.35),
+        ("EPSG:4326", 1e-3, 0.5, -160.0, 5.0),  # stored from 199.5 to 200.5 degrees
+    ],
+)
+@pytest.mark.parametrize("zoom", [14, 16, 18])
+def test_a_tile_within_the_model_is_whole(tmp_path, crs, cell, corner, lon, lat, zoom):
+    path = str(tmp_path / "dem.tif")
+    (u,), (v,) = rasterio.warp.transform("EPSG:4326", crs, [lon], [lat])
+    if lon < 0:
+        u += 360
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=1000,
+        height=1000,
+        count=1,
+        crs=crs,
+        transform=from_origin(u - corner, v + corner, cell, cell),
+        dtype="float32",
+    ) as ds:
+        ds.write(np.add.outer(np.arange(1000), np.arange(1000)).astype("float32"), 1)
+        ds.set_band_unit(1, "m")
+    tile = (zoom, *tile_render._lonlat_to_tile(lon, lat, zoom))
+    grid, whole = tr._dem_mercator_tile(path, *tile)[0], _whole(path, *tile)
+    assert np.isfinite(whole).mean() > 0.4
+    assert np.array_equal(np.isfinite(grid), np.isfinite(whole))
+    assert np.nanmax(np.abs(grid - whole)) < 0.3
+
+
+def test_a_long_strip_read_thinned_keeps_its_place(tmp_path, monkeypatch):
+    """Columns and rows are thinned each by its own share."""
+    monkeypatch.setattr(tile_render, "MAX_READ_DIM", 64)
+    west, south, east, north = tile_render.tile_bounds_3857(*TILE)
+    path = str(tmp_path / "strip.tif")
+    placed = rasterio.transform.from_bounds(west, south, east, (south + north) / 2, 512, 64)
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=512,
+        height=64,
+        count=1,
+        crs="EPSG:3857",
+        transform=placed,
+        dtype="float32",
+    ) as ds:
+        ds.write(np.add.outer(np.zeros(64), np.arange(512)).astype("float32"), 1)
+        ds.set_band_unit(1, "m")
+    grid, _ = tr._dem_mercator_tile(path, *TILE)
+    assert np.isnan(grid[:120]).all() and np.isfinite(grid[136:, 8:-8]).all()
+    assert np.abs(grid[190, 8:-8] - (np.arange(8, 248) * 2 + 0.5)).max() < 1

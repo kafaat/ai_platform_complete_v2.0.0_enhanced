@@ -58,6 +58,20 @@ def tile_lonlat_bounds(z: int, x: int, y: int) -> list[float]:
     return [math.degrees(west), lat(south), math.degrees(east), lat(north)]
 
 
+#: Two datum shifts of one place (Ain el Abd has several) differ by less than this.
+DATUM_SHIFT_M = 250.0
+
+
+def _shift_cells(src) -> tuple[float, float]:
+    """How many columns and rows the warp may lie from ``transform_bounds``, which may take another
+    datum shift than it. None for WGS 84, which the tile is on."""
+    if any(name in src.crs.to_wkt() for name in ("WGS 84", "WGS_1984")):
+        return 0.0, 0.0
+    metres = src.crs.linear_units_factor[1] if src.crs.is_projected else 111_320.0
+    t = src.transform
+    return tuple(DATUM_SHIFT_M / (metres * math.hypot(*cell)) for cell in ((t.a, t.d), (t.b, t.e)))
+
+
 def _tile_cells(src, minx, miny, maxx, maxy):
     """The measured cells of ``src`` under a Web Mercator tile and their transform, or ``None``.
 
@@ -69,11 +83,15 @@ def _tile_cells(src, minx, miny, maxx, maxy):
     from tile_render import MAX_READ_DIM, TILE_SIZE, read_measured
 
     left, bottom, right, top = transform_bounds("EPSG:3857", src.crs, minx, miny, maxx, maxy)
+    if src.crs.is_geographic and right < min(src.bounds.left, src.bounds.right):
+        left, right = left + 360, right + 360  # a file whose longitudes run from 0 to 360
     at = [~src.transform * (u, v) for u in (left, right) for v in (bottom, top)]
     spans = []
-    for along, size in zip(zip(*at, strict=True), (src.width, src.height), strict=True):
+    for along, size, shift in zip(
+        zip(*at, strict=True), (src.width, src.height), _shift_cells(src), strict=True
+    ):
         # Two tile pixels more on each side, for the interpolation at the seams.
-        pad = max(2.0, 2 * (max(along) - min(along)) / TILE_SIZE)
+        pad = max(2.0, 2 * (max(along) - min(along)) / TILE_SIZE) + shift
         first = max(0, math.floor(min(along) - pad))
         last = min(size, math.ceil(max(along) + pad))
         if last <= first:
