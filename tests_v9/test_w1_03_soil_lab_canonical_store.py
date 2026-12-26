@@ -409,6 +409,10 @@ def test_etc_dual_uses_the_field_state_ece_rule():
     )
     assert _soil_ece_input(None, {}) == (0.0, "default", False)
     assert _soil_ece_input(3.0, {"soil_ec_prior_ece": prior}) == (3.0, "request", False)
+    # The last ECe is past its age limit: unknown, and a critical one still asks a person.
+    for critical in (True, False):
+        old = {"soil_ec": None, "soil_ec_prior_ece": {"critical": critical}}
+        assert _soil_ece_input(None, old) == (0.0, "default_ece_unknown_last_ece_too_old", critical)
 
 
 def test_sustainability_signals_read_v156_names_without_inventing_units():

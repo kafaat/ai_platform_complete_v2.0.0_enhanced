@@ -67,3 +67,27 @@ def test_other_recommendations_unchanged_by_salinity(hub):
     crit_other = [r.to_dict() for r in crit if "ملوحة" not in r.title_ar]
     assert base_other == crit_other  # نفس التوصيات الأخرى تماماً
     assert len(crit) == len(base) + 1  # أُضيف تنبيه واحد فقط
+
+
+def test_a_critical_ece_past_its_age_is_still_a_caution(hub):
+    """The owner, 2026-12-26: it asks for a review; the class is no longer today's."""
+    ctx = _ctx(hub)
+    ctx.apply_operational_truths({"soil_lab": {"ece_unknown_prior_critical": True}})
+    (told,) = [r for r in hub.build_recommendations(ctx) if "ملوحة" in r.title_ar]
+    assert told.priority == "high" and told.safety is True and "مراجعة بشريّة" in told.title_ar
+    # Without a word of it, and beside a class that is known, nothing is added.
+    for state, count in (
+        ({"soil_lab": {"ece_unknown_prior_critical": False}}, 0),
+        ({"soil_lab": None}, 0),
+        ({}, 0),
+        (
+            {
+                "agronomic": {"operational_truths": {"salinity_class": "critical"}},
+                "soil_lab": {"ece_unknown_prior_critical": True},
+            },
+            1,
+        ),
+    ):
+        ctx.apply_operational_truths(state)
+        recs = hub.build_recommendations(ctx)
+        assert len([r for r in recs if "ملوحة" in r.title_ar]) == count, state

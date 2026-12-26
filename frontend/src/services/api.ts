@@ -387,6 +387,7 @@ export interface EtcDualResult {
     days_after_planting: number;
     soil_ece: number;
     soil_ece_source: string;
+    salinity_review_required?: boolean;
   };
 }
 // ET0/ETc are owned by the backend weather and crop engines. A backend 503

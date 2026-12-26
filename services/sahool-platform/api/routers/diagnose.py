@@ -73,7 +73,8 @@ async def diagnose_symptoms(
             }
             # ملاحظة مرجعيّة فقط عند ملوحة حرجة — إجهاد الملوحة قد يحاكي/يفاقم
             # أعراض الأمراض. لا تغيير لقواعد/نتيجة التشخيص.
-            if _truths.get("salinity_class") == "critical":
+            _last_ece = (field_state.get("soil_lab") or {}).get("ece_unknown_prior_critical")
+            if _truths.get("salinity_class") == "critical" or _last_ece is True:
                 result.setdefault("advisory_notes_ar", []).append(
                     "إجهاد الملوحة قد يحاكي/يفاقم أعراض الأمراض — راجِع حالة التربة."
                 )

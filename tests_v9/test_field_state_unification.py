@@ -630,6 +630,39 @@ async def test_newer_non_ece_ec_over_critical_prior_ece_still_escalates(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("days", "value", "used", "mode"),
+    [
+        (364, 12.0, 12.0, "human_review"),
+        (365, 12.0, None, "human_review"),
+        (3650, 12.0, None, "human_review"),
+        (364, 1.0, 1.0, "auto"),
+        (365, 1.0, None, "auto"),
+    ],
+)
+async def test_an_ece_past_its_age_is_unknown_and_a_critical_one_is_still_heard(
+    core_on_path, monkeypatch, ec_candidates, days, value, used, mode
+):
+    """One age limit for every salinity decision (core.salinity_policy). An old critical ECe was
+    read as today's; read as nothing it would be silenced. It asks a person and a new sample."""
+    from api.field_state_projection import recompute_field_state
+
+    sampled = date.today() - timedelta(days=days)
+    ec_candidates["rows"] = [_ec_row("soil_lab_results:rid-ece", value, sampled_on=sampled)]
+    _ph_only_newest_analysis(monkeypatch)
+    st = (await recompute_field_state(_Conn(ndvi_mean=0.7, ec=None), "fld_1"))["state"]
+    soil, truths = st["soil_lab"], st["agronomic"]["operational_truths"]
+    assert soil["ec_dsm"] == used, soil
+    assert ("salinity_class" in truths) is (used is not None), truths
+    assert soil["ece_unknown_prior_critical"] is (used is None and value == 12.0), soil
+    if used is None:
+        assert soil["ec_prior_ece"]["value_dsm"] == value, soil
+        assert soil["ec_prior_ece"]["sampled_on"] == sampled.isoformat(), soil
+    assert st["execution_mode"] == mode, st
+    assert ("salinity_critical" in _derive_alerts(st)) is (value == 12.0)
+
+
+@pytest.mark.asyncio
 async def test_newer_non_ece_ec_over_low_prior_ece_does_not_escalate(
     core_on_path, monkeypatch, ec_candidates
 ):
