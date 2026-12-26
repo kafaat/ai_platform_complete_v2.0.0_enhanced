@@ -688,14 +688,15 @@ function MapHubCore() {
     const newestFirst = (list: FieldImageryDateOption[]) => [...list].sort((a, b) => b.date.localeCompare(a.date));
     // تصفية دفاعيّة على العميل أيضاً: أبقِ التواريخ التي تملك المؤشّر النشط فعليّاً
     // (أو التي لا تحمل قائمة indices — لا نُخفي بلا دليل من الخادم).
-    const prepared = dates && newestFirst(
-      idx ? dates.filter((d) => !d.indices || d.indices.length === 0 || d.indices.includes(idx)) : dates);
+    const forLayer = (d: FieldImageryDateOption) => !idx || !d.indices?.length || d.indices.includes(processedIndexOf(idx));
+    const prepared = dates && newestFirst(dates.filter(forLayer));
     if (prepared && asked > shown.prepared) {
       shown.prepared = asked;
       setAvailableImageryDates(prepared);
       setDatesRead(true);
     }
-    const timeline = allDates?.length ? newestFirst(allDates) : prepared;
+    // The strip keeps every day; one prepared for another layer only is not ready for this one.
+    const timeline = allDates?.length ? newestFirst(allDates.map((d) => (forLayer(d) ? d : { ...d, has_cog: false }))) : prepared;
     if (!timeline || asked <= shown.timeline) return;
     if (!allDates) {
       setTimelineImageryDates((known) => (known.length ? known : timeline));
@@ -727,7 +728,7 @@ function MapHubCore() {
     // Said once per choice, and by the dates of the layer shown: not before they are read.
     if (unpreparedNoticeDueRef.current && datesRead) {
       unpreparedNoticeDueRef.current = false;
-      const readyOption = availableImageryDates.find((d) => d.date === selectedImageryDate);
+      const readyOption = [...availableImageryDates, ...timelineImageryDates].find((d) => d.date === selectedImageryDate);
       if (!readyOption?.has_cog) {
         toastStore.add(
           'info',
@@ -736,7 +737,7 @@ function MapHubCore() {
         );
       }
     }
-  }, [fieldId, activeIndicator, mode, tenantId, selectedImageryDate, availableImageryDates, datesRead]);
+  }, [fieldId, activeIndicator, mode, tenantId, selectedImageryDate, availableImageryDates, timelineImageryDates, datesRead]);
 
   useEffect(() => {
     if (!fieldId) {

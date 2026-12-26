@@ -914,6 +914,7 @@ it('an earlier reading does not make a prepared day unprepared', async () => {
 
 it('a day only the provider has is offered for processing, under the name its layer is stored by', async () => {
   const [chosen] = DATES[A.field_id];
+  const newer = '2027-01-09';
   const asked: unknown[] = [];
   vi.mocked(kongApi.post).mockImplementation(async (path, body) => {
     if (path === pathOf(A.field_id, 'imagery/process-date')) asked.push(body);
@@ -925,14 +926,45 @@ it('a day only the provider has is offered for processing, under the name its la
   showLayer('salinity');
   await waitFor(() => expect(dates.held).toHaveLength(2));
   // The two answers of raster: what is stored, and what is stored with what the provider has.
-  await act(async () => { dates.held[0].answer([]); dates.held[1].answer([day(chosen)]); });
-  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  await act(async () => { dates.held[0].answer([]); dates.held[1].answer([day(newer), day(chosen)]); });
+  await waitFor(() => expect(shownDates()).toEqual([newer, chosen]));
   pick(chosen);
   await waitFor(() => expect(titles()).toContain('التاريخ غير مُجهَّز'));
   expect(asked).toEqual([]);
   fireEvent.click(await screen.findByTestId('btn-process-date'));
   await waitFor(() => expect(asked).toEqual([
     expect.objectContaining({ date: chosen, index: 'ndsi', scene_id: `scene-${chosen}` })]));
+});
+
+it('a processed day of salinity is ready, though it is stored as NDSI: nothing for processing', async () => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('salinity');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  const stored = [day(chosen, { has_cog: true, indices: ['ndsi'] })];
+  await act(async () => { dates.held[0].answer(stored); dates.held[1].answer(stored); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  pick(chosen);
+  await waitFor(() => expect(map.shown?.imageryDate).toBe(chosen));
+  await settle();
+  expect(titles()).not.toContain('التاريخ غير مُجهَّز');
+  expect(screen.queryByTestId('btn-process-date')).toBeNull();
+});
+
+it('a day the strip says is ready brings no notice when the stored list does not know it: nothing for processing', async () => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  showLayer('ndmi');
+  await waitFor(() => expect(dates.held).toHaveLength(2));
+  await act(async () => { dates.held[0].answer([]); dates.held[1].answer([day(chosen, { has_cog: true })]); });
+  await waitFor(() => expect(shownDates()).toEqual([chosen]));
+  pick(chosen);
+  await settle();
+  expect(titles()).not.toContain('التاريخ غير مُجهَّز');
 });
 
 it('a day that the strip says is ready is not offered for processing', async () => {

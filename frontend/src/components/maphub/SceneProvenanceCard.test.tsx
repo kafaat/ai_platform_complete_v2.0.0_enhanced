@@ -12,6 +12,13 @@ describe('SceneProvenanceCard', () => {
     expect(screen.getByText('S2A-1')).toBeTruthy();
   });
 
+  it('does not call the source of a day complete before the day is processed', () => {
+    render(<SceneProvenanceCard scene={{ ...full, has_cog: false, indices: [] }} />);
+    expect(screen.getByText('لم تُعالَج بعد')).toBeTruthy();
+    expect(screen.queryByText('مكتملة')).toBeNull();
+    expect(screen.queryByText(/بيانات المصدر الناقصة/)).toBeNull();
+  });
+
   it('names every missing provenance field', () => {
     const scene = { date: '2026-07-01', has_cog: false };
     expect(sceneProvenanceMissing(scene)).toEqual(['معرّف المشهد', 'وقت الالتقاط', 'نسبة الغيوم']);
