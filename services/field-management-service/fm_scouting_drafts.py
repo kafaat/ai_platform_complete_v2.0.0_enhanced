@@ -18,6 +18,7 @@ from fm_gateway import (
     caller_connection,
     caller_dependency,
     canonical_role,
+    refuse_unbound_advice,
 )
 from fm_verification_client import VegetationVerificationClient, VerificationRemoteError
 from fm_verification_contracts import digest as verification_digest
@@ -375,6 +376,7 @@ async def request_scouting_draft(
     raw_role: str | None = Header(None, alias="X-User-Role"),
 ) -> dict[str, Any]:
     assert_drafts_enabled()
+    await refuse_unbound_advice(body)
     bearer = await verified_draft_bearer(request, caller.tenant_id, caller.user_id, raw_role)
     approval_id = _approval_id(caller, idempotency_key)
     # A stored request needs its original body and today's field permission. Its past

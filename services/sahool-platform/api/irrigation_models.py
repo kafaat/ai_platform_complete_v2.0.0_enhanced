@@ -35,10 +35,11 @@ from api.irrigation_logic import (  # noqa: F401  (re-export)
 from api.irrigation_recommendation_policy import validate_irrigation_efficiency
 from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import FiniteInteger, FiniteNumber, FiniteNumericInput
+from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.weather_input_contract import Et0WeatherInput
 
 
-class ValveRequest(BaseModel):
+class ValveRequest(KeepsUndeclaredKeys):
     name: str = Field(min_length=1, max_length=120)
     field_id: str | None = None
     device_id: str | None = None
@@ -46,7 +47,7 @@ class ValveRequest(BaseModel):
     flow_rate_lpm: float | None = Field(default=None, ge=0)
 
 
-class ValveStateRequest(BaseModel):
+class ValveStateRequest(KeepsUndeclaredKeys):
     status: str = Field(pattern="^(open|closed)$")
     # اختياريّان (v29.5-op-2): إن حملتهما الحمولة عند الإغلاق يُدوَّن حجم ماء التشغيل
     # في irrigation_runs، وإلّا NULL (لا تلفيق). إضافيّان متوافقان مع القديم.
@@ -54,7 +55,7 @@ class ValveStateRequest(BaseModel):
     volume_mm: float | None = Field(default=None, ge=0)
 
 
-class ScheduleRequest(BaseModel):
+class ScheduleRequest(KeepsUndeclaredKeys):
     name: str = Field(min_length=1, max_length=120)
     field_id: str | None = None
     valve_id: str | None = None

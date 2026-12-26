@@ -33,8 +33,10 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fm_gateway import refuse_unbound_advice
 from pydantic import AwareDatetime, BaseModel, Field
 
+from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.field_task_rules import TASK_STATUSES, task_allowed_sources, task_transition_allowed
 
 COLUMNS = (
@@ -49,7 +51,7 @@ COMPLETED_AT_SKEW = timedelta(minutes=5)
 TRIGGER_REFUSALS = frozenset({f"SH00{i}" for i in range(1, 9)} | {"23505"})
 
 
-class TaskCreateRequest(BaseModel):
+class TaskCreateRequest(KeepsUndeclaredKeys):
     field_id: str = Field(..., min_length=1, max_length=50)
     task_type: str = Field(..., min_length=1, max_length=50)
     priority: int = Field(3, ge=1, le=5)
@@ -66,7 +68,7 @@ class TaskCreateRequest(BaseModel):
     event_payload: dict[str, Any] = Field(default_factory=dict)
 
 
-class TaskUpdateRequest(BaseModel):
+class TaskUpdateRequest(KeepsUndeclaredKeys):
     status: str | None = None
     completed_at: AwareDatetime | None = None
     actual_cost_usd: Decimal | None = Field(None, ge=0, max_digits=10, decimal_places=2)
@@ -136,6 +138,7 @@ async def store_create(conn, tenant, req: TaskCreateRequest, key, digest, actor)
     The stored task's ``decision_id``, when its request named one, is part of a replay and of the
     refusal of another request under the same key: the caller learns which decision it stands on.
     """
+    await refuse_unbound_advice(req, producer=req.source_agent)
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"field-task:{tenant}:{key}"
     )
@@ -268,6 +271,7 @@ async def store_update(conn, tenant, task_id: str, req: TaskUpdateRequest, actor
     It runs in its own transaction (a savepoint inside the caller's), so the acting user's
     transaction-local GUC reaches the triggers that read it in every caller.
     """
+    await refuse_unbound_advice(req, unless=req.status == "cancelled")
     async with conn.transaction():
         now = now or datetime.now(UTC)
         update, vals, changed, differs, where = _update_sql(req, task_id, now)
@@ -416,6 +420,8 @@ def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRou
             task, replayed = await _in_tenant_tx(
                 connect, tid, lambda conn: store_create(conn, tid, req, key, digest, actor)
             )
+        except HTTPException:
+            raise
         except TaskConflict as exc:
             raise _conflict(exc) from None
         except TaskNotFound:
@@ -438,6 +444,8 @@ def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRou
             task, written = await _in_tenant_tx(
                 connect, tid, lambda conn: store_update(conn, tid, str(task_id), req, actor)
             )
+        except HTTPException:
+            raise
         except TaskConflict as exc:
             raise _conflict(exc) from None
         except TaskNotFound:
