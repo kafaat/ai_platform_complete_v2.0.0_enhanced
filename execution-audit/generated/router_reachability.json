@@ -33,7 +33,7 @@
     "services.video-processor.main:app",
     "services.weather-service.main:app"
   ],
-  "definition_count": 281,
+  "definition_count": 282,
   "definitions": [
     {
       "kind": "app",
@@ -469,6 +469,15 @@
     },
     {
       "kind": "router",
+      "line": 30,
+      "module": "services.raster-service.routers.drone_quality_records",
+      "node_id": "services.raster-service.routers.drone_quality_records:router",
+      "route_count": 4,
+      "statically_reachable": false,
+      "symbol": "router"
+    },
+    {
+      "kind": "router",
       "line": 102,
       "module": "services.raster-service.routers.fields",
       "node_id": "services.raster-service.routers.fields:router",
@@ -568,7 +577,7 @@
     },
     {
       "kind": "router",
-      "line": 22,
+      "line": 24,
       "module": "services.raster-service.routers.storage",
       "node_id": "services.raster-service.routers.storage:router",
       "route_count": 6,
@@ -2704,7 +2713,7 @@
     },
     {
       "expression": "_tmp",
-      "line": 160,
+      "line": 161,
       "module": "services/raster-service/router_registry.py",
       "prefix": null,
       "resolved": false,
@@ -2749,7 +2758,7 @@
     },
     {
       "expression": "analysis.router",
-      "line": 456,
+      "line": 457,
       "module": "services/raster-service/test_indicator_provenance_transport.py",
       "prefix": null,
       "resolved": false,
@@ -3253,7 +3262,7 @@
     },
     {
       "expression": "routes.router",
-      "line": 321,
+      "line": 328,
       "module": "services/sahool-platform/tests/test_specialty_authority.py",
       "prefix": null,
       "resolved": false,
@@ -3486,8 +3495,8 @@
       "target": null
     }
   ],
-  "inventory_sha256": "3c38ad6a40b596a9661355166d72b26b7dcfdd7a6fa8cef98dbc197a5e50abec",
-  "orphan_candidate_count": 240,
+  "inventory_sha256": "05d4447db8118840c4b69e2e56291fea67251d63aa38be7aa5dd5380eab4f9d8",
+  "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
       "classification": "review_only_not_statically_reachable",
@@ -3702,6 +3711,16 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
+      "line": 30,
+      "module": "services.raster-service.routers.drone_quality_records",
+      "node_id": "services.raster-service.routers.drone_quality_records:router",
+      "route_count": 4,
+      "safe_to_delete": false,
+      "symbol": "router"
+    },
+    {
+      "classification": "review_only_not_statically_reachable",
+      "kind": "router",
       "line": 102,
       "module": "services.raster-service.routers.fields",
       "node_id": "services.raster-service.routers.fields:router",
@@ -3812,7 +3831,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 22,
+      "line": 24,
       "module": "services.raster-service.routers.storage",
       "node_id": "services.raster-service.routers.storage:router",
       "route_count": 6,
@@ -5893,7 +5912,7 @@
   "production_certified": false,
   "reachable_node_count": 41,
   "resolved_include_edge_count": 11,
-  "router_with_routes_count": 251,
+  "router_with_routes_count": 252,
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
@@ -5958,7 +5977,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/router_registry.py",
-      "line": 160,
+      "line": 161,
       "module": "services.raster-service.router_registry",
       "source": null,
       "target_expression": "_tmp"
@@ -5998,7 +6017,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_indicator_provenance_transport.py",
-      "line": 456,
+      "line": 457,
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
@@ -6446,7 +6465,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_specialty_authority.py",
-      "line": 321,
+      "line": 328,
       "module": "services.sahool-platform.tests.test_specialty_authority",
       "source": null,
       "target_expression": "routes.router"
