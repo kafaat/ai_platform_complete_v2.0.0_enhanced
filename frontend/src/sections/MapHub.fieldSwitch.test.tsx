@@ -1317,6 +1317,25 @@ it('a refusal still holds after another layer was shown, also when an earlier on
   expect(shownDates()).toEqual([]);
 });
 
+it('an earlier refusal arriving last lets in no answer asked for before the newest one', async () => {
+  const [chosen] = DATES[A.field_id];
+  await visit();
+  const dates = layerDates({});
+  dates.hold = true;
+  for (const [layer, held] of [['ndmi', 2], ['ndre', 4], ['ndmi', 6]] as const) {
+    showLayer(layer);
+    await waitFor(() => expect(dates.held).toHaveLength(held));
+  }
+  // The newest question is refused first, then the oldest; the one between them is answered.
+  await act(async () => { dates.held[4].fail(403); dates.held[5].fail(403); });
+  await act(async () => { dates.held[0].fail(403); dates.held[1].fail(403); });
+  showLayer('ndre');
+  await waitFor(() => expect(dates.held).toHaveLength(8));
+  await act(async () => { dates.held[2].answer([day(chosen)]); dates.held[3].answer([day(chosen)]); });
+  await settle();
+  expect(shownDates()).toEqual([]);
+});
+
 it.each(['product', 'provider', 'missing-id', 'absent', 'wrong-day', 'legacy'])('binds the raw processing request to its own scene (%s)', async kind => {
   const [chosen] = DATES[A.field_id];
   const asked: unknown[] = [];
