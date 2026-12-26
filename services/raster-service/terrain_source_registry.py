@@ -12,7 +12,7 @@ TERRAIN (قرار المالك): أساسٌ عالميّ مجانيّ 30م (Cope
   • كلّ نتيجة تضاريس تحمل ``terrain_source`` lineage (المصدر + الدقّتان + المرجع الرأسيّ
     + التحقّق) كي لا يظنّ المستهلِك أنّ 30م هي 5م.
 
-هذه الوحدة منطق نقيّ (بلا rasterio/numpy) — تُختبَر كوحدة؛ التصيير الفعليّ في
+هذه الوحدة منطق نقيّ (بلا rasterio/numpy، إلّا سؤال ``_opens`` عن ملفٍّ مُزوَّد) — تُختبَر كوحدة؛ التصيير الفعليّ في
 ``terrain_render``/``terrain_analysis`` يستهلك المصدر المُحَلَّل.
 """
 
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
+from functools import lru_cache
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -172,6 +173,57 @@ def terrain_lineage(source: dict, storage_pixel_size_m: float | None = None) -> 
         "source_version": source.get("source_version"),
         "validated": str(source.get("status")) in _USABLE_STATUSES,
     }
+
+
+def servable_sources(sources: list[dict] | None = None) -> list[dict]:
+    """The sources whose elevation this process can open now.
+
+    Every terrain answer (status, TileJSON, tiles, contours, field statistics) rests on this one
+    list. They used to disagree: a source switched on in the registry alone was reported as
+    configured, while the layers looked only at ``FIELD_DEM_PATH`` and stayed empty.
+    """
+    sources = load_terrain_sources() if sources is None else sources
+    return [
+        s
+        for s in sources
+        if s.get("provisioned")
+        and str(s.get("status")) in _USABLE_STATUSES
+        and s.get("uri")
+        and _opens(str(s["uri"]))
+    ]
+
+
+def _opens(path: str) -> bool:
+    """Whether ``path`` is a georeferenced image, asked once for each state of the file."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return False
+    return _is_georeferenced(path, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=32)
+def _is_georeferenced(path: str, _mtime: int, _size: int) -> bool:
+    try:
+        import rasterio
+    except ImportError:  # nothing could be drawn from it here either
+        return False
+    try:
+        with rasterio.open(path) as ds:
+            return bool(ds.count and ds.crs)
+    except (OSError, rasterio.errors.RasterioError):
+        return False
+
+
+def coverage_bounds(sources: list[dict]) -> list[float] | None:
+    """Where ``sources`` hold elevation: the whole web map with a global one, else their extent."""
+    if any(s.get("coverage_type") == "global" for s in sources):
+        return [-180.0, -85.0, 180.0, 85.0]
+    boxes = [s["coverage_bbox"] for s in sources if len(s.get("coverage_bbox") or ()) == 4]
+    if not boxes:
+        return None
+    west, south, east, north = zip(*boxes, strict=True)
+    return [float(min(west)), float(min(south)), float(max(east)), float(max(north))]
 
 
 def resolve_terrain_source(

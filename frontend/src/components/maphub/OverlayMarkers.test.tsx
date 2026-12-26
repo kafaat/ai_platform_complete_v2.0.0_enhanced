@@ -30,7 +30,7 @@ vi.mock('leaflet', () => ({
   default: { divIcon: (o: unknown) => ({ icon: o }) },
 }));
 
-import { AlertOverlay, DeviceOverlay, WeatherOverlay } from './OverlayMarkers';
+import { AlertOverlay, DeviceOverlay, WeatherOverlay, deviceGroups } from './OverlayMarkers';
 import type { AlertMarker, DeviceMarker, WeatherMarker } from './OverlayMarkers';
 
 beforeEach(() => { placed.length = 0; });
@@ -66,6 +66,20 @@ describe('OverlayMarkers — وضع العلامات التراكبيّة (صد�
     expect(placed).toHaveLength(1);
     expect(placed[0].position).toEqual([15.1, 44.1]);
     expect(placed[0].z).toBe(750);
+  });
+
+  it('(ج٢) أجهزة الحقل الواحد علامة واحدة تسمّيها كلّها وتصرّح بأنّ موضعها تقريبيّ', () => {
+    const at = (id: string, lat: number, online: boolean): DeviceMarker => (
+      { id, lat, lng: 44.1, name: `جهاز ${id}`, dtype: 'soil', online });
+    const markers = [at('1', 15.1, true), at('2', 15.1, false), at('3', 15.2, true)];
+    const { getAllByTestId } = render(<DeviceOverlay markers={markers} />);
+    expect(placed.map((p) => p.position)).toEqual([[15.1, 44.1], [15.2, 44.1]]);
+    const [both, single] = getAllByTestId('tooltip').map((tip) => tip.textContent);
+    expect(both).toContain('جهاز 1 · soil · متصل');
+    expect(both).toContain('جهاز 2 · soil · غير متصل');
+    for (const tip of [both, single]) expect(tip).toContain('موضع تقريبي');
+    // الأخضر يعني أنّ الجميع متّصل: جهاز منقطع لا يختفي خلف متّصل.
+    expect(deviceGroups(markers).map((g) => [g.count, g.online])).toEqual([[2, false], [1, true]]);
   });
 
   it('(د) DeviceOverlay بمصفوفة فارغة ⇒ لا علامة', () => {

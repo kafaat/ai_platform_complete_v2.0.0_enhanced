@@ -46,6 +46,18 @@ def slope_legend() -> list[dict]:
     return out
 
 
+def tile_lonlat_bounds(z: int, x: int, y: int) -> list[float]:
+    """``[west, south, east, north]`` of a web-map tile, in degrees."""
+    from tile_render import tile_bounds_3857
+
+    west, south, east, north = (v / 6378137.0 for v in tile_bounds_3857(z, x, y))
+
+    def lat(v: float) -> float:
+        return math.degrees(2.0 * math.atan(math.exp(v)) - math.pi / 2.0)
+
+    return [math.degrees(west), lat(south), math.degrees(east), lat(north)]
+
+
 def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
     """يُعيد إسقاط نافذة DEM إلى مصفوفة 256×256 في EPSG:3857 لبلاطة (z/x/y).
 

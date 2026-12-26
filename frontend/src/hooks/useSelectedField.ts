@@ -3,7 +3,7 @@
 // It wraps useFieldOptions and binds the active field to the session-scoped
 // FieldView store. It also supports a route/deep-link field id so screens can
 // open /...?field_id=... without duplicating local selection logic.
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFieldOptions } from './useFieldOptions';
 import { FieldSelectionMeta, useFieldContextStore } from './useFieldContext';
 import { resolveFieldViewSelection } from '../lib/fields';
@@ -14,7 +14,11 @@ export interface UseSelectedFieldOptions {
 }
 
 export function useSelectedField(config: UseSelectedFieldOptions = {}) {
-  const { routeFieldId = null, autoSelect = true } = config;
+  const { routeFieldId: linkedFieldId = null, autoSelect = true } = config;
+  // A link opens its field; it does not hold the screen on it. Once the user chooses here, that
+  // link has been followed: only a link to another field moves the screen again.
+  const [followedLink, setFollowedLink] = useState<string | null>(null);
+  const routeFieldId = linkedFieldId !== null && String(linkedFieldId) === followedLink ? null : linkedFieldId;
   const query = useFieldOptions();
   const options = query.options;
   const selectedFieldId = useFieldContextStore((s) => s.selectedFieldId);
@@ -35,11 +39,12 @@ export function useSelectedField(config: UseSelectedFieldOptions = {}) {
   const setFieldId = useCallback((id: string | null, meta?: FieldSelectionMeta) => {
     const next = id ? String(id) : null;
     const nextField = next ? options.find((o) => o.id === next) : undefined;
+    setFollowedLink(linkedFieldId === null ? null : String(linkedFieldId));
     setSelectedField(next, {
       source: meta?.source ?? 'user',
       name: meta?.name ?? nextField?.name ?? null,
     });
-  }, [options, setSelectedField]);
+  }, [options, setSelectedField, linkedFieldId]);
 
   // Converge the persisted FieldView store to the resolved live field. This
   // heals deleted/stale fields, respects valid route ids, and keeps empty states

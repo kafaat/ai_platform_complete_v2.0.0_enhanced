@@ -1512,7 +1512,7 @@ async def field_terrain(
 
     sources = tsr.load_terrain_sources()
     resolved = tsr.resolve_terrain_source(
-        sources, field_bbox=parsed_bbox, tenant_id=_REQ_TENANT.get()
+        tsr.servable_sources(sources), field_bbox=parsed_bbox, tenant_id=_REQ_TENANT.get()
     )
     dem_path = resolved.get("dem_path")
     pixel_size = float(resolved.get("native_resolution_m") or 30.0)

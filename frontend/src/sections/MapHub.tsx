@@ -13,12 +13,12 @@
 //   • رسم/قياس (turf) + دبابيس استكشاف دائمة (v94 — تُجلَب/تُحفَظ على الخادم، RLS).
 //   • درج تفاصيل الحقل المنزلق (تحرير + ملخّص الموسم) — FieldDetailDrawer.
 //   • إنشاء/استيراد حقل داخل المركز (AddFieldWithMap).
-//   • مبدّل وضع 2D / تضاريس(3D) — العرض ثلاثيّ الأبعاد مقسوم بالكود (React.lazy).
+//   • مبدّل وضع 2D / ملخص التضاريس (أرقام لا مشهد مجسّم) — مقسوم بالكود (React.lazy).
 //
 // القيود: عربيّ-RTL، framer-motion للانتقالات، DS atoms/StateViews/ToastContainer،
 // صدق البيانات (لا قيم ملفّقة؛ الغائب «—»). البوّابات (RBAC/العلم) تبقى في App.
 // ═══════════════════════════════════════════════════════════════
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Layers, MapPin, Columns2, Square, Ruler, Crosshair, Box, Mountain,
   Search as SearchIcon, Trash2, Combine, Download, Upload,
@@ -376,8 +376,9 @@ function MapHubCore() {
   // سحب 24 شهراً دائماً، يعرض الشريط تواريخ المزوّد ضمن الفترة المطلوبة فقط.
   const [timelineMonths, setTimelineMonths] = useState<number>(24);
   const [trueColorRuntime, setTrueColorRuntime] = useState<TrueColorRuntimeStatus>({ state: 'idle', message: 'لم يتم اختيار حقل بعد.' });
-  const [historicalBackfillBusy, setHistoricalBackfillBusy] = useState(false);
-  const [historicalBackfillStatus, setHistoricalBackfillStatus] = useState<string | null>(null);
+  // لكلّ حقل انشغاله ورسالته: طلبٌ لحقلٍ سابق لا يمنع الحاليّ ولا يُعلَن باسمه.
+  const [backfillBusyFields, setBackfillBusyFields] = useState<ReadonlySet<string>>(() => new Set());
+  const [backfillStatus, setBackfillStatus] = useState<{ fieldId: string; text: string } | null>(null);
   const fieldViewStatus = routeFieldIsInvalid
     ? 'الرابط يشير إلى حقل غير متاح لهذا المستخدم؛ تم استخدام الحقل النشط المتاح.'
     : storedFieldIsInvalid
@@ -538,8 +539,8 @@ function MapHubCore() {
   // عميل-فقط: التصدير يقرأ الحالة الحاليّة، والاستيراد يستدعي الـsetters القائمة.
   const projectInputRef = useRef<HTMLInputElement>(null);
   const imageryRefreshKeyRef = useRef<string>('');
-  // Token يلغي polling الخلفيّ عند تغيير الحقل أو تفكيك المكوّن؛ يمنع تحديث Timeline لحقل قديم.
-  const backfillPollTokenRef = useRef(0);
+  // الحقل المعروض الآن (null بعد تفكيك المكوّن): ردٌّ متأخّر لحقلٍ آخر لا يكتب فوق حالته.
+  const shownFieldRef = useRef<string | null>(null);
   const twoYearTimeline = useMemo(() => summarizeTwoYearTimeline(timelineImageryDates), [timelineImageryDates]);
   const imageryTimelineScrollRef = useRef<HTMLDivElement>(null);
 
@@ -583,10 +584,6 @@ function MapHubCore() {
   const dateSelectorDates = availableImageryDates.length > 0 ? availableImageryDates : timelineImageryDates;
 
   useEffect(() => {
-    return () => { backfillPollTokenRef.current += 1; };
-  }, []);
-
-  useEffect(() => {
     if (!requestedCdseOpen) return;
     const next = routeIndicator || 'ndvi';
     if (INDICATOR_LAYERS.some((l) => l.id === next)) setActiveIndicator(next);
@@ -619,13 +616,15 @@ function MapHubCore() {
 
   // تواريخ CDSE المتاحة للحقل. الربط مهم: لا نترك رابط البلاطات يطلب latest
   // عندما يختار المستخدم مشهداً محدداً، حتى لا تختلط طبقات/كاش بتواريخ مختلفة.
+  // تواريخ حقلٍ أو حسابٍ سابق تُمحى قبل الرسم: لا تُعرَض للتالي ولا تُجهَّز صورتها له.
+  useLayoutEffect(() => {
+    setAvailableImageryDates([]);
+    setTimelineImageryDates([]);
+    setSelectedImageryDate('latest');
+  }, [fieldId, tenantId, drawingOwnerScope]);
   useEffect(() => {
-    if (!fieldId || mode !== '2d') {
-      setAvailableImageryDates([]);
-      setTimelineImageryDates([]);
-      setSelectedImageryDate('latest');
-      return;
-    }
+    // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
+    if (!fieldId || mode !== '2d') return;
     let cancelled = false;
     // FINDING-006: نمرّر المؤشّر النشط كي يقصر الخادم التواريخ على ما له COG لهذا
     // المؤشّر تحديداً — فلا يُعرَض تاريخ «جاهز» لمؤشّر آخر فتظهر بلاطة شفّافة عند اختياره.
@@ -660,7 +659,7 @@ function MapHubCore() {
         }
       });
     return () => { cancelled = true; };
-  }, [fieldId, mode, activeIndicator, timelineMonths]);
+  }, [fieldId, mode, activeIndicator, timelineMonths, tenantId, drawingOwnerScope]);
 
   // V8-05 PR2 — الثابت (invariant): اختيار المؤشّر/التاريخ **بلا أثر جانبيّ**. لا معالجة
   // تُطلَق من الاختيار إطلاقاً (لا «latest» ولا تاريخ محدَّد). التصيير يأتي من COG جاهز
@@ -742,8 +741,11 @@ function MapHubCore() {
 
 
   useEffect(() => {
-    backfillPollTokenRef.current += 1;
+    shownFieldRef.current = selected?.id ?? null;
+    return () => { shownFieldRef.current = null; };
   }, [selected?.id]);
+  const historicalBackfillBusy = Boolean(selected?.id && backfillBusyFields.has(selected.id));
+  const historicalBackfillStatus = backfillStatus?.fieldId === selected?.id ? backfillStatus?.text : null;
 
   // ── تضاريس: TileJSON للتظليل/الانحدار (فحص التوفّر + أسطورة الانحدار) ──────────
   // يُطلَب عند التفعيل فقط. available:false ⇒ نخزّن الردّ لعرض user_message الصادق
@@ -912,13 +914,16 @@ function MapHubCore() {
     }
     if (historicalBackfillBusy) return;
     const pollFieldId = selected.id;
-    const pollToken = backfillPollTokenRef.current + 1;
-    backfillPollTokenRef.current = pollToken;
+    const fieldName = selected.name;
+    const stillShown = () => shownFieldRef.current === pollFieldId;
+    const showStatus = (text: string) => {
+      if (stillShown()) setBackfillStatus({ fieldId: pollFieldId, text });
+    };
     // اربط نافذة الشريط بالفترة المختارة (3/6/12/24) — لا تُظهِر 24 شهراً دائماً.
     setTimelineMonths(months);
     let finalRefreshImageryTimeline: null | (() => Promise<void>) = null;
-    setHistoricalBackfillBusy(true);
-    setHistoricalBackfillStatus(`جارٍ إنشاء خطة/مهمة backfill لمدة ${months} شهر…`);
+    setBackfillBusyFields((busy) => new Set(busy).add(pollFieldId));
+    showStatus(`جارٍ إنشاء خطة/مهمة backfill لمدة ${months} شهر…`);
     try {
       // الـbackfill يحسب COGs للمؤشّرات + الصورة الخام truecolor (تُحفَظ الآن كـCOG RGBA
       // في raster-service فيقبلها العقد). نُرشِّح للمجموعة المدعومة كي لا يُرجَع 400 لمؤشّر
@@ -978,6 +983,7 @@ function MapHubCore() {
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240).catch(() => [] as FieldImageryDateOption[]),
           fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true, months }).catch(() => [] as FieldImageryDateOption[]),
         ]);
+        if (!stillShown()) return;
         if (Array.isArray(dates) && dates.length > 0) {
           setAvailableImageryDates([...dates].sort((a, b) => b.date.localeCompare(a.date)));
         }
@@ -992,17 +998,17 @@ function MapHubCore() {
         : scheduled > 0
           ? `تم تجهيز مهمة ${months} شهر: ${scheduled} عنصر/مشهد مجدول.`
           : `تم إرسال طلب تجهيز ${months} شهر؛ تحقق من حالة raster-service والتواريخ المتاحة بعد المعالجة.`;
-      setHistoricalBackfillStatus(status);
-      toastStore.add(isAsync ? 'info' : 'success', isAsync ? `أُدرِجت تشغيلة ${months} شهر في الطابور` : `بدأ تجهيز ${months} شهر تاريخية`, status);
+      showStatus(status);
+      toastStore.add(isAsync ? 'info' : 'success', `${isAsync ? `أُدرِجت تشغيلة ${months} شهر في الطابور` : `بدأ تجهيز ${months} شهر تاريخية`} — ${fieldName}`, status);
 
       if (isAsync && runId > 0) {
         const sleep = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
         let lastStatus = 'planned';
         let transientErrors = 0;
         for (let attempt = 0; attempt < 80; attempt += 1) {
-          if (backfillPollTokenRef.current !== pollToken) break;
+          if (!stillShown()) break;
           await sleep(attempt < 6 ? 2500 : 5000);
-          if (backfillPollTokenRef.current !== pollToken) break;
+          if (!stillShown()) break;
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
@@ -1010,7 +1016,7 @@ function MapHubCore() {
           } catch (pollError) {
             transientErrors += 1;
             if (transientErrors <= 5 && attempt < 79) {
-              setHistoricalBackfillStatus(`backfill #${runId}: تعذّر استطلاع الحالة مؤقتاً (${transientErrors}/5)؛ سنعيد المحاولة…`);
+              showStatus(`backfill #${runId}: تعذّر استطلاع الحالة مؤقتاً (${transientErrors}/5)؛ سنعيد المحاولة…`);
               continue;
             }
             throw pollError;
@@ -1019,7 +1025,7 @@ function MapHubCore() {
           const persisted = Number(run.items_persisted ?? 0);
           const failed = Number(run.items_failed ?? 0);
           const skipped = Number(run.items_skipped ?? 0);
-          setHistoricalBackfillStatus(`backfill #${runId}: ${lastStatus} — حُفظ ${persisted}، فشل ${failed}، تخطّي ${skipped}`);
+          showStatus(`backfill #${runId}: ${lastStatus} — حُفظ ${persisted}، فشل ${failed}، تخطّي ${skipped}`);
           // أعِد تحميل التواريخ تدريجياً أثناء المعالجة أيضاً، لأن بعض العناصر تُحفَظ قبل نهاية التشغيل.
           if (attempt % 2 === 1 || isTerminalBackfillStatus(lastStatus)) {
             await refreshImageryTimeline();
@@ -1040,13 +1046,17 @@ function MapHubCore() {
       }
     } catch (e) {
       const detail = asApiError(e).message || 'تعذّر تشغيل backfill التاريخي. تحقق من token raster-service أو حدود الحقل.';
-      setHistoricalBackfillStatus(detail);
-      toastStore.add('error', `فشل تجهيز ${months} شهر تاريخية`, detail);
+      showStatus(detail);
+      toastStore.add('error', `فشل تجهيز ${months} شهر تاريخية — ${fieldName}`, detail);
     } finally {
-      if (backfillPollTokenRef.current === pollToken && finalRefreshImageryTimeline) {
+      if (stillShown() && finalRefreshImageryTimeline) {
         try { await finalRefreshImageryTimeline(); } catch { /* best-effort final sync */ }
       }
-      if (backfillPollTokenRef.current === pollToken) setHistoricalBackfillBusy(false);
+      setBackfillBusyFields((busy) => {
+        const left = new Set(busy);
+        left.delete(pollFieldId);
+        return left;
+      });
     }
   }, [activeIndicator, historicalBackfillBusy, selected]);
 
@@ -1804,7 +1814,7 @@ function MapHubCore() {
         <button type="button" className="map-workspace-options" aria-expanded={workspaceOptions}
           aria-controls="workspace-options" onClick={() => setWorkspaceOptions(open => !open)}>خيارات الخريطة</button>
         <div id="workspace-options" className="map-workspace-actions" data-expanded={workspaceOptions}>
-          {/* مبدّل وضع 2D / تضاريس(3D) */}
+          {/* مبدّل وضع 2D / ملخص التضاريس */}
           <div className="flex rounded-lg overflow-hidden" style={{ border: `1px solid ${T.line}` }}>
             <button
               type="button" onClick={() => setMode('2d')} data-testid="btn-mode-2d"
@@ -1818,7 +1828,7 @@ function MapHubCore() {
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
               style={{ background: mode === '3d' ? T.green : 'transparent', color: mode === '3d' ? '#fff' : T.muted }}
             >
-              <Mountain className="w-3.5 h-3.5" /> تضاريس(3D)
+              <Mountain className="w-3.5 h-3.5" /> ملخص التضاريس
             </button>
           </div>
           {mutateAllowed && (
