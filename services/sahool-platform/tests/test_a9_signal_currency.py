@@ -139,10 +139,17 @@ def _ec(value, *, days=10, verified=True, name="ec", source="laboratory", **laye
         ),
         (
             [
-                _ec(9.0, verified=False, depth_from_cm=0, depth_to_cm=15),
+                _ec(9.5, verified=False, depth_from_cm=0, depth_to_cm=15),
                 _ec(9.0, depth_from_cm=0, depth_to_cm=30),
             ],
             "critical",
+        ),
+        (
+            [
+                _ec(5.0, verified=False, depth_from_cm=0, depth_to_cm=15),
+                _ec(5.0, depth_from_cm=0, depth_to_cm=30),
+            ],
+            "moderate",
         ),
         # A year later the high one is history, and the new one speaks.
         (

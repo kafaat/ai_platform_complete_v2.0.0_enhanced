@@ -311,10 +311,11 @@ def soil_signal_from_profile(profile) -> dict | None:
     # The highest speaks: one still to be verified is not hidden by a lower one beside it.
     found = _highest([x for x in surface if x["in_time"]] or surface)
     if found and not found["current"]:
-        # The subsoil does not reassure for a surface that is not known, but its warning is heard.
-        deep = _highest([x for x in below if x["current"]])
-        if deep and deep["ec_dsm"] >= SALINITY_CRITICAL_ECE:
-            found = deep
+        # The subsoil does not reassure for a surface that is not known; a warning is heard from
+        # any depth, the surface's own included.
+        known = _highest([x for x in surface + below if x["current"]])
+        if known and known["ec_dsm"] >= SALINITY_CRITICAL_ECE:
+            found = known
     return found and {k: v for k, v in found.items() if k != "in_time"}
 
 
