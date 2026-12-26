@@ -48,3 +48,14 @@ def canonical_observations(value: object) -> tuple[tuple[str, str], ...]:
             raise ValueError(f"signal_observations: مصدر غير صالح {source!r}")
         pairs.append((source, canonical_observed_at(observed)))
     return tuple(sorted(pairs, key=lambda p: (datetime.fromisoformat(p[1]), p[0])))
+
+
+DEFAULT_MAX_NDVI_AGE_DAYS = 14.0
+
+
+def valid_index_mean(mean: object) -> bool:
+    return type(mean) in (int, float) and -1 <= mean <= 1
+
+
+def current_index_age(age: object) -> bool:
+    return type(age) in (int, float) and 0 <= age <= DEFAULT_MAX_NDVI_AGE_DAYS
