@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1058,
+      "evidence_count": 1059,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -664,6 +664,7 @@
         "services/sahool-platform/smoke_e2e_test.py",
         "services/sahool-platform/storage/lite_store.py",
         "services/sahool-platform/tests/_weather_service_routes.py",
+        "services/sahool-platform/tests/test_a9_signal_currency.py",
         "services/sahool-platform/tests/test_adapt_apply_loop.py",
         "services/sahool-platform/tests/test_adapt_from_evidence.py",
         "services/sahool-platform/tests/test_advice_domain_write_guards.py",
@@ -4119,7 +4120,7 @@
         "services/sahool-platform/api/canonical_energy_microgrid_capability.py",
         "services/sahool-platform/api/canonical_nutrient_ledger.py"
       ],
-      "source_evidence_count": 1058,
+      "source_evidence_count": 1059,
       "target_evidence_count": 677,
       "static_supported": true,
       "runtime_verified": false
@@ -4681,5 +4682,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "858815eaee7f04d4b33963b28a1d25f64ea126d03f8dbc4a7cfdd293d1f9ec95"
+  "content_sha256": "ef77ae86c7ca1dd117fe744eb43e165e0e37b824cd95bb862aafc3c2ebe390fe"
 }

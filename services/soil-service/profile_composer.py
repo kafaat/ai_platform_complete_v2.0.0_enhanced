@@ -242,7 +242,11 @@ def compose_snapshot(
                 source_id=selected.get("source_id"),
                 observed_at=selected.get("observed_at"),
                 confidence=float(selected.get("confidence") or 0),
-                verification_required=source_type not in {"laboratory", "sensor", "field"},
+                # Another accepted property can pass the whole snapshot gate.
+                verification_required=(
+                    source_type not in {"laboratory", "sensor", "field"}
+                    or (property_name == "ec" and not _decision_eligible(selected, now))
+                ),
                 uncertainty=dict(provenance.get("uncertainty") or {}),
                 alternatives=alternatives,
             )

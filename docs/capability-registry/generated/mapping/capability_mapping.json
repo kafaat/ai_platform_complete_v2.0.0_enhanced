@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8457,
+    "files_scanned": 8459,
     "files_by_kind": {
       "backend": 1365,
       "database": 429,
       "governance": 92,
       "mobile": 431,
       "other": 2376,
-      "tests": 3107,
+      "tests": 3109,
       "web": 657
     },
-    "unmapped_artifacts": 3985,
+    "unmapped_artifacts": 3986,
     "ambiguous_artifacts": 325,
     "files_by_reading": {
-      "python_functional": 4681,
+      "python_functional": 4683,
       "raw": 3776
     },
-    "test_dependency_files": 2431,
-    "test_dependency_edges": 8342,
-    "test_dependency_bounded_files": 1394,
+    "test_dependency_files": 2433,
+    "test_dependency_edges": 8355,
+    "test_dependency_bounded_files": 1395,
     "test_dependency_unresolved_relations": 27
   },
   "capabilities": [
@@ -24642,6 +24642,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/core/field_intelligence_adapters.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "services/sahool-platform/core/field_intelligence_coordinator.py",
           "score": 8,
           "signals": [
@@ -24937,6 +24945,18 @@
         },
         {
           "value": "/v1/indicators/{field_id} @ vegetation_real/indicators_real.py:480",
+          "score": 8
+        },
+        {
+          "value": "/v1/indices @ tests_v9/test_field_intelligence_cloud.py:110",
+          "score": 8
+        },
+        {
+          "value": "/v1/indices @ tests_v9/test_field_intelligence_cloud.py:111",
+          "score": 8
+        },
+        {
+          "value": "/v1/indices @ tests_v9/test_field_intelligence_cloud.py:112",
           "score": 8
         },
         {
@@ -26535,6 +26555,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_field_intelligence_cloud.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_field_state_projection.py",
           "score": 8,
           "signals": [
@@ -26584,14 +26612,6 @@
         },
         {
           "path": "tests_v9/test_imagery_scan_bounded_concurrency.py",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
-        },
-        {
-          "path": "tests_v9/test_imagery_scene_marked_after_persist.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -26904,11 +26924,11 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 5,
-        "tests": 13
+        "tests": 14
       },
       "evidence_counts": {
-        "backend": 67,
-        "routes": 47,
+        "backend": 68,
+        "routes": 50,
         "database": 5,
         "events": 100,
         "web": 39,
@@ -35806,7 +35826,7 @@
           "score": 12
         },
         {
-          "value": "soil-profile.v1 @ services/soil-service/profile_composer.py:303",
+          "value": "soil-profile.v1 @ services/soil-service/profile_composer.py:307",
           "score": 12
         },
         {
@@ -47122,6 +47142,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_a9_signal_currency.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_absent_reading_is_not_zero_at_the_edge.py",
       "kind": "tests"
     },
@@ -51394,10 +51418,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_field_intelligence_cloud.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_field_intelligence_endpoints.py",
       "kind": "tests"
     },
@@ -51423,6 +51443,10 @@
     },
     {
       "path": "tests_v9/test_field_recommendations_projection_rollback_live_pg.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_field_share_between_raster_and_field_state.py",
       "kind": "tests"
     },
     {
@@ -59906,6 +59930,14 @@
           "signals": [
             "content:dem",
             "content:terrain"
+          ]
+        },
+        {
+          "capability_id": "SAT-003",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
           ]
         }
       ]
@@ -70885,6 +70917,29 @@
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
           "line": 14
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_a9_signal_currency.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/agronomic_state_engine.py",
+          "kind": "import",
+          "line": 4
+        },
+        {
+          "source": "services/sahool-platform/core/field_intelligence_adapters.py",
+          "kind": "import",
+          "line": 51
+        },
+        {
+          "source": "services/sahool-platform/core/field_intelligence_coordinator.py",
+          "kind": "import",
+          "line": 5
         }
       ],
       "unresolved": []
@@ -102856,37 +102911,37 @@
         {
           "source": "services/sahool-platform/core/agronomic_state_engine.py",
           "kind": "loader",
-          "line": 53
+          "line": 54
         },
         {
           "source": "services/sahool-platform/core/agronomic_state_engine.py",
           "kind": "source_read",
-          "line": 53
+          "line": 54
         },
         {
           "source": "services/sahool-platform/core/field_intelligence_adapters.py",
           "kind": "loader",
-          "line": 83
+          "line": 84
         },
         {
           "source": "services/sahool-platform/core/field_intelligence_adapters.py",
           "kind": "source_read",
-          "line": 83
+          "line": 84
         },
         {
           "source": "services/sahool-platform/core/field_intelligence_coordinator.py",
           "kind": "loader",
-          "line": 33
+          "line": 34
         },
         {
           "source": "services/sahool-platform/core/field_intelligence_coordinator.py",
           "kind": "source_read",
-          "line": 33
+          "line": 34
         },
         {
           "source": "tests_v9/raster_route_source.py",
           "kind": "import",
-          "line": 105
+          "line": 106
         }
       ],
       "unresolved": []
@@ -103032,6 +103087,66 @@
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
           "line": 87
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_field_share_between_raster_and_field_state.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "services/raster-service/layer_lookup.py",
+          "kind": "import",
+          "line": 35
+        },
+        {
+          "source": "services/raster-service/routers/__init__.py",
+          "kind": "import",
+          "line": 42
+        },
+        {
+          "source": "services/raster-service/routers/observability.py",
+          "kind": "import",
+          "line": 42
+        },
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 36
+        },
+        {
+          "source": "services/sahool-platform/api/raster_service_client.py",
+          "kind": "import",
+          "line": 36
+        },
+        {
+          "source": "services/sahool-platform/core/__init__.py",
+          "kind": "import",
+          "line": 37
+        },
+        {
+          "source": "services/sahool-platform/core/agronomic_state_engine.py",
+          "kind": "import",
+          "line": 37
+        },
+        {
+          "source": "services/sahool-platform/core/field_intelligence_adapters.py",
+          "kind": "import",
+          "line": 38
+        },
+        {
+          "source": "services/sahool-platform/core/field_intelligence_coordinator.py",
+          "kind": "import",
+          "line": 39
+        },
+        {
+          "source": "tests_v9/service_module.py",
+          "kind": "import",
+          "line": 16
         }
       ],
       "unresolved": []
@@ -110018,12 +110133,12 @@
         {
           "source": "services/sahool-platform/api/evidence_policy.py",
           "kind": "import",
-          "line": 27
+          "line": 29
         },
         {
           "source": "services/sahool-platform/api/field_operational_state.py",
           "kind": "import",
-          "line": 33
+          "line": 36
         }
       ],
       "unresolved": []

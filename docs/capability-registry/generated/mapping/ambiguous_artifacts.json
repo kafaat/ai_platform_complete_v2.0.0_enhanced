@@ -5827,6 +5827,14 @@
           "content:dem",
           "content:terrain"
         ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
       }
     ]
   },
