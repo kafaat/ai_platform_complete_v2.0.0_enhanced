@@ -72,7 +72,7 @@ def test_tool_schema_includes_operational_guidance_and_enums():
 class _LengthResp:
     status_code = 200
 
-    def json(self):
+    def json(self, **kwargs):
         return {"choices": [{"finish_reason": "length", "message": {"content": "جواب مقطوع"}}]}
 
 

@@ -932,10 +932,14 @@ def _not_json(constant: str) -> None:
     raise ValueError(f"{constant} is not JSON")
 
 
+class DuplicateProviderKey(ValueError):
+    """Ambiguous provider JSON must not authorize any tool call."""
+
+
 def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     value = dict(pairs)
     if len(value) != len(pairs):
-        raise ValueError("a key is given twice")
+        raise DuplicateProviderKey("a key is given twice")
     return value
 
 
@@ -970,6 +974,11 @@ def _parse_provider_arguments(
 def _provider_call(
     call_id: Any, name: str, params: dict[str, Any] | None, *, complete: bool
 ) -> dict[str, Any]:
+    # Decoded arguments (including Anthropic input) can still contain non-JSON numbers.
+    # Do not echo those parameters into the next provider request: the transport would
+    # reject them even after the governed loop correctly refused the tool.
+    if params is not None and tool_governance.malformed_arguments_reason({"params": params}):
+        params = None
     call: dict[str, Any] = {"id": call_id, "tool": name, "params": params or {}}
     if params is None:
         call[tool_governance.ARGUMENTS_MALFORMED_MARKER] = True
@@ -1149,7 +1158,7 @@ async def generate(
             if resp.status_code >= 400:
                 logger.warning("توليد %s فشل: HTTP %s", cfg.provider, resp.status_code)
                 return None
-            data = resp.json()
+            data = resp.json(object_pairs_hook=_object_without_duplicates)
             stop_reason = _extract_stop_reason(cfg, data)
 
             while True:
@@ -1227,7 +1236,7 @@ async def generate(
                     if resp.status_code >= 400:
                         stop_reason = "provider_error"
                         break
-                data = resp.json()
+                data = resp.json(object_pairs_hook=_object_without_duplicates)
                 stop_reason = _extract_stop_reason(cfg, data)
     except (TimeoutError, httpx.TimeoutException):
         logger.warning("انتهت مهلة التوليد عبر %s", cfg.provider)
@@ -1235,8 +1244,8 @@ async def generate(
         stop_reason = "deadline_exceeded"
     except Exception as e:  # noqa: BLE001 — أيّ فشل ⇒ سقوط آمن إلى الأدلّة
         logger.warning("تعذّر التوليد عبر %s: %s", cfg.provider, type(e).__name__)
-        if isinstance(e, RecursionError) and tools and tenant_id:
-            # The answer is nested deeper than the parser goes: a call in it has no readable name.
+        if isinstance(e, RecursionError | DuplicateProviderKey) and tools and tenant_id:
+            # Nested deeper than the parser goes, or a key given twice: no call in it can be named.
             tool_loop.audit_unreadable_answer(
                 audit_saver,
                 tenant_id=tenant_id,

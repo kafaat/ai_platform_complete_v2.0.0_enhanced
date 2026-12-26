@@ -12,16 +12,47 @@ minimum valid-pixel share used by ``eo_stage_mismatch`` and ``indicator_registry
 
 from __future__ import annotations
 
+import math
 from typing import Any
+
+from raster_cloud_mask_strategies import cloud_is_unmasked
 
 MIN_QUALITY_SCORE = 0.55
 MIN_FIELD_VALID_RATIO = 0.60
+RADAR_INDICES = frozenset({"rvi", "sar"})  # radar sees through cloud
 
 
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    return float(value) if math.isfinite(value) else None
+
+
+def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
+    """Why an image may be shown but not approved as a measurement of its field.
+
+    The owner's rule: cloud must be accounted for, by a known mask or a reported share of zero, and
+    60 % of the field's pixels must be valid (a first limit, for the agronomist to confirm). A
+    drone image is no exception until it carries a recorded check in place of the mask, which
+    nothing records yet. The share is that of the saved field boundary; an image stored without
+    it is judged by its rectangle, which can only undercount a field it covers whole. The
+    rectangle's own share must be there in either case: an image without it was not measured. A
+    boundary share that is stored but cannot be read is not replaced by the rectangle's.
+    """
+    rectangle = _number(payload.get("valid_pixel_ratio"))
+    coverage = payload.get("field_coverage")
+    share = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
+    share = rectangle if coverage is None else share
+    reasons = []
+    if payload.get("index") not in RADAR_INDICES and cloud_is_unmasked(
+        payload.get("cloud_pct"), mask
+    ):
+        reasons.append("cloud_not_accounted_for")
+    if rectangle is None or share is None or not (0 <= rectangle <= 1 and 0 <= share <= 1):
+        reasons.append("valid_pixel_share_not_measured")
+    elif rectangle == 0 or share < MIN_FIELD_VALID_RATIO:
+        reasons.append("valid_pixel_share_below_minimum")
+    return reasons
 
 
 def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
@@ -30,6 +61,8 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     ``field_coverage`` is the share of the stored field polygon's pixel centres that hold a
     valid value (``raster_field_coverage``); without it the coverage stays unknown rather
     than read from the bounding-box ratio, which undercounts non-rectangular fields.
+
+    A value is withheld for what refuses the image everywhere else (:func:`refusal_reasons`) too.
     """
     coverage = layer.get("field_coverage")
     field_ratio = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
@@ -37,8 +70,7 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     reasons: list[str] = []
     if quality is not None and quality < MIN_QUALITY_SCORE:
         reasons.append("quality_score_below_minimum")
-    if field_ratio is not None and field_ratio < MIN_FIELD_VALID_RATIO:
-        reasons.append("field_coverage_below_minimum")
+    reasons += refusal_reasons(layer, layer.get("qa_mask_version"))
     if layer.get("successor_unreadable"):
         reasons.append("successor_unreadable")
     return {

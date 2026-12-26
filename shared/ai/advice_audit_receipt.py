@@ -24,10 +24,14 @@ its size is bounded; a body over a bound is refused, never passed unchecked.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -71,7 +75,7 @@ BODY_TOO_LARGE = "body_too_large_to_check"
 
 _HEX64 = re.compile(r"[a-f0-9]{64}\Z")
 # Both read casefolded NFKC text. The reference is the marker, what separates it, and its token.
-_EVIDENCE_REF = re.compile(r"ai[_-]advice:([\W_]*)([^\s,;|\"'\[\](){}<>]*)")
+_EVIDENCE_REF = re.compile(r"ai[_\-\u2010-\u2015\u2212]advice\s*:([\W_]*)([^\s,;|\"'\[\](){}<>]*)")
 _UUID_TEXT = re.compile(
     r"(?<![0-9a-f])[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])"
 )
@@ -119,12 +123,31 @@ class KeepsUndeclaredKeys(BaseModel):
         return model
 
     @property
+    def sent(self) -> dict[str, Any]:
+        return self._sent
+
+    @property
     def undeclared(self) -> dict[str, Any]:
         return {k: v for k, v in self._sent.items() if k not in type(self).model_fields}
 
     def beside(self, carrier: str | None = None) -> dict[str, Any]:
-        """Everything in the body but ``carrier``, declared or not: what is searched beside it."""
-        return {k: v for k, v in {**self.__dict__, **self._sent}.items() if k != carrier}
+        """Everything in the body but ``carrier``, declared or not: what is searched beside it.
+
+        ``model_copy`` can change a value after it was sent. The one that would be stored is
+        searched as well as the one that was sent, the carrier's own dropped values included.
+        """
+        now = {**self.__dict__, **(self.__pydantic_extra__ or {})}
+        body = {k: v for k, v in {**now, **self._sent}.items() if k != carrier}
+        changed = {
+            k: v for k, v in now.items() if k in self._sent and k != carrier and v != self._sent[k]
+        }
+        was, kept = (self._sent.get(carrier), now.get(carrier)) if carrier else (None, None)
+        if was == kept:
+            was = None
+        elif isinstance(was, Mapping):
+            kept = kept if isinstance(kept, Mapping) else {}
+            was = {k: v for k, v in was.items() if k not in kept or kept[k] != v}
+        return {"sent": body, "stored": changed, "dropped": was} if changed or was else body
 
 
 def _too_large() -> AdviceReceiptRefused:
@@ -167,6 +190,8 @@ _ROLES = {
     "eventtype": _REPLY_EVENT,
     _token(RECEIPT_KEY): _STAMP,
     "producerid": _PRODUCER,
+    "source": _PRODUCER,
+    "advicereceiptids": _RECEIPT_ID,
     "createdby": _PRODUCER,
     "fieldid": _FIELD,
     "fieldids": _FIELD,
@@ -203,7 +228,7 @@ def _referenced_ids(folded: str) -> set[str]:
     Whatever a consumer could read as one still is: a UUID anywhere in a text that has the
     marker, a long id after a space, and anything but a plain word attached to the marker.
     """
-    if "advice:" not in folded:
+    if "advice" not in folded:
         return set()
     ids: set[str] = set()
     prose = False
@@ -274,14 +299,20 @@ def advice_citation(
             raise AdviceReceiptRefused(UNVERIFIED, "ambiguous_receipt")
 
     stack: list[tuple[Any, int, int]] = [
-        ({k: v for k, v in value.items() if k != RECEIPT_KEY}, _TEXT, 1),
+        (
+            {k: v for k, v in value.items() if k != RECEIPT_KEY}
+            if value is carrier
+            else carrier,  # a list, a text or a model: it has no place for a stamp, only citations
+            _TEXT,
+            1,
+        ),
         ({"created_by": created_by, "provenance": provenance}, _TEXT, 0),
         (beside, _TEXT, 1),
     ]
     while stack:
         node, role, depth = stack.pop()
         if isinstance(node, BaseModel):
-            node = node.__dict__
+            node = {**node.__dict__, **(node.__pydantic_extra__ or {})}
         if isinstance(node, Mapping | list | tuple | set):
             values += len(node)
             if depth > MAX_DEPTH or values > MAX_VALUES:
@@ -380,6 +411,207 @@ def stamp(
     }
 
 
+# Rollout is explicit: only the owner holds the Ed25519 seed; consumers receive a pinned
+# public key. An already configured key makes that boundary strict even without the flag.
+_SIGNATURE = "owner_signature"
+_SIGNATURE_PREFIX = b"sahool.advice_audit_receipt.ed25519.v1\x00"
+_STAMP_FIELDS = frozenset(
+    {
+        "schema",
+        "verified_by",
+        "event_type",
+        "event_id",
+        "tenant_id",
+        "field_id",
+        "payload_hash",
+        "occurred_at",
+        "advisory_validation_status",
+    }
+)
+# Signed into the stamp when the record leaves for decision-service (``seal_body``).
+BODY_DIGEST = "body_sha256"
+# The database that dates the advice and the service that reads the date keep separate clocks.
+CLOCK_SKEW_S = 60
+_HEX128 = re.compile(r"[a-f0-9]{128}\Z")
+
+
+def _signature_unavailable() -> AdviceReceiptRefused:
+    return AdviceReceiptRefused(
+        UNAVAILABLE, "receipt_signature_configuration_unavailable", status_code=503
+    )
+
+
+def _signature_required() -> bool:
+    value = os.getenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "").strip().lower()
+    if value not in {"", "0", "false", "no", "off", "1", "true", "yes", "on"}:
+        raise _signature_unavailable()
+    # An age limit on a date nobody signed would limit nothing.
+    return value in {"1", "true", "yes", "on"} or bool(os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS"))
+
+
+def _key_bytes(name: str) -> bytes | None:
+    raw = os.getenv(name, "")
+    if not raw:
+        return None
+    if not _HEX64.fullmatch(raw):
+        raise _signature_unavailable()
+    return bytes.fromhex(raw)
+
+
+def _signature_message(block: Mapping[str, Any]) -> bytes:
+    # The stamp is not included in the citation walk. Bound every signed field here before
+    # encoding it, so a forged deeply nested extra field cannot exhaust the verifier.
+    if len(block) > len(_STAMP_FIELDS) + 2 or (
+        set(block) - {_SIGNATURE, BODY_DIGEST} != _STAMP_FIELDS
+    ):
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_invalid")
+    value = {key: item for key, item in block.items() if key != _SIGNATURE}
+    for key, item in value.items():
+        if item is None and key in {"field_id", "advisory_validation_status"}:
+            continue
+        if not isinstance(item, str) or len(item) > 4096:
+            raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_invalid")
+    try:
+        return _SIGNATURE_PREFIX + json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        ).encode("ascii")
+    except (ValueError, TypeError) as exc:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_invalid") from exc
+
+
+def sign_configured_stamp(block: dict[str, Any]) -> dict[str, Any]:
+    """Owner-only signing after a successful persisted-receipt lookup."""
+    required = _signature_required()
+    seed = _key_bytes("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+    if seed is None:
+        if (
+            required
+            or os.getenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+            or os.getenv("ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY")
+        ):
+            raise _signature_unavailable()
+        return block  # legacy wire contract until explicit rollout; not signed evidence
+    message = _signature_message(block)
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        private = Ed25519PrivateKey.from_private_bytes(seed)
+        pinned = _key_bytes("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+        # While keys change the platform still signs with the one before, until the last reader
+        # has the new one.
+        previous = _key_bytes("ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY")
+        own = private.public_key().public_bytes_raw()
+        if (pinned or previous) and (pinned is None or own not in (pinned, previous)):
+            raise _signature_unavailable()
+        signature = private.sign(message).hex()
+    except (ValueError, ImportError) as exc:
+        raise _signature_unavailable() from exc
+    return {**block, _SIGNATURE: signature}
+
+
+def signed_stamp(**fields: Any) -> dict[str, Any]:
+    """``stamp`` with the owner's signature, where signing is configured."""
+    block = stamp(**fields)
+    _check_age(block)
+    return sign_configured_stamp(block)
+
+
+def _body_digest(body: Mapping[str, Any], carrier_key: str) -> str:
+    """The body as the wire carries it, the stamp itself left out."""
+    rest = {**body, carrier_key: {k: v for k, v in body[carrier_key].items() if k != RECEIPT_KEY}}
+    wire = json.loads(json.dumps(rest))  # keys become text before they are sorted
+    return hashlib.sha256(json.dumps([carrier_key, wire], sort_keys=True).encode()).hexdigest()
+
+
+def seal_body(body: dict[str, Any], carrier_key: str) -> dict[str, Any]:
+    """Owner only: sign, into the stamp, the one body it leaves the platform with.
+
+    The signature of a stamp alone says that the advice exists, not what cites it: whoever may
+    write to decision-service could move the stamp of one decision to another on the same field.
+    Call it on the final body, with a stamp the owner has just made. Unsigned stamps stay so.
+    """
+    carrier = body.get(carrier_key)
+    block = carrier.get(RECEIPT_KEY) if isinstance(carrier, Mapping) else None
+    if not isinstance(block, Mapping) or _SIGNATURE not in block:
+        return body
+    sealed = {k: v for k, v in block.items() if k != _SIGNATURE}
+    sealed[BODY_DIGEST] = _body_digest(body, carrier_key)
+    return {**body, carrier_key: {**carrier, RECEIPT_KEY: sign_configured_stamp(sealed)}}
+
+
+def check_decision_receipt(payload: Any, carrier_key: str, *, tenant_id: str) -> AdviceCitation:
+    """``check_stamped_receipt`` for a record that has just arrived, and the seal on its body."""
+    if isinstance(payload, KeepsUndeclaredKeys):
+        beside, sent = payload.beside(carrier_key), payload.sent
+    else:  # a direct caller may pass a plain attribute record
+        sent = {**vars(payload), **(getattr(payload, "__pydantic_extra__", None) or {})}
+        beside = {key: value for key, value in sent.items() if key != carrier_key}
+    carrier = getattr(payload, carrier_key)
+    citation = check_stamped_receipt(
+        carrier, tenant_id=tenant_id, field_id=payload.field_id, beside=beside
+    )
+    if citation.cited and os.getenv("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"):
+        try:
+            same = carrier[RECEIPT_KEY].get(BODY_DIGEST) == _body_digest(sent, carrier_key)
+        except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+            same = False  # what arrived is not a body the platform can have sealed
+        if not same:
+            raise AdviceReceiptRefused(UNVERIFIED, "receipt_sealed_for_another_body")
+    return citation
+
+
+def _check_age(block: Mapping[str, Any]) -> None:
+    """The owner's limit on how old advice may be when it is acted on. No limit unless set."""
+    limit = os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "")
+    if not limit:
+        return
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", limit):
+        raise AdviceReceiptRefused(
+            UNAVAILABLE, "receipt_age_configuration_unavailable", status_code=503
+        )
+    try:
+        occurred = datetime.fromisoformat(block["occurred_at"])
+        age = (datetime.now(UTC) - occurred).total_seconds()  # a date without a zone raises
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_time_invalid") from exc
+    if age < -CLOCK_SKEW_S:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_time_in_the_future")
+    if age > int(limit):
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_expired")
+
+
+def _check_configured_signature(block: Mapping[str, Any]) -> None:
+    required = _signature_required()
+    public = _key_bytes("ADVICE_RECEIPT_VERIFY_PUBLIC_KEY")
+    previous = _key_bytes("ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY")
+    if public is None:
+        if (
+            required
+            or previous
+            or _SIGNATURE in block
+            or os.getenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY")
+        ):
+            raise _signature_unavailable()
+        return  # legacy compatibility is not cryptographic verification
+    signature = block.get(_SIGNATURE)
+    if not isinstance(signature, str) or not _HEX128.fullmatch(signature):
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_missing_or_invalid")
+    message = _signature_message(block)
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except ImportError as exc:
+        raise _signature_unavailable() from exc
+    # The key before this one still verifies what it signed while the change of keys lasts.
+    for key in filter(None, (public, previous)):
+        try:
+            Ed25519PublicKey.from_public_bytes(key).verify(bytes.fromhex(signature), message)
+            return
+        except (InvalidSignature, ValueError):
+            continue
+    raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_invalid")
+
+
 def check_stamped_receipt(
     carrier: Mapping[str, Any] | None,
     *,
@@ -398,7 +630,7 @@ def check_stamped_receipt(
         return citation
     receipt_id = require_receipt_id(citation)
     require_same_field(citation, field_id)
-    block = (carrier or {}).get(RECEIPT_KEY)
+    block = carrier.get(RECEIPT_KEY) if isinstance(carrier, Mapping) else None
     if not isinstance(block, Mapping):
         raise AdviceReceiptRefused(REQUIRED, "owner_verification_missing")
     if (
@@ -416,4 +648,6 @@ def check_stamped_receipt(
     if (block.get("field_id") or None) != (field_id or None):
         raise AdviceReceiptRefused(UNVERIFIED, "field_mismatch")
     require_validated(block.get("advisory_validation_status"))
+    _check_configured_signature(block)
+    _check_age(block)
     return citation

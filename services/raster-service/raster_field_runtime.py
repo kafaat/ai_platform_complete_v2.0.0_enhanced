@@ -635,7 +635,8 @@ def tilejson_asset_version(layer: dict | None, date: str, v: str | None) -> tupl
 # Field time series.
 def _timeseries_point(real: dict, date: str) -> dict:
     """One ``/v1/fields/{id}/timeseries`` point from a real field grid (no invented values)."""
-    provenance = (real.get("indicator_product") or {}).get("provenance") or {}
+    product = real.get("indicator_product") or {}
+    provenance = product.get("provenance") or {}
     return {
         "datetime": str(real.get("date") or date)[:10],
         "mean": real["stats"]["mean"],
@@ -655,6 +656,15 @@ def _timeseries_point(real: dict, date: str) -> dict:
         "algorithm_version": provenance.get("algorithm_version"),
         "qa_mask_version": provenance.get("qa_mask_version"),
         **({"successor_unreadable": True} if real.get("successor_unreadable") else {}),
+        # Shown for diagnosis only: whoever infers something from a series leaves these points out.
+        **(
+            {
+                "quality_gate_passed": False,
+                "quality_gate_reasons": product.get("quality_gate_reasons") or [],
+            }
+            if product.get("quality_gate_passed") is False
+            else {}
+        ),
     }
 
 
@@ -684,6 +694,9 @@ async def _common_mask_analysis(
             "scene_id": p.get("scene_id"),
             "geometry_revision": p.get("geometry_revision"),
             "path": object_store.to_gdal_path(p["source_uri"]) if p.get("source_uri") else None,
+            "excluded_reason": (
+                "quality_gate_refused" if p.get("quality_gate_passed") is False else None
+            ),
         }
         for p in points
     ]

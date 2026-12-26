@@ -73,8 +73,8 @@ def ledger_write_columns(fields_set) -> tuple[str, ...]:
 # worker keeps that figure and recomputes the balance around it.
 #
 # Parameters: $15 created_by and $16 irrigation_reported_by for a new row (a report: the worker
-# and the reporter; any other write: the author and NULL), $17 the sent columns, $18 the worker's
-# created_by, $19 the author. On conflict:
+# and the reporter; a note: the worker and NULL; any other write: the author and NULL), $17 the
+# sent columns, $18 the worker's created_by, $19 the author. On conflict:
 #   * a report ($16 set) on a worker day records the reporter; on any other day (a manual entry,
 #     an as-applied reconciliation) it writes the figure and leaves the owner alone;
 #   * any other write that states the water or the balance of a day a report opened and the worker
@@ -240,6 +240,18 @@ def is_irrigation_report(columns) -> bool:
     return tuple(columns) == ("irrigation_mm",)
 
 
+def takes_new_day(entry: dict, columns) -> bool:
+    """Whether an entry that opens a day takes it for its author.
+
+    The rule of ``_TAKES_UNCOMPUTED_DAY`` for a day that has no row yet: the entry states the
+    day's water or its balance. A note alone (a stage, a reading, rain) leaves the day with the
+    worker, else the farm records that come after the note are not written into it.
+    """
+    return not is_irrigation_report(columns) and (
+        entry["irrigation_mm"] is not None or entry["depletion_mm"] is not None
+    )
+
+
 def parse_ledger_date(value) -> _dt.date:
     """يحوّل تاريخ الدفتر إلى ``datetime.date`` (يقبل date أو نصّ ISO ``YYYY-MM-DD``).
 
@@ -299,6 +311,8 @@ def normalize_ledger_input(payload: dict) -> dict:
             out[key] = None
         elif isinstance(val, str):
             stripped = val.strip()
+            if key == "decision" and stripped.startswith("auto:"):
+                raise ValueError("auto: is reserved for the water-balance worker")
             out[key] = stripped or None
         else:
             raise ValueError(f"الحقل {key} يجب أن يكون نصّاً أو None")
@@ -692,6 +706,9 @@ def plan_catch_up(rows, runs) -> tuple[list[dict], list[tuple]]:
       them (:func:`_after_skipped_days`).
     * A day says it inherited unknown water only while the day before it does have some.
     * A person's depletion, a measured start and a bootstrap are starts of their own.
+    * A worker's balance outside what the soil can hold is rebuilt however little it is outside
+      (advice is refused on it). One further out than rounding explains, which cannot be rebuilt,
+      is marked and starts nothing.
     """
     from api.irrigation_closed_loop_runtime import STALE_CHAIN_NOTE
     from api.water_ledger_auto import (
@@ -701,14 +718,21 @@ def plan_catch_up(rows, runs) -> tuple[list[dict], list[tuple]]:
         applied_water_status,
         is_persons_total,
         ledger_notes_from_decision,
+        stated_confidence,
     )
-    from api.water_ledger_inputs import SAME_BALANCE_MM, _gone
+    from api.water_ledger_inputs import SAME_BALANCE_MM, _finite, _gone
 
     unknown = ("irrigation_unobserved", "irrigation_volume_untracked")
 
     def water_known(row) -> bool:
         notes = ledger_notes_from_decision(row["decision"]) or []
         return applied_water_status(notes) == "recorded" and DIRECTION_UNKNOWN_NOTE not in notes
+
+    def outside_by(row) -> float:
+        depth, taw = _finite(row["depletion_mm"]), _finite(row["taw_mm"])
+        if depth is None or taw is None or taw <= 0:
+            return 0.0  # the row does not say what its soil holds
+        return max(-depth, depth - taw, 0.0)
 
     updates: list[dict] = []
     unreached: list[tuple] = []
@@ -733,15 +757,28 @@ def plan_catch_up(rows, runs) -> tuple[list[dict], list[tuple]]:
             kept.remove(STALE_CHAIN_NOTE)
         row.update(changes, decision="auto:" + (";".join(kept) or "daily_balance"))
         again = computed_again(row, before, rows, runs)
+        outside = outside_by(stored)
         if again is None:
+            if outside > SAME_BALANCE_MM:
+                if DIRECTION_UNKNOWN_NOTE not in notes:
+                    unreached.append((day, DIRECTION_UNKNOWN_NOTE))
+                before, moved, known = None, 0.0, False
+                continue
             if moved:
                 unreached.append((day, DIRECTION_UNKNOWN_NOTE if moved > 0 else STALE_CHAIN_NOTE))
             before, moved, known = stored, 0.0, water_known(stored)
             continue
         says = set(ledger_notes_from_decision(again["decision"]))
         flagged = (says ^ set(notes)) & {*unknown, STALE_CHAIN_NOTE, *_ESTIMATED_WATER}
+        # A capped day stored before the cap lowered the confidence says more than it knows.
+        flagged = flagged or (
+            "depletion_capped_at_taw" in says
+            and (stated_confidence(stored.get("confidence")) or 0.0) > again["confidence"]
+        )
         by = again["depletion_mm"] - float(stored["depletion_mm"])
-        if abs(by) <= SAME_BALANCE_MM and not changes and not flagged:
+        if outside and (stated := stated_confidence(stored.get("confidence"))) is not None:
+            again["confidence"] = min(stated, again["confidence"])  # arithmetic proves nothing new
+        if abs(by) <= SAME_BALANCE_MM and not changes and not flagged and not outside:
             before, moved, known = stored, 0.0, water_known(stored)
             continue
         updates.append(

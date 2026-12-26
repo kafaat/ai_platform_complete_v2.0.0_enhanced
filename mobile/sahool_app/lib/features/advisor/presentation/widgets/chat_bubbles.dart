@@ -170,6 +170,7 @@ class _ReplyMeta extends StatelessWidget {
     final confidence = reply.confidence;
     final ragUnavailable = reply.ragUnavailableText;
     final auditNotPersisted = reply.auditNotPersistedText;
+    final withheld = reply.approvalsWithheld;
     return Padding(
       padding: const EdgeInsets.only(top: SahoolSpacing.sm),
       child: Column(
@@ -300,6 +301,18 @@ class _ReplyMeta extends StatelessWidget {
               child: Text(
                 'تنبيه جاهزيّة: ${reply.readinessWarnings.take(3).join('؛ ')}',
                 style: small?.copyWith(color: t.warning),
+              ),
+            ),
+          if (withheld != null)
+            Padding(
+              key: const Key('advisor-approvals-withheld'),
+              padding: const EdgeInsets.only(top: SahoolSpacing.sm),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  withheld.notice,
+                  style: small?.copyWith(color: t.warning),
+                ),
               ),
             ),
           if (reply.pendingApprovals > 0)

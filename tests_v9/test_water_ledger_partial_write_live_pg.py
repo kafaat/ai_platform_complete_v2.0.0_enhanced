@@ -26,6 +26,7 @@ Run: ``TEST_DATABASE_ADMIN_URL=… TEST_DATABASE_URL=… pytest -m integration <
 
 from __future__ import annotations
 
+import asyncio
 import datetime as _dt
 import json
 import os
@@ -404,18 +405,164 @@ async def test_rain_a_person_reported_is_not_called_assumed_where_the_forecast_i
 
 async def test_rain_reported_while_the_worker_was_computing_is_kept(monkeypatch):
     async with Live(monkeypatch) as live:
+        from api.water_ledger_auto import _effective_rain
+
         await live.worker()
+        before = await live.today_row()
         from api import weather_service_client as weather
 
         asked = weather.get_et0_product
 
         async def meanwhile(**kw):
             await live.post(rain_mm=6.0)
+            await live.report(9.0)
             return await asked(**kw)
 
         monkeypatch.setattr(weather, "get_et0_product", meanwhile)
         await live.worker()
         assert (await _rain_row(live))[:2] == (6.0, None)
+        after = await live.today_row()
+        assert after["irrigation_mm"] == 9.0
+        # The same pass must use both newly reported inputs, not merely preserve
+        # their columns while persisting a balance computed from old values.
+        assert after["depletion_mm"] == pytest.approx(
+            before["depletion_mm"] - _effective_rain(6.0) - 9.0, abs=0.01
+        )
+        assert "irrigation_unobserved" not in after["decision"]
+
+
+async def test_prior_correction_during_weather_io_is_used_in_same_pass(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        before = await live.today_row()
+        from api import weather_service_client as weather
+
+        asked = weather.get_et0_product
+
+        async def meanwhile(**kw):
+            # A person's correction of the prior changes the recurrence, not just
+            # one column of today's result. This uses the real restricted router.
+            req = live.router.WaterLedgerUpsertRequest(
+                ledger_date=(_today() - _dt.timedelta(days=1)).isoformat(),
+                depletion_mm=10.0,
+            )
+            await live.router.upsert_water_ledger(
+                req=req, field_id=live.field_id, user=_user(live.tenant, live.farmer)
+            )
+            return await asked(**kw)
+
+        monkeypatch.setattr(weather, "get_et0_product", meanwhile)
+        await live.worker()
+        after = await live.today_row()
+        assert after["depletion_mm"] == pytest.approx(before["depletion_mm"] - 20.0, abs=0.01)
+
+
+@pytest.mark.parametrize("corrected", [False, True], ids=["stable-row", "corrected-after-commit"])
+async def test_bridge_does_not_submit_a_stale_row_after_ledger_commit(monkeypatch, corrected):
+    from api import water_decision_bridge as bridge
+
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "UPDATE water_ledger SET depletion_mm=80.0 WHERE field_id=$1 AND ledger_date=$2",
+            live.field_id,
+            _today() - _dt.timedelta(days=1),
+        )
+        monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "true")
+        entered_bridge = False
+        injected = False
+        entries = []
+
+        def enabled():
+            nonlocal entered_bridge
+            entered_bridge = True
+            return True
+
+        set_tenant = live.workers._set_tenant
+
+        async def meanwhile(conn, tenant):
+            nonlocal injected
+            if corrected and entered_bridge and not injected and str(tenant) == live.tenant:
+                # The worker committed the row before bridging. A real user then
+                # corrected it in an independent restricted transaction.
+                before = await live.today_row()
+                assert before is not None and before["deficit_mm"] > 0
+                await live.post(depletion_mm=0.0)
+                injected = True
+            await set_tenant(conn, tenant)
+
+        async def candidate(*, entry, **_kw):
+            entries.append(entry)
+            return {"status": "disabled"}  # no external service or event write
+
+        monkeypatch.setattr(bridge, "bridge_enabled", enabled)
+        monkeypatch.setattr(bridge, "process_water_deficit", candidate)
+        monkeypatch.setattr(live.workers, "_set_tenant", meanwhile)
+        await live.worker()
+        assert entered_bridge
+        if corrected:
+            assert injected
+            assert (await live.today_row())["depletion_mm"] == 0.0
+            assert entries == [], "a replaced row must not become a governed candidate"
+        else:
+            assert len(entries) == 1
+            assert entries[0]["depletion_mm"] == (await live.today_row())["depletion_mm"]
+
+
+async def test_a_correction_still_committing_stops_the_proposal(monkeypatch):
+    """The check waits for the field's lock: without it the row still looks unchanged."""
+    from api import water_decision_bridge as bridge
+    from api.water_ledger_compute import lock_field_ledger
+
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "UPDATE water_ledger SET depletion_mm=80.0 WHERE field_id=$1 AND ledger_date=$2",
+            live.field_id,
+            _today() - _dt.timedelta(days=1),
+        )
+        entries, open_write = [], []
+        conn = await live.app_pool.acquire()
+
+        def enabled():
+            if not open_write:
+                open_write.append(asyncio.ensure_future(correct()))
+            return True
+
+        started = asyncio.Event()
+
+        async def correct():
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", live.tenant)
+                await lock_field_ledger(conn, live.field_id)
+                await conn.execute(
+                    "UPDATE water_ledger SET depletion_mm=0, deficit_mm=0"
+                    " WHERE field_id=$1 AND ledger_date=$2",
+                    live.field_id,
+                    _today(),
+                )
+                started.set()
+                await asyncio.sleep(0.5)
+
+        set_tenant = live.workers._set_tenant
+
+        async def after_the_write_began(c, tenant):
+            if open_write:
+                await started.wait()
+            await set_tenant(c, tenant)
+
+        async def candidate(*, entry, **_kw):
+            entries.append(entry)
+            return {"status": "disabled"}
+
+        monkeypatch.setattr(bridge, "bridge_enabled", enabled)
+        monkeypatch.setattr(bridge, "process_water_deficit", candidate)
+        monkeypatch.setattr(live.workers, "_set_tenant", after_the_write_began)
+        try:
+            await live.worker()
+            await open_write[0]
+        finally:
+            await live.app_pool.release(conn)
+        assert (await live.today_row())["depletion_mm"] == 0.0
+        assert entries == []
 
 
 async def test_negative_control_the_pre_fix_upsert_nulls_the_computed_balance(monkeypatch):
@@ -918,6 +1065,276 @@ async def test_a_remark_does_not_stop_the_days_later_water(monkeypatch, source, 
     assert seen[True] == (pytest.approx(30 + 2 * row["etc_mm"] - 13, abs=0.02), "recorded", [])
 
 
+_OPENERS = [*_REMARKS, {"rain_mm": 0.0}]
+
+
+@pytest.mark.parametrize("remark", _OPENERS, ids=lambda body: next(iter(body)))
+@pytest.mark.parametrize("source", ["farm", "booking"])
+async def test_a_day_a_note_opened_receives_the_water_told_after_it(monkeypatch, source, remark):
+    """The day had no row. The note made it the person's, so the farm's irrigation was not written
+    into it and the next balance asked for the same water again."""
+    _platform()
+    from api.water_ledger_auto import applied_water_facts, provisional_automatic_runs
+
+    seen = {}
+    for order in ("water first", "note first"):
+        async with Live(monkeypatch) as live:
+            try:
+                await _balance_two_days_ago(live)
+                if order == "note first":
+                    await _remark_on_yesterday(live, **remark)
+                if source == "farm":
+                    await _farm_recorded_yesterday(live, 13.0)
+                else:
+                    await _booked_yesterday(live, hour=7, mm=13.0)
+                if order == "water first":
+                    await _remark_on_yesterday(live, **remark)
+                await live.report(0.0)
+                await live.worker()
+                row = await live.today_row()
+                facts = await applied_water_facts(live.admin, live.field_id)
+                held = (await provisional_automatic_runs(live.admin, live.field_id))["blocking"]
+                stored = await live.admin.fetchrow(
+                    "SELECT * FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+                    live.field_id,
+                    _today() - _dt.timedelta(days=1),
+                )
+                assert {key: stored[key] for key in remark} == remark
+                seen[order] = (row["depletion_mm"], facts["applied_water_status"], held)
+            finally:
+                await _remove_water(live)
+    assert seen["note first"] == seen["water first"]
+    assert seen["note first"][0] == pytest.approx(30 + 2 * row["etc_mm"] - 13, abs=0.02)
+
+
+async def test_a_note_on_today_does_not_stop_todays_balance(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.post(stage="tillering", soil_moisture_pct=20.0)
+        await live.worker()
+        row = await live.today_row()
+        assert row["depletion_mm"] is not None and row["soil_moisture_pct"] == 20.0
+
+
+async def test_figures_without_water_or_balance_on_today_give_way_to_the_worker(monkeypatch):
+    """As on a day the worker had already computed: the registry names what it writes over."""
+    said = {"et0_mm": 1.0, "kc": 0.11, "etc_mm": 0.11}
+    after = []
+    for worker_first in (False, True):
+        async with Live(monkeypatch) as live:
+            if worker_first:
+                await live.worker()
+            await live.post(decision="do not irrigate", stage="ripening", rain_mm=3.0, **said)
+            assert (await live.today_row())["etc_mm"] == 0.11
+            await live.worker()
+            row = await live.today_row()
+            assert row["created_by"] != live.farmer
+            assert not [key for key, value in said.items() if row[key] == value]
+            assert row["stage"] != "ripening" and row["rain_mm"] == 3.0
+            after.append((row["decision"], row["rain_mm"], *(row[key] for key in said)))
+    assert after[0] == after[1] and "do not irrigate" not in after[0][0]
+
+
+@pytest.mark.parametrize("first", ["nothing", "note", "report", "worker", "persons_water"])
+@pytest.mark.parametrize("beside", [{}, {"stage": "tillering"}, {"irrigation_mm": 9.0}], ids=str)
+@pytest.mark.parametrize("figure", [{"confidence": 0.99}, {"deficit_mm": 77.0}], ids=str)
+async def test_a_figure_without_a_balance_is_refused_whoever_came_first(
+    monkeypatch, first, beside, figure
+):
+    """Else a person's 0.99 stands beside a balance they did not state, under the worker's name."""
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        if first == "note":
+            await live.post(stage="ripening")
+        elif first == "report":
+            await live.report(4.0)
+        elif first == "worker":
+            await live.worker()
+        elif first == "persons_water":
+            await live.post(irrigation_mm=4.0, stage="ripening")
+        before = await live.today_row()
+        with pytest.raises(HTTPException) as refused:
+            await live.post(**figure, **beside)
+        assert refused.value.status_code == 409
+        assert refused.value.detail["error"] == "figure_without_balance"
+        after = await live.today_row()
+        assert (after and dict(after)) == (before and dict(before))
+
+
+@pytest.mark.parametrize("figure", ["confidence", "deficit_mm"])
+async def test_a_person_does_not_erase_the_workers_figure(monkeypatch, figure):
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        before = await live.today_row()
+        assert before[figure] is not None
+        with pytest.raises(HTTPException) as refused:
+            await live.post(stage="tillering", **{figure: None})
+        assert refused.value.detail["error"] == "figure_without_balance"
+        assert dict(await live.today_row()) == dict(before)
+
+
+async def test_a_figure_is_refused_where_the_workers_balance_has_none(monkeypatch):
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        await live.admin.execute(
+            "UPDATE water_ledger SET confidence = NULL, deficit_mm = NULL"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today(),
+        )
+        for figure in ({"confidence": 0.9}, {"deficit_mm": 77.0}):
+            with pytest.raises(HTTPException) as refused:
+                await live.post(**figure)
+            assert refused.value.detail["fields"] == list(figure)
+        await live.post(confidence=None, deficit_mm=None)
+        row = await live.today_row()
+        assert (row["confidence"], row["deficit_mm"]) == (None, None)
+
+
+@pytest.mark.parametrize("balance", [12.0, 0.0])
+async def test_a_confidence_on_a_balance_the_person_stated_is_kept(monkeypatch, balance):
+    async with Live(monkeypatch) as live:
+        for _again in range(2):  # an empty confidence says nothing, the second time as well
+            await live.post(stage="tillering", confidence=None)
+        await live.post(depletion_mm=balance)
+        await live.post(confidence=0.8, deficit_mm=3.0)
+        row = await live.today_row()
+        stored = (row["created_by"], row["depletion_mm"], row["confidence"], row["deficit_mm"])
+        assert stored == (live.farmer, balance, 0.8, 3.0)
+        await live.post(depletion_mm=balance, confidence=0.7)
+        assert (await live.today_row())["confidence"] == 0.7
+
+
+@pytest.mark.parametrize("said", [{"depletion_mm": None}, {"decision": "a note"}], ids=str)
+@pytest.mark.parametrize("confidence", [0.0, 0.9])
+async def test_a_confidence_is_not_let_in_by_what_stands_beside_it(monkeypatch, said, confidence):
+    """An entry that clears the balance leaves nothing for its confidence to describe."""
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        if "depletion_mm" in said:
+            await live.post(depletion_mm=12.0)
+        before = await live.today_row()
+        with pytest.raises(HTTPException) as refused:
+            await live.post(confidence=confidence, **said)
+        assert refused.value.detail["error"] == "figure_without_balance"
+        after = await live.today_row()
+        assert (after and dict(after)) == (before and dict(before))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"confidence": 0.9, "deficit_mm": None},
+        {"confidence": None, "deficit_mm": 77.0},
+        {"deficit_mm": 0.0},
+        {"deficit_mm": 77.0, "depletion_mm": None},
+    ],
+    ids=str,
+)
+async def test_one_given_figure_is_enough_to_refuse_an_entry_without_a_balance(monkeypatch, body):
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        for stated in (False, True):
+            if stated and "depletion_mm" not in body:
+                break  # on a stated day these are allowed
+            if stated:
+                await live.post(depletion_mm=12.0)
+            before = await live.today_row()
+            with pytest.raises(HTTPException) as refused:
+                await live.post(**body)
+            assert refused.value.detail["error"] == "figure_without_balance"
+            after = await live.today_row()
+            assert (after and dict(after)) == (before and dict(before))
+
+
+async def test_an_empty_figure_is_refused_only_for_itself(monkeypatch):
+    """The worker's row has a deficit and no confidence: an empty confidence erases nothing."""
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        await live.admin.execute(
+            "UPDATE water_ledger SET confidence = NULL WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today(),
+        )
+        await live.post(confidence=None)
+        with pytest.raises(HTTPException) as refused:
+            await live.post(deficit_mm=None)
+        assert refused.value.detail["error"] == "figure_without_balance"
+
+
+async def test_a_deficit_on_a_past_day_needs_a_balance_too(monkeypatch):
+    """The worker computes a past day no more: the figure would stay in the season's sum."""
+    from fastapi import HTTPException
+
+    async with Live(monkeypatch) as live:
+        day = _today() - _dt.timedelta(days=3)
+        req = live.router.WaterLedgerUpsertRequest(
+            ledger_date=day.isoformat(), deficit_mm=77.0, stage="flowering"
+        )
+        with pytest.raises(HTTPException) as refused:
+            await live.router.upsert_water_ledger(
+                req=req, field_id=live.field_id, user=_user(live.tenant, live.farmer)
+            )
+        assert refused.value.detail["error"] == "figure_without_balance"
+        assert not await live.admin.fetchval(
+            "SELECT count(*) FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            day,
+        )
+
+
+async def test_a_confidence_is_judged_by_what_the_day_holds_when_its_turn_comes(monkeypatch):
+    """Another writer holds the field and states the balance; the confidence waits for it."""
+    _platform()
+    from api.water_ledger_compute import lock_field_ledger
+
+    async with Live(monkeypatch) as live:
+        async with live.admin_pool.acquire() as holder:
+            async with holder.transaction():
+                await lock_field_ledger(holder, live.field_id)
+                pid = await holder.fetchval("SELECT pg_backend_pid()")
+                entry = asyncio.create_task(live.post(confidence=0.8))
+                waiting = 0
+                for _ in range(400):
+                    waiting = await live.admin.fetchval(
+                        "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+                        pid,
+                    )
+                    if waiting or entry.done():
+                        break
+                    await asyncio.sleep(0.05)
+                assert waiting and not entry.done(), "the entry did not wait for the field"
+                await holder.execute(
+                    "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm,"
+                    " created_by) VALUES ($1::uuid, $2, $3, 12.0, $4)",
+                    live.tenant,
+                    live.field_id,
+                    _today(),
+                    live.farmer,
+                )
+            await asyncio.wait_for(entry, 20)
+        row = await live.today_row()
+        assert (row["depletion_mm"], row["confidence"]) == (12.0, 0.8)
+
+
+@pytest.mark.parametrize("stated", [{"irrigation_mm": 5.0}, {"depletion_mm": 12.0}])
+async def test_a_day_opened_with_its_water_or_balance_stays_the_persons(monkeypatch, stated):
+    async with Live(monkeypatch) as live:
+        await live.post(stage="tillering", **stated)
+        row = await live.today_row()
+        assert row["created_by"] == live.farmer
+        await live.worker()
+        assert dict(await live.today_row()) == dict(row)
+
+
 @pytest.mark.parametrize("remark", _REMARKS, ids=lambda body: next(iter(body)))
 async def test_a_remark_does_not_turn_a_booking_into_the_days_whole_water(monkeypatch, remark):
     """6 mm were booked, and a valve gave 20 mm that no booking holds. A remark is no statement
@@ -1073,3 +1490,107 @@ async def test_another_tenants_report_is_404_and_changes_nothing(monkeypatch):
             await live.report(50.0, tenant=live.other_tenant)
         assert caught.value.status_code == 404, caught.value.detail
         assert dict(await live.today_row()) == before, "a foreign report changed the row"
+
+
+async def test_grading_a_capped_day_again_does_not_hold_the_field(monkeypatch):
+    """Only the confidence of the capped day is written again. The old booking after it stands on
+    the same balance as before, so the days since are not in doubt."""
+    from api.water_ledger_auto import applied_water_facts
+
+    noon = _dt.time(12, tzinfo=_dt.UTC)
+    days = [
+        # days ago, balance, etc, water, decision, confidence, author
+        (5, 88.0, None, 0.0, None, None, "a-person"),
+        (4, 90.0, 5.0, 0.0, "auto:depletion_capped_at_taw", 0.7, "water-balance-auto"),
+        (3, 70.0, None, 20.0, "measured_as_applied", None, "as_applied:old"),
+        (2, 75.0, 5.0, 0.0, "auto:daily_balance", 0.7, "water-balance-auto"),
+        (1, 80.0, 5.0, 0.0, "auto:daily_balance", 0.7, "water-balance-auto"),
+    ]
+    async with Live(monkeypatch) as live:
+        await live.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", live.field_id)
+        for ago, dr, etc, water, decision, confidence, author in days:
+            day = _today() - _dt.timedelta(days=ago)
+            worker = author == "water-balance-auto"
+            await live.admin.execute(
+                "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, et0_mm, kc, etc_mm,"
+                " rain_mm, irrigation_mm, depletion_mm, deficit_mm, decision, confidence,"
+                " created_by, irrigation_reported_by, taw_mm, raw_mm, rain_source, created_at,"
+                " updated_at) VALUES ($1::uuid, $2, $3, 5, 1, $4, 0, $5, $6, $7, $8, $9, $10,"
+                " $11, $12, $13, $14, $15, $15)",
+                live.tenant,
+                live.field_id,
+                day,
+                etc,
+                water,
+                dr,
+                dr - 45.0 if worker else None,
+                decision,
+                confidence,
+                author,
+                live.farmer if worker else None,
+                90.0 if worker else None,
+                45.0 if worker else None,
+                "reanalysis" if worker else None,
+                _dt.datetime.combine(day, noon),
+            )
+        await live.report(0.0)
+        await live.worker()
+        graded = await live.admin.fetchrow(
+            "SELECT confidence, depletion_mm, updated_at::date AS day FROM water_ledger"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today() - _dt.timedelta(days=4),
+        )
+        assert (graded["confidence"], graded["depletion_mm"]) == (0.4, 90.0)
+        assert graded["day"] == _today() - _dt.timedelta(days=4)
+        facts = await applied_water_facts(live.admin, live.field_id)
+        assert (facts["applied_water_status"], facts["applied_water_hold"]) == ("recorded", None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stored", "explained", "status"),
+    [(100.01, True, "recorded"), (130.0, True, "recorded"), (130.0, False, "inherited_unknown")],
+)
+async def test_a_stored_balance_beyond_the_soil_is_put_right_or_holds_the_field(
+    monkeypatch, stored, explained, status
+):
+    """What the day before explains is put right; what no day explains is not built upon. The row
+    says that it was changed only when its balance moved by more than rounding."""
+    from api.water_ledger_auto import applied_water_facts
+
+    noon = _dt.time(12, tzinfo=_dt.UTC)
+    days = [(3, 98.0, "a-person"), (2, stored, "water-balance-auto")]
+    days = days if explained else days[1:]
+    async with Live(monkeypatch) as live:
+        await live.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", live.field_id)
+        for ago, dr, author in [*days, (1, 100.0, "water-balance-auto")]:
+            day = _today() - _dt.timedelta(days=ago)
+            worker = author == "water-balance-auto"
+            await live.admin.execute(
+                "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, et0_mm, kc, etc_mm,"
+                " rain_mm, irrigation_mm, depletion_mm, deficit_mm, decision, confidence,"
+                " created_by, irrigation_reported_by, taw_mm, raw_mm, rain_source, created_at,"
+                " updated_at) VALUES ($1::uuid, $2, $3, 5, 1, 5, 0, 0, $4, 0, $5, 0.4, $6, $7,"
+                " 100.006, 50, 'reanalysis', $8, $8)",
+                live.tenant,
+                live.field_id,
+                day,
+                dr,
+                "auto:depletion_capped_at_taw" if worker else None,
+                author,
+                live.farmer if worker else None,
+                _dt.datetime.combine(day, noon),
+            )
+        await live.report(0.0)
+        await live.worker()
+        kept, changed = await live.admin.fetchrow(
+            "SELECT depletion_mm, updated_at::date FROM water_ledger"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            live.field_id,
+            _today() - _dt.timedelta(days=2),
+        )
+        assert kept == (100.006 if explained else stored)
+        assert (changed == _today() - _dt.timedelta(days=2)) == (stored < 101)
+        facts = await applied_water_facts(live.admin, live.field_id)
+        assert facts["applied_water_status"] == status

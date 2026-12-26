@@ -153,6 +153,40 @@ export function advisoryNotices(advisory: unknown): AdvisorNotices {
   };
 }
 
+// A withheld proposal is not a pending approval. Never replay a settled answer;
+// the owner explicitly decides whether a new request can be made.
+export function approvalsWithheldText(value: unknown): string | null {
+  const hold = record(value);
+  const count = hold?.count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0) return null;
+  let reason = 'تعذّر إتاحة الموافقة بصورة مؤكّدة.';
+  switch (hold?.reason) {
+    case 'advice_receipt_not_persisted':
+    case 'advice_receipt_unconfirmed':
+      reason = 'لم يتأكّد حفظ سجلّ الاستشارة.';
+      break;
+    case 'advice_receipt_field_mismatch':
+    case 'advice_receipt_field_required':
+      reason = 'لم يُتحقّق من ارتباط سجلّ الاستشارة بالحقل المطلوب.';
+      break;
+    case 'advice_not_verified':
+      reason = 'لم تُعتمد الاستشارة للتحويل إلى إجراء.';
+      break;
+    case 'approval_not_persisted':
+    case 'approval_write_unconfirmed':
+      reason = 'لم يتأكّد حفظ طلب الموافقة.';
+      break;
+  }
+  const retryableReason = [
+    'advice_receipt_not_persisted', 'advice_receipt_unconfirmed',
+    'approval_not_persisted', 'approval_write_unconfirmed',
+  ].some(code => code === hold?.reason);
+  const next = retryableReason && hold?.retryable === true && hold?.retry_with === 'new_idempotency_key'
+    ? 'يمكن تقديم طلب جديد بعد التحقّق من الحالة؛ لا تُعِد إرسال الطلب السابق.'
+    : 'تحتاج مراجعة الحالة؛ لا تُعاملها كموافقة معلّقة.';
+  return `إجراءات لم تُتح للموافقة (${count}) — ${reason} ${next}`;
+}
+
 export function ragUnavailableText(ragAvailable: unknown, reason: unknown): string | null {
   if (ragAvailable !== false) return null;
   const code = text(reason);

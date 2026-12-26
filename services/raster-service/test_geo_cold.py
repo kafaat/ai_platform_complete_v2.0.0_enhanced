@@ -160,8 +160,10 @@ def _row(path, field, day="2026-10-02", **changes):
         index="ndvi",
         asset_status="ready",
         valid_pixel_ratio=1.0,
+        field_coverage={"valid_pixel_ratio": 1.0},
         coverage_ratio=1.0,
         cloud_pct=1.0,
+        qa_mask_version="sentinel2_scl/1",
         **changes,
     )
 

@@ -117,3 +117,10 @@ def test_a_malformed_outcomes_block_is_unavailable_not_an_error(summary):
 def test_a_non_finite_rate_is_not_rendered():
     txt = _text(_outcomes(1, 1, 0, float("nan")))
     assert "محسومة 2: نجحت 1 وفشلت 1 (معدّل غير محسوب)" in txt
+
+
+def test_field_wide_aggregate_is_not_evidence_of_a_similar_previous_recommendation():
+    txt = _text(_outcomes(2, 1, 1, 0.667))
+    assert "إجمالي الحقل" in txt
+    assert "لا يثبت تشابه توصية سابقة" in txt
+    assert "وإذا فشلت توصيةٌ مماثلة" not in txt

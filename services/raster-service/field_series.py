@@ -115,6 +115,11 @@ async def read_points(field_id, index, days, grid, latest, read, validated, befo
     return points, rejected, {"unreadable_dates": unreadable[::-1]} if unreadable else {}
 
 
+def approved(points: list[dict]) -> list[dict]:
+    """What a trend or an anomaly may be drawn from; the others are only shown."""
+    return [p for p in points if p.get("quality_gate_passed") is not False]
+
+
 def why_unavailable(real: dict | None, layer: dict) -> str:
     unread = layer.get("image_unreadable") if real is None else real.get("successor_unreadable")
     return UNREADABLE if unread else "product_quality_unavailable"

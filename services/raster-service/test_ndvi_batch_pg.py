@@ -1,6 +1,7 @@
 """Cross-check durable current observations with the actual RLS role and GeoTIFFs."""
 
 import asyncio
+import json
 import os
 import sys
 import time
@@ -63,7 +64,18 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
         async def use(owner):
             await conn.execute("SELECT set_config('app.current_tenant',$1,false)", owner)
 
-        async def insert(scene, value, age=2, quality=80, algorithm="test-v1", cloud=None):
+        async def insert(
+            scene,
+            value,
+            age=2,
+            quality=80,
+            algorithm="test-v1",
+            cloud=0.0,
+            mask=None,
+            applied=True,
+            coverage=1.0,
+            share=0.9375,
+        ):
             uri = tmp_path / (scene + ".tif")
             with rasterio.open(
                 uri,
@@ -84,8 +96,9 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
                   index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
                   quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash,
-                  processing_job_id,cloud_pct)
-                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,'{}','ready',$7::text,$8,0.9375,1,1,$1,$7,$9)""",
+                  processing_job_id,cloud_pct,qa_mask_version)
+                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,$11::jsonb,'ready',$7::text,$8,$12,1,1,
+                  $1,$7,$9,$10)""",
                 fid,
                 tenant,
                 scene,
@@ -95,6 +108,12 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 uuid4().hex,
                 quality,
                 cloud,
+                mask,
+                json.dumps(
+                    ({"stats": {"cloud_mask_applied": applied}} if mask else {})
+                    | ({"field_coverage": {"valid_pixel_ratio": coverage}} if coverage else {})
+                ),
+                share,
             )
             return uri.as_uri()
 
@@ -136,18 +155,45 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                     algorithm_version="test-v1",
                     valid_pixel_ratio=0.9375,
                     coverage_ratio=1.0,
+                    cloud_pct=0.0,
                 ),
             )
             await insert("replacement", 0.625, quality=95)
             await compare("replacement", 0.625)
             # A cloud share below nothing is unknown: it does not outrank a measured one, which
             # would leave this day refused and an older one shown for it.
-            await insert("clean", 0.5, age=1, quality=95, cloud=5)
+            await insert("clean", 0.5, age=1, quality=95, cloud=5, mask="sentinel2_scl/1")
             await insert("impossible", 0.9, age=1, quality=95, cloud=-50)
             await insert("overfull", 0.9, age=1, quality=95, cloud=180)
             await compare("clean", 0.5, age=1)
+            # Newer, and cloudy with no mask on record: the last reading that can be trusted stays.
+            await insert("covered", 0.7, age=0, cloud=100)
+            await compare("clean", 0.5, age=1)
+            await conn.execute("DELETE FROM raster_assets WHERE scene_id='covered'")
+            # A mask that was asked for and not applied took no cloud out.
+            await insert("asked", 0.7, age=0, cloud=100, mask="sentinel2_scl/1", applied=False)
+            await compare("clean", 0.5, age=1)
+            await conn.execute("DELETE FROM raster_assets WHERE scene_id='asked'")
+            # Nothing says whether there was cloud; then a scene that covers half of the field.
+            await insert("silent", 0.7, age=0, cloud=None)
+            await compare("clean", 0.5, age=1)
+            await conn.execute("DELETE FROM raster_assets WHERE scene_id='silent'")
+            await insert("half", 0.7, age=0, coverage=0.5)
+            await compare("clean", 0.5, age=1)
+            await conn.execute("DELETE FROM raster_assets WHERE scene_id='half'")
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert ("clean", 5) in {(row["scene_id"], row["cloud_pct"]) for row in listed}
+            # Lab 2091-v1, B08 and B10. An image nobody scored does not outrank a scored one, and one
+            # without a valid pixel is no image of its day. Both are newer rows of a newer day, and all
+            # three name the mask that took their cloud out, so only the choice of row can fail here.
+            scl = "sentinel2_scl/1"
+            await insert("scored", 0.4, age=0, quality=50, cloud=5, mask=scl)
+            await insert("unscored", 0.9, age=0, quality=None, cloud=5, mask=scl)
+            await insert("sightless", 0.9, age=0, quality=99, cloud=5, mask=scl, share=0)
+            await compare("scored", 0.4, age=0)
+            await conn.execute(
+                "DELETE FROM raster_assets WHERE field_id=$1 AND acquisition_date=$2", fid, today
+            )
             # Two images equal in every respect: the list names the scene the map shows.
             for scene in ("earlier", "later"):
                 await insert(scene, 0.3, age=3, quality=90, cloud=2)
@@ -362,8 +408,11 @@ def test_the_job_prepares_every_named_tenant_and_only_its_own_fields(tmp_path, m
             await conn.execute(
                 """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
                   index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
-                  quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash)
-                VALUES ($1::text,$2::uuid,$3::text,$4,'ndvi',$5,'test-v1','{}','ready',$1||$3||($2::uuid)::text,90,1,1,1,$1)""",
+                  quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash,
+                  cloud_pct)
+                VALUES ($1::text,$2::uuid,$3::text,$4,'ndvi',$5,'test-v1',
+                  '{"field_coverage":{"valid_pixel_ratio":1.0}}','ready',
+                  $1||$3||($2::uuid)::text,90,1,1,1,$1,0)""",
                 field,
                 owner,
                 scene,
@@ -511,8 +560,10 @@ def test_prepared_figures_follow_the_owner_the_boundary_and_the_image(tmp_path, 
             await conn.execute(
                 """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
                   index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
-                  quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash)
-                VALUES ($1::text,$2::uuid,'s',$3,'ndvi',$4,'test-v1','{}','ready',$1,90,1,1,1,$1)""",
+                  quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,field_geometry_hash,
+                  cloud_pct)
+                VALUES ($1::text,$2::uuid,'s',$3,'ndvi',$4,'test-v1',
+                  '{"field_coverage":{"valid_pixel_ratio":1.0}}','ready',$1,90,1,1,1,$1,0)""",
                 fid,
                 tenant,
                 day,
@@ -598,6 +649,7 @@ def _with_versions(tmp_path, monkeypatch, steps):
             provenance = {
                 "provider": "cdse",
                 "current_cog_uri": path.as_uri(),
+                "field_coverage": {"valid_pixel_ratio": 1.0},
                 "stats": {"cloud_mask_applied": True, "cdse_native_qa": receipt},
             }
             await conn.execute(

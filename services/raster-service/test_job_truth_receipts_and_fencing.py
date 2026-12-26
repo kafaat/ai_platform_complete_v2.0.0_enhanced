@@ -137,7 +137,12 @@ def test_completed_processing_receipt_binds_source_and_outputs(
         "process_pixels",
         lambda ctx, req, layer_id, **kw: _pixel_result(layer_id),
     )
-    monkeypatch.setattr(raster_asset_persistence, "persist_raster_asset", lambda *a, **k: True)
+
+    def persist(req, cog_url, meta, *a, **k):
+        meta["field_coverage"] = {"valid_pixel_ratio": 0.42}  # measured while it is stored
+        return True
+
+    monkeypatch.setattr(raster_asset_persistence, "persist_raster_asset", persist)
     job_id = "job_truth_completed"
     raster_runtime_state.JOBS.set(job_id, {"job_id": job_id, "status": models.JobStatus.pending})
     caplog.set_level(logging.INFO, logger="raster-service")
@@ -153,6 +158,9 @@ def test_completed_processing_receipt_binds_source_and_outputs(
     assert receipt["input_refs"] == [source]
     layer_id = job["result"]["layer_id"]
     assert receipt["output_refs"] == [f"layer:{layer_id}", f"s3://bucket/{layer_id}.tif"]
+    # The copy in memory answers until the row is read again: it must know the field's share too.
+    held = raster_runtime_state.LAYERS[layer_id]
+    assert held["field_coverage"] == {"valid_pixel_ratio": 0.42}
     assert raster_stage_receipt.verify_receipt(receipt)
 
 

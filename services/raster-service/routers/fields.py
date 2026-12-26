@@ -1261,7 +1261,7 @@ async def field_timeseries(
 
     import time_series as ts
 
-    analysis = ts.build_time_series(points, value_key="mean")
+    analysis = ts.build_time_series(field_series.approved(points), value_key="mean")
     if common_mask:  # trend over pixels valid in every scene (time_series.COMMON_MASK_RULE)
         analysis = await _common_mask_analysis(field_id, points, analysis, min_common_coverage)
     return {

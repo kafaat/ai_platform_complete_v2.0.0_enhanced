@@ -37,6 +37,7 @@ import satellite_cdse_activation_gate
 from agronomic_context.contracts import ContextComposeIn  # noqa: E402
 from cutover import readiness_from_env, sor_capability_signal
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from outcome_reconcile import reconcile_outcomes
 from persistence import (
     SELF_APPROVAL_REASON_PREFIX,
@@ -111,7 +112,12 @@ from persistence import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
+from shared.agronomy.numeric_validation import FiniteNumericInput
+from shared.ai.advice_audit_receipt import (
+    AdviceReceiptRefused,
+    KeepsUndeclaredKeys,
+    check_decision_receipt,
+)
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 from shared.runtime_identity import load_build_identity
@@ -411,7 +417,7 @@ class DispatchDecisionIn(KeepsUndeclaredKeys):
     created_by: str | None = None
 
 
-class OutcomeRecordIn(BaseModel):
+class OutcomeRecordIn(FiniteNumericInput):
     outcome_id: str | None = None
     decision_id: str
     field_id: str | None = None
@@ -805,17 +811,16 @@ def _require_advice_receipt(
     boundary refuses a record that skipped it or whose stamp names another receipt, tenant or
     field. The whole body is searched. A record that does not cite advice is unaffected.
     """
-    from shared.ai.advice_audit_receipt import AdviceReceiptRefused, check_stamped_receipt
-
     try:
-        check_stamped_receipt(
-            getattr(payload, carrier_key),
-            tenant_id=tenant,
-            field_id=payload.field_id,
-            beside=payload.beside(carrier_key),
-        )
+        check_decision_receipt(payload, carrier_key, tenant_id=tenant)
     except AdviceReceiptRefused as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+
+
+@app.exception_handler(AdviceReceiptRefused)
+async def _advice_receipt_refused(_request: Request, exc: AdviceReceiptRefused) -> JSONResponse:
+    """A later step that could not check its receipt says so by name (503), not as a crash."""
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail()})
 
 
 @app.post("/v1/decisions/record")
@@ -1292,7 +1297,16 @@ async def record_outcome(
     tenant = _tenant(x_tenant_id)
     oid = payload.outcome_id or "out_" + uuid4().hex[:16]
     if sor_enabled():
-        persisted = await persist_outcome_record(tenant_id=tenant, payload=payload, outcome_id=oid)
+        try:
+            persisted = await persist_outcome_record(
+                tenant_id=tenant, payload=payload, outcome_id=oid
+            )
+        except ValueError as exc:
+            if str(exc) == "outcome_replay_scope_mismatch":
+                raise HTTPException(409, "idempotency_key_in_use") from None
+            if str(exc) == "outcome_replay_provenance_unavailable":
+                raise HTTPException(503, "authoritative replay provenance unavailable") from None
+            raise
         return {
             "accepted": True,
             "authoritative": True,
@@ -1300,8 +1314,9 @@ async def record_outcome(
             "tenant_id": tenant,
             "outcome_id": persisted["outcome_id"],
             "replayed": bool(persisted.get("replayed", False)),
-            "decision_id": payload.decision_id,
-            "success": payload.success,
+            "decision_id": persisted["outcome"]["decision_id"],
+            "success": persisted["outcome"]["success"],
+            "outcome": persisted["outcome"],
             "outbox": "decision_outbox_events",
         }
     return _mirror_ack(

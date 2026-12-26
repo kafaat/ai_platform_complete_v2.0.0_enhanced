@@ -40,6 +40,7 @@ from api.water_ledger_auto import (
     CALIBRATED_ANCHOR_NOTE,
     CALIBRATED_NOT_CHECKED_NOTE,
     DIRECTION_UNKNOWN_NOTE,
+    depth_within,
     ledger_notes_from_decision,
     run_closed_sql,
     start_not_checked,
@@ -285,9 +286,11 @@ def rain_reconcile_start(
 # (``plan_verified_chain_recompute``). It is replaced only when the evidence shows the reading
 # may not follow yesterday's water; the row then says so, with the value it had.
 
-#: ``calibrated_start:<mm>:<uncertainty mm>:<observation id>:<time of the reading>``. The id is the
-#: evidence the start rests on: two readings can have one instant (a correction, another probe). It
-#: is free text (v155), so it is percent-encoded: no ``:`` or ``;`` of its own reaches the note.
+#: ``calibrated_start:<mm>:<uncertainty mm>:<observation id>@<calibration id>:<time of the
+#: reading>``. The ids are the evidence the start rests on: two readings can have one instant (a
+#: correction, another probe), and two approved calibrations can cover one reading. They are free
+#: text, so they are percent-encoded: no ``:``, ``;`` or ``@`` of their own reaches the note. A
+#: note from before 2026-12-26 has no ``@<calibration id>``.
 CALIBRATED_START_NOTE = "calibrated_start"
 #: ``calibrated_sensor_not_used:<reason>[:<detail>][:<run>]`` on a day that could not anchor.
 CALIBRATED_NOT_USED_NOTE = "calibrated_sensor_not_used"
@@ -305,11 +308,15 @@ class MeasuredStart:
     uncertainty_mm: float
     observed_at: datetime
     observation_id: str
+    calibration_id: str = ""  # "": not recorded
 
     def note(self) -> str:
+        evidence = "@".join(
+            quote(i, safe="") for i in (self.observation_id, self.calibration_id) if i
+        )
         return (
             f"{CALIBRATED_START_NOTE}:{self.depletion_mm}:{self.uncertainty_mm}"
-            f":{quote(self.observation_id, safe='')}:{self.observed_at.isoformat()}"
+            f":{evidence}:{self.observed_at.isoformat()}"
         )
 
 
@@ -326,15 +333,20 @@ def measured_start(row) -> MeasuredStart | None:
         kind, _, rest = note.partition(":")
         if kind == CALIBRATED_START_NOTE:
             try:
-                mm, sigma, observation, at = rest.split(":", 3)
+                mm, sigma, evidence, at = rest.split(":", 3)
+                observation, _, calibration = evidence.partition("@")
                 start = MeasuredStart(
-                    float(mm), float(sigma), datetime.fromisoformat(at), unquote(observation)
+                    float(mm),
+                    float(sigma),
+                    datetime.fromisoformat(at),
+                    unquote(observation),
+                    unquote(calibration),
                 )
             except ValueError:
                 return None
             if (
-                math.isfinite(start.depletion_mm)
-                and math.isfinite(start.uncertainty_mm)
+                0 <= start.depletion_mm < math.inf
+                and 0 <= start.uncertainty_mm < math.inf
                 and start.observed_at.tzinfo is not None
                 and start.observation_id
                 and start.note() == note
@@ -396,14 +408,17 @@ def _rain_unknown(day_before) -> bool:
     return "precipitation_assumed_zero" in notes
 
 
-def _anchor_notes(start: MeasuredStart, day_before) -> list[str]:
+def _anchor_notes(start: MeasuredStart, day_before, taw_mm: float) -> list[str]:
     """The notes of a day anchored on ``start``, against the day before as it is stored now."""
     notes = [CALIBRATED_ANCHOR_NOTE, start.note()]
     if _rain_unknown(day_before):
         notes.append(CALIBRATED_RAIN_UNKNOWN_NOTE)
     if day_before is not None:
         gap = balance_disagreement(
-            _finite(day_before["depletion_mm"]), start.depletion_mm, start.uncertainty_mm
+            _finite(day_before["depletion_mm"]),
+            start.depletion_mm,
+            start.uncertainty_mm,
+            taw_mm=taw_mm,
         )
         if gap.get("disagrees"):
             notes.append(_DISAGREES_NOTE)
@@ -526,7 +541,7 @@ def rebuild_ledger_row(
         notes = [n for n in notes if not _is_anchor_note(n)]
         if anchor_withdrawn is None:
             start_depletion_mm = measured.depletion_mm
-            notes = [*_anchor_notes(measured, day_before), *unchecked, *notes]
+            notes = [*_anchor_notes(measured, day_before, taw_mm), *unchecked, *notes]
         else:
             notes.append(
                 _reason(CALIBRATED_WITHDRAWN_NOTE, measured.depletion_mm, anchor_withdrawn)
@@ -540,7 +555,7 @@ def rebuild_ledger_row(
     else:
         start = min(max(float(start_depletion_mm), 0.0), taw_mm)
     raw = start + float(row["etc_mm"]) - _effective_rain(rain) - float(row["irrigation_mm"])
-    depletion = round(min(max(raw, 0.0), taw_mm), 2)
+    depletion = depth_within(raw, taw_mm)
     if raw > taw_mm:
         notes.append("depletion_capped_at_taw")
     return {
@@ -961,8 +976,17 @@ SLOPE_RANGE = (0.1, 2.0)
 def _num(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
     return value if math.isfinite(value) else None
+
+
+def _depth_interval(record: dict) -> tuple[float, float] | None:
+    """A probe's declared interval must have a finite, nonnegative, nonzero thickness."""
+    start, end = _num(record.get("depth_from_cm")), _num(record.get("depth_to_cm"))
+    return (start, end) if start is not None and end is not None and 0 <= start < end else None
 
 
 def _when(value) -> datetime | None:
@@ -982,7 +1006,9 @@ def calibration_problem(record: dict) -> str | None:
         return "not_a_sensor_calibration"
     if record.get("status") != APPROVED:
         return "calibration_not_approved"
-    payload = record.get("payload") or {}
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        return "calibration_payload_invalid"
     if payload.get("unit") != "vwc_pct":
         return "calibration_unit_not_volumetric"
     slope, intercept = _num(payload.get("slope")), _num(payload.get("intercept"))
@@ -993,11 +1019,26 @@ def calibration_problem(record: dict) -> str | None:
     rmse = _num(payload.get("rmse_vwc_pct"))
     if rmse is None or rmse < 0:
         return "calibration_rmse_missing"
+    if rmse > 100:  # both sides of the error lie in 0..100 %, so no real error is larger
+        return "calibration_rmse_out_of_range"
     count = payload.get("sample_count")
     if isinstance(count, bool) or not isinstance(count, int) or count < MIN_REFERENCE_SAMPLES:
         return "calibration_reference_samples_insufficient"
-    if not payload.get("approved_by"):
+    if not isinstance(payload.get("approved_by"), str) or not payload["approved_by"].strip():
         return "calibration_approver_missing"
+    # The payload's own contract above. ``source_ids`` as one text would pass for every probe
+    # whose id is part of it.
+    if payload.get("reference_method") != "gravimetric_105C":
+        return "calibration_reference_method_invalid"
+    sources = payload.get("source_ids")
+    if (
+        not isinstance(sources, list)
+        or not sources
+        or any(not isinstance(source, str) or not source.strip() for source in sources)
+    ):
+        return "calibration_source_ids_invalid"
+    if _depth_interval(payload) is None:
+        return "calibration_depth_invalid"
     start, end = _when(payload.get("valid_from")), _when(payload.get("valid_until"))
     if start is None or end is None:
         return "calibration_validity_missing"
@@ -1031,8 +1072,13 @@ def select_calibration(reading: dict, records: list[dict]) -> tuple[dict | None,
     on the order the rows were read in.
     """
     observed = _when(reading.get("observed_at"))
-    if observed is None:
+    if observed is None or observed.tzinfo is None:
         return None, "reading_time_unknown"
+    reading_depth = _depth_interval(reading)
+    if reading_depth is None:
+        return None, "reading_depth_invalid"
+    if not isinstance(reading.get("source_id"), str) or not reading["source_id"].strip():
+        return None, "reading_source_unknown"
     covering = []
     reasons = set()
     for record in records:
@@ -1044,9 +1090,7 @@ def select_calibration(reading: dict, records: list[dict]) -> tuple[dict | None,
         if reading.get("source_id") not in (payload.get("source_ids") or []):
             reasons.add("calibration_other_sensor")
             continue
-        if _num(reading.get("depth_from_cm")) != _num(payload.get("depth_from_cm")) or _num(
-            reading.get("depth_to_cm")
-        ) != _num(payload.get("depth_to_cm")):
+        if reading_depth != _depth_interval(payload):
             reasons.add("calibration_other_depth")
             continue
         if not _when(payload["valid_from"]) <= observed <= _when(payload["valid_until"]):
@@ -1099,8 +1143,14 @@ def depletion_from_vwc(corrected_vwc_pct, *, field_capacity, wilting_point, taw_
     theta, rmse = _num(corrected_vwc_pct), _num(rmse_vwc_pct)
     if None in (fc, wp, taw, theta, rmse) or not 0 <= wp < fc <= 1 or taw <= 0:
         return {"available": False, "reason": "root_zone_hydraulics_unknown"}
+    if not 0 <= theta <= 100 or rmse < 0:
+        return {"available": False, "reason": "calibrated_reading_invalid"}
     span = fc - wp
     raw_dr = taw * (fc - theta / 100.0) / span
+    sigma = taw * (rmse / 100.0) / span
+    if not (math.isfinite(raw_dr) and math.isfinite(sigma)):
+        # An endless uncertainty would agree with every balance and never be read back.
+        return {"available": False, "reason": "calibrated_depletion_nonfinite"}
     notes = ["sensor_point_taken_as_root_zone_mean"]
     if raw_dr < 0:
         notes.append("reading_above_field_capacity")
@@ -1108,8 +1158,8 @@ def depletion_from_vwc(corrected_vwc_pct, *, field_capacity, wilting_point, taw_
         notes.append("reading_below_wilting_point")
     return {
         "available": True,
-        "depletion_mm": round(min(max(raw_dr, 0.0), taw), 2),
-        "uncertainty_mm": round(taw * (rmse / 100.0) / span, 2),
+        "depletion_mm": depth_within(raw_dr, taw),
+        "uncertainty_mm": round(sigma, 2),
         "notes": notes,
     }
 
@@ -1118,18 +1168,24 @@ def depletion_from_vwc(corrected_vwc_pct, *, field_capacity, wilting_point, taw_
 DRIFT_FLOOR_MM = 5.0
 
 
-def balance_disagreement(chain_mm, sensor_mm, sensor_uncertainty_mm) -> dict:
+def balance_disagreement(chain_mm, sensor_mm, sensor_uncertainty_mm, *, taw_mm) -> dict:
     """SM-08: does the carried balance disagree with the calibrated sensor beyond 2 sigma?
 
     A disagreement flags the probe (drift, salt, contact, displacement) or the balance (missed
     irrigation, rain) for a field check. It never changes the calibration: that needs new
     reference samples and a specialist's approval.
+
+    Both figures lie between 0 and ``taw_mm``. A limit that wide would call every pair of them
+    equal, so the probe is too coarse to say anything of the balance: nothing was compared.
     """
     chain, sensor, sigma = _num(chain_mm), _num(sensor_mm), _num(sensor_uncertainty_mm)
-    if chain is None or sensor is None or sigma is None:
+    taw = _num(taw_mm)
+    if None in (chain, sensor, sigma, taw) or min(chain, sensor, sigma) < 0:
         return {"compared": False}
-    gap = round(chain - sensor, 2)
-    limit = round(max(2.0 * sigma, DRIFT_FLOOR_MM), 2)
+    limit = max(2.0 * sigma, DRIFT_FLOOR_MM)
+    if not limit < taw:
+        return {"compared": False}
+    gap, limit = round(chain - sensor, 2), round(limit, 2)
     return {"compared": True, "gap_mm": gap, "limit_mm": limit, "disagrees": abs(gap) > limit}
 
 
@@ -1182,6 +1238,13 @@ def calibrated_prior_depletion(
     )
     if not dr["available"]:
         return None, {"used": False, "reason": dr["reason"]}
+    # A probe reaching below the roots measures soil the crop does not draw from: wetter as a rule,
+    # so the field would look less depleted than it is.
+    root_depth = _num(zone.get("root_depth_m"))
+    if root_depth is None or root_depth <= 0:
+        return None, {"used": False, "reason": "root_zone_depth_unknown"}
+    if _depth_interval(reading)[1] / 100.0 > root_depth:
+        return None, {"used": False, "reason": "reading_outside_root_zone"}
     return dr["depletion_mm"], {
         "used": True,
         "reason": why,
@@ -1553,11 +1616,29 @@ def _not_used(refusal: str, *, stated: bool = True, gone: Sequence[str] = ()) ->
     }
 
 
+def _calibration_gone(start: MeasuredStart, reading: dict | None, records: list) -> str | None:
+    """Why the calibration behind ``start`` no longer serves it, or ``None``.
+
+    It is asked of the calibration alone when the reading is not stored or was not read.
+    """
+    if start.calibration_id:
+        records = [r for r in records if r["calibration_id"] == start.calibration_id]
+    if reading is not None and "source_id" in reading:
+        record, refused = select_calibration(_numbers(reading), records)
+        return None if record else refused
+    if not start.calibration_id:
+        return None
+    return calibration_problem(records[0]) if records else "no_calibration"
+
+
 async def _start_refusal(conn, day, start: MeasuredStart, read=_read) -> Withdrawal:
     """Does the evidence stored now still let ``start`` begin the day?
 
-    Refused now (superseded, or a later stop) is withdrawn. A reading no longer stored at all is
-    not evidence against it. One that cannot be read is still compared with the last stop.
+    Refused now (superseded, a later stop, its calibration not approved any more) is withdrawn.
+    Another calibration that covers the reading does not answer for the one the start was made
+    with: it gives another start. A start that does not name its calibration asks for any.
+    A reading no longer stored at all is not evidence against it. One that cannot be read is still
+    compared with the last stop.
     A reason found holds whatever was not read; without one, ``unread`` says none can be ruled out.
     """
     window, _water = await _anchor_window(conn, day, read)
@@ -1570,6 +1651,12 @@ async def _start_refusal(conn, day, start: MeasuredStart, read=_read) -> Withdra
         )
         why = refused if refused != "no_sensor_reading" else None
         not_read = not_read or (reading or {}).get("unread", False)
+        if not why:
+            rows = await read(conn, "fetch", SENSOR_CALIBRATIONS_SQL, *day[:2], PRODUCT_TYPE)
+            if rows is _UNREAD:
+                not_read = True
+            else:
+                why = _calibration_gone(start, reading, _calibrations(rows))
     return Withdrawal(why, window.unbooked, not_read)
 
 
@@ -1640,6 +1727,24 @@ async def _start_kept(conn, day, failure: str) -> tuple[float | None, dict]:
     }
 
 
+def _calibrations(rows) -> list[dict]:
+    return [
+        {
+            **dict(r),
+            "payload": json.loads(r["payload"]) if isinstance(r["payload"], str) else r["payload"],
+        }
+        for r in rows
+    ]
+
+
+def _numbers(reading: dict) -> dict:
+    """The stored reading with its numeric columns as floats."""
+    return reading | {
+        key: float(reading[key]) if reading[key] is not None else None
+        for key in ("value", "depth_from_cm", "depth_to_cm")
+    }
+
+
 async def _calibrated_sensor_prior(conn, day, zone):
     rows = await conn.fetch(SENSOR_CALIBRATIONS_SQL, *day[:2], PRODUCT_TYPE)
     if not rows:
@@ -1653,26 +1758,15 @@ async def _calibrated_sensor_prior(conn, day, zone):
     reading, why_not = await _sensor_reading(conn, day, window)
     if reading is None:
         return _not_used(why_not)
-    records = [
-        {
-            **dict(r),
-            "payload": json.loads(r["payload"]) if isinstance(r["payload"], str) else r["payload"],
-        }
-        for r in rows
-    ]
-    reading["value"] = float(reading["value"]) if reading["value"] is not None else None
-    for key in ("depth_from_cm", "depth_to_cm"):
-        reading[key] = float(reading[key]) if reading[key] is not None else None
-    for record in records:
-        payload = record["payload"]
-        for key in ("depth_from_cm", "depth_to_cm"):
-            if isinstance(payload.get(key), (int, float)) and not isinstance(payload[key], bool):
-                payload[key] = float(payload[key])
-    prior, trace = calibrated_prior_depletion(reading, records, zone)
+    prior, trace = calibrated_prior_depletion(_numbers(reading), _calibrations(rows), zone)
     if prior is None:
         return _not_used(trace["reason"])
     start = MeasuredStart(
-        prior, trace["uncertainty_mm"], reading["observed_at"], reading["observation_id"]
+        prior,
+        trace["uncertainty_mm"],
+        reading["observed_at"],
+        reading["observation_id"],
+        trace["calibration_id"],
     )
     trace["day_notes"] = [start.note()]
     if _rain_unknown(water):

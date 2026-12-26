@@ -34,8 +34,8 @@ def _qualified(
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for p in points:
-        if not isinstance(p, dict):
-            continue
+        if not isinstance(p, dict) or p.get("quality_gate_passed") is False:
+            continue  # راستر يعرضها للتشخيص فقط
         mean, cloud = p.get("mean"), p.get("cloud_pct")
         if isinstance(mean, bool) or isinstance(cloud, bool):
             continue

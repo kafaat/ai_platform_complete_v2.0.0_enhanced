@@ -128,6 +128,8 @@ def layer(tmp_path):
             "cog_url": (tmp_path / "field.tif").as_uri(),
             "scene_id": "S2_scene",
             "valid_pixel_ratio": 0.75,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
+            "cloud_pct": 0.0,
             "coverage_ratio": 1.0,
             "asset_status": "ready",
             "algorithm_version": "test-version",

@@ -29,6 +29,8 @@ def observation(day):
         index="ndvi",
         real_data=True,
         valid_pixel_ratio=0.7,
+        field_coverage={"valid_pixel_ratio": 1.0},
+        cloud_pct=0.0,
         stats={"mean": 0.3},
         coverage_ratio=1.0,
     )
@@ -75,6 +77,8 @@ def layer(**values):
             cog_url="file:///f.tif",
             asset_status="ready",
             valid_pixel_ratio=0.75,
+            field_coverage={"valid_pixel_ratio": 1.0},
+            cloud_pct=0.0,
         )
         | values
     )
@@ -365,3 +369,33 @@ def test_a_grid_that_cannot_be_decoded_is_told_to_who_asked(monkeypatch, tmp_pat
     assert read(source, "ndvi", "latest", 16, runtime.object_store) is None
     with pytest.raises(layer_lookup.CogReadFailure, match=type(trouble).__name__):
         read(source | {"_report_cog_io_failure": True}, "ndvi", "latest", 16, runtime.object_store)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("common_mask", [False, True])
+async def test_a_refused_image_is_shown_in_the_series_and_bends_no_trend(
+    local, monkeypatch, tmp_path, common_mask
+):
+    """Three images: the newest has cloud that no mask took out."""
+    values = {"2026-01-10": 0.4, "2026-02-10": 0.4, "2026-03-10": 0.05}
+    for day, value in values.items():
+        files._write(tmp_path / f"{day}.tif", value)
+        seen = layer(
+            acquisition_date=day,
+            scene_id=day,
+            cog_url=(tmp_path / f"{day}.tif").as_uri(),
+            geometry_revision=1,
+            cloud_pct=0.0 if value > 0.1 else 20.0,
+        )
+        monkeypatch.setitem(fields._layers, day, seen)
+    monkeypatch.setitem(fields._field_layers, "f", list(values))
+    series = await fields.field_timeseries(
+        "f", index="ndvi", dates="", grid=16, common_mask=common_mask, min_common_coverage=0.5
+    )
+    assert [p["mean"] for p in series["points"]] == [pytest.approx(v) for v in values.values()]
+    assert [p.get("quality_gate_passed") for p in series["points"]] == [None, None, False]
+    assert series["points"][2]["quality_gate_reasons"] == ["cloud_not_accounted_for"]
+    assert [row["mean"] for row in series["monthly_composite"]] == [pytest.approx(0.4)] * 2
+    assert series["trend"]["direction"] == "stable"
+    if common_mask:
+        assert series["common_mask"]["scenes"][2]["reason"] == "quality_gate_refused"

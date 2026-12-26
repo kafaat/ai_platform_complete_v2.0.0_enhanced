@@ -9,7 +9,7 @@
   • الحاجة الزراعيّة الحقيقيّة ليست «مخزون عامّ» بل **نَسَب per حقل+موسم**: أيّ
     مدخل طُبّق على أيّ حقل/موسم → كلفته → ناتج الحصاد. هذا **يركّب القائم**:
       - `activities` (v35): يسجّل بذر/تسميد/رشّ/حصاد بتفاصيل JSONB ✓
-      - `recommendation_outcomes` (v49): ناتج الحصاد الفعلي (t/ha) ✓
+      - `seasons` + `harvest_lots` (v331/v333): الحصاد المُصالح بوزن فعلي ومساحة مثبتة ✓
       - أحداث FERTILIZER_APPLIED/PESTICIDE_APPLIED/HARVEST ✓
   • المخزون نفسه (كمّيّات/موردون/شراء) يبقى في **ERPNext** — هذا يجمع النَسَب
     والاقتصاد per حقل، لا يستبدل الـERP.
@@ -108,6 +108,7 @@ def build_input_ledger(
     area_ha: float | None = None,
     harvest_yield_t_ha: float | None = None,
     currency: str = "YER",
+    harvest_quantity_t: float | None = None,
 ) -> dict:
     """يبني دفتر المدخلات (بذرة→حصاد) + الاقتصاد per حقل/موسم — حتميّ صادق.
 
@@ -152,7 +153,10 @@ def build_input_ledger(
     # الاقتصاد — متاح فقط بشروطه الصادقة.
     cost_per_ha = round(total_cost / area_ha, 2) if area_ha and area_ha > 0 else None
     cost_per_ton = None
-    if area_ha and area_ha > 0 and harvest_yield_t_ha and harvest_yield_t_ha > 0:
+    if harvest_quantity_t is not None and harvest_quantity_t > 0:
+        # A partial harvest is measured by weighed mass, not field area × yield/harvested area.
+        cost_per_ton = round(total_cost / harvest_quantity_t, 2)
+    elif area_ha and area_ha > 0 and harvest_yield_t_ha and harvest_yield_t_ha > 0:
         # كلفة/طنّ من القيم الخام (لا من cost_per_ha المقرّب) — تفادي تراكم التقريب.
         cost_per_ton = round(total_cost / (area_ha * harvest_yield_t_ha), 2)
 
@@ -167,7 +171,9 @@ def build_input_ledger(
     if not has_seed:
         gaps.append("لا عمليّة بذر مسجّلة — النَسَب يبدأ ناقصاً")
     if not has_harvest:
-        gaps.append("لا حصاد بعد — كلفة/طنّ غير متاحة")
+        gaps.append(
+            "لا حصاد موزون مُصالَح متاح لك لهذا الموسم في مزرعة الحقل الحاليّة — كلفة/طنّ غير متاحة"
+        )
     if area_ha is None or area_ha <= 0:
         gaps.append("مساحة الحقل مجهولة — كلفة/هكتار غير متاحة")
     if cost_coverage < 1.0:

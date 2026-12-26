@@ -32,6 +32,8 @@ async def test_bundle_reports_consistent_single_scene(monkeypatch, valid_ratio):
             "date": "2026-07-10",
             "stats": {"mean": 0.0},
             "valid_pixel_ratio": valid_ratio,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
+            "cloud_pct": 0.0,
         }
         payload["indicator_product"] = from_grid_response(payload)
         return payload
@@ -59,6 +61,43 @@ async def test_bundle_reports_consistent_single_scene(monkeypatch, valid_ratio):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("mask", "given"), [(None, False), ("sentinel2_scl/1", True)])
+async def test_bundle_leaves_out_an_image_whose_cloud_no_mask_took_out(monkeypatch, mask, given):
+    async def allow_field(field_id: str, **kwargs):
+        return None
+
+    async def resolve(field_id: str, index: str, date: str, *, confirmed: bool):
+        return {"field_id": field_id, "scene_id": "scene-1", "acquisition_date": "2026-07-10"}
+
+    def grid(layer, index, date, size):
+        payload = {
+            "field_id": layer["field_id"],
+            "index": index,
+            "real_data": True,
+            "date": "2026-07-10",
+            "stats": {"mean": 0.7},
+            "valid_pixel_ratio": 1.0,
+            "cloud_pct": 60.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
+            "provenance": {"scene_id": "scene-1", "qa_mask_version": mask},
+        }
+        payload["indicator_product"] = from_grid_response(payload)
+        return payload
+
+    monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
+    monkeypatch.setattr(fields, "_require_field_tenant", allow_field)
+    monkeypatch.setattr(fields, "_resolve_field_layer", resolve)
+    monkeypatch.setattr(fields, "_grid_from_cog", grid)
+
+    result = await fields.field_indicator_observation_bundle(
+        "field-1", indices="ndvi", date="latest", grid=16, x_agent_token="token"
+    )
+
+    assert set(result["observations"]) == ({"ndvi"} if given else set())
+    assert result["unavailable"] == ({} if given else {"ndvi": "product_quality_unavailable"})
+
+
+@pytest.mark.asyncio
 async def test_bundle_marks_mixed_scenes(monkeypatch):
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
 
@@ -74,6 +113,9 @@ async def test_bundle_marks_mixed_scenes(monkeypatch):
             "real_data": True,
             "date": layer["acquisition_date"],
             "stats": {"mean": 0.5},
+            "cloud_pct": 0.0,
+            "valid_pixel_ratio": 1.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
             "indicator_product": {
                 "quality_gate_passed": True,
                 "valid_pixel_ratio": 1.0,
@@ -105,7 +147,12 @@ async def test_field_indices_reports_spacing_only_when_observed_products_agree(
     from routers import observability
 
     async def resolve(field_id, index, date, **kwargs):
-        return {"index": index}
+        return {
+            "index": index,
+            "cloud_pct": 0.0,
+            "valid_pixel_ratio": 1.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
+        }
 
     def grid(layer, index, date, size, object_store):
         spacing = dict(zip(["ndvi", "ndmi"], spacings, strict=True))[index]
@@ -151,6 +198,8 @@ CLEAR = {
     "mean": 0.62,
     "quality_score": 0.95,
     "cloud_pct": 5.0,
+    "qa_mask_version": "sentinel2_scl/1",
+    "valid_pixel_ratio": 0.7,
     "field_coverage": {"valid_pixel_ratio": 0.97},
 }
 
@@ -172,7 +221,7 @@ async def test_low_field_coverage_mean_is_withheld(monkeypatch):
     sparse = {**CLEAR, "field_coverage": {"valid_pixel_ratio": 0.05}}
     result = await _indices_with_layers(monkeypatch, {"ndvi": CLEAR, "ndmi": sparse})
     assert result["ndvi"] == 0.62 and result["ndmi"] is None
-    assert result["evidence"]["ndmi"]["reasons"] == ["field_coverage_below_minimum"]
+    assert result["evidence"]["ndmi"]["reasons"] == ["valid_pixel_share_below_minimum"]
     assert result["evidence_sufficient"] is False
     assert result["field_valid_pixel_ratio"] == 0.97
 
@@ -187,3 +236,35 @@ async def test_clear_values_are_served_with_sufficient_evidence(monkeypatch):
     assert result["evidence_insufficient_reasons"] == []
     assert "withheld_values" not in result
     assert result["real_data"] is True and result["note"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({}, None),
+        ({"cloud_pct": 0.0, "qa_mask_version": None}, None),
+        ({"qa_mask_version": None}, "cloud_not_accounted_for"),
+        ({"cloud_pct": None, "qa_mask_version": None}, "cloud_not_accounted_for"),
+        ({"field_coverage": None}, None),
+        ({"field_coverage": None, "valid_pixel_ratio": 0.59}, "valid_pixel_share_below_minimum"),
+        ({"field_coverage": {"valid_pixel_ratio": 0.6}}, None),
+        ({"field_coverage": {"valid_pixel_ratio": "x"}}, "valid_pixel_share_not_measured"),
+        ({"field_coverage": "x"}, "valid_pixel_share_not_measured"),
+        ({"valid_pixel_ratio": None}, "valid_pixel_share_not_measured"),
+        ({"valid_pixel_ratio": 0.0}, "valid_pixel_share_below_minimum"),
+    ],
+)
+async def test_field_means_follow_the_rule_of_every_other_reader(monkeypatch, change, reason):
+    result = await _indices_with_layers(monkeypatch, {"ndvi": CLEAR | change, "ndmi": CLEAR})
+    assert result["ndmi"] == 0.62
+    assert result["ndvi"] == (None if reason else 0.62)
+    assert result["evidence"]["ndvi"]["reasons"] == ([reason] if reason else [])
+
+
+def test_radar_needs_no_cloud_mask():
+    from raster_indices_evidence import assess_layer
+
+    seen = CLEAR | {"cloud_pct": None, "qa_mask_version": None}
+    assert assess_layer(seen | {"index": "rvi"})["sufficient"] is True
+    assert assess_layer(seen | {"index": "ndvi"})["sufficient"] is False

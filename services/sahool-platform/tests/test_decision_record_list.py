@@ -13,15 +13,21 @@ Postgres — كـdecision_dispatch). يغطّي ما يُختبَر وحدويّ
 import api.main  # noqa: F401 — تهيئة api.main قبل استيراد الموجِّه
 import pytest
 from api.routers.decision_record import _group_outcomes_by_decision
+from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.unit
 
 
 def test_list_endpoints_wired():
     """نقطتا القراءة مُضمَّنتان في التطبيق بفعلها الصحيح (GET)."""
-    routes = {(r.path, m) for r in api.main.app.routes for m in getattr(r, "methods", set())}
-    assert ("/api/v1/decision/records", "GET") in routes
-    assert ("/api/v1/field/{field_id}/lineage", "GET") in routes
+    # New FastAPI versions hold included routers lazily in app.routes.
+    # The public OpenAPI contract and real ASGI dispatch prove registration.
+    paths = api.main.app.openapi()["paths"]
+    assert "get" in paths["/api/v1/decision/records"]
+    assert "get" in paths["/api/v1/field/{field_id}/lineage"]
+    client = TestClient(api.main.app)
+    assert client.get("/api/v1/decision/records").status_code == 401
+    assert client.get("/api/v1/field/f1/lineage").status_code == 401
 
 
 def _orow(outcome_id, decision_id):

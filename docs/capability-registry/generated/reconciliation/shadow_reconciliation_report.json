@@ -139,14 +139,6 @@
       "ratchet_identity": "IRR-007:declared_above_evidence:evidence-maturity"
     },
     {
-      "assessed_maturity": 1,
-      "capability_id": "IRR-008",
-      "declared_maturity": 3,
-      "finding_id": "IRR-008:declared_above_evidence",
-      "kind": "declared_above_evidence",
-      "ratchet_identity": "IRR-008:declared_above_evidence:evidence-maturity"
-    },
-    {
       "assessed_maturity": 3,
       "capability_id": "OPS-003",
       "declared_maturity": 2,
@@ -371,9 +363,9 @@
     "baseline_source": "docs/capability-registry/reconciliation_drift_baseline.json",
     "classes": {
       "evidence_maturity": {
-        "baseline_count": 39,
+        "baseline_count": 38,
         "new": [],
-        "observed_count": 39,
+        "observed_count": 38,
         "stale": []
       },
       "registry_reconciliation": {

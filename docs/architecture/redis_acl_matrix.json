@@ -1380,9 +1380,9 @@
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 928,
-              "needle": "self._c.lrange(key, -limit, -1)",
-              "why": "LRANGE (the tenant's own audit list)"
+              "line": 942,
+              "needle": "self._c.lrange(key, end - _AUDIT_PAGE + 1, end)",
+              "why": "LRANGE (the tenant's own audit list, newest first, one page per reply)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",

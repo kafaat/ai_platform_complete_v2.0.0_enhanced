@@ -11,8 +11,16 @@ def test_asyncpg_dependency_present():
 def test_field_create_projection_best_effort():
     fields = ROOT / "services" / "sahool-platform" / "api" / "routers" / "fields.py"
     text = fields.read_text(encoding="utf-8")
-    assert "projection must not break field create" in text
-    assert "asyncpg.UndefinedColumnError" in text
+    # The projection runs behind its own savepoint, and any fault of it (a missing column too) is
+    # caught there. Looked for in that block: the same words elsewhere in the file prove nothing.
+    block, handler, _ = text.partition("# noqa: BLE001 — projection must not break field create")
+    assert handler
+    block = block[block.rindex("from api.field_state_projection import recompute_field_state") :]
+    savepoint, call = (
+        block.index("async with conn.transaction():"),
+        block.index("recompute_field_state(conn"),
+    )
+    assert savepoint < call < block.rindex("except Exception as fs_err:")
 
 
 def test_v104_field_create_contract_migration_in_manifest():

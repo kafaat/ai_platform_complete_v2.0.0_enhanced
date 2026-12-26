@@ -1351,3 +1351,69 @@ def test_ci_runs_this_file_with_the_switch_where_redis_server_is_installed():
                 assert "if" not in step and not step.get("continue-on-error"), step.get("name")
                 switched.append(run)
     assert any('-m "unit and not tree_writer"' in run for run in switched), switched
+
+
+@pytest.mark.parametrize("kind", REDIS_KINDS)
+def test_the_newest_records_are_read_in_pages(request, kind, monkeypatch):
+    """ADR-0054 item 10: no reply holds more than a page of records."""
+    client = _client(request, kind)
+    store = S.RedisAuditStore(client, max_records=300)
+    ticks = iter(range(1000, 2000))  # the two lists in one known order
+    monkeypatch.setattr(S, "_now", lambda: next(ticks))
+    for seq in range(150):
+        store.append(_rec("tenant-a", seq))
+        store.append({**_decision("tenant-a", f"apr-{seq}"), "seq": 150 + seq})
+    store.append(_rec("tenant-b", 999))
+    lrange, sizes = client.lrange, []
+
+    def measured(key, start, end):
+        reply = lrange(key, start, end)
+        sizes.append(len(reply))
+        return reply
+
+    monkeypatch.setattr(client, "lrange", measured)
+    newest = [n for seq in range(150) for n in (seq, 150 + seq)]
+    for limit in (1, 63, 64, 65, 127, 170, 300, 1000):
+        assert _seqs(store.recent(limit, tenant_id="tenant-a")) == newest[-limit:], limit
+    assert max(sizes) == S._AUDIT_PAGE
+
+
+@pytest.mark.parametrize("written", [1, 63, 64, 200])
+def test_records_written_during_a_read_neither_repeat_nor_hide_any(monkeypatch, written):
+    client = RedisTxnDouble()
+    store = S.RedisAuditStore(client, max_records=1000)
+    for seq in range(150):
+        store.append(_rec("tenant-a", seq))
+    lrange, pages = client.lrange, []
+
+    def interrupted(key, start, end):
+        reply = lrange(key, start, end)
+        if key == S.audit_key("tenant-a"):
+            pages.append(key)
+            if len(pages) <= 2:  # another process appends after each of the first two pages
+                for n in range(written):
+                    row = {"seq": 1000 + n, "audit_id": f"other-{len(pages)}-{n}"}
+                    client.rpush(key, json.dumps({**row, "recorded_at": 1e12}))
+        return reply
+
+    monkeypatch.setattr(client, "lrange", interrupted)
+    assert _seqs(store.recent(140, tenant_id="tenant-a")) == list(range(10, 150))
+
+
+def test_a_list_cut_short_during_a_read_gives_what_was_read(monkeypatch):
+    """The bound drops the oldest records first: what is gone is older than all that was read."""
+    client = RedisTxnDouble()
+    store = S.RedisAuditStore(client, max_records=300)
+    for seq in range(150):
+        store.append(_rec("tenant-a", seq))
+    key = S.audit_key("tenant-a")
+    lrange, cuts = client.lrange, iter([100])
+
+    def cut(name, start, end):
+        reply = lrange(name, start, end)
+        if name == key and (oldest := next(cuts, 0)):
+            client.ltrim(key, oldest, -1)
+        return reply
+
+    monkeypatch.setattr(client, "lrange", cut)
+    assert _seqs(store.recent(140, tenant_id="tenant-a")) == list(range(86, 150))

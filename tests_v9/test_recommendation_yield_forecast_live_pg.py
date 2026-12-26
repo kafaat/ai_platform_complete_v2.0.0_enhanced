@@ -32,10 +32,21 @@ def test_forecast_issuance_through_weighed_harvest_and_evaluation(monkeypatch, t
     monkeypatch.setenv("SAHOOL_TENANT_DATA_ROOT", str(tmp_path))
     monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", "platform_sor")
     monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "false")
-    asyncio.run(_scenario(asyncpg, monkeypatch))
+    asyncio.run(_scenario(asyncpg, monkeypatch, _exercise))
 
 
-async def _scenario(asyncpg, monkeypatch):
+def test_the_guarded_routes_ask_the_owners_and_never_fall_back(monkeypatch, tmp_path):
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("needs migrated TEST_DATABASE_URL")
+    asyncpg = pytest.importorskip("asyncpg")
+    platform = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
+    if str(platform) not in sys.path:
+        sys.path.insert(0, str(platform))
+    monkeypatch.setenv("SAHOOL_TENANT_DATA_ROOT", str(tmp_path))
+    asyncio.run(_scenario(asyncpg, monkeypatch, _guarded))
+
+
+async def _scenario(asyncpg, monkeypatch, exercise):
     conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
     transaction = conn.transaction()
     try:
@@ -53,10 +64,100 @@ async def _scenario(asyncpg, monkeypatch):
             )
         tenant = str(uuid4())
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
-        await _exercise(conn, tenant, monkeypatch, asyncpg)
+        await exercise(conn, tenant, monkeypatch, asyncpg)
     finally:
         await transaction.rollback()
         await conn.close()
+
+
+async def _guarded(conn, tenant, monkeypatch, asyncpg):
+    """The flag on, both routes, the real tenant connection and the real composer."""
+    from api import platform_runtime
+    from api.routers import internal_service
+    from api.routers import recommendations as rec
+    from core.canonical_field_state import compose_canonical_field_state
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from shared.ai.recommendation_runtime import flags
+    from shared.ai.recommendation_runtime.recommendation_runtime_pipeline import (
+        RecommendationRuntimePipeline,
+    )
+
+    actor = UserSchema(str(uuid4()), tenant, UserRole.OWNER, "owner")
+    farm, field = uuid4().hex, uuid4().hex
+    await conn.execute(
+        "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2::uuid,'guarded')", farm, tenant
+    )
+    await conn.execute(
+        """INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha,crop,lat,lon)
+           VALUES ($1,$2::uuid,$3,'guarded field',2,'wheat',15.3,44.2)""",
+        field,
+        tenant,
+        farm,
+    )
+
+    def legacy(_request):
+        pytest.fail("the legacy engine answered a guarded request")
+
+    monkeypatch.setattr(flags, "ENABLE_RUNTIME_PIPELINE_CONSUMER", True)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", LiveConnection(conn))
+    monkeypatch.setattr(rec, "handle_recommendation_request", legacy)
+    app = FastAPI()
+    app.include_router(rec.router)
+    for route in rec.router.routes:
+        for dep in route.dependant.dependencies:
+            if dep.name == "user":
+                app.dependency_overrides[dep.call] = lambda: actor
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def ask(code, status):
+            body = {"field_id": field, "farm_id": farm, "crop": "wheat"}
+            direct = {**body, "tenant_id": tenant, "validation": {"quality_grade": "READY"}}
+            for path, sent in (("/for-field", body), ("", direct)):
+                answer = await client.post("/api/v1/recommendations" + path, json=sent)
+                told = answer.json()
+                assert answer.status_code == code, answer.text
+                assert told["runtime_pipeline"]["status"] == status
+                assert "recommendation" not in told and "delivered" not in told
+            return told["runtime_pipeline"] | {"detail": told["detail"]}
+
+        # A field nobody has measured yet, read by the real composer.
+        assert (await ask(422, "blocked_ineligible_field_state"))["reasons"]
+
+        # What the person can put right themselves is said as it is, not as an outage.
+        await conn.execute("UPDATE fields SET lat=NULL, lon=NULL WHERE field_id=$1", field)
+        unplaced = await ask(422, "blocked_field_state_refused")
+        assert "إحداثيّات" in unplaced["detail"] and unplaced["events_published"] == 0
+
+        async def qualified(live, *, tenant_id, field_id):
+            assert (tenant_id, field_id) == (tenant, field)
+            assert await live.fetchval("SELECT name FROM fields WHERE field_id=$1", field)
+            product = {"tenant_id": tenant, "field_id": field, "season_id": "s"}
+            return compose_canonical_field_state(
+                field_id=field,
+                season_id="s",
+                as_of_time=datetime.now(UTC).isoformat(),
+                weather={
+                    "schema_version": "canonical_weather_state.v1",
+                    "quality_status": "validated",
+                },
+                water={
+                    "schema_version": "canonical_water_state.v1",
+                    "quality_status": "verified",
+                    **product,
+                },
+                soil={"schema_version": "canonical_soil_state.v1", "quality_status": "verified"},
+            ).to_dict()
+
+        monkeypatch.setattr(internal_service, "_compose_canonical", qualified)
+        await ask(501, "refused_canonical_state_not_passed_to_engine")
+        monkeypatch.setattr(
+            RecommendationRuntimePipeline, "execute", AsyncMock(side_effect=RuntimeError("down"))
+        )
+        assert (await ask(503, "guarded_runtime_failed"))["event_delivery"] == "unknown"
 
 
 async def _exercise(conn, tenant, monkeypatch, asyncpg):

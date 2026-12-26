@@ -114,6 +114,16 @@ describe('AnalyzeCabin common-mask trend', () => {
     expect(screen.queryByText(/خطّيّة/)).not.toBeInTheDocument();
   });
 
+  it('leaves an image that was not approved out of the per-scene means', () => {
+    st.ts = {
+      available: true,
+      points: [...points, { datetime: '2026-04-10', mean: 0.21, quality_gate_passed: false }],
+      common_mask: { status: 'unavailable', reason: 'no_grid' },
+    };
+    render(<AnalyzeCabin />);
+    expect(plotted()).toEqual([0.43, 0.57]);
+  });
+
   it('declares insufficient common coverage instead of a direction', () => {
     st.ts = {
       available: true, points,

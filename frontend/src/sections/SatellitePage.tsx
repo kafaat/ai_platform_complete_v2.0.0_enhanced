@@ -43,6 +43,7 @@ import { toastStore } from '../services/websocket';
 import { useScoutingPins, useCreateScoutingPin, useCropScoutingIssues } from '../hooks/useScouting';
 import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { acquisitionUtcDay } from '../lib/dates';
+import { changesBetweenApproved, isApproved } from '../lib/imageApproval';
 import { useLocation } from 'react-router';
 import UnreadableImages from '../components/UnreadableImages';
 
@@ -254,17 +255,19 @@ export default function SatellitePage() {
     [rasterPoints],
   );
 
-  // كشف التغيّر بين تاريخين (real grids only). الافتراض: الأقدم ↔ الأحدث.
-  const [dateA, setDateA] = useState('');
-  const [dateB, setDateB] = useState('');
-  useEffect(() => {
-    if (availableDates.length >= 2) {
-      setDateA((prev) => (prev && availableDates.includes(prev) ? prev : availableDates[0]));
-      setDateB((prev) =>
-        prev && availableDates.includes(prev) ? prev : availableDates[availableDates.length - 1],
-      );
-    }
-  }, [availableDates]);
+  // كشف التغيّر بين تاريخين معتمَدَين (real grids only). الافتراض: الأقدم ↔ الأحدث.
+  // raster-service لا تقارن صورةً رفضت اعتمادها، فلا يُعرَض تاريخها للاختيار.
+  const comparableDates = useMemo(() => {
+    const refused = new Set(rasterPoints.filter(p => !isApproved(p)).map(p => acquisitionUtcDay(p.datetime)));
+    return availableDates.filter(day => !refused.has(day));
+  }, [availableDates, rasterPoints]);
+  // اختيار المستخدم يبقى محفوظاً ريثما تُحمَّل سلسلةٌ أخرى، ويُستعمَل ما دام تاريخه معروضاً.
+  const [chosenA, setDateA] = useState('');
+  const [chosenB, setDateB] = useState('');
+  const comparable = (chosen: string, otherwise: number) =>
+    comparableDates.length < 2 ? '' : comparableDates.includes(chosen) ? chosen : comparableDates[otherwise];
+  const dateA = comparable(chosenA, 0);
+  const dateB = comparable(chosenB, comparableDates.length - 1);
   const { data: change, isLoading: changeLoading, isError: changeError } =
     useFieldChange(fieldId, gridIndex, dateA, dateB, { enabled: !!dateA && !!dateB && dateA !== dateB });
 
@@ -294,6 +297,7 @@ export default function SatellitePage() {
         date,
         value: p.mean,
         cloud: p.cloudy_pct ?? null,
+        diagnosticOnly: !isApproved(p),
         thumbUrl: rec?.thumbnail_url ?? null,
         thumbProduct: rec?.thumbnail_url ? (rec.thumbnail_index ?? null) : null,
         acquisitionDatetime: rec?.acquisition_datetime ?? null,
@@ -313,22 +317,13 @@ export default function SatellitePage() {
       }
     }
     base.sort((a, b) => a.date.localeCompare(b.date));
-    // فرق المؤشّر عن التاريخ الأسبق (ترتيب زمنيّ تصاعديّ).
-    const chron = base.filter((p) => p.date);
-    const deltaByDate = new Map<string, number>();
-    for (let i = 1; i < chron.length; i++) {
-      const cur = chron[i];
-      const prev = chron[i - 1];
-      if (cur?.date && typeof cur.value === 'number' && Number.isFinite(cur.value)
-        && typeof prev?.value === 'number' && Number.isFinite(prev.value)) {
-        deltaByDate.set(cur.date, cur.value - prev.value);
-      }
-    }
-    return base.map((p) => ({
-      ...p,
-      delta: p.date && deltaByDate.has(p.date) ? (deltaByDate.get(p.date) as number) : null,
-    }));
+    // فرق المؤشّر عن التاريخ المعتمد الأسبق (ترتيب زمنيّ تصاعديّ).
+    const changes = changesBetweenApproved(base);
+    return base.map((p) => ({ ...p, delta: changes.get(p.date) ?? null }));
   }, [rasterPoints, timelineByDay, ts, gridIndex]);
+
+  // خطّ السلسلة يصل القياسات المعتمَدة وحدها؛ والمرفوضة تبقى في الشريط موسومة «للعرض فقط».
+  const approvedPoints = useMemo(() => stripPoints.filter((p) => !p.diagnosticOnly), [stripPoints]);
 
   // هل يوفّر المصدر نسبة غيوم؟ (raster نعم، vegetation لا) — يضبط إتاحة المُبدِّل.
   const hasCloudData = stripPoints.some((p) => typeof p.cloud === 'number');
@@ -771,9 +766,9 @@ export default function SatellitePage() {
               <span className="text-[10px] text-sahool-muted mr-auto">{gridIndex.toUpperCase()}</span>
             </div>
 
-            {availableDates.length < 2 ? (
+            {comparableDates.length < 2 ? (
               <p className="text-[11px] text-sahool-muted py-2">
-                يلزم تاريخان مُعالَجان على الأقلّ لكشف التغيّر. شغّل «تحليل الآن» على تواريخ متعدّدة.
+                يلزم تاريخان معتمَدان على الأقلّ لكشف التغيّر. شغّل «تحليل الآن» على تواريخ متعدّدة.
               </p>
             ) : (
               <>
@@ -783,7 +778,7 @@ export default function SatellitePage() {
                     <select value={dateA} onChange={(e)=>setDateA(e.target.value)}
                       className="w-full px-2 py-1.5 rounded-lg text-[11px]"
                       style={{ background:'rgb(var(--sahool-surface-2))', border:'1px solid rgb(var(--sahool-border))', color:'rgb(var(--sahool-text))' }}>
-                      {availableDates.map((d)=><option key={d} value={d}>{d}</option>)}
+                      {comparableDates.map((d)=><option key={d} value={d}>{d}</option>)}
                     </select>
                   </label>
                   <label className="block">
@@ -791,7 +786,7 @@ export default function SatellitePage() {
                     <select value={dateB} onChange={(e)=>setDateB(e.target.value)}
                       className="w-full px-2 py-1.5 rounded-lg text-[11px]"
                       style={{ background:'rgb(var(--sahool-surface-2))', border:'1px solid rgb(var(--sahool-border))', color:'rgb(var(--sahool-text))' }}>
-                      {availableDates.map((d)=><option key={d} value={d}>{d}</option>)}
+                      {comparableDates.map((d)=><option key={d} value={d}>{d}</option>)}
                     </select>
                   </label>
                 </div>
@@ -864,15 +859,19 @@ export default function SatellitePage() {
               متوسّطات COG حقيقيّة
             </span>
           )}
-          <span className="text-[10px] text-sahool-muted mr-auto">{stripPoints.length} اكتساب</span>
+          <span className="text-[10px] text-sahool-muted mr-auto">
+            {approvedPoints.length} اكتساب
+            {approvedPoints.length < stripPoints.length
+              && ` · ${stripPoints.length - approvedPoints.length} للعرض فقط في الشريط`}
+          </span>
         </div>
         {(rasterTsLoading || tsLoading) ? (
           <div className="flex justify-center h-24 items-center"><Loader2 className="w-6 h-6 text-emerald-500 animate-spin" /></div>
-        ) : stripPoints.length > 0 ? (
+        ) : approvedPoints.length > 0 ? (
           <ResponsiveContainer width="100%" height={160}>
-            <LineChart data={stripPoints}>
+            <LineChart data={approvedPoints}>
               <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-              <XAxis dataKey="date" tick={{fill:'#64748b',fontSize:9}} tickLine={false} interval={Math.max(1,Math.floor(stripPoints.length/6))} />
+              <XAxis dataKey="date" tick={{fill:'#64748b',fontSize:9}} tickLine={false} interval={Math.max(1,Math.floor(approvedPoints.length/6))} />
               <YAxis domain={[0,1]} tick={{fill:'#64748b',fontSize:11}} tickLine={false} width={32} />
               <Tooltip contentStyle={{background:'#0f1117',border:'1px solid #334155',borderRadius:8,fontSize:12}} itemStyle={{color:'#e2e8f0'}} />
               <ReferenceLine y={0.5} stroke="#f59e0b" strokeDasharray="4 2" />
@@ -881,6 +880,8 @@ export default function SatellitePage() {
           </ResponsiveContainer>
         ) : rasterTsError ? (
           <div className="text-center py-8 text-ops-warning/80 text-sm">تعذّر جلب السلسلة الزمنيّة للمؤشّر.</div>
+        ) : stripPoints.length > 0 ? (
+          <div className="text-center py-8 text-sahool-muted text-sm">لا صورة معتمَدة بعد. الصور المتاحة للعرض فقط.</div>
         ) : (
           <div className="text-center py-8 text-sahool-muted text-sm">
             لا توجد متوسّطات مؤشّر بعد — اضغط "تحليل الآن" لبدء تحليل صور Sentinel-2.

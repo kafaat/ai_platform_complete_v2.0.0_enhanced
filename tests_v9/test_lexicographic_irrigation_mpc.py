@@ -110,6 +110,35 @@ def test_recommendation_only_and_uncalibrated():
     assert d.calibrated is False
 
 
+def test_checking_the_confidence_does_not_change_a_valid_plans_identity():
+    d = solve_lexicographic_irrigation(
+        forecast=[ForecastDay(et0_mm=10, kc=1, rain_mm=0) for _ in range(7)],
+        taw_mm=100.0,
+        raw_fraction=0.5,
+        initial_depletion_mm=40.0,
+        crop="maize",
+        growth_stage="flowering",
+        depletion_confidence=0.99,
+    )
+    assert d.content_digest == "dd9ec7a6db70c68924bcf7925c421c3fb5b6af672d16ab86df73cefce4cbcb61"
+    assert d.idempotency_key == "mpcidem_3b36225818d7398e75c04503"
+    assert d.candidate_lineage_id == "mpc_dd9ec7a6db70c689"
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -0.1, 1.1, True, "0.9"])
+def test_invalid_depletion_confidence_fails_closed(invalid):
+    result = solve_lexicographic_irrigation(
+        forecast=_dry(),
+        taw_mm=100.0,
+        raw_fraction=0.5,
+        initial_depletion_mm=40.0,
+        depletion_confidence=invalid,
+    )
+    assert result.operating_state is OperatingState.EMERGENCY_FAIL_CLOSED
+    assert result.confidence == 0.0
+    assert result.execution_allowed is False
+
+
 def test_data_degraded_lowers_confidence():
     d = solve_lexicographic_irrigation(
         forecast=_dry(),

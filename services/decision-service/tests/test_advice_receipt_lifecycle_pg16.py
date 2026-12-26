@@ -1,0 +1,312 @@
+"""A decision that cites advice is asked for its receipt again at every step (ADR-0055), on PG16.
+
+The real functions as the restricted NOBYPASSRLS role of the 033 fixture, from the record to the
+adapter's claim. Nothing here moves a valve.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from uuid import uuid4
+
+import migration_runner as runner
+import persistence
+import pytest
+import pytest_asyncio
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from main import DecisionRecordIn
+from test_migration_033_pg16 import TENANT
+from test_migration_033_pg16 import database as database
+
+from shared.ai import advice_audit_receipt as receipts
+
+pytestmark = [pytest.mark.integration, pytest.mark.slow]
+
+SIGN = "ADVICE_RECEIPT_SIGNING_PRIVATE_KEY"
+VERIFY = "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY"
+PREVIOUS = "ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY"
+MAX_AGE = "ADVICE_RECEIPT_MAX_AGE_SECONDS"
+STEPS = ("review", "plan", "authorize", "request", "claim")
+TABLES = (
+    "decision_record",
+    "decision_reviews",
+    "decision_execution_plans",
+    "decision_dispatch_authorizations",
+    "decision_execution_requests",
+    "decision_execution_delivery_attempts",
+)
+
+
+def _public(owner):
+    return owner.public_key().public_bytes_raw().hex()
+
+
+@pytest_asyncio.fixture
+async def world(database, monkeypatch):
+    assert (await runner.apply_migrations())["ok"]
+    for name in (SIGN, PREVIOUS, MAX_AGE, "ADVICE_RECEIPT_SIGNATURE_REQUIRED"):
+        monkeypatch.delenv(name, raising=False)
+    owner = Ed25519PrivateKey.generate()
+    monkeypatch.setenv(VERIFY, _public(owner))
+    return World(database.admin, owner, monkeypatch)
+
+
+class World:
+    def __init__(self, admin, owner, monkeypatch):
+        self.admin, self.owner, self.env = admin, owner, monkeypatch
+
+    async def start(self, *, cites=True, age_s=300, valve=None):
+        """A stored candidate, written as the platform writes it: stamped, then sealed."""
+        tag = uuid4().hex
+        self.valve = valve  # the command for one, or none: a person's task
+        body = {
+            "decision_id": f"dec_{tag}",
+            "stage": "candidate",
+            "decision_type": "irrigation",
+            "field_id": "f-1",
+            "created_by": "originator",
+            "decision_value": {"candidate_lineage_id": f"lin_{tag}"},
+        }
+        if cites:
+            with self.env.context() as platform:
+                platform.setenv(SIGN, self.owner.private_bytes_raw().hex())
+                advice = str(uuid4())
+                body["decision_value"] |= {
+                    "advice_receipt_id": advice,
+                    "advice_audit_receipt": receipts.signed_stamp(
+                        event_id=advice,
+                        tenant_id=TENANT,
+                        field_id="f-1",
+                        payload_hash="a" * 64,
+                        occurred_at=(datetime.now(UTC) - timedelta(seconds=age_s)).isoformat(),
+                        advisory_validation_status="verified",
+                    ),
+                }
+                body = receipts.seal_body(body, "decision_value")
+        self.decision, self.lineage = body["decision_id"], f"lin_{tag}"
+        stored = await persistence.persist_decision_record(
+            tenant_id=TENANT, payload=DecisionRecordIn(**body), decision_id=self.decision
+        )
+        self.digest = stored["decision_value_digest"]
+        return self
+
+    async def step(self, name):
+        same = {"tenant_id": TENANT, "decision_id": self.decision}
+        bound = {**same, "candidate_lineage_id": self.lineage, "idempotency_key": uuid4().hex}
+        if name == "review":
+            out = await persistence.review_decision(
+                **bound,
+                action="approve",
+                new_state="approved",
+                reason="ok",
+                reviewed_by="reviewer",
+                policy_version="p1",
+                decision_value_digest=self.digest,
+            )
+            self.review = out.get("review_id")
+        elif name == "plan":
+            out = await persistence.create_execution_plan(
+                **bound,
+                review_id=self.review,
+                created_by="operator",
+                payload=SimpleNamespace(
+                    operation_type="irrigation" if self.valve else "inspection",
+                    planned_start=None,
+                    planned_end=None,
+                    target_zone_ids=[],
+                    required_resources=[{"device_id": "valve-1"}] if self.valve else [],
+                    constraints={},
+                    safety_conditions={},
+                    weather_window_reference=None,
+                ),
+            )
+            self.plan = out.get("execution_plan_id")
+        elif name == "authorize":
+            out = await persistence.authorize_dispatch(
+                **bound,
+                review_id=self.review,
+                execution_plan_id=self.plan,
+                authorized_by="operator",
+                payload=SimpleNamespace(
+                    expected_plan_state="planned",
+                    policy_version="p1",
+                    weather_snapshot_id="w1",
+                    resource_snapshot_id="r1",
+                    authorization_reason="ok",
+                ),
+            )
+            self.authorization = out.get("dispatch_authorization_id")
+        elif name == "request":
+            target = (
+                {
+                    "target_type": "equipment",
+                    "target_id": "valve-1",
+                    "operation_type": "irrigation",
+                    "command_payload": {
+                        "command": self.valve,
+                        "payload": {"device_id": "valve-1", "field_id": "f-1"}
+                        | ({"duration_sec": 60} if self.valve != "close" else {}),
+                    },
+                }
+                if self.valve
+                else {
+                    "target_type": "task",
+                    "target_id": "t-1",
+                    "operation_type": "inspection",
+                    "command_payload": {},
+                }
+            )
+            out = await persistence.create_execution_request(
+                tenant_id=TENANT,
+                dispatch_authorization_id=self.authorization,
+                requested_by="operator",
+                payload=SimpleNamespace(
+                    execution_plan_id=self.plan,
+                    decision_id=self.decision,
+                    idempotency_key=uuid4().hex,
+                    **target,
+                ),
+            )
+            self.request = out.get("execution_request_id")
+        else:
+            out = await persistence.claim_execution_request(
+                tenant_id=TENANT,
+                execution_request_id=self.request,
+                adapter_id="adapter",
+                adapter_kind="equipment" if self.valve else "task",
+                delivery_token="t" * 32,
+            )
+        return out
+
+    async def until(self, stop):
+        for name in STEPS[: STEPS.index(stop)]:
+            assert (out := await self.step(name))["status"] == "ok", (name, out)
+
+    async def rows(self):
+        return {
+            table: await self.admin.fetch(f"SELECT to_jsonb(t)::text FROM {table} t ORDER BY 1")
+            for table in TABLES
+        }
+
+
+@pytest.mark.parametrize("name", STEPS)
+async def test_advice_that_became_too_old_takes_no_further_step(world, name):
+    await world.start()
+    await world.until(name)
+    before = await world.rows()
+    world.env.setenv(MAX_AGE, "60")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+    assert await world.rows() == before
+    world.env.setenv(MAX_AGE, "3600")
+    assert (out := await world.step(name))["status"] == "ok", out
+
+
+@pytest.mark.parametrize("name", STEPS)
+async def test_a_withdrawn_key_stops_what_it_signed(world, name):
+    await world.start()
+    await world.until(name)
+    signer = world.owner
+    world.env.setenv(VERIFY, _public(Ed25519PrivateKey.generate()))
+    assert (await world.step(name))["reason"] == "receipt_signature_invalid"
+    # While the change of keys lasts the key before it still verifies.
+    world.env.setenv(PREVIOUS, _public(signer))
+    assert (out := await world.step(name))["status"] == "ok", out
+
+
+@pytest.mark.parametrize("name", STEPS)
+async def test_a_verifier_without_its_key_gives_no_verdict(world, name):
+    await world.start()
+    await world.until(name)
+    before = await world.rows()
+    world.env.delenv(VERIFY)
+    with pytest.raises(receipts.AdviceReceiptRefused) as refused:
+        await world.step(name)
+    assert refused.value.status_code == 503
+    assert await world.rows() == before
+
+
+async def test_a_decision_without_advice_is_not_asked(world):
+    await world.start(cites=False)
+    world.env.setenv(MAX_AGE, "60")
+    for name in STEPS:
+        assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+async def test_a_close_never_waits_for_the_state_of_advice(world):
+    await world.start(valve="close")
+    await world.until("request")
+    world.env.setenv(MAX_AGE, "60")
+    for name in ("request", "claim"):
+        assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+async def test_an_opening_is_asked_as_a_task_is(world, name):
+    await world.start(valve="open_valve")
+    await world.until(name)
+    before = await world.rows()
+    world.env.setenv(MAX_AGE, "60")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+    assert await world.rows() == before
+
+
+async def test_what_was_already_claimed_is_answered_with_no_time_left(world):
+    """Its adapter may have sent it: it needs its receipt, and nothing new may start."""
+    await world.start()
+    await world.until("claim")
+    assert (first := await world.step("claim"))["status"] == "ok"
+    world.env.setenv(MAX_AGE, "60")
+    again = await world.step("claim")
+    assert again["status"] == "ok" and again["plan_window_remaining_s"] == 0.0, again
+    assert again["delivery_attempt_id"] == first["delivery_attempt_id"]
+
+
+@pytest.mark.parametrize(
+    "column,value,reason",
+    [
+        ("decision_value", {"advice_receipt_id": str(uuid4())}, "owner_verification_missing"),
+        ("created_by", "ai-agronomist", "receipt_id_missing"),  # said beside the value, not in it
+    ],
+)
+async def test_a_decision_stored_before_the_check_is_not_approved(world, column, value, reason):
+    """It cites advice and carries no stamp: nobody ever looked at it."""
+    await world.start(cites=False)
+    await world.admin.execute("ALTER TABLE decision_record DISABLE TRIGGER USER")
+    new = f"{column} || $2::jsonb" if isinstance(value, dict) else "$2"
+    await world.admin.execute(
+        f"UPDATE decision_record SET {column} = {new} WHERE decision_id = $1",
+        world.decision,
+        json.dumps(value) if isinstance(value, dict) else value,
+    )
+    await world.admin.execute("ALTER TABLE decision_record ENABLE TRIGGER USER")
+    assert await world.step("review") == {"status": "conflict", "reason": reason}
+
+
+async def test_a_candidate_that_appears_between_the_two_statements_is_not_approved(world):
+    """The check finds nothing, the writer commits, and the update would see the candidate."""
+    await world.start(cites=False)
+    await world.admin.execute("ALTER TABLE decision_record DISABLE TRIGGER USER")
+    to = "UPDATE decision_record SET stage = $2 WHERE decision_id = $1"
+    await world.admin.execute(to, world.decision, "draft")
+    async with world.admin.transaction():
+        # Reads pass this lock and updates wait for it: the review stops between the two.
+        await world.admin.execute("LOCK TABLE decision_record IN SHARE MODE")
+        await world.admin.execute(to, world.decision, "candidate")
+        review = asyncio.create_task(world.step("review"))
+        for _ in range(100):
+            waits = await world.admin.fetchval(
+                "SELECT count(*) FROM pg_locks WHERE NOT granted"
+                " AND relation = 'decision_record'::regclass"
+            )
+            if review.done() or waits:
+                break
+            await asyncio.sleep(0.05)
+        assert review.done() or waits, "the review neither ended nor reached the update"
+    assert await review == {"status": "not_found"}
+    state = await world.admin.fetchval(
+        "SELECT review_state FROM decision_record WHERE decision_id = $1", world.decision
+    )
+    assert state != "approved"
