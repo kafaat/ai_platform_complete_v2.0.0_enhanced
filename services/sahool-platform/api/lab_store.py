@@ -1271,3 +1271,29 @@ async def read_approved_soil_lab(conn, user, field_id: str, warnings: list) -> d
     if failed:
         block["reason"] = "approved_soil_lab_read_failed"
     return block
+
+
+async def advice_field_dependencies(conn, tenant_id: str, field_id: str) -> str:
+    """Bind the owner event to field, active season and approved soil evidence."""
+    from api.lab_store import latest_approved_soil_analysis
+    from shared.ai.advice_audit_receipt import UNVERIFIED, AdviceReceiptRefused
+    from shared.ai.structured_advisory import digest
+
+    states = await conn.fetch(
+        """SELECT f.row_version AS field_version, f.geometry_version, f.crop, f.soil_type,
+                  f.area_ha, f.water_source, s.season_id, s.row_version AS season_version,
+                  s.crops, s.sowing_date, s.season_end, s.irrigation_type
+             FROM fields f LEFT JOIN seasons s
+               ON s.tenant_id=f.tenant_id AND s.field_id=f.field_id AND s.status='active'
+              AND s.sowing_date <= CURRENT_DATE
+              AND (s.season_end IS NULL OR s.season_end >= CURRENT_DATE)
+            WHERE f.tenant_id=$1::uuid AND f.field_id=$2 LIMIT 2""",
+        tenant_id,
+        field_id,
+    )
+    if not states:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_field_missing")
+    if len(states) != 1:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_season_ambiguous")
+    soil = await latest_approved_soil_analysis(conn, field_id=field_id, tenant_id=tenant_id)
+    return digest({"state": dict(states[0]), "approved_soil": soil})

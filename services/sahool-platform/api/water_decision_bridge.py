@@ -25,8 +25,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -141,6 +143,7 @@ def build_candidate(
     entry: dict[str, Any],
     policy_version: str,
     after: str | None = None,
+    pumping_profile: dict[str, Any] | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """The candidate of this row. Its ids are of the row's version: a balance that moved is another
     proposal. ``after``: the decision it follows, when one was already made for the day."""
@@ -155,6 +158,11 @@ def build_candidate(
     )
     recommended = ledger_versions.safe_ledger_depth(version)
     identity = (tenant_id, field_id, day, policy_version, version["digest"], after or "")
+    proposal = None
+    if pumping_profile is not None:
+        proposal = pumping_proposal(version, season_id, pumping_profile)
+        snapshot = json.dumps(proposal, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        identity = (*identity, season_id or "", snapshot)
     lineage = _stable(ledger_versions.LINEAGE_PREFIX, *identity)
     decision_id = _stable(ledger_versions.DECISION_ID_PREFIX, *identity)
     payload = {
@@ -188,6 +196,9 @@ def build_candidate(
             ),
         },
     }
+    if proposal is not None:
+        payload["decision_value"]["pumping_proposal"] = proposal
+        payload["decision_value"]["requires_human_review"] = True
     return decision_id, lineage, payload
 
 
@@ -769,3 +780,173 @@ async def process_water_deficit(
         "execution_target": {"target_type": target_type, "target_id": target_id},
         "recommended_irrigation_mm": recommended,
     }
+
+
+def _pumping_number(value: Any) -> float | None:
+    if type(value) not in (int, float, Decimal):
+        return None
+    try:
+        value = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def _pumping_label(value: Any) -> str | None:
+    return value if isinstance(value, str) and value.strip() == value and value else None
+
+
+def _pumping_energy(result: dict, profile: dict) -> None:
+    from core.engines.water_cost import KWH_PER_M3_PER_M
+
+    head = _pumping_number(profile.get("total_dynamic_head_m"))
+    efficiency = _pumping_number(profile.get("wire_to_water_efficiency"))
+    volume = result["gross_volume_m3"]
+    if not head or not efficiency or efficiency > 1:
+        return
+    intensity = KWH_PER_M3_PER_M * head / efficiency
+    energy = _pumping_number(volume * intensity)
+    if not energy:
+        return
+    result.update(total_dynamic_head_m=head, wire_to_water_efficiency=efficiency, energy_kwh=energy)
+    currency = _pumping_label(profile.get("currency"))
+    tariff = _pumping_number(profile.get("tariff_per_kwh"))
+    prior = _pumping_number(profile.get("season_pumped_m3"))
+    if not currency or not currency.isascii() or not currency.isalpha() or len(currency) != 3:
+        return
+    if tariff is None or prior is None:
+        return
+    result.update(
+        currency=currency.upper(),
+        tariff_per_kwh=tariff,
+        season_pumped_m3=prior,
+        season_cost_after=_pumping_number((prior + volume) * intensity * tariff),
+    )
+
+
+def pumping_proposal(version: dict, season_id: str | None, profile: dict) -> dict:
+    """Only the locked field reader supplies this profile outside isolated tests."""
+    from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
+    from shared.agronomy.scheduled_depth import application_block
+
+    net = ledger_versions.safe_ledger_depth(version)
+    figures = version["figures"]
+    blockers = []
+    field_version = _pumping_label(profile.get("field_version"))
+    calibration = _pumping_label(profile.get("calibration_id"))
+    result = {
+        "strategy": "stress_recovery",
+        "review_only": True,
+        "source": "fields.irrigation_efficiency_pct",
+        "field_version": field_version,
+        "calibration_id": calibration,
+        "net_irrigation_mm": net,
+        "gross_irrigation_mm": None,
+        "gross_volume_m3": None,
+        "reservation_m3": None,
+        "energy_kwh": None,
+        "season_cost_after": None,
+        "blockers": blockers,
+    }
+    if not net or figures["applied_water_status"] != "recorded":
+        blockers.append("ledger_need_unproven")
+    if (
+        not season_id
+        or profile.get("season_id") != season_id
+        or any(profile.get(key) != figures[key] for key in ("tenant_id", "field_id"))
+    ):
+        blockers.append("profile_scope_mismatch")
+    if (
+        not calibration
+        or not field_version
+        or profile.get("approved_field_version") != field_version
+    ):
+        blockers.append("calibration_not_current")
+    if profile.get("maintenance_since_calibration") is not False:
+        blockers.append("maintenance_clearance_missing")
+    pct = _pumping_number(profile.get("efficiency_pct"))
+    area = _pumping_number(profile.get("area_ha"))
+    if not pct or not MIN_APPLICATION_EFFICIENCY * 100 <= pct <= 100:
+        blockers.append("invalid_field_efficiency")
+    if not area:
+        blockers.append("invalid_area")
+    if blockers:
+        return result
+
+    application = application_block(net, pct / 100, volumes_are_net=False)
+    gross = application["gross_irrigation_mm"]
+    # The schedule rounds gross depth to six places. Compare both caps to the
+    # unrounded demand (10 m³ per mm·ha, efficiency expressed as a percentage).
+    volume = _pumping_number(Decimal(str(net)) * Decimal(str(area)) * 1000 / Decimal(str(pct)))
+    if not volume or not math.isfinite(gross):
+        blockers.append("invalid_volume")
+        return result
+    result.update(application, area_ha=area, gross_volume_m3=volume)
+    for cap in ("allocation_remaining_m3", "source_remaining_m3"):
+        available = _pumping_number(profile.get(cap))
+        result[cap] = available
+        if available is None or available < volume:
+            blockers.append(cap)
+    if not blockers:
+        result["reservation_m3"] = volume
+    _pumping_energy(result, profile)
+    return result
+
+
+async def preview_pumping_candidate(
+    conn: Any,
+    *,
+    tenant_id: str,
+    field_id: str,
+    season_id: str,
+    ledger_date: date,
+    entry: dict[str, Any],
+    policy_version: str,
+    approval: dict[str, Any],
+) -> dict[str, Any]:
+    """Isolated review on the ledger worker's tenant connection, with no submission.
+
+    The caller supplies its approved calibration reference, limits and price scenario.
+    Read the field again at every review. A field edit invalidates its PostgreSQL
+    snapshot. Maintenance logged on calibration day also needs a fresh check
+    because the operations ledger cannot establish the order within that day.
+    Never accept efficiency, area or maintenance clearance from the scenario.
+    """
+    day = approval.get("calibrated_on")
+    if type(day) is not date or day > ledger_date:
+        raise ValueError("calibration date missing or after ledger day")
+    row = await conn.fetchrow(
+        """
+        SELECT f.xmin::text AS field_version, f.area_ha, f.irrigation_efficiency_pct,
+               EXISTS (
+                   SELECT 1 FROM farm_operation_ledger o
+                   WHERE o.tenant_id = f.tenant_id
+                     AND (o.field_id = f.field_id OR
+                          (o.field_id IS NULL AND o.farm_id = f.farm_id))
+                     AND o.operation_type = 'maintenance' AND o.status = 'completed'
+                     AND o.operation_date >= $3::date
+               ) AS maintenance_since_calibration
+        FROM fields f WHERE f.tenant_id = $1::uuid AND f.field_id = $2
+        """,
+        tenant_id,
+        field_id,
+        day,
+    )
+    if row is None:
+        raise ValueError("field unavailable for pumping review")
+    profile = {
+        **approval,
+        "field_version": row["field_version"],
+        "area_ha": row["area_ha"],
+        "efficiency_pct": row["irrigation_efficiency_pct"],
+        "maintenance_since_calibration": row["maintenance_since_calibration"],
+    }
+    return build_candidate(
+        tenant_id=tenant_id,
+        field_id=field_id,
+        season_id=season_id,
+        ledger_date=ledger_date,
+        entry=entry,
+        policy_version=policy_version,
+        pumping_profile=profile,
+    )[2]
