@@ -29,6 +29,7 @@ def observation(day):
         index="ndvi",
         real_data=True,
         valid_pixel_ratio=0.7,
+        cloud_pct=0.0,
         stats={"mean": 0.3},
         coverage_ratio=1.0,
     )
@@ -38,7 +39,8 @@ def observation(day):
 
 @pytest.mark.parametrize("bad", ["future", "ratio", "degraded", "synthetic"])
 def test_ndvi_point_requires_consistent_real_nonfuture_observation(bad):
-    day = (TODAY + timedelta(days=int(bad == "future"))).isoformat()
+    # Two days: TODAY is read when the file loads, and a run may pass midnight before this line.
+    day = (TODAY + timedelta(days=2 * (bad == "future"))).isoformat()
     raw = observation(day)
     if bad == "ratio":
         raw["indicator_product"]["valid_pixel_ratio"] = 0.5
@@ -74,6 +76,7 @@ def layer(**values):
             cog_url="file:///f.tif",
             asset_status="ready",
             valid_pixel_ratio=0.75,
+            cloud_pct=0.0,
         )
         | values
     )
@@ -161,7 +164,7 @@ async def test_unreadable_signed_image_and_predecessor_are_named(monkeypatch, tm
 @pytest.mark.asyncio
 @pytest.mark.parametrize("batch", [False, True])
 @pytest.mark.parametrize("prior", ["nodata", "no scene", "no ratio", "good"])
-async def test_a_predecessor_without_a_measurement_does_not_hide_the_unreadable_successor(
+async def test_a_predecessor_does_not_hide_the_unreadable_successor(
     local, monkeypatch, tmp_path, prior, batch
 ):
     today = TODAY.isoformat()
@@ -177,8 +180,8 @@ async def test_a_predecessor_without_a_measurement_does_not_hide_the_unreadable_
         earlier[{"no scene": "scene_id", "no ratio": "valid_pixel_ratio"}[prior]] = None
     older = layer(cog_url=paths["older"].as_uri(), acquisition_date="2026-01-01")
 
-    async def predecessor(*args, **kw):
-        return earlier
+    async def predecessor(*args, unreadable_signed_uri=None, **kw):
+        return earlier if unreadable_signed_uri else signed
 
     async def lookup(ids, tenant):
         return {"f": [signed, older]}
@@ -191,17 +194,9 @@ async def test_a_predecessor_without_a_measurement_does_not_hide_the_unreadable_
     if batch:
         asked = ndvi_batch.CurrentFields(field_ids=["f"])
         (row,) = (await observation_feed.current_ndvi_batch(asked, "service"))["observations"]
-        if prior == "good":
-            assert (row["point"]["datetime"], row["point"]["mean"]) == (today, pytest.approx(0.4))
-        else:
-            assert row == {"field_id": "f", "point": None, "reason": "raster_image_unreadable"}
+        assert row == {"field_id": "f", "point": None, "reason": "raster_image_unreadable"}
         return
     ask = dict(index="ndvi", dates="", grid=16, latest=1, validated_ndvi=True)
-    if prior == "good":
-        (point,) = (await fields.field_timeseries("f", **ask))["points"]
-        assert (point["datetime"], point["mean"]) == (today, pytest.approx(0.4))
-        assert "successor_unreadable" not in point
-        return
     with pytest.raises(HTTPException) as exc:
         await fields.field_timeseries("f", **ask)
     assert (exc.value.status_code, exc.value.detail) == (503, "raster_image_unreadable")
@@ -371,3 +366,33 @@ def test_a_grid_that_cannot_be_decoded_is_told_to_who_asked(monkeypatch, tmp_pat
     assert read(source, "ndvi", "latest", 16, runtime.object_store) is None
     with pytest.raises(layer_lookup.CogReadFailure, match=type(trouble).__name__):
         read(source | {"_report_cog_io_failure": True}, "ndvi", "latest", 16, runtime.object_store)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("common_mask", [False, True])
+async def test_a_refused_image_is_shown_in_the_series_and_bends_no_trend(
+    local, monkeypatch, tmp_path, common_mask
+):
+    """Three images: the newest has cloud that no mask took out."""
+    values = {"2026-01-10": 0.4, "2026-02-10": 0.4, "2026-03-10": 0.05}
+    for day, value in values.items():
+        files._write(tmp_path / f"{day}.tif", value)
+        seen = layer(
+            acquisition_date=day,
+            scene_id=day,
+            cog_url=(tmp_path / f"{day}.tif").as_uri(),
+            geometry_revision=1,
+            cloud_pct=0.0 if value > 0.1 else 20.0,
+        )
+        monkeypatch.setitem(fields._layers, day, seen)
+    monkeypatch.setitem(fields._field_layers, "f", list(values))
+    series = await fields.field_timeseries(
+        "f", index="ndvi", dates="", grid=16, common_mask=common_mask, min_common_coverage=0.5
+    )
+    assert [p["mean"] for p in series["points"]] == [pytest.approx(v) for v in values.values()]
+    assert [p.get("quality_gate_passed") for p in series["points"]] == [None, None, False]
+    assert series["points"][2]["quality_gate_reasons"] == ["cloud_not_accounted_for"]
+    assert [row["mean"] for row in series["monthly_composite"]] == [pytest.approx(0.4)] * 2
+    assert series["trend"]["direction"] == "stable"
+    if common_mask:
+        assert series["common_mask"]["scenes"][2]["reason"] == "quality_gate_refused"

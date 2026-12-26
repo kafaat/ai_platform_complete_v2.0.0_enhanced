@@ -77,6 +77,8 @@ def pixel_quality(layer: dict, value: float | None) -> dict:
     )
     if q["quality"] == "unknown" and layer.get("provider") in ("cdse", "sentinelhub", "element84"):
         q["reason"] = "provider_known_but_pixel_qa_unavailable"
+    if layer.get("successor_unreadable"):
+        q["reason"] = "successor_unreadable"  # the value of the version that was replaced
     return q
 
 

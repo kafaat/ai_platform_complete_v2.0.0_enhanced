@@ -957,7 +957,7 @@ async def field_indicator_observation_bundle(
             layer, field_id, _display_index(public_name), date, grid, _grid_from_cog
         )
         if (product := eligible_observation_product(result)) is None:
-            unavailable[public_name] = "product_quality_unavailable"
+            unavailable[public_name] = field_series.why_unavailable(result)
             continue
         observations[public_name] = result
         provenance = product.get("provenance") or {}
@@ -1261,7 +1261,7 @@ async def field_timeseries(
 
     import time_series as ts
 
-    analysis = ts.build_time_series(points, value_key="mean")
+    analysis = ts.build_time_series(field_series.approved(points), value_key="mean")
     if common_mask:  # trend over pixels valid in every scene (time_series.COMMON_MASK_RULE)
         analysis = await _common_mask_analysis(field_id, points, analysis, min_common_coverage)
     return {

@@ -929,11 +929,32 @@ class RedisAuditStore(_AuditLimits):
             end -= _AUDIT_PAGE
         return found[:limit][::-1]
 
+    def _newest(self, key: str, limit: int) -> list[dict[str, Any]]:
+        """The newest ``limit`` records of one list, oldest first, read page by page.
+
+        Offsets count from the end, so a record another writer appends meanwhile moves them all.
+        Each page therefore reaches back to the oldest record read so far, and only what stands
+        before that record is taken: the answer is the list as it stood at the first page.
+        """
+        found: list[Any] = []
+        end = -1
+        while len(found) < limit:
+            page = self._c.lrange(key, end - _AUDIT_PAGE + 1, end) or []
+            if not found:
+                older = page
+            else:  # absent: the whole page is newer, or the bound has dropped the record
+                older = page[: page.index(found[-1])] if found[-1] in page else []
+            found += reversed(older)
+            if len(page) < _AUDIT_PAGE:
+                break
+            end -= _AUDIT_PAGE - 1
+        return [json.loads(raw) for raw in reversed(found[:limit])]
+
     def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
         keys = [audit_key(tenant_id, decisions=decisions) for decisions in (False, True)]
         if limit <= 0:
             return []
-        parts = [[json.loads(r) for r in self._c.lrange(key, -limit, -1) or []] for key in keys]
+        parts = [self._newest(key, limit) for key in keys]
         return _merged(self._former_records(audit_tenant(tenant_id), limit), *parts, limit=limit)
 
     def usage(self) -> dict[str, Any]:

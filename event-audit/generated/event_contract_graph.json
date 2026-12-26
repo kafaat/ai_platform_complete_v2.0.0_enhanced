@@ -55,7 +55,7 @@
       "dynamic_expr": "payload",
       "file": "services/raster-service/raster_asset_persistence.py",
       "kind": "producer",
-      "line": 365,
+      "line": 366,
       "queue": null,
       "resolution": "dynamic",
       "subject": null

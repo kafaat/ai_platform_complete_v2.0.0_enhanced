@@ -37,6 +37,16 @@ describe('groupPointsByMonth', () => {
     expect(grouped[0].cloud).toBe(10);
   });
 
+  it('المعتمَدة تمثّل الشهر ولو كانت المرفوضة أقلّ غيوماً، والمرفوضة تمثّله حين لا سواها', () => {
+    const refused = (date: string, cloud: number | null): ScrubberPoint => ({ date, value: 0.1, cloud, diagnosticOnly: true });
+    const grouped = groupPointsByMonth([
+      refused('2025-03-02', 0),
+      { date: '2025-03-12', value: 0.5, cloud: null },
+      refused('2025-04-02', 30), refused('2025-04-12', 5),
+    ]);
+    expect(grouped.map((p) => p.date)).toEqual(['2025-03-12', '2025-04-12']);
+  });
+
   it('يُرجِع الممثّلين مفروزين تصاعديّاً زمنيّاً', () => {
     const pts = twoYearSeries(146);
     const grouped = groupPointsByMonth(pts);

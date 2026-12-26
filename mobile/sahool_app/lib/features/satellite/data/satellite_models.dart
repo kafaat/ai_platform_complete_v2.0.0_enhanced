@@ -81,6 +81,8 @@ class IndexSeries {
         final d = DateTime.tryParse('${e['datetime'] ?? e['date'] ?? ''}');
         final mean = _num(e['mean']);
         if (d == null || mean == null) continue;
+        // صورة لم تعتمدها raster-service: لا «آخر قيمة» منها ولا خطّ يمرّ بها.
+        if (e['quality_gate_passed'] == false) continue;
         pts.add(
           IndexPoint(
             date: d,

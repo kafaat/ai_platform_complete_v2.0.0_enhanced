@@ -1,5 +1,5 @@
 {
-  "edge_count": 1533,
+  "edge_count": 1541,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -222,7 +222,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/hooks/useApi.ts:245",
+      "evidence": "frontend/src/hooks/useApi.ts:249",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -1022,6 +1022,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/tests/test_agronomic_learning_lineage.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -1213,6 +1223,16 @@
     },
     {
       "evidence": "services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://outcome_record",
+      "to": "db://outcome_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_s5_exec_01_outcome_record_idempotency.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2792,6 +2812,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://as_applied_irrigation_receipts",
+      "to": "db://as_applied_irrigation_receipts",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -2843,6 +2873,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_state_guard.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://as_applied_irrigation_runs",
+      "to": "db://as_applied_irrigation_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2983,6 +3023,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_state_guard.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_as_applied_irrigation_truths",
+      "to": "db://canonical_as_applied_irrigation_truths",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3772,6 +3822,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://events",
+      "to": "db://events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/field_workspace_timeline.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3863,16 +3923,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/decision_impact.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://execution_ledger",
-      "to": "db://execution_ledger",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6742,6 +6792,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_water_ledger_reconciliations",
+      "to": "db://irrigation_water_ledger_reconciliations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -7142,16 +7202,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://outcome_record",
-      "to": "db://outcome_record",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/learning_summary.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -7253,16 +7303,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/learning_feedback.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://recommendation_outcomes",
-      "to": "db://recommendation_outcomes",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/fields.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -7663,6 +7703,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/economics.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/execution_feedback.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -10792,6 +10842,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/tests/test_agronomic_lineage_integrity.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -10843,6 +10903,16 @@
     },
     {
       "evidence": "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_s5_exec_01_outcome_record_idempotency.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11023,6 +11093,16 @@
     },
     {
       "evidence": "services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://outcome_record",
+      "to": "db://outcome_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_s5_exec_01_outcome_record_idempotency.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15350,9 +15430,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 892,
+    "READS": 897,
     "ROUTES_TO": 86,
-    "WRITES": 480
+    "WRITES": 483
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15367,8 +15447,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1374,
-      "resolved": 1372,
+      "observed": 1382,
+      "resolved": 1380,
       "unresolved_component_paths": 0
     }
   }

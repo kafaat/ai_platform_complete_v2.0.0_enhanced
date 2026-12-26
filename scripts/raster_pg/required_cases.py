@@ -49,6 +49,14 @@ REQUIRED_CASES = {
         "test_current_and_batch_recheck_catalog_ownership_and_asset_state",
     ),
     ("test_ndvi_batch_pg", "test_batch_sql_rejects_misbound_rows_before_the_reader"),
+    (
+        "test_ndvi_batch_pg",
+        "test_the_catalogue_keeps_a_replaced_version_out_of_every_decision[corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_the_catalogue_keeps_a_replaced_version_out_of_every_decision[missing]",
+    ),
     ("test_raster_read_pool", "test_real_reuse_resets_tenant_and_isolated_from_other_loops"),
     ("test_raster_read_pool", "test_date_discovery_reuses_lease_without_leaking_tenant"),
 }

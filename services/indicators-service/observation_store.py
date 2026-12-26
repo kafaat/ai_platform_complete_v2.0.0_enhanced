@@ -544,6 +544,10 @@ def merge_timeline_points(
         if match is None or day is None:
             merged.append(point)
         else:
-            merged.append(_stored_point(match, day))
+            # The stored fact may be older than raster's present judgement of its image.
+            judged = {
+                k: point[k] for k in ("quality_gate_passed", "quality_gate_reasons") if k in point
+            }
+            merged.append(_stored_point(match, day) | judged)
             stored += 1
     return merged, stored

@@ -289,6 +289,9 @@ async def get_field_timeseries_or_none(
     Same read as :func:`get_field_timeseries`, but keeps "raster-service unavailable"
     (``None``) apart from "no observation" (``[]``), so a consumer can say which one it
     is instead of presenting an outage as an empty field.
+
+    A point raster-service only shows (``quality_gate_passed`` false: cloud not accounted for, too
+    few valid pixels, a replaced version) is left out: every caller here infers something from it.
     """
     params: dict[str, Any] = {"index": index}
     if dates:
@@ -305,7 +308,7 @@ async def get_field_timeseries_or_none(
     points = data.get("points")
     if not isinstance(points, list):
         return None
-    return [p for p in points if isinstance(p, dict)]
+    return [p for p in points if isinstance(p, dict) and p.get("quality_gate_passed") is not False]
 
 
 async def get_field_timeseries(
@@ -782,6 +785,13 @@ def observed_indicator_product(payload: Any, *, field_id: str, index: str) -> bo
     )
 
 
+def raster_refused(payload: Mapping[str, Any]) -> bool:
+    """Raster's gate said no to the image of a grid: cloud not accounted for, too few valid pixels,
+    or a version that a newer, unreadable image replaced. It is for looking at only."""
+    product = payload.get("indicator_product")
+    return isinstance(product, dict) and product.get("quality_gate_passed") is False
+
+
 def indicator_grid_from_payload(
     payload: Any,
 ) -> tuple[list[list[float]] | None, dict[str, Any] | None]:
@@ -798,6 +808,8 @@ def indicator_grid_from_payload(
         return None, None
     if payload.get("real_data") is not True:
         return None, None  # simulation / unknown ⇒ degrade to no grid (today's behavior)
+    if raster_refused(payload):
+        return None, None  # raster shows this image and refuses it as a measurement
     grid = payload.get("grid")
     if not (isinstance(grid, list) and grid and all(isinstance(r, list) for r in grid)):
         return None, None

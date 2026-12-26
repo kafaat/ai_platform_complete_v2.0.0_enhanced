@@ -97,7 +97,7 @@ async def _resolve_server_spectral(field_id: str, tenant_id: str | None) -> dict
     """
     if not field_id:
         return None
-    from api.raster_service_client import get_indicator_grid
+    from api.raster_service_client import get_indicator_grid, raster_refused
 
     async def _one(index: str) -> dict | None:
         try:
@@ -110,6 +110,7 @@ async def _resolve_server_spectral(field_id: str, tenant_id: str | None) -> dict
             not isinstance(data, dict)
             or data.get("real_data") is not True
             or data.get("source") == "simulation"
+            or raster_refused(data)
         ):
             return None
         # If the service supplies scope, it must not contradict the request.
