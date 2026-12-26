@@ -1210,8 +1210,12 @@ class ImageryAutomation:
 
         raster-service: /v1/process/batch ينشئ مهمّة فرعيّة لكلّ مؤشّر بمعرّف
         «{batch_job_id}_{indicator}»، ونتيجتها GET /v1/jobs/{id}/result بشكل
-        {stats:{mean, valid_pixels, ...}}. صدق: نُرجِع المتوسّط فقط حين valid_pixels>0
-        (وإلّا 0.0 افتراضيّ بلا معنى). fail-safe تامّ: أيّ تعذّر ⇒ None (لا تلفيق).
+        {stats:{mean, valid_pixels, ...}, evidence:{sufficient, reasons}}. صدق: نُرجِع المتوسّط
+        فقط حين valid_pixels>0 (وإلّا 0.0 افتراضيّ بلا معنى). fail-safe تامّ: أيّ تعذّر ⇒ None.
+
+        An image may be shown without being approved as a measurement of its field (cloud not
+        accounted for, or under 60 % of the field valid). raster-service decides that; without its
+        approval, or from a version that does not state it, there is no value.
 
         **409 يُترجَم None لا استثناءً:** الدفعة تبلغ حالةً نهائيّة وقد يفشل فيها مؤشّر
         واحد، فتبقى مهمّته الفرعيّة غير مكتملة ويردّ `/result` بـ409. تركُ الاستثناء
@@ -1239,6 +1243,13 @@ class ImageryAutomation:
         mean = stats.get("mean")
         valid = stats.get("valid_pixels")
         if mean is None or not valid:  # لا قيمة أو لا بكسلات صالحة ⇒ None
+            return None
+        evidence = body.get("evidence")
+        if not isinstance(evidence, dict) or evidence.get("sufficient") is not True:
+            reasons = (
+                evidence.get("reasons") if isinstance(evidence, dict) else "evidence_not_stated"
+            )
+            logger.info("%s_%s: image not approved, no value (%s)", job_id, indicator, reasons)
             return None
         return float(mean)
 

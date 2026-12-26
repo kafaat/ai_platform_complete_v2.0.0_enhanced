@@ -37,6 +37,7 @@ def test_the_run_passes_its_shared_context_to_every_field_and_the_single_field_p
     shared, per_field = evaluate.split("else:", 1)[0], evaluate.split("else:", 1)[1]
     assert 'run_context["ndvi"].get(field_id)' in shared and "conn.fetch" not in shared[-200:]
     assert "FROM imagery_automation_fields WHERE field_id = $1" in per_field
+    assert "{_CURRENT_NDVI}" in per_field and "last_ndvi_mean" not in per_field.split('"""')[0]
 
 
 @pytest.mark.integration
@@ -52,7 +53,14 @@ def test_the_shared_context_holds_only_the_callers_tenant_under_row_security():
 
     mine, other = str(uuid.uuid4()), str(uuid.uuid4())
     tag = uuid.uuid4().hex[:10]
-    rows = [(f"p5_{tag}_a", mine, 0.61), (f"p5_{tag}_b", mine, None), (f"p5_{tag}_x", other, 0.2)]
+    # (field, tenant, NDVI, days since its image); the limit is the platform's own.
+    rows = [
+        (f"p5_{tag}_a", mine, 0.61, 14),
+        (f"p5_{tag}_b", mine, None, 0),
+        (f"p5_{tag}_old", mine, 0.3, 15),
+        (f"p5_{tag}_undated", mine, 0.3, None),
+        (f"p5_{tag}_x", other, 0.2, 0),
+    ]
 
     async def as_tenant(conn, tenant):
         await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
@@ -61,16 +69,17 @@ def test_the_shared_context_holds_only_the_callers_tenant_under_row_security():
         admin = await asyncpg.connect(ADMIN)
         app = await asyncpg.connect(APP)
         try:
-            for field_id, tenant, ndvi in rows:
+            for field_id, tenant, ndvi, age in rows:
                 async with admin.transaction():
                     await as_tenant(admin, tenant)
                     await admin.execute(
                         "INSERT INTO imagery_automation_fields (field_id, tenant_id, bbox_west,"
-                        " bbox_south, bbox_east, bbox_north, last_ndvi_mean)"
-                        " VALUES ($1, $2::uuid, 44, 15, 44.1, 15.1, $3)",
+                        " bbox_south, bbox_east, bbox_north, last_ndvi_mean, last_ndvi_date)"
+                        " VALUES ($1, $2::uuid, 44, 15, 44.1, 15.1, $3, CURRENT_DATE - $4::int)",
                         field_id,
                         tenant,
                         ndvi,
+                        age,
                     )
             for tenant, value in (
                 (mine, {"low_moisture_pct": 20}),
@@ -102,4 +111,10 @@ def test_the_shared_context_holds_only_the_callers_tenant_under_row_security():
 
     context = asyncio.run(scenario())
     assert context["policy"] == {"low_moisture_pct": 20}
-    assert context["ndvi"] == {f"p5_{tag}_a": 0.61, f"p5_{tag}_b": None}
+    # An NDVI of another stage of the crop, or of an unknown day, is not the current one.
+    assert context["ndvi"] == {
+        f"p5_{tag}_a": 0.61,
+        f"p5_{tag}_b": None,
+        f"p5_{tag}_old": None,
+        f"p5_{tag}_undated": None,
+    }

@@ -45,6 +45,7 @@ from api.api_models import (
     TaskSummary,
     WalkPlanRequest,
 )
+from api.evidence_policy import DEFAULT_MAX_NDVI_AGE_DAYS
 from api.farm_scope import load_farm_scope
 from api.field_context import (
     _field_weather_context,
@@ -798,16 +799,24 @@ async def _read_alert_policy(conn):
         return None
 
 
+# The mean is compared with what the crop's stage of today should show, so only a recent one
+# counts: a new image that is refused leaves the older mean in its place.
+_CURRENT_NDVI = (
+    f"CASE WHEN last_ndvi_date >= CURRENT_DATE - {int(DEFAULT_MAX_NDVI_AGE_DAYS)}"
+    " THEN last_ndvi_mean END AS ndvi"
+)
+
+
 async def alert_run_context(conn) -> dict:
     """PERF-05: what an all-fields alert run reads once instead of once per field.
 
     The policy is tenant-wide and the NDVI means come from one table, so both are read in
     one statement each for the whole run. RLS scopes both to the caller's tenant.
     """
-    rows = await conn.fetch("SELECT field_id, last_ndvi_mean FROM imagery_automation_fields")
+    rows = await conn.fetch(f"SELECT field_id, {_CURRENT_NDVI} FROM imagery_automation_fields")
     return {
         "policy": await _read_alert_policy(conn),
-        "ndvi": {r["field_id"]: r["last_ndvi_mean"] for r in rows},
+        "ndvi": {r["field_id"]: r["ndvi"] for r in rows},
     }
 
 
@@ -855,7 +864,7 @@ async def _evaluate_field_alerts_persist(
                 alert_policy = run_context["policy"]
             else:
                 ndvi_current = await conn.fetchval(
-                    "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id = $1",
+                    f"SELECT {_CURRENT_NDVI} FROM imagery_automation_fields WHERE field_id = $1",
                     field_id,
                 )
                 alert_policy = await _read_alert_policy(conn)

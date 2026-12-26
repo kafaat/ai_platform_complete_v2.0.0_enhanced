@@ -840,8 +840,10 @@ async def recompute_field_state(
         raise ValueError("expected_version must be a non-negative integer")
     evaluation_date = date.today()
     fresh = await gather_field_freshness(conn, field_id)
+    # The age of an NDVI value is that of its own image: a newer one may have been refused.
+    ndvi_dated = fresh.get("ndvi_mean") is not None and fresh.get("ndvi_date")
     inputs = build_state_inputs(
-        last_image_date=fresh["last_image_date"],
+        last_image_date=fresh["ndvi_date"] if ndvi_dated else fresh["last_image_date"],
         latest_soil_sampled_on=fresh["latest_soil_sampled_on"],
         weather_age_hours=fresh["weather_age_hours"],
         today=evaluation_date,

@@ -369,7 +369,7 @@ async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(m
             value = 0.2 if job_id.startswith("scene-old_") else 0.8
             if job_id.startswith("scene-retry_"):
                 value = 0.6
-            return {"stats": {"mean": value, "valid_pixels": 10}}
+            return {"stats": {"mean": value, "valid_pixels": 10}, "evidence": {"sufficient": True}}
 
         async def stored_measurements():
             return await admin.fetchrow(
