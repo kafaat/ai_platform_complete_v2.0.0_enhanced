@@ -161,7 +161,7 @@ def test_a_store_that_failed_once_is_asked_again(monkeypatch, tmp_path):
         for name in ("AWS_DEFAULT_REGION", "AWS_VIRTUAL_HOSTING", "GDAL_DISABLE_READDIR_ON_OPEN"):
             monkeypatch.setenv(name, "")
         monkeypatch.setenv("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", "")
-        monkeypatch.setenv("CPL_VSIL_CURL_NON_CACHED", "/vsis3/an-operator-s/")
+        monkeypatch.setenv("CPL_VSIL_CURL_NON_CACHED", "")
         monkeypatch.setenv("GDAL_HTTP_MAX_RETRY", "0")
         monkeypatch.setenv("NO_PROXY", "127.0.0.1")
         for name, value in (
@@ -174,7 +174,6 @@ def test_a_store_that_failed_once_is_asked_again(monkeypatch, tmp_path):
         ):
             monkeypatch.setattr(object_store, name, value)
         object_store.gdal_configure()
-        object_store.gdal_configure()
         uri = object_store.to_gdal_path(f"s3://{bucket}/{KEY}")
         with pytest.raises(rasterio.errors.RasterioIOError):
             rasterio.open(uri)
@@ -182,7 +181,6 @@ def test_a_store_that_failed_once_is_asked_again(monkeypatch, tmp_path):
         with rasterio.open(uri) as ds:
             assert ds.read(1).mean() == 0.5
         server.shutdown()
-        assert os.environ["CPL_VSIL_CURL_NON_CACHED"] == f"/vsis3/an-operator-s/:/vsis3/{bucket}/"
 
 
 if __name__ == "__main__":

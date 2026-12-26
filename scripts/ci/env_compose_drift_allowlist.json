@@ -37,6 +37,10 @@
       "category": "A",
       "why": "مرادف توافقيّ لاسم المجموعة في services/qdrant-seed/seed.py — يُقرأ بعد COLLECTION_NAME وقبل الافتراضيّ القانونيّ 'sahool_agri_kb'. compose يُمرّر COLLECTION_NAME صراحةً، فغياب COLLECTION هو الوضع الطبيعيّ ولا يُغيّر سلوكاً: الافتراضيّ يطابق ما يقرؤه المستهلكان local-ai-rag وrag-retrieval."
     },
+    "CPL_VSIL_CURL_NON_CACHED": {
+      "category": "D",
+      "why": "تكتبه gdal_configure() في services/raster-service/object_store.py من اسم الدلو نفسه (S3_BUCKET)، ولا يُقرأ من الإعداد: كي لا يتذكّر GDAL فشلاً عابراً من المخزن. غيابه من compose مقصود لأنّ الخدمة تضبطه بنفسها عند الإقلاع."
+    },
     "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": {
       "category": "D",
       "why": "ضبط أداء GDAL/curl (امتدادات مسموحة) بافتراضيّ آمن؛ object_store.py."
