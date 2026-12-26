@@ -34,7 +34,7 @@ _PUBLIC_PREFIX = os.getenv("RASTER_PUBLIC_PREFIX", "/api/raster").rstrip("/")
 
 
 def _dem_for(bbox: list[float] | None) -> str | None:
-    """The elevation file to read for this area: the finest one that covers all of it."""
+    """The elevation file to read for this area: the preferred one that covers all of it."""
     return _tsr.resolve_terrain_source(_tsr.servable_sources(), field_bbox=bbox)["dem_path"]
 
 
@@ -51,8 +51,8 @@ def _tile_dem(z: int, x: int, y: int) -> str | None:
     whole = _dem_for(box)
     if whole:
         return whole
-    for source in sorted(_tsr.servable_sources(), key=lambda s: -int(s.get("priority") or 0)):
-        w, s, e, n = source.get("coverage_bbox") or (0, 0, 0, 0)
+    for source in _tsr.by_preference(_tsr.servable_sources()):
+        w, s, e, n = source["coverage_bbox"]  # a global one would have held the whole tile
         if w < east and west < e and s < north and south < n:
             return source["uri"]
     return None
@@ -197,8 +197,10 @@ async def field_contours(
                 parsed_bbox = parts
         except (TypeError, ValueError):
             parsed_bbox = None
-    result = _tr.compute_field_contours(
-        _dem_for(parsed_bbox), parsed_bbox, interval_m, _parse_poly_points(poly)
-    )
+    dem = _dem_for(parsed_bbox)
+    result = _tr.compute_field_contours(dem, parsed_bbox, interval_m, _parse_poly_points(poly))
+    if dem is None and parsed_bbox and _tsr.servable_sources():
+        result["reason"] = "field-outside-dem-coverage"
+        result["user_message"] = "نموذج الارتفاع المتاح لا يغطّي هذا الحقل كاملاً — لا خطوط كنتور."
     result["field_id"] = field_id
     return result

@@ -18,7 +18,7 @@
 // القيود: عربيّ-RTL، framer-motion للانتقالات، DS atoms/StateViews/ToastContainer،
 // صدق البيانات (لا قيم ملفّقة؛ الغائب «—»). البوّابات (RBAC/العلم) تبقى في App.
 // ═══════════════════════════════════════════════════════════════
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Layers, MapPin, Columns2, Square, Ruler, Crosshair, Box, Mountain,
   Search as SearchIcon, Trash2, Combine, Download, Upload,
@@ -616,12 +616,22 @@ function MapHubCore() {
 
   // تواريخ CDSE المتاحة للحقل. الربط مهم: لا نترك رابط البلاطات يطلب latest
   // عندما يختار المستخدم مشهداً محدداً، حتى لا تختلط طبقات/كاش بتواريخ مختلفة.
-  // تواريخ حقلٍ أو حسابٍ سابق تُمحى قبل الرسم: لا تُعرَض للتالي ولا تُجهَّز صورتها له.
-  useLayoutEffect(() => {
+  // ما جُلب لحقلٍ أو حسابٍ سابق يُمحى أثناء الرسم نفسه، قبل أن يعمل أثرٌ واحد باسم التالي:
+  // لا يُعرَض له ولا يُجهَّز ولا يُسترجَع عليه.
+  const shownFor = JSON.stringify([fieldId, tenantId, drawingOwnerScope]);
+  const [dataFor, setDataFor] = useState(shownFor);
+  if (dataFor !== shownFor) {
+    setDataFor(shownFor);
     setAvailableImageryDates([]);
     setTimelineImageryDates([]);
     setSelectedImageryDate('latest');
-  }, [fieldId, tenantId, drawingOwnerScope]);
+    setCompareRightDate('latest');
+    setGeometryHistory([]);
+    setContoursData(null);
+    setContoursNote(null);
+    setSoilSamplePoints([]);
+    setSoilSamplesNote(null);
+  }
   useEffect(() => {
     // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
     if (!fieldId || mode !== '2d') return;
@@ -717,6 +727,8 @@ function MapHubCore() {
       await refetch();
       setImageryTs(Date.now());
       const res = await kongApi.get(`/api/v1/fields/${fieldId}/geometry/history?limit=8`);
+      // سجلّ هذا الحقل لا يُكتَب على حقلٍ انتقل إليه المستخدم: زرّ الاسترجاع يعمل على المعروض.
+      if (currentFieldRef.current !== fieldId) return;
       setGeometryHistory(Array.isArray(res.data?.revisions) ? res.data.revisions : []);
     } catch (e) {
       toastStore.add('error', 'تعذّر استرجاع الحدود', asApiError(e).message || 'تحقّق من الصلاحيّة أو سجلّ المراجعات.');
@@ -916,6 +928,10 @@ function MapHubCore() {
     const pollFieldId = selected.id;
     const fieldName = selected.name;
     const stillShown = () => shownFieldRef.current === pollFieldId;
+    // Another field may be on screen: the run is still followed, quietly, so that coming back finds
+    // it as it is. Leaving the page or the account ends it.
+    const owner = currentOwnerRef.current;
+    const following = () => shownFieldRef.current !== null && currentOwnerRef.current === owner;
     const showStatus = (text: string) => {
       if (stillShown()) setBackfillStatus({ fieldId: pollFieldId, text });
     };
@@ -1006,9 +1022,9 @@ function MapHubCore() {
         let lastStatus = 'planned';
         let transientErrors = 0;
         for (let attempt = 0; attempt < 80; attempt += 1) {
-          if (!stillShown()) break;
+          if (!following()) break;
           await sleep(attempt < 6 ? 2500 : 5000);
-          if (!stillShown()) break;
+          if (!following()) break;
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
@@ -1033,9 +1049,9 @@ function MapHubCore() {
           if (isTerminalBackfillStatus(lastStatus)) {
             if (lastStatus === 'failed') {
               const detail = run.error ? ` — ${run.error}` : '';
-              toastStore.add('error', `فشل backfill #${runId}`, `انتهت التشغيلة بالحالة failed${detail}`);
+              toastStore.add('error', `فشل backfill #${runId} — ${fieldName}`, `انتهت التشغيلة بالحالة failed${detail}`);
             } else {
-              toastStore.add(lastStatus === 'completed_with_errors' ? 'warning' : 'success', `اكتمل backfill #${runId}`, `تمت مزامنة Timeline والبلاطات للحقل.`);
+              toastStore.add(lastStatus === 'completed_with_errors' ? 'warning' : 'success', `اكتمل backfill #${runId} — ${fieldName}`, `تمت مزامنة Timeline والبلاطات للحقل.`);
             }
             break;
           }
@@ -2314,7 +2330,8 @@ function MapHubCore() {
                         if (selectedImageryDate === 'latest' || !selected?.id) return null;
                         const opt = availableImageryDates.find((d) => d.date === selectedImageryDate);
                         if (!opt || opt.has_cog || !opt.scene_id) return null;
-                        const busy = processingDate === selectedImageryDate;
+                        const processing = `${selected.id}:${selectedImageryDate}`;
+                        const busy = processingDate === processing;
                         return (
                           <button
                             type="button"
@@ -2323,7 +2340,7 @@ function MapHubCore() {
                             onClick={async () => {
                               const sceneId = opt.scene_id;
                               if (!selected?.id || !sceneId) return;
-                              setProcessingDate(selectedImageryDate);
+                              setProcessingDate(processing);
                               try {
                                 const res = await processFieldImageryDate(selected.id, {
                                   date: selectedImageryDate,
@@ -2344,7 +2361,7 @@ function MapHubCore() {
                               } catch (e) {
                                 toastStore.add('error', 'تعذّرت المعالجة', asApiError(e).message || 'تعذّرت جدولة معالجة هذا التاريخ.');
                               } finally {
-                                setProcessingDate(null);
+                                setProcessingDate((current) => (current === processing ? null : current));
                               }
                             }}
                             className="mt-2 w-full rounded-lg px-3 py-2 text-xs font-bold"

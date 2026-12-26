@@ -10,7 +10,10 @@ import { toastStore } from '../services/websocket';
 import MapHub from './MapHub';
 
 // Tile rendering requires a browser; the screen's own state, effects and requests are real.
-vi.mock('../components/maphub/HubMap', () => ({ default: () => null }));
+const map = vi.hoisted(() => ({ shown: {} as Record<string, unknown> }));
+vi.mock('../components/maphub/HubMap', () => ({
+  default: (props: Record<string, unknown>) => { map.shown = props; return null; },
+}));
 
 const [A, B] = FIELDS;
 const DATES: Record<string, string[]> = {
@@ -21,6 +24,8 @@ type Answer = { resolve: (data: unknown) => void; reject: (cause: Error) => void
 let backfills: Record<string, Answer>;
 let datesHeld: Record<string, () => void> | null;
 let runStatus: string;
+let polls: string[];
+let answers: Record<string, () => Promise<unknown>>;
 
 const pathOf = (fieldId: string, tail: string) => `/api/v1/fields/${fieldId}/${tail}`;
 const shownDates = () => screen.queryAllByTestId('imagery-timeline-items')
@@ -28,12 +33,17 @@ const shownDates = () => screen.queryAllByTestId('imagery-timeline-items')
 const prepare = () => screen.getByTestId('two-year-imagery-backfill').querySelector('button')!;
 const choose = (fieldId: string) => fireEvent.change(
   screen.getByRole('option', { name: A.name_ar }).closest('select')!, { target: { value: fieldId } });
+const pick = (date: string) => fireEvent.click(
+  document.querySelector(`[data-testid="imagery-timeline-items"] [data-date="${date}"]`)!);
+const titles = () => toastStore.getAll().map(toast => toast.title).join();
 const settle = () => act(async () => { await new Promise(done => setTimeout(done, 0)); });
 
 beforeEach(() => {
   backfills = {};
   datesHeld = null;
   runStatus = 'running';
+  polls = [];
+  answers = {};
   const user = { role: 'owner', tenant_id: 'map-switch', email: 'map-user@example.test' };
   sessionStorage.setItem(STORAGE_KEYS.tenantId, 'map-switch');
   sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
@@ -41,16 +51,21 @@ beforeEach(() => {
   useAuthStore.setState({ user, tenantId: 'map-switch', token: 'session', isAuthenticated: true });
   vi.spyOn(kongApi, 'get').mockImplementation(async path => {
     if (path === '/api/v1/fields') return { data: FIELDS };
+    if (answers[path]) return { data: await answers[path]() };
     for (const [id, days] of Object.entries(DATES)) {
       if (path === pathOf(id, 'available-dates')) {
         if (datesHeld) await new Promise<void>(go => { datesHeld![id] = go; });
         return { data: { dates: days.map(date => ({ date, has_cog: false, scene_id: `scene-${id}-${date}` })) } };
       }
-      if (path === pathOf(id, 'imagery/backfill/7')) return { data: { status: runStatus } };
+      if (path === pathOf(id, 'imagery/backfill/7')) {
+        polls.push(id);
+        return { data: { status: runStatus } };
+      }
     }
     return { data: {} };
   });
   vi.spyOn(kongApi, 'post').mockImplementation(path => {
+    if (answers[path]) return answers[path]().then(data => ({ data }));
     const id = Object.keys(DATES).find(fieldId => path === pathOf(fieldId, 'imagery/backfill'));
     if (!id) return Promise.resolve({ data: {} });
     return new Promise((resolve, reject) => {
@@ -58,7 +73,8 @@ beforeEach(() => {
     });
   });
   for (const client of [indicatorsApi, rasterApi, soilApi, vegetationApi, weatherApi]) {
-    vi.spyOn(client, 'get').mockResolvedValue({ data: {} });
+    vi.spyOn(client, 'get').mockImplementation(async path => (
+      { data: answers[path] ? await answers[path]() : {} }));
   }
 });
 
@@ -131,17 +147,42 @@ it('keeps the first field busy while its request is out, even after a visit else
   await waitFor(() => expect(prepare()).toBeEnabled());
 });
 
-it('stops following a queued run of the field that was left', async () => {
+it('follows a queued run quietly while another field is shown, and shows it again on return', async () => {
   await visit();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   fireEvent.click(prepare());
   await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
-  expect(prepare()).toBeDisabled();
-  vi.useFakeTimers();
+  await wait(3000);
+  expect(polls).toEqual([A.field_id]);
+  expect(screen.getByText(/backfill #7: running/)).toBeInTheDocument();
+
   choose(B.field_id);
-  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
-  vi.useRealTimers();
-  await waitFor(() => expect(shownDates()).toEqual(DATES[B.field_id]));
+  await wait(6000);
+  expect(polls.length).toBeGreaterThan(1);
+  expect(shownDates()).toEqual(DATES[B.field_id]);
+  expect(screen.queryByText(/backfill #7/)).not.toBeInTheDocument();
   expect(prepare()).toBeEnabled();
+
+  choose(A.field_id);
+  await wait(6000);
+  expect(prepare()).toBeDisabled();
+  runStatus = 'completed';
+  await wait(6000);
+  expect(screen.getByText(/backfill #7: completed/)).toBeInTheDocument();
+  expect(titles()).toContain(`اكتمل backfill #7 — ${A.name_ar}`);
+  expect(prepare()).toBeEnabled();
+});
+
+it('stops following a queued run when the page is left', async () => {
+  await visit();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  fireEvent.click(prepare());
+  await act(async () => { backfills[A.field_id].resolve({ mode: 'async', run_id: 7 }); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  cleanup();
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(polls).toEqual([A.field_id]);
 });
 
 it('returns from the terrain view to the chosen image date', async () => {
@@ -162,12 +203,110 @@ it('returns from the terrain view to the chosen image date', async () => {
 
 it('never offers to process an image of the field that was left', async () => {
   await visit();
-  const date = DATES[A.field_id][0];
-  fireEvent.click(document.querySelector(`[data-testid="imagery-timeline-items"] [data-date="${date}"]`)!);
+  pick(DATES[A.field_id][0]);
   expect(await screen.findByTestId('btn-process-date')).toBeInTheDocument();
+  for (const toast of toastStore.getAll()) toastStore.remove(toast.id);
   datesHeld = {};
   choose(B.field_id);
   await settle();
   expect(screen.queryByTestId('btn-process-date')).not.toBeInTheDocument();
   expect(shownDates()).toEqual([]);
+  // Nor is that date said to be missing under the name of the field now shown.
+  expect(titles()).not.toContain('التاريخ غير مُجهَّز');
+});
+
+it('processing one field\'s image does not hold the same date of another', async () => {
+  const shared = DATES[A.field_id][0];
+  DATES[B.field_id].unshift(shared);
+  try {
+    const finish: Record<string, (data: unknown) => void> = {};
+    for (const { field_id: id } of [A, B]) {
+      answers[pathOf(id, 'imagery/process-date')] = () => new Promise(done => { finish[id] = done; });
+    }
+    await visit();
+    pick(shared);
+    fireEvent.click(await screen.findByTestId('btn-process-date'));
+    expect(screen.getByTestId('btn-process-date')).toBeDisabled();
+    await switchTo(B);
+    pick(shared);
+    expect(await screen.findByTestId('btn-process-date')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('btn-process-date'));
+    // The late answer of the first does not free the second.
+    await act(async () => { finish[A.field_id]({}); });
+    expect(screen.getByTestId('btn-process-date')).toBeDisabled();
+    await act(async () => { finish[B.field_id]({}); });
+    expect(screen.getByTestId('btn-process-date')).toBeEnabled();
+  } finally {
+    DATES[B.field_id].shift();
+  }
+});
+
+it('a boundary restored on one field never offers its revisions on another', async () => {
+  const history = (...revisions: number[]) => async () => ({ revisions: revisions.map(revision => ({ revision })) });
+  answers[pathOf(A.field_id, 'geometry/history?limit=8')] = history(9, 4);
+  let restored!: (data: unknown) => void;
+  answers[pathOf(A.field_id, 'geometry/revert/4')] = () => new Promise(done => { restored = done; });
+  let arrive!: () => void;
+  const held = new Promise<void>(go => { arrive = go; });
+  answers[pathOf(B.field_id, 'geometry/history?limit=8')] = () => held.then(history(5, 2));
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const offered = () => [...document.querySelectorAll('[data-testid^="revert-geometry-"]')]
+    .map(button => button.getAttribute('data-testid'));
+
+  await visit();
+  await waitFor(() => expect(offered()).toEqual(['revert-geometry-4'])); // 9 is in force
+  fireEvent.click(screen.getByTestId('revert-geometry-4'));
+  await switchTo(B);
+  expect(offered()).toEqual([]);
+  await act(async () => { arrive(); });
+  await waitFor(() => expect(offered()).toEqual(['revert-geometry-2']));
+  await act(async () => { restored({}); });
+  await settle();
+  await settle();
+  expect(offered()).toEqual(['revert-geometry-2']);
+});
+
+it('draws no contour line or sampling point of the field that was left', async () => {
+  const at = (id: string, tail: string) => `/v1/fields/${id}/${tail}`;
+  const line = { type: 'Feature', properties: { elevation_m: 10 }, geometry: { type: 'MultiLineString', coordinates: [] } };
+  const point = { type: 'Feature', properties: { point_id: 'p1' }, geometry: { type: 'Point', coordinates: [44, 15] } };
+  answers[at(A.field_id, 'contours.geojson')] = async () => ({ computed: true, features: [line] });
+  answers[at(A.field_id, 'soil/sampling-plan')] = async () => ({ computed: true, features: [point] });
+  for (const tail of ['contours.geojson', 'soil/sampling-plan']) {
+    answers[at(B.field_id, tail)] = () => new Promise(() => {});
+  }
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-contours'));
+  fireEvent.click(screen.getByTestId('btn-soil-samples'));
+  await waitFor(() => expect(map.shown.contours).toBeTruthy());
+  await waitFor(() => expect(map.shown.soilSamplePoints).toHaveLength(1));
+  await switchTo(B);
+  expect([map.shown.contours, map.shown.soilSamplePoints]).toEqual([null, []]);
+});
+
+it('compares two dates of the field shown, not one of the field that was left', async () => {
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-compare'));
+  fireEvent.click(screen.getByRole('button', { name: 'تاريخان' }));
+  fireEvent.change(screen.getByTestId('compare-right-date'), { target: { value: DATES[A.field_id][1] } });
+  await waitFor(() => expect(map.shown.imageryDate).toBe(DATES[A.field_id][1])); // the right one
+  choose(B.field_id);
+  await waitFor(() => expect(map.shown.selectedId).toBe(B.field_id));
+  expect(map.shown.imageryDate).toBeNull();
+  expect(screen.getByTestId('compare-right-date')).toHaveValue('latest');
+});
+
+it('an account change clears the dates of the one before and asks again', async () => {
+  await visit();
+  pick(DATES[A.field_id][1]);
+  datesHeld = {};
+  act(() => {
+    const user = { role: 'owner', tenant_id: 'next-farm', email: 'next-user@example.test' };
+    sessionStorage.setItem(STORAGE_KEYS.tenantId, 'next-farm');
+    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+    useAuthStore.setState({ user, tenantId: 'next-farm', token: 'session-2', isAuthenticated: true });
+  });
+  await waitFor(() => expect(datesHeld![A.field_id]).toBeTruthy());
+  expect(shownDates()).toEqual([]);
+  datesHeld = null;
 });

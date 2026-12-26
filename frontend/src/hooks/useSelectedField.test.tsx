@@ -33,6 +33,22 @@ it('follows a link to another field after a choice', () => {
   expect(result.current.fieldId).toBe('b');
 });
 
+it('is left with a list shared with other screens too', () => {
+  const page = open('b');
+  const list = open();
+  expect(list.result.current.fieldId).toBe('b');
+  act(() => list.result.current.setFieldId('c'));
+  expect([page.result.current.fieldId, list.result.current.fieldId]).toEqual(['c', 'c']);
+});
+
+it('opens a link followed after a choice made on another screen', () => {
+  const { result, unmount } = open();
+  act(() => result.current.setFieldId('c'));
+  unmount();
+  expect(open('b').result.current.fieldId).toBe('b');
+  expect(useFieldContextStore.getState().selectedFieldId).toBe('b');
+});
+
 it('keeps the stored choice where there is no link', () => {
   const { result } = open();
   act(() => result.current.setFieldId('c'));

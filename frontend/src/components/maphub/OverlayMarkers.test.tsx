@@ -69,8 +69,8 @@ describe('OverlayMarkers — وضع العلامات التراكبيّة (صد�
   });
 
   it('(ج٢) أجهزة الحقل الواحد علامة واحدة تسمّيها كلّها وتصرّح بأنّ موضعها تقريبيّ', () => {
-    const at = (id: string, lat: number, online: boolean): DeviceMarker => (
-      { id, lat, lng: 44.1, name: `جهاز ${id}`, dtype: 'soil', online });
+    const at = (id: string, lat: number, online: boolean, lng = 44.1): DeviceMarker => (
+      { id, lat, lng, name: `جهاز ${id}`, dtype: 'soil', online });
     const markers = [at('1', 15.1, true), at('2', 15.1, false), at('3', 15.2, true)];
     const { getAllByTestId } = render(<DeviceOverlay markers={markers} />);
     expect(placed.map((p) => p.position)).toEqual([[15.1, 44.1], [15.2, 44.1]]);
@@ -80,6 +80,7 @@ describe('OverlayMarkers — وضع العلامات التراكبيّة (صد�
     for (const tip of [both, single]) expect(tip).toContain('موضع تقريبي');
     // الأخضر يعني أنّ الجميع متّصل: جهاز منقطع لا يختفي خلف متّصل.
     expect(deviceGroups(markers).map((g) => [g.count, g.online])).toEqual([[2, false], [1, true]]);
+    expect(deviceGroups([at('4', 15.1, true), at('5', 15.1, true, 44.2)])).toHaveLength(2);
   });
 
   it('(د) DeviceOverlay بمصفوفة فارغة ⇒ لا علامة', () => {

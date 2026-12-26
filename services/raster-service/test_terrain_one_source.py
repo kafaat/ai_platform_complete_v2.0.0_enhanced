@@ -7,6 +7,7 @@ TileJSON, the tiles and the contours looked at ``FIELD_DEM_PATH`` and stayed emp
 from __future__ import annotations
 
 import asyncio
+import os
 from io import BytesIO
 
 import main
@@ -128,7 +129,16 @@ def test_the_environment_file_still_serves_every_layer(registry, tmp_path, monke
 
 
 @pytest.mark.parametrize(
-    "broken", [{"uri": "/nowhere/a.tif"}, {"status": "supported_not_provisioned"}]
+    "broken",
+    [
+        {"uri": "/nowhere/a.tif"},
+        {"status": "supported_not_provisioned"},
+        # The shipped form of a finer source: it does not say yet which area it holds.
+        {"coverage_type": "selected_areas", "coverage_bbox": None},
+        {"coverage_type": "selected_areas", "coverage_bbox": [45.0, 15.5]},
+        {"coverage_type": "selected_areas", "coverage_bbox": [46.0, 15.5, 45.0, 15.6]},
+        {"coverage_type": "selected_areas", "coverage_bbox": ["west", 15.5, 46.0, 15.6]},
+    ],
 )
 def test_a_source_that_cannot_be_opened_is_not_called_configured(registry, tmp_path, broken):
     registry(glo30(dem(tmp_path / "a.tif")) | broken)
@@ -144,6 +154,44 @@ def test_a_file_that_is_no_elevation_image_is_not_called_configured(registry, tm
     # Supplied again under the same name, it is asked about anew.
     dem(broken)
     assert answers() == all_are(True)
+
+
+def test_an_image_that_says_no_place_is_not_called_configured(registry, tmp_path):
+    nowhere = tmp_path / "a.tif"
+    with rasterio.open(
+        nowhere, "w", driver="GTiff", height=8, width=8, count=1, dtype="float32"
+    ) as ds:
+        ds.write(np.ones((8, 8), "float32"), 1)
+    registry(glo30(str(nowhere)))
+    assert answers() == all_are(False)
+
+
+def test_a_moment_without_file_handles_does_not_end_terrain(registry, tmp_path, monkeypatch):
+    registry(glo30(dem(tmp_path / "a.tif")))
+    opened = rasterio.open
+
+    def refused(*_args, **_kwargs):
+        raise rasterio.errors.RasterioIOError("Too many open files")
+
+    monkeypatch.setattr(rasterio, "open", refused)
+    assert answers() == all_are(False)
+    monkeypatch.setattr(rasterio, "open", opened)
+    assert answers() == all_are(True)
+
+
+def test_a_file_changed_in_place_is_asked_about_again(registry, tmp_path):
+    path = tmp_path / "a.tif"
+    registry(glo30(dem(path)))
+    assert answers() == all_are(True)
+    size, stamp = path.stat().st_size, path.stat().st_mtime_ns
+    path.write_bytes(b"\0" * size)
+    os.utime(path, ns=(stamp + 10**9, stamp + 10**9))
+    assert answers() == all_are(False)
+
+
+def test_a_missing_registry_is_named_as_such(registry, tmp_path, monkeypatch):
+    monkeypatch.setenv("TERRAIN_SOURCES_CONFIG", str(tmp_path / "absent.yml"))
+    assert asyncio.run(tt.terrain_status())["reason"] == "terrain_source_registry_missing"
 
 
 def test_an_empty_tile_is_not_kept(registry, tmp_path):
@@ -170,6 +218,22 @@ def test_the_finer_source_is_used_where_it_covers(registry, tmp_path):
     x, y = tile_render._lonlat_to_tile(*CENTRE, 9)
     assert tt._tile_dem(9, x, y) == coarse
     assert tt._dem_for([44.0, 15.0, 44.1, 15.1]) == coarse
+    # The contours of a field come from the same one: its rows rise ten times as fast.
+    heights = {
+        f["properties"]["elevation_m"]
+        for f in asyncio.run(tt.field_contours("f", bbox=",".join(map(str, AREA))))["features"]
+    }
+    assert max(heights) > 2000
+
+
+def test_of_two_that_hold_a_part_the_preferred_one_is_drawn(registry, tmp_path):
+    plain, sharp, first = (dem(tmp_path / f"{n}.tif") for n in "abc")
+    x, y = tile_render._lonlat_to_tile(*CENTRE, 12)
+    ten = fine(plain, id="ten", native_resolution_m=10)
+    registry(ten, fine(sharp))
+    assert tt._tile_dem(12, x, y) == sharp  # equal priority: the finer
+    registry(ten, fine(sharp), fine(first, id="first", native_resolution_m=20, priority=400))
+    assert tt._tile_dem(12, x, y) == first
 
 
 def test_a_source_of_one_area_alone_states_its_extent(registry, tmp_path):
@@ -178,6 +242,8 @@ def test_a_source_of_one_area_alone_states_its_extent(registry, tmp_path):
     # Zoomed out no tile lies inside the area: the part that is known is drawn.
     assert answers(zoom=12) == all_are(True)
     elsewhere = answers(at=(44.0, 15.0))
+    outside = asyncio.run(tt.field_contours("f", bbox="44.0,15.0,44.1,15.1"))
+    assert (outside["computed"], outside["reason"]) == (False, "field-outside-dem-coverage")
     # Beside another area, each tile is drawn from the source that reaches it.
     away = [47.0, 16.0, 47.018, 16.018]
     other = dem(tmp_path / "c.tif", box=away)

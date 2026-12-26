@@ -15,10 +15,14 @@ export interface UseSelectedFieldOptions {
 
 export function useSelectedField(config: UseSelectedFieldOptions = {}) {
   const { routeFieldId: linkedFieldId = null, autoSelect = true } = config;
-  // A link opens its field; it does not hold the screen on it. Once the user chooses here, that
-  // link has been followed: only a link to another field moves the screen again.
-  const [followedLink, setFollowedLink] = useState<string | null>(null);
-  const routeFieldId = linkedFieldId !== null && String(linkedFieldId) === followedLink ? null : linkedFieldId;
+  // A link opens its field; it does not hold the screen on it. Once the user chooses, with this
+  // screen's own list or a shared one, that link has been followed: only a link to another field
+  // moves the screen again. Counted in choices, not in time: two may fall in one millisecond.
+  const userChoices = useFieldContextStore((s) => s.userChoices);
+  const [link, setLink] = useState({ to: linkedFieldId, openedAt: userChoices });
+  if (link.to !== linkedFieldId) setLink({ to: linkedFieldId, openedAt: userChoices });
+  const followed = link.to === linkedFieldId && userChoices > link.openedAt;
+  const routeFieldId = followed ? null : linkedFieldId;
   const query = useFieldOptions();
   const options = query.options;
   const selectedFieldId = useFieldContextStore((s) => s.selectedFieldId);
@@ -39,12 +43,11 @@ export function useSelectedField(config: UseSelectedFieldOptions = {}) {
   const setFieldId = useCallback((id: string | null, meta?: FieldSelectionMeta) => {
     const next = id ? String(id) : null;
     const nextField = next ? options.find((o) => o.id === next) : undefined;
-    setFollowedLink(linkedFieldId === null ? null : String(linkedFieldId));
     setSelectedField(next, {
       source: meta?.source ?? 'user',
       name: meta?.name ?? nextField?.name ?? null,
     });
-  }, [options, setSelectedField, linkedFieldId]);
+  }, [options, setSelectedField]);
 
   // Converge the persisted FieldView store to the resolved live field. This
   // heals deleted/stale fields, respects valid route ids, and keeps empty states

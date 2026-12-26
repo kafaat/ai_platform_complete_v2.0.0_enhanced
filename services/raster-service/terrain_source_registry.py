@@ -189,37 +189,57 @@ def servable_sources(sources: list[dict] | None = None) -> list[dict]:
         if s.get("provisioned")
         and str(s.get("status")) in _USABLE_STATUSES
         and s.get("uri")
+        and (s.get("coverage_type") == "global" or _is_box(s.get("coverage_bbox")))
         and _opens(str(s["uri"]))
     ]
 
 
-def _opens(path: str) -> bool:
-    """Whether ``path`` is a georeferenced image, asked once for each state of the file."""
+def by_preference(sources: list[dict]) -> list[dict]:
+    """The preferred source first: the higher priority, then the finer native resolution."""
+    return sorted(
+        sources,
+        key=lambda s: (-int(s.get("priority") or 0), float(s.get("native_resolution_m") or 1e9)),
+    )
+
+
+def _is_box(bbox: object) -> bool:
+    """A source of some areas that does not say which serves none: no layer could draw it."""
     try:
-        stat = os.stat(path)
-    except OSError:
+        west, south, east, north = (float(v) for v in bbox)
+    except (TypeError, ValueError):
         return False
-    return _is_georeferenced(path, stat.st_mtime_ns, stat.st_size)
+    return west < east and south < north
 
 
-@lru_cache(maxsize=32)
-def _is_georeferenced(path: str, _mtime: int, _size: int) -> bool:
+def _opens(path: str) -> bool:
+    """Whether ``path`` is a georeferenced image. A yes is kept for that state of the file; a no is
+    asked again, or one moment without a free file handle would end terrain until a restart."""
     try:
         import rasterio
     except ImportError:  # nothing could be drawn from it here either
         return False
     try:
-        with rasterio.open(path) as ds:
-            return bool(ds.count and ds.crs)
-    except (OSError, rasterio.errors.RasterioError):
+        stat = os.stat(path)
+        return _georeferenced(path, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError, rasterio.errors.RasterioError):
         return False
+
+
+@lru_cache(maxsize=32)
+def _georeferenced(path: str, _mtime: int, _size: int) -> bool:
+    import rasterio
+
+    with rasterio.open(path) as ds:
+        if not (ds.count and ds.crs):
+            raise ValueError(f"{path}: no georeferenced band")
+    return True
 
 
 def coverage_bounds(sources: list[dict]) -> list[float] | None:
     """Where ``sources`` hold elevation: the whole web map with a global one, else their extent."""
     if any(s.get("coverage_type") == "global" for s in sources):
         return [-180.0, -85.0, 180.0, 85.0]
-    boxes = [s["coverage_bbox"] for s in sources if len(s.get("coverage_bbox") or ()) == 4]
+    boxes = [s["coverage_bbox"] for s in sources if _is_box(s.get("coverage_bbox"))]
     if not boxes:
         return None
     west, south, east, north = zip(*boxes, strict=True)
@@ -252,11 +272,7 @@ def resolve_terrain_source(
             "reason": "no_provisioned_terrain_source_covers_field",
         }
     # أعلى أولويّة أوّلاً؛ التعادل يُحسَم بالدقّة الأصلية الأدقّ (native أصغر).
-    chosen = sorted(
-        candidates,
-        key=lambda s: (int(s.get("priority") or 0), -float(s.get("native_resolution_m") or 1e9)),
-        reverse=True,
-    )[0]
+    chosen = by_preference(candidates)[0]
     native = float(chosen.get("native_resolution_m") or 30.0)
     return {
         "resolved": True,
