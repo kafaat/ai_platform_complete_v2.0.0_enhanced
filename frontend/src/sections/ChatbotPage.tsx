@@ -25,7 +25,7 @@ import { useSelectedField } from '../hooks/useSelectedField';
 import { kongApi } from '../services/api';
 import { describeAdvisorFailure } from '../lib/advisorError';
 import {
-  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
+  advisoryNotices, approvalsWithheldText, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
   ragUnavailableText, sourceBadgeText, unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
 } from '@/lib/advisorEvidence';
 import { FieldBoundaryProposalPanel } from '../components/maphub/FieldBoundaryProposalPanel';
@@ -81,6 +81,7 @@ interface AiChatResponse {
   confidence_calibrated?: boolean;
   confidence_unscored?: unknown;
   audit_event?: { persisted?: boolean; status?: string; advisory_validation?: Record<string, unknown> };
+  approvals_withheld?: unknown;
 }
 
 // Keep planning data outside the validated prose, clipboard and subsequent requests.
@@ -209,6 +210,7 @@ interface Msg {
   confidenceNotMeasured?: string | null;
   auditNotPersisted?: string | null;
   reclamationNote?: string;
+  approvalsWithheld?: string | null;
 }
 
 // ── BotMessage component ─────────────────────────────────────────
@@ -325,6 +327,9 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
               )}
               {msg.auditNotPersisted && (
                 <p className="text-[10px] text-ops-warning" data-testid="ai-audit-not-persisted">{msg.auditNotPersisted}</p>
+              )}
+              {msg.approvalsWithheld && (
+                <p role="status" className="text-[11px] text-ops-warning" data-testid="ai-approvals-withheld">{msg.approvalsWithheld}</p>
               )}
               {!!msg.unverifiedReferences && (
                 <p className="text-[10px] text-sahool-muted" data-testid="ai-unverified-references">
@@ -687,6 +692,7 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
         confidenceNotMeasured: confidenceNotMeasuredText(data.confidence, data.confidence_unscored),
         auditNotPersisted: auditNotPersistedText(data.audit_event),
         reclamationNote: reclamationNote(data, tenantId, turn.body.field_id),
+        approvalsWithheld: approvalsWithheldText(data.approvals_withheld),
         readinessWarnings: Array.isArray(data.ai_context_pack_readiness?.warnings)
           ? data.ai_context_pack_readiness?.warnings
           : [],

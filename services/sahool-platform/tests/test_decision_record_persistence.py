@@ -15,7 +15,7 @@ import api.main  # noqa: F401 — تهيئة api.main قبل استيراد ال
 import pytest
 from api.event_bus import EventType
 from api.event_catalog import get_event, is_registered
-from api.routers.decision_record import _derive_success
+from api.outcome_measurement import derive_success as _derive_success
 
 pytestmark = pytest.mark.unit
 

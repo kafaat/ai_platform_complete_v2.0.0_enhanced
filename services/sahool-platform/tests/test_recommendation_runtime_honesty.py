@@ -23,9 +23,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from api import platform_runtime
 from api.routers import recommendations as rec_router
 from core.api_adapter import ApiRequest, ApiResponse
 from core.canonical_schemas import UserRole, UserSchema
+from core.recommendation_bridge import _runtime_state_block
 
 from shared.ai.recommendation_runtime.human_review_repository import InMemoryReviewRepository
 from shared.ai.recommendation_runtime.recommendation_events import RecommendationEventPublisher
@@ -152,7 +154,7 @@ def test_the_refusal_says_the_state_was_not_passed_and_claims_nothing() -> None:
 
 
 def test_the_refusal_is_answered_not_swallowed_into_the_legacy_fallback() -> None:
-    """The refusal handler comes before the generic fallback that returns ``None``."""
+    """The refusal handler comes before the generic fail-closed error handler."""
     tree = ast.parse(ROUTER.read_text(encoding="utf-8"))
     helper = next(
         node
@@ -247,3 +249,193 @@ async def test_a_wired_broker_client_is_reported_as_published() -> None:
     # The review store is still in memory, so the review is still not persisted.
     assert payload["runtime_pipeline"]["review_persistence"] == "not_persisted"
     assert payload["runtime_pipeline"]["review_id"] is None
+
+
+# ── Flag-ON cannot fall back to an engine that did not consume canonical evidence ──
+
+
+def _scoped_state(*, field=FIELD, quality="verified", tenant=TENANT):
+    from core.canonical_field_state import compose_canonical_field_state
+
+    return compose_canonical_field_state(
+        field_id=field,
+        season_id="season-f7",
+        as_of_time="2026-12-25T18:00:00+00:00",
+        weather={"schema_version": "canonical_weather_state.v1", "quality_status": "validated"},
+        water={
+            "schema_version": "canonical_water_state.v1",
+            "quality_status": quality,
+            "tenant_id": tenant,
+            "field_id": field,
+            "season_id": "season-f7",
+        },
+        soil={"schema_version": "canonical_soil_state.v1", "quality_status": "verified"},
+    ).to_dict()
+
+
+async def _call_flag_route(monkeypatch, *, enabled=True, direct=False, field_id=FIELD):
+    """The production route up to its connection: none is configured here, and none replaced."""
+    import json
+
+    import validate_observations
+
+    from shared.ai.recommendation_runtime import flags
+
+    user = _api_request().user
+    if direct:
+        req = rec_router.RecommendationRequest(
+            field_id=field_id,
+            farm_id="farm-f7",
+            crop="wheat",
+            tenant_id=TENANT,
+            validation={"quality_grade": "READY"},
+        )
+    else:
+        req = rec_router.FieldRecommendationRequest(
+            field_id=field_id, farm_id="farm-f7", crop="wheat"
+        )
+    calls = []
+
+    async def farm(_user, request):
+        return request
+
+    def legacy(_request):
+        calls.append("legacy_engine")
+        return ApiResponse(
+            200, {"delivered": True}, enriched={"rec_id": "legacy"} if direct else None
+        )
+
+    async def persistence(*_args, **_kwargs):
+        calls.append("persist")
+        return True
+
+    monkeypatch.setattr(flags, "ENABLE_RUNTIME_PIPELINE_CONSUMER", enabled)
+    monkeypatch.setattr(rec_router, "on_the_fields_farm", farm)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    monkeypatch.setattr(validate_observations, "validate", lambda _path: {"quality_grade": "READY"})
+    monkeypatch.setattr(rec_router, "handle_recommendation_request", legacy)
+    monkeypatch.setattr(rec_router, "_persist_recommendation", persistence)
+    route = rec_router.recommendations if direct else rec_router.recommendations_for_field
+    response = await route(req, user=user)
+    return response.status_code, json.loads(response.body), calls
+
+
+@pytest.mark.parametrize(
+    "state_factory,code,status",
+    [
+        (lambda: None, 422, "blocked_missing_field_state"),
+        (lambda: _scoped_state(quality="degraded"), 422, "blocked_ineligible_field_state"),
+        (lambda: _scoped_state(field="other-field"), 503, "blocked_field_state_scope_mismatch"),
+        (lambda: _scoped_state(tenant="other-tenant"), 503, "blocked_field_state_scope_mismatch"),
+        (lambda: {**_scoped_state(), "eligibility": {}}, 503, "blocked_invalid_field_state"),
+        (lambda: {**_scoped_state(), "water": None}, 503, "blocked_invalid_field_state"),
+        (
+            lambda: {**_scoped_state(), "season_id": "new-season"},
+            503,
+            "blocked_field_state_scope_mismatch",
+        ),
+        (
+            lambda: {**_scoped_state(), "availability": {"weather": True, "soil": True}},
+            503,
+            "blocked_invalid_field_state",
+        ),
+    ],
+)
+def test_flag_on_never_downgrades_or_mislabels_state(state_factory, code, status):
+    actual_code, body = _runtime_state_block(state_factory(), tenant_id=TENANT, field_id=FIELD)
+    assert actual_code == code
+    assert body["runtime_pipeline"]["status"] == status
+    assert body["runtime_pipeline"]["event_delivery"] == "not_published"
+    assert body["runtime_pipeline"]["events_published"] == 0
+    assert "recommendation" not in body and "delivered" not in body
+    assert "other-field" not in str(body) and "other-tenant" not in str(body)
+    if status == "blocked_ineligible_field_state":
+        assert body["runtime_pipeline"]["reasons"] == ["water_quality_degraded"]
+
+
+def test_only_a_qualified_state_of_this_field_goes_on_to_the_pipeline():
+    assert _runtime_state_block(_scoped_state(), tenant_id=TENANT, field_id=FIELD) is None
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_flag_on_owner_read_failure_is_not_a_legacy_request(monkeypatch, direct):
+    code, body, calls = await _call_flag_route(monkeypatch, direct=direct)
+    assert code == 503
+    assert body["runtime_pipeline"]["status"] == "guarded_runtime_failed"
+    assert body["runtime_pipeline"]["event_delivery"] == "unknown"
+    assert calls == []
+    assert "recommendation" not in body and "delivered" not in body
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_flag_off_retains_legacy_behavior(monkeypatch, direct):
+    """Without a database the guarded path would answer 503: the legacy one never asks it."""
+    code, body, calls = await _call_flag_route(monkeypatch, enabled=False, direct=direct)
+    assert code == 200
+    assert body == {"delivered": True, **({"persisted": True} if direct else {})}
+    assert calls == ["legacy_engine"] + ["persist"] * direct
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_flag_on_requires_nonempty_field_context(monkeypatch, direct):
+    code, body, calls = await _call_flag_route(monkeypatch, direct=direct, field_id=" ")
+    assert code == 422
+    assert body["runtime_pipeline"]["status"] == "blocked_missing_field_state"
+    assert calls == []
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("other_tenant", [False, True])
+async def test_direct_route_preserves_tenant_and_farm_denial(monkeypatch, enabled, other_tenant):
+    from fastapi import HTTPException
+
+    from shared.ai.recommendation_runtime import flags
+
+    called = []
+
+    async def farm(*_args):
+        called.append("farm")
+        raise HTTPException(403, "farm_access_denied")
+
+    def engine(*_args):
+        called.append("engine")
+        raise AssertionError("authorization must precede engine")
+
+    monkeypatch.setattr(flags, "ENABLE_RUNTIME_PIPELINE_CONSUMER", enabled)
+    monkeypatch.setattr(rec_router, "on_the_fields_farm", farm)
+    monkeypatch.setattr(rec_router, "handle_recommendation_request", engine)
+    user = _api_request().user
+    req = rec_router.RecommendationRequest(
+        field_id=FIELD,
+        farm_id="other-farm",
+        crop="wheat",
+        tenant_id="other-tenant" if other_tenant else TENANT,
+        validation={"quality_grade": "READY"},
+    )
+    with pytest.raises(HTTPException) as exc:
+        await rec_router.recommendations(req, user=user)
+    assert exc.value.status_code == 403
+    assert called == ([] if other_tenant else ["farm"])
+
+
+async def test_flag_on_owner_import_failure_is_explicit_runtime_error(monkeypatch):
+    import builtins
+    import json
+
+    from shared.ai.recommendation_runtime import flags
+
+    original_import = builtins.__import__
+
+    def fail_owner_import(name, *args, **kwargs):
+        if name == "api.routers.internal_service":
+            raise ImportError("owner module unavailable")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(flags, "ENABLE_RUNTIME_PIPELINE_CONSUMER", True)
+    api_req = _api_request()
+    req = rec_router.FieldRecommendationRequest(field_id=FIELD, farm_id="farm-f7", crop="wheat")
+    with monkeypatch.context() as context:
+        context.setattr(builtins, "__import__", fail_owner_import)
+        response = await rec_router._run_guarded_runtime_pipeline(api_req.user, req, api_req)
+    assert response.status_code == 503
+    assert json.loads(response.body)["runtime_pipeline"]["status"] == "guarded_runtime_failed"

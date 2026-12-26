@@ -269,6 +269,13 @@ def test_a_declared_pixel_size_never_replaces_the_one_of_the_file(tmp_path):
     assert told["computed"] is True and told == measured
 
 
+@pytest.mark.parametrize("nominal", [9.1, 10.9])
+def test_a_nominal_size_near_the_one_of_the_file_is_accepted(tmp_path, nominal):
+    dem = _dem_on(tmp_path / "d.tif", "EPSG:32638", 10)
+    told = ta.compute_slope_aspect(dem, nominal)
+    assert told["computed"] is True and told == ta.compute_slope_aspect(dem)
+
+
 def test_the_slope_route_recommends_from_the_measured_slope(tmp_path, monkeypatch):
     import asyncio
 

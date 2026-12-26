@@ -129,6 +129,14 @@ REVIEWED = (
         match_sha256="b059d8468cbc438133d3f17cfa940588d69676558df3b124c23ceabe1e8ada08",
         source_commit="2f551db366dbb802e3a4cd8fd8db5f7057e4cbb9",
     ),
+    ReviewedMatch(
+        path="tests_v9/test_lexicographic_irrigation_mpc.py",
+        before='d.idempotency_key == "',
+        literal_parts=("mpcidem_", "3b362258", "18d7398e", "75c04503"),
+        after='"',
+        match_sha256="87f16b814a9ce0489681b59cb901e86a899b79d988237c96b3b8546f1a4182f8",
+        source_commit="ba9a4df423872305f18ec7702fd664f8de6c51a8",
+    ),
 )
 
 

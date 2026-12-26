@@ -1113,7 +1113,11 @@ def _no_outcomes_recorded(
     summary = block.get("summary")
     kinds = summary.get("by_kind") if isinstance(summary, dict) else None
     counts = [block.get("total")]
-    if not isinstance(kinds, dict) or summary.get("success_rate") is not None:
+    if (
+        not isinstance(kinds, dict)
+        or "success_rate" not in summary
+        or summary["success_rate"] is not None
+    ):
         return False
     counts += [
         summary.get(k)
@@ -1156,8 +1160,8 @@ def _outcome_memory_line(outcomes: Any) -> str:
         decided = f"محسومة {success + failure}: نجحت {success} وفشلت {failure} (معدّل {rate_ar})"
     return (
         f"  - نتائج التوصيات السابقة لهذا الحقل (من سجلّ القرار): {decided}؛ "
-        f"غير محسومة {unknown}. سجلٌّ تاريخيّ يُوزَن مع بقيّة الأدلة، لا إثباتٌ سببيّ "
-        "ولا يغيّر معدّلاً أو سياسة تلقائياً؛ وإذا فشلت توصيةٌ مماثلة سابقاً فاذكر ذلك."
+        f"غير محسومة {unknown}. هذا إجمالي الحقل، سجلٌّ تاريخيّ يُوزَن مع بقيّة الأدلة، لا إثباتٌ سببيّ "
+        "ولا يثبت تشابه توصية سابقة مع الحالة الحالية ولا يغيّر معدّلاً أو سياسة تلقائياً."
     )
 
 
@@ -1988,7 +1992,7 @@ async def build_evidence_response(
             )
             answer_ar += (
                 f" بحسب سجلّ توصيات الحقل، {decided} عدد النتائج غير المحسومة {history['unknown']}."
-                " هذا السجل لا يثبت أن التوصية سببت النتيجة."
+                " هذا السجل إجمالي الحقل ولا يثبت أن التوصية سببت النتيجة أو أنها تشبه الحالة الحالية."
             )
         elif none_recorded:
             answer_ar += " لا توجد نتائج مسجّلة لتوصيات سابقة لهذا الحقل."

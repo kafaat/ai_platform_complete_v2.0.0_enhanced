@@ -154,44 +154,47 @@ from core.recommendation_bridge import (  # noqa: E402 — F7, re-exported for c
 from core.recommendation_bridge import (  # noqa: E402
     CanonicalStateNotPassedToEngine,
     _runtime_engine,
+    _runtime_failure_outcome,
     _runtime_pipeline_outcome,
     _runtime_refusal_outcome,
+    _runtime_state_block,
 )
 
 
 async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | None:
-    """`AI-RUNTIME-WIRING-01` ② — موضعُ الاستدعاء الإنتاجيّ الوحيد للخطّ المحروس.
+    """Flag OFF keeps the legacy path; flag ON must never bypass canonical authority.
 
-    يُعيد ``None`` حين تكون الراية مطفأةً (الافتراض) فيمضي المسارُ الموروث كما هو —
-    فلا يتغيّر سلوكٌ منشورٌ بمجرّد وصول هذه الشيفرة. وحين تُقلَب:
-
-    * يُفتَح اتّصالُ المستأجر **قبل** المحرّك لأنّ ``guarded_runtime_context`` يشترط
-      ``canonical_field_state`` سابقاً للقرار، ولا تُركَّب تلك الحالةُ إلّا على اتّصالٍ
-      محدودٍ بالمستأجر (``_compose_canonical``).
-    * المحرّكُ لا مُدخَلَ له يستهلك الحالةَ المقروءة، فلا يُستدعى بالطلب الأصليّ متظاهراً
-      بأنّه استهلكها: يُرفَض الطلبُ صراحةً (501، ``RUNTIME_REFUSAL_STATUS``) ولا يُهبَط به
-      إلى الموروث. والأحداثُ والمراجعةُ لا تُعلَن منشورةً أو محفوظةً ما دامت في الذاكرة.
-    * الاستيرادُ من ``shared.ai.recommendation_runtime`` لا من ``services/ai_agronomist``:
-      الصورةُ تنسخ ``shared/`` وحدَها، والحدُّ مفروضٌ بشاهدٍ مستقلّ.
-
-    وفشلُ الخطّ **لا يُبتلَع**: يُعاد ``None`` فيهبط الطلبُ إلى المسار الموروث، ويُسجَّل
-    التحذيرُ باستثنائه. ابتلاعٌ صامتٌ هنا كان سيجعل رايةً مقلوبةً تبدو عاملةً وهي ساقطة.
+    The owner-composed state must qualify for proposals before invoking the guarded
+    pipeline. The engine is still missing a scientific adapter, so its refusal is 501;
+    I/O or runtime failures are explicit 503 and never fall through to the legacy engine.
     """
     from shared.ai.recommendation_runtime.flags import ENABLE_RUNTIME_PIPELINE_CONSUMER
 
     if not ENABLE_RUNTIME_PIPELINE_CONSUMER:
         return None
 
-    from api.routers.internal_service import _compose_canonical
-    from shared.ai.recommendation_runtime.recommendation_runtime_pipeline import (
-        RecommendationRuntimePipeline,
-    )
-
+    canonical = None
     try:
+        if not req.field_id.strip():
+            status_code, payload = _runtime_state_block(
+                None, tenant_id=user.tenant_id, field_id=req.field_id
+            )
+            return JSONResponse(status_code=status_code, content=payload)
+        from api.routers.internal_service import _compose_canonical
+        from shared.ai.recommendation_runtime.recommendation_runtime_pipeline import (
+            RecommendationRuntimePipeline,
+        )
+
         async with TenantConnectionLease(lambda: tenant_connection(user)) as conn:
             canonical = await _compose_canonical(
                 conn, tenant_id=user.tenant_id, field_id=req.field_id
             )
+            blocked = _runtime_state_block(
+                canonical, tenant_id=user.tenant_id, field_id=req.field_id
+            )
+            if blocked is not None:
+                status_code, payload = blocked
+                return JSONResponse(status_code=status_code, content=payload)
             result = await RecommendationRuntimePipeline().execute(
                 tenant_id=user.tenant_id,
                 field_id=req.field_id,
@@ -206,9 +209,10 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
     except CanonicalStateNotPassedToEngine:
         status_code, payload = _runtime_refusal_outcome()
         return JSONResponse(status_code=status_code, content=payload)
-    except Exception:  # noqa: BLE001 — هبوطٌ مُعلَنٌ إلى الموروث، لا ابتلاع
-        logger.warning("guarded runtime pipeline failed; falling back to legacy", exc_info=True)
-        return None
+    except Exception as exc:  # noqa: BLE001 — fail closed when guarded runtime was requested
+        logger.warning("guarded runtime pipeline failed; refusing legacy fallback", exc_info=True)
+        status_code, payload = _runtime_failure_outcome(None if canonical else exc)
+        return JSONResponse(status_code=status_code, content=payload)
 
 
 @router.post("/api/v1/recommendations")
@@ -216,11 +220,7 @@ async def recommendations(
     req: RecommendationRequest,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ):
-    """نقطة التوصية الجوهرية — تستخدم api_adapter كاملاً.
-
-    C1/C2: بعد الحساب تُخزَّن التوصية + يُصدَر RECOMMENDATION_CREATED (أفضل-جهد، لا يكسر
-    الاستجابة) ⇒ تصبح متتبَّعة/مدقَّقة ويُجلب شرحها بـrec_id. S-H2: يحمل الجسم الآن
-    ``persisted`` — صادقاً عمّا كُتِب فعلاً؛ ``delivered: true`` وحده لا يعني صفّاً محفوظاً."""
+    """Both public entry points honor the guarded flag; legacy writes report actual persistence."""
     # تحقّق tenant isolation
     if req.tenant_id != user.tenant_id:
         raise HTTPException(status_code=403, detail="Cross-tenant recommendation request forbidden")
@@ -232,6 +232,9 @@ async def recommendations(
         path="/api/v1/recommendations",
         method="POST",
     )
+    runtime_outcome = await _run_guarded_runtime_pipeline(user, req, api_req)
+    if runtime_outcome is not None:
+        return runtime_outcome
     resp = handle_recommendation_request(api_req)
     enriched = getattr(resp, "enriched", None)
     if not enriched:
@@ -324,13 +327,8 @@ async def recommendations_for_field(
         path="/api/v1/recommendations/for-field",
         method="POST",
     )
-    # AI-RUNTIME-WIRING-01 ②: the guarded runtime pipeline's only production call site.
-    # It runs BEFORE the engine because `guarded_runtime_context` requires
-    # canonical_field_state up front, and that state only exists on a tenant-scoped
-    # connection. The engine has no input for that state, so with the flag ON the path
-    # refuses explicitly (501) instead of computing from the original request and
-    # presenting the result as state-backed (see `_runtime_engine`).
-    # The flag defaults OFF; flipping it is NOT a readiness claim (see flags.py).
+    # AI-RUNTIME-WIRING-01: flag ON uses the same canonical gate as the direct endpoint;
+    # until the engine consumes owner state, the guarded path refuses instead of computing.
     runtime_outcome = await _run_guarded_runtime_pipeline(user, req, api_req)
     if runtime_outcome is not None:
         return runtime_outcome

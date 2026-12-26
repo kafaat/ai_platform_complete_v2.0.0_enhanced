@@ -51,6 +51,7 @@ from api.water_ledger_compute import (
     normalize_ledger_input,
     parse_ledger_date,
     row_to_ledger_entry,
+    takes_new_day,
 )
 from api.water_ledger_inputs import BOOKED_WATER_OF_DAY_SQL
 
@@ -110,6 +111,48 @@ async def _refuse_less_than_booked(conn, user, field_id: str, norm: dict, column
         )
 
 
+async def _refuse_figures_without_balance(conn, user, field_id: str, norm, columns) -> None:
+    """A confidence or a deficit says something of a balance that a person stated, now or earlier
+    that day.
+
+    On the worker's row it would stand beside the worker's balance: a deficit there is read as
+    the field's need. On a day without a row, a note opens the day for the worker, and the figure
+    would be stored under the worker's name. The answer is the same whichever of the two came
+    first. An empty figure is refused only where it would erase the worker's. The caller holds
+    the field lock.
+    """
+    figures = [name for name in ("confidence", "deficit_mm") if name in columns]
+    if not figures or norm["depletion_mm"] is not None:
+        return
+    given = any(norm[name] is not None for name in figures)
+    day = await conn.fetchval(
+        "SELECT CASE WHEN created_by = $4 AND ($5 OR 'confidence' = ANY($6::text[])"
+        " AND confidence IS NOT NULL OR 'deficit_mm' = ANY($6::text[])"
+        " AND deficit_mm IS NOT NULL) THEN 'worker'"
+        " WHEN depletion_mm IS NOT NULL THEN 'stated' END FROM water_ledger"
+        " WHERE tenant_id=$1::uuid AND field_id=$2 AND ledger_date=$3 FOR UPDATE",
+        str(user.tenant_id),
+        field_id,
+        norm["ledger_date"],
+        AUTO_CREATED_BY,
+        given,
+        figures,
+    )
+    stays = day == "stated" and "depletion_mm" not in columns  # this entry may be clearing it
+    if day == "worker" or (given and not stays):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "figure_without_balance",
+                "fields": figures,
+                "message_ar": (
+                    "الثقة والعجز يصفان رصيداً يذكره صاحبهما. أدخِل معهما استنزاف اليوم المقيس، "
+                    "أو أرسِل القيد بدونهما."
+                ),
+            },
+        )
+
+
 @router.post("/api/v1/fields/{field_id}/water-ledger")
 async def upsert_water_ledger(
     req: WaterLedgerUpsertRequest,
@@ -149,6 +192,7 @@ async def upsert_water_ledger(
             await _assert_field_in_tenant(conn, field_id)
             await keep_report_times(conn, field_id)
             before = await day_before_entry(conn, field_id=field_id, entry=norm, columns=columns)
+            await _refuse_figures_without_balance(conn, user, field_id, norm, columns)
             await conn.execute(
                 LEDGER_UPSERT_SQL,
                 str(user.tenant_id),
@@ -165,8 +209,7 @@ async def upsert_water_ledger(
                 norm["stage"],
                 norm["decision"],
                 norm["confidence"],
-                # A report opens a day the worker owns; any other write is its author's day.
-                AUTO_CREATED_BY if report else user.user_id,
+                user.user_id if takes_new_day(norm, columns) else AUTO_CREATED_BY,
                 user.user_id if report else None,
                 list(columns),
                 AUTO_CREATED_BY,
@@ -177,7 +220,7 @@ async def upsert_water_ledger(
                 conn, field_id=field_id, entry=norm, columns=columns, before=before
             )
     except HTTPException:
-        raise  # 404 (حقل خارج المستأجِر) و409 (أقلّ من المقيس) يصعدان كما هما
+        raise  # 404 (حقل خارج المستأجِر) و409 (أقلّ من المقيس، أو ثقةٌ أو عجزٌ بلا رصيد) يصعدان كما هما
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق (لا ادّعاء حفظ)
         raise _db_unavailable("حفظ قيد الدفتر", e) from e
     return {

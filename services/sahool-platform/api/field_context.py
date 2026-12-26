@@ -1377,7 +1377,7 @@ _OUTCOME_SUMMARY_KEYS = (
 
 
 def _outcome_summary_well_formed(summary: dict[str, Any]) -> bool:
-    """The owner's numbers as types the pack can carry; anything else degrades only this block."""
+    """Validate the owner's count/rate contract; never repair or recompute the published summary."""
     for key in ("sample_count", "unique_decisions", "evaluated_count", "success_count"):
         value = summary.get(key)
         if type(value) is not int or value < 0:
@@ -1388,10 +1388,24 @@ def _outcome_summary_well_formed(summary: dict[str, Any]) -> bool:
     ):
         return False
     by_kind = summary.get("by_kind")
-    return (
+    if not (
         isinstance(by_kind, dict)
         and all(key in by_kind for key in ("success", "failure", "unknown"))
         and all(type(v) is int and v >= 0 for v in by_kind.values())
+    ):
+        return False
+    success = by_kind["success"]
+    evaluated = success + by_kind["failure"]
+    resolved = evaluated + by_kind["unknown"]
+    total = summary["sample_count"]
+    # Raw rows may be duplicated across the owner's stores; the deduplicated
+    # totals cannot exceed raw rows, nor can a nonempty store have no results.
+    return (
+        0 <= summary["unique_decisions"] <= resolved <= total
+        and (resolved == 0) == (total == 0)
+        and summary["success_count"] == success
+        and summary["evaluated_count"] == evaluated
+        and rate == (round(success / evaluated, 3) if evaluated else None)
     )
 
 

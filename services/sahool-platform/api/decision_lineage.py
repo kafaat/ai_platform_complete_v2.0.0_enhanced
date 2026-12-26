@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json as _json
 import uuid
 
 # ترتيب مراحل السلسلة — المصدر الموحّد للنَّسَب.
@@ -64,3 +65,49 @@ def lineage_stage(
     if region is not None:
         out["region"] = region
     return out
+
+
+# حالات الحَوكمة التي تُقِرّ التوزيع (مطابِقة لـcoordinator/decision_dispatch). أيّ حالة
+# أخرى (not_evaluated/error/مجهولة) ⇒ القرار استشاريّ فقط (fail-closed، لا موافقة مُختلقة).
+_GOVERNANCE_APPROVED_STATES = frozenset({"approved", "passed", "cleared", "ok"})
+
+
+def decision_is_executable(decision_value: dict, executable: bool | None) -> bool:
+    """هل القرار قابل للتنفيذ؟ (executable = actionable AND governance_permits_dispatch).
+
+    يُؤخذ من المُمرَّر صراحةً (executable) إن وُجد، وإلّا يُستنبَط من decision_value
+    (مفتاح executable الصريح، أو actionable مع governance.status موافِقة). fail-closed:
+    أيّ غموض ⇒ يُعامَل القرار كاستشاريّ في تحديد الإلزاميّة، لكنّ كلّ ما هو executable
+    يقيناً يُحجَز للإدامة الإلزاميّة (لا يُتصرَّف به بلا سجلّ دائم)."""
+    if executable is not None:
+        return bool(executable)
+    if not isinstance(decision_value, dict):
+        return False
+    if isinstance(decision_value.get("executable"), bool):
+        return decision_value["executable"]
+    gov = decision_value.get("governance")
+    status = ""
+    if isinstance(gov, dict):
+        status = str(gov.get("status", "")).strip().lower()
+    actionable = bool(decision_value.get("actionable"))
+    return actionable and status in _GOVERNANCE_APPROVED_STATES
+
+
+def replayed_decision_matches(
+    stored, *, decision_value: dict, field_id: str | None, decision_type: str, stage: str
+) -> bool:
+    """إعادةٌ على `decision_id` قائم صادقةٌ فقط إن كانت **السجلَّ نفسَه** (نقيّ).
+
+    كان `ON CONFLICT DO NOTHING` يُسقِط المحتوى الجديد بصمت ثمّ يُعلن الإدامة؛ الآن يُقارَن
+    المحفوظ (مرئيّاً للمستأجِر عبر RLS) بالمُرسَل، وأيُّ اختلاف ⇒ 409 لا نجاح."""
+    if stored is None:  # غير مرئيّ لهذا المستأجِر ⇒ ليس سجلَّه
+        return False
+    value = stored["decision_value"]
+    if isinstance(value, str):
+        value = _json.loads(value)
+    return (
+        value == _json.loads(_json.dumps(decision_value))
+        and (stored["field_id"] or None) == (field_id or None)
+        and stored["decision_type"] == decision_type
+        and stored["stage"] == stage
+    )

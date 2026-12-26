@@ -659,6 +659,18 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
     ledger_tz = os.getenv("WATER_LEDGER_TIMEZONE", "Asia/Aden")
     today = _dt.datetime.now(ZoneInfo(ledger_tz)).date()
     processed = 0
+
+    async def read_reconcile_window(conn, field_id):
+        return await conn.fetch(
+            "SELECT ledger_date, depletion_mm, created_by, rain_source, rain_mm,"
+            " etc_mm, irrigation_mm, decision, taw_mm, raw_mm, rain_provenance FROM water_ledger"
+            " WHERE field_id=$1 AND ledger_date >= $2 AND ledger_date < $3"
+            " ORDER BY ledger_date",
+            field_id,
+            today - _dt.timedelta(days=RAIN_RECONCILE_WINDOW_DAYS + 1),
+            today,
+        )
+
     async with pool.acquire() as conn:
         # DAILY-WATER-LEDGER-FIRST-50-FIELDS-ONLY-01: كان ``LIMIT 50`` بلا ترتيب يُعالج أوّل خمسين
         # حقلاً كيفما اتّفق، وتبقى البقيّةُ بلا دفترٍ بلا مؤشّر. صار تقسيماً بالمفتاح على ``field_id``
@@ -729,10 +741,206 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         )
                         if existing and manual_entry_takes_precedence(existing["created_by"]):
                             continue  # الإنسان سيّد الدفتر — لا كتابة فوق قيد يدويّ.
-                        # W0-13: a person reported today's applied water (v280) ⇒ that figure is
-                        # the day's irrigation; the balance is recomputed around it, not over it.
+                        # weather-7: المطرُ المتوقَّع يُعاد تسجيله من الأرشيف حين يمتلئ. الأرشيف
+                        # قد تتأخر بعض نماذجه أيامًا، فتُقرأ نافذة من القيود (ويوم قبلها مرساة) لا
+                        # قيد الأمس وحده، ويُعاد فحصها حتى تتوفر قيمة بمصدر معلن.
+                        window_rows = await read_reconcile_window(conn, field_id)
+                        reconcile_from = rain_reconcile_start(window_rows, today, AUTO_CREATED_BY)
+                        # Kc الطوريّ من بطاقة المحصول وتاريخ الزراعة — لا Kc منتصف الموسم كلَّ يوم ولا
+                        # احتياطَ القمح. مجهولٌ ⇒ تخطٍّ مُعلَّل (لا قيدَ بمعاملٍ لا يمثّل الحقل).
+                        crop_kc = daily_kc(row["field_crop"], row["sowing_date"], today)
+                        if crop_kc is None:
+                            print(
+                                json.dumps(
+                                    {
+                                        "worker": "water_ledger",
+                                        "field_id": field_id,
+                                        "skipped": "crop_kc_unavailable",
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                                flush=True,
+                            )
+                            continue
+
+                    # مدخلات اليوم من خدمة الطقس؛ ET0 يُحسب في المحرّك حصراً (agro/et0) —
+                    # لا نستهلك et0 المزوّد الخام. فشل أيّهما ⇒ تخطٍّ صادق لهذا اليوم.
+                    # يومُ التوقّع الذي تاريخُه يومُ الدفتر لا ``days[0]`` أعمى: المزوّد يسمّي الأيّام
+                    # بمنطقة الحقل، وقد تخالف WATER_LEDGER_TIMEZONE. لا تطابق ⇒ تخطٍّ لا قيدٌ بتاريخٍ خاطئ.
+                    forecast = await get_weather_forecast(
+                        float(row["lat"]), float(row["lon"]), days=2
+                    )
+                    day0 = forecast_day_for_ledger_date(forecast, today)
+                    if day0 is None:
+                        print(
+                            json.dumps(
+                                {
+                                    "worker": "water_ledger",
+                                    "field_id": field_id,
+                                    "skipped": "forecast_day_not_ledger_date",
+                                    "ledger_date": today.isoformat(),
+                                },
+                                ensure_ascii=False,
+                            ),
+                            flush=True,
+                        )
+                        continue
+                    observed = {}
+                    if reconcile_from is not None:
+                        try:
+                            observed = observed_rain_by_date(
+                                await get_weather_historical(
+                                    float(row["lat"]),
+                                    float(row["lon"]),
+                                    start_date=reconcile_from.isoformat(),
+                                    end_date=(today - _dt.timedelta(days=1)).isoformat(),
+                                    tenant_id=str(row["tenant_id"]),
+                                )
+                            )
+                        except Exception as exc:  # noqa: BLE001 — أرشيفٌ غائب أو قيدٌ لا يُبنى ⇒ يبقى التوقّع معلَناً
+                            # Declared, not silent: an archive that always fails would otherwise
+                            # leave forecast rain booked forever with nothing in the logs.
+                            print(
+                                json.dumps(
+                                    {
+                                        "worker": "water_ledger",
+                                        "skip": "rain_reconcile_unavailable",
+                                        "error": type(exc).__name__,
+                                    }
+                                ),
+                                flush=True,
+                            )
+                    t_max, t_min = day0.get("temp_max_c"), day0.get("temp_min_c")
+                    # ميّز «هطول معلن = 0» عن «هطول مفقود» — الأخير يُفترَض 0 بإعلان لا صامتاً.
+                    _precip = day0.get("precipitation_mm")
+                    if t_max is None or t_min is None:
+                        continue
+                    # الرطوبة ومتوسّط الريح (محوَّلاً إلى 2م، FAO-56 Eq. 47) — لا قصوى اليوم.
+                    et0 = await get_et0_product(
+                        t_max_c=float(t_max),
+                        t_min_c=float(t_min),
+                        **et0_weather_inputs(day0),
+                        lat_deg=float(row["lat"]),
+                        elevation_m=elevation_m,
+                        day_of_year=today.timetuple().tm_yday,
+                        valid_time=today.isoformat(),
+                        tenant_id=str(row["tenant_id"]),
+                    )
+                    et0_mm = et0.get("et0_mm")
+                    if et0_mm is None:
+                        continue
+
+                    # المعاملة الثانية: سياق المستأجر من جديد (كان يزول بانتهاء الأولى)، ثمّ القيدُ وحده.
+                    async with conn.transaction():
+                        await _set_tenant(conn, row["tenant_id"])
+                        await lock_field_ledger(conn, field_id)
+                        # A report can arrive while weather I/O is outside the transaction.
+                        # Read the authoritative values again under the same field lock as
+                        # the report writers. Merely preserving the new report in the upsert
+                        # while computing depletion from a stale one makes the ledger lie.
+                        existing = await conn.fetchrow(
+                            "SELECT created_by, irrigation_mm, irrigation_reported_by, rain_mm,"
+                            " rain_source, rain_provenance"
+                            " FROM water_ledger WHERE field_id=$1 AND ledger_date=$2",
+                            field_id,
+                            today,
+                        )
+                        if existing and manual_entry_takes_precedence(existing["created_by"]):
+                            continue
                         reported_irrigation_mm = reported_irrigation(existing)
-                        reported_rain_mm = reported_rain(existing)  # the same, for the day's rain
+                        reported_rain_mm = reported_rain(existing)
+                        rain_assumed_zero = _precip is None
+                        rain_mm = float(_precip or 0.0)
+                        if reported_rain_mm is not None:
+                            rain_mm, rain_assumed_zero = reported_rain_mm, False
+                        irr = await conn.fetchrow(
+                            "SELECT COALESCE(SUM(volume_mm), 0) AS mm,"
+                            " COUNT(*) FILTER (WHERE volume_mm IS NULL) AS untracked,"
+                            " COUNT(*) AS runs"
+                            " FROM irrigation_runs"
+                            " WHERE field_id=$1 AND status='completed'"
+                            " AND (started_at AT TIME ZONE $3)::date = $2",
+                            field_id,
+                            today,
+                            ledger_tz,
+                        )
+                        # The earlier snapshot only selected archive dates to request.
+                        # Corrections may have changed past rows and anchor evidence
+                        # during that request. Rebuild only from the locked current
+                        # window; newly uncovered archive dates await the next pass.
+                        window_rows = await read_reconcile_window(conn, field_id)
+                        # A stored day that starts from a calibrated reading keeps that start
+                        # unless evidence that came in since shows it does not hold.
+                        withdrawn = await withdrawn_anchors(
+                            conn,
+                            tenant_id=str(row["tenant_id"]),
+                            field_id=field_id,
+                            ledger_tz=ledger_tz,
+                            rows=window_rows,
+                        )
+                        try:
+                            rain_updates, _carry = rebuild_rain_chain(
+                                window_rows, observed, today, AUTO_CREATED_BY, withdrawn=withdrawn
+                            )
+                        except Exception as exc:  # noqa: BLE001 — a row that cannot be rebuilt keeps its values
+                            print(
+                                json.dumps(
+                                    {
+                                        "worker": "water_ledger",
+                                        "skip": "ledger_chain_rebuild_failed",
+                                        "error": type(exc).__name__,
+                                    }
+                                ),
+                                flush=True,
+                            )
+                            rain_updates = []
+                        if rain_updates:
+                            try:
+                                # نقطةُ حفظ: سلسلةٌ تتغيّر بين الدورتين (قيدٌ صار يدويّاً أو تبدّل)
+                                # تُرجَع كلُّها ولا تُرجِع قيدَ اليوم؛ يُبنى اليومُ عندئذٍ على المخزَّن.
+                                async with conn.transaction():
+                                    # ضبطُ المستأجر داخل نقطة الحفظ أيضاً: كلُّ معاملةٍ تربطه بنفسها.
+                                    await _set_tenant(conn, row["tenant_id"])
+                                    for upd in rain_updates:
+                                        status = await conn.execute(
+                                            "UPDATE water_ledger SET rain_mm=$3, rain_source=$4,"
+                                            " depletion_mm=$5, deficit_mm=$6, confidence=$7,"
+                                            " decision=$8, rain_provenance=$12::jsonb, updated_at=now()"
+                                            " WHERE field_id=$1 AND ledger_date=$2"
+                                            " AND created_by=$9"
+                                            " AND rain_source IS NOT DISTINCT FROM $10"
+                                            " AND depletion_mm IS NOT DISTINCT FROM $11"
+                                            " AND rain_provenance IS NOT DISTINCT FROM $13::jsonb",
+                                            field_id,
+                                            upd["ledger_date"],
+                                            upd["rain_mm"],
+                                            upd["rain_source"],
+                                            upd["depletion_mm"],
+                                            upd["deficit_mm"],
+                                            upd["confidence"],
+                                            upd["decision"],
+                                            AUTO_CREATED_BY,
+                                            upd["expected_rain_source"],
+                                            upd["expected_depletion_mm"],
+                                            _json(upd["rain_provenance"])
+                                            if upd["rain_provenance"] is not None
+                                            else None,
+                                            _json(upd["expected_rain_provenance"])
+                                            if upd["expected_rain_provenance"] is not None
+                                            else None,
+                                        )
+                                        if not str(status).endswith(" 1"):
+                                            raise _RainChainChanged(str(upd["ledger_date"]))
+                            except _RainChainChanged:
+                                pass
+                            else:
+                                # The rain changed what the days after it rest on, skipped days
+                                # between them included. Today starts from the balance as stored.
+                                await settle_past_days()
+                        # Reconciliation or a concurrent earlier-day correction may
+                        # have changed the latest prior, the skipped days, and their water.
+                        # Derive all three together after rebuilding, never from the
+                        # pre-weather snapshot (including when a rebuild was refused).
                         # W1-13: a report or the farm-ledger projection can open a row the worker
                         # never computes (an earlier day, or a today the worker skipped). It holds
                         # the day's water and no balance; read as the prior day it would restart
@@ -749,27 +957,10 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             today,
                             AUTO_CREATED_BY,
                         )
-                        # weather-7: المطرُ المتوقَّع يُعاد تسجيله من الأرشيف حين يمتلئ. الأرشيف
-                        # قد تتأخر بعض نماذجه أيامًا، فتُقرأ نافذة من القيود (ويوم قبلها مرساة) لا
-                        # قيد الأمس وحده، ويُعاد فحصها حتى تتوفر قيمة بمصدر معلن.
-                        window_rows = await conn.fetch(
-                            "SELECT ledger_date, depletion_mm, created_by, rain_source, rain_mm,"
-                            " etc_mm, irrigation_mm, decision, taw_mm, raw_mm, rain_provenance FROM water_ledger"
-                            " WHERE field_id=$1 AND ledger_date >= $2 AND ledger_date < $3"
-                            " ORDER BY ledger_date",
-                            field_id,
-                            today - _dt.timedelta(days=RAIN_RECONCILE_WINDOW_DAYS + 1),
-                            today,
-                        )
-                        reconcile_from = rain_reconcile_start(window_rows, today, AUTO_CREATED_BY)
-                        # A stored day that starts from a calibrated reading keeps that start
-                        # unless evidence that came in since shows it does not hold.
-                        withdrawn = await withdrawn_anchors(
-                            conn,
-                            tenant_id=str(row["tenant_id"]),
-                            field_id=field_id,
-                            ledger_tz=ledger_tz,
-                            rows=window_rows,
+                        prev_depletion = (
+                            float(prev["depletion_mm"])
+                            if prev and prev["depletion_mm"] is not None
+                            else None
                         )
                         # DAILY-WATER-LEDGER-SKIPPED-DAYS-DROP-CONSUMPTION-01: أيّامٌ بلا قيدٍ بين
                         # آخر قيدٍ واليوم يُقدَّر استهلاكُها ويُطرَح ريُّها المسجَّل (لا تُسقَط).
@@ -821,179 +1012,6 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         # W1-03: المخزن القانونيّ (soil_lab_results) أوّلاً، والقديم موسوماً.
                         soil_row = await latest_lab_texture_row(conn, field_id)
                         texture = extract_texture(soil_row["result"]) if soil_row else None
-                        # Kc الطوريّ من بطاقة المحصول وتاريخ الزراعة — لا Kc منتصف الموسم كلَّ يوم ولا
-                        # احتياطَ القمح. مجهولٌ ⇒ تخطٍّ مُعلَّل (لا قيدَ بمعاملٍ لا يمثّل الحقل).
-                        crop_kc = daily_kc(row["field_crop"], row["sowing_date"], today)
-                        if crop_kc is None:
-                            print(
-                                json.dumps(
-                                    {
-                                        "worker": "water_ledger",
-                                        "field_id": field_id,
-                                        "skipped": "crop_kc_unavailable",
-                                    },
-                                    ensure_ascii=False,
-                                ),
-                                flush=True,
-                            )
-                            continue
-                        irr = await conn.fetchrow(
-                            "SELECT COALESCE(SUM(volume_mm), 0) AS mm,"
-                            " COUNT(*) FILTER (WHERE volume_mm IS NULL) AS untracked,"
-                            " COUNT(*) AS runs"
-                            " FROM irrigation_runs"
-                            " WHERE field_id=$1 AND status='completed'"
-                            " AND (started_at AT TIME ZONE $3)::date = $2",
-                            field_id,
-                            today,
-                            ledger_tz,
-                        )
-
-                    # مدخلات اليوم من خدمة الطقس؛ ET0 يُحسب في المحرّك حصراً (agro/et0) —
-                    # لا نستهلك et0 المزوّد الخام. فشل أيّهما ⇒ تخطٍّ صادق لهذا اليوم.
-                    # يومُ التوقّع الذي تاريخُه يومُ الدفتر لا ``days[0]`` أعمى: المزوّد يسمّي الأيّام
-                    # بمنطقة الحقل، وقد تخالف WATER_LEDGER_TIMEZONE. لا تطابق ⇒ تخطٍّ لا قيدٌ بتاريخٍ خاطئ.
-                    forecast = await get_weather_forecast(
-                        float(row["lat"]), float(row["lon"]), days=2
-                    )
-                    day0 = forecast_day_for_ledger_date(forecast, today)
-                    if day0 is None:
-                        print(
-                            json.dumps(
-                                {
-                                    "worker": "water_ledger",
-                                    "field_id": field_id,
-                                    "skipped": "forecast_day_not_ledger_date",
-                                    "ledger_date": today.isoformat(),
-                                },
-                                ensure_ascii=False,
-                            ),
-                            flush=True,
-                        )
-                        continue
-                    observed = {}
-                    if reconcile_from is not None:
-                        try:
-                            observed = observed_rain_by_date(
-                                await get_weather_historical(
-                                    float(row["lat"]),
-                                    float(row["lon"]),
-                                    start_date=reconcile_from.isoformat(),
-                                    end_date=(today - _dt.timedelta(days=1)).isoformat(),
-                                    tenant_id=str(row["tenant_id"]),
-                                )
-                            )
-                        except Exception as exc:  # noqa: BLE001 — أرشيفٌ غائب أو قيدٌ لا يُبنى ⇒ يبقى التوقّع معلَناً
-                            # Declared, not silent: an archive that always fails would otherwise
-                            # leave forecast rain booked forever with nothing in the logs.
-                            print(
-                                json.dumps(
-                                    {
-                                        "worker": "water_ledger",
-                                        "skip": "rain_reconcile_unavailable",
-                                        "error": type(exc).__name__,
-                                    }
-                                ),
-                                flush=True,
-                            )
-                    try:
-                        rain_updates, _carry = rebuild_rain_chain(
-                            window_rows, observed, today, AUTO_CREATED_BY, withdrawn=withdrawn
-                        )
-                    except Exception as exc:  # noqa: BLE001 — a row that cannot be rebuilt keeps its values
-                        print(
-                            json.dumps(
-                                {
-                                    "worker": "water_ledger",
-                                    "skip": "ledger_chain_rebuild_failed",
-                                    "error": type(exc).__name__,
-                                }
-                            ),
-                            flush=True,
-                        )
-                        rain_updates = []
-                    t_max, t_min = day0.get("temp_max_c"), day0.get("temp_min_c")
-                    # ميّز «هطول معلن = 0» عن «هطول مفقود» — الأخير يُفترَض 0 بإعلان لا صامتاً.
-                    _precip = day0.get("precipitation_mm")
-                    rain_assumed_zero = _precip is None
-                    rain_mm = float(_precip or 0.0)
-                    if reported_rain_mm is not None:
-                        rain_mm, rain_assumed_zero = reported_rain_mm, False
-                    if t_max is None or t_min is None:
-                        continue
-                    # الرطوبة ومتوسّط الريح (محوَّلاً إلى 2م، FAO-56 Eq. 47) — لا قصوى اليوم.
-                    et0 = await get_et0_product(
-                        t_max_c=float(t_max),
-                        t_min_c=float(t_min),
-                        **et0_weather_inputs(day0),
-                        lat_deg=float(row["lat"]),
-                        elevation_m=elevation_m,
-                        day_of_year=today.timetuple().tm_yday,
-                        valid_time=today.isoformat(),
-                        tenant_id=str(row["tenant_id"]),
-                    )
-                    et0_mm = et0.get("et0_mm")
-                    if et0_mm is None:
-                        continue
-
-                    # المعاملة الثانية: سياق المستأجر من جديد (كان يزول بانتهاء الأولى)، ثمّ القيدُ وحده.
-                    async with conn.transaction():
-                        await _set_tenant(conn, row["tenant_id"])
-                        await lock_field_ledger(conn, field_id)
-                        prev_depletion = (
-                            float(prev["depletion_mm"])
-                            if prev and prev["depletion_mm"] is not None
-                            else None
-                        )
-                        if rain_updates:
-                            try:
-                                # نقطةُ حفظ: سلسلةٌ تتغيّر بين الدورتين (قيدٌ صار يدويّاً أو تبدّل)
-                                # تُرجَع كلُّها ولا تُرجِع قيدَ اليوم؛ يُبنى اليومُ عندئذٍ على المخزَّن.
-                                async with conn.transaction():
-                                    # ضبطُ المستأجر داخل نقطة الحفظ أيضاً: كلُّ معاملةٍ تربطه بنفسها.
-                                    await _set_tenant(conn, row["tenant_id"])
-                                    for upd in rain_updates:
-                                        status = await conn.execute(
-                                            "UPDATE water_ledger SET rain_mm=$3, rain_source=$4,"
-                                            " depletion_mm=$5, deficit_mm=$6, confidence=$7,"
-                                            " decision=$8, rain_provenance=$12::jsonb, updated_at=now()"
-                                            " WHERE field_id=$1 AND ledger_date=$2"
-                                            " AND created_by=$9"
-                                            " AND rain_source IS NOT DISTINCT FROM $10"
-                                            " AND depletion_mm IS NOT DISTINCT FROM $11"
-                                            " AND rain_provenance IS NOT DISTINCT FROM $13::jsonb",
-                                            field_id,
-                                            upd["ledger_date"],
-                                            upd["rain_mm"],
-                                            upd["rain_source"],
-                                            upd["depletion_mm"],
-                                            upd["deficit_mm"],
-                                            upd["confidence"],
-                                            upd["decision"],
-                                            AUTO_CREATED_BY,
-                                            upd["expected_rain_source"],
-                                            upd["expected_depletion_mm"],
-                                            _json(upd["rain_provenance"])
-                                            if upd["rain_provenance"] is not None
-                                            else None,
-                                            _json(upd["expected_rain_provenance"])
-                                            if upd["expected_rain_provenance"] is not None
-                                            else None,
-                                        )
-                                        if not str(status).endswith(" 1"):
-                                            raise _RainChainChanged(str(upd["ledger_date"]))
-                            except _RainChainChanged:
-                                pass
-                            else:
-                                # The rain changed what the days after it rest on, skipped days
-                                # between them included. Today starts from the balance as stored.
-                                await settle_past_days()
-                                prev_depletion = await conn.fetchval(
-                                    "SELECT depletion_mm FROM water_ledger"
-                                    " WHERE field_id=$1 AND ledger_date=$2",
-                                    field_id,
-                                    prev["ledger_date"],
-                                )
                         kc = crop_kc.kc
                         zone = await ledger_root_zone(
                             conn,
@@ -1108,7 +1126,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                 THEN water_ledger.rain_provenance ELSE EXCLUDED.rain_provenance END,
                               updated_at = now()
                             WHERE water_ledger.created_by = EXCLUDED.created_by
-                            RETURNING 1
+                            RETURNING water_ledger.xmin::text
                             """,
                             str(row["tenant_id"]),
                             field_id,
@@ -1140,14 +1158,36 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
 
                     applied_hold = None
                     if bridge_enabled():
-                        # The day's own notes do not know water that is in no row, and the bridge
-                        # approves only a balance that is stated as recorded.
+                        # A person may have corrected the row since it was stored above. Any write
+                        # changes its ``xmin``: the figures held here are then no longer the row's,
+                        # and nothing is proposed from them. The next pass starts from the row.
                         async with conn.transaction():
                             await _set_tenant(conn, row["tenant_id"])
+                            await lock_field_ledger(conn, field_id)
+                            current = await conn.fetchval(
+                                "SELECT xmin::text FROM water_ledger"
+                                " WHERE field_id=$1 AND ledger_date=$2",
+                                field_id,
+                                today,
+                            )
+                            if current != stored:
+                                print(
+                                    json.dumps(
+                                        {
+                                            "worker": "water_ledger",
+                                            "field_id": str(field_id),
+                                            "skip": "ledger_row_changed_before_bridge",
+                                        }
+                                    ),
+                                    flush=True,
+                                )
+                                continue
+                            # The day's own notes do not know water that is in no row.
                             applied_status = await resolve_applied_water_status(
                                 conn, field_id, entry
                             )
                             applied_hold = await applied_water_hold(conn, field_id, applied_status)
+                        # A correction made while the service below is being asked is not seen here.
                         entry = {**entry, "applied_water_status": applied_status}
                     bridge_result = await process_water_deficit(
                         tenant_id=str(row["tenant_id"]),

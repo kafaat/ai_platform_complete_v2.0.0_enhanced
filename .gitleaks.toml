@@ -255,3 +255,10 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^tests_v9/test_token_revocation_consumers\.py$''']
 regexes = ['''^SECRET = "s5\-revocation\-test\-secret\-0123456789\-abcdefghijklmnop"$''']
+
+[[rules.allowlists]]
+description = "Reviewed expected plan digest of a unit test (ba9a4df4), only its exact assertion"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^tests_v9/test_lexicographic_irrigation_mpc\.py$''']
+regexes = ['''^d\.idempotency_key == "mpcidem_3b36225818d7398e75c04503"$''']

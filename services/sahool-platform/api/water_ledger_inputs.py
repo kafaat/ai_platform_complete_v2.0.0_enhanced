@@ -40,6 +40,7 @@ from api.water_ledger_auto import (
     CALIBRATED_ANCHOR_NOTE,
     CALIBRATED_NOT_CHECKED_NOTE,
     DIRECTION_UNKNOWN_NOTE,
+    depth_within,
     ledger_notes_from_decision,
     run_closed_sql,
     start_not_checked,
@@ -540,7 +541,7 @@ def rebuild_ledger_row(
     else:
         start = min(max(float(start_depletion_mm), 0.0), taw_mm)
     raw = start + float(row["etc_mm"]) - _effective_rain(rain) - float(row["irrigation_mm"])
-    depletion = round(min(max(raw, 0.0), taw_mm), 2)
+    depletion = depth_within(raw, taw_mm)
     if raw > taw_mm:
         notes.append("depletion_capped_at_taw")
     return {
@@ -961,8 +962,17 @@ SLOPE_RANGE = (0.1, 2.0)
 def _num(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
     return value if math.isfinite(value) else None
+
+
+def _depth_interval(record: dict) -> tuple[float, float] | None:
+    """A probe's declared interval must have a finite, nonnegative, nonzero thickness."""
+    start, end = _num(record.get("depth_from_cm")), _num(record.get("depth_to_cm"))
+    return (start, end) if start is not None and end is not None and 0 <= start < end else None
 
 
 def _when(value) -> datetime | None:
@@ -982,7 +992,9 @@ def calibration_problem(record: dict) -> str | None:
         return "not_a_sensor_calibration"
     if record.get("status") != APPROVED:
         return "calibration_not_approved"
-    payload = record.get("payload") or {}
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        return "calibration_payload_invalid"
     if payload.get("unit") != "vwc_pct":
         return "calibration_unit_not_volumetric"
     slope, intercept = _num(payload.get("slope")), _num(payload.get("intercept"))
@@ -996,8 +1008,21 @@ def calibration_problem(record: dict) -> str | None:
     count = payload.get("sample_count")
     if isinstance(count, bool) or not isinstance(count, int) or count < MIN_REFERENCE_SAMPLES:
         return "calibration_reference_samples_insufficient"
-    if not payload.get("approved_by"):
+    if not isinstance(payload.get("approved_by"), str) or not payload["approved_by"].strip():
         return "calibration_approver_missing"
+    # The payload's own contract above. ``source_ids`` as one text would pass for every probe
+    # whose id is part of it.
+    if payload.get("reference_method") != "gravimetric_105C":
+        return "calibration_reference_method_invalid"
+    sources = payload.get("source_ids")
+    if (
+        not isinstance(sources, list)
+        or not sources
+        or any(not isinstance(source, str) or not source.strip() for source in sources)
+    ):
+        return "calibration_source_ids_invalid"
+    if _depth_interval(payload) is None:
+        return "calibration_depth_invalid"
     start, end = _when(payload.get("valid_from")), _when(payload.get("valid_until"))
     if start is None or end is None:
         return "calibration_validity_missing"
@@ -1031,8 +1056,13 @@ def select_calibration(reading: dict, records: list[dict]) -> tuple[dict | None,
     on the order the rows were read in.
     """
     observed = _when(reading.get("observed_at"))
-    if observed is None:
+    if observed is None or observed.tzinfo is None:
         return None, "reading_time_unknown"
+    reading_depth = _depth_interval(reading)
+    if reading_depth is None:
+        return None, "reading_depth_invalid"
+    if not isinstance(reading.get("source_id"), str) or not reading["source_id"].strip():
+        return None, "reading_source_unknown"
     covering = []
     reasons = set()
     for record in records:
@@ -1044,9 +1074,7 @@ def select_calibration(reading: dict, records: list[dict]) -> tuple[dict | None,
         if reading.get("source_id") not in (payload.get("source_ids") or []):
             reasons.add("calibration_other_sensor")
             continue
-        if _num(reading.get("depth_from_cm")) != _num(payload.get("depth_from_cm")) or _num(
-            reading.get("depth_to_cm")
-        ) != _num(payload.get("depth_to_cm")):
+        if reading_depth != _depth_interval(payload):
             reasons.add("calibration_other_depth")
             continue
         if not _when(payload["valid_from"]) <= observed <= _when(payload["valid_until"]):
@@ -1108,7 +1136,7 @@ def depletion_from_vwc(corrected_vwc_pct, *, field_capacity, wilting_point, taw_
         notes.append("reading_below_wilting_point")
     return {
         "available": True,
-        "depletion_mm": round(min(max(raw_dr, 0.0), taw), 2),
+        "depletion_mm": depth_within(raw_dr, taw),
         "uncertainty_mm": round(taw * (rmse / 100.0) / span, 2),
         "notes": notes,
     }
@@ -1182,6 +1210,13 @@ def calibrated_prior_depletion(
     )
     if not dr["available"]:
         return None, {"used": False, "reason": dr["reason"]}
+    # A probe reaching below the roots measures soil the crop does not draw from: wetter as a rule,
+    # so the field would look less depleted than it is.
+    root_depth = _num(zone.get("root_depth_m"))
+    if root_depth is None or root_depth <= 0:
+        return None, {"used": False, "reason": "root_zone_depth_unknown"}
+    if _depth_interval(reading)[1] / 100.0 > root_depth:
+        return None, {"used": False, "reason": "reading_outside_root_zone"}
     return dr["depletion_mm"], {
         "used": True,
         "reason": why,
@@ -1663,11 +1698,6 @@ async def _calibrated_sensor_prior(conn, day, zone):
     reading["value"] = float(reading["value"]) if reading["value"] is not None else None
     for key in ("depth_from_cm", "depth_to_cm"):
         reading[key] = float(reading[key]) if reading[key] is not None else None
-    for record in records:
-        payload = record["payload"]
-        for key in ("depth_from_cm", "depth_to_cm"):
-            if isinstance(payload.get(key), (int, float)) and not isinstance(payload[key], bool):
-                payload[key] = float(payload[key])
     prior, trace = calibrated_prior_depletion(reading, records, zone)
     if prior is None:
         return _not_used(trace["reason"])

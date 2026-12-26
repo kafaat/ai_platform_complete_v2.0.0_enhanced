@@ -2971,20 +2971,19 @@ async def field_input_traceability(
     """تتبّع مدخلات الإنتاج (بذرة→حصاد) per حقل/موسم + الاقتصاد — يركّب القائم.
 
     يجمع تطبيقات المدخلات من activities (بذر/تسميد/رشّ/ريّ مع كلفة في details)
-    ويربطها بناتج الحصاد من recommendation_outcomes ومساحة الحقل، فيبني دفتر
+    ويربطها بحصاد الموسم المُصالح ومساحته المثبتة، فيبني دفتر
     مدخلات صادقاً: كلفة/هكتار، كلفة/طنّ، ومدى اكتمال النَسَب. الكلفة الغائبة
     تُعلَن لا تُؤلَّف. المخزون والشراء يبقيان في ERPNext (لا نقل WareMap).
     """
     from decimal import Decimal as _Decimal
 
-    import asyncpg as _asyncpg
     from core.engines.input_traceability import (
         ACTIVITY_TO_INPUT,
         InputApplication,
         build_input_ledger,
     )
 
-    # JSON decoding uses the module import shared by all field routes.
+    from api.harvest_models import read_sealed_season_harvest
 
     def _details(v):
         if isinstance(v, str):
@@ -3000,43 +2999,34 @@ async def field_input_traceability(
             return None
         return float(v) if isinstance(v, (int, float, _Decimal)) else None
 
+    tenant = str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)  # 404 لو ليس للمستأجِر
             area_ha = _num(
-                await conn.fetchval("SELECT area_ha FROM fields WHERE field_id = $1", field_id)
+                await conn.fetchval(
+                    "SELECT area_ha FROM fields WHERE field_id = $1 AND tenant_id=$2::uuid",
+                    field_id,
+                    tenant,
+                )
             )
 
             q = (
                 "SELECT activity_type, details, performed_on FROM activities "
                 "WHERE field_id = $1 AND activity_type = ANY($2::text[]) "
-                "AND status = 'done' AND performed_on IS NOT NULL"
+                "AND status = 'done' AND performed_on IS NOT NULL AND tenant_id=$3::uuid"
             )
-            params: list = [field_id, list(ACTIVITY_TO_INPUT.keys())]
+            params: list = [field_id, list(ACTIVITY_TO_INPUT.keys()), tenant]
             if season_id is not None:
-                q += " AND season_id = $3"
+                q += " AND season_id = $4"
                 params.append(season_id)
             rows = await conn.fetch(q, *params)
 
-            # ناتج الحصاد من recommendation_outcomes (savepoint — قد لا يكون مفعَّلاً).
-            harvest_yield = None
-            try:
-                async with conn.transaction():
-                    # غلّة **أحدث** نتيجة مُسجَّلة لا MAX عبر الصفوف: مع عدّة نتائج
-                    # (حصاد جزئيّ/إعادة تسجيل) كان MAX يتحيّز صعوديّاً؛ الأحدث هو المُعبِّر.
-                    oq = (
-                        "SELECT actual_yield_t_ha AS y FROM recommendation_outcomes "
-                        "WHERE field_id = $1 AND actual_yield_t_ha IS NOT NULL"
-                    )
-                    oparams: list = [field_id]
-                    if season_id is not None:
-                        oq += " AND season_id = $2"
-                        oparams.append(season_id)
-                    oq += " ORDER BY outcome_recorded_at DESC NULLS LAST LIMIT 1"
-                    orow = await conn.fetchrow(oq, *oparams)
-                    harvest_yield = _num(orow["y"]) if orow else None
-            except (_asyncpg.UndefinedTableError, _asyncpg.UndefinedColumnError):
-                harvest_yield = None
+            # Decision-service outcome delivery may still be pending; the season's sealed
+            # weighed lots (not a learning label) are the financial denominator.
+            harvest = await read_sealed_season_harvest(conn, user, field_id, season_id)
+            if harvest:
+                area_ha = harvest["field_area_ha"]
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
@@ -3055,13 +3045,16 @@ async def field_input_traceability(
                 applied_on=r["performed_on"].isoformat(),
             )
         )
-    return build_input_ledger(
+    result = build_input_ledger(
         apps,
         field_id=field_id,
         season_id=season_id,
         area_ha=area_ha,
-        harvest_yield_t_ha=harvest_yield,
+        harvest_yield_t_ha=harvest["actual_yield_t_ha"] if harvest else None,
+        harvest_quantity_t=harvest["quantity_kg"] / 1000 if harvest else None,
     )
+    result["harvest_evidence"] = harvest
+    return result
 
 
 @router.post("/api/v1/fields/{field_id}/growth-narrative")

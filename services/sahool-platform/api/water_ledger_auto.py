@@ -77,6 +77,9 @@ _BIASING_ASSUMPTIONS = frozenset(
         # The probe read on a day whose rain is not recorded: rain after the reading would make
         # the measured start too dry (water_ledger_inputs, the calibrated anchor).
         "calibrated_day_rain_unknown",
+        # The demand computed was more than the water left. ETc here is not reduced by stress, so
+        # the cap hides either that or water nobody recorded: the figure is a bound, not a closure.
+        "depletion_capped_at_taw",
     }
 )
 
@@ -138,6 +141,17 @@ def start_not_checked(notes) -> bool:
     return any(note.partition(":")[0] == CALIBRATED_NOT_CHECKED_NOTE for note in notes)
 
 
+def stated_confidence(value: object) -> float | None:
+    """A confidence stored with a balance, or ``None`` when it is no number from 0 to 1."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        score = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return score if 0.0 <= score <= 1.0 else None  # NaN compares false
+
+
 def applied_water_status(notes) -> str:
     """حالةُ الماء المضاف من أعلام القيد — مشتقّةٌ من ``notes`` لا من قائمةٍ ثانية.
 
@@ -188,6 +202,8 @@ def _zero_is_exact(older) -> bool:
         notes = ledger_notes_from_decision(row.get("decision"))
         if notes is not None and DIRECTION_UNKNOWN_NOTE in notes:
             return False
+        if row.get("depletion_mm") is None:
+            continue  # no balance to anchor, even if a former start is still noted
         if notes is None or _BOOTSTRAP_NOTE in notes or measured_start(row) is not None:
             return True  # a start of its own
     return True
@@ -205,11 +221,14 @@ def ledger_chain_applied_water_status(rows) -> str | None:
 
     ``None`` حين لا قيد أو حين أحدثُ قيدٍ يدويّ/قديم — لا يُدَّعى عنه ما لم يُعلِنه.
     """
-    # A row without a balance (a skipped day's report, whatever is noted on it) holds water and
-    # anchors nothing: today's balance goes past it to the one before.
-    rows = [r for r in rows if r.get("depletion_mm") is not None]
-    if not rows:
+    # A row without a balance (a skipped day's report, whatever is noted on it) anchors nothing:
+    # today's balance goes past it to the one before. What the worker's own notes on it leave
+    # unknown still counts: a later balance may rest on one that was cleared since.
+    rows = list(rows)
+    head_at = next((i for i, row in enumerate(rows) if row.get("depletion_mm") is not None), None)
+    if head_at is None:
         return None
+    rows = rows[head_at:]
     head = ledger_notes_from_decision(rows[0].get("decision"))
     if head is None:
         return None
@@ -221,6 +240,10 @@ def ledger_chain_applied_water_status(rows) -> str | None:
         depletion = row.get("depletion_mm")
         if notes is not None and DIRECTION_UNKNOWN_NOTE in notes:
             return APPLIED_WATER_INHERITED_UNKNOWN  # no known beginning, whatever its figure
+        if depletion is None:
+            if notes is not None and applied_water_status(notes) != APPLIED_WATER_RECORDED:
+                return APPLIED_WATER_INHERITED_UNKNOWN
+            continue  # a remark, or a cleared balance, is not a new start
         if notes is None:
             return APPLIED_WATER_RECORDED
         if depletion is not None and float(depletion) <= 0.0:
@@ -406,7 +429,7 @@ _LEDGER_ROWS_SQL = (
     "SELECT ledger_date, depletion_mm, decision, created_by, created_at, updated_at,"
     " irrigation_reported_by,"
     " irrigation_source, etc_mm, rain_mm, rain_source, rain_provenance, irrigation_mm, taw_mm,"
-    " raw_mm"
+    " raw_mm, confidence"
     " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2"
 )
 
@@ -968,6 +991,15 @@ def applied_water_limitation_notes(status: str | None, hold: dict | None = None)
     return [note for note in notes if note]
 
 
+def depth_within(raw_mm: float, taw_mm: float) -> float:
+    """``raw_mm`` clipped to ``[0, TAW]`` at two decimals, and never rounded up past the TAW.
+
+    The root zone states its TAW at four decimals: a dry field at 100.006 mm was stored 100.01, and
+    every reader that checks ``Dr <= TAW`` then refused the driest fields as inconsistent.
+    """
+    return min(round(min(max(raw_mm, 0.0), taw_mm), 2), taw_mm)
+
+
 def compute_daily_ledger_entry(
     *,
     prev_depletion_mm: float | None,
@@ -1145,7 +1177,7 @@ def compute_daily_ledger_entry(
         notes.append("irrigation_unknown_inherited")
 
     raw_depletion = prev + etc_mm - p_eff - irrigation_mm
-    depletion_mm = round(min(max(raw_depletion, 0.0), taw_mm), 2)
+    depletion_mm = depth_within(raw_depletion, taw_mm)
     if raw_depletion > taw_mm:
         # استنزاف محسوب فوق السعة = إجهاد فعليّ فوق المتاح — يُعلَن لا يُخفى بالقصّ.
         notes.append("depletion_capped_at_taw")

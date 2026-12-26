@@ -168,3 +168,30 @@ def test_every_declared_level_is_present_and_shaped():
         assert isinstance(verdict["reasons"], list), level
         assert all(isinstance(r, str) for r in verdict["reasons"]), level
     assert "eligibility" in state.to_dict()
+
+
+def test_foreign_field_product_never_enters_state_or_its_evidence():
+    state = _state(soil=_product("soil", field_id="another-field"))
+    assert state.soil is None
+    assert state.availability["soil"] is False
+    assert "soil" not in state.evidence_digests
+    assert "soil_field_scope_mismatch" in state.limitations
+    assert state.eligibility["propose"]["allowed"] is False
+
+
+def test_stale_season_product_never_enters_current_state():
+    state = _state(water=_product("water", field_id="field-1", season_id="old-season"))
+    assert state.water is None
+    assert "water_season_scope_mismatch" in state.limitations
+    assert state.eligibility["diagnose"]["allowed"] is False
+
+
+def test_scope_matching_and_field_independent_products_keep_their_meaning():
+    state = _state(
+        water=_product("water", field_id="field-1", season_id="season-1"),
+        soil=_product("soil", field_id="field-1", season_id=None),
+    )
+    assert state.availability["water"] is True
+    assert state.availability["soil"] is True
+    assert state.availability["weather"] is True
+    assert state.eligibility["propose"]["allowed"] is True

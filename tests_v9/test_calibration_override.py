@@ -155,6 +155,11 @@ async def test_review_derives_signal_from_unique_stored_stress_pairs():
             "created_at": datetime(2026, 1, 1, tzinfo=UTC),
             "planned": {"predicted_stress_days": 2},
             "actual": {"observed_stress_days": 4},
+            "metrics": {
+                "outcome_provenance": {
+                    "planned_sources": {"predicted_stress_days": "decision_record"}
+                }
+            },
         }
         for i in range(30)
     ]
@@ -177,6 +182,16 @@ async def test_review_derives_signal_from_unique_stored_stress_pairs():
     with pytest.raises(HTTPException, match="review_outcome_region_mismatch"):
         await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
     rows[1]["region"] = "إب"
+    bound = rows[1]["metrics"]
+    for unproven in (
+        None,
+        {},
+        {"outcome_provenance": {"planned_sources": {"predicted_stress_days": "client_unverified"}}},
+    ):
+        rows[1]["metrics"] = unproven
+        with pytest.raises(HTTPException, match="review_requires_prediction_from_the_decision"):
+            await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
+    rows[1]["metrics"] = bound
     rows[-1]["decision_id"] = rows[0]["decision_id"]
     with pytest.raises(HTTPException, match="review_requires_distinct_decisions"):
         await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)

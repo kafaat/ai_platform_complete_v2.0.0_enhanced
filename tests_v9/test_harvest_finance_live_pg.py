@@ -129,8 +129,10 @@ async def farm(monkeypatch):
                 season,
             )
 
-        async def report(currency=None):
-            return await ledger.get_season_profitability(season, currency=currency, user=actor)
+        async def report(currency=None, **kwargs):
+            return await ledger.get_season_profitability(
+                season, currency=currency, user=actor, **kwargs
+            )
 
         async def review():
             return await hr.read_harvest_review(db, user=actor, field_id=field, season_id=season)
@@ -167,6 +169,74 @@ async def test_existing_unsealed_sale_preserves_ledger_margin(farm, weighed):
     report = await farm.report()
     assert report["profitability"]["gross_margin"] == 900
     assert report["custody_review_pending"] is True
+
+
+async def test_profitability_uses_sealed_weight_not_caller_yield(farm):
+    await farm.event(False)
+    await farm.event()
+    await farm.manual()
+    unsealed = await farm.report(yield_quantity=1, unit="ton")
+    assert unsealed["yield_query_ignored"] is True
+    assert unsealed["profitability"]["yield_quantity"] is None
+    assert unsealed["profitability"]["cost_per_unit"] is None
+    assert unsealed["yield_evidence"] == {"source": None, "quantity_kg": None}
+
+    # Reconciliation can seal physical production independently of a priced sale.
+    await farm.reconcile()
+    sealed = await farm.report(yield_quantity=1, unit="ton")
+    assert sealed["reason"] == "unpriced_custody"
+    assert sealed["yield_evidence"] == {"source": "sealed_harvest_lots", "quantity_kg": 4000}
+
+
+async def test_sealed_harvest_unit_economics_from_shared_record(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.reconcile(sales=[receipt(eid)])
+    for query in ({}, {"yield_quantity": 1, "unit": "ton"}):
+        report = await farm.report(**query)
+        assert report["yield_query_ignored"] is bool(query)
+        assert report["yield_evidence"] == {"source": "sealed_harvest_lots", "quantity_kg": 4000}
+        p = report["profitability"]
+        assert p["gross_margin"] == 900
+        assert p["yield_quantity"] == 4000 and p["unit"] == "kg"
+        assert p["cost_per_unit"] == pytest.approx(0.075)
+        assert p["revenue_per_unit"] == pytest.approx(0.3)
+    eco = await ledger.get_economic_state(
+        farm.season, area_ha=100, yield_quantity=1, unit="ton", user=farm.actor
+    )
+    assert eco["yield_query_ignored"] is True
+    assert eco["yield_evidence"] == report["yield_evidence"]
+    assert eco["area_query_ignored"] is True
+    assert eco["area_evidence"] == {"source": "sealed_harvest_field_area", "area_ha": 2.0}
+    assert eco["economic_state"]["cost_per_ha"] == 150
+
+
+@pytest.mark.parametrize("stored", [None, 0])
+async def test_a_field_without_an_area_is_not_given_the_callers(farm, stored):
+    await farm.db.execute("UPDATE fields SET area_ha=$2 WHERE field_id=$1", farm.field, stored)
+    state = await ledger.get_economic_state(farm.season, area_ha=100, user=farm.actor)
+    assert state["area_query_ignored"] is True
+    assert state["area_evidence"] == {"source": None, "area_ha": None}
+    assert state["economic_state"]["cost_per_ha"] is None
+
+
+async def test_sealed_economic_state_keeps_area_after_field_resize(farm):
+    # Before reconciliation the report describes today's stored field area.
+    before = await ledger.get_economic_state(farm.season, user=farm.actor)
+    assert before["area_evidence"] == {"source": "current_field_area", "area_ha": 2.0}
+    assert before["economic_state"]["cost_per_ha"] == 150
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.reconcile(sales=[receipt(eid)])
+    snapshot = await farm.db.fetchval(
+        "SELECT harvest_field_area_ha FROM seasons WHERE season_id=$1", farm.season
+    )
+    assert snapshot == 2
+    await farm.db.execute("UPDATE fields SET area_ha=5 WHERE field_id=$1", farm.field)
+    resized = await ledger.get_economic_state(farm.season, area_ha=100, user=farm.actor)
+    assert resized["economic_state"]["cost_per_ha"] == 150
+    assert resized["area_evidence"] == {"source": "sealed_harvest_field_area", "area_ha": 2.0}
+    assert resized["area_query_ignored"] is True
 
 
 async def test_reprice_only_after_reversal_no_replay_can_revert_replacement(farm):

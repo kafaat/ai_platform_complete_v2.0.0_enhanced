@@ -21,7 +21,7 @@ from typing import Literal
 from core.canonical_schemas import UserSchema
 from core.economic_scenarios import compare_economic_scenarios
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from api.api_models import WhatIfPlantingRequest, WhatIfRainRequest, WhatIfTempRequest
 from api.gdd_tracker import GDD_CROP_PARAMS, stage_result_from_cumulative
@@ -44,6 +44,7 @@ from api.weather_service_client import (
     get_et0_product,
     get_gdd_product,
 )
+from shared.agronomy.numeric_validation import FiniteInteger, FiniteNumber, FiniteNumericInput
 
 router = APIRouter()
 
@@ -82,28 +83,29 @@ async def _engine_et0(
 # ─── Water Twin: مسار رطوبة التربة الأماميّ (ماذا لو أخّرتُ/خفّضتُ الريّ؟) ───────
 # نماذج الطلب مُعرَّفة محليّاً (لا تحتاج _rebuild_pydantic_models) — إضافة لراوتر
 # مُفكَّك قائم (يبقى حارس التفكيك أخضر؛ لا توسيع main.py).
-class _WaterTwinDay(BaseModel):
+class _WaterTwinDay(FiniteNumericInput):
     """خطّة يوم: ETc المحتمَل + مطر فعّال + ريّ مُطبَّق (مم، غير سالبة)."""
 
-    etc_mm: float = Field(..., ge=0)
-    rain_mm: float = Field(default=0.0, ge=0)
-    irrigation_mm: float = Field(default=0.0, ge=0)
+    etc_mm: FiniteNumber = Field(..., ge=0)
+    rain_mm: FiniteNumber = Field(default=0.0, ge=0)
+    irrigation_mm: FiniteNumber = Field(default=0.0, ge=0)
+    wetting_before_et: StrictBool = False
 
 
-class WaterTwinRequest(BaseModel):
+class WaterTwinRequest(FiniteNumericInput):
     """طلب محاكاة Water Twin: حالة التربة + جدول الأساس + تحويل البديل.
 
     البديل إمّا تحويل على جدول الأساس (تأجيل/تحجيم الريّ) أو جدول صريح (``explicit``).
     حالة التربة (TAW/RAW/النضوب الابتدائيّ) تأتي من دفتر المياه اليوميّ (v98) أو تُمرَّر صراحةً.
     """
 
-    taw_mm: float = Field(..., gt=0, description="إجماليّ الماء المتاح في منطقة الجذور")
-    raw_mm: float = Field(..., gt=0, description="الماء المتاح بسهولة (= p·TAW)")
-    initial_depletion_mm: float = Field(default=0.0, ge=0)
+    taw_mm: FiniteNumber = Field(..., gt=0, description="إجماليّ الماء المتاح في منطقة الجذور")
+    raw_mm: FiniteNumber = Field(..., gt=0, description="الماء المتاح بسهولة (= p·TAW)")
+    initial_depletion_mm: FiniteNumber = Field(default=0.0, ge=0)
     days: list[_WaterTwinDay] = Field(..., min_length=1, description="جدول الأساس اليوميّ")
     scenario_kind: Literal["delay", "scale", "explicit"] = "delay"
-    delay_days: int = Field(default=0, ge=0, description="أيّام تأجيل الريّ (kind=delay)")
-    scale_factor: float = Field(default=1.0, ge=0, description="معامل عمق الريّ (kind=scale)")
+    delay_days: FiniteInteger = Field(default=0, ge=0, description="أيّام تأجيل الريّ (kind=delay)")
+    scale_factor: FiniteNumber = Field(default=1.0, ge=0, description="معامل عمق الريّ (kind=scale)")
     scenario_days: list[_WaterTwinDay] | None = Field(
         default=None, description="جدول البديل الصريح (kind=explicit)"
     )
@@ -167,19 +169,21 @@ def scenario_water_twin(
 
     حساب FAO-56 فيزيائيّ offline (لا غلّة مُلفّقة). مدخل غير صالح (TAW/RAW/قيم سالبة) ⇒ 422.
     """
-    baseline = [DayPlan(d.etc_mm, d.rain_mm, d.irrigation_mm) for d in req.days]
-    if req.scenario_kind == "delay":
-        scenario = delay_irrigation(baseline, req.delay_days)
-    elif req.scenario_kind == "scale":
-        scenario = scale_irrigation(baseline, req.scale_factor)
-    else:  # explicit
-        if not req.scenario_days:
-            raise HTTPException(
-                status_code=422,
-                detail="scenario_days مطلوب عندما scenario_kind=explicit.",
-            )
-        scenario = [DayPlan(d.etc_mm, d.rain_mm, d.irrigation_mm) for d in req.scenario_days]
     try:
+        baseline = [
+            DayPlan(d.etc_mm, d.rain_mm, d.irrigation_mm, d.wetting_before_et) for d in req.days
+        ]
+        if req.scenario_kind == "delay":
+            scenario = delay_irrigation(baseline, req.delay_days)
+        elif req.scenario_kind == "scale":
+            scenario = scale_irrigation(baseline, req.scale_factor)
+        else:
+            if not req.scenario_days:
+                raise HTTPException(422, detail="scenario_days مطلوب عندما scenario_kind=explicit.")
+            scenario = [
+                DayPlan(d.etc_mm, d.rain_mm, d.irrigation_mm, d.wetting_before_et)
+                for d in req.scenario_days
+            ]
         return compare_scenarios(
             req.taw_mm, req.raw_mm, req.initial_depletion_mm, baseline, scenario
         )
