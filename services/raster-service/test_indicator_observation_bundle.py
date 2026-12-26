@@ -32,6 +32,7 @@ async def test_bundle_reports_consistent_single_scene(monkeypatch, valid_ratio):
             "date": "2026-07-10",
             "stats": {"mean": 0.0},
             "valid_pixel_ratio": valid_ratio,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
             "cloud_pct": 0.0,
         }
         payload["indicator_product"] = from_grid_response(payload)
@@ -77,6 +78,7 @@ async def test_bundle_leaves_out_an_image_whose_cloud_no_mask_took_out(monkeypat
             "stats": {"mean": 0.7},
             "valid_pixel_ratio": 1.0,
             "cloud_pct": 60.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
             "provenance": {"scene_id": "scene-1", "qa_mask_version": mask},
         }
         payload["indicator_product"] = from_grid_response(payload)
@@ -113,6 +115,7 @@ async def test_bundle_marks_mixed_scenes(monkeypatch):
             "stats": {"mean": 0.5},
             "cloud_pct": 0.0,
             "valid_pixel_ratio": 1.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
             "indicator_product": {
                 "quality_gate_passed": True,
                 "valid_pixel_ratio": 1.0,
@@ -144,7 +147,12 @@ async def test_field_indices_reports_spacing_only_when_observed_products_agree(
     from routers import observability
 
     async def resolve(field_id, index, date, **kwargs):
-        return {"index": index, "cloud_pct": 0.0, "valid_pixel_ratio": 1.0}
+        return {
+            "index": index,
+            "cloud_pct": 0.0,
+            "valid_pixel_ratio": 1.0,
+            "field_coverage": {"valid_pixel_ratio": 1.0},
+        }
 
     def grid(layer, index, date, size, object_store):
         spacing = dict(zip(["ndvi", "ndmi"], spacings, strict=True))[index]
@@ -238,8 +246,8 @@ async def test_clear_values_are_served_with_sufficient_evidence(monkeypatch):
         ({"cloud_pct": 0.0, "qa_mask_version": None}, None),
         ({"qa_mask_version": None}, "cloud_not_accounted_for"),
         ({"cloud_pct": None, "qa_mask_version": None}, "cloud_not_accounted_for"),
-        ({"field_coverage": None}, None),
-        ({"field_coverage": None, "valid_pixel_ratio": 0.59}, "valid_pixel_share_below_minimum"),
+        ({"field_coverage": None}, "valid_pixel_share_not_measured"),
+        ({"field_coverage": None, "valid_pixel_ratio": 1.0}, "valid_pixel_share_not_measured"),
         ({"field_coverage": {"valid_pixel_ratio": 0.6}}, None),
         ({"field_coverage": {"valid_pixel_ratio": "x"}}, "valid_pixel_share_not_measured"),
         ({"field_coverage": "x"}, "valid_pixel_share_not_measured"),

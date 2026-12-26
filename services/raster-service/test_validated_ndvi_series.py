@@ -47,6 +47,7 @@ async def test_validation_can_continue_to_older_observation(monkeypatch, failure
             stats={"mean": 0.0},
             valid_pixel_ratio=0.8,
             coverage_ratio=1.0,
+            field_coverage={"valid_pixel_ratio": 1.0},
             cloud_pct=0.0,
         )
         scene = "S2_" + day
@@ -144,6 +145,7 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
         "scene_id": "S2A_x",
         "valid_pixel_ratio": 0.75,
         "cloud_pct": 0.0,
+        "field_coverage": {"valid_pixel_ratio": 1.0},
     }
     if missing:
         layer[missing] = None
@@ -211,6 +213,7 @@ def test_reported_cloud_needs_a_mask_that_says_where_it_is(cloud, mask, stands):
         stats={"mean": 0.4},
         valid_pixel_ratio=0.8,
         cloud_pct=cloud,
+        field_coverage={"valid_pixel_ratio": 1.0},
     )
     row["indicator_product"] = from_grid_response(
         row, provenance=ProvenanceRecord(scene_id="S2", qa_mask_version=mask)

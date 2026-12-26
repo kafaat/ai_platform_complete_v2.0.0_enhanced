@@ -43,6 +43,7 @@ def test_grid_exposes_only_the_verified_native_revision(
         "acquisition_date": "2026-12-16",
         "scene_id": "cdse:sh:123",
         "valid_pixel_ratio": ratio,
+        "field_coverage": {"valid_pixel_ratio": 1.0},
         "cloud_mask_applied": True,
         "algorithm_version": revision,
         "qa_mask_version": "cdse-native-scl-datamask/3",

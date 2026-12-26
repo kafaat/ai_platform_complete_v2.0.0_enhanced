@@ -163,6 +163,7 @@ def store(service, monkeypatch, tmp_path):
             field_geometry_hash="g",
             asset_status="ready",
             valid_pixel_ratio=0.9,
+            field_coverage={"valid_pixel_ratio": 1.0},
             coverage_ratio=1.0,
         )
         rows.setdefault((field, day), []).insert(0, row)  # newest version first
@@ -305,6 +306,7 @@ def test_the_mark_alone_refuses_a_product():
         "real_data": True,
         "cloud_pct": 0.0,
         "valid_pixel_ratio": 0.9,
+        "field_coverage": {"valid_pixel_ratio": 1.0},
         "indicator_product": product,
     }
     assert raster_indicator_product.eligible_observation_product(answer) == product
