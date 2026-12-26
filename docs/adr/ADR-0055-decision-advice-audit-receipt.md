@@ -257,7 +257,9 @@ Measured on `main` (c7701008):
     the shortest holds there. From the plan on, what is being done counts as well: advice behind a
     general decision is held to the age of irrigation when the plan is an irrigation or the command
     opens water, and to the shortest age when the policy does not know the plan's operation. A plan
-    to stop adds no limit of its own, and a device's CLOSE is asked nothing. Give a list only once
+    to stop adds no limit of its own when it is named `stop_irrigation`, `stop`, `close`,
+    `close_valve` or `off`; under another name it is held like any plan. A task whose command is
+    not a CLOSE is held to the age of irrigation. A device's CLOSE is asked nothing. Give a list only once
     all three services run a version that reads it: an older one answers 503 to it. The numbers
     above are an example: the owner has approved none yet.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so

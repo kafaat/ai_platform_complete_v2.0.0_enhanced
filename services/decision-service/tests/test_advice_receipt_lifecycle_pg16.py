@@ -100,6 +100,7 @@ class World:
                 }
                 body = receipts.seal_body(body, "decision_value")
         self.decision, self.lineage = body["decision_id"], f"lin_{tag}"
+        self.body = body
         stored = await persistence.persist_decision_record(
             tenant_id=TENANT, payload=DecisionRecordIn(**body), decision_id=self.decision
         )
@@ -253,6 +254,25 @@ async def test_an_irrigation_under_another_decision_keeps_the_age_of_irrigation(
     world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
     assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
     assert await world.rows() == before
+
+
+@pytest.mark.parametrize("command", ["command", "cmd"])
+@pytest.mark.parametrize("limit", ["irrigation=60,other=3600", "irrigation=3600,other=60"])
+async def test_the_platforms_own_names_of_irrigation_have_its_age(world, command, limit):
+    """``manual_irrigation`` and ``automatic_irrigation`` are no unknown operations."""
+    await world.start(kind="irrigation" if limit.startswith("irrigation=3") else "recommendation")
+    world.env.setenv(MAX_AGE, limit)
+
+    def refusal(**work):
+        out = persistence._stored_advice_refusal(world.body, tenant_id=TENANT, **work)
+        return out and out["reason"]
+
+    refused = None if limit.startswith("irrigation=3") else "receipt_expired"
+    for name in ("manual_irrigation", "automatic_irrigation", " Manual_Irrigation "):
+        assert refusal(plan_operation=name) == refused, name
+    # What a person's task tells them to open is irrigation under either key.
+    assert refusal(target_type="task", layers=[{command: "open_valve"}]) == refused
+    assert refusal(target_type="task", layers=[{command: "close"}]) is None
 
 
 async def test_work_that_is_not_irrigation_keeps_its_own_age(world):

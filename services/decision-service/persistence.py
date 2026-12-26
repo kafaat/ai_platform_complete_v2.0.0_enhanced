@@ -552,7 +552,10 @@ def _stored_advice_refusal(
     done = []
     if plan_operation is not None and not is_safe_direction(plan_operation):
         # A plan that names nothing is not a general one: the shortest age holds.
-        done.append({"operation_type": normalize_operation_type(plan_operation) or "unnamed"})
+        operation = normalize_operation_type(plan_operation) or "unnamed"
+        if operation in (MANUAL_IRRIGATION_OPERATION, automatic_run.OPERATION):
+            operation = "irrigation"  # the platform's own names, which the policy does not list
+        done.append({"operation_type": operation})
     if layers is not None and _opens_water(layers):
         if target_type == "equipment" or _layer_values(layers, ("command", "cmd")):
             done.append({"operation_type": "irrigation"})
