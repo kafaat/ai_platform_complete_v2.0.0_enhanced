@@ -503,3 +503,27 @@ it('removes the previous scene immediately when the indicator changes, without s
   expect(shownDates()).toEqual([]);
   expect(kongApi.post).not.toHaveBeenCalledWith(pathOf(A.field_id, 'imagery/process-date'), expect.anything());
 });
+
+it('offers a provider-only scene for explicit processing when the stored list is empty', async () => {
+  const previous = vi.mocked(kongApi.get).getMockImplementation()!;
+  vi.mocked(kongApi.get).mockImplementation(async (path, config) => {
+    if (path !== pathOf(A.field_id, 'available-dates')) return previous(path, config);
+    const provider = (config?.params as { include_provider?: boolean } | undefined)?.include_provider === true;
+    return { data: { dates: provider ? DATES[A.field_id].map(date => ({
+      date, has_cog: false, scene_id: `provider-${date}`, indices: [],
+    })) : [] } };
+  });
+  await visit();
+  const day = DATES[A.field_id][0];
+  pick(day);
+  await settle();
+  const button = screen.queryByTestId('btn-process-date');
+  expect(button).not.toBeNull();
+  const path = pathOf(A.field_id, 'imagery/process-date');
+  expect(kongApi.post).not.toHaveBeenCalledWith(path, expect.anything());
+  fireEvent.click(button!);
+  await settle();
+  expect(kongApi.post).toHaveBeenCalledWith(path, expect.objectContaining({
+    date: day, scene_id: `provider-${day}`,
+  }));
+});

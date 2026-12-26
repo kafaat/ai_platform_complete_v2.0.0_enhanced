@@ -1183,7 +1183,10 @@ function MapHubCore() {
   // المشهد المختار (لعرض تاريخ الالتقاط الحقيقيّ). عند 'latest' نعرض أحدث مشهد جاهز.
   const selectedScene =
     selectedImageryDate !== 'latest'
-      ? availableImageryDates.find((d) => d.date === selectedImageryDate) ?? null
+      ? availableImageryDates.find((d) => d.date === selectedImageryDate)
+        // Unprocessed STAC scenes are returned only by the provider-inclusive timeline.
+        ?? timelineImageryDates.find((d) => d.date === selectedImageryDate)
+        ?? null
       : (dateSelectorDates.find((d) => d.has_cog) ?? dateSelectorDates[0] ?? null);
   // تاريخ الالتقاط بصدق: وقت المشهد الحقيقيّ (STAC) إن توفّر، وإلّا التاريخ وحده (بلا
   // اختلاق ساعة). لا يظهر شيء إن لم نعرف مشهداً. T5: سياسة البطاقات نفسها (captureTime) —
@@ -2375,8 +2378,8 @@ function MapHubCore() {
                           معالجة (اختيار التاريخ لا يُجدوِل شيئاً). يظهر لتاريخٍ محدَّد غير جاهز
                           له مُعرّف مشهد. reused_existing_job ⇒ لا معالجة مكرّرة. */}
                       {(() => {
-                        if (selectedImageryDate === 'latest' || !selected?.id) return null;
-                        const opt = availableImageryDates.find((d) => d.date === selectedImageryDate);
+                        if (selectedImageryDate === 'latest' || !selected?.id || !indicatorActive) return null;
+                        const opt = selectedScene;
                         if (!opt || opt.has_cog || !opt.scene_id) return null;
                         const busy = processingDates.has(processingScope);
                         return (
@@ -2394,7 +2397,7 @@ function MapHubCore() {
                               try {
                                 const res = await processFieldImageryDate(selected.id, {
                                   date: selectedImageryDate,
-                                  index: activeIndicator ?? 'ndvi',
+                                  index: indicatorActive,
                                   scene_id: sceneId,
                                   geometry: selected.geometry ?? undefined,
                                 });
