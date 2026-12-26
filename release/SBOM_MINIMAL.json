@@ -24845,7 +24845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e59c70ad6f9d3f359e1836954b23fad03ee4e473808dcb849395ca8490b58b5d"
+          "content": "387aa9d5a1f02768a228f903f32a4a30dde1d1867253d6643f713c9f70705dc0"
         }
       ],
       "name": "services/raster-service/drone_quality.py",
@@ -26515,7 +26515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e517df5ca17f6645cdee180e305bee8bc67b0e0ccc26c6cd8049be5c60265328"
+          "content": "a4b194986995beffab467fefcc15ff7c00cbbd0940bf05ab1a4e6f539c0c4f28"
         }
       ],
       "name": "services/raster-service/test_drone_quality_record_pg.py",
