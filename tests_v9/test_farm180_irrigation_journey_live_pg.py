@@ -6,8 +6,8 @@ where the loop is open, so a link that product code does not make is written dow
 
 * ``CARRIED`` names every value this test had to carry by hand, and the full loop asserts that
   list exactly. Closing a link in the product makes the list wrong, which is the signal to edit it.
-* ``xfail(strict=True)`` marks a step the journey needs and the product does not do; it carries the
-  gap's name and turns red the day the product does it. Other gaps are asserted as they are today.
+* A day with neither a measurement nor a daily report withholds advice. A zero is an explicit
+  report for that field and day, never inferred from silence (owner decision, 2026-12-26).
 
 Real here: the platform's HTTP routes over ASGI with signed access tokens, decision-service and
 weather-service as processes, actuator-service's dispatch and ack code, the daily ledger worker,
@@ -128,17 +128,13 @@ CARRIED = {
     ),
     "no_other_water_today": (
         "a person's report of 0 mm, without which the next day has no advice",
-        "phase_runtime_workers.py:1041 irrigation_unobserved",
+        "phase_runtime_workers.py: irrigation_unobserved",
     ),
 }
 
 
 def _id(person: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"farm180/{person}"))
-
-
-class GapStillOpen(Exception):
-    """Raised only by the last line of an ``xfail`` test, so a broken setup is not a pass."""
 
 
 @pytest.fixture(scope="module")
@@ -891,17 +887,42 @@ async def test_the_loop_closes_on_a_measured_field_and_the_next_advice_reads_the
     assert set(farm.carried) == set(CARRIED)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=GapStillOpen, reason="FARM180-NEXT-DAY-ADVICE-NEEDS-A-ZERO-REPORT-01"
-)
-async def test_the_next_morning_has_advice_without_a_person(farm):
+async def test_daily_report_is_required_only_without_measured_water(farm):
+    """Owner decision 2026-12-26: a zero report belongs to one field and one day."""
     await farm.budget(SHARE_M3)
     await _irrigate_a(farm)
     await farm.tick()
+    measured = await farm.advice("A")
+    assert measured["inputs"]["applied_water_status"] == "recorded"
+    assert measured["status"] == "recommendation_ready"
+    assert measured["recommendation"]["target_refill_mm"] == pytest.approx(62 * 0.8)
+    assert "no_other_water_today" not in farm.carried
+
+    async def withheld():
+        advice = await farm.advice("A")
+        assert (advice["status"], advice["recommendation"]) == ("insufficient_data", None)
+        assert advice["inputs"]["applied_water_status"] == "unrecorded"
+        assert advice["inputs"]["irrigation_known"] is False
+        assert advice["inputs"]["depletion_mm"] is None
+
     await farm.next_morning()
-    advice = await farm.advice("A")
-    if advice["status"] != "recommendation_ready":
-        raise GapStillOpen(advice["limitations"])
+    await withheld()  # Yesterday's meter reading cannot stand in for today's water.
+    await farm.report_no_other_water("C")
+    await farm.next_morning()
+    await withheld()  # Nor can a neighbouring field's declaration or a worker replay.
+
+    await farm.report_no_other_water("A")
+    await farm.next_morning()
+    today = await farm.ledger("A", 0)
+    assert today["irrigation_mm"] == 0
+    assert (await farm.ledger("A", 1))["irrigation_mm"] == pytest.approx(A_STORED_MM)
+    released = await farm.advice("A")
+    assert released["status"] == "recommendation_ready"
+    assert released["inputs"]["applied_water_status"] == "recorded"
+    assert released["inputs"]["irrigation_known"] is True
+    assert released["recommendation"]["target_refill_mm"] == pytest.approx(
+        (62 + today["etc_mm"]) * 0.8, abs=0.06
+    )
 
 
 # ── 2. a run nobody measured ────────────────────────────────────────────────────────────────
@@ -1017,8 +1038,6 @@ async def test_the_product_turns_the_advised_net_depth_into_gross_volume(farm):
         _today(),
     )
     response = await farm.platform.post(path, json=body, headers=headers)
-    if response.status_code == 500:
-        raise GapStillOpen(response.text)
     assert response.status_code == 200, response.text
     advice = response.json()
     value = json.loads((await farm.queued(advice["decision_id"]))["decision_value"])
