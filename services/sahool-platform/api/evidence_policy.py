@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 # أدوار الدليل (مجموعة مغلقة).
 EVIDENCE_INFORMATIONAL = "informational"
@@ -33,10 +33,11 @@ def current_ndvi(
     mean: float | None, observed_on: date | None, today: date | None = None
 ) -> float | None:
     """The stored mean while it still speaks for the crop of today, else ``None``: an undated one
-    does not, nor one dated ahead (a day of clock difference apart). The age limit is that of the stress alert (``platform_runtime._CURRENT_NDVI``)."""
+    does not, nor one dated ahead (a day of clock difference apart). The age limit is that of the
+    stress alert (``platform_runtime._CURRENT_NDVI``). Images are dated in UTC, and so is today."""
     if mean is None or observed_on is None:
         return None
-    age = ((today or date.today()) - observed_on).days
+    age = ((today or datetime.now(UTC).date()) - observed_on).days
     return mean if -1 <= age <= DEFAULT_MAX_NDVI_AGE_DAYS else None
 
 

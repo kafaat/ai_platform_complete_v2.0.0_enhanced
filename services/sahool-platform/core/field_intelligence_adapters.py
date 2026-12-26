@@ -378,9 +378,17 @@ def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
 
     ``cloud_pct`` of the answer is the highest of every optical image, also of one that is weeks
     old, was withheld or is never fused. Such an image must not move today's weight to the radar.
+    Nor must one that the state refuses for showing too little of the field.
     Only where no optical image is fused does a recent one say how cloudy it is.
     """
-    fused = [k for k in _FUSED_OPTICAL if seen.get(k, {}).get("current") is True]
+    from core.agronomic_state_engine import MIN_FIELD_COVERAGE
+
+    fused = [
+        k
+        for k in _FUSED_OPTICAL
+        if seen.get(k, {}).get("current") is True
+        and seen[k]["field_coverage"] >= MIN_FIELD_COVERAGE
+    ]
     clouds = []
     for index in fused or [k for k in evidence if k not in _RADAR]:
         item = _own(evidence, index)
@@ -425,10 +433,10 @@ def sensing_adapter(req) -> dict | None:
     }
     # غطاء السحب — يُمرَّر ليُفعّل تحويل الوزن للرادار في fuse_health. Caller-supplied
     # ``cloud_cover`` first, else the cloud percentage measured on the images that are used.
-    if data.get("cloud_cover") is not None:
+    if _is_number(data.get("cloud_cover"), 0, 100):
         out["cloud_cover"] = data["cloud_cover"]
     elif not evidence:
-        if data.get("cloud_pct") is not None:
+        if _is_number(data.get("cloud_pct"), 0, 100):
             out["cloud_cover"] = data["cloud_pct"]
     elif measured := _measured_cloud(evidence, out["index_observations"]):
         out["cloud_cover"], out["index_observations"]["cloud_cover"] = measured

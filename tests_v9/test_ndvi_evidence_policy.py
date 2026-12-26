@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import inspect
 import sys
-from datetime import date, timedelta
+import time
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -129,3 +130,17 @@ def test_resolve_field_state_has_no_ndvi_value_param():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+@pytest.mark.parametrize("zone", ["Etc/GMT-14", "Etc/GMT+12"])
+def test_today_is_the_day_in_utc_as_the_images_are(monkeypatch, zone):
+    """At any hour one of these zones has another date than UTC."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        today = datetime.now(UTC).date()
+        assert current_ndvi(0.4, today - timedelta(days=14)) == 0.4
+        assert current_ndvi(0.4, today - timedelta(days=15)) is None
+    finally:
+        monkeypatch.undo()
+        time.tzset()
