@@ -451,6 +451,13 @@ _ORDER_TIER = {
     # Evidence maturity consumes the normalized runtime authority summary. Generate the
     # authority producer before the capability evidence consumer in every fix pass.
     "runtime_certification_gate.py": -1,
+    # Service/route JSON and CSV are inputs to the catalog, linker and runtime
+    # contracts. Build the inventory before its first consumer, then the catalog
+    # after the independent mount, event, database, gateway and runtime graphs.
+    # S5 freezes the catalog's dependency_graph.generated.json, not yesterday's graph.
+    "generate_service_inventory.py": -1,
+    "build_platform_catalog.py": 1,
+    "s5_exec_01_edge_freeze.py": 2,
     "capability_management_engine.py": 1,
     # يقرأ `docs/capability-registry/generated/capability_registry.json` عبر
     # `capability_authority_view`، ومُنتِجه `capability_registry_v1` يليه أبجديّاً

@@ -126,6 +126,20 @@ describe('auditNotPersistedText', () => {
     expect(auditNotPersistedText({ status: 'recorded', persisted: true })).toBeNull();
     expect(auditNotPersistedText(undefined)).toBeNull();
   });
+
+  it('distinguishes malformed or contradictory audit reports from a confirmed failed write', () => {
+    const unconfirmed = 'لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.';
+    for (const audit of [
+      {}, [], 'recorded', { status: 'recorded' }, { status: 'recorded', persisted: false },
+      { status: 'unconfirmed', persisted: true }, { status: 'failed', persisted: true },
+      { status: 'not_persisted', persisted: true }, { status: 'constructor', persisted: true },
+      { status: 1, persisted: true }, { status: 'failed', persisted: 'false' },
+    ]) expect(auditNotPersistedText(audit)).toBe(unconfirmed);
+    expect(auditNotPersistedText({ persisted: false })).toBe('لم يُحفَظ سجلّ تدقيق لهذه الإجابة.');
+    expect(auditNotPersistedText({ status: 'skipped' })).toBe('لم يُحفَظ سجلّ تدقيق لهذه الإجابة.');
+    expect(auditNotPersistedText({ persisted: true })).toBeNull();
+    expect(auditNotPersistedText(null)).toBeNull();
+  });
 });
 
 describe('confidenceNotMeasuredText', () => {

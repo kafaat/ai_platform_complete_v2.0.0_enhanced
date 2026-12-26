@@ -44,6 +44,55 @@ def is_safe_direction(command: Any) -> bool:
     return command.strip().lower() in SAFE_DIRECTION_COMMANDS
 
 
+def command_layers(command: Any) -> list[dict[str, Any]]:
+    """The command envelope and its nested ``payload``: the two places the adapter reads."""
+    if not isinstance(command, dict):
+        return []
+    inner = command.get("payload")
+    return [command, inner] if isinstance(inner, dict) else [command]
+
+
+def opens_water(layers: Iterable[Mapping[str, Any]]) -> bool:
+    """Unless every command named in the layers is a safe-direction close/stop, it may open.
+
+    Reads both ``command`` and ``cmd`` on both layers: the actuator's parser accepts either
+    key (``_parse_dispatch_command``), so a decoy ``payload.command = "close"`` beside an
+    outer ``cmd = "open_valve"`` must not pass as a close.
+    """
+    commands = [
+        layer[k] for layer in layers for k in ("command", "cmd") if layer.get(k) not in (None, "")
+    ]
+    return not commands or not all(is_safe_direction(c) for c in commands)
+
+
+def sends_a_person_to_stop(
+    plan_operation: Any, target_type: Any, layers: list[Mapping[str, Any]]
+) -> bool:
+    """A task under an approved plan to stop, which names no opening: "go and stop the irrigation".
+    Like a device's CLOSE it waits for nothing. Without such a plan a task is read whole."""
+    named = any(layer.get(name) is not None for layer in layers for name in ("command", "cmd"))
+    return (
+        target_type == "task"
+        and is_safe_direction(plan_operation)
+        and not (named and opens_water(layers))
+    )
+
+
+def acts(target_type: Any, layers: Iterable[Mapping[str, Any]]) -> bool:
+    """Everything but a device's CLOSE, which must never wait for the state of some advice.
+
+    The one rule for who is asked about advice on the way to a valve: a request's name does not
+    count, a request that names no command counts as acting, and only ``equipment``, as it is
+    written, is a device. A person's task is read by a person, whatever command it names.
+    """
+    return target_type != "equipment" or opens_water(layers)
+
+
+def closes_a_device(request: Any) -> bool:
+    """Whether an execution request is a device's CLOSE and nothing else."""
+    return not acts(request.target_type, command_layers(request.command_payload))
+
+
 #: Every character ``str.strip`` removes (a test derives the same set). SQL ``btrim`` removes
 #: only the characters it is given.
 STRIPPED_CHARS = (

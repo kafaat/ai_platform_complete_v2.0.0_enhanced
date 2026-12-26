@@ -1374,6 +1374,38 @@ async def list_asset_dates(
         await conn.close()
 
 
+async def has_unpublished_asset(
+    field_id: str, index_name: str, *, tenant_id: str, since: str = "", before: str = ""
+) -> bool:
+    """Is an image with pixels waiting for its publication, or did that fail? Processing an image
+    again writes over its ready row, so until it is published it reads as if there were none."""
+    conn = await _connect()
+    if conn is None:
+        raise ConnectionError("raster_store_unavailable")
+    try:
+        await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant_id))
+        return await conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM raster_assets
+                WHERE field_id = $1 AND index_name = $2 AND tenant_id = $3::uuid
+                  AND asset_status IN ('pending', 'failed') AND cog_uri IS NOT NULL
+                  AND (valid_pixel_ratio IS NULL OR valid_pixel_ratio > 0)
+                  AND acquisition_date >= COALESCE(NULLIF($4::text, '')::date, '-infinity')
+                  AND acquisition_date < COALESCE(NULLIF($5::text, '')::date, 'infinity'))
+            """,
+            field_id,
+            index_name,
+            str(tenant_id),
+            since,
+            before,
+        )
+    except Exception as e:
+        raise ConnectionError("raster_lookup_failed") from e
+    finally:
+        await conn.close()
+
+
 async def list_available_asset_dates(
     field_id: str,
     tenant_id: str | None = None,

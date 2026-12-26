@@ -188,9 +188,16 @@ class DerivedAlert {
 /// ناتج POST /alerts/evaluate.
 @immutable
 class EvaluateResult {
-  const EvaluateResult({required this.created, required this.skippedExisting});
+  const EvaluateResult({
+    required this.created,
+    required this.skippedExisting,
+    this.vegetationUnknown = false,
+  });
   final List<AlertItem> created;
   final int skippedExisting;
+
+  /// إجهاد الغطاء النباتيّ لم يُفحَص لغياب بياناته: ليس «ضمن الحدود».
+  final bool vegetationUnknown;
 
   factory EvaluateResult.fromJson(Map<String, dynamic> j) {
     final created = j['created'];
@@ -205,17 +212,25 @@ class EvaluateResult {
           .map((e) => AlertItem.fromJson(e.cast<String, dynamic>()))
           .toList(),
       skippedExisting: (j['skipped_existing'] as num?)?.toInt() ?? 0,
+      vegetationUnknown:
+          (j['not_evaluated'] as List?)?.contains('vegetation_stress') ?? false,
     );
   }
 
   String get summaryAr {
     final c = created.length;
+    final unknown = vegetationUnknown
+        ? ' إجهاد الغطاء النباتيّ لم يُفحَص: لا صورة معتمَدة حديثة للحقل، '
+              'أو لا موسم نشط بمرحلة معروفة.'
+        : '';
     if (c == 0 && skippedExisting == 0) {
-      return 'لا تنبيهات جديدة — ظروف الحقل ضمن الحدود الطبيعيّة.';
+      return vegetationUnknown
+          ? 'لا تنبيهات جديدة ممّا فُحص.$unknown'
+          : 'لا تنبيهات جديدة — ظروف الحقل ضمن الحدود الطبيعيّة.';
     }
     final skipped = skippedExisting > 0
         ? ' (مع تجاوز $skippedExisting موجوداً مسبقاً)'
         : '';
-    return 'أُنشئ $c تنبيه$skipped.';
+    return 'أُنشئ $c تنبيه$skipped.$unknown';
   }
 }

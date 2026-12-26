@@ -45,6 +45,7 @@ def measure_field_coverage(path, geometry, revision):
     from rasterio.features import geometry_mask, geometry_window
     from rasterio.warp import transform_geom
     from rasterio.windows import Window, intersect
+    from sar_rvi import read_rvi
 
     if type(revision) is not int or revision < 0 or not isinstance(geometry, dict):
         return None
@@ -53,7 +54,7 @@ def measure_field_coverage(path, geometry, revision):
     if not geometry or geometry.get("type") not in {"Polygon", "MultiPolygon"}:
         return None
     with rasterio.open(path) as src:
-        if src.crs is None or src.count not in (1, 3, 4):
+        if src.crs is None or src.count not in (1, 2, 3, 4):
             return None
         geom = transform_geom("EPSG:4326", src.crs, geometry)
         field = geometry_window(src, [geom], boundless=True)
@@ -84,6 +85,12 @@ def measure_field_coverage(path, geometry, revision):
             if src.count == 1:
                 samples = src.read(1, window=overlap, masked=True)
                 valid = ~np.ma.getmaskarray(samples) & np.isfinite(samples.data)
+            elif src.count == 2:
+                # A radar pair: valid is a pixel that gives the index a value.
+                rvi = read_rvi(src, overlap)
+                if rvi is None:
+                    return None
+                valid = np.isfinite(rvi)
             else:
                 valid = source_valid_mask(src, overlap)
             valid_pixels += int((inside_overlap & valid).sum())

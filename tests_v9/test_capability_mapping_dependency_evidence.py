@@ -186,7 +186,10 @@ def test_field_geometry_topology_still_maps(rel):
 )
 def test_python_topology_requires_functional_geometry_context(text):
     score, hits = _score(
-        "GIS-001", "Field geometry validation", "tests_v9/geometry/test_network_topology.py", text
+        "GIS-001",
+        "Field geometry validation",
+        "tests_v9/geometry/test_network_topology.py",
+        text,
     )
     assert score == 0 and not hits
 
@@ -309,7 +312,14 @@ def test_tree_wide_scans_and_data_reads_are_not_bounded():
 
 _REGISTRY = {
     "capabilities": [
-        {"id": cid, "services": [], "tests": [], "apis": [], "evidence": [], "dependencies": []}
+        {
+            "id": cid,
+            "services": [],
+            "tests": [],
+            "apis": [],
+            "evidence": [],
+            "dependencies": [],
+        }
         for cid in ("SEC-006", "DEC-003", "WX-006")
     ]
 }
@@ -319,7 +329,10 @@ def _mapping(relations: list[dict]) -> dict:
     return {
         "capabilities": [
             {"capability_id": "SEC-006", "tests": [{"path": "tests_v9/test_token.py"}]},
-            {"capability_id": "DEC-003", "backend": [{"path": "services/guard/main.py"}]},
+            {
+                "capability_id": "DEC-003",
+                "backend": [{"path": "services/guard/main.py"}],
+            },
             {"capability_id": "WX-006", "backend": [{"path": "services/wx/gdd.py"}]},
         ],
         "test_dependencies": relations,
@@ -421,7 +434,10 @@ _CASES = {
         "dependency:import:services/weather-service/open_meteo.py",
     ),
     "RTS-C02 e55d50143": (
-        ["services/weather-service/weather_runtime.py", "release/FILE_CHECKSUMS.sha256"],
+        [
+            "services/weather-service/weather_runtime.py",
+            "release/FILE_CHECKSUMS.sha256",
+        ],
         "services/weather-service/tests/test_crop_stress_endpoints.py",
         "SELECTED",
         "dependency:import:services/weather-service/weather_runtime.py",
@@ -601,7 +617,10 @@ def test_namespace_package_requires_all_imported_children():
 
     good = scan("run, stac")
     assert not good["bounded"] and not good["unresolved"]
-    assert {e["source"] for e in good["edges"]} == {"tools/eo/run.py", "tools/eo/stac.py"}
+    assert {e["source"] for e in good["edges"]} == {
+        "tools/eo/run.py",
+        "tools/eo/stac.py",
+    }
     assert scan("run, unknown")["unresolved"]
     assert scan("*")["unresolved"]
 
@@ -674,7 +693,8 @@ load(name='gdd')
     ]:
         assert _relations("tests_v9/test_t.py", src + other)["unresolved"]
     assert _relations(
-        "tests_v9/test_t.py", src.replace("    return", "    path = unknown\n    return")
+        "tests_v9/test_t.py",
+        src.replace("    return", "    path = unknown\n    return"),
     )["unresolved"]
 
 
@@ -804,7 +824,9 @@ runpy.run_path(str(Path(main.__file__)))
 def _finite_paths(body):
     index = ENGINE.repo_index(["svc/a.py", "svc/b.py"])
     result = ENGINE.extract_test_dependencies(
-        "tests/test_import.py", "ROOT = Path(__file__).resolve().parents[1]\n" + body, index
+        "tests/test_import.py",
+        "ROOT = Path(__file__).resolve().parents[1]\n" + body,
+        index,
     )
     assert not result["bounded"]
     return {e["source"] for e in result["edges"] if e["kind"] == "loader"}, result["unresolved"]
@@ -841,7 +863,11 @@ def _read(*, deps=None):
 _read(deps={'a': ROOT / 'svc/a.py', 'b': ROOT / 'svc/b.py'})
 """
     assert _finite_paths(body) == ({"svc/a.py", "svc/b.py"}, [])
-    for extra in ("_read(deps=unknown)", "_read(**kwargs)", "_read(deps={'c': runtime()})"):
+    for extra in (
+        "_read(deps=unknown)",
+        "_read(**kwargs)",
+        "_read(deps={'c': runtime()})",
+    ):
         assert _finite_paths(body + extra)[1]
 
 
@@ -854,3 +880,97 @@ def test_case():
 """
     assert _finite_paths(body) == ({"svc/a.py", "svc/b.py"}, [])
     assert _finite_paths(body.replace("'b'", "runtime()"))[1]
+
+
+def test_literal_vocabulary_matches_independent_nonoverlap_and_prefixes():
+    vocabulary = {"a", "aba", "ab", "bab", "soil", "soil profile", "ps-001", "ops-001"}
+    matcher = ENGINE._LiteralVocabulary(vocabulary)
+    text = "ababa soil profile soiling ops-001ps-001"
+    assert matcher.counts(text) == {term: text.count(term) for term in vocabulary if term in text}
+    assert matcher.present(text) == {term for term in vocabulary if term in text}
+    assert ENGINE._LiteralVocabulary(set()).counts(text) == {}
+    assert ENGINE._LiteralVocabulary(set()).present(text) == set()
+
+
+def test_indexed_module_walk_preserves_order_identity_and_dump():
+    import ast
+
+    tree = ast.parse('foo = ["one", "two"]\nimport pathlib\nprint(foo)')
+    original = list(ast.walk(tree))
+    before = ast.dump(tree)
+    ENGINE._index_module_tree(tree)
+    assert list(ENGINE._walk(tree)) == original
+    assert ast.dump(tree) == before
+
+
+def test_spawn_workers_preserve_file_order_and_exact_results(tmp_path):
+    """The CLI pool has a single ordered reducer, including unreadable paths."""
+    import subprocess
+
+    root = tmp_path
+    source = root / "pkg" / "farm.py"
+    source.parent.mkdir()
+    source.write_text("def irrigation_schedule():\n    return 'IRR-001'\n", encoding="utf-8")
+    test = root / "tests_v9" / "test_farm.py"
+    test.parent.mkdir()
+    test.write_text("from pkg import farm\ndef test_farm():\n    assert farm\n", encoding="utf-8")
+    notes = root / "notes.md"
+    notes.write_text("IRR-001 irrigation schedule", encoding="utf-8")
+    code = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import capability_mapping_engine as engine
+root = Path(sys.argv[2])
+engine.ROOT = root
+paths = [root / p for p in ("notes.md", "pkg/farm.py", "missing.py", "tests_v9/test_farm.py")]
+index = engine.repo_index(p.relative_to(root).as_posix() for p in paths)
+caps = {"IRR-001": {"title": {"en": "Irrigation schedule"}}}
+serial = list(engine._scan_files(paths, index, caps, 1))
+parallel = list(engine._scan_files(paths, index, caps, 2))
+assert serial == parallel
+assert [r[0] for r in parallel] == [p.relative_to(root).as_posix() for p in paths]
+assert parallel[2][2] is None
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(ROOT / "scripts" / "ci"), str(root)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("end", ["os._exit, (9,)", "int, (9,)"], ids=["dies", "raises"])
+@pytest.mark.parametrize("mode", ["--generate", "--check"])
+def test_a_lost_worker_ends_the_command_without_an_answer(end, mode):
+    """Neither a partial mapping is written nor a green check printed."""
+    import subprocess
+
+    code = f"""
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import capability_mapping_engine as engine
+
+class Poison:  # unpickled by the worker only
+    def __reduce__(self):
+        return {end}
+
+engine.iter_files = lambda: iter([engine.ROOT / "AGENTS.md", Poison(), Poison()])
+engine.os.sched_getaffinity = lambda _pid: {{0, 1}}
+engine.write_outputs = engine.check_outputs = lambda _data: print("ANSWERED") or True
+raise SystemExit(engine.main([sys.argv[2]]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(ROOT / "scripts" / "ci"), mode],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode not in (0, 2), result.stdout + result.stderr
+    assert "ANSWERED" not in result.stdout and "capability_mapping_ok" not in result.stdout
+    assert ("BrokenProcessPool" in result.stderr) is ("_exit" in end), result.stderr[-900:]

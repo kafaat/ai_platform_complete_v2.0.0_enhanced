@@ -2142,6 +2142,8 @@ export const acknowledgeAlert = (alertId: string): Promise<AlertRecord> =>
 export interface AlertEvaluateResult {
   created:           AlertRecord[];
   skipped_existing:  number;
+  /** أنواعٌ لم تُفحَص لغياب بياناتها. غائبة من منصّة أقدم. */
+  not_evaluated?:    string[];
 }
 
 export const evaluateFieldAlerts = (fieldId: string): Promise<AlertEvaluateResult> =>
@@ -2161,6 +2163,7 @@ export interface AlertsRunResult {
   fields_failed:     number;
   created_total:     number;
   skipped_total:     number;
+  fields_not_fully_evaluated?: number;
   per_field:         AlertsRunFieldSummary[];
 }
 
