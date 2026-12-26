@@ -112,6 +112,7 @@ from persistence import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from shared import water_ledger_version as ledger_versions
 from shared.agronomy.numeric_validation import FiniteNumericInput
 from shared.ai.advice_audit_receipt import (
     AdviceReceiptRefused,
@@ -1766,8 +1767,37 @@ class ExecutionRequestIn(BaseModel):
     idempotency_key: str
 
 
+def _vouched_ledger_version(request: Request, tenant_id: str) -> str | None:
+    """The ledger version the platform vouches for in this request, or ``None`` when it names none.
+
+    The same signed assertion as between the platform and the actuator: method, whole path and query,
+    tenant and request id, for one minute. Its key is the credential both sides already hold, so any
+    holder of that bearer could sign; the platform asks the ledger again before the valve opens. A
+    replay asks for the same single request, so the nonce is not kept."""
+    version = request.query_params.get(ledger_versions.KEY)
+    if version is None:
+        return None
+    key = os.getenv("DECISION_SERVICE_AUTH_TOKEN", "").strip()
+    if len(key) < 32:
+        raise HTTPException(status_code=503, detail=ledger_versions.CHECK_UNAVAILABLE)
+    try:
+        verify_tenant_assertion(
+            request.headers.get("x-tenant-assertion", ""),
+            {"current": key},
+            ledger_versions.SERVICE,
+            tenant_id,
+            expected_method=request.method,
+            expected_path=f"{request.url.path}?{request.url.query}",
+            expected_request_id=request.headers.get("x-request-id", ""),
+        )
+    except TenantAssertionError:
+        raise HTTPException(status_code=403, detail=ledger_versions.CHECK_INVALID) from None
+    return version
+
+
 @app.post("/v1/dispatch-authorizations/{dispatch_authorization_id}/execute")
 async def execute_authorized_dispatch(
+    request: Request,
     dispatch_authorization_id: str,
     payload: ExecutionRequestIn,
     x_tenant_id: str | None = Header(default=None),
@@ -1805,6 +1835,7 @@ async def execute_authorized_dispatch(
         dispatch_authorization_id=dispatch_authorization_id,
         requested_by=requested_by,
         payload=payload,
+        ledger_version=_vouched_ledger_version(request, tenant),
     )
     if result.get("status") == "ok":
         return {"accepted": True, "tenant_id": tenant, **result}

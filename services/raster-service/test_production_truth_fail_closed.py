@@ -57,6 +57,7 @@ async def test_prescription_missing_real_product_fails_424(monkeypatch):
         ({"cloud_pct": 60.0, "mask": "sentinel2_scl/1"}, True),
         ({"cloud_pct": None}, False),
         ({"cloud_pct": 0.0, "field_coverage": {"valid_pixel_ratio": 0.59}}, False),
+        ({"cloud_pct": 0.0, "field_coverage": None}, False),
     ],
 )
 async def test_prescription_follows_the_quality_flag_alone(monkeypatch, given, allowed):

@@ -181,6 +181,10 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await insert("half", 0.7, age=0, coverage=0.5)
             await compare("clean", 0.5, age=1)
             await conn.execute("DELETE FROM raster_assets WHERE scene_id='half'")
+            # Every pixel it has is valid; nothing says how much of the field it covers.
+            await insert("unmeasured", 0.7, age=0, coverage=None, share=1.0)
+            await compare("clean", 0.5, age=1)
+            await conn.execute("DELETE FROM raster_assets WHERE scene_id='unmeasured'")
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert ("clean", 5) in {(row["scene_id"], row["cloud_pct"]) for row in listed}
             # Lab 2091-v1, B08 and B10. An image nobody scored does not outrank a scored one, and one

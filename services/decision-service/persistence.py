@@ -26,6 +26,7 @@ from fractions import Fraction
 from typing import Any
 
 from shared import automatic_irrigation_run as automatic_run
+from shared import water_ledger_version as ledger_versions
 from shared.agronomy.numeric_validation import validate_finite_result
 from shared.field_runtime_cohesion import derive_success, measure_outcome
 
@@ -3361,6 +3362,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                        d.field_id, d.created_at AS decided_at,
                        COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
                        d.decision_value->$4 AS automatic_source,
+                       d.decision_value->$5 AS ledger_version, d.decision_type, d.decision_value,
                        a.dispatch_authorization_id, a.authorized_at,
                        x.execution_request_id, x.target_type, x.target_id, x.command_payload,
                        x.status AS request_state, x.receipt_status, x.receipt_payload,
@@ -3384,6 +3386,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                 execution_plan_id,
                 automatic_run.OPERATION,
                 automatic_run.SOURCE_KEY,
+                ledger_versions.KEY,
             )
             run = (
                 await _automatic_run_state(
@@ -3399,6 +3402,11 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                     conn, tenant_id=tenant_id, decision_id=row["decision_id"]
                 )
                 if run is not None
+                else None
+            )
+            ledger_day = (
+                await _ledger_day(conn, tenant_id=tenant_id, decision_id=row["decision_id"])
+                if row is not None and _rests_on_ledger_row(row)
                 else None
             )
     finally:
@@ -3459,6 +3467,10 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
             if isinstance(sealed, dict)
             else None
         ),
+        # The ledger row a deficit proposal was read from; the platform compares it with the row.
+        ledger_versions.KEY: _jsonish(row["ledger_version"]),
+        # What the other proposals of that ledger day came to; None for a decision of another kind.
+        ledger_versions.DAY_KEY: ledger_day,
         # The openings of a sealed run that was started (ADR-0060); None for every other plan.
         "automatic_run": run,
         # Of a started run only: the approved irrigation decision that has replaced this one.
@@ -3955,7 +3967,8 @@ def _opens_water(layers: list[dict[str, Any]]) -> bool:
 
 
 def _acts(target_type: str, layers: list[dict[str, Any]]) -> bool:
-    """Everything but a device's CLOSE, which must never wait for the state of some advice."""
+    """Everything but a device's CLOSE, which must never wait for the state of some advice or of
+    the ledger. A person reads a task whole: a command named close says nothing of its rest."""
     return target_type != "equipment" or _opens_water(layers)
 
 
@@ -4473,9 +4486,102 @@ async def end_automatic_run(
     return {"status": "ok", "replay": replay, "authoritative": True, "automatic_run": state}
 
 
+def _rests_on_ledger_row(decision: Any) -> bool:
+    return ledger_versions.rests_on_ledger_row(
+        decision_id=decision["decision_id"],
+        decision_type=decision["decision_type"],
+        decision_value=_jsonish(decision["decision_value"]),
+    )
+
+
+# The day of a proposal is its version's; one made before versions were kept names it beside them.
+_LEDGER_DAY_SQL = """
+WITH proposals AS (
+    SELECT decision_id, decision_type, decision_value, created_at, field_id,
+           COALESCE(decision_value->'ledger_version'->'figures'->>'ledger_date',
+                    decision_value->>'ledger_date') AS day
+      FROM decision_record
+     WHERE tenant_id = $1::uuid
+       AND field_id = (SELECT field_id FROM decision_record
+                        WHERE tenant_id = $1::uuid AND decision_id = $2))
+SELECT o.decision_id, o.decision_type, o.decision_value,
+       (o.created_at, o.decision_id) > (own.created_at, own.decision_id) AS newer,
+       x.execution_request_id, x.target_type, x.command_payload, x.status, x.receipt_status,
+       x.receipt_payload, NULL::float8 AS receipt_age_s, p.planned_end
+  FROM proposals own
+  JOIN proposals o ON o.day = own.day AND o.decision_id <> own.decision_id
+  LEFT JOIN decision_execution_requests x
+    ON x.tenant_id = $1::uuid AND x.decision_id = o.decision_id
+  LEFT JOIN decision_execution_plans p
+    ON p.tenant_id = x.tenant_id AND p.execution_plan_id = x.execution_plan_id
+ WHERE own.decision_id = $2
+ ORDER BY o.created_at DESC, o.decision_id DESC
+"""
+
+
+async def _ledger_day(conn: Any, *, tenant_id: str, decision_id: str) -> dict[str, str | None]:
+    """The newest proposal of this one's field and ledger day when that is another, and another of
+    the day whose request may have moved water or still may."""
+    now, newer, requested = datetime.now(UTC), None, None
+    for other in await conn.fetch(_LEDGER_DAY_SQL, tenant_id, decision_id):
+        if not _rests_on_ledger_row(other):
+            continue
+        if other["newer"]:
+            newer = newer or other["decision_id"]
+        if other["execution_request_id"] and _may_have_moved_water(other, now=now):
+            requested = requested or other["decision_id"]
+    return {"newer_decision_id": newer, "requested_decision_id": requested}
+
+
+def _may_have_moved_water(request: Any, *, now: datetime) -> bool:
+    """False only for a valve's CLOSE, a request the adapter proves it never sent, and one that was
+    still queued when its plan's window closed: nobody is handed that one any more."""
+    if not _acts(request["target_type"], _command_layers(request["command_payload"])):
+        return False
+    if request["status"] == "queued":
+        end = _as_utc(request["planned_end"])
+        return end is None or (now - end).total_seconds() <= PLAN_START_SKEW_S
+    receipt = _request_receipt(request) or {}
+    return not (request["status"] == receipt.get("status") == "failed" and receipt["nothing_sent"])
+
+
+async def _ledger_opening_refusal(
+    conn: Any, *, tenant_id: str, auth: Any, vouched: str | None
+) -> str | None:
+    """Why this ledger proposal may not be requested, on this service's records. The field is locked
+    until the request is committed: the next one asked for on the same day then sees it. (The
+    platform locks its ledger for the comparison, and holds no connection while it asks here.)"""
+    if not _rests_on_ledger_row(auth):
+        return None
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+        f"water-ledger-proposals:{tenant_id}:{auth['decision_field_id']}",
+    )
+    if _ledger_row_unvouched(auth, vouched):
+        return ledger_versions.CHECK_REQUIRED
+    return ledger_versions.day_refusal(
+        await _ledger_day(conn, tenant_id=tenant_id, decision_id=auth["decision_id"])
+    )
+
+
+def _ledger_row_unvouched(auth: Any, vouched: str | None) -> bool:
+    """A decision whose depth was read from the water ledger, without the platform's word that the
+    row still says it. This service cannot read the ledger, so it never answers that itself."""
+    value = _jsonish(auth["decision_value"])
+    kept = value.get(ledger_versions.KEY) if isinstance(value, dict) else None
+    version = ledger_versions.readable_version(kept)
+    return version is None or vouched != version["digest"]
+
+
 async def create_execution_request(
-    *, tenant_id: str, dispatch_authorization_id: str, requested_by: str, payload: Any
+    *,
+    tenant_id: str,
+    dispatch_authorization_id: str,
+    requested_by: str,
+    payload: Any,
+    ledger_version: str | None = None,
 ) -> dict[str, Any]:
+    """``ledger_version``: the version the platform has just found unchanged, by its signed word."""
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
@@ -4501,6 +4607,7 @@ async def create_execution_request(
             auth = await conn.fetchrow(
                 """SELECT a.dispatch_authorization_id,a.execution_plan_id,a.decision_id,a.status,
                           p.status AS plan_state,d.review_state,d.field_id AS decision_field_id,
+                          d.decision_type,d.decision_value,
                           p.operation_type AS plan_operation_type,p.target_zone_ids,
                           p.required_resources,p.constraints,p.planned_start,p.planned_end,
                           to_jsonb(d) AS advice_source
@@ -4537,6 +4644,22 @@ async def create_execution_request(
                 refused := _stored_advice_refusal(auth["advice_source"], tenant_id=tenant_id)
             ):
                 return refused
+            if _acts(payload.target_type, layers) and (
+                refusal := await _ledger_opening_refusal(
+                    conn, tenant_id=tenant_id, auth=auth, vouched=ledger_version
+                )
+            ):
+                replay = await find_replay(conn)
+                if replay is not None:
+                    return replay
+                requested = await conn.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM decision_execution_requests"
+                    " WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2)",
+                    tenant_id,
+                    dispatch_authorization_id,
+                )
+                reason = "execution_request_already_exists" if requested else None
+                return {"status": "conflict", "reason": reason or refusal}
             if normalize_operation_type(
                 auth["plan_operation_type"]
             ) == automatic_run.OPERATION and _opens_water(layers):

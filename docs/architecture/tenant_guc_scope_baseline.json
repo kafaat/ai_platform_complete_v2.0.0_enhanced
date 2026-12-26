@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "c4664aeeda73e0bb2738bbbf92e1a9ab8a1d9c3e",
+  "measured_on": "39f8908178d9db3770254899ac39f36c28755698",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "5f93565b2910a7cac2206f1f00d683349e5817d2e9c70872062bf0c5cc23adc4",
+  "measurement_input_digest": "e2bc826f33465a05f0c068e6e40a5efffd12ac94eb0769aba5bbf987a5b0051c",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "922078e7bc61be8e238e2a9ad41f15fc2920557344ced7edf2145154fdca1b39",
+  "measurement_basis_digest": "8e88364864528f3fe5111f53d9480c98ae9e4fa6cb5df320dc3d5183c18245a7",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -64,7 +64,7 @@
     },
     {
       "path": "services/actuator-service/actuator_runtime.py",
-      "sha256": "1e589743a8b0cf36af0389b82e55e08b719b8be87761d2a1a3e7a603d7c7b7bd"
+      "sha256": "ad72de679f8aee55eac2f3ceb7adaab390b8aaa0df4800fa993b94ab258d095a"
     },
     {
       "path": "services/auth/main.py",
@@ -76,7 +76,7 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "6dbe0fe7260c61f2e8e7848eacdbedd05375072ed8105a9f732c0969ae226f4c"
+      "sha256": "9875983f3cad3cd4a98dc159ec6a9485f4379c05d5c90a555d733a38ab4f470e"
     },
     {
       "path": "services/field-management-service/fm_gateway.py",
@@ -120,7 +120,7 @@
     },
     {
       "path": "services/raster-service/backfill_scan_worker.py",
-      "sha256": "a8a94830ad87a9d26ac1b023e28c73828c5c661aac64ce778e09d009822f91c1"
+      "sha256": "fe0f7cc6133c684d40457883302524eb678c98538c0034d001348f4e3c2143ec"
     },
     {
       "path": "services/raster-service/cache_invalidation_worker.py",
@@ -136,7 +136,7 @@
     },
     {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "41f004c0bccce1532c23d27c99df0c009b412a4de6dcf9d256efac001b3b7e60"
+      "sha256": "dcd4156525925bd4afcbd9cd720b6adbbc7c333e17022224003b9c31a91b11ec"
     },
     {
       "path": "services/raster-service/follow_up_store.py",
@@ -152,7 +152,7 @@
     },
     {
       "path": "services/raster-service/observation_outbox.py",
-      "sha256": "7ee116d9abb5b9da8a0009d9ebcaba0eb39d9ad31f0e0e2b05b37c489aabd704"
+      "sha256": "5c017364fdeaf53b5b68e47035cd3805980a0031aa765ca4697b8caffd627d11"
     },
     {
       "path": "services/raster-service/observation_sweep.py",
@@ -196,7 +196,7 @@
     },
     {
       "path": "services/sahool-platform/api/phase_runtime_workers.py",
-      "sha256": "f56fb32dc51a51af225608c93cac2727fed9078f58972f87df0eaf7249adaafd"
+      "sha256": "aa45fdbf51dfabc7e59d762a7adfc9f5c65101e086021af14e5b0572cb732f5e"
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
@@ -301,7 +301,7 @@
   ],
   "baseline": "GUC-SCOPE-GUARD-SEES-ONE-FILE-01",
   "offenders": [
-    "services/actuator-service/actuator_runtime.py:3059",
+    "services/actuator-service/actuator_runtime.py:3061",
     "services/auth/main.py:993",
     "services/raster-service/cache_invalidation_worker.py:126",
     "services/sahool-platform/api/phase_runtime_store.py:100",

@@ -966,12 +966,16 @@ async def enqueue_single_scene_process(
             # آخر في اليوم نفسه «already_ready» زوراً للمشهد المختار. هذا يطابق preflight العامل
             # (backfill_scan_worker يطابق scene_id أصلاً). provider ليس عموداً في raster_assets
             # فالمطابقة على scene_id (المُميِّز الفعليّ «يوم نفسه، مشهد مختلف»).
-            ready = await conn.fetchval(
+            # أصلٌ بلا حصّةٍ مقيسة من الحقل لا يُعتمَد أبداً (raster_indices_evidence)، فطلبُ شخصٍ
+            # لمعالجته يُنفَّذ ولا يُجاب «جاهز». الصورةُ الملوّنة لا تُقرّر شيئاً فلا تحتاجها.
+            stored = (
                 "SELECT 1 FROM raster_assets WHERE tenant_id=$1::uuid AND field_id=$2 "
                 "AND index_name=$3 AND acquisition_date=$4::text::date AND scene_id=$5 "
                 "AND asset_status='ready' "
                 "AND ($6::int IS NULL OR geometry_revision=$6::int) "
-                "AND algorithm_version=$7::text LIMIT 1",
+                "AND algorithm_version=$7::text"
+            )
+            asset = (
                 str(tenant_id),
                 field_id,
                 index_name,
@@ -981,6 +985,11 @@ async def enqueue_single_scene_process(
                 # أصلٌ جاهز حُسب بإصدار خوارزميّة آخر (أو بلا إصدار) ليس «جاهزاً» لهذه الهويّة،
                 # كما في preflight العامل (backfill_scan_worker._ready_asset).
                 identity.processing_version,
+            )
+            ready = await conn.fetchval(
+                f"{stored} AND (index_name='truecolor' OR "
+                "provenance #>> '{field_coverage,valid_pixel_ratio}' IS NOT NULL) LIMIT 1",
+                *asset,
             )
             if ready:
                 return {
@@ -1021,7 +1030,11 @@ async def enqueue_single_scene_process(
             # A historical item may outlive its asset. Only the ready-asset lookup
             # above can prove a CDSE result exists at this revision and version.
             reusable = {"queued", "processing"}
-            if identity.provider != "cdse":
+            if identity.provider != "cdse" and not (
+                existing is not None
+                and str(existing["status"]) == "persisted"
+                and await conn.fetchval(f"{stored} LIMIT 1", *asset)
+            ):  # its asset is there without a share: processed again, as above
                 reusable.add("persisted")
             if existing is not None and str(existing["status"]) in reusable:
                 st = str(existing["status"])

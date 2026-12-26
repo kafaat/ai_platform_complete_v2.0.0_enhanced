@@ -358,7 +358,7 @@ def persist_raster_asset(
                 if payload is None:
                     logger.warning(
                         "canonical observation not queued field_id=%s index=%s: no tenant, scene, "
-                        "acquisition time or finite mean",
+                        "acquisition time, finite mean or measured share of the field",
                         req.field_id,
                         req.indicator.value,
                     )
