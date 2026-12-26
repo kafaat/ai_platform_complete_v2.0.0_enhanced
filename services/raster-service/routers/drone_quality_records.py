@@ -236,10 +236,11 @@ async def _offer(conn, tenant, field_id, image) -> str | None:
     layer = dict(product)
     provenance = json.loads(layer.pop("provenance") or "{}")
     payload = provenance.get(outbox.PROVENANCE_PAYLOAD_KEY)
-    if not _is_of(payload, layer, tenant, field_id) or outbox.payload_sha256(
-        payload
-    ) != provenance.get(outbox.PROVENANCE_DIGEST_KEY):
-        logger.warning("accepted drone image has no published observation field_id=%s", field_id)
+    digest = provenance.get(outbox.PROVENANCE_DIGEST_KEY)
+    known = isinstance(payload, dict) and outbox.payload_sha256(payload) == digest
+    if not known or not _is_of(payload, layer, tenant, field_id):
+        why = "is of another product or day" if known else "is missing or altered"
+        logger.warning("observation of an accepted drone image %s field_id=%s", why, field_id)
         return None
     layer = await drone_quality.judged(await drone_quality.fetch(conn, tenant, [layer]), layer)
     mask = drone_quality.proof(layer)

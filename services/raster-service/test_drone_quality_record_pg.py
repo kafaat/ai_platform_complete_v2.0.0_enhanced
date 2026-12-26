@@ -691,7 +691,7 @@ NEXT_DAY = (datetime.fromisoformat(DAY) + timedelta(days=1)).date().isoformat()
         ("acquired_at", None),
     ],
 )
-def test_the_observation_of_another_product_is_not_offered(farm, key, value):
+def test_the_observation_of_another_product_is_not_offered(farm, key, value, caplog):
     """What it says is intact, by its digest; it is of another image than the one inspected."""
     farm.image()
     other = Farm(farm.client, farm.folder, tenant=farm.tenant)
@@ -699,6 +699,7 @@ def test_the_observation_of_another_product_is_not_offered(farm, key, value):
     _say_of_the_image(farm, **{key: other.field if value == "another" else value})
     answer = farm.review(record)
     assert (answer.status_code, answer.json()["observation_offered"]) == (201, False)
+    assert "is of another product or day" in caplog.text
     assert _offers(farm)[0] == [(None, False)]
     count = "SELECT count(*) FROM raster_observation_outbox WHERE field_id=$1"
     assert farm.sql(count, other.field) == 0
