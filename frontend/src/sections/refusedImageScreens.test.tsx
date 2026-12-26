@@ -1,7 +1,7 @@
 // An image raster-service refuses to approve stays on the screens for display, and no screen draws
 // a conclusion from it: no line, no comparison, no classification, no zones, no "the field is uniform".
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 const st = vi.hoisted(() => ({ ts: undefined as unknown, grid: undefined as unknown, compared: [] as string[][] }));
@@ -93,6 +93,28 @@ describe('SatellitePage', () => {
     expect(screen.getByText(/2 للعرض فقط في الشريط/)).toBeInTheDocument();
     expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-02-10']);
     expect(screen.queryByRole('option', { name: '2026-03-10' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the chosen dates while another series loads', async () => {
+    const loaded = series(point('1-10', 0.4), point('2-10', 0.5), point('3-10', 0.6));
+    st.ts = loaded;
+    const page = () => <MemoryRouter><SatellitePage /></MemoryRouter>;
+    const { rerender } = render(page());
+    fireEvent.change(screen.getByLabelText(/من \(الأقدم\)/), { target: { value: '2026-02-10' } });
+    expect(st.compared.slice(-1)[0]).toEqual(['2026-02-10', '2026-03-10']);
+    st.ts = undefined;
+    rerender(page());
+    expect(st.compared.slice(-1)[0]).toEqual(['', '']);
+    st.ts = loaded;
+    rerender(page());
+    expect(st.compared.slice(-1)[0]).toEqual(['2026-02-10', '2026-03-10']);
+  });
+
+  it('measures the change of a date from the approved date before it', async () => {
+    st.ts = series(point('1-10', 0.4), point('2-10', 0.1, false), point('3-10', 0.45));
+    await show(<SatellitePage />);
+    expect(screen.getAllByText(/0\.05/)).toHaveLength(1);
+    expect(screen.queryByText(/0\.3[05]/)).not.toBeInTheDocument();
   });
 
   it('compares nothing when one approved date is left', async () => {

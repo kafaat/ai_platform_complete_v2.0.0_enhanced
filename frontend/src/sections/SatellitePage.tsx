@@ -260,14 +260,13 @@ export default function SatellitePage() {
     const refused = new Set(rasterPoints.filter(p => !isApproved(p)).map(p => acquisitionUtcDay(p.datetime)));
     return availableDates.filter(day => !refused.has(day));
   }, [availableDates, rasterPoints]);
-  const [dateA, setDateA] = useState('');
-  const [dateB, setDateB] = useState('');
-  useEffect(() => {
-    const enough = comparableDates.length >= 2;
-    const keep = (prev: string, otherwise: string) => (comparableDates.includes(prev) ? prev : otherwise);
-    setDateA((prev) => (enough ? keep(prev, comparableDates[0]) : ''));
-    setDateB((prev) => (enough ? keep(prev, comparableDates[comparableDates.length - 1]) : ''));
-  }, [comparableDates]);
+  // اختيار المستخدم يبقى محفوظاً ريثما تُحمَّل سلسلةٌ أخرى، ويُستعمَل ما دام تاريخه معروضاً.
+  const [chosenA, setDateA] = useState('');
+  const [chosenB, setDateB] = useState('');
+  const comparable = (chosen: string, otherwise: number) =>
+    comparableDates.length < 2 ? '' : comparableDates.includes(chosen) ? chosen : comparableDates[otherwise];
+  const dateA = comparable(chosenA, 0);
+  const dateB = comparable(chosenB, comparableDates.length - 1);
   const { data: change, isLoading: changeLoading, isError: changeError } =
     useFieldChange(fieldId, gridIndex, dateA, dateB, { enabled: !!dateA && !!dateB && dateA !== dateB });
 
