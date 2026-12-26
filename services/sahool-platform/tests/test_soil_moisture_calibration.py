@@ -196,6 +196,10 @@ def test_no_unapproved_expired_or_out_of_scope_calibration_is_applied(record, re
             {},
             "reading_time_unknown",
         ),
+        # The payload names no probe either: blank must not match blank.
+        ({"source_id": " "}, {"source_ids": ["probe-7", " "]}, "reading_source_unknown"),
+        ({"source_id": None}, {}, "reading_source_unknown"),
+        ({"source_id": 7}, {}, "reading_source_unknown"),
     ],
 )
 def test_malformed_owner_calibration_cannot_anchor(reading_over, payload_over, reason):

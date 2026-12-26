@@ -1329,6 +1329,34 @@ async def test_input_traceability_uses_sealed_harvest_not_outcome_shadow(world, 
     assert (await fields.field_input_traceability(world.field, None, actor))["cost_per_ton"] is None
 
 
+@pytest.mark.parametrize(
+    "yield_kg_ha,area,cost",
+    [
+        (4200, 2, 100),
+        (4201, 2, None),  # the lots weigh 8,400 kg, not 8,402
+        (2800, 3, None),  # agrees with the lots, on more land than the field has
+    ],
+)
+async def test_a_seal_that_the_weighed_lots_do_not_bear_out_prices_no_tonne(
+    world, yield_kg_ha, area, cost
+):
+    """The database keeps a seal as it was written, not that it was written rightly."""
+    from api.routers import fields
+
+    await _traceability_input(world)
+    await world.lot(kg=8400)
+    await world.db.execute(
+        """UPDATE seasons SET harvest_digest=repeat('a',64),harvest_reconciled_by='u1',
+                  harvest_reconciled_at=now(),actual_yield_kg_ha=$2,harvested_area_ha=$3
+            WHERE season_id=$1""",
+        world.season,
+        yield_kg_ha,
+        area,
+    )
+    ledger = await fields.field_input_traceability(world.field, world.season, world.owner)
+    assert ledger["cost_per_ton"] == cost and (ledger["harvest_evidence"] is None) == (cost is None)
+
+
 async def test_input_traceability_does_not_reassign_sealed_harvest_to_another_farm(
     world, monkeypatch
 ):
