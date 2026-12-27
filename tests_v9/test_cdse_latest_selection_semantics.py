@@ -272,6 +272,27 @@ async def test_the_live_path_asks_for_most_recent_once_it_bound_a_scene(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_the_live_path_does_not_bind_to_an_image_of_a_corner(monkeypatch) -> None:
+    """The newest image shows the corner of the field: the map took it, and was empty."""
+    corner = {**NEWER_DIRTIER, "bbox": [44.119, 15.30, 45.0, 15.32]}
+    client = _RecordingClient([{**OLDER_CLEANER, "bbox": [44.0, 15.0, 45.0, 16.0]}, corner])
+    monkeypatch.setattr(runtime._cdse, "get_client", lambda: client)
+    monkeypatch.setattr(runtime._cdse, "is_truecolor", lambda _index: False)
+    await runtime.ensure_field_cog(
+        "fld_corner",
+        "ndvi",
+        "2026-08-16",
+        "2019-01-01T00:00:00Z",
+        "2021-01-01T23:59:59Z",
+        [44.10, 15.30, 44.12, 15.32],
+        None,
+        False,
+        logger=__import__("logging").getLogger(__name__),
+    )
+    assert client.process_calls[0]["time_from"][:10] == "2020-03-04"
+
+
+@pytest.mark.asyncio
 async def test_an_unbound_window_fails_closed_instead_of_claiming_most_recent(monkeypatch) -> None:
     """تعذّر الاختيار ⇒ لا معالجة أصلاً، لا ``leastCC`` ولا ادّعاء «latest».
 

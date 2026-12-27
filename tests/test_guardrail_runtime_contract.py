@@ -92,6 +92,10 @@ def test_ponytail_reads_values_not_keys():
     nan = float("nan")
     for empty in ({"et0": None}, {"et0": nan}, {"forecast": []}):
         assert action(empty) == mod.PonytailAction.INSUFFICIENT_EVIDENCE
+    # A result that was asked for and has not come is no laboratory result.
+    for waiting in (None, {}, {"ec": None}, {"ph": nan, "npk": {}}):
+        assert not mod.FieldStateSnapshot(lab_state=waiting).has_lab_context()
+    assert mod.FieldStateSnapshot(lab_state={"ec": 0.0}).has_lab_context()
     assert action({"et0": 0.0}) == mod.PonytailAction.BYPASS_LLM
     assert action({"et0": 5}, confidence=nan) == mod.PonytailAction.SIMPLIFY
     assert action({"et0": 5}, etc_mm=None) == mod.PonytailAction.PROCEED
