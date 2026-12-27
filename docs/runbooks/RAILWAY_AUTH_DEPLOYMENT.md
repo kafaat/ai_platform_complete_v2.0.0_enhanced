@@ -119,4 +119,4 @@ Note that every user created with the schema default gets its own random `tenant
 so under `bootstrap` each such never-enrolled admin is its own tenant's bootstrap.
 
 Live proof: `tests_v9/test_mfa_hardening_integration_v29_5.py::test_mfa_bootstrap_enrollment_on_real_postgres`
-(Integration Tests → "MFA end-to-end via the real auth app (restricted role)").
+(Integration Certifications → "MFA end-to-end via the real auth app (restricted role)").

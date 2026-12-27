@@ -193,36 +193,55 @@ def _gate_exit(jobs: dict, results: dict[str, str]) -> int:
     ).returncode
 
 
-def _integration_gate_problems(jobs: dict) -> list[str]:
+# The whole job, word for word: a shell, a default, a variable or a second step can each turn the
+# reading of the results into a step that always passes (`shell: bash -n {0}` only parses it).
+GATE_JOB = {
+    "name": "Integration Tests",
+    "needs": list(GATE_HALVES),
+    "if": "always()",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": 5,
+    "permissions": {},
+    "steps": [
+        {
+            "name": "Both halves of the integration suite must have passed",
+            "env": {
+                "GENERAL": "${{ needs.integration-general.result }}",
+                "CERTIFICATIONS": "${{ needs.integration-tests.result }}",
+            },
+            "run": "set -euo pipefail\n"
+            'echo "general=$GENERAL certifications=$CERTIFICATIONS"\n'
+            '[ "$GENERAL" = success ] && [ "$CERTIFICATIONS" = success ]\n',
+        }
+    ],
+}
+# The only step of a half that may carry `if`: it uploads evidence, also after a failure.
+ALWAYS_STEP = "Preserve raster PostgreSQL certification evidence"
+
+
+def _integration_gate_problems(ci: dict) -> list[str]:
     """The one required job that may carry `if` and `needs`, and only in this form."""
-    job = jobs[GATE]
+    jobs = ci["jobs"]
     problems = []
-    if job.get("name") != "Integration Tests":
-        problems.append(f"{GATE}: the exception is for Integration Tests only")
-    if job.get("if") != "always()":
-        problems.append(f"{GATE}: `if` must be always(): a skipped gate counts as passed")
-    if sorted(_needs(jobs, GATE)) != sorted(GATE_HALVES):
-        problems.append(f"{GATE}: `needs` must be exactly {GATE_HALVES}")
-    steps = job.get("steps") or []
-    if job.get("continue-on-error") or len(steps) != 1:
-        problems.append(f"{GATE}: one blocking step reads the results")
-        return problems
-    if "if" in steps[0] or steps[0].get("continue-on-error"):
-        problems.append(f"{GATE}: the step that reads the results must run and must block")
+    if jobs[GATE] != GATE_JOB:
+        problems.append(f"{GATE}: differs from the one form the owner accepted (GATE_JOB)")
+    if "defaults" in ci or "env" in ci:
+        problems.append("ci.yml: workflow-wide `defaults` or `env` would reach the gate's step")
     for half in GATE_HALVES:
         if half not in jobs:
             problems.append(f"{half}: missing")
-        elif "if" in jobs[half] or jobs[half].get("continue-on-error") or _needs(jobs, half):
+            continue
+        if "if" in jobs[half] or jobs[half].get("continue-on-error") or _needs(jobs, half):
             problems.append(f"{half}: must run on its own and must block")
-    words = ("success", "failure", "cancelled", "skipped", "")
-    for first, second in itertools.product(words, repeat=2):
-        passed = _gate_exit(jobs, dict(zip(GATE_HALVES, (first, second), strict=True))) == 0
-        if passed != (first == second == "success"):
-            problems.append(f"{GATE}: {(first, second)} gives {'green' if passed else 'red'}")
+        for step in jobs[half].get("steps") or []:
+            name = step.get("name", step.get("run", step.get("uses")))
+            if "continue-on-error" in step or ("if" in step and name != ALWAYS_STEP):
+                problems.append(f"{half}: step {name!r} could fail or be skipped unseen")
     return problems
 
 
-def _lane_problems(jobs: dict, required: set[str]) -> list[str]:
+def _lane_problems(ci: dict, required: set[str]) -> list[str]:
+    jobs = ci["jobs"]
     required_jobs = {key for key, job in jobs.items() if _reported(key, job) & required}
     assert required_jobs, "لم تُوجَد أيّ وظيفةٍ مطلوبة — القراءة نفسها معطوبة"
 
@@ -237,7 +256,7 @@ def _lane_problems(jobs: dict, required: set[str]) -> list[str]:
     for key in sorted(required_jobs):
         job = jobs[key]
         if key == GATE:
-            problems += _integration_gate_problems(jobs)
+            problems += _integration_gate_problems(ci)
             continue
         if "if" in job:
             problems.append(f"{key}: `if:` على وظيفةٍ مطلوبة — تخطّيها يُحسَب نجاحاً")
@@ -289,9 +308,8 @@ def test_the_required_lane_runs_on_every_pr_and_cannot_be_skipped_green() -> Non
             )
         )["required_contexts"]
     )
-    jobs = ci["jobs"]
 
-    problems = _lane_problems(jobs, required)
+    problems = _lane_problems(ci, required)
     assert not problems, "\n".join(problems)
 
     elsewhere = []
@@ -345,6 +363,10 @@ def _script(old: str, new: str):
         _set("integration-tests", "needs", ["integration-general"]),
         lambda jobs: jobs.pop("integration-general"),
         _step("if", "success()"),
+        _step("shell", "bash -n {0}"),
+        _set(GATE, "defaults", {"run": {"shell": "bash -n {0}"}}),
+        _set(GATE, "env", {"GITHUB_ACTIONS": "true"}),
+        _script("set -euo pipefail\n", '[ "${GITHUB_ACTIONS:-}" != true ] || exit 0\n'),
         _step("continue-on-error", True),
         _step("env", {"GENERAL": "${{ needs.integration-general.result }}"}),
         _step("env", {"GENERAL": "success", "CERTIFICATIONS": "success"}),
@@ -356,10 +378,24 @@ def _script(old: str, new: str):
     ],
 )
 def test_every_other_form_of_the_integration_gate_is_refused(change) -> None:
-    jobs = _ci()["jobs"]
-    assert _lane_problems(jobs, _required()) == []
-    change(jobs)
-    assert _lane_problems(jobs, _required())
+    ci = _ci()
+    assert _lane_problems(ci, _required()) == []
+    change(ci["jobs"])
+    assert _lane_problems(ci, _required())
+
+
+@pytest.mark.parametrize("field", ["defaults", "env"])
+def test_a_workflow_wide_setting_cannot_reach_the_gate(field: str) -> None:
+    ci = _ci()
+    ci[field] = {"run": {"shell": "bash -n {0}"}} if field == "defaults" else {"GENERAL": "success"}
+    assert _lane_problems(ci, _required())
+
+
+def test_a_step_of_a_half_cannot_fail_or_be_skipped_unseen() -> None:
+    for half, field in itertools.product(GATE_HALVES, ("if", "continue-on-error")):
+        ci = _ci()
+        ci["jobs"][half]["steps"][-3][field] = True
+        assert _lane_problems(ci, _required()), (half, field)
 
 
 @pytest.mark.parametrize("bad", ["failure", "cancelled", "skipped", None])
