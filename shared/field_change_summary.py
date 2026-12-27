@@ -38,17 +38,18 @@ MAX_CLOUD_PCT = 30.0
 #   indicator_grid.
 # • الاتّجاه يتبع السياق (لا حكم عامّ تحسّن/تدهور): تربة عارية/سطوع/حراثة (bsi/bi/bi2/dbsi/
 #   ndti) — ارتفاعها قد يكون تدهور غطاء أو حراثة/حصاد مقصودين؛ وLST — ارتفاعها إجهاد حراريّ
-#   في الصيف وقد يكون موسميّاً محضاً. يُحفَظ فرق البكسل وإحصاؤه ويُحجَب وسم التحسّن/التدهور
-#   مع سبب صريح (index_direction_context_dependent). بقي مفتوحاً: ربط اتّجاهها بالموسم/مرحلة
+#   في الصيف وقد يكون موسميّاً محضاً؛ وNDWI (GREEN−NIR) — ينخفض كلّما كثُف النبات ويرتفع
+#   بالماء السطحيّ وبذهاب الغطاء، فلا هو صحّة ولا رطوبة غطاء (ذلك NDMI). يُحفَظ فرق البكسل
+#   وإحصاؤه ويُحجَب وسم التحسّن/التدهور مع سبب صريح (index_direction_context_dependent). بقي مفتوحاً: ربط اتّجاهها بالموسم/مرحلة
 #   المحصول، واتّجاه sipi (ما زال على الافتراض الموروث «الأدنى أسوأ»).
-# • القيمة الأدنى = أسوأ: الغطاء النباتيّ/اليخضور/الرطوبة/المياه وTCI/VHI (عالٍ = صحّيّ).
+# • القيمة الأدنى = أسوأ: الغطاء النباتيّ/اليخضور/الرطوبة وTCI/VHI (عالٍ = صحّيّ).
 #
 # truecolor/et_inputs ليست مؤشّراً قياسيّاً بقيمة واحدة فلا اتّجاه لها. نسخة الحدود
 # raster_api_models.canonical_change_index تطابق canonical_index (مفروض باختبار).
 HIGHER_IS_WORSE = frozenset({"salinity", "ndsi", "msi", "cwsi", "tvdi"})
-CONTEXT_DEPENDENT = frozenset({"bsi", "bi", "bi2", "dbsi", "ndti", "lst"})
+CONTEXT_DEPENDENT = frozenset({"bsi", "bi", "bi2", "dbsi", "ndti", "lst", "ndwi"})
 LOWER_IS_WORSE = frozenset(
-    "ndvi evi savi ndwi ndmi gndvi fapar vari gli tgi ndre reci gci arvi sipi nbr ccci msavi"
+    "ndvi evi savi ndmi gndvi fapar vari gli tgi ndre reci gci arvi sipi nbr ccci msavi"
     " moisture satvi tci vhi".split()
 )
 INDEX_ALIASES = {

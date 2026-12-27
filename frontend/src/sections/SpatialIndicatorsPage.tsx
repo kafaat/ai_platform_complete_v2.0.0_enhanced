@@ -337,7 +337,7 @@ export default function SpatialView() {
           background: "#13301f", border: "1px solid #2d6a3e", color: "#9fe6b4",
           fontSize: 13, fontWeight: 600,
         }}>
-          ✅ بيانات حقيقية من Sentinel-2 (Element84){gridResp ? ` · ${gridResp.date} · ${gridResp.rows}×${gridResp.cols} بكسل` : ""}
+          ✅ بيانات حقيقية من {gridResp?.grid_identity?.camera === "drone" ? "صورة درون" : "Sentinel-2"}{gridResp ? ` · ${gridResp.date} · ${gridResp.rows}×${gridResp.cols} بكسل` : ""}
         </div>
       ) : (
         <div style={{

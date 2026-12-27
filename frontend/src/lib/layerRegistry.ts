@@ -297,7 +297,7 @@ export const LAYER_REGISTRY = [
     colormap: 'moisture',
     opacity: 0.85,
     defaultVisible: false,
-    description: 'محتوى الماء السطحيّ/الغطائيّ — جافّ إلى مائيّ.',
+    description: 'الماء السطحيّ — ينخفض أيضاً فوق النبات الكثيف، فلا يدلّ وحده على جفاف.',
   },
   {
     id: 'gndvi',

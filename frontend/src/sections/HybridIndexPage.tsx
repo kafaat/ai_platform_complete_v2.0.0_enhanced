@@ -49,7 +49,7 @@ const PRESENTATION: Record<string, Presentation> = {
   ndre:  { cat:'vegetation', desc_ar:'مؤشر الحافة الحمراء',          icon:Activity,    color:'#0891b2' },
   savi:  { cat:'vegetation', desc_ar:'مؤشر النباتات المعدّل',        icon:Sprout,      color:'#65a30d' },
   lai:   { cat:'vegetation', desc_ar:'مؤشر مساحة الورقة',            icon:Leaf,        color:'#22c55e' },
-  ndwi:  { cat:'vegetation', desc_ar:'محتوى المياه في النبات',        icon:Droplets,    color:'#38bdf8' },
+  ndwi:  { cat:'vegetation', desc_ar:'الماء السطحيّ (لا رطوبة النبات)',   icon:Droplets,    color:'#38bdf8' },
   // مائية
   soil_moisture: { cat:'water', desc_ar:'محتوى الرطوبة في التربة', icon:Droplets,      color:'#0ea5e9' },
   wue:           { cat:'water', desc_ar:'كيلوجرام إنتاج/متر مكعب', icon:Zap,           color:'#38bdf8' },

@@ -234,6 +234,8 @@ export function conditionDriverAr(driver?: string): string {
     salinity_limited: 'محكوم بالملوحة',
     heat_limited: 'محكوم بالحرارة',
     vigor_led: 'حيويّة جيّدة تقود الحالة',
+    vigor_stressed: 'حيويّة منخفضة',
+    trend_warning: 'اتّجاه متراجع',
     declining: 'اتّجاه متراجع',
     low_vigor: 'حيويّة منخفضة',
   };
