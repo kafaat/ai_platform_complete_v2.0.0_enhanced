@@ -1,87 +1,60 @@
-name: Prepare Farmland 2144 official generation (read-only)
+name: Transfer verified Farmland 2144 Git objects (no PR write)
 on:
   push:
     branches: [ci/prepare-farmland-2144-cdd933e7]
-permissions:
-  contents: read
-env:
-  SEED: cdd933e7a22abb651b475c5e71698651a38483d2
-  BASE: 8bbdade858bc69421addd36c89201fbc666804c4
-  PYTHONDONTWRITEBYTECODE: '1'
+permissions: {}
 jobs:
-  regenerate:
+  transfer:
     if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/prepare-farmland-2144-cdd933e7'
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SEED: cdd933e7a22abb651b475c5e71698651a38483d2
+      BASE: 8bbdade858bc69421addd36c89201fbc666804c4
+      TARGET: b6373bf1b236259b6cd1e1f97f2baed628cc0b57
+      TREE: 18889c1d0c24fb33b7b6361bdd73e7776193fc9f
+      TRANSFER: ci/transfer-farmland-2144-b6373bf1
+      PR_BRANCH: chatgpt/farmland-economic-evidence-8bbdade8-20261227-a9
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: cdd933e7a22abb651b475c5e71698651a38483d2
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - name: Install generation dependencies
-        run: |
-          python -m pip install -c constraints-ci-tools.txt ruff
-          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4 'PyJWT[crypto]==2.15.0'
-      - name: Official regeneration on exact source
+      - name: Verify fixed artifact and transfer exact objects only
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          git merge-base --is-ancestor "$BASE" HEAD
-          test -z "$(git status --porcelain)"
-          git switch -c measured
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mapfile -t paths < <(git diff --name-only "$BASE" HEAD)
-          printf '%s\n' "${paths[@]}"
-          ruff check "${paths[@]}"
-          # Repair only the two exact test files refused by the pinned formatter.
-          format_paths=(services/sahool-platform/tests/test_farm_economic_evidence.py tests_v9/test_ledger_season_currency_governance_live_pg.py)
-          ruff format "${format_paths[@]}"
-          ruff check "${paths[@]}"
-          ruff format --check "${paths[@]}"
-          git diff --check
-          test "$(git diff --name-only | sort)" = "$(printf '%s\n' "${format_paths[@]}" | sort)"
-          mkdir -p "$RUNNER_TEMP/verified"
-          git diff --binary > "$RUNNER_TEMP/verified/format.patch"
-          cat "$RUNNER_TEMP/verified/format.patch"
-          git add -- "${format_paths[@]}"
-          git commit -m "style: format Farmland economic evidence tests"
-          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/formatted-identity"
-          python scripts/ci/guard_mutation_guard.py
-          python scripts/ci/capability_traceability_report.py
-          git add -- capabilities/generated
-          bash scripts/ci/regenerate_all_generated.sh
-          git add -u
-          python scripts/ci/capability_traceability_report.py
-          if ! git diff --quiet -- capabilities/generated; then
-            git add -- capabilities/generated
-            bash scripts/ci/regenerate_all_generated.sh
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$BASE"
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/$PR_BRANCH --jq .object.sha)" = "$SEED"
+          tmp="$(mktemp -d)"
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17949227851/zip > "$tmp/artifact.zip"
+          echo "b7e3d8d603dfe7bac2313e89886b881b35d6ce72824b9bd0e6fd8e38a0e5f9ec  $tmp/artifact.zip" | sha256sum -c -
+          unzip -q "$tmp/artifact.zip" -d "$tmp/files"
+          (cd "$tmp/files" && sha256sum -c SHA256SUMS)
+          printf '%s\n' "$SEED" "$BASE" | cmp - "$tmp/files/source-base"
+          printf '%s\n' "$TARGET" "$TREE" | cmp - "$tmp/files/identity"
+          git bundle verify "$tmp/files/carrier.bundle"
+          git fetch "$tmp/files/carrier.bundle" refs/heads/measured:refs/heads/verified-measured
+          test "$(git rev-parse verified-measured)" = "$TARGET"
+          test "$(git rev-parse verified-measured^{tree})" = "$TREE"
+          test "$(git rev-list --count "$SEED..$TARGET")" = 2
+          git merge-base --is-ancestor "$SEED" "$TARGET"
+          git diff --exit-code "$SEED" "$TARGET" -- .github/workflows shared mobile frontend/src migrations
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$BASE"
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/$PR_BRANCH --jq .object.sha)" = "$SEED"
+          # No execution of downloaded source; only authenticated creation of one transfer ref.
+          if gh api repos/$GITHUB_REPOSITORY/git/ref/heads/$TRANSFER --jq .object.sha > "$tmp/existing" 2>/dev/null; then
+            test "$(cat "$tmp/existing")" = "$TARGET"
+          else
+            gh auth setup-git
+            git push origin "$TARGET:refs/heads/$TRANSFER"
           fi
-          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py
-          test -z "$(git ls-files --others --exclude-standard)"
-          git add -u
-          git -c core.whitespace=cr-at-eol diff --cached --check
-          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
-          mkdir -p "$RUNNER_TEMP/verified"
-          git diff --cached --stat
-          git diff --cached --binary > "$RUNNER_TEMP/verified/generated.patch"
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: regenerate Farmland 2144 candidate artifacts on fixed base"
-            git bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
-          fi
-          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
-          printf '%s\n' "$SEED" "$BASE" > "$RUNNER_TEMP/verified/source-base"
-          cd "$RUNNER_TEMP/verified"
-          sha256sum format.patch formatted-identity generated.patch identity source-base > SHA256SUMS
-          if [ -f carrier.bundle ]; then sha256sum carrier.bundle >> SHA256SUMS; fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: verified-farmland-2144-cdd933e7-format-and-generated
-          path: ${{ runner.temp }}/verified/
-          if-no-files-found: error
-          retention-days: 7
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/$TRANSFER --jq .object.sha)" = "$TARGET"
+          printf 'TRANSFER_VERIFIED %s %s\n' "$TARGET" "$TREE"
