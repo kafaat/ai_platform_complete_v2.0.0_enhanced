@@ -217,6 +217,21 @@ _WRITE_VEGETATION = (
 # whole time limit. The fields are asked in another order every pass, so the same slow ones do not
 # keep the others out.
 _MAX_UNREACHED = 5
+# The hourly question about the stored NDVI, and the field states computed again after it: at most
+# this long each, so many fields between two looks at the clock, and so many states at once.
+_RECHECK_BUDGET_S = 120.0
+_RECHECK_BATCH = 64
+_RECOMPUTED_AT_ONCE = 500
+# A kept state names the NDVI it was computed from. One written before it did is compared by its
+# NDVI age. A withdrawn value comes first: that state may call a field ready.
+_OUTDATED_STATES = """
+SELECT s.field_id, s.tenant_id FROM field_state s
+JOIN imagery_automation_fields i ON i.field_id = s.field_id AND i.tenant_id = s.tenant_id
+WHERE (s.inputs->>'ndvi_mean')::float8 IS DISTINCT FROM i.last_ndvi_mean
+   OR s.inputs->>'ndvi_date' IS DISTINCT FROM to_char(i.last_ndvi_date, 'YYYY-MM-DD')
+   OR (i.last_ndvi_mean IS NULL AND s.ndvi_age_days IS NOT NULL)
+ORDER BY i.last_ndvi_mean IS NOT NULL, random() LIMIT $1
+"""
 
 
 def _stored_since(before, row, index: str) -> bool:
@@ -1002,31 +1017,42 @@ class ImageryAutomation:
         }
 
     async def recheck_stored_ndvi(self) -> int:
-        """Ask raster again about every NDVI kept as current, and say how many changed.
+        """Ask raster again about every NDVI kept as current; how many changed.
 
         An approval can end after the value was stored (a drone record withdrawn, an image refused
         since). Its readers (alerts, field state, completeness, the ETc page) ask no raster, and
-        the scan comes once a day. A value past its age is read by none of them."""
+        the scan comes once a day; a value past its age limit waits for that. Other scheduled jobs
+        wait for this one, so it stops after ``_RECHECK_BUDGET_S``: the order is another each time.
+        Then the kept field states that say another NDVI are computed again, whoever changed it."""
         if self._pool is None or await self.load_from_db(only_new=True) is None:
             return 0
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT field_id FROM imagery_automation_fields"
-                " WHERE last_ndvi_mean IS NOT NULL AND last_ndvi_date >= $1",
+                "SELECT field_id FROM imagery_automation_fields WHERE last_ndvi_date >= $1",
                 date.today() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS) + 1),
             )
         held = [self._fields[r["field_id"]] for r in rows if r["field_id"] in self._fields]
-        return await self._refresh_means(held, others=())
+        random.shuffle(held)
+        clock, changed = asyncio.get_running_loop().time, 0
+        until = clock() + _RECHECK_BUDGET_S
+        for at in range(0, len(held), _RECHECK_BATCH):
+            if clock() >= until:
+                logger.warning("NDVI المحفوظ: لم يُسأل عن %d حقل هذه المرّة", len(held) - at)
+                break
+            changed += await self._refresh_means(held[at : at + _RECHECK_BATCH], others=())
+        await self._recompute_outdated_states()
+        return changed
 
     async def _refresh_means(
         self, fields: list[TrackedField], others: tuple[str, ...] = ("ndmi", "msi")
     ) -> int:
-        """Save raster's newest approved means of ``fields``; how many fields changed. The kept
-        field state of each is then computed again: it was built on the value that went."""
-        fields = random.sample(fields, len(fields))
+        """Save raster's newest approved means of ``fields``; how many fields changed."""
         semaphore, unreached = asyncio.Semaphore(_scan_concurrency()), []
         saved = await asyncio.gather(
-            *(self._save_approved_means(tf, semaphore, unreached, others) for tf in fields),
+            *(
+                self._save_approved_means(tf, semaphore, unreached, others)
+                for tf in random.sample(fields, len(fields))
+            ),
             return_exceptions=True,
         )
         for outcome in saved:
@@ -1034,24 +1060,38 @@ class ImageryAutomation:
                 raise outcome
         if len(unreached) >= _MAX_UNREACHED:
             logger.warning("توقّف حفظ قيم الصور لهذه الدورة: خدمة الصور لا تجيب")
-        changed = [tf for tf, outcome in zip(fields, saved, strict=True) if outcome is True]
-        logger.info("قيم الصور المعتمَدة: تغيّرت في %d من %d حقل", len(changed), len(saved))
-        for tf in changed:
-            await self._recompute_state(tf)
-        return len(changed)
+        changed = sum(outcome is True for outcome in saved)
+        logger.info("قيم الصور المعتمَدة: تغيّرت في %d من %d حقل", changed, len(saved))
+        return changed
 
-    async def _recompute_state(self, tf: TrackedField) -> None:
+    async def _recompute_outdated_states(self) -> None:
+        """The field list and its count of ready fields read the kept state as it is. What is out
+        of date is asked of the database, not remembered: a pass that fails or is stopped leaves it
+        to the next one."""
         from core.canonical_schemas import UserRole, UserSchema
 
         from api.field_state_projection import recompute_field_state
         from api.platform_runtime import tenant_connection
 
-        user = UserSchema("system-scheduler", tf.tenant_id, UserRole.OWNER, "نظام الجدولة")
-        try:
-            async with tenant_connection(user) as conn:
-                await recompute_field_state(conn, tf.field_id)
-        except Exception as e:  # noqa: BLE001 — opening the field computes it again
-            logger.warning("تعذّرت إعادة حساب حالة الحقل %s: %s", tf.field_id, type(e).__name__)
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(_OUTDATED_STATES, _RECOMPUTED_AT_ONCE)
+        clock = asyncio.get_running_loop().time
+        until = clock() + _RECHECK_BUDGET_S  # computing one may ask raster too
+        if len(rows) == _RECOMPUTED_AT_ONCE:
+            logger.warning("حالات حقول تنتظر إعادة الحساب في المرّة القادمة")
+        for row in rows:
+            if clock() >= until:
+                logger.warning("إعادة حساب حالات الحقول توقّفت لطول وقتها، وتُكمَل لاحقاً")
+                break
+            tenant = str(row["tenant_id"])
+            user = UserSchema("system-scheduler", tenant, UserRole.OWNER, "نظام الجدولة")
+            try:
+                async with tenant_connection(user) as conn:
+                    await recompute_field_state(conn, row["field_id"])
+            except Exception as e:  # noqa: BLE001 — one field does not stop the others
+                logger.warning(
+                    "تعذّرت إعادة حساب حالة الحقل %s: %s", row["field_id"], type(e).__name__
+                )
 
     async def _save_approved_means(
         self,

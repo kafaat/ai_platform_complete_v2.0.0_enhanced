@@ -1232,7 +1232,15 @@ async def recompute_field_state(
         json.dumps(state.get("reasons_ar", [])),
         json.dumps(state.get("conflicts", [])),
         json.dumps(state.get("freshness_warnings", [])),
-        json.dumps(inputs),
+        # With the NDVI it was computed from: ``ImageryAutomation`` finds a state whose value was
+        # withdrawn or replaced since. As text, exactly the number that was read.
+        json.dumps(
+            inputs
+            | {
+                "ndvi_mean": None if _ndvi is None else str(_ndvi),
+                "ndvi_date": state["remote_sensing"]["ndvi_date"],
+            }
+        ),
         json.dumps(state.get("agronomic")),  # الحقائق الزراعيّة (NULL إن لا إشارات)
         *version_args,
     )

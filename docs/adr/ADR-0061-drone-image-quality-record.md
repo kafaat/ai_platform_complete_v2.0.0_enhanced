@@ -104,10 +104,13 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
      would leave the image accepted everywhere. raster's readers refuse the image at once, and
      indicators-service with them, because it looks for the revision raster names. The platform keeps
      a copy of the field's newest NDVI mean (alerts, field state, completeness and the ETc page read
-     it): it asks raster about every kept one each hour, clears or replaces what is not approved any
-     more and computes the field state again, so there a withdrawal shows within the hour while raster
-     answers. The copy does not say which camera took the image, and its source line says so. The
-     answer to the withdrawal then says
+     it). Once an hour it asks raster about every kept one still within its age limit, for two minutes
+     at most and in another order each time, and clears or replaces what is not approved any more; an
+     older one waits for the daily scan. Then it computes again every kept field state that names
+     another NDVI than the stored one, whoever changed it, so a failed or stopped pass is made good by
+     the next. A withdrawal therefore shows there after about an hour, later when raster does not
+     answer, the platform restarts or the fields are too many for two minutes. The copy does not say
+     which camera took the image, and its source line says so. The answer to the withdrawal then says
      `observation_end_pending`, an error is logged, and the next record of the image offers the missing
      end. Nothing sends it by itself before that.
    - Offered once per record: the outbox keeps one row per exact content. Events about one image wait
