@@ -47,7 +47,7 @@ def _upload(job):
 @pytest.mark.parametrize(
     ("job", "flag", "report"),
     [
-        ("unit-tests", "unit-tests", "coverage-unit.xml"),
+        ("unit-tests-report", "unit-tests", "coverage-unit.xml"),
         ("platform-unit-tests", "platform-unit-tests", "coverage-platform.xml"),
         (
             "decision-service-tests",
@@ -125,7 +125,7 @@ def test_live_pg16_decision_writers_upload_their_coverage():
 
 
 def test_unit_reexport_is_validated_from_repo_root():
-    commands = [step.get("run", "") for step in JOBS["unit-tests"]["steps"]]
+    commands = [step.get("run", "") for step in JOBS["unit-tests-report"]["steps"]]
     assert any("--data-file=.coverage" in command for command in commands)
     assert any("--include=services/*" in command for command in commands)
     assert any("--report coverage-unit.xml" in command for command in commands)
@@ -236,7 +236,8 @@ def test_soil_http_step_measures_the_p5_routes_before_the_live_export():
 
 def test_unit_report_requires_eo_season_and_a_test_that_reaches_it():
     """--require-file eo_season.py passes only while the unit job runs its test (mutant B5)."""
-    runs = [step.get("run") or "" for step in JOBS["unit-tests"]["steps"]]
+    keys = ("unit-tests-part-2", "unit-tests-report")
+    runs = [step.get("run") or "" for key in keys for step in JOBS[key]["steps"]]
     guard = next(r for r in runs if "--report coverage-unit.xml" in r)
     assert "--require-file services/raster-service/eo_season.py" in guard
     groups = [

@@ -178,15 +178,25 @@ def test_the_unit_job_feeds_both_stages_to_the_guard():
     """The guard is only a gate if the job that runs the suite also runs it on that run."""
     text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     joined = " ".join(text.split())
-    assert '-m "unit and not tree_writer"' in joined and "--junitxml=unit-par.xml" in joined
+    for part in (1, 2):
+        assert (
+            f'-m "unit and not tree_writer" -n auto --maxprocesses=4 --cov=services --cov-report= '
+            f"-p tests_v9.unit_part --unit-part={part}/2 "
+            f"--unit-part-record=unit-part-{part}.json --junitxml=unit-par-{part}.xml"
+        ) in joined
     assert '-m "unit and tree_writer"' in joined and "--junitxml=unit-tw.xml" in joined
     assert (
-        "python scripts/ci/unit_skip_inventory_guard.py --junit parallel=unit-par.xml "
-        "--junit tree_writer=unit-tw.xml"
+        "python scripts/ci/unit_parts_guard.py --part unit-part-1.json=unit-par-1.xml "
+        "--part unit-part-2.json=unit-par-2.xml"
+    ) in joined
+    assert (
+        "python scripts/ci/unit_skip_inventory_guard.py --junit parallel=unit-par-1.xml "
+        "--junit parallel=unit-par-2.xml --junit tree_writer=unit-tw.xml"
     ) in joined
 
 
-def test_the_unit_job_runs_the_live_redis_proofs_instead_of_declaring_them():
+@pytest.mark.parametrize(("job", "stages"), [("unit-tests-part-1", 2), ("unit-tests-part-2", 1)])
+def test_the_unit_job_runs_the_live_redis_proofs_instead_of_declaring_them(job, stages):
     """REDIS-ACL-LIVE-IN-NO-CI-JOB-01: the 18 live Redis ACL proofs skipped in this job for lack
     of a binary and ran in no CI job. The remedy is the binary plus a flag that fails on its
     absence. Match the deployed state image for WAITAOF and AOF transaction replay."""
@@ -197,7 +207,7 @@ def test_the_unit_job_runs_the_live_redis_proofs_instead_of_declaring_them():
     match = re.fullmatch(r"redis:(8\.4\.10)-alpine@sha256:[0-9a-f]{64}", state_image)
     assert match, "the state image must use the verified Redis 8.4.10 Alpine digest"
     document = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-    steps = document["jobs"]["unit-tests"]["steps"]
+    steps = document["jobs"][job]["steps"]
     runs = [str(step.get("run", "")) for step in steps]
     install = next(
         i for i, run in enumerate(runs) if f"redis_image={state_image}" in run.splitlines()
@@ -207,7 +217,7 @@ def test_the_unit_job_runs_the_live_redis_proofs_instead_of_declaring_them():
     assert '"$GITHUB_PATH"' in install_script, "the suite must find the pinned runner-local binary"
     assert 'bind(("127.0.0.1", 6379))' in install_script, "the unit job requires 6379 to stay free"
     suites = [i for i, run in enumerate(runs) if '-m "unit and' in run]
-    assert len(suites) == 2 and all(install < i for i in suites)
+    assert len(suites) == stages and all(install < i for i in suites)
     for i in suites:
         assert (steps[i].get("env") or {}).get("REDIS_ACL_LIVE_REQUIRED") == "1", runs[i]
     entries = guard.load_inventory()
