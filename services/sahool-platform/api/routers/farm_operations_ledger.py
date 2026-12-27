@@ -21,7 +21,6 @@ from core.erp_projection_contract import build_projection_envelope
 from core.farm_closed_loop import (
     OperationEvent,
     ResourceUse,
-    build_economic_state,
     build_inventory_projection,
     operation_event_to_ledger_payload,
 )
@@ -910,20 +909,7 @@ async def get_economic_state(
     # an unpriced category is not an underspend: its variance line is dropped, as in /variance
     variances, coverage = ledger_core.priced_variance(budgets, actuals, *unpriced)
     income = income.with_costs(actuals, unpriced)
-    profit = income.profitability(season_id, actuals)
-    # The owner's coverage includes unpriced work in either currency scope.
-    # Recorded subtotals remain visible; a season-wide ratio is not established.
-    recorded_costs_complete = bool(actuals) and not any(unpriced) and not any(
-        entry["entry_type"] == "expense" for entry in income.excluded_entries
-    )
-    state = build_economic_state(
-        season_id,
-        summary,
-        area_ha=income.field_area_ha,
-        profitability=profit,
-        variances=variances,
-        recorded_costs_complete=recorded_costs_complete,
-    )
+    state = income.economic_state(season_id, summary, actuals, variances, unpriced)
     return {
         "season_id": season_id,
         **income.economic_metadata(area_ha, yield_quantity, unit),
