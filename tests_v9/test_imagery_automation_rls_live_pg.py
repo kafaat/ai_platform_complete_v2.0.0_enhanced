@@ -777,7 +777,9 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
         during, redraw, computed = None, False, (0.3, 0.31, 0.32)
 
         async def one_scene(**_kwargs):
-            return {"items": [{"id": f"S2-{next(scenes)}", "datetime": f"{ago(0)}T08:00:00Z"}]}
+            # Midnight: a later hour is still to come early in the day, and a field whose last
+            # capture is ahead of the clock is not due for another scan.
+            return {"items": [{"id": f"S2-{next(scenes)}", "datetime": f"{ago(0)}T00:00:00Z"}]}
 
         async def batch(tracked, _image):
             for index, value in zip(("ndvi", "ndmi", "msi"), computed, strict=True):
