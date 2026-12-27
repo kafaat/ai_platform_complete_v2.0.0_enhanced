@@ -73,13 +73,19 @@ def _iso_day(value: str, name: str) -> str:
         raise HTTPException(422, f"invalid_{name}: expected YYYY-MM-DD") from None
 
 
+def asked_days(since: str, before: str) -> dict[str, str]:
+    """The asked window for the store's own lookup, refused (422) before it is sent there."""
+    return {"since": _iso_day(since, "since"), "before": _iso_day(before, "before")}
+
+
 def discovered_window(dates, since: str = "", before: str = "") -> tuple[list[str], dict]:
     """The bounded slice of discovered dates and a description of what was left out.
 
     The cap keeps the newest ``TIMESERIES_MAX_DATES`` dates in ``[since, before)``. The
     description says so instead of leaving a capped answer looking like the whole archive:
     ``truncated`` is true when older dates in the range were dropped, and ``next_before`` is
-    the value to send as ``before`` to read the preceding slice.
+    the value to send as ``before`` to read the preceding slice. ``archived_dates`` counts the
+    days that were found: those of the range, and when it holds none, whether there are others.
     """
     since, before = _iso_day(since, "since"), _iso_day(before, "before")
     in_range = sorted(d for d in dates if d >= since and (not before or d < before))
@@ -133,6 +139,8 @@ def no_series(
         "requested_dates": dates,
         "absence_confirmed": confirmed,
         "imagery_outside_window": bool(window and window["archived_dates"]) and not dates,
+        # None of the newest days could be read: the older slice may still hold the answer.
+        **({"window": window} if window is not None else {}),
         "note": "لا COG مقصوص للحقل في التواريخ المطلوبة — شغّل /process (لا قيم مؤشّر مخترعة)",
         **(
             {

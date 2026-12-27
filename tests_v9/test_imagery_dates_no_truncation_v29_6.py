@@ -46,7 +46,7 @@ class _FakeConn:
     async def execute(self, *_a, **_k):  # set_config
         return "SET"
 
-    async def fetch(self, _sql, field_id, index_name, tenant_id, limit):
+    async def fetch(self, _sql, field_id, index_name, tenant_id, limit, since, before):
         # حاكِ الاستعلام: distinct + DESC + LIMIT ثمّ ORDER BY ASC خارجيّ.
         distinct = sorted(set(self._all), reverse=True)  # DESC
         newest = distinct[: int(limit)]  # LIMIT (الأحدث)

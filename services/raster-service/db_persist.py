@@ -1319,8 +1319,14 @@ async def list_asset_dates(
     limit: int = 800,
     *,
     required: bool = False,
+    since: str = "",
+    before: str = "",
 ) -> list[str]:
     """List available acquisition dates for a field/index from raster_assets.
+
+    ``since``/``before`` (ISO days, half open) narrow the archive before ``limit`` counts:
+    counted first, the newest images of a long archive would push out the very days asked
+    about, and a stored measurement would read as an image that does not exist.
 
     ``required``: a lookup that could not be made raises ``ConnectionError``. Without it the
     answer is an empty list, which a caller cannot tell from a field that has no imagery.
@@ -1347,6 +1353,8 @@ async def list_asset_dates(
               AND tenant_id = $3::uuid
               AND asset_status = 'ready'  -- v11-F1: الشريط الزمنيّ يعرض الجاهز فقط (لا stale)
               AND (valid_pixel_ratio IS NULL OR valid_pixel_ratio > 0)
+              AND acquisition_date >= COALESCE(NULLIF($5::text, '')::date, '-infinity')
+              AND acquisition_date < COALESCE(NULLIF($6::text, '')::date, 'infinity')
             ORDER BY ad DESC
             LIMIT $4
         ) recent
@@ -1365,7 +1373,13 @@ async def list_asset_dates(
             str(tenant_id) if tenant_id else "",
         )
         rows = await conn.fetch(
-            sql, field_id, index_name, str(tenant_id) if tenant_id else None, int(limit)
+            sql,
+            field_id,
+            index_name,
+            str(tenant_id) if tenant_id else None,
+            int(limit),
+            since,
+            before,
         )
         return [str(r["acq"])[:10] for r in rows if r["acq"]]
     except Exception as e:  # noqa: BLE001 — absence of DB/table should not break maps

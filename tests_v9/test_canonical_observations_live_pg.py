@@ -369,6 +369,7 @@ def _raster_bundle(field: str, *, mean: float, revision: int, acquisition: str):
                         "scene_id": "S2A_LIVE_SCENE",
                         "qa_mask_version": "scl-v1",
                         "algorithm_version": "2.1.0",
+                        "source_uri": "s3://bucket/x/ndvi_1.tif",
                         "acquisition_datetime": acquisition,
                     },
                 },
@@ -462,6 +463,7 @@ def test_the_timeline_serves_a_stored_point_only_at_raster_s_product_revision(sv
             "geometry_revision": 1,
             "algorithm_version": algorithm,
             "qa_mask_version": "scl-v1",
+            "source_uri": "s3://bucket/x/ndvi_1.tif",
         }
 
     def _merge(point):
@@ -507,11 +509,16 @@ def test_an_inspected_drone_image_is_a_new_revision_and_its_end_another(svc, mon
         )
     )
     identity = {"geometry_revision": 1, "algorithm_version": "2.1.0"}
+    identity |= {"cog_uri": "s3://bucket/x/ndvi_1.tif"}
     for revision in (accepted, first):
         found = store.match_bundle_item(
             rows,
             observation_id=rows[0]["observation_id"],
-            identity=identity | {"qa_mask_version": revision["qa_mask_version"]},
+            identity=identity
+            | {
+                "qa_mask_version": revision["qa_mask_version"],
+                "refused": not revision["quality_gate_passed"],
+            },
         )
         assert found["payload"]["quality_gate_passed"] is revision["quality_gate_passed"]
 

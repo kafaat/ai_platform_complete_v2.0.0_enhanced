@@ -261,6 +261,7 @@ def _raster_item(
     revision=3,
     algorithm="2.1.0",
     qa="scl-v1",
+    image="s3://bucket/fld_a/ndvi_1.tif",
 ):
     """One raster ``/indicator-observation-bundle`` item as layer_lookup builds it."""
     return {
@@ -285,6 +286,7 @@ def _raster_item(
                 "scene_id": scene,
                 "qa_mask_version": qa,
                 "algorithm_version": algorithm,
+                "source_uri": image,
                 "acquisition_datetime": acquisition,
             },
         },
@@ -493,7 +495,7 @@ def _season_client(monkeypatch, points, *, raster_status=200):
     return seen
 
 
-def _raster_point(day, mean, scene=None, revision=3, algorithm="2.1.0", qa="scl-v1"):
+def _raster_point(day, mean, scene=None, revision=3, algorithm="2.1.0", qa="scl-v1", image=1):
     """One raster ``/timeseries`` point as ``raster_field_runtime._timeseries_point`` builds it."""
     return {
         "datetime": day,
@@ -503,7 +505,7 @@ def _raster_point(day, mean, scene=None, revision=3, algorithm="2.1.0", qa="scl-
         "cloud_pct": 3.0,
         "scene_id": scene or f"S2A_{day}",
         "geometry_revision": revision,
-        "source_uri": f"s3://bucket/fld_a/ndvi_{day}.tif",
+        "source_uri": image and f"s3://bucket/fld_a/ndvi_{image}.tif",
         "algorithm_version": algorithm,
         "qa_mask_version": qa,
     }
@@ -642,8 +644,17 @@ def test_a_reprocessed_scene_serves_raster_current_value_not_the_old_stored_row(
         {"qa": "scl-v2"},
         {"revision": 4},
         {"algorithm": None},
+        {"image": 2},
+        {"image": None},
     ],
-    ids=["other_algorithm", "other_qa_mask", "other_geometry", "unreported_algorithm"],
+    ids=[
+        "other_algorithm",
+        "other_qa_mask",
+        "other_geometry",
+        "unreported_algorithm",
+        "other_image",
+        "unreported_image",
+    ],
 )
 def test_the_timeline_matches_the_full_product_revision(point_overrides):
     point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE", **point_overrides)
@@ -681,3 +692,86 @@ def test_a_stored_fact_keeps_the_present_refusal_of_its_image():
     (merged,), stored = _merge([point], [_row()])
     assert stored == 1 and merged["mean"] == pytest.approx(0.61)
     assert {k: merged[k] for k in refusal} == refusal
+
+
+def test_a_later_delivery_of_another_image_of_the_scene_changes_nothing():
+    """Two products of one scene can agree in geometry, algorithm and mask (another provider)."""
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE")
+    other = _row(
+        cog_uri="s3://bucket/fld_a/other.tif",
+        product_identity_key="pik_other",
+        stats={"mean": 0.79, "min": 0.2, "max": 0.9, "std": 0.1},
+    )
+    other["published_at"] = datetime(2027, 1, 1, tzinfo=UTC)
+    (merged,), stored = _merge([point], [_row(), other])
+    assert stored == 1 and merged["mean"] == pytest.approx(0.61), merged
+    unnamed = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE", image=None)
+    assert _merge([unnamed], [_row(cog_uri=None)]) == ([unnamed], 0), "two unknowns prove nothing"
+
+
+def test_a_refused_fact_is_not_served_as_an_accepted_one(reads):
+    """The value and the verdict on it come from one judgement."""
+    refused = _row(quality_gate_passed=False)
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE")
+    assert _merge([point], [refused]) == ([point], 0)
+    now_refused = point | {"quality_gate_passed": False, "quality_gate_reasons": ["cloud"]}
+    (merged,), stored = _merge([now_refused], [refused])
+    assert stored == 1 and merged["quality_gate_passed"] is False
+    reads["rows"] = [refused]
+    assert _observations().json()["observation_source"] == "raster_computed_fallback"
+
+
+# ── the timeline asks raster for the days of the season, and for all of them ────────────────
+def _capped_raster(monkeypatch, archive, cap=3, **answer):
+    """raster ``/timeseries`` over an archive larger than one answer (raster_http_policy)."""
+    asked = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/seasons"):
+            season = {"season_id": "sea_2026", "field_id": "fld_a"}
+            season |= {"sowing_date": "2026-09-01", "season_end": "2026-10-31"}
+            return httpx.Response(200, json=[season])
+        q = dict(request.url.params)
+        asked.append((q.get("since"), q.get("before")))
+        days = [d for d in sorted(archive) if q.get("since", "") <= d < q.get("before", "9999")]
+        shown = days[-cap:]
+        cut = shown[0] if len(days) > len(shown) else None
+        points = [_raster_point(d, archive[d]) for d in shown if archive[d] is not None]
+        body = {"available": bool(points), "real_data": bool(points), "points": points}
+        return httpx.Response(200, json=body | {"window": {"next_before": cut}} | answer)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(observation_timeline, "RASTER_SERVICE_TOKEN", TOKEN)
+    monkeypatch.setattr(
+        main.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(_handler), **kw)
+    )
+    monkeypatch.setattr(main.observation_store, "configured", lambda: False)
+    return asked
+
+
+def test_images_after_the_season_do_not_push_its_own_out(monkeypatch):
+    season = {"2026-10-03": 0.8, "2026-10-07": 0.4, "2026-10-31": 0.5}
+    later = {f"2027-0{m}-10": 0.7 for m in range(1, 8)}
+    before = {"2026-08-31": 0.2}
+    asked = _capped_raster(monkeypatch, season | later | before)
+    days = [e["acquired_at"][:10] for e in _timeline().json()["entries"]]
+    assert days == sorted(season, reverse=True)
+    assert asked == [("2026-09-01", "2026-11-01")]
+
+
+def test_a_season_longer_than_one_answer_is_read_to_its_start(monkeypatch):
+    season = dict.fromkeys(["2026-10-0" + str(d) for d in range(1, 9)], 0.5)
+    # The newest slice holds no readable image: the older ones are still asked for.
+    season |= dict.fromkeys(["2026-10-06", "2026-10-07", "2026-10-08"])
+    asked = _capped_raster(monkeypatch, season)
+    days = [e["acquired_at"][:10] for e in _timeline().json()["entries"]]
+    assert days == ["2026-10-0" + str(d) for d in (5, 4, 3, 2, 1)]
+    assert [b for _, b in asked] == ["2026-11-01", "2026-10-06", "2026-10-03"]
+
+
+@pytest.mark.parametrize("older", ["2026-11-01", "2027-01-01", 7])
+def test_an_answer_that_does_not_move_back_is_refused(monkeypatch, older):
+    """Following it would never end, and stopping would hide that days are missing."""
+    asked = _capped_raster(monkeypatch, {"2026-10-03": 0.8}, window={"next_before": older})
+    assert _timeline().status_code == 424
+    assert len(asked) == 1

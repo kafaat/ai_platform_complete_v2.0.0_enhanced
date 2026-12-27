@@ -32,6 +32,11 @@ RASTER_LIVE_FILES = {
     "services/raster-service/test_ndvi_batch_pg.py",
     "services/raster-service/test_drone_quality_record_pg.py",
     "services/raster-service/test_raster_read_pool.py",
+    "services/raster-service/test_cdse_timeline_pg.py",
+    "services/raster-service/test_cdse_backfill_recovery_pg.py",
+    "services/raster-service/test_cdse_shutdown_pg.py",
+    "services/raster-service/test_ndvi_publication_pg.py",
+    "services/raster-service/test_field_product_ownership_pg.py",
 }
 
 # The steps #1272 left uncovered; a floor, not the whole list (new CI steps run too).

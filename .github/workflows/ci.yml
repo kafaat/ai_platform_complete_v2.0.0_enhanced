@@ -1776,6 +1776,11 @@ jobs:
             services/raster-service/test_ndvi_batch_pg.py \
             services/raster-service/test_drone_quality_record_pg.py \
             services/raster-service/test_raster_read_pool.py \
+            services/raster-service/test_cdse_timeline_pg.py \
+            services/raster-service/test_cdse_backfill_recovery_pg.py \
+            services/raster-service/test_cdse_shutdown_pg.py \
+            services/raster-service/test_ndvi_publication_pg.py \
+            services/raster-service/test_field_product_ownership_pg.py \
             --junitxml="$report_dir/certification.xml" \
             --cov=services --cov-config=config/coverage-live-integration.rc \
             --cov-append --cov-report=
@@ -3490,6 +3495,11 @@ jobs:
             services/raster-service/test_ndvi_batch_pg.py \
             services/raster-service/test_drone_quality_record_pg.py \
             services/raster-service/test_raster_read_pool.py \
+            services/raster-service/test_cdse_timeline_pg.py \
+            services/raster-service/test_cdse_backfill_recovery_pg.py \
+            services/raster-service/test_cdse_shutdown_pg.py \
+            services/raster-service/test_ndvi_publication_pg.py \
+            services/raster-service/test_field_product_ownership_pg.py \
             --junitxml="$report_dir/certification.xml"
       - name: Retain PostgreSQL 16 raster certification evidence
         if: always() && steps.raster_live_pg16.outcome != 'skipped'

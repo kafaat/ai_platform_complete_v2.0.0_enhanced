@@ -90,6 +90,35 @@ LIVE_CASES = [
         "test_a_failed_look_takes_no_answer_from_the_satellite_fields",
     )
 ]
+LIVE_CASES += [
+    ("test_cdse_timeline_pg", f"test_native_timestamp_must_belong_to_this_pixel_source[{case}]")
+    for case in (
+        "verified",
+        "wrong_scene",
+        "wrong_cog",
+        "wrong_day",
+        "no_valid_pixels",
+        "no_receipt",
+        "wrong_algorithm",
+        "wrong_mask",
+        "bare_date",
+    )
+]
+LIVE_CASES += [
+    (
+        "test_cdse_backfill_recovery_pg",
+        "test_backfill_tenant_transaction_enforces_rls_and_resets_after_error",
+    ),
+    ("test_cdse_shutdown_pg", "test_ready_asset_keeps_foreign_run_item_ownership"),
+    (
+        "test_ndvi_publication_pg",
+        "test_publication_uses_raw_cog_identity_and_resets_pooled_tenant",
+    ),
+    (
+        "test_field_product_ownership_pg",
+        "test_coincident_fields_separate_inserts_reads_and_retries",
+    ),
+]
 
 
 def _report(path, cases=LIVE_CASES, unsuccessful=None):
@@ -160,7 +189,7 @@ def test_complete_report_reaches_existing_guard_with_actual_junit_path(
             "--junit",
             str(actual_path),
             "--min-executed",
-            "39",
+            str(len(LIVE_CASES)),
             "--evidence",
             str(actual_path.with_suffix(".evidence.json")),
             "--schema-contract",
