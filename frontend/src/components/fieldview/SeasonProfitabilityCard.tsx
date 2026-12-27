@@ -64,7 +64,11 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
 
   // الحالة الاقتصاديّة العميقة: كثافات وحدة حقيقيّة + حالة موازنة + أوّل توصية كفاءة.
   const eco = economicState?.economic_state ?? null;
-  const intensities = economicIntensities(eco, view.currency);
+  // Unit intensities belong to the economic-state owner, not the profitability display fallback.
+  const ownerCurrency = economicState?.currency;
+  const intensityCurrency = ownerCurrency && /^[A-Z]{3}$/.test(ownerCurrency) &&
+    (!currency || currency === ownerCurrency) ? ownerCurrency : null;
+  const intensities = economicIntensities(eco, intensityCurrency);
   const effRec = eco?.recommendations?.[0] ?? null;
 
   // سعر التعادل من تكلفة ومساحة المالك الموثّقتين، لا من مجموع جزئيّ أو مساحة الواجهة.

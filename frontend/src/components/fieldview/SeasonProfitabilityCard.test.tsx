@@ -87,6 +87,27 @@ describe('SeasonProfitabilityCard owner-bound break-even', () => {
     renderEconomics({ ...economics, unpriced_in_other_currencies: [{}] });
     expect(screen.queryByTestId('break-even-tool')).toBeNull();
   });
+  it('owner-currency-intensity: uses the economic owner USD before profitability exists', () => {
+    renderEconomics({ ...economics, economic_state: { ...economics.economic_state!, water_cost_per_m3: 7 } });
+    const text = screen.getByTestId('economic-intensities').textContent ?? '';
+    expect(text).toContain('2 USD');
+    expect(text).toContain('7 USD');
+    expect(text).not.toContain('YER');
+  });
+  it('owner-currency-intensity: withholds monetary intensity without owner currency but keeps physical water', () => {
+    renderEconomics({ ...economics, currency: undefined, economic_state: { ...economics.economic_state!, water_m3_per_ha: 150, water_cost_per_m3: 7 } });
+    const text = screen.getByTestId('economic-intensities').textContent ?? '';
+    expect(text).toContain('150');
+    expect(text).not.toContain('تكلفة/هـ');
+    expect(text).not.toContain('تكلفة الماء/م³');
+  });
+  it('owner-currency-intensity: withholds monetary intensity when selection and owner differ', () => {
+    renderEconomics({ ...economics, currency: 'EUR', economic_state: { ...economics.economic_state!, water_m3_per_ha: 150, water_cost_per_m3: 7 } });
+    const text = screen.getByTestId('economic-intensities').textContent ?? '';
+    expect(text).toContain('150');
+    expect(text).not.toContain('تكلفة/هـ');
+    expect(text).not.toContain('تكلفة الماء/م³');
+  });
   it('offers the calculation when the owner supplied complete recorded costs and area', () => {
     renderEconomics(economics);
     expect(screen.getByTestId('break-even-tool')).toBeTruthy();
