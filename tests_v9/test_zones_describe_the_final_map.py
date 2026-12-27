@@ -181,12 +181,19 @@ def test_layers_that_are_each_enough_can_be_too_few_together():
     assert sum(z["pixel_area"] for z in out["zones"]) == 11 * 16
 
 
+def _outline(bbox):
+    w, s, e, n = bbox
+    return {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
+
+
 @pytest.mark.parametrize(
     ("columns", "share"), [(16, 1.0), (12, 0.75), (10, 0.625), (9, None), (1, None)]
 )
 def test_the_share_of_the_field_is_told_and_too_little_is_refused(columns, share):
     grid = _grid(16, 16, lambda r, c: _RAMP[r][c] if c < columns else None)
-    out = PZ.propose_productivity_zones({"bbox": _BBOX, "zone_count": 2, "ndvi_grid": grid})
+    out = PZ.propose_productivity_zones(
+        {"boundary": _outline(_BBOX), "zone_count": 2, "ndvi_grid": grid}
+    )
     if share is None:
         assert out["status"] == "insufficient_data" and out["productivity_zones"] == []
         assert out["reason_codes"] == ["too_little_of_the_field_classified"]
@@ -196,6 +203,126 @@ def test_the_share_of_the_field_is_told_and_too_little_is_refused(columns, share
         assert out["classified_field_share"] == share
         assert out["grid_footprint_field_coverage"] == 1.0
         assert ("part_of_the_field_not_classified" in out["limitations"]) is (share < 1)
+
+
+_DIAMOND = {
+    "type": "Polygon",
+    "coordinates": [
+        [[44.008, 16.0], [44.016, 16.008], [44.008, 16.016], [44.0, 16.008], [44.008, 16.0]]
+    ],
+}
+
+
+def _seen_in(outline, columns=32):
+    """What raster sends: the cells outside the field's outline are empty."""
+    from shapely.geometry import Point, shape
+
+    field = shape(outline)
+    west, _s, _e, north = _BBOX
+    size = 0.016 / 32
+    return _grid(
+        32,
+        32,
+        lambda r, c: (
+            (0.25 if r < 16 else 0.75)
+            if c < columns
+            and field.contains(Point(west + (c + 0.5) * size, north - (r + 0.5) * size))
+            else None
+        ),
+    )
+
+
+@pytest.mark.parametrize("stored", [_DIAMOND, json.dumps(_DIAMOND)])
+def test_the_share_is_of_the_field_not_of_the_rectangle_around_it(stored):
+    asked = {"bbox": _BBOX, "zone_count": 2, "ndvi_grid": _seen_in(_DIAMOND)}
+    out = PZ.propose_productivity_zones(
+        asked, evidence_context={"field_profile": {"geometry": stored}}
+    )
+    assert out["status"] == "proposal" and out["classified_field_share"] > 0.9
+    assert "share_of_the_field_not_measured" not in out["limitations"]
+    empty = PZ.propose_productivity_zones(
+        asked | {"ndvi_grid": _seen_in(_DIAMOND, columns=16)},
+        evidence_context={"field_profile": {"geometry": stored}},
+    )
+    assert empty["reason_codes"] == ["too_little_of_the_field_classified"]
+    assert 0.4 < empty["classified_field_share"] < 0.6
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [None, {}, {"geometry": None}, {"geometry": "{"}, {"geometry": {"type": "Point"}}]
+    + [{"geometry": _outline([10.0, 10.0, 11.0, 11.0])}],
+)
+def test_a_field_of_unknown_outline_gets_no_share_and_says_so(profile):
+    out = PZ.propose_productivity_zones(
+        {"bbox": _BBOX, "zone_count": 2, "ndvi_grid": _seen_in(_DIAMOND)},
+        evidence_context={"field_profile": profile},
+    )
+    assert out["status"] == "proposal" and out["classified_field_share"] is None
+    assert "share_of_the_field_not_measured" in out["limitations"]
+    assert "part_of_the_field_not_classified" not in out["limitations"]
+
+
+def _meta(rows=16, cols=16):
+    """The identity raster sends with a grid that covers ``_BBOX``."""
+    west, _south, _east, north = _BBOX
+    return {
+        "acquisition_date": "2026-12-01",
+        "scene_id": "S2-1",
+        "bbox": _BBOX,
+        "grid_identity": {
+            "crs": "EPSG:4326",
+            "transform": [0.016 / cols, 0, west, 0, -0.016 / rows, north],
+            "rows": rows,
+            "cols": cols,
+            "geometry_revision": 1,
+        },
+    }
+
+
+def test_a_call_that_names_only_the_field_is_measured_too():
+    grid = _grid(16, 16, lambda r, c: _RAMP[r][c] if c < 3 else None)
+    pack = _pack() | {
+        "ndvi_grid": grid,
+        "grid_metadata": {"ndvi": _meta()},
+        "field_profile": {"geometry": _outline(_BBOX)},
+    }
+    fetcher = runtime._build_agent_tool_fetcher(field_state={}, ai_pack=pack, annotations={})
+    out = fetcher(ZONES, {"field_id": "f-1", "zone_count": 2})
+    assert out["reason_codes"] == ["too_little_of_the_field_classified"], out
+    assert out["classified_field_share"] == pytest.approx(3 / 16, abs=2e-3)
+
+
+def test_the_floor_is_sixty_percent():
+    boundary = _outline(_BBOX)
+    grid = _grid(20, 20, lambda r, c: (0.25 if r < 10 else 0.75) if r * 20 + c < 240 else None)
+    # Exactly 60 % of the cells: three fifths of the rows.
+    at_floor = PZ.propose_productivity_zones(
+        {"boundary": boundary, "zone_count": 2, "ndvi_grid": grid}
+    )
+    assert at_floor["classified_field_share"] == 0.6 and at_floor["status"] == "proposal"
+
+
+def test_the_floor_of_a_layer_counts_the_ndvi_cells_not_what_is_left():
+    # 11/16 then 7/16 of the NDVI cells: the second is 64 % of the first, 44 % of NDVI.
+    first = _grid(16, 16, lambda r, c: r / 16 if c < 11 else None)
+    second = _grid(16, 16, lambda r, c: r / 16 if c < 7 else None)
+    out, _ = _map(_RAMP, 2, ndmi=first, msavi=second)
+    assert out["layers_left_out"] == {"msavi": "too_few_cells_shared_with_ndvi"}
+
+
+def test_no_class_is_erased_by_giving_another_its_cells_back():
+    rng, checked = random.Random(5), 0
+    for _ in range(4000):
+        labels = _grid(4, 4, lambda r, c: rng.choice((0, 1, 2, 3, None)))
+        have = {v for row in labels for v in row if v is not None}
+        final = C._smoothed(labels)
+        assert {v for row in final for v in row if v is not None} == have
+        assert [[v is None for v in row] for row in final] == [
+            [v is None for v in row] for row in labels
+        ]
+        checked += final != labels
+    assert checked > 1000
 
 
 # ── S4: listing an index is not another day ─────────────────────────────────────────────
@@ -278,6 +405,28 @@ def test_every_layer_of_the_contract_offers_the_same_bases():
 def test_the_basis_says_what_the_zones_were_made_from():
     out = _asked(None)
     assert (out["basis_requested"], out["basis"]) == ("multi_index", "ndvi")
+    columns = _grid(16, 16, lambda r, c: 0.2 if c < 8 else 0.6)
+    layered = {
+        "boundary": _outline(_BBOX),
+        "zone_count": 2,
+        "ndvi_grid": _RAMP,
+        "grid_metadata": {"ndvi": _meta(), "ndmi": _meta()},
+    }
+    alone = PZ.propose_productivity_zones(layered | {"basis": "ndvi", "ndmi_grid": columns})
+    assert alone["feature_names"] == ["ndvi"] and alone["basis"] == "ndvi"
+    same = _grid(16, 16, lambda r, c: 0.1 if r < 8 else 0.5)
+    both = PZ.propose_productivity_zones(layered | {"ndmi_grid": same})
+    assert both["feature_names"] == ["ndvi", "ndmi"] and both["basis"] == "multi_index"
+    # A layer that shaped the zones adds a little confidence; one that was left out adds none.
+    patchy = _grid(16, 16, lambda r, c: 0.1 if c < 4 else None)
+    dropped = PZ.propose_productivity_zones(layered | {"ndmi_grid": patchy})
+    confidence = {
+        name: answer["productivity_zones"][0]["confidence"]
+        for name, answer in (("alone", alone), ("both", both), ("dropped", dropped))
+    }
+    assert confidence["both"] > confidence["alone"] == confidence["dropped"]
+    assert "some_layers_left_out" in dropped["limitations"]
+    assert "some_layers_left_out" not in both["limitations"]
 
 
 # ── S6: the model reads a short copy; the next step gets the whole result ───────────────
@@ -356,8 +505,9 @@ def test_a_zone_that_could_be_two_is_not_guessed():
     assert zone["geometry"] == target["geometry"]
     other_class = {"zones": [{"zone_id": target["zone_id"], "productivity_class": "medium"}]}
     assert PZ.with_proposed_outlines(other_class, first["productivity_zones"]) == other_class
-    drawn = {"zones": [{"zone_id": target["zone_id"], "geometry": {"type": "Polygon"}}]}
-    assert PZ.with_proposed_outlines(drawn, proposed) == drawn
+    for own in ({"geometry": {"type": "Polygon"}}, {"bbox": _BBOX}):
+        drawn = {"zones": [{"zone_id": target["zone_id"], **own}]}
+        assert PZ.with_proposed_outlines(drawn, first["productivity_zones"]) == drawn
 
 
 def test_a_zone_left_without_points_is_named():
@@ -366,6 +516,14 @@ def test_a_zone_left_without_points_is_named():
     assert plan["zones_without_points"] == ["lost"]
     nothing = plan_soil_sampling({"zones": [{"zone_id": "lost"}]}, field_id="f")
     assert nothing["soil_sampling_plan"] is None and nothing["zones_without_points"] == ["lost"]
+    # A zone whose every point falls outside the field drawn is named as well.
+    west, south, east, north = _BBOX
+    far = [west + 1, south, east + 1, north]
+    outside = {"zone_id": "outside", "geometry": _outline(far), "bbox": far}
+    plan = plan_soil_sampling(
+        {"zones": [zones[0], outside], "boundary": _outline(_BBOX)}, field_id="f"
+    )
+    assert plan["zones_without_points"] == ["outside"] and plan["sample_points"]
 
 
 def test_what_the_answer_keeps_is_still_bounded():
@@ -376,3 +534,65 @@ def test_what_the_answer_keeps_is_still_bounded():
     assert kept["data"] == large["data"]
     assert _outbound_tool_result(kept, False)["data"] == "[omitted:result_too_large]"
     assert kept["data"] == large["data"]
+
+
+def _large_plan(points):
+    return {
+        "tool": PLAN,
+        "outcome": "executed",
+        "data": {
+            "field_id": "f-1",
+            "soil_sampling_plan": {"plan_id": "ssp-1"},
+            "sample_points": [
+                {
+                    "sample_id": f"ss-{i}",
+                    "zone_id": f"pz-low-{i}",
+                    "priority": "high",
+                    "point": {"type": "Point", "coordinates": [44.0 + i / 1e4, 16.0]},
+                    "depth_cm": [0, 30],
+                    "analytes": ["phosphorus_available_mg_kg"] * 16,
+                }
+                for i in range(points)
+            ],
+        },
+    }
+
+
+def test_a_large_plan_keeps_its_positions():
+    kept = tool_governance.sanitize_tool_result(_large_plan(158))
+    points = kept["data"]["sample_points"]
+    assert len(points) == 158 and "analytes" not in points[0]
+    assert all(p["point"]["coordinates"] and p["depth_cm"] == [0, 30] for p in points)
+    (copy,) = plan_copies_for_platform([kept], "f-1")
+    assert copy["sample_points"] == points
+
+
+def test_the_model_can_name_every_zone_of_a_patchy_field():
+    zones = [
+        {
+            "zone_id": f"pz-medium-{i}",
+            "productivity_class": "medium",
+            "area_ha": 10.123,
+            "ndvi_centroid": 0.512,
+            "confidence": 0.61,
+            "drivers": ["ndvi_grid_kmeans"] * 5,
+        }
+        for i in range(75)
+    ]
+    kept = tool_governance.sanitize_tool_result(
+        {"tool": ZONES, "outcome": "executed", "data": {"productivity_zones": zones}}
+    )
+    read = tool_governance.for_model(kept)["data"]["productivity_zones"]
+    assert [z["zone_id"] for z in read] == [z["zone_id"] for z in zones]
+
+
+def test_the_results_of_one_answer_fit_together():
+    big = {"tool": "get_alerts", "outcome": "executed", "data": {"x": "y" * 55_000}}
+    plan = _large_plan(120)
+    results = [tool_governance.sanitize_tool_result(r) for r in (plan, big, big, big)]
+    out = tool_governance.within_answer_budget(results)
+    size = sum(len(json.dumps(r, ensure_ascii=False).encode()) for r in out)
+    assert size <= tool_governance._MAX_ANSWER_BYTES
+    assert out[0] == results[0], "the plan is cut last"
+    assert [r["data"] == big["data"] for r in out].count(True) == 1
+    assert tool_governance.within_answer_budget(results[:2]) == results[:2]

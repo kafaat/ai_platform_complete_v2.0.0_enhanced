@@ -48,6 +48,7 @@ from . import (
     observation_context,
     policy_envelope,
     runtime_evidence,
+    tool_governance,
     tool_loop,
 )
 from .approval_receipts import HeldApprovals
@@ -2249,6 +2250,7 @@ async def build_evidence_response(
     )
 
     all_tool_calls = list(provider_tool_calls) + list(tool_result.get("tool_calls") or [])
+    all_tool_calls = tool_governance.within_answer_budget(all_tool_calls)
     all_pending_approvals = list(provider_pending_approvals) + list(
         tool_result.get("pending_approvals") or []
     )

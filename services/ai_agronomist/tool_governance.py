@@ -86,20 +86,45 @@ _ALLOWED_RESULT_KEYS = {
     "provider_native",
 }
 _MAX_RESULT_BYTES = 8000  # what the model reads
-_MAX_KEPT_BYTES = 64_000  # what the answer keeps for the screen and for the plan's owner
+_MAX_KEPT_BYTES = 64_000  # what one result keeps for the screen and for the plan's owner
+# What all results of one answer keep. An answer above 256 KiB is not kept for a retry
+# (``agent_stores``), so the results may take half of that.
+_MAX_ANSWER_BYTES = 128_000
 _MAX_RESULT_LIST_ITEMS = 200
 _ZONE_GEOMETRY_LISTS = {
     "generate_productivity_zones": "productivity_zones",
     "generate_vra_prescription": "prescription_zones",
 }
-# Enough to name a zone or a point in the next call. The geometry is filled in from the
-# proposal itself (``ai_evidence_runtime``), so the model never has to repeat coordinates.
-_BRIEF_KEYS: dict[str, tuple[str, tuple[str, ...]]] = {
+# What an item keeps when the result is too large, longest list of fields first. The last is
+# enough to name a zone or a point in the next call: the geometry is filled in from the proposal
+# itself (``ai_evidence_runtime``), so the model never has to repeat coordinates. A plan keeps
+# its positions as long as they fit: a point without one cannot be visited.
+_BRIEF_KEYS: dict[str, tuple[str, tuple[tuple[str, ...], ...]]] = {
     "generate_productivity_zones": (
         "productivity_zones",
-        ("zone_id", "productivity_class", "area_ha", "ndvi_centroid", "confidence"),
+        (
+            ("zone_id", "productivity_class", "area_ha", "ndvi_centroid", "confidence"),
+            ("zone_id", "productivity_class", "area_ha"),
+        ),
     ),
-    "plan_soil_sampling": ("sample_points", ("sample_id", "zone_id", "priority")),
+    "plan_soil_sampling": (
+        "sample_points",
+        (
+            (
+                "sample_id",
+                "location_id",
+                "zone_id",
+                "productivity_class",
+                "priority",
+                "point",
+                "depth_cm",
+                "sampling_purpose",
+                "composite",
+                "indicators",
+            ),
+            ("sample_id", "zone_id", "priority"),
+        ),
+    ),
 }
 
 
@@ -287,8 +312,10 @@ def _within_budget(
                 zone["geometry_omitted_reason"] = "result_budget"
         data, brief = out.get("data"), _BRIEF_KEYS.get(str(out.get("tool")))
         if brief and isinstance(data, dict) and isinstance(data.get(brief[0]), list):
-            if size() > limit:
-                key, kept = brief
+            key, stages = brief
+            for kept in stages:
+                if size() <= limit:
+                    break
                 data[key] = [
                     {name: item[name] for name in kept if name in item}
                     for item in data[key]
@@ -317,6 +344,23 @@ def for_model(result: dict[str, Any]) -> dict[str, Any]:
     ]
     cut = _within_budget(out, _MAX_RESULT_BYTES, drawn)
     return {**cut, "_sanitized": True, "_source": "governed_tool"}
+
+
+def within_answer_budget(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The results of one answer, the largest cut to the model's copy until they fit together.
+
+    A sampling plan is cut last: its card is where the positions are read.
+    """
+    sizes = [len(json.dumps(item, ensure_ascii=False).encode("utf-8")) for item in results]
+    out, total = list(results), sum(sizes)
+    for i in sorted(
+        range(len(out)), key=lambda i: (out[i].get("tool") == "plan_soil_sampling", -sizes[i])
+    ):
+        if total <= _MAX_ANSWER_BYTES:
+            break
+        out[i] = for_model(out[i])
+        total += len(json.dumps(out[i], ensure_ascii=False).encode("utf-8")) - sizes[i]
+    return out
 
 
 def sanitize_tool_result(result: dict[str, Any]) -> dict[str, Any]:

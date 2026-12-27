@@ -13,6 +13,28 @@ class GridGeometryError(ValueError):
     """A geographic grid cannot be used at the requested location."""
 
 
+def _known_field(evidence, requested_bbox):
+    """The stored outline of the field, inside the rectangle asked for; ``None`` if not known.
+
+    A rectangle is never the field: raster empties the cells outside the outline, so a whole
+    diamond-shaped field covers half of its rectangle.
+    """
+    from shapely.errors import GEOSException
+    from shapely.geometry import box, shape
+
+    profile = evidence.get("field_profile") if isinstance(evidence, dict) else None
+    outline = profile.get("geometry") if isinstance(profile, dict) else None
+    try:
+        field = shape(json.loads(outline) if isinstance(outline, str) else outline)
+        if field.geom_type not in ("Polygon", "MultiPolygon") or not field.is_valid:
+            return None
+        if requested_bbox is not None:
+            field = field.intersection(box(*requested_bbox))
+    except (AttributeError, KeyError, TypeError, ValueError, GEOSException):
+        return None
+    return field if field.area > 0 else None
+
+
 class ZoningGridGeometry:
     def __init__(self, grid, params, evidence, requested_bbox, boundary):
         from shapely.errors import GEOSException
@@ -115,7 +137,8 @@ class ZoningGridGeometry:
         if not footprint.is_valid or footprint.is_empty:
             raise GridGeometryError("invalid_ndvi_grid_extent")
         self.field_coverage = None
-        self.field_area = field.area if field is not None else None
+        # What the classified share is measured against; not the rectangle, not the footprint.
+        self.outline = field if boundary is not None else _known_field(evidence, requested_bbox)
         if field is not None:
             covered = footprint.intersection(field).area
             if not covered:
@@ -178,5 +201,7 @@ class ZoningGridGeometry:
         # Same local equirectangular approximation as the field area helper.
         lat = (self.bbox[1] + self.bbox[3]) / 2
         ha = geom.area * 111320 * 110574 * max(math.cos(math.radians(lat)), 0.01) / 10_000
-        share = geom.area / self.field_area if self.field_area else None
+        share = None
+        if self.outline is not None:
+            share = geom.intersection(self.outline).area / self.outline.area
         return json.loads(to_geojson(geom)), round(ha, 3), share

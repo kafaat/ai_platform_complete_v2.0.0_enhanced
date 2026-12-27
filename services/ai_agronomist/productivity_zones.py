@@ -308,10 +308,13 @@ def propose_productivity_zones(
                 *(
                     ["part_of_the_field_not_classified"]
                     if field_share is not None and field_share < 0.995
+                    else ["share_of_the_field_not_measured"]
+                    if field_share is None
                     else []
                 ),
                 *(["some_layers_left_out"] if clustered["layers_left_out"] else []),
                 *(["smoothing_merged_some_low_cells"] if moved_low else []),
+                *(["zones_not_smoothed"] if not clustered["spatially_smoothed"] else []),
                 *(
                     ["fewer_zones_than_requested"]
                     if explicit_zone_count is not None and clustered["k_effective"] < zone_count

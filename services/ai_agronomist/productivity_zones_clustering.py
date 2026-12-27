@@ -324,12 +324,19 @@ def _members(labels: list[list[int | None]], grid: NdviGrid) -> dict[int, list[f
 
 def _smoothed(labels: list[list[int | None]]) -> list[list[int | None]]:
     """The majority filter, without letting it erase a whole class (a strip one cell wide)."""
-    out = smooth_label_grid(labels)
-    left = {rank for row in out for rank in row if rank is not None}
-    return [
-        [old if old is not None and old not in left else new for old, new in zip(a, b, strict=True)]
-        for a, b in zip(labels, out, strict=True)
-    ]
+    smooth = smooth_label_grid(labels)
+    classes = {rank for row in labels for rank in row if rank is not None}
+    restored: set[int] = set()
+    while True:
+        out = [
+            [old if old in restored else new for old, new in zip(a, b, strict=True)]
+            for a, b in zip(labels, smooth, strict=True)
+        ]
+        # Giving one class its cells back can take the last cell of another.
+        lost = classes - {rank for row in out for rank in row if rank is not None}
+        if not lost:
+            return out
+        restored |= lost
 
 
 def _ranked_map(

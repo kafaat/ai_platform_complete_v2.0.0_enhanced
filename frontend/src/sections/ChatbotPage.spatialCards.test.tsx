@@ -65,7 +65,11 @@ describe('ChatbotPage — spatial proposal cards (F-U02)', () => {
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn(); // jsdom does not implement it
     api.get.mockResolvedValue({ data: {} });
-    api.post.mockResolvedValue({ data: { answer_ar: 'مقترحات للعرض', harness: { tool_calls: TOOL_CALLS } } });
+    // What the service sends: the results are in `tool_calls`; `harness` lists the calls without data.
+    api.post.mockResolvedValue({ data: {
+      answer_ar: 'مقترحات للعرض', tool_calls: TOOL_CALLS,
+      harness: { tool_calls: TOOL_CALLS.map(({ tool, outcome }) => ({ tool, outcome })) },
+    } });
   });
 
   it('renders the four cards from the tool results', async () => {

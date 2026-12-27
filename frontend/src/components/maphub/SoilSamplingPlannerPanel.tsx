@@ -54,7 +54,9 @@ export function SoilSamplingPlannerPanel({
   onReject,
   onContinueToVra,
 }: SoilSamplingPlannerPanelProps) {
-  if (!plan || !samplePoints.length) return null;
+  const unplaced = zonesWithoutPoints.length > 0
+    && <p className="text-xs text-amber-700">مناطق بلا نقاط عينات لأن حدودها لم تصل: {zonesWithoutPoints.join('، ')}</p>;
+  if (!plan || !samplePoints.length) return unplaced || null;
   return (
     <div className="rounded-2xl border border-sky-100 bg-white/95 p-3 shadow-xs" data-testid="soil-sampling-planner-panel">
       {(!onAccept || !onContinueToVra || !onReject) && <p role="status" className="mb-2 text-xs text-amber-700">بعض الإجراءات غير متاحة في هذا العرض؛ لم يُحفظ المقترح أو يُعتمد.</p>}
@@ -78,7 +80,7 @@ export function SoilSamplingPlannerPanel({
       </div>
 
       <div className="space-y-2">
-        {zonesWithoutPoints.length > 0 && <p className="text-xs text-amber-700">مناطق بلا نقاط عينات لأن حدودها لم تصل: {zonesWithoutPoints.join('، ')}</p>}
+        {unplaced}
         {samplePoints.map((p, i) => (
           <div key={p.sample_id ?? i} className="rounded-xl border border-slate-100 bg-slate-50 p-2" data-testid="soil-sample-point-card">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
