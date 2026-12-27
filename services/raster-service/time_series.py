@@ -18,6 +18,8 @@ from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime
 
+from shared.field_change_summary import mean_direction
+
 
 def validated_scene_stat(scene: dict, value_key: str = "mean") -> dict | None:
     """Validate one observation without interpreting the index's physical range.
@@ -117,13 +119,18 @@ def _month_index(month: str) -> int | None:
 _NONLINEAR_R2 = 0.5
 
 
-def linear_trend(composite: list[dict], value_key: str = "median") -> dict:
+def linear_trend(
+    composite: list[dict], value_key: str = "median", *, index: str | None = None
+) -> dict:
     """اتّجاه خطّي (least-squares) على محور زمنيّ حقيقيّ بالأشهر.
 
     المحور x هو رقم الشهر الفعليّ لا ترتيبه في القائمة: شهرٌ مفقود (غيوم كاملة) لا
     يُطوى، فلا يتضخّم الميل. ``slope`` بوحدة المؤشّر/شهر. يُعاد معه ما يلزم لقراءته
     بصدق: المدى الزمنيّ، الأشهر المفقودة، جذر متوسّط مربّع البواقي، R²، وجودة الملاءمة
     (``fit_quality``: linear | nonlinear | undetermined). وصفٌ لا تنبّؤ.
+
+    ``movement`` (rising | falling | stable) قياسٌ، و``direction`` حكمٌ يحتاج المؤشّر: ارتفاعُ
+    الملوحة تدهور، ولا حكم على NDWI. ومؤشّرٌ لم يُذكر أو لا يُعرف ⇒ ``context_dependent``.
     """
     pts: list[tuple[int, float, str]] = []
     for m in composite:
@@ -134,7 +141,7 @@ def linear_trend(composite: list[dict], value_key: str = "median") -> dict:
         pts.append((idx, float(v), m["month"]))
     n = len(pts)
     if n < 2:
-        return {"slope": None, "direction": "insufficient_data", "points": n}
+        return {"slope": None, "direction": "insufficient_data", "points": n, "index": index}
 
     x0 = pts[0][0]
     xs = [x - x0 for x, _, _ in pts]
@@ -145,7 +152,7 @@ def linear_trend(composite: list[dict], value_key: str = "median") -> dict:
     sxy = sum(x * y for x, y in zip(xs, ys, strict=True))
     denom = n * sxx - sx * sx
     if denom == 0:
-        return {"slope": None, "direction": "flat", "points": n}
+        return {"slope": None, "direction": "flat", "points": n, "index": index}
 
     slope = (n * sxy - sx * sy) / denom
     intercept = (sy - slope * sx) / n
@@ -161,17 +168,14 @@ def linear_trend(composite: list[dict], value_key: str = "median") -> dict:
     else:
         fit_quality = "linear"
 
-    if abs(slope) < 1e-4:
-        direction = "stable"
-    elif slope > 0:
-        direction = "improving"  # تحسّن (نموّ صحّي)
-    else:
-        direction = "declining"  # تدهور (إجهاد محتمل)
+    moved = 0 if abs(slope) < 1e-4 else math.copysign(1, slope)
     present = set(xs)
     return {
         "slope": round(slope, 6),
         "slope_unit": "index_per_month",
-        "direction": direction,
+        "movement": {0: "stable", 1: "rising", -1: "falling"}[moved],
+        "direction": mean_direction(moved, index) if moved else "stable",
+        "index": index,
         "points": n,
         "first": ys[0],
         "last": ys[-1],
@@ -221,6 +225,8 @@ def build_time_series(
     scene_list: list[dict],
     process_scene: Callable[[dict], float | None] | None = None,
     value_key: str = "mean",
+    *,
+    index: str | None = None,
 ) -> dict:
     """يبني تحليلاً زمنيّاً كاملاً من قائمة مشاهد STAC.
 
@@ -240,7 +246,7 @@ def build_time_series(
     return {
         "scenes_used": len(scene_stats),
         "monthly_composite": composite,
-        "trend": linear_trend(composite),
+        "trend": linear_trend(composite, index=index),
         "anomalies": detect_anomalies(composite),
         "note": "median شهري يخفّف الغيوم؛ الاتّجاه وصفي لا تنبّؤي",
     }
@@ -251,6 +257,8 @@ async def build_time_series_parallel(
     process_scene_async: Callable,
     max_concurrency: int = 4,
     value_key: str = "mean",
+    *,
+    index: str | None = None,
 ) -> dict:
     """يحسب مؤشّر كلّ مشهد بالتوازي (محدود) ثمّ يبني التحليل الزمني.
 
@@ -284,7 +292,7 @@ async def build_time_series_parallel(
         "scenes_failed": failed,
         "max_concurrency": max_concurrency,
         "monthly_composite": composite,
-        "trend": linear_trend(composite),
+        "trend": linear_trend(composite, index=index),
         "anomalies": detect_anomalies(composite),
         "note": "معالجة متوازية محدودة (semaphore)؛ median شهري يخفّف الغيوم",
     }
@@ -409,6 +417,7 @@ def build_common_mask_series(
     min_common_coverage: float = COMMON_MASK_MIN_COVERAGE,
     min_scene_coverage: float = COMMON_MASK_MIN_SCENE_COVERAGE,
     min_scenes: int = COMMON_MASK_MIN_SCENES,
+    index: str | None = None,
 ) -> dict:
     """سلسلة زمنيّة على القناع المشترك: متوسّط كلّ مشهد على تقاطع البكسلات الصالحة وحده.
 
@@ -462,7 +471,7 @@ def build_common_mask_series(
 
     composite = monthly_composite(scene_stats, value_key="mean")
     if sel["status"] == "ok":
-        trend = linear_trend(composite)
+        trend = linear_trend(composite, index=index)
         anomalies = detect_anomalies(composite)
     else:
         trend = _insufficient_trend(
@@ -533,6 +542,7 @@ def apply_common_mask(
         field_mask_basis=aligned["field_mask_basis"],
         grid=aligned.get("grid"),
         min_common_coverage=min_common_coverage,
+        index=(analysis.get("trend") or {}).get("index"),  # what the replaced trend was of
     )
     for p, entry in zip(points, res["common_mask"]["scenes"], strict=False):
         p["common_mask_mean"] = entry.get("common_mean")

@@ -5,6 +5,7 @@ motion. A missing month must not be folded away, and a single slope must carry i
 residuals so a non-linear curve is not read as a steady trend.
 """
 
+import pytest
 from time_series import linear_trend
 
 
@@ -35,7 +36,8 @@ def test_a_rise_then_fall_is_reported_nonlinear_not_just_a_slope():
 
 def test_a_steady_rise_is_linear_with_small_residuals():
     out = linear_trend(
-        _c(("2026-01", 0.30), ("2026-02", 0.32), ("2026-03", 0.34), ("2026-04", 0.36))
+        _c(("2026-01", 0.30), ("2026-02", 0.32), ("2026-03", 0.34), ("2026-04", 0.36)),
+        index="ndvi",
     )
     assert out["fit_quality"] == "linear" and out["r2"] == 1.0
     assert out["residual_rms"] == 0.0 and out["direction"] == "improving"
@@ -51,3 +53,26 @@ def test_too_few_points_and_bad_months_stay_honest():
     assert linear_trend(_c(("2026-01", 0.3)))["direction"] == "insufficient_data"
     assert linear_trend(_c(("bad", 0.3), ("2026-02", 0.4)))["direction"] == "insufficient_data"
     assert linear_trend(_c(("2026-01", 0.3), ("2026-02", 0.4)))["fit_quality"] == "undetermined"
+
+
+@pytest.mark.parametrize(
+    ("index", "first", "last", "movement", "direction"),
+    [
+        ("ndvi", 0.30, 0.60, "rising", "improving"),
+        ("ndvi", 0.60, 0.30, "falling", "declining"),
+        ("ndsi", 0.05, 0.40, "rising", "declining"),  # salinity: higher is worse
+        ("ndsi", 0.40, 0.05, "falling", "improving"),
+        ("msi", 0.60, 1.20, "rising", "declining"),  # water stress
+        ("ndwi", -0.40, -0.78, "falling", "context_dependent"),  # a canopy closing
+        ("ndti", 0.10, 0.30, "rising", "context_dependent"),
+        ("ndvi", 0.30, 0.30, "stable", "stable"),
+        ("ndwi", 0.30, 0.30, "stable", "stable"),
+        ("ndvi", 0.30, 0.30005, "stable", "stable"),  # less than any image can tell
+        (None, 0.30, 0.60, "rising", "context_dependent"),  # nobody said what the figures are of
+        ("no_such_index", 0.30, 0.60, "rising", "context_dependent"),
+    ],
+)
+def test_better_or_worse_is_the_indexs_to_say(index, first, last, movement, direction):
+    out = linear_trend(_c(("2026-01", first), ("2026-02", last)), index=index)
+    assert (out["movement"], out["direction"], out["index"]) == (movement, direction, index)
+    assert out["slope"] == pytest.approx(last - first)
