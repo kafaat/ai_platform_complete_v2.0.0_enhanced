@@ -606,14 +606,29 @@ def require_authoritative_response(
     """Bind a persisted command proof to its authenticated caller and request."""
     from fastapi import HTTPException
 
-    if not (
+    proven = (
         isinstance(result, dict)
         and result.get("authoritative") is True
         and result.get("persisted") is True
         and result.get("tenant_id") == tenant_id
-        and all(result.get(key) == value for key, value in expected.items())
         and all(bool(result.get(key)) for key in required)
+    )
+    differing = {
+        key for key, value in expected.items() if not (proven and result.get(key) == value)
+    }
+    if (
+        proven
+        and differing == {"requested_by"}
+        and result.get("requested_by")
+        and result.get("replay") is True
     ):
+        # The service says it stored this very request before, for a colleague: asking again
+        # will not change it, which is what a 503 would invite. A new record that names
+        # somebody else is a wrong record.
+        raise HTTPException(
+            status_code=409, detail=f"this {proof_name} was already made by another user"
+        )
+    if not proven or differing:
         raise HTTPException(
             status_code=503,
             detail=f"decision-service did not prove an authoritative {proof_name}",

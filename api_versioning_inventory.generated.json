@@ -10505,7 +10505,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 46,
+    "line": 54,
     "method": "POST",
     "path": "/v1/streams",
     "handler": "create_stream",
@@ -10514,7 +10514,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 101,
+    "line": 125,
     "method": "DELETE",
     "path": "/v1/streams/{stream_id}",
     "handler": "stop_stream",
@@ -10523,7 +10523,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 127,
+    "line": 156,
     "method": "GET",
     "path": "/v1/streams/{stream_id}",
     "handler": "get_stream",
@@ -10532,7 +10532,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 150,
+    "line": 179,
     "method": "GET",
     "path": "/v1/streams",
     "handler": "list_streams",
@@ -10541,7 +10541,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 176,
+    "line": 206,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/snapshot",
     "handler": "snapshot",
@@ -10550,7 +10550,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 194,
+    "line": 224,
     "method": "GET",
     "path": "/v1/streams/{stream_id}/snapshot",
     "handler": "snapshot_zlm",
@@ -10559,7 +10559,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 217,
+    "line": 247,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/record/start",
     "handler": "record_start",
@@ -10568,7 +10568,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 237,
+    "line": 267,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/record/stop",
     "handler": "record_stop",

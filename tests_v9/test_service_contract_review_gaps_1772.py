@@ -64,6 +64,49 @@ def _require(client, result):
     )
 
 
+def _request(client, result):
+    client.require_authoritative_response(
+        result,
+        tenant_id=_TENANT,
+        required=("receipt_id",),
+        proof_name="execution request",
+        command_id="cmd-1",
+        requested_by="user-b",
+    )
+
+
+def test_a_colleagues_earlier_request_is_a_conflict_not_an_outage(client):
+    """The record is proven and is this very request; only its author is another person."""
+    _request(client, _proof(requested_by="user-b"))
+    with pytest.raises(HTTPException) as exc:
+        _request(client, _proof(requested_by="user-a", replay=True))
+    assert exc.value.status_code == 409
+    assert "another user" in exc.value.detail
+    assert "user-a" not in exc.value.detail
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"requested_by": None},
+        {"requested_by": ""},
+        {"requested_by": "user-a", "replay": False},
+        {"requested_by": "user-a", "replay": None},
+        {"requested_by": "user-a", "replay": 1},
+        {"requested_by": "user-a", "command_id": "cmd-2"},
+        {"requested_by": "user-a", "tenant_id": "someone-else"},
+        {"requested_by": "user-a", "persisted": False},
+        {"requested_by": "user-a", "authoritative": 1},
+        {"requested_by": "user-a", "receipt_id": ""},
+        {"requested_by": "user-b", "command_id": "cmd-2"},
+    ],
+)
+def test_anything_else_unproven_stays_an_outage(client, overrides):
+    with pytest.raises(HTTPException) as exc:
+        _request(client, _proof(**{"replay": True} | overrides))
+    assert exc.value.status_code == 503
+
+
 def test_a_complete_proof_is_accepted(client):
     _require(client, _proof())
 
