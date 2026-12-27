@@ -67,6 +67,7 @@ class TestPassThrough:
             pesticide_phi_satisfied=True,
             has_governing_data=True,
             soil_ec_ds_m=3.0,
+            soil_ec_method="saturated_paste",
             crop_salinity_threshold_ds_m=6.0,
             zone_factor_calibrated=True,
         )

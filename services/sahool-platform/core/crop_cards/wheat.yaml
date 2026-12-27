@@ -130,3 +130,10 @@ phenology:
         p_fraction: 0.30
         k_fraction: 0.05
         source: "Waldren & Flowerday 1979, Agron. J. 71(3):391–397; P uptake continues into grain fill, K essentially complete, approximate"
+
+# Published advisory interval, not a local prescription.
+establishment:
+  sowing_depth_mm: { min: 20, max: 40 }
+  source: "https://cdn.csu.edu.au/__data/assets/pdf_file/0020/4310651/Chapter8_PratleyStanton.pdf#page=22"
+  scope: "متوسّط أعماق البذر في كتاب أستراليّ (الجدول 8.8)؛ وقد تختلف حدود الصنف، والأصناف القصيرة الغِمد أضحل."
+  calibration_status: reference_only

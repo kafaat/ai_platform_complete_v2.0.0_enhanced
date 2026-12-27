@@ -5260,7 +5260,7 @@
       },
       {
         "capability_id": "SOIL-003",
-        "score": 9,
+        "score": 10,
         "signals": [
           "content:lab result",
           "content:laboratory"
@@ -6855,6 +6855,28 @@
         "signals": [
           "content:field capacity",
           "content:wilting point"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "shared/precision_agriculture/sowing_depth_zones.py",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "FM-003",
+        "score": 9,
+        "signals": [
+          "content:field boundary",
+          "content:field geometry"
+        ]
+      },
+      {
+        "capability_id": "PA-001",
+        "score": 8,
+        "signals": [
+          "content:management zone",
+          "content:Management zones"
         ]
       }
     ]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -208,3 +210,31 @@ def mock_market_data() -> dict:
     FIX: كانت مفقودة ⇒ اختبارات Market MCP تُخطئ بـ'fixture not found'.
     """
     return {"crop": "wheat", "market": "sanaa"}
+
+
+# ── Tests that report instead of asserting ───────────────────────────────
+def _judged(test):
+    """Fail a test whose returned report holds a "✗".
+
+    ~150 tests here return a list of ("✓" | "✗", message) for their own runner (``run_all``).
+    Pytest ignores a returned value, so under pytest, and so in CI, none of them could fail.
+    """
+
+    @functools.wraps(test)
+    def run(*args, **kwargs):
+        report = test(*args, **kwargs)
+        if isinstance(report, list):
+            failed = [line[1] for line in report if isinstance(line, tuple) and line[0] == "✗"]
+            assert not failed, "\n".join(map(str, failed))
+
+    return run
+
+
+@pytest.fixture(autouse=True)
+def _judge_the_report(request):
+    """Not a hook: a hook here takes every command that loads this file out of the count of
+    ``test_service_local_tests_are_wired``, and rightly, since one could deselect tests. This can
+    only turn a passing test into a failing one."""
+    node = request.node
+    if request.cls is None and not inspect.iscoroutinefunction(node.obj):
+        node.obj = _judged(node.obj)

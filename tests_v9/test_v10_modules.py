@@ -268,10 +268,11 @@ def test_yield_heuristics():
     # Unknown crop → graceful
     unknown = LifecycleFeatures(field_id="fld", crop="zucchini_xenoplasm")
     est_u = estimate_yield(unknown)
-    if est_u.estimated_yield_kg_ha == 0 and "غير معروف" in est_u.rationale_ar:
-        results.append(("✓", "unknown crop → graceful zero"))
+    # No number at all: a zero would read as a measured harvest of nothing.
+    if est_u.estimated_yield_kg_ha is None and "غير معروف" in est_u.rationale_ar:
+        results.append(("✓", "unknown crop → no estimate"))
     else:
-        results.append(("✗", "unknown crop should return zero"))
+        results.append(("✗", f"unknown crop must have no estimate: {est_u}"))
 
     # Build features from events
     events = [

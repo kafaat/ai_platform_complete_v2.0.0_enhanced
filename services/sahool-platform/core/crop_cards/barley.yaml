@@ -78,3 +78,10 @@ phenology:
       day_end: 120
       kc: 0.25
       key_action_ar: "تقليل الريّ قبل الحصاد"
+
+# Published advisory interval, not a local prescription.
+establishment:
+  sowing_depth_mm: { min: 20, max: 30 }
+  source: "https://www.gga.org.au/wp-content/uploads/2022/05/GRDC_RetainingSeed2112_4pp_v04-1.pdf"
+  scope: "إرشاد أستراليّ (GRDC)؛ غِمد البادرة في الشعير أقصر منه في القمح."
+  calibration_status: reference_only

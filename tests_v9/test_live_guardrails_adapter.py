@@ -180,15 +180,32 @@ def test_adapter_never_raises(monkeypatch):
 # ── التكامل end-to-end عبر run_field_intelligence ──
 
 
-def test_e2e_approved_makes_executable(monkeypatch):
-    """(أ) قرار ملوحة + guardrails allowed ⇒ governance approved ⇒ executable True."""
+@pytest.mark.parametrize("reviewed", [True, False])
+def test_e2e_approved_makes_executable_only_without_a_required_review(monkeypatch, reviewed):
+    """(أ) guardrails allowed ⇒ approved ⇒ executable، إلّا قرارَ الملوحة: لا ريّ غسيلٍ بلا إنسان.
+
+    قرار المالك (ADR-0062): الملوحة وحدها لا تُفعّل ريّاً ولا غسيلاً، ولو أقرّت الحَوكمة وفُتح
+    مفتاح التنفيذ المباشر.
+    """
     from core import field_intelligence_adapters as fia
+    from core import field_intelligence_coordinator as coordinator
     from core.field_intelligence_coordinator import run_field_intelligence
 
     monkeypatch.setattr(fia, "AGENT_TOKEN", "svc-token")
     monkeypatch.setattr(fia, "_post_json", lambda *a, **k: {"allowed": True, "overall_risk": "LOW"})
     # DECISION-CENTER-UNIFY-01: escape flag to test the legacy guardrails->executable gate.
     monkeypatch.setenv("FIELD_INTELLIGENCE_DIRECT_EXECUTABLE_ENABLED", "1")
+
+    if not reviewed:  # قرارٌ لا يطلب مراجعة: البوّابة نفسها
+        monkeypatch.setattr(
+            coordinator,
+            "_derive_policy",
+            lambda *a, **k: {
+                "actionable": True,
+                "action_type": "harvest",
+                "recommendations_ar": [],
+            },
+        )
 
     req, soil_fn, sensing_fn = _salinity_field_request()
 
@@ -200,8 +217,8 @@ def test_e2e_approved_makes_executable(monkeypatch):
     )
     assert result.policy_decision.get("actionable") is True
     assert result.governance.get("status") == "approved"
-    assert result.executable is True
-    assert result.dispatch_block_reason is None
+    assert result.executable is (not reviewed)
+    assert result.dispatch_block_reason == ("human_review_required" if reviewed else None)
 
 
 def test_e2e_blocked_stays_advisory(monkeypatch):

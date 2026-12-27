@@ -287,6 +287,7 @@ def grid_from_cog(
                     "geometry_revision": revision,
                     "rows": rows,
                     "cols": cols,
+                    **({"camera": "drone"} if drone_quality.is_drone(layer) else {}),
                 }
             if src.nodata is not None:
                 arr = np.where(arr == src.nodata, np.nan, arr)
@@ -769,7 +770,7 @@ def field_change_refusal(
         if error:
             reasons.append(error)
     if not reasons:
-        return None, identities[0].model_dump(mode="json")
+        return None, identities[0].model_dump(mode="json", exclude_none=True)
     return {
         "date_a": grid_a.get("date", date_a),
         "date_b": grid_b.get("date", date_b),
@@ -778,6 +779,6 @@ def field_change_refusal(
         "status": "not_assessable",
         "reason_codes": reasons,
         "quality_failed_dates": quality_failed,
-        "note": "شبكتا التاريخين غير قابلتين للمقارنة (محاذاة مكانيّة/نسخة هندسة غير مُثبَتة "
-        "أو بوّابة جودة مرفوضة) — لا تغيّر مُفبرَك",
+        "note": "شبكتا التاريخين غير قابلتين للمقارنة (محاذاة مكانيّة/نسخة هندسة غير مُثبَتة، "
+        "أو بوّابة جودة مرفوضة، أو صورة درون مقابل صورة قمر) — لا تغيّر مُفبرَك",
     }, None

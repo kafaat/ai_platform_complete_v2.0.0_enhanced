@@ -24,6 +24,10 @@ import logging
 import os
 from datetime import UTC, date, datetime
 
+from core.salinity_policy import critical_beside, critical_ece_ar, ece_label, surface_evidence_ar
+
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 from .boundary_confidence import CONFIDENCE_REVIEW_THRESHOLD
 from .canonical_boundary import canonical_boundary
 from .canonical_spectral_state import resolve_canonical_spectral_state
@@ -88,8 +92,8 @@ def _derive_alerts_from_state(state: dict) -> list[dict]:
                 "severity": "critical",
                 "title_ar": "ملوحة تربة حرجة",
                 "message_ar": (
-                    "الحالة القانونيّة الموحّدة تُظهر ملوحة تربة حرجة — غسيل وتحسين "
-                    "الصرف عاجلاً، وتجنّب الريّ المالح."
+                    "الحالة القانونيّة الموحّدة تُظهر ملوحة تربة حرجة — راجع مختصّاً وتجنّب "
+                    f"الريّ المالح. {LEACHING_CHECKS_AR}."
                 ),
                 "source": "canonical_field_state",
             }
@@ -99,22 +103,32 @@ def _derive_alerts_from_state(state: dict) -> list[dict]:
     if (
         truths.get("salinity_class") != "critical"
         and isinstance(_soil_lab, dict)
-        and _soil_lab.get("ece_unknown_prior_critical")
+        and _soil_lab.get("critical_ece")
     ):
-        # Same rule as the escalation: a critical prior ECe is not dropped because it is old or
-        # because a newer EC was measured on another extract.
+        # Same rule as the escalation: a critical ECe is not dropped because it lies below the
+        # surface, because it is old or because a newer EC was measured on another extract.
         alerts.append(
             {
                 "alert_type": "salinity_critical",
                 "severity": "critical",
-                "title_ar": "ملوحة تربة حرجة (آخر ECe)",
-                "message_ar": (
-                    "آخر ECe معتمَد كان حرجاً ولا قياسَ ECe حاليّاً بعده — خذ عيّنةً جديدة وقِسها "
-                    "بالعجينة المشبعة؛ حتى ذلك عامِل الملوحة كحرجة."
-                ),
+                "title_ar": "ملوحة تربة حرجة خارج قياس السطح الحاليّ",
+                "message_ar": critical_ece_ar(_soil_lab["critical_ece"]),
                 "source": "canonical_field_state",
             }
         )
+
+    if isinstance(_soil_lab, dict):
+        asked = surface_evidence_ar(_soil_lab.get("surface_status"), _soil_lab.get("ece_layers"))
+        if asked:
+            alerts.append(
+                {
+                    "alert_type": "salinity_evidence_incomplete",
+                    "severity": "warning",
+                    "title_ar": "أدلّة ملوحة التربة ناقصة",
+                    "message_ar": asked,
+                    "source": "canonical_field_state",
+                }
+            )
 
     if state.get("execution_mode") in ("blocked", "human_review"):
         alerts.append(
@@ -191,8 +205,8 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
         msi_date = None
     # آخر تحليل تربة معتمَد يعطي نضارة التربة العامّة (sampled_on). W1-03: المخزن القانونيّ
     # soil_lab_results أوّلاً، وsoil_lab_tests القديم احتياطاً موسوماً — عبر lab_store وحده.
-    # EC (ECe) is read per analyte with the rule every salinity reader shares
-    # (soil_ece_evidence = latest_approved_soil_analyte(ec_dsm)): a newer sample with no EC
+    # EC (ECe) is read per analyte and per depth with the rule every salinity reader shares
+    # (soil_ece_evidence): the surface's own current ECe, else unknown; a newer sample with no EC
     # (pH-only, texture-only, ...) neither hides an older ECe nor refreshes salinity age.
     from api.lab_store import latest_approved_soil_analysis, soil_ece_evidence
 
@@ -202,9 +216,6 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
     ece = ece_evidence["ece"]
     other_extract = ece_evidence["newer_other_extract"]
     prior_ece = ece_evidence["prior_ece"]
-    if ece and not _ece_in_time(ece["sampled_on"], date.today()):
-        # Past the age every salinity decision allows it is no current ECe, whatever it says.
-        ece, prior_ece = None, ece
     soil_ec = ece["value"] if ece else None
     # R-DX02: weather age counts from the older of the fetch and the reading's own observation
     # instant (``data_json.observed_at_epoch``, written by ``WeatherAutomation.refresh_all``).
@@ -255,20 +266,16 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
         # Salinity age comes from the ECe's own sample, never from a newer sample without EC.
         "soil_ec_sampled_on": ece["sampled_on"] if ece else None,
         "soil_ec_other_extract": _other_extract_label(other_extract),
-        # The newest ECe when it is not the current one (behind a newer non-ECe extract, or too
-        # old): the salinity class is unknown, but a critical one still escalates
-        # (_ece_unknown_prior_critical).
+        # The surface's newest ECe when it is not the current one (behind a newer non-ECe
+        # extract, or too old): the salinity class is unknown.
         "soil_ec_prior_ece": _prior_ece_label(prior_ece),
+        # The critical ECe of any depth that no later one answers; it escalates
+        # (_critical_ece_not_in_class).
+        "soil_ec_critical": ece_label(ece_evidence["critical_ece"]),
+        "soil_ec_surface_status": ece_evidence["surface_status"],
+        "soil_ec_layers": [ece_label(r) for r in ece_evidence["layers"]],
         "soil_sampled_on_source": soil.get("sampled_on_source") if soil else None,
     }
-
-
-def _ece_in_time(sampled_on, today: date) -> bool:
-    """The age limit of ``core.salinity_policy``, by the day the sample was collected."""
-    from core.salinity_policy import MAX_AGE_DAYS
-
-    age = _days_since(sampled_on, today)
-    return age is not None and age < MAX_AGE_DAYS
 
 
 def _other_extract_label(reading) -> dict | None:
@@ -297,16 +304,13 @@ def _prior_ece_label(reading) -> dict | None:
     }
 
 
-def _escalate_unknown_ece_prior_critical(state: dict, fresh: dict) -> None:
-    """Escalate auto -> human_review when ``_ece_unknown_prior_critical`` (in place)."""
-    if _ece_unknown_prior_critical(fresh) and state.get("execution_mode") == "auto":
+def _escalate_critical_ece_not_in_class(state: dict, fresh: dict) -> None:
+    """Escalate auto -> human_review when ``_critical_ece_not_in_class`` (in place)."""
+    if _critical_ece_not_in_class(fresh) and state.get("execution_mode") == "auto":
         state["execution_mode"] = "human_review"
         if state.get("validity") == "valid":
             state["validity"] = "degraded"
-        state.setdefault("reasons_ar", []).append(
-            "آخر ECe معتمَد كان حرجاً ولا قياسَ ECe حاليّاً بعده (تجاوز القديمُ مدّته، أو الأحدثُ "
-            "ليس مستخلص عجينة مشبعة) — الملوحة مجهولة ولا تُسقَط: تتطلّب مراجعة بشريّة."
-        )
+        state.setdefault("reasons_ar", []).append(critical_ece_ar(fresh["soil_ec_critical"]))
 
 
 #: Weather quality declarations that withhold automatic execution (the owner's
@@ -331,11 +335,10 @@ def _escalate_weather_quality_not_validated(state: dict, fresh: dict) -> None:
     )
 
 
-def _ece_unknown_prior_critical(fresh: dict) -> bool:
-    """The current ECe is unknown because the newest EC is not an ECe or the ECe is too old, and
-    that last ECe was critical. Salinity>Vigor must not fail open: escalate as if critical."""
-    prior = fresh.get("soil_ec_prior_ece") or {}
-    return fresh.get("soil_ec") is None and bool(prior.get("critical"))
+def _critical_ece_not_in_class(fresh: dict) -> dict | None:
+    """The critical ECe the surface's own class does not show: below it, elsewhere in the field,
+    past its age or behind another extract. Salinity>Vigor must not fail open."""
+    return critical_beside(fresh.get("soil_ec"), fresh.get("soil_ec_critical"))
 
 
 async def _et0_from_weather_payload(
@@ -867,7 +870,7 @@ async def recompute_field_state(
     )
     state = resolve_field_state(field_id, **inputs).to_dict()
     state["inputs"] = inputs  # شفافيّة التدقيق: المصادر التي دخلت القرار
-    # Stage D: قيمة NDVI الحقيقيّة (من Sentinel عبر raster، مزوّدون مجّانيّون) —
+    # Stage D: قيمة NDVI الحقيقيّة (صورة معتمَدة عبر raster: قمر أو درون) —
     # معلوماتيّة لا تُغيّر صلاحيّة القرار (تغيير عتبات أغرونوميّة يحتاج تحقّقاً
     # ميدانيّاً). صدق: لا قيمة محسوبة ⇒ available=false لا رقم مُلفَّق.
     _ndvi = fresh.get("ndvi_mean")
@@ -875,7 +878,7 @@ async def recompute_field_state(
         "available": _ndvi is not None,
         "ndvi_mean": _ndvi,
         "ndvi_date": fresh["ndvi_date"].isoformat() if fresh.get("ndvi_date") else None,
-        "source": "sentinel-2 (raster-service)" if _ndvi is not None else None,
+        "source": "raster-service (satellite or drone)" if _ndvi is not None else None,
     }
     # W1-03: أيّ مخزن مختبريّ غذّى نضارة التربة وEC (soil_lab_results أو القديم الموسوم).
     state["soil_lab"] = {
@@ -892,7 +895,14 @@ async def recompute_field_state(
         "ec_other_extract": fresh.get("soil_ec_other_extract"),
         # The ECe behind that extract (not current; a critical one still escalates).
         "ec_prior_ece": fresh.get("soil_ec_prior_ece"),
-        "ece_unknown_prior_critical": _ece_unknown_prior_critical(fresh),
+        "ece_unknown_prior_critical": fresh.get("soil_ec") is None
+        and _critical_ece_not_in_class(fresh) is not None,
+        # The four answers are kept apart: the surface above (``ec_dsm``), why it is missing, the
+        # critical one of any depth, and what each depth was measured at. The root zone needs the
+        # crop's rooting depth: ``canonical_root_zone_profile``.
+        "surface_status": fresh.get("soil_ec_surface_status", "missing"),
+        "critical_ece": _critical_ece_not_in_class(fresh),
+        "ece_layers": fresh.get("soil_ec_layers") or [],
         "sampled_on_source": fresh.get("soil_sampled_on_source"),
     }
 
@@ -1051,10 +1061,10 @@ async def recompute_field_state(
                 "NDVI) — تتطلّب مراجعة بشريّة."
             )
 
-    # W1-03: no current ECe (the newest EC is not one, or it is too old) and the last ECe was
-    # critical. Not fed to the engine as current, but Salinity>Vigor must not fail open: the
-    # same escalation as a critical class, whether or not the agronomic core ran.
-    _escalate_unknown_ece_prior_critical(state, fresh)
+    # W1-03: a critical ECe the surface's class does not show (below it, too old, or behind
+    # another extract). Not fed to the engine as the surface's, but Salinity>Vigor must not fail
+    # open: the same escalation as a critical class, whether or not the agronomic core ran.
+    _escalate_critical_ece_not_in_class(state, fresh)
 
     # R-DX02: a weather reading its owner declared degraded/insufficient is not auto-grade.
     _escalate_weather_quality_not_validated(state, fresh)
@@ -1232,7 +1242,15 @@ async def recompute_field_state(
         json.dumps(state.get("reasons_ar", [])),
         json.dumps(state.get("conflicts", [])),
         json.dumps(state.get("freshness_warnings", [])),
-        json.dumps(inputs),
+        # With the NDVI it was computed from: ``ImageryAutomation`` finds a state whose value was
+        # withdrawn or replaced since. As text, exactly the number that was read.
+        json.dumps(
+            inputs
+            | {
+                "ndvi_mean": None if _ndvi is None else str(_ndvi),
+                "ndvi_date": state["remote_sensing"]["ndvi_date"],
+            }
+        ),
         json.dumps(state.get("agronomic")),  # الحقائق الزراعيّة (NULL إن لا إشارات)
         *version_args,
     )

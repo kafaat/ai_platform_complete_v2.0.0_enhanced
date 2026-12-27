@@ -396,8 +396,19 @@ async def rebuild_snapshot_in_transaction(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         f"soil-profile:{tenant_id}:{field_id}",
     )
+    # Laboratory readings have a page of their own: a sensor's rows of a few months filled the
+    # one page and an older laboratory reading, a critical salinity too, left the profile.
     rows = await conn.fetch(
         """
+        WITH page AS (
+            (SELECT * FROM soil_observations
+             WHERE tenant_id=$1::uuid AND field_id=$2 AND source_type='laboratory'
+             ORDER BY observed_at DESC, received_at DESC LIMIT 5000)
+            UNION ALL
+            (SELECT * FROM soil_observations
+             WHERE tenant_id=$1::uuid AND field_id=$2 AND source_type<>'laboratory'
+             ORDER BY observed_at DESC, received_at DESC LIMIT 5000)
+        )
         SELECT o.observation_id, o.contract_version, o.tenant_id::text, o.field_id, o.zone_id,
                o.property, o.value_json::text AS value_json, o.unit, o.depth_from_cm, o.depth_to_cm,
                o.observed_at, o.received_at, o.source_type, o.source_id, o.procedure_id,
@@ -405,12 +416,10 @@ async def rebuild_snapshot_in_transaction(
                o.idempotency_key, o.provenance::text AS provenance,
                (s.replacement_observation_id IS NOT NULL) AS is_superseded,
                s.replacement_observation_id AS superseded_by_observation_id
-        FROM soil_observations o
+        FROM page o
         LEFT JOIN soil_observation_supersessions s
           ON s.tenant_id=o.tenant_id AND s.superseded_observation_id=o.observation_id
-        WHERE o.tenant_id=$1::uuid AND o.field_id=$2
         ORDER BY o.observed_at DESC, o.received_at DESC
-        LIMIT 5000
         """,
         tenant_id,
         field_id,

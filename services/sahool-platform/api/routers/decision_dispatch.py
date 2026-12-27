@@ -35,7 +35,7 @@ from core.dispatch_notification import build_dispatch_notification, normalize_ch
 from core.execution_ledger_entry import build_ledger_entry, normalize_outcome
 from core.guardrails import check_guardrails
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, TypeAdapter, field_validator
+from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, field_validator
 
 from api import farm_scope
 from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
@@ -54,6 +54,7 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.soil_hydraulic_client import read_reclamation_context
+from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -206,7 +207,7 @@ async def unified_decision_endpoint(
     return out
 
 
-class DispatchEvaluateRequest(BaseModel):
+class DispatchEvaluateRequest(FiniteNumericInput):
     """مدخلات معاينة قرار التوزيع: التوصية + سياق الحواجز (كلّه اختياريّ بحدود آمنة)."""
 
     recommendation_id: str
@@ -217,8 +218,9 @@ class DispatchEvaluateRequest(BaseModel):
     # سياق الحواجز (يُمرَّر إلى check_guardrails كما هو):
     pesticide_phi_satisfied: bool | None = None
     has_governing_data: bool = True
-    soil_ec_ds_m: float | None = None
+    soil_ec_ds_m: FiniteFloat | None = None
     crop_salinity_threshold_ds_m: float | None = None
+    soil_ec_method: str | None = None  # مستخلص soil_ec_ds_m؛ العتبة ECe (saturated_paste)
     deficit_salinity_risk: str | None = None
     zone_factor_calibrated: bool = False
 
@@ -243,6 +245,7 @@ def evaluate_dispatch_endpoint(
         has_governing_data=req.has_governing_data,
         soil_ec_ds_m=req.soil_ec_ds_m,
         crop_salinity_threshold_ds_m=req.crop_salinity_threshold_ds_m,
+        soil_ec_method=req.soil_ec_method,
         deficit_salinity_risk=req.deficit_salinity_risk,
         zone_factor_calibrated=req.zone_factor_calibrated,
     )
@@ -305,6 +308,7 @@ async def execute_dispatch_endpoint(
         has_governing_data=req.has_governing_data,
         soil_ec_ds_m=req.soil_ec_ds_m,
         crop_salinity_threshold_ds_m=req.crop_salinity_threshold_ds_m,
+        soil_ec_method=req.soil_ec_method,
         deficit_salinity_risk=req.deficit_salinity_risk,
         zone_factor_calibrated=req.zone_factor_calibrated,
     )

@@ -1409,6 +1409,31 @@ async def test_historical_anchor_without_revision_is_not_retroactively_verified(
         assert result[LEDGER_DAY].unread and result[LEDGER_DAY].why is None
 
 
+async def test_a_day_whose_start_went_says_when_the_water_could_not_be_read(monkeypatch):
+    async with _Measured() as live:
+        row = {
+            "ledger_date": LEDGER_DAY,
+            "decision": "auto:calibrated_sensor_anchor_withdrawn:57.0:irrigation_after_reading",
+        }
+        assert _module().measured_start(row) is None
+
+        async def reconcile(conn):
+            return await _module().withdrawn_anchors(
+                conn, tenant_id=live.tenant, field_id=live.field, ledger_tz=TZ, rows=[row]
+            )
+
+        assert (await live.as_app(reconcile))[LEDGER_DAY] == (None, False, False)
+        # The table of the farm's own irrigation is gone; the other two still answer.
+        sql = _module().YESTERDAY_FARM_IRRIGATION_SQL
+        assert "farm_operation_ledger" in sql
+        monkeypatch.setattr(
+            _module(),
+            "YESTERDAY_FARM_IRRIGATION_SQL",
+            sql.replace("farm_operation_ledger", "farm_operation_ledger_gone"),
+        )
+        assert (await live.as_app(reconcile))[LEDGER_DAY] == (None, False, True)
+
+
 async def test_failed_historical_water_owner_read_is_not_a_verified_anchor(monkeypatch):
     """... and does not keep the anchor of the next day from being looked at."""
     async with _Measured() as live:

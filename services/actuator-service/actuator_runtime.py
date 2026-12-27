@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -609,6 +610,7 @@ _WATER_REFUSAL_REASONS = (
     "water_source_binding_unresolved",
     "water_source_assignment_changes_in_horizon",
     "water_salinity_gate_blocked",
+    "soil_salinity_review_required",
     "water_quality_evidence_required",
     "water_quality_sample_required",
     "automatic_run_evidence_changed",
@@ -2562,6 +2564,23 @@ class _Reading(NamedTuple):
     closing: frozenset[str] = frozenset()
 
 
+_SALINITY_WORD = re.compile(
+    r"(soil|bulk)?ec[eaw]?(soil|water|sensor|probe|meter|value|ms)?|tds(meter|sensor)?"
+    r"|cond|.*conductivit.*|sal(t|in).*"
+)
+_SALINITY_AR = ("ملوح", "أملاح", "املاح", "موصلي")
+
+
+def _measures_salinity(sensor_type: str) -> bool:
+    # The name is the installer's own: soil_ec, soilEC, SoilECSensor, EC5, ملوحة_التربة.
+    name = str(sensor_type)
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z]{2})(?=[A-Z][a-z])", " ", name)
+    # Whole as well as split: SALTsensor splits into "SAL Tsensor".
+    return any(word in name for word in _SALINITY_AR) or any(
+        _SALINITY_WORD.fullmatch(word) for word in re.split(r"[^a-z]+", f"{words} {name}".lower())
+    )
+
+
 async def evaluate_rules(
     sensor_type: str,
     value: float,
@@ -2623,6 +2642,13 @@ async def evaluate_rules(
         # An OPEN to a device that this same reading closes is then not sent.
         closes = [row for row in rows if is_safe_direction(row["action_command"])]
         openings = [row for row in rows if not is_safe_direction(row["action_command"])]
+        if openings and _measures_salinity(sensor_type):
+            # Leaching needs drainage, the water's own quality, sodium and the water balance: a
+            # person decides it (owner, 2026-12-26). A rule may close on salinity, never open.
+            logger.warning(
+                "a salinity reading of %s opens nothing: %d rule(s) held", field_id, len(openings)
+            )
+            openings = []
         if openings_of is not None:
             return await _run_rules(
                 openings, sensor_type, value, tenant_id, field_id, reading=reading

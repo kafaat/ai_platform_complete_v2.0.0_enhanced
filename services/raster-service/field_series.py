@@ -123,8 +123,12 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
 
 
 def approved(points: list[dict]) -> list[dict]:
-    """What a trend or an anomaly may be drawn from; the others are only shown."""
-    return [p for p in points if p.get("quality_gate_passed") is not False]
+    """What a trend or an anomaly may be drawn from; the others are only shown. A drone's camera
+    and a satellite's give different figures for the same crop, so between them the field would
+    seem to change (ADR-0061)."""
+    return [
+        p for p in points if p.get("quality_gate_passed") is not False and not p.get("drone_image")
+    ]
 
 
 def why_unavailable(real: dict | None) -> str:

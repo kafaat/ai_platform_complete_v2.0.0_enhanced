@@ -19,6 +19,7 @@ from __future__ import annotations
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
+from pydantic import FiniteFloat
 
 from api.decision_engine import decide_for_location
 from api.decision_explainer import explain_decision
@@ -34,12 +35,15 @@ def decision_for_location_endpoint(
     lon: float | None = None,
     elevation_m: float | None = None,
     soil_ph: float | None = None,
-    soil_ec_dsm: float | None = None,
+    soil_ec_dsm: FiniteFloat | None = None,
     area_ha: float | None = None,
+    soil_ec_method: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     """قرار زراعي متكامل: موقع → إقليم → محاصيل → مخاطر → دليل → خطوات."""
-    return decide_for_location(location, lat, lon, elevation_m, soil_ph, soil_ec_dsm, area_ha)
+    return decide_for_location(
+        location, lat, lon, elevation_m, soil_ph, soil_ec_dsm, area_ha, soil_ec_method
+    )
 
 
 @router.get("/api/v1/decision/explain")
@@ -49,8 +53,9 @@ def decision_explain_endpoint(
     lon: float | None = None,
     elevation_m: float | None = None,
     soil_ph: float | None = None,
-    soil_ec_dsm: float | None = None,
+    soil_ec_dsm: FiniteFloat | None = None,
     area_ha: float | None = None,
+    soil_ec_method: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     """يفسّر القرار بلغة طبيعيّة. يُرجع prompt جاهزاً لـClaude + بديل offline.
@@ -59,5 +64,7 @@ def decision_explain_endpoint(
     الخادم يأخذ prompt_for_server ويستدعي Claude عبر proxy آمن، ثمّ يعيد
     النصّ إلى explain_decision. بلا إنترنت → الشرح من القواعد (offline).
     """
-    decision = decide_for_location(location, lat, lon, elevation_m, soil_ph, soil_ec_dsm, area_ha)
+    decision = decide_for_location(
+        location, lat, lon, elevation_m, soil_ph, soil_ec_dsm, area_ha, soil_ec_method
+    )
     return explain_decision(decision)

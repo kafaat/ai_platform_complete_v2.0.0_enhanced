@@ -90,3 +90,19 @@ def test_fail_safe_on_invalid_input():
         s = compute_field_sustainability(bad)
         assert s["level"] == "insufficient"
         assert s["calibrated"] is False
+
+
+@pytest.mark.parametrize("cls", ["low", None])
+def test_a_critical_salinity_the_class_does_not_show_lowers_the_index_and_is_said(cls):
+    """ملوحةٌ حرجة تحت السطح لا تجعل الحقلَ «ممتازاً»: تُحسَب حرجةً وتُقال، ويبقى صنفُ السطح كما قيس."""
+    signals = {"salinity_class": cls, "water_stress_class": "normal", "soil_age_days": 30}
+    critical = {"value_dsm": 12.0, "current": True, "depth_from_cm": 30, "depth_to_cm": 60}
+    without = compute_field_sustainability(signals)
+    told = compute_field_sustainability({**signals, "critical_ece": critical})
+    as_class = compute_field_sustainability({**signals, "salinity_class": "critical"})
+    assert without["overall_score"] == 100.0
+    assert (told["overall_score"], told["level"]) == (as_class["overall_score"], as_class["level"])
+    soil = told["dimensions"]["soil"]
+    assert (soil["salinity_class"], soil["critical_ece"]) == (cls, critical)
+    assert "12" in told["needs_ar"][0] and "30" in told["needs_ar"][0]
+    assert told["needs_ar"][1:] == without["needs_ar"]

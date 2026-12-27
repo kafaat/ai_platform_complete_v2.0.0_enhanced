@@ -315,6 +315,19 @@ def test_of_two_that_hold_a_part_the_preferred_one_is_drawn(registry, tmp_path):
     assert tt._tile_dem(12, x, y) == first
 
 
+@pytest.mark.parametrize("away", [3.0, -3.0], ids=["north", "south"])
+def test_a_preferred_model_of_the_same_longitudes_elsewhere_is_not_read(registry, tmp_path, away):
+    west, south, east, north = AREA
+    far = [west, south + away, east, north + away]
+    here = dem(tmp_path / "here.tif")
+    registry(
+        fine(dem(tmp_path / "far.tif", far), far, id="far", priority=400),
+        fine(here, id="here"),
+    )
+    assert tt._tile_dem(12, *tile_render._lonlat_to_tile(*CENTRE, 12)) == here
+    assert answers() == answers(zoom=12) == all_are(True)
+
+
 def test_a_source_of_one_area_alone_states_its_extent(registry, tmp_path):
     registry(fine(dem(tmp_path / "b.tif")))
     assert asyncio.run(tt.terrain_tilejson())["bounds"] == AREA

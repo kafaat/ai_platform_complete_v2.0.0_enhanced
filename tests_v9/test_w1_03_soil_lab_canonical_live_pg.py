@@ -317,7 +317,9 @@ def scenario():
 def test_unapproved_v156_result_is_not_decision_input(scenario):
     soil = scenario["before"]["soil_lab"]
     assert soil["source"] == "legacy_soil_lab_tests", f"pending result leaked: {soil}"
-    assert soil["ec_dsm"] == 1.0, f"the older legacy EC is the only approved input: {soil}"
+    # The legacy table recorded no depth: its ECe is evidence of an unknown layer, and says so.
+    assert (soil["ec_dsm"], soil["surface_status"]) == (None, "unknown_depth"), soil
+    assert [x["value_dsm"] for x in soil["ece_layers"]] == [1.0], soil
 
 
 def test_approved_v156_result_reaches_field_state(scenario):
@@ -360,7 +362,14 @@ def test_approved_v156_result_reaches_field_completeness(scenario):
 def test_legacy_only_field_is_labelled_fallback(scenario):
     soil = scenario["legacy_state"]["soil_lab"]
     assert soil["source"] == "legacy_soil_lab_tests", f"fallback not labelled: {soil}"
-    assert soil["ec_dsm"] == 9.5 and soil["ec_result_id"] is None, soil
+    assert soil["ec_dsm"] is None and soil["ec_result_id"] is None, soil
+    critical = soil["critical_ece"]
+    assert (critical["value_dsm"], critical["depth_from_cm"], critical["current"]) == (
+        9.5,
+        None,
+        True,
+    ), critical
+    assert scenario["legacy_state"]["execution_mode"] == "human_review", "it is heard all the same"
     done = scenario["legacy_completeness"]
     assert done["soil_lab"]["source"] == "legacy_soil_lab_tests", done["soil_lab"]
     assert done["soil_lab"]["result_ids"] == {}, "a legacy row has no v156 result ids"
@@ -379,6 +388,9 @@ def test_field_without_lab_evidence_is_unavailable_not_zero(scenario):
         "ec_other_extract": None,
         "ec_prior_ece": None,
         "ece_unknown_prior_critical": False,
+        "surface_status": "missing",
+        "critical_ece": None,
+        "ece_layers": [],
         "sampled_on_source": None,
     }, f"missing lab evidence must be unavailable, never zero: {soil}"
     done = scenario["empty_completeness"]

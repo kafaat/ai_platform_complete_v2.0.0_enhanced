@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -114,6 +115,17 @@ def test_salinity_leaching_candidate_requires_operational_state():
     assert candidate.operational_allowed
     assert candidate.requires_human_approval
     assert candidate.payload["leaching_fraction"] == 0.15
+    # The soil's own salinity and the sodium must be known, and the sodium safe (ADR-0062).
+    for unproven in (
+        {"soil_class": None},
+        {"sodium_hazard_class": None},
+        {"sodium_hazard_class": "high"},
+        {"sodium_hazard_class": "very_high"},
+        {"rsc_hazard_class": "high"},
+    ):
+        candidate = consume_salinity_state(replace(state, **unproven))
+        assert candidate.action_type != "irrigate", unproven
+        assert not candidate.operational_allowed
 
 
 def test_salinity_blocked_state_never_recommends_leaching():

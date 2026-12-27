@@ -18,6 +18,16 @@ def _tenant_required() -> str:
     return tenant_id
 
 
+def _require_salinity_depth(source_type, names, given: set[str]) -> None:
+    """The contract's default depth is 0-30 cm. A laboratory EC taken for the surface's because
+    nobody said its depth would answer for a layer it was not taken from."""
+    lab_ec = source_type == SoilObservationSource.LABORATORY and any(
+        n == "ec" or n.startswith("ec_") for n in names
+    )
+    if lab_ec and not {"depth_from_cm", "depth_to_cm"} <= given:
+        raise HTTPException(422, "laboratory_ec_depth_required")
+
+
 @router.post("/v1/soil/observations", status_code=201)
 async def create_observation(observation: SoilObservation, x_agent_token: str = Header(None)):
     main._require_service_token(x_agent_token)
@@ -25,6 +35,9 @@ async def create_observation(observation: SoilObservation, x_agent_token: str = 
     if observation.tenant_id != tenant_id:
         raise HTTPException(403, "observation tenant mismatch")
     await main._require_field_tenant(observation.field_id)
+    _require_salinity_depth(
+        observation.source_type, [observation.property], observation.model_fields_set
+    )
     if not main._pool:
         raise HTTPException(503, "database unavailable")
     try:
@@ -159,6 +172,7 @@ async def ingest_typed_evidence(
     main._require_service_token(x_agent_token)
     tenant_id = _tenant_required()
     await main._require_field_tenant(field_id)
+    _require_salinity_depth(payload.source_type, payload.properties, payload.model_fields_set)
     if not main._pool:
         raise HTTPException(503, "database unavailable")
     try:

@@ -121,6 +121,7 @@ def _profile(*, source="laboratory", passed=True, verification_required=False, u
         "selected_source": source,
         "observed_at": "2026-10-01T00:00:00Z",
         "verification_required": verification_required,
+        "confidence": 0.9,
     }
     return {
         "contract_version": "soil-profile.v1",

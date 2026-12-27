@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from api.api_models import SeedSourceRequest
 from api.platform_runtime import get_current_user
@@ -49,7 +49,10 @@ def seed_germination_endpoint(sprouted: int, total: int):
 
 
 @router.get("/api/v1/seed/storage-check")
-def seed_storage_endpoint(temp_f: float, humidity_pct: float):
+def seed_storage_endpoint(
+    temp_f: float = Query(ge=-60, le=150, allow_inf_nan=False),
+    humidity_pct: float = Query(ge=0, le=100, allow_inf_nan=False),
+):
     """قاعدة تخزين البذور: حرارة(°ف) + رطوبة% < 100."""
     from api.seed_and_practices import storage_check
 
@@ -57,8 +60,45 @@ def seed_storage_endpoint(temp_f: float, humidity_pct: float):
 
 
 @router.get("/api/v1/seed/sowing-depth")
-def seed_sowing_depth_endpoint(seed_size_mm: float, precision: bool = False):
-    """عمق البذر المناسب (~5× حجم البذرة، 2× للدقيقة)."""
-    from api.seed_and_practices import sowing_depth
+def seed_sowing_depth_endpoint(
+    seed_size_mm: float | None = None,
+    precision: bool = False,
+    crop_id: str | None = None,
+    variety_id: str | None = None,
+    moisture_from_mm: float | None = None,
+    moisture_to_mm: float | None = None,
+    soil_texture: str = "unknown",
+    seedbed_risk: str = "unknown",
+):
+    """Public pure advisory; no field lookup, saved decision or actuation."""
+    from api.seed_and_practices import crop_sowing_depth, sowing_depth
 
+    if crop_id is not None:
+        # Validate even the optional legacy input if supplied.
+        if seed_size_mm is not None and not sowing_depth(seed_size_mm)["supported"]:
+            return {
+                "supported": False,
+                "operational_eligible": False,
+                "message_ar": "حجم بذرة غير صالح.",
+            }
+        return crop_sowing_depth(
+            crop_id,
+            variety_id=variety_id,
+            moisture_from_mm=moisture_from_mm,
+            moisture_to_mm=moisture_to_mm,
+            soil_texture=soil_texture,
+            seedbed_risk=seedbed_risk,
+        )
+    if (
+        variety_id is not None
+        or moisture_from_mm is not None
+        or moisture_to_mm is not None
+        or soil_texture != "unknown"
+        or seedbed_risk != "unknown"
+    ):
+        return {
+            "supported": False,
+            "operational_eligible": False,
+            "message_ar": "اختر المحصول أولاً.",
+        }
     return sowing_depth(seed_size_mm, precision)

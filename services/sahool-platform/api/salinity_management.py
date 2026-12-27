@@ -29,6 +29,8 @@ from __future__ import annotations
 # مصدر صيغة الغسيل الوحيد (H5): محرّك FAO-56 (Eq.82). لا نُكرّر الصيغة هنا.
 from core.engines.fao56 import leaching_requirement as _fao56_leaching_requirement
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 
 # تصنيف ملوحة التربة (ECe بالـdS/m) — معايير FAO
 def classify_soil_salinity(ece_dsm: float) -> dict:
@@ -44,7 +46,7 @@ def classify_soil_salinity(ece_dsm: float) -> dict:
         effect = "تتأثّر كثير من المحاصيل؛ اختر المتحمّلة (شعير، نخيل)."
     elif ece_dsm < 16:
         cls, cls_ar = "strongly_saline", "ملوحة شديدة"
-        effect = "المحاصيل المتحمّلة فقط تنتج؛ يلزم غسيل وتصريف."
+        effect = f"المحاصيل المتحمّلة فقط تنتج. {LEACHING_CHECKS_AR}."
     else:
         cls, cls_ar = "very_strongly_saline", "ملوحة شديدة جدّاً"
         effect = "قليل جدّاً من المحاصيل ينجح؛ إصلاح مكثّف ضروري."
@@ -71,7 +73,8 @@ def classify_water_salinity(ecw_dsm: float) -> dict:
         "risk": risk,
         "risk_ar": risk_ar,
         "note_ar": (
-            "ماء الريّ المالح يراكم الأملاح في التربة مع الوقت — يلزم غسيل دوري."
+            "ماء الريّ المالح يراكم الأملاح في التربة مع الوقت — راقب ملوحة التربة. "
+            f"{LEACHING_CHECKS_AR}."
             if risk != "none"
             else "ماء مناسب للريّ دون قيود ملوحة تُذكر."
         ),
@@ -106,12 +109,11 @@ def leaching_requirement(ecw_dsm: float, crop_threshold_ece: float) -> dict:
         "leaching_fraction": round(lr, 3),
         "leaching_pct": lr_pct,
         "advice_ar": (
-            f"احتياج الغسيل ~{lr_pct}%: أضف هذه النسبة فوق احتياج الريّ العادي "
-            "لطرد الأملاح أسفل منطقة الجذور. يتطلّب تصريفاً جيّداً."
+            f"احتياج الغسيل النظريّ ~{lr_pct}% فوق احتياج الريّ العادي، لطرد الأملاح أسفل "
+            f"منطقة الجذور. {LEACHING_CHECKS_AR}."
         ),
         "yemen_note_ar": (
-            "الغسيل يستهلك ماءً إضافيّاً — وازن بين طرد الملح وشحّ المياه. "
-            "التصريف الجيّد ضروري وإلّا ترتفع الأملاح ثانيةً."
+            f"الغسيل يستهلك ماءً إضافيّاً — وازن بين طرد الملح وشحّ المياه. {LEACHING_CHECKS_AR}."
         ),
         "note_ar": "تقدير FAO مبسّط — التطبيق الفعلي يعتمد على نوع التربة والتصريف.",
     }
@@ -130,7 +132,7 @@ def sodium_hazard(sar: float) -> dict:
         effect = "خطر عالٍ — تدهور بنية التربة ونفاذيّتها محتمل."
     else:
         cls, cls_ar = "very_high", "عالٍ جدّاً"
-        effect = "خطر شديد — التربة الصودية تفقد بنيتها؛ يلزم جبس وإصلاح."
+        effect = "خطر شديد — التربة الصودية تفقد بنيتها؛ يلزم تحليل صوديوم التربة قبل العلاج."
 
     return {
         "sar": sar,
@@ -138,7 +140,8 @@ def sodium_hazard(sar: float) -> dict:
         "class_ar": cls_ar,
         "effect_ar": effect,
         "remedy_ar": (
-            "إضافة الجبس الزراعي (كبريتات الكالسيوم) يزيح الصوديوم ويحسّن البنية."
+            "الجبس الزراعي (كبريتات الكالسيوم) يزيح الصوديوم ويحسّن البنية؛ الحاجة إليه وجرعته من "
+            "تحليل التربة (الصوديوم المتبادل وCEC) لا من SAR وحده."
             if cls in ("high", "very_high")
             else "لا حاجة لإجراء خاصّ حاليّاً، تابع المراقبة."
         ),
@@ -160,7 +163,7 @@ def salinity_assessment(
         out["components"]["soil_salinity"] = soil
         if soil["class"] not in ("non_saline", "slightly_saline"):
             recommendations.append(
-                f"التربة {soil['class_ar']} — اختر محاصيل متحمّلة (شعير، نخيل) أو طبّق غسيلاً."
+                f"التربة {soil['class_ar']} — اختر محاصيل متحمّلة (شعير، نخيل). {LEACHING_CHECKS_AR}."
             )
 
     if ecw_dsm is not None:
@@ -168,7 +171,7 @@ def salinity_assessment(
         out["components"]["water_salinity"] = water
         if water["risk"] != "none":
             recommendations.append(
-                f"ماء الريّ {water['risk_ar']} — غسيل دوري + تصريف جيّد لمنع التراكم."
+                f"ماء الريّ {water['risk_ar']} — راقب تراكم الأملاح. {LEACHING_CHECKS_AR}."
             )
 
     if ecw_dsm is not None and crop_threshold_ece is not None:
@@ -178,7 +181,7 @@ def salinity_assessment(
     if sar is not None:
         out["components"]["sodium_hazard"] = sodium_hazard(sar)
         if sar >= 18:
-            recommendations.append("خطر صوديوم عالٍ — أضف الجبس الزراعي لحماية بنية التربة.")
+            recommendations.append("خطر صوديوم عالٍ — حلّل الصوديوم المتبادل وCEC قبل إضافة الجبس.")
 
     if not out["components"]:
         return {"supported": False, "message_ar": "قدّم على الأقلّ ECe (تربة) أو ECw (ماء) أو SAR."}
@@ -191,7 +194,7 @@ def salinity_assessment(
     out["yemen_context_ar"] = (
         "الملوحة مشكلة محلّيّة في مناطق محدّدة (بعض الجوف، السهول الساحليّة، "
         "مناطق الريّ الجوفي المكثّف) — لا تعمّم على كلّ اليمن. حيث توجد، يراكم "
-        "الريّ المطوّل بمناخ جافّ الأملاح؛ الغسيل يحلّ لكن يستهلك ماءً شحيحاً، "
-        "والتصريف الجيّد ضروري."
+        "الريّ المطوّل بمناخ جافّ الأملاح؛ والغسيل يستهلك ماءً شحيحاً. "
+        f"{LEACHING_CHECKS_AR}."
     )
     return out

@@ -239,3 +239,41 @@ def test_an_explicit_accepted_declaration_still_governs(service):
         body = {**_direct_body(25.0), "quality_status": "accepted", "idempotency_key": "k-explicit"}
         assert client.post("/v1/soil/observations", json=body).status_code == 201
     assert stored[0].quality_status.value == "accepted"
+
+
+@pytest.mark.parametrize(
+    ("given", "status"),
+    [
+        ({}, 422),
+        ({"depth_from_cm": 0}, 422),
+        ({"depth_to_cm": 30}, 422),
+        ({"depth_from_cm": 0, "depth_to_cm": 30}, 201),
+    ],
+)
+@pytest.mark.parametrize("name", ["ec", "ec_1_5"])
+def test_a_laboratory_ec_says_its_depth_at_both_doors(service, name, given, status):
+    """The contract's default, 0-30 cm, would let a sample of no recorded depth speak for the
+    surface."""
+    main, writes = service
+    client = TestClient(main.app, headers=_HEADERS)
+    lab = {"source_type": "laboratory", **given}
+    batch = client.post(
+        "/v1/fields/review-field/soil/evidence",
+        json={**lab, "source_id": "s1", "properties": {name: 12.0}},
+    )
+    direct = client.post(
+        "/v1/soil/observations",
+        json={**_direct_body(12.0), "unit": "dS/m", "property": name, **lab},
+    )
+    assert (batch.status_code, direct.status_code) == (status, status), (batch.text, direct.text)
+    assert writes == ([12.0, 12.0] if status == 201 else [])
+
+
+def test_only_a_laboratory_ec_must_say_its_depth(service):
+    main, writes = service
+    client = TestClient(main.app, headers=_HEADERS)
+    for source, name in (("sensor", "ec"), ("laboratory", "ph")):
+        body = {"source_type": source, "source_id": "s1", "properties": {name: 7.0}}
+        answer = client.post("/v1/fields/review-field/soil/evidence", json=body)
+        assert answer.status_code == 201, answer.text
+    assert writes == [7.0, 7.0]

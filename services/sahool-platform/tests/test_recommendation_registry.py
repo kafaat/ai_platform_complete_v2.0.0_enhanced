@@ -61,7 +61,7 @@ def test_list_engines_returns_all_five() -> None:
     assert by_id["yield"]["required_inputs"] == ["sowing_date", "crop"]
     assert by_id["salinity_caution"]["required_inputs"] == [
         "salinity_class",
-        "last_ece_critical",
+        "critical_ece",
     ]
     assert all(e["default_enabled"] for e in engines)
 

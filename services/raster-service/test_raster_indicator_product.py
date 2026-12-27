@@ -155,6 +155,25 @@ def test_from_validated_raster_product_pulls_quality_envelope():
     assert out["quality_gate_reasons"] == ["valid_pixel_share_not_measured"]
 
 
+def test_a_validated_product_says_that_its_image_is_a_drones():
+    """Everything a satellite image needs is there; a drone's needs its own inspection."""
+    vrp = {
+        "valid_pixel_ratio": 0.9,
+        "pixel_qa": {"cloud_pct": 0.0},
+        "field_coverage": {"valid_pixel_ratio": 0.9},
+        "provenance": {"scene_id": "FLIGHT-1", "source_format": "drone_orthomosaic"},
+    }
+    out = from_validated_raster_product(
+        field_id="field_001",
+        index="ndvi",
+        date="latest",
+        stats={"mean": 0.5},
+        validated_raster_product=vrp,
+    )
+    assert out["quality_gate_reasons"] == ["cloud_not_accounted_for"]
+    assert out["quality_gate_passed"] is False
+
+
 @pytest.mark.parametrize(
     "given, reasons",
     [

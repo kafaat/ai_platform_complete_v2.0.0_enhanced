@@ -89,7 +89,11 @@ async def test_remote_sensing_available_when_ndvi_present(core_on_path):
     assert rs["available"] is True
     assert rs["ndvi_mean"] == 0.62
     assert rs["ndvi_date"] == "2026-06-10"
-    assert "sentinel" in rs["source"].lower()
+    # The stored mean may be a drone image's: the source names who approved it, not a satellite.
+    assert rs["source"] == "raster-service (satellite or drone)"
+    from api.evidence_policy import ndvi_evidence_entry
+
+    assert ndvi_evidence_entry(ndvi_mean=0.62)["source"] == rs["source"]
 
 
 @pytest.mark.asyncio

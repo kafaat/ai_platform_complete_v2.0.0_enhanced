@@ -248,8 +248,15 @@ def test_no_plan_refuses_a_close(monkeypatch, operation, command, target_type):
             "duration_exceeds_plan",
         ),
         (
-            _plan(constraints={}, planned_end=NOW + timedelta(minutes=2)),
-            {},
+            # NOW is the moment of collection: a window of two minutes ended in a slow run.
+            _plan(constraints={}, planned_end=NOW + timedelta(minutes=25)),
+            {
+                "command_payload": {
+                    "device_id": "valve-7",
+                    "command": "irrigate",
+                    "payload": {"field_id": "f1", "amount_mm": 10.0, "duration_sec": 1800},
+                }
+            },
             "duration_exceeds_plan_window",
         ),
         (
@@ -920,6 +927,9 @@ _SAYS_MORE = [
     {"amount_mm": 1},
     {"duration_sec": 60},
     {"command": "close", "payload": {"amount_mm": 1}},
+    # Water in cubic metres is an amount as millimetres are: a stop has none.
+    {"command": "close", "volume_m3": 5},
+    {"command": "close", "payload": {"volume_m3": 5}},
     {"command": ""},
     {"valve_id": "valve-7, open it first"},
     {"command": "close", "Note": 3},

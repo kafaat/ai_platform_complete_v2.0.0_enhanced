@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "8436369ead2396f4ad01654f04da145875ca9caf",
+  "measured_on": "b4b82e0ca14f74faa5506c2216780e05883c03ab",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "6cb2a56c28abb58e97aa7a0628197126d50617d4499610e9e3d5b2d0f811e30c",
+  "measurement_input_digest": "4fd42f23bde885f9c25f7df08973003a62afc7e28d093f5355d57b0789ca7738",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "80a48887da150975910abbced0923783d066a1ff91ef44c5eb28988445e4f0f0",
+  "measurement_basis_digest": "ce694c092deea7ac78b43742e24adfa2e49a99c4cf0890d5d25d0a9c35155c92",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -64,7 +64,7 @@
     },
     {
       "path": "services/actuator-service/actuator_runtime.py",
-      "sha256": "ad72de679f8aee55eac2f3ceb7adaab390b8aaa0df4800fa993b94ab258d095a"
+      "sha256": "2f9bbdbcde1d5261fbc92cfb7cc0a60848f509e33334e152d41ca69f01b553ed"
     },
     {
       "path": "services/auth/main.py",
@@ -144,7 +144,7 @@
     },
     {
       "path": "services/raster-service/layer_lookup.py",
-      "sha256": "12bc7ebfa24a6d06bda498715aaf214fa80331369da23434d08412a2c1b6a30b"
+      "sha256": "386ed9546e68918a10651e32019c3b5a447211006238fd1c497aa8a529f2f5f1"
     },
     {
       "path": "services/raster-service/ndvi_batch.py",
@@ -188,7 +188,7 @@
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
-      "sha256": "7325173bdd3714d123d2cc1ccccbda10b575ca3d58395f26084036ddc5193359"
+      "sha256": "3684478e9355ec87b403bb594af414dbd7c94ea586707bda78e06320c5b403a5"
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_adapter.py",
@@ -284,7 +284,7 @@
     },
     {
       "path": "services/soil-service/soil_store.py",
-      "sha256": "6525ec7ae7e7d93dd3376e5de50ef04a1bc21e48d3d6f7a1db8eba6890849f8a"
+      "sha256": "78958a86727f7ccff42f81092fc392e089c9438da6578c2090b526e4f7e33051"
     },
     {
       "path": "services/vegetation-analysis-service/anomaly_store_pg.py",
@@ -309,7 +309,7 @@
   ],
   "baseline": "GUC-SCOPE-GUARD-SEES-ONE-FILE-01",
   "offenders": [
-    "services/actuator-service/actuator_runtime.py:3061",
+    "services/actuator-service/actuator_runtime.py:3087",
     "services/auth/main.py:993",
     "services/raster-service/cache_invalidation_worker.py:126",
     "services/sahool-platform/api/phase_runtime_store.py:100",

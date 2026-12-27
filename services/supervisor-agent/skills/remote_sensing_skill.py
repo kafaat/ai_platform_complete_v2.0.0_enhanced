@@ -211,7 +211,7 @@ class RemoteSensingSkill:
                     "date_after": "YYYY-MM-DD",
                     "grid_before": "grid من مسار indicator-grid المصادق للحقل والتاريخ الأقدم",
                     "grid_before_identity": "grid_identity من استجابة indicator-grid نفسها؛ لا تُختلق عند غيابها",
-                    "grid_after_identity": "هوية مكانية مطابقة للشبكة الأولى؛ اختلافها يرفض المقارنة",
+                    "grid_after_identity": "هوية مكانية مطابقة للشبكة الأولى؛ اختلافها، أو صورة درون مقابل صورة قمر، يرفض المقارنة",
                     "grid_after": "grid من مسار indicator-grid المصادق للحقل والتاريخ الأحدث",
                 },
                 "recommendation": (
