@@ -23,6 +23,7 @@ from api.phase_runtime_store import (
     persist_phase9_plan,
     persist_phase9_verification,
     persist_runtime_event,
+    phase9_feature_event_times,
     tenant_id_from_request,
 )
 from api.service_token_auth import _require_service_token
@@ -158,9 +159,12 @@ async def run_cycle(req: CycleRequest, request: Request) -> dict[str, Any]:
     )
     plan = cycle.get("execution_plan") or cycle.get("plan") or {}
     if isinstance(plan, dict):
+        features = cycle.get("feature_store_batch") or []
+        # Before the plan commits: a refusal after it would tell the client nothing was stored.
+        phase9_feature_event_times(features)
         cycle["runtime_persistence"] = await persist_phase9_plan(request, plan)
         cycle["feature_runtime_persistence"] = await persist_phase9_feature_batch(
-            request, plan, cycle.get("feature_store_batch") or []
+            request, plan, features
         )
         cycle["runtime_event"] = await persist_runtime_event(
             request,

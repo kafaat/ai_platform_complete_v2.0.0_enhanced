@@ -558,6 +558,8 @@ class _AquiferSnapshotConnection:
             return 50.0
         if "cultivar" in sql:
             return "synthetic-wheat-variety"
+        if "FROM calibration_audit" in sql:
+            return None  # no expert activation for this field
         raise AssertionError(f"Unexpected fetchval: {sql}")
 
     async def fetchrow(self, sql, *args):

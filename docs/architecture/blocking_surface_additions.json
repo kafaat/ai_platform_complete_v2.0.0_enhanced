@@ -136,7 +136,7 @@
       "positive_witness": "test_naming_a_registered_id_is_the_remedy + test_a_severity_without_review_context_is_not_a_finding + the three verbatim domain-tier tests: naming the registered ID in the finding's paragraph passes, and severity vocabulary outside a review (approval tiers, substance tiers, water-stress levels, an owner PR describing alert levels) is not condemned. It reads only the PR's own range, so main's history never reaches it.",
       "impact": "merge"
     },
-    "scripts/ci/pr_finding_gap_id_guard.py::ci.yml::unit-tests": {
+    "scripts/ci/pr_finding_gap_id_guard.py::ci.yml::unit-tests-part-1": {
       "counterexample": "GAP-REGISTRY-DOES-NOT-REQUIRE-IDS-FOR-PR-FINDINGS-01, measured 2026-10-04 by the owner: on da9202533 PR #1133 fixed four material defects (TTS-BAKEOFF-WORKER-INHERITS-HOST-CREDENTIALS-01 and three siblings) with the registry blob identical to main, and every gap guard was green (run 37234904375). Calibrated on main 0e5281614 over 2393 non-merge commits: 7 labelled review-finding paragraphs in 5 commits named no registered ID (e.g. 63a1ad7fd `تدقيق خارجيّ (High)`, 18b64ed0f `مراجعة Copilot (High)`), and the three domain-tier false positives of the previous draft (8722ea99, 79dae5e1, 7c897ea1) stay green. Owner decision 2026-10-15 approved the guard.",
       "mutation": "test_an_unregistered_id_shaped_text_is_not_a_registration",
       "$mutation_ar": "الطفرةُ المسجَّلة تقبل أيَّ نصٍّ بشكل المعرّف بدل المسجَّل، ويقتلها الاختبارُ المسمّى بمعرّفٍ مخترَع.",
@@ -215,14 +215,14 @@
       "$impact_ar": "Manual workflow_dispatch with backup_inventory=true only: it gates publication of the sanitized inventory receipt; it does not gate ordinary PR merge, create or restore a backup, deploy, or certify production.",
       "$scope_limit_ar": "Backup discovery (G0) for the staging Postgres volume instance only; not restore verification, schema inspection or E3/E4/E5 evidence."
     },
-    "scripts/ci/unit_skip_inventory_guard.py::ci.yml::unit-tests": {
+    "scripts/ci/unit_skip_inventory_guard.py::ci.yml::unit-tests-report": {
       "counterexample": "S1-F3 (OFFICE-20261110:F3 on #1369): the hospital's S1-15 measurement of the unit suite on f8a9cd05a gave 13,139 reports, 0 failures and 24 skips, verdict INCONCLUSIVE / TESTS_SKIPPED, and nothing in the repository named those 24. Re-measured locally on the same head and tree 58948877 with JUnit: 22 + 2 skip reports, equal to S1. Four were collection skips of two files no unit stage selects; the other twenty had no declared owner, gate or decision. Run against those reports, the guard blocks the four removed collection skips by name and accepts the twenty declared entries.",
       "mutation": "test_an_undeclared_skip_is_blocked",
       "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت unit_skip_inventory_guard.py: قبولُ التخطّي غير المعلَن يُسقط test_an_undeclared_skip_is_blocked، وتجاهلُ تبدّل السبب يُسقط test_a_changed_reason_is_blocked.",
       "positive_witness": "test_reports_equal_to_the_inventory_pass_and_say_skips_stay_open: reports equal to the inventory pass, and the pass line states that open entries keep S1 INCONCLUSIVE.",
       "impact": "merge"
     },
-    "scripts/ci/codecov_coverage_guard.py::ci.yml::unit-tests": {
+    "scripts/ci/codecov_coverage_guard.py::ci.yml::unit-tests-report": {
       "counterexample": "CODECOV-PLATFORM-AND-DECISION-COVERAGE-NOT-UPLOADED: only Unit Tests uploaded coverage, so lines tested only by Platform Unit Tests / Decision Service Tests showed as uncovered on Codecov (#1367: 43% on Codecov vs 100% locally for core/actuator_command.py; #1370: 14% vs 94.5% for its diff). Measured in review of #1371 at ef195bec8: the two-source platform XML collapses same-named files (669 files / 55,002 lines vs 674 / 55,188 from the same data), and an unchecked decision-service report counted test files (24 files / 4,646 lines vs 22 / 4,550). The guard refuses a report whose paths are missing, untracked, duplicated, outside the service prefix, under a forbidden prefix, or that covers nothing.",
       "mutation": "test_unmatched_and_duplicate_paths_fail_closed",
       "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت codecov_coverage_guard.py: تعطيل رفض المسار خارج نطاق الخدمة (`if False:`) يُسقط test_unmatched_and_duplicate_paths_fail_closed، وتعطيل رفض مسارات الاختبارات (`pass`) يُسقط test_forbidden_decision_test_source_is_refused.",
@@ -253,6 +253,14 @@
       "positive_witness": "test_root_export_preserves_same_basenames_in_two_packages: a root re-export holding services/sahool-platform/api/__init__.py and services/sahool-platform/core/__init__.py side by side is accepted with both files counted, so the legitimate report passes.",
       "impact": "merge",
       "$impact_ar": "يحجب الدمج داخل وظيفة Integration Tests فقط عند تقريرٍ بمسارات غير صحيحة؛ خطوات الشهادة الحيّة نفسها بلا --cov-fail-under فلا تفشل بسبب نسبة التغطية. والرفع fail_ci_if_error: false فانقطاع Codecov لا يحمّر فحصاً."
+    },
+    "scripts/ci/codecov_coverage_guard.py::ci.yml::integration-certifications-late": {
+      "counterexample": "INTEGRATION-CERTIFICATIONS-SPLIT: the certification steps from 'Actuator command delivery state' on moved from integration-tests to this job, which writes its own coverage report. The guard already judged those lines inside the report of integration-tests; without it here a report of this half with missing, untracked or test-only paths would be uploaded unseen. services/sahool-platform/api/routers/equipment.py is reached by the maintenance schedule step of this half, so its --require-file moved here with the step.",
+      "mutation": "test_forbidden_decision_test_source_is_refused",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت codecov_coverage_guard.py: تعطيل رفض المسار خارج نطاق الخدمة (`if False:`) يُسقط test_unmatched_and_duplicate_paths_fail_closed، وتعطيل رفض مسارات الاختبارات (`pass`) يُسقط test_forbidden_decision_test_source_is_refused.",
+      "positive_witness": "test_root_export_preserves_same_basenames_in_two_packages: a root re-export holding services/sahool-platform/api/__init__.py and services/sahool-platform/core/__init__.py side by side is accepted with both files counted, so the legitimate report passes.",
+      "impact": "merge",
+      "$impact_ar": "يحجب الدمج عبر بوّابة Integration Tests عند تقريرٍ بمسارات غير صحيحة. الحارس والشرط نفسهما كانا في integration-tests وانتقلا مع خطواتهما؛ لا شرط جديداً ولا شرط أُسقِط. والرفع fail_ci_if_error: false فانقطاع Codecov لا يحمّر فحصاً."
     },
     "scripts/ci/codecov_coverage_guard.py::ci.yml::decision-033-pg16-proof": {
       "counterexample": "CODECOV-LIVE-DECISION-PG16-COVERAGE-NOT-UPLOADED: #1502 at ef96c0d showed codecov/patch 29.50% (target 67.52%), with 41 of the 43 missing lines in services/decision-service/persistence.py, because the learning-update upsert runs only in decision-033-pg16-proof against a real PostgreSQL 16 and that job uploaded no coverage. Measured locally with this job's steps on PG16 (80 passed; the one failure, test_v86_definer_catalog_exposes_owner_acl_and_unset_path, fails identically on main against that cluster): CODECOV_REPORT_VALID files=22 measured_lines=5060 covered_lines=2223, and 50 of the 53 executable lines #1502 adds to persistence.py were hit. In this job the guard refuses a report whose paths are missing, untracked, duplicated, outside services/decision-service, under services/decision-service/tests, or that omits persistence.py.",
@@ -318,7 +326,15 @@
       "impact": "release",
       "$impact_ar": "يحجب تقييم الدليل الموقَّع في verify-and-evaluate بالقاعدة نفسها قبل قراءة أيّ عضو. لا يمسّ الدمج."
     },
-    "scripts/ci/pytest_failure_canary_guard.py::ci.yml::unit-tests": {
+    "scripts/ci/pytest_failure_canary_guard.py::ci.yml::unit-tests-part-1": {
+      "counterexample": "Lab receipt 1976-v6 on PR 1976 at 5544b5e4eb7f2d50ea708f0d55ec1b39b7c92cea, mutants X01 and X07: a `pytest.py` or a `pluggy.py` at the repository root, one line `raise SystemExit(0)`, ended every `python -m pytest` step with status 0 before a test ran, and tests_v9/test_service_local_tests_are_wired.py stayed green because it ran through the planted module too. Reproduced by tests_v9/test_pytest_failure_canary.py against real python before the canary is asked.",
+      "mutation": "test_a_module_at_the_root_that_takes_pytests_place_fails_the_canary",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت pytest_failure_canary_guard.py: إسقاط صيغة `python -m pytest` من COMMANDS يُسقط الاختبار المسمّى، ومعها أربع طفرات أخرى لرمز الخروج وسطر الملخّص والصيغة المجرّدة ورمز خروج الكاشف نفسه.",
+      "positive_witness": "test_the_canary_passes_on_this_repository and test_the_canary_passes_on_a_clean_copy: on a tree where pytest is pytest the step exits 0, so the legitimate state passes.",
+      "impact": "merge",
+      "$scope_limit_ar": "يحجب الدمج في Unit Tests بعد آخر خطوة pytest فيها. يُثبت أنّ الفشل ممكن في هذه الوظيفة عند تلك النقطة، لا أنّ كلّ فشل يُبلَّغ، ولا يقول شيئاً عن الوظائف التي لا تستدعيه."
+    },
+    "scripts/ci/pytest_failure_canary_guard.py::ci.yml::unit-tests-part-2": {
       "counterexample": "Lab receipt 1976-v6 on PR 1976 at 5544b5e4eb7f2d50ea708f0d55ec1b39b7c92cea, mutants X01 and X07: a `pytest.py` or a `pluggy.py` at the repository root, one line `raise SystemExit(0)`, ended every `python -m pytest` step with status 0 before a test ran, and tests_v9/test_service_local_tests_are_wired.py stayed green because it ran through the planted module too. Reproduced by tests_v9/test_pytest_failure_canary.py against real python before the canary is asked.",
       "mutation": "test_a_module_at_the_root_that_takes_pytests_place_fails_the_canary",
       "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت pytest_failure_canary_guard.py: إسقاط صيغة `python -m pytest` من COMMANDS يُسقط الاختبار المسمّى، ومعها أربع طفرات أخرى لرمز الخروج وسطر الملخّص والصيغة المجرّدة ورمز خروج الكاشف نفسه.",
@@ -333,6 +349,27 @@
       "positive_witness": "test_the_canary_passes_on_this_repository and test_the_canary_passes_on_a_clean_copy: on a tree where pytest is pytest the step exits 0, so the legitimate state passes.",
       "impact": "merge",
       "$scope_limit_ar": "يحجب الدمج في Runtime Real Smoke بعد سكربتها الذي يشغّل `python -m pytest`. الحدّ نفسه: شاهد على أنّ الفشل ممكن هناك، لا على كلّ فشل."
+    },
+    "scripts/ci/guard_locale_survival_guard.py::ci.yml::unit-tests-part-2": {
+      "counterexample": "The guard blocked in `unit-tests` before; the job was divided on 27 December 2026 and the step moved to `unit-tests-part-2`, unchanged. The defect it was written for is planted by its registered mutation: تعطيلُ الرصد يجعل الحارس يمرّ على ١٤٦ حارساً منها ٣٦ تنهار فعلاً — وهو بعينه العطل الذي وُجِد له: أخضرُ يعني «لم أنظر».",
+      "mutation": "test_an_encoding_death_is_reported",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت guard_locale_survival_guard.py.",
+      "positive_witness": "The step passes on this tree in the job it moved to, and `Unit Tests` needs that job to succeed.",
+      "impact": "merge"
+    },
+    "scripts/ci/test_marker_coverage_guard.py::ci.yml::unit-tests-part-1": {
+      "counterexample": "The guard blocked in `unit-tests` before; the job was divided on 27 December 2026 and the step moved to `unit-tests-part-1`, unchanged. The defect it was written for is planted by its registered mutation: إعادة النمط المسطّح — وهو العطل الذي أسقط ملفّين حقيقيّين: `tests_v9/runtime_activation/` بثمانية اختبارات كان ميّتاً في كلّ وظيفة، و**غير قابل للظهور في الأساس أصلاً** لأنّ الحارس لا يعدّه. والمرساة على حالة مزروعة في مستودع اصطناعيّ لا على عدّاد الملفّات: العدّ ٦٥٨ ⇒ ٦٥٦ فرقٌ لا يُميّزه تأكيد على الحجم",
+      "mutation": "test_a_file_in_a_subdirectory_is_seen",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت test_marker_coverage_guard.py.",
+      "positive_witness": "The step passes on this tree in the job it moved to, and `Unit Tests` needs that job to succeed.",
+      "impact": "merge"
+    },
+    "scripts/ci/unit_parts_guard.py::ci.yml::unit-tests-report": {
+      "counterexample": "Two jobs that each run a part of the unit suite are both green when the same part runs twice, when a part starts from another selection, or when a report holds fewer tests than the part kept: the tests of the lost part then run nowhere. Each of these is built from real pytest runs in tests_v9/test_unit_suite_parts.py.",
+      "mutation": "test_an_incomplete_pair_of_parts_is_refused",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت unit_parts_guard.py.",
+      "positive_witness": "test_the_two_parts_run_every_selected_test_once: the records of two real parts pass, with and without workers.",
+      "impact": "merge"
     }
   }
 }

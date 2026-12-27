@@ -5,6 +5,8 @@
 الجيّدة تقود) + إعلان التعارض الصريح.
 """
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from core.agronomic_state_engine import (
     CanonicalFieldState,
@@ -196,7 +198,7 @@ def test_no_signals_declares_missing_and_no_fabricated_status():
     state = compose_field_state("f", [])
     assert "effective_status" not in state.operational_truths
     assert state.confidence == "none"
-    assert "spectral_indices (ndvi/ndre/ndsi)" in state.missing_signals
+    assert "spectral_indices (ndvi/ndre)" in state.missing_signals
     assert "soil_ec (الملوحة)" in state.missing_signals
 
 
@@ -487,6 +489,103 @@ def test_a_newer_refused_value_does_not_hide_the_accepted_one(newer):
     assert {k: truths[k] for k in _IMAGE_TRUTHS} == {k: alone[k] for k in _IMAGE_TRUTHS}
 
 
+def _index(a, b):
+    return (a - b) / (a + b)
+
+
+def _vigour(**values):
+    signals = [SignalInput(source=k, value=v) for k, v in values.items()]
+    return compose_field_state("f", signals).operational_truths
+
+
+# Surface reflectance of green, red, red edge, near infrared and the two short-wave bands.
+@pytest.mark.parametrize(
+    "bands,status",
+    [
+        ((0.06, 0.035, 0.10, 0.48, 0.18, 0.085), "vigor_led"),  # a dense crop
+        ((0.08, 0.07, 0.13, 0.35, 0.22, 0.13), "vigor_led"),
+        ((0.11, 0.13, 0.17, 0.26, 0.29, 0.22), "vigor_stressed"),  # a sparse one
+    ],
+)
+def test_the_water_and_salt_indices_leave_the_vigour_as_it_is(bands, status):
+    """The live answer carries all four: a dense crop was called stressed (0.86 became 0.27)."""
+    green, red, edge, nir, swir1, swir2 = bands
+    canopy = {"ndvi": _index(nir, red), "ndre": _index(nir, edge)}
+    alone = _vigour(**canopy)
+    others = {"ndsi": _index(swir1, swir2), "ndwi": _index(green, nir)}
+    truths = _vigour(**canopy, **others)
+    assert truths["effective_status"] == status
+    for key in ("crop_vigor", "crop_vigor_confidence", "effective_status", "lai"):
+        assert truths[key] == alone[key]
+    # Still told, each under its own name.
+    assert truths["swir_salinity_index"] == round(others["ndsi"], 3)
+    assert truths["water_index"] == round(others["ndwi"], 3)
+    assert truths["swir_salinity_index_class"] == truths["water_index_class"] == "indication"
+
+
+def test_more_salt_in_the_image_never_raises_the_vigour_or_ends_its_check():
+    seen = [_vigour(ndvi=0.35, ndsi=salt) for salt in (0.05, 0.45, 0.50, 0.95)]
+    assert {t["crop_vigor"] for t in seen} == {0.35}
+    assert {t["effective_status"] for t in seen} == {"vigor_stressed"}
+
+
+@pytest.mark.parametrize("source", ["ndsi", "ndwi"])
+def test_a_field_seen_by_no_canopy_index_has_no_vigour(source):
+    state = compose_field_state("f", [SignalInput(source=source, value=0.5)])
+    assert "crop_vigor" not in state.operational_truths
+    assert "effective_status" not in state.operational_truths
+    assert "spectral_indices (ndvi/ndre)" in state.missing_signals
+
+
+@pytest.mark.parametrize("source", ["bsi", "si", "ndsi", "ndwi"])
+def test_an_old_indication_is_told_but_takes_no_confidence(source):
+    """One old water image lowered the field's confidence, and with it the critical-salt alert."""
+    old, new = ((datetime.now(UTC) - timedelta(days=days)).isoformat() for days in (20, 1))
+    rest = [
+        SignalInput(source="ndvi", value=0.7, observed_at=new),
+        SignalInput(source="soil_ec", value=9.0, observed_at=new),
+    ]
+    aged = SignalInput(source=source, value=0.1, observed_at=old)
+    state, without = compose_field_state("f", [*rest, aged]), compose_field_state("f", rest)
+    assert state.confidence == without.confidence != "low"
+    (told,) = [c for c in state.contradictions if c.get("type") == "stale_observation"]
+    assert told["sources"] == [source] and "مخفّضة" not in told["reason_ar"]
+    # What governs still counts, and an indication alone has nothing else to rest on.
+    rest[0] = SignalInput(source="ndvi", value=0.7, observed_at=old)
+    assert compose_field_state("f", [*rest, aged]).confidence == "low"
+    fresh = SignalInput(source=source, value=0.1, observed_at=new)
+    assert (
+        compose_field_state("f", [aged]).confidence != compose_field_state("f", [fresh]).confidence
+    )
+
+
+@pytest.mark.parametrize("source", ["ndre", "rvi"])
+def test_an_old_canopy_or_radar_reading_still_takes_confidence(source):
+    old, new = ((datetime.now(UTC) - timedelta(days=days)).isoformat() for days in (20, 1))
+    ndvi = SignalInput(source="ndvi", value=0.7, observed_at=new)
+    beside = [SignalInput(source=source, value=0.5, observed_at=when) for when in (old, new)]
+    aged, fresh = (compose_field_state("f", [ndvi, s]).confidence for s in beside)
+    levels = ["none", "low", "medium", "high"]
+    assert levels.index(aged) == levels.index(fresh) - 1
+
+
+def test_the_record_says_the_water_and_salt_images_gave_no_vigour():
+    signals = [SignalInput(source=s, value=0.3) for s in ("ndvi", "ndre", "ndsi", "ndwi")]
+    gave = {
+        p["source"]
+        for p in compose_field_state("f", signals).provenance
+        if p.get("contributes_to") == "crop_vigor"
+    }
+    assert gave == {"ndvi", "ndre"}
+
+
+def test_the_fusion_version_changed_with_the_meaning_of_the_vigour():
+    assert compose_field_state("f", []).to_dict()["fusion_strategy_version"] == "1.1"
+    stored = compose_field_state("f", []).to_dict()
+    del stored["fusion_strategy_version"]
+    assert CanonicalFieldState.from_dict(stored).fusion_strategy_version == "1.0"
+
+
 def test_of_two_accepted_values_the_last_one_speaks():
     newer = [SignalInput(source=s.source, value=s.value / 2) for s in _image(0.95)]
     truths = compose_field_state("f", _image(0.95) + newer).operational_truths
@@ -543,3 +642,17 @@ def test_the_whole_path_from_the_sensing_answer_applies_the_rule():
 
     assert set(_IMAGE_TRUTHS) <= run(0.60)
     assert not run(0.59) & set(_IMAGE_TRUTHS)
+
+
+def test_an_index_without_a_direction_has_no_severe_patches():
+    """NDWI falls over a dense crop: neither its low nor its high patch is «شديد»."""
+    from core.spatial.indicators import GeoBBox, SpatialIndex, detect_zones_of_interest
+
+    box = GeoBBox(44.0, 15.0, 44.01, 15.01)
+    patch = [[0.2 if r < 2 and c < 3 else 0.7 for c in range(8)] for r in range(8)]
+    turned = [[-v for v in row] for row in patch]
+    for index in (SpatialIndex.NDWI, SpatialIndex.BSI):
+        assert detect_zones_of_interest(patch, index, box) == []
+        assert detect_zones_of_interest(turned, index, box) == []
+    assert detect_zones_of_interest(patch, SpatialIndex.NDVI, box)
+    assert detect_zones_of_interest(turned, SpatialIndex.CWSI, box)

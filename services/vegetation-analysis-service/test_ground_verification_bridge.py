@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -749,3 +750,209 @@ async def test_detect_resumes_a_reservation_left_by_a_transient_outage(monkeypat
     (third,) = (await detect())["anomalies"]
     assert len(healthy.calls) == 1, "a closed anomaly is not dispatched again"
     assert third["status"] == "rejected", third
+
+
+_TERMS = ("severity", "verification_deadline", "reason_codes")
+
+
+def _terms(evaluation):
+    return {name: evaluation[name] for name in _TERMS}
+
+
+@pytest.fixture
+def scouting(monkeypatch, tmp_path):
+    """The detect route over a real store: `measure` sets the baseline, `ask` dispatches."""
+    from types import SimpleNamespace
+
+    import main
+    import routers.anomalies as anomalies
+    from anomaly_engine import detect_signals
+    from anomaly_requests import DetectRequest
+    from anomaly_runtime import AnomalyStoreFacade
+    from anomaly_store import AnomalyStore
+
+    backend = AnomalyStore(str(tmp_path / "anomalies.db"))
+    found = {}
+
+    async def baselines(field_id, request, token):
+        return [
+            {
+                "baseline_type": found["baseline_type"],
+                "deviation": "-0.05",
+                "deviation_percent": str(found["percent"]),
+                "expected_confidence": "0.9",
+                "primary_observation_ref": "urn:sahool:observation:latest",
+                "baseline_run_ref": "urn:sahool:processing-run:run_1",
+            }
+        ]
+
+    monkeypatch.setattr(main, "_verify_claims", lambda token: {"tenant_id": TENANT})
+    monkeypatch.setattr(main, "_tenant_from_claims", lambda claims: claims["tenant_id"])
+    monkeypatch.setattr(anomalies, "_store", AnomalyStoreFacade(backend))
+    monkeypatch.setattr(anomalies, "_baselines", baselines)
+    monkeypatch.setattr(anomalies, "detect_signals", detect_signals)
+
+    async def detect(auto=True, bridge=None):
+        monkeypatch.setattr(anomalies, "_bridge", bridge)
+        (record,) = (
+            await anomalies.detect_signal_anomalies(
+                "fld_demo",
+                DetectRequest(season_id="sea_demo", auto_request_verification=auto),
+                authorization="Bearer user-jwt",
+                token=object(),
+            )
+        )["anomalies"]
+        return record
+
+    return SimpleNamespace(
+        detect=detect,
+        measure=lambda baseline_type, percent: found.update(
+            baseline_type=baseline_type, percent=percent
+        ),
+        store=backend,
+        routes=anomalies,
+    )
+
+
+async def test_the_visit_carries_the_evaluation_that_asked_for_it(scouting):
+    """The anomaly was first seen as a mild drop; a later baseline makes it critical and asks for
+    the visit. The task was sent with the first terms: low priority, three days instead of one.
+    A retry sends the very same terms, or the owner refuses its key."""
+    scouting.measure("previous_valid", -10)
+    first = await scouting.detect(False)
+    assert first["payload"]["severity"] == "low", first
+    scouting.measure("same_phenological_stage", -40)
+    failing = _Bridge(error="task_service_rejected:503")
+    asked = _terms((await scouting.detect(bridge=failing))["current_evaluation"])
+    # Milder again by the time of the retry: what was asked for does not change with it.
+    scouting.measure("previous_valid", -10)
+    healthy = _Bridge("urn:sahool:task:t1")
+    done = await scouting.detect(bridge=healthy)
+    sent = [_terms(call["anomaly"]) for call in (*failing.calls, *healthy.calls)]
+    assert sent == [asked] * 2, sent
+    assert asked["severity"] == "critical", sent
+    assert "baseline:same_phenological_stage" in asked["reason_codes"], sent
+    # The anomaly itself keeps what it was first detected with, and says what asked for the visit.
+    assert done["payload"]["severity"] == "low" and done["task_ref"] == "urn:sahool:task:t1", done
+    assert _terms(done["payload"]["verification_reservation"]["evaluation"]) == asked, done
+
+
+async def test_a_visit_given_back_is_asked_for_again_on_the_newest_terms(scouting):
+    """404: the owner stored nothing, so the next request may carry other terms. One that brings
+    none (a person's request) keeps the last ones, not those of the first detection."""
+    from anomaly_requests import VerificationRequest
+
+    scouting.measure("previous_valid", -10)
+    await scouting.detect(False)
+    scouting.measure("same_phenological_stage", -40)
+    refused = _Bridge(error="task_service_rejected:404")
+    critical = await scouting.detect(bridge=refused)
+    assert critical["status"] == "detected", critical
+    scouting.measure("same_phenological_stage", -25)
+    high = await scouting.detect(bridge=refused)
+    sent = [_terms(call["anomaly"]) for call in refused.calls]
+    assert sent == [_terms(r["current_evaluation"]) for r in (critical, high)], sent
+    assert [item["severity"] for item in sent] == ["critical", "high"], sent
+
+    healthy = _Bridge("urn:sahool:task:t1")
+    scouting.routes._bridge = healthy
+    await scouting.routes.request_ground_verification(
+        high["anomaly_ref"],
+        VerificationRequest(expected_version=high["aggregate_version"]),
+        authorization="Bearer user-jwt",
+        token=object(),
+    )
+    assert [_terms(call["anomaly"]) for call in healthy.calls] == sent[1:], healthy.calls
+
+
+async def test_a_reservation_older_than_this_rule_is_retried_as_it_was_first_sent(scouting):
+    """Its key may already have reached the owner with the terms of the stored anomaly."""
+    scouting.measure("previous_valid", -10)
+    first = await scouting.detect(False)
+    scouting.store.reserve_verification(
+        first["anomaly_ref"],
+        expected_version=first["aggregate_version"],
+        idempotency_key=scouting.routes._verification_key(first["anomaly_ref"]),
+        tenant_id=TENANT,
+    )
+    scouting.measure("same_phenological_stage", -40)
+    healthy = _Bridge("urn:sahool:task:t1")
+    await scouting.detect(bridge=healthy)
+    assert [_terms(c["anomaly"]) for c in healthy.calls] == [_terms(first["payload"])]
+
+
+@pytest.mark.parametrize("route", ["baseline-comparisons", "signal-anomalies/detect"])
+async def test_two_stages_for_one_image_are_the_requests_own_error(monkeypatch, route):
+    """422, not 500: over the application, with the timeline the only thing replaced."""
+    import main
+
+    entry = {
+        "indicator": {"code": "ndvi"},
+        "observation_quality": {
+            "gate_status": "passed",
+            "valid_pixel_ratio": "0.9",
+            "field_coverage_ratio": "0.9",
+            "field_cloud_ratio": "0.1",
+            "policy": {"use_case": "anomaly_detection", "policy_version": "2.0.0"},
+            "score": "0.9",
+        },
+    }
+    now = datetime.now(UTC)
+    entries = [
+        {
+            **entry,
+            "observation_ref": f"o{days}",
+            "acquired_at": (now - timedelta(days=days)).isoformat(),
+            "summary": {"mean": 0.5},
+        }
+        for days in (6, 1)
+    ]
+    transport = httpx.ASGITransport(app=main.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://vegetation") as client:
+        _route_to(monkeypatch, lambda _request: httpx.Response(200, json={"entries": entries}))
+        monkeypatch.setattr(main, "_verify_claims", lambda token: {"tenant_id": TENANT})
+        monkeypatch.setattr(main, "_tenant_from_claims", lambda claims: claims["tenant_id"])
+        response = await client.post(
+            f"/v1/fields/fld_demo/{route}",
+            headers={"Authorization": "Bearer user-jwt"},
+            json={
+                "season_id": "sea_demo",
+                "current_stage": "flowering",
+                "stage_by_observation": {"o1": "maturity"},
+            },
+        )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "growth_stage_conflict_for_current_observation"
+
+
+def test_a_verification_request_cannot_name_a_priority():
+    """It was accepted with 200 and never read."""
+    from anomaly_requests import VerificationRequest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        VerificationRequest(expected_version=1, priority="critical")
+
+
+@pytest.mark.parametrize(("percent", "signals"), [("0", 0), ("0.0004", 1), ("-0.0004", 1)])
+def test_no_change_is_not_an_increase(percent, signals):
+    from decimal import Decimal
+
+    from anomaly_engine import detect_signals
+
+    found = detect_signals(
+        field_id="fld_demo",
+        indicator="ndvi",
+        comparisons=[
+            {
+                "baseline_type": "previous_valid",
+                "deviation": str(Decimal(percent) / 200),
+                "deviation_percent": percent,
+                "expected_confidence": "0.9",
+                "primary_observation_ref": "o",
+                "baseline_run_ref": "r",
+            }
+        ],
+        min_deviation_percent=Decimal("0"),
+    )
+    assert len(found) == signals, found

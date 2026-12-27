@@ -215,7 +215,8 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
   affected (it calls `emit_event_with_threads`); a direct caller of the 9-argument form has v18's
   day-shaped dedup for those seconds, and its rows lack the key, which the relay computes.
 - `runtime_event_outbox` (`phase_runtime_workers.run_outbox_once`) is a separate relay with its
-  own five-attempt dead letter that also counts outages; it is not changed here.
+  own five-attempt dead letter that also counts outages; it is not changed here. (Since
+  2026-12-27 it holds its events through an outage too: `RUNTIME-OUTBOX-DEAD-LETTERS-ON-OUTAGE-01`.)
 - Rollout: code before v318 keeps emitting through the 9-argument form (threads not stored); the
   relay reads the aggregate from `events` until `aggregate_key` exists, and with `NULL` threads;
   nothing is lost or duplicated in either order.

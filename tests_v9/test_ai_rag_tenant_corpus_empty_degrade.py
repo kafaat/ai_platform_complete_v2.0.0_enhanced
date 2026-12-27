@@ -177,7 +177,7 @@ def test_chat_preserves_spectral_evidence_under_provider_policy(monkeypatch, pro
     )
     monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
     cfg = runtime.ai_generation.GenConfig(
-        provider, "https://example.invalid", {}, "m", "openai_chat"
+        provider, "http://sahool-ollama:11434", {}, "m", "openai_chat"
     )
     monkeypatch.setattr(runtime.ai_generation, "resolve_generation", lambda _: cfg)
     received = []

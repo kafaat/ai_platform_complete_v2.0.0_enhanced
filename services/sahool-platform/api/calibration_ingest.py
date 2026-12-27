@@ -386,6 +386,40 @@ async def resolve_irrigation_calibration(conn, tenant_id, scope, *, now):
     return {**values, "version": str(row["audit_id"]), "approved_by": row["actor"]}
 
 
+async def active_raw_activation(
+    conn, *, tenant_id: str, field_id: str, season_id, crop_id=None, now=None
+):
+    """The expert's RAW fraction in force for this field, season and growth stage, or ``None``.
+
+    The daily water ledger reads it for the day it computes, so the threshold changes from the
+    next computed day on and no stored day is rewritten. ``crop_id`` is the crop the caller
+    computes with: a fraction approved for another crop is not that crop's.
+    """
+    from api.field_context import _field_season_context, field_irrigation_type
+
+    if not season_id or not await conn.fetchval(
+        "SELECT 1 FROM calibration_audit WHERE tenant_id=$1::uuid"
+        " AND action='irrigation_raw_activated' AND new_values->>'field_id'=$2 LIMIT 1",
+        tenant_id,
+        field_id,
+    ):
+        return None
+    season = await conn.fetchrow(
+        "SELECT season_id, irrigation_type FROM seasons WHERE field_id=$1 AND season_id=$2",
+        field_id,
+        str(season_id),
+    )
+    if season is None or await field_irrigation_type(conn, field_id, season) == "rainfed":
+        return None
+    _, _, crop, stage, _ = await _field_season_context(conn, field_id)
+    scope = await irrigation_calibration_scope(conn, tenant_id, field_id, season, crop, stage)
+    if scope is not None and crop_id is not None and scope["crop"] != crop_id:
+        return None
+    return await resolve_irrigation_calibration(
+        conn, tenant_id, scope, now=now or datetime.now(UTC)
+    )
+
+
 async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, now=None):
     if scope is None:
         raise HTTPException(409, detail="irrigation_calibration_scope_unavailable")
@@ -478,30 +512,47 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
     return {"version": str(version), "action": req.action, **values}
 
 
-async def irrigation_calibration_effect(conn, field_id: str, season) -> dict:
-    """Whether the field irrigation recommendation would use a RAW activation now.
+async def irrigation_calibration_effect(conn, field_id: str, season, crop) -> dict:
+    """Whether, and from when, a RAW activation steers the field's irrigation.
 
-    The recommendation reads the activation only for an irrigated field whose newest ledger
-    row exists but carries no valid TAW/RAW of its own (``routers/irrigation_recommendation``).
-    An activation that cannot take effect is reported, never presented as applied
-    (gap IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01).
+    - A depletion without a TAW/RAW of its own (a person's entry): the recommendation and the
+      canonical water state read the activation now.
+    - A threshold in the newest row: only the daily worker writes one, and it reads the
+      activation when it next computes the field (``next_ledger_run``). It needs the
+      field's location and elevation and computes with the field's own crop, so without them, or
+      with another crop than the season's, it will not apply the fraction and the answer says so.
+    - No row, or a row without a depletion: nothing to steer yet. ``takes_effect`` is ``None``:
+      the fraction applies once the worker computes a balance, and this process cannot see
+      whether the worker is switched on.
+
+    (gap IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01)
     """
     from api.field_context import field_irrigation_type
     from api.irrigation_state_guard import fetch_latest_ledger_row, ledger_trigger_basis
+    from api.water_ledger_inputs import field_elevation_m
 
     if await field_irrigation_type(conn, field_id, season) == "rainfed":
         return {"takes_effect": False, "reason": "rainfed_field"}
     row = await fetch_latest_ledger_row(conn, field_id)
+    ledger = dict(row) if row is not None else {}
+    threshold = ledger_trigger_basis(ledger, None) is not None
+    if ledger.get("depletion_mm") is not None and not threshold:
+        return {"takes_effect": True, "reason": None}
+    # From here on only the worker can apply it.
+    field = await conn.fetchrow(
+        "SELECT crop, elevation_m, lat, lon FROM fields WHERE field_id=$1", field_id
+    )
+    if field is None or field["lat"] is None or field["lon"] is None:
+        return {"takes_effect": False, "reason": "field_location_missing"}
+    if field_elevation_m(field["elevation_m"]) is None:
+        return {"takes_effect": False, "reason": "field_elevation_missing"}
+    if resolve_crop_id(field["crop"]) != resolve_crop_id(crop):
+        return {"takes_effect": False, "reason": "field_crop_differs"}
     if row is None:
-        return {"takes_effect": False, "reason": "no_water_ledger"}
-    ledger = dict(row)
-    if ledger_trigger_basis(ledger, None) is not None:
-        return {"takes_effect": False, "reason": "ledger_threshold_authoritative"}
-    # The recommendation answers insufficient_data without a depletion (a manual entry can
-    # record irrigation only), so the activation would be read but not used (Devin #1766).
+        return {"takes_effect": None, "reason": "no_water_ledger"}
     if ledger.get("depletion_mm") is None:
-        return {"takes_effect": False, "reason": "ledger_depletion_unavailable"}
-    return {"takes_effect": True, "reason": None}
+        return {"takes_effect": None, "reason": "ledger_depletion_unavailable"}
+    return {"takes_effect": True, "reason": "next_ledger_run"}
 
 
 # ── تقييم معايرة توقّع الغلّة على حجز منفصل المزارع (كانت api/prediction_calibration_evaluation.py) ──

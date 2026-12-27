@@ -211,4 +211,13 @@ describe('SpatialIndicatorsPage', () => {
     expect(screen.getAllByTestId('scale').map((s) => s.textContent)).toEqual(['0.21', '0.21']);
     expect(screen.getByText(/الحقل متجانس/)).toBeInTheDocument();
   });
+
+  it.each([['drone', 'صورة درون', 'Sentinel-2'], [undefined, 'Sentinel-2', 'صورة درون']])(
+    'names the camera the shown grid came from (%s)', async (camera, told, not) => {
+      st.grid = { ...grid(true), grid_identity: { crs: 'EPSG:32638', transform: [10, 0, 0, 0, -10, 0], camera } };
+      await show(<SpatialIndicatorsPage />);
+      const line = screen.getByText(/بيانات حقيقية من/).textContent;
+      expect(line).toContain(told);
+      expect(line).not.toContain(not);
+    });
 });

@@ -10,9 +10,9 @@
 
 ## ما يقوله هذا الجرد قبل أيّ تفصيل
 
-- حرّاس تحجب في CI: **297**
-- منها **مُثبَتة بالتكذيب** (لها مواصفة طفرة نُفِّذت): **66**
-- إجماليّ الطفرات المُسجَّلة: **508**
+- حرّاس تحجب في CI: **298**
+- منها **مُثبَتة بالتكذيب** (لها مواصفة طفرة نُفِّذت): **67**
+- إجماليّ الطفرات المُسجَّلة: **512**
 - وطفراتٌ **سلوكيّة** تُزرَع في منطق الإنتاج نفسه: **415** على 142 مصدراً
 
 والسلوكيّة محورٌ آخر لا زيادةٌ في العدد: الحارس الساكن يقيس **وقوع** الشيء —
@@ -27,7 +27,7 @@
 
 ---
 
-## الحرّاس المُثبَتة بالتكذيب (66)
+## الحرّاس المُثبَتة بالتكذيب (67)
 
 لكلٍّ منها عطلٌ يُزرَع في مصدرها فعليّاً (`guard_mutation_guard --run`) واختبارٌ
 **مُسمّى** يجب أن يحمرّ عندها. حمرةٌ باختبار آخر ليست دليلاً.
@@ -377,7 +377,7 @@
 
 **يفرض:** Check that uploaded Codecov XML paths refer to measured, tracked Git files.
 
-**يحجب في:** `ci.yml` → `decision-033-pg16-proof` · `ci.yml` → `decision-service-tests` · `ci.yml` → `integration-tests` · `ci.yml` → `platform-unit-tests` · `ci.yml` → `unit-tests` · `notification-rollout.yml` → `notification-rollout`
+**يحجب في:** `ci.yml` → `decision-033-pg16-proof` · `ci.yml` → `decision-service-tests` · `ci.yml` → `integration-certifications-late` · `ci.yml` → `integration-tests` · `ci.yml` → `platform-unit-tests` · `ci.yml` → `unit-tests-report` · `notification-rollout.yml` → `notification-rollout`
 
 **الاختبار الشاهد:** `tests_v9/test_codecov_coverage_wiring.py`
 
@@ -649,7 +649,7 @@
 
 **يفرض:** حارسٌ يموت وهو يطبع نجاحه — GUARD-DIES-PRINTING-ITS-OWN-SUCCESS-UNDER-C-LOCALE-01.
 
-**يحجب في:** `ci.yml` → `unit-tests`
+**يحجب في:** `ci.yml` → `unit-tests-part-2`
 
 **الاختبار الشاهد:** `tests_v9/test_guard_locale_survival_guard.py`
 
@@ -901,7 +901,7 @@
 
 **يفرض:** A severity-labelled review finding in a PR must name a registered gap ID.
 
-**يحجب في:** `capability-governance.yml` → `capability-registry` · `ci.yml` → `unit-tests` · `no-report-only-change.yml` → `no-report-only-change`
+**يحجب في:** `capability-governance.yml` → `capability-registry` · `ci.yml` → `unit-tests-part-1` · `no-report-only-change.yml` → `no-report-only-change`
 
 **الاختبار الشاهد:** `tests_v9/test_pr_finding_gap_id_guard.py`
 
@@ -940,7 +940,7 @@
 
 **يفرض:** A test that fails has to fail pytest in this job: run one that does, and require it.
 
-**يحجب في:** `ci.yml` → `unit-tests` · `runtime-real-smoke.yml` → `runtime-real-smoke`
+**يحجب في:** `ci.yml` → `unit-tests-part-1` · `ci.yml` → `unit-tests-part-2` · `runtime-real-smoke.yml` → `runtime-real-smoke`
 
 **الاختبار الشاهد:** `tests_v9/test_pytest_failure_canary.py`
 
@@ -1135,7 +1135,7 @@
 
 **يفرض:** يمنع وُلود اختبار خامد: ملفّ في ``tests_v9`` بلا علامة لا يعمل في أيّ وظيفة CI.
 
-**يحجب في:** `ci.yml` → `unit-tests`
+**يحجب في:** `ci.yml` → `unit-tests-part-1`
 
 **الاختبار الشاهد:** `tests/architecture/test_marker_coverage_guard.py`
 
@@ -1174,11 +1174,26 @@
 - بلا عقدٍ مقروء يمرّ الحارس على عالمٍ فارغ فيقول «لا مخالفة» عن سؤالٍ لم يُطرَح — وقد كان هذا حاله فعلاً عند أوّل تشغيل (صفر طلب). — يُسقِط `test_no_declared_keys_fails_closed`
 - عودةُ قراءة الوسائط الموضعيّة وحدها ⇒ `ctx.require(key="…")` مسارُ تجاوزٍ مفتوح. و`require(self, key: str)` ليست positional-only فالصيغة مشروعة تماماً، ولا يحتاج الالتفافُ نيّةً سيّئة: يكفي أن يكتبها أحدٌ هكذا. أمسكتها المراجعة. — يُسقِط `test_a_keyword_argument_request_is_seen`
 
+### `unit_parts_guard.py`
+
+**يفرض:** The parts of the unit suite, run in separate jobs, together ran every selected test once.
+
+**يحجب في:** `ci.yml` → `unit-tests-report`
+
+**الاختبار الشاهد:** `tests_v9/test_unit_suite_parts.py`
+
+**ما يمسكه** — كلّ بند مُثبَت بزرع العطل وتشغيله:
+
+- اختبارٌ لا يقع في أيّ جزء لا يعمل في أيّ وظيفة، ويبقى الجزءان أخضرين. — يُسقِط `test_a_test_in_no_part_or_in_two_is_named`
+- جزءٌ أبقى اختباراتٍ ولم يُبلِّغ عن بعضها لم يُشغّلها، والسجلُّ وحده لا يُظهر ذلك. — يُسقِط `test_an_incomplete_pair_of_parts_is_refused`
+- جزءان بدآ من مجموعتين مختلفتين لا يُكمّلان جناحاً واحداً. — يُسقِط `test_an_incomplete_pair_of_parts_is_refused`
+- جزءٌ واحد يُقرأ جناحاً كاملاً. — يُسقِط `test_parts_that_are_not_all_the_parts_are_refused_even_with_every_test`
+
 ### `unit_skip_inventory_guard.py`
 
 **يفرض:** Every skip report in the Unit Tests job is a declared, named debt, never a silent one.
 
-**يحجب في:** `ci.yml` → `unit-tests`
+**يحجب في:** `ci.yml` → `unit-tests-report`
 
 **الاختبار الشاهد:** `tests_v9/test_unit_skip_inventory_guard.py`
 

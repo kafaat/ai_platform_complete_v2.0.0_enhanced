@@ -372,6 +372,13 @@ def test_the_booked_day_and_the_days_after_it_are_rebuilt():
     assert (stale, carries) == (None, False)
 
 
+def test_a_rebuilt_past_day_still_names_the_experts_activation():
+    decision = "auto:irrigation_unobserved;depletion_fraction_expert:v-1"
+    rows = [_ledger_row(26, depletion=30.0), _ledger_row(27, depletion=35.0, decision=decision)]
+    updates, _, _ = mod.plan_verified_chain_recompute(rows, rows[1]["ledger_date"])
+    assert [u["decision"] for u in updates] == [decision]
+
+
 def test_a_persons_entry_ends_the_rebuild_and_a_gap_marks_the_chain_stale():
     booked = _ledger_row(27, depletion=35.0)
     person = _ledger_row(28, depletion=12.0, decision="manual", created_by="u-farmer")

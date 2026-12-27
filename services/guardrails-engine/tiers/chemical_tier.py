@@ -325,6 +325,34 @@ class ChemicalSafetyTier:
                     }
                 )
 
+            # Yearly limits: a safe single dose can still take the year over its total.
+            for key, dose in (("N", n_kg), ("P", p_kg), ("K", k_kg)):
+                if not dose:
+                    continue  # unknown is reported above; zero adds nothing to the year
+                prior = _known_amount(farm_context.get(f"annual_{key}_kg_ha"))
+                limit = self.FERTILIZER_LIMITS[key]["max_kg_ha_year"]
+                if prior is None:
+                    if key != "N":  # N history is reported with the water-pollution limit
+                        findings.append(
+                            _unknown_finding(
+                                f"{key.lower()}_history_unknown",
+                                f"Annual {key} already applied is unknown; its yearly limit cannot be checked",
+                                f"كمّيّة {key} المضافة هذا العام غير معروفة — تعذّر فحص حدّها السنويّ؛ يتطلب مراجعة",
+                                severity="MEDIUM",
+                            )
+                        )
+                        passed = False
+                elif prior + dose > limit:
+                    findings.append(
+                        {
+                            "severity": "HIGH",
+                            "message": f"Annual {key} total {prior + dose:g} kg/ha exceeds the yearly limit {limit}",
+                            "message_ar": f"إجمالي {key} السنويّ {prior + dose:g} كجم/هكتار يتجاوز الحدّ السنويّ ({limit})",
+                            "rule": f"{key.lower()}_annual_exceeded",
+                        }
+                    )
+                    passed = False
+
         return {
             "tier": "chemical",
             "passed": passed,

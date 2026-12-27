@@ -297,6 +297,46 @@ class Live:
         )
 
 
+def test_a_phase9_cycle_refused_for_its_time_stores_no_plan(monkeypatch):
+    async def scenario():
+        async with Live(monkeypatch) as live:
+            for as_of, status, plans in (("2026-12-27T10:00:00", 422, 0), (None, 200, 1)):
+                state = {
+                    "field_id": str(live.field),
+                    "tenant_id": str(live.tenant),
+                    "truths": {"water_stress": 0.8},
+                    "confidence": 0.9,
+                    "state": {"as_of_time": as_of},
+                }
+                response = await live.client.post(
+                    "/v1/phase9/autonomy/cycle",
+                    json={
+                        "canonical_runtime": {
+                            "runtime_id": "phase9-time",
+                            "tenant_id": str(live.tenant),
+                            "field_id": str(live.field),
+                            "recommendation_lifecycle": {
+                                "recommendation_id": "phase9-time-rec",
+                                "source_state_id": "phase9-time-state",
+                                "field_id": str(live.field),
+                                "tenant_id": str(live.tenant),
+                                "status": "approved",
+                                "decision": {"operator_approved": True},
+                            },
+                            "canonical_state": state,
+                        },
+                        "mode": "shadow",
+                    },
+                )
+                assert response.status_code == status, response.text
+                stored = await live.admin.fetchval(
+                    "SELECT count(*) FROM autonomous_execution_plan WHERE tenant_id=$1", live.tenant
+                )
+                assert stored == plans, as_of
+
+    asyncio.run(scenario())
+
+
 def test_real_phase9_http_output_completes_phase10_snapshot(monkeypatch):
     async def scenario():
         async with Live(monkeypatch) as live:

@@ -3764,7 +3764,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 115,
+    "line": 116,
     "method": "POST",
     "path": "/v1/phase9/autonomy/plan",
     "handler": "create_execution_plan",
@@ -3773,7 +3773,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 137,
+    "line": 138,
     "method": "POST",
     "path": "/v1/phase9/autonomy/verify",
     "handler": "verify_execution",
@@ -3782,7 +3782,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 151,
+    "line": 152,
     "method": "POST",
     "path": "/v1/phase9/autonomy/cycle",
     "handler": "run_cycle",
@@ -3791,7 +3791,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 178,
+    "line": 182,
     "method": "POST",
     "path": "/v1/phase9/autonomy/models/register",
     "handler": "register_model",
@@ -3800,7 +3800,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 192,
+    "line": 196,
     "method": "POST",
     "path": "/v1/phase9/autonomy/experiments/assign",
     "handler": "assign_variant",
@@ -3809,7 +3809,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 199,
+    "line": 203,
     "method": "POST",
     "path": "/v1/phase9/autonomy/events/from-plan",
     "handler": "events_from_plan",
@@ -3818,7 +3818,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 205,
+    "line": 209,
     "method": "POST",
     "path": "/v1/phase9/autonomy/events/replay",
     "handler": "replay_events",
@@ -3827,7 +3827,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 210,
+    "line": 214,
     "method": "POST",
     "path": "/v1/phase9/autonomy/verify-loop",
     "handler": "command_verification_loop",
@@ -3836,7 +3836,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 220,
+    "line": 224,
     "method": "POST",
     "path": "/v1/phase9/autonomy/iot/dispatch/preview",
     "handler": "preview_iot_dispatch",
@@ -3845,7 +3845,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 260,
+    "line": 264,
     "method": "POST",
     "path": "/v1/phase9/autonomy/iot/dispatch/simulate",
     "handler": "simulate_iot_dispatch",
@@ -3854,7 +3854,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
-    "line": 282,
+    "line": 286,
     "method": "POST",
     "path": "/v1/phase9/autonomy/iot/telemetry/verify",
     "handler": "verify_iot_telemetry",
@@ -5465,7 +5465,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/equipment.py",
-    "line": 312,
+    "line": 326,
     "method": "GET",
     "path": "/api/v1/equipment/{equipment_id}/maintenance",
     "handler": "list_maintenance",
@@ -10316,7 +10316,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 284,
+    "line": 301,
     "method": "POST",
     "path": "/v1/fields/{field_id}/signal-anomalies/detect",
     "handler": "detect_signal_anomalies",
@@ -10325,7 +10325,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 375,
+    "line": 396,
     "method": "GET",
     "path": "/v1/fields/{field_id}/signal-anomalies",
     "handler": "list_signal_anomalies",
@@ -10334,7 +10334,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 389,
+    "line": 410,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/transition",
     "handler": "transition_anomaly",
@@ -10343,7 +10343,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 413,
+    "line": 434,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/verification-requests",
     "handler": "request_ground_verification",
@@ -10352,7 +10352,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 438,
+    "line": 459,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/verification-results",
     "handler": "accept_verification_result",
@@ -10505,7 +10505,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 46,
+    "line": 54,
     "method": "POST",
     "path": "/v1/streams",
     "handler": "create_stream",
@@ -10514,7 +10514,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 101,
+    "line": 125,
     "method": "DELETE",
     "path": "/v1/streams/{stream_id}",
     "handler": "stop_stream",
@@ -10523,7 +10523,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 127,
+    "line": 156,
     "method": "GET",
     "path": "/v1/streams/{stream_id}",
     "handler": "get_stream",
@@ -10532,7 +10532,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 150,
+    "line": 179,
     "method": "GET",
     "path": "/v1/streams",
     "handler": "list_streams",
@@ -10541,7 +10541,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 176,
+    "line": 206,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/snapshot",
     "handler": "snapshot",
@@ -10550,7 +10550,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 194,
+    "line": 224,
     "method": "GET",
     "path": "/v1/streams/{stream_id}/snapshot",
     "handler": "snapshot_zlm",
@@ -10559,7 +10559,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 217,
+    "line": 247,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/record/start",
     "handler": "record_start",
@@ -10568,7 +10568,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 237,
+    "line": 267,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/record/stop",
     "handler": "record_stop",

@@ -300,25 +300,53 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("irrigation", "row", "expected"),
+    ("irrigation", "row", "expected", "field"),
     [
-        ("drip", {"taw_mm": 100.0, "raw_mm": 50.0}, (False, "ledger_threshold_authoritative")),
-        ("drip", {"taw_mm": None, "raw_mm": None, "depletion_mm": 12.0}, (True, None)),
+        *(
+            ("drip", row, expected, field)
+            for row in (None, {"taw_mm": 100.0, "raw_mm": 50.0, "depletion_mm": 12.0})
+            for field, expected in (
+                ({"crop": "ذرة شامية"}, (False, "field_crop_differs")),
+                ({"crop": None}, (False, "field_crop_differs")),
+                ({"elevation_m": None}, (False, "field_elevation_missing")),
+                ({"lat": None}, (False, "field_location_missing")),
+            )
+        ),
+        (
+            "drip",
+            {"taw_mm": 100.0, "raw_mm": 50.0, "depletion_mm": 12.0, "decision": "auto:x"},
+            (True, "next_ledger_run"),
+            {},
+        ),
+        # A person's note on the worker's row: the worker still computes it on its next pass.
+        (
+            "drip",
+            {"taw_mm": 100.0, "raw_mm": 50.0, "depletion_mm": 12.0, "decision": "الحقل رطب"},
+            (True, "next_ledger_run"),
+            {},
+        ),
+        ("drip", {"taw_mm": None, "raw_mm": None, "depletion_mm": 12.0}, (True, None), {}),
         (
             "drip",
             {"taw_mm": None, "raw_mm": None, "depletion_mm": None},
-            (False, "ledger_depletion_unavailable"),
+            (None, "ledger_depletion_unavailable"),
+            {},
         ),
-        ("drip", None, (False, "no_water_ledger")),
-        ("rainfed", {"taw_mm": None, "raw_mm": None}, (False, "rainfed_field")),
+        ("drip", None, (None, "no_water_ledger"), {}),
+        ("rainfed", {"taw_mm": None, "raw_mm": None}, (False, "rainfed_field"), {}),
     ],
 )
 async def test_raw_activation_reports_whether_the_recommendation_will_use_it(
-    monkeypatch, irrigation, row, expected
+    monkeypatch, irrigation, row, expected, field
 ):
     from api import calibration_ingest, field_context, irrigation_state_guard
 
-    sentinel = object()
+    class Conn:
+        async def fetchrow(self, sql, *args):
+            assert "FROM fields" in sql
+            return {"crop": "القمح", "elevation_m": 2200, "lat": 15.3, "lon": 44.2} | field
+
+    sentinel = Conn()
 
     async def irrigation_type(conn, field_id, season):
         assert conn is sentinel and field_id == "fld_1"
@@ -330,7 +358,9 @@ async def test_raw_activation_reports_whether_the_recommendation_will_use_it(
 
     monkeypatch.setattr(field_context, "field_irrigation_type", irrigation_type)
     monkeypatch.setattr(irrigation_state_guard, "fetch_latest_ledger_row", latest)
-    effect = await calibration_ingest.irrigation_calibration_effect(sentinel, "fld_1", None)
+    effect = await calibration_ingest.irrigation_calibration_effect(
+        sentinel, "fld_1", None, "wheat"
+    )
     assert (effect["takes_effect"], effect["reason"]) == expected
 
 
@@ -381,7 +411,8 @@ async def test_raw_revocation_reports_no_effect(monkeypatch, action):
     async def record(conn, tenant, actor, scope, req):
         return {"version": "1", "action": req.action}
 
-    async def effect(conn, field_id, season):
+    async def effect(conn, field_id, season, crop):
+        assert crop == "wheat"
         return {"takes_effect": True, "reason": None}
 
     monkeypatch.setattr(router, "tenant_connection", connection)

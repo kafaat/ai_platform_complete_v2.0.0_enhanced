@@ -198,13 +198,15 @@ def test_a_line_that_merely_mentions_pytest_is_not_an_invocation():
 def test_the_unit_job_still_enforces_the_coverage_floor():
     """Merging the two runs must not drop the ratchet — that would be a silent weakening."""
     text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-    runs = [
-        line
-        for line in text.splitlines()
-        if "--cov-fail-under" in line and not line.strip().startswith("#")
-    ]
-    assert runs, "the coverage floor disappeared from ci.yml"
-    assert any("43" in line for line in runs), f"the ratchet is no longer 43: {runs}"
+    # The unit suite runs in two jobs, so its floor is read on the data of both together, before
+    # the service-local groups are joined to it.
+    jobs = yaml.safe_load(text)["jobs"]
+    steps = [str(s.get("run") or "").splitlines() for s in jobs["unit-tests-report"]["steps"]]
+    assert [
+        "python -m coverage combine --keep --data-file=.coverage.suite"
+        " coverage-data.suite-1 coverage-data.suite-2",
+        "python -m coverage report --data-file=.coverage.suite --fail-under=43",
+    ] in steps
 
 
 def test_the_coverage_report_still_reaches_codecov():
@@ -256,18 +258,66 @@ def test_the_interpreter_flag_is_not_read_as_the_marker():
     assert _marker("python3 -m pytest -q") == "<no marker>"
 
 
-def test_a_tree_writer_split_keeps_both_halves_in_the_same_job():
+def _split_problems(jobs) -> list[str]:
     """`X and not tree_writer` without `X and tree_writer` silently drops tests.
 
     The halves are only a partition of `X` together; a job that keeps the parallel half and
-    loses the serial one stays green while running fewer tests than before.
+    loses the serial one stays green while running fewer tests than before. Where the parallel
+    half is itself divided (`--unit-part=K/N`), its N parts are in N jobs of one workflow, each
+    part once, and the serial half is in one of those jobs, once.
     """
-    missing = []
-    for workflow, job_name, job in _jobs():
-        markers = {_marker(c) for c in _suite_invocations(_commands(job))}
-        for marker in markers:
-            if marker.endswith(" and not tree_writer"):
-                base = marker[: -len(" and not tree_writer")]
-                if f"{base} and tree_writer" not in markers:
-                    missing.append(f"{workflow}:{job_name}: {marker!r} has no serial half")
-    assert not missing, "\n".join(missing)
+    problems = []
+    divided: dict[tuple[str, str], list[tuple[str, int]]] = {}
+    for workflow, job_name, job in jobs:
+        commands = _suite_invocations(_commands(job))
+        markers = [_marker(c) for c in commands]
+        for command, marker in zip(commands, markers, strict=True):
+            if not marker.endswith(" and not tree_writer"):
+                continue
+            serial = marker[: -len(" and not tree_writer")] + " and tree_writer"
+            part = re.search(r"--unit-part=(\S+)", command)
+            if part:
+                parts = divided.setdefault((workflow, marker), [])
+                parts.append((part[1], markers.count(serial)))
+            elif serial not in markers:
+                problems.append(f"{workflow}:{job_name}: {marker!r} has no serial half")
+    for (workflow, marker), parts in divided.items():
+        names = sorted(name for name, _ in parts)
+        if len(names) < 2 or names != [f"{k}/{len(names)}" for k in range(1, len(names) + 1)]:
+            problems.append(f"{workflow}: {marker!r} runs parts {names}")
+        if sum(count for _, count in parts) != 1:
+            problems.append(f"{workflow}: {marker!r} in parts needs its serial half exactly once")
+    return problems
+
+
+def test_a_tree_writer_split_keeps_both_halves_in_the_same_job():
+    problems = _split_problems(_jobs())
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize(
+    ("jobs", "complete"),
+    [
+        (["P1 S", "P2"], True),
+        (["P S"], True),
+        (["P"], False),
+        (["P1", "P2"], False),
+        (["P1 S", "P2 S"], False),
+        (["P1 S"], False),
+        (["P1 S", "P1"], False),
+        (["P1", "P2", "S"], False),
+    ],
+)
+def test_a_lost_part_or_serial_half_is_reported(jobs, complete):
+    parallel = 'pytest -m "unit and not tree_writer"'
+    text = {
+        "P": parallel,
+        "P1": f"{parallel} --unit-part=1/2",
+        "P2": f"{parallel} --unit-part=2/2",
+        "S": 'pytest -m "unit and tree_writer"',
+    }
+    built = [
+        ("w.yml", f"job-{n}", {"steps": [{"run": text[word]} for word in job.split()]})
+        for n, job in enumerate(jobs)
+    ]
+    assert (_split_problems(built) == []) is complete

@@ -35,6 +35,9 @@ RASTER_EVIDENCE_UPLOAD = {
 }
 
 
+LATE = "integration-certifications-late"
+
+
 def _upload(job):
     steps = [step for step in JOBS[job]["steps"] if step.get("uses") == ACTION]
     assert len(steps) == 1
@@ -44,7 +47,7 @@ def _upload(job):
 @pytest.mark.parametrize(
     ("job", "flag", "report"),
     [
-        ("unit-tests", "unit-tests", "coverage-unit.xml"),
+        ("unit-tests-report", "unit-tests", "coverage-unit.xml"),
         ("platform-unit-tests", "platform-unit-tests", "coverage-platform.xml"),
         (
             "decision-service-tests",
@@ -52,6 +55,7 @@ def _upload(job):
             "coverage-decision-service.xml",
         ),
         ("integration-tests", "integration-auth", "coverage-integration-auth.xml"),
+        (LATE, "integration-late", "coverage-integration-late.xml"),
         (
             "decision-033-pg16-proof",
             "decision-033-pg16",
@@ -59,7 +63,7 @@ def _upload(job):
         ),
     ],
 )
-def test_five_separate_uploads_without_report_autodiscovery(job, flag, report):
+def test_separate_uploads_without_report_autodiscovery(job, flag, report):
     options = _upload(job)
     assert options["files"] == report
     assert options["flags"] == flag
@@ -121,7 +125,7 @@ def test_live_pg16_decision_writers_upload_their_coverage():
 
 
 def test_unit_reexport_is_validated_from_repo_root():
-    commands = [step.get("run", "") for step in JOBS["unit-tests"]["steps"]]
+    commands = [step.get("run", "") for step in JOBS["unit-tests-report"]["steps"]]
     assert any("--data-file=.coverage" in command for command in commands)
     assert any("--include=services/*" in command for command in commands)
     assert any("--report coverage-unit.xml" in command for command in commands)
@@ -185,11 +189,35 @@ def test_live_auth_export_is_guarded_after_every_live_step():
         # Reached only by live certification steps (#1508 read anomaly_store_pg.py at 35%).
         "services/vegetation-analysis-service/anomaly_store_pg.py",
         "services/soil-service/plan_copy_store.py",
-        "services/sahool-platform/api/routers/equipment.py",
         # Reached first by the fixture-backed soil HTTP step (lab c10-1961-v1, mutant B7).
         "services/soil-service/routers/p5_certification.py",
     ):
         assert f"--require-file {required}" in runs[guard], required
+
+
+def test_the_second_half_exports_and_guards_its_own_coverage():
+    steps = JOBS[LATE]["steps"]
+    runs = [s.get("run") or "" for s in steps]
+    export = next(i for i, r in enumerate(runs) if "-o coverage-integration-late.xml" in r)
+    first = next(
+        r
+        for r in (s.get("run") or "" for s in JOBS["integration-tests"]["steps"])
+        if "-o coverage-integration-auth.xml" in r
+    )
+    assert runs[export] == first.replace("integration-auth.xml", "integration-late.xml")
+    assert max(i for i, r in enumerate(runs) if _pytest_calls(r)) < export
+    assert [s.get("uses") for s in steps[export:]] == [None, None, ACTION]
+    guard = runs[export + 1].split()
+    assert guard[:4] == [
+        "python",
+        "scripts/ci/codecov_coverage_guard.py",
+        "--report",
+        "coverage-integration-late.xml",
+    ]
+    assert "--forbid-prefix services/auth/tests" in runs[export + 1]
+    # Reached by the maintenance schedule step of this half.
+    required = "services/sahool-platform/api/routers/equipment.py"
+    assert f"--require-file {required}" in runs[export + 1]
 
 
 def test_soil_http_step_measures_the_p5_routes_before_the_live_export():
@@ -208,7 +236,8 @@ def test_soil_http_step_measures_the_p5_routes_before_the_live_export():
 
 def test_unit_report_requires_eo_season_and_a_test_that_reaches_it():
     """--require-file eo_season.py passes only while the unit job runs its test (mutant B5)."""
-    runs = [step.get("run") or "" for step in JOBS["unit-tests"]["steps"]]
+    keys = ("unit-tests-part-2", "unit-tests-report")
+    runs = [step.get("run") or "" for key in keys for step in JOBS[key]["steps"]]
     guard = next(r for r in runs if "--report coverage-unit.xml" in r)
     assert "--require-file services/raster-service/eo_season.py" in guard
     groups = [
@@ -660,7 +689,7 @@ def live_steps_without_coverage(steps: list[dict]) -> list[str]:
 
 
 def test_every_live_certification_step_appends_to_the_job_coverage():
-    steps = JOBS["integration-tests"]["steps"]
+    steps = [*JOBS["integration-tests"]["steps"], *JOBS[LATE]["steps"]]
     missing = live_steps_without_coverage(steps)
     assert not missing, (
         f"certification steps whose live-only lines Codecov would read as uncovered: {missing}"
@@ -722,7 +751,7 @@ def test_codecov_waits_for_every_report_before_notifying():
         for step in job.get("steps", [])
         if str(step.get("uses", "")).startswith("codecov/codecov-action@")
     )
-    assert uploads == 6
+    assert uploads == 7
     assert options["codecov"]["notify"]["after_n_builds"] == uploads
     assert options["comment"]["after_n_builds"] == uploads
     assert "coverage" not in options
