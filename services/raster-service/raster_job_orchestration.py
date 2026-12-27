@@ -530,6 +530,9 @@ def run_batch_processing(ctx, job_id: str, req):
             bands=req.bands,
             clip_polygon_geojson=req.clip_polygon_geojson,
             apply_cloud_mask=req.apply_cloud_mask,
+            reflectance_scale=req.reflectance_scale,
+            reflectance_offset=req.reflectance_offset,
+            pixel_values=req.pixel_values,
             scene_id=req.scene_id,
             capture_datetime=req.capture_datetime,
             geometry_revision=req.geometry_revision,  # v143: نَسَب الهندسة عبر المؤشّرات

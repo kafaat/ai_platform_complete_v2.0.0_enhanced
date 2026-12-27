@@ -127,6 +127,10 @@ class BandMapping(BaseModel):
         return self
 
 
+# A scale of zero turns every band into its offset; below zero, or not a number, it is no scale.
+ReflectanceScale = Annotated[FiniteFloat, Field(gt=0)]
+
+
 class ProcessRequest(BaseModel):
     # Internal request-bound provider receipt; never accepted from API JSON.
     _verified_stac_capture: dict[str, str] | None = PrivateAttr(default=None)
@@ -144,11 +148,13 @@ class ProcessRequest(BaseModel):
     bands: BandMapping
     clip_polygon_geojson: dict | None = None
     apply_cloud_mask: bool = True
-    reflectance_scale: float | None = None
-    reflectance_offset: float | None = None
+    reflectance_scale: ReflectanceScale | None = None
+    reflectance_offset: FiniteFloat | None = None
     # What the stored pixel values are. A request reflectance_scale/offset on a floating-point
     # raster is applied only when the caller declares the floats are raw DN ("raw_dn");
-    # otherwise an already-decoded reflectance raster would be decoded twice.
+    # otherwise an already-decoded reflectance raster would be decoded twice. Floats declared
+    # "reflectance" whose own GDAL tags carry a transform are refused: one of the two is wrong,
+    # and reflectance_scale=1 with reflectance_offset=0 says that it is the tags.
     pixel_values: Literal["raw_dn", "reflectance"] | None = None
     tiling_strategy: str = "pyramid"
     zoom_min: int = 10
@@ -204,6 +210,10 @@ class BatchProcessRequest(BaseModel):
     bands: BandMapping
     clip_polygon_geojson: dict | None = None
     apply_cloud_mask: bool = True
+    # As in ProcessRequest: every field here reaches the single requests and the claim key.
+    reflectance_scale: ReflectanceScale | None = None
+    reflectance_offset: FiniteFloat | None = None
+    pixel_values: Literal["raw_dn", "reflectance"] | None = None
     scene_id: str | None = None
     capture_datetime: str | None = None
     geometry_revision: int | None = None

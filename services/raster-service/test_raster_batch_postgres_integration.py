@@ -286,3 +286,109 @@ def test_concurrent_claims_share_one_lease_and_one_attempt(monkeypatch, workers)
             await _cleanup(claim_key, tenant_id)
 
     asyncio.run(scenario())
+
+
+def _serve(monkeypatch):
+    """The real route on the real table; what it hands to the worker is kept instead of run."""
+    import raster_processing_runtime
+    import raster_settings
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setattr(store, "DATABASE_URL", DB_URL)
+    monkeypatch.setattr(raster_settings, "AGENT_TOKEN", "batch-token")
+    ran = []
+    monkeypatch.setattr(
+        raster_processing_runtime, "run_batch_processing", lambda job_id, req: ran.append(req)
+    )
+    client = TestClient(app)
+
+    def post(tenant_id, **options):
+        body = {
+            "tenant_id": tenant_id,
+            "raster_url": "s3://runtime-cert/scene.tif",
+            "indicators": ["ndvi", "ndmi"],
+            "source_format": "sentinel2_l2a",
+            "bands": {"red": 1, "nir": 2, "swir1": 3},
+        }
+        headers = {"X-Agent-Token": "batch-token", "X-Tenant-Id": tenant_id}
+        answer = client.post("/v1/process/batch", json=body | options, headers=headers)
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    return post, ran
+
+
+async def _on_jobs_of(tenant_id: str, statement: str) -> list:
+    import asyncpg
+
+    conn = await asyncpg.connect(DB_URL, statement_cache_size=0)
+    try:
+        await conn.execute("SELECT set_config('app.current_tenant', $1, false)", tenant_id)
+        return await conn.fetch(statement + " WHERE tenant_id=$1::uuid", tenant_id)
+    finally:
+        await conn.close()
+
+
+def test_a_job_whose_lease_expired_runs_the_request_it_was_claimed_for(monkeypatch):
+    """The second caller's request was run under the first caller's job id."""
+    tenant_id = str(uuid.uuid4())
+    post, ran = _serve(monkeypatch)
+    calibration = {"pixel_values": "raw_dn", "reflectance_scale": 2.75e-5}
+    try:
+        first = post(tenant_id, **calibration)
+        assert first["claim_recovered"] is False
+        again = post(tenant_id, indicators=["ndmi", "ndvi"], **calibration)
+        assert again["deduplicated"] is True and again["job_id"] == first["job_id"]
+        asyncio.run(
+            _on_jobs_of(
+                tenant_id,
+                "UPDATE raster_batch_jobs SET lease_expires_at=now()-interval '1 second'",
+            )
+        )
+        # The same work in another order: one key, and not the same request.
+        recovered = post(tenant_id, indicators=["ndmi", "ndvi"], **calibration)
+        assert recovered["claim_recovered"] is True
+        assert recovered["job_id"] == first["job_id"]
+        assert recovered["indicators"] == ["ndvi", "ndmi"]
+        assert len(ran) == 2 and ran[1] == ran[0]
+        assert ran[1].reflectance_scale == 2.75e-5 and ran[1].pixel_values == "raw_dn"
+    finally:
+        asyncio.run(_on_jobs_of(tenant_id, "DELETE FROM raster_batch_jobs"))
+
+
+def test_a_stored_request_this_version_refuses_does_not_hold_the_job(monkeypatch):
+    """It gave 500, then "pending" until the lease ran out."""
+    tenant_id = str(uuid.uuid4())
+    post, ran = _serve(monkeypatch)
+    try:
+        first = post(tenant_id)
+        asyncio.run(
+            _on_jobs_of(
+                tenant_id,
+                "UPDATE raster_batch_jobs SET lease_expires_at=now()-interval '1 second',"
+                " request_payload=jsonb_set(request_payload,'{reflectance_scale}','0')",
+            )
+        )
+        recovered = post(tenant_id)
+        assert recovered["claim_recovered"] is True and recovered["job_id"] == first["job_id"]
+        assert len(ran) == 2 and ran[1] == ran[0]
+    finally:
+        asyncio.run(_on_jobs_of(tenant_id, "DELETE FROM raster_batch_jobs"))
+
+
+def test_another_sun_is_another_job(monkeypatch):
+    """Azimuth 90 and 270 at 15 degrees give two quality verdicts; the second got the first's."""
+    tenant_id = str(uuid.uuid4())
+    post, ran = _serve(monkeypatch)
+    try:
+        jobs = [
+            post(tenant_id, sun_azimuth_deg=azimuth, sun_altitude_deg=15.0)["job_id"]
+            for azimuth in (90.0, 270.0, 90.0)
+        ]
+        assert jobs[0] == jobs[2] != jobs[1]
+        assert [request.sun_azimuth_deg for request in ran] == [90.0, 270.0]
+        rows = asyncio.run(_on_jobs_of(tenant_id, "SELECT job_id FROM raster_batch_jobs"))
+        assert {row["job_id"] for row in rows} == set(jobs)
+    finally:
+        asyncio.run(_on_jobs_of(tenant_id, "DELETE FROM raster_batch_jobs"))

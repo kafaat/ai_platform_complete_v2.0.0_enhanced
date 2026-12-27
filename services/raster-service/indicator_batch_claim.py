@@ -52,6 +52,13 @@ def batch_claim_key(req: Any) -> str:
         "apply_cloud_mask": bool(req.apply_cloud_mask),
         "raw_qa_required": bool(req.raw_qa_required),
         "min_raw_quality_score": float(req.min_raw_quality_score),
+        # Always in the key, also when absent: a job claimed before the sun and the calibration
+        # were part of it may be of another request, and answers for no new one.
+        "sun_azimuth_deg": req.sun_azimuth_deg,
+        "sun_altitude_deg": req.sun_altitude_deg,
+        "reflectance_scale": req.reflectance_scale,
+        "reflectance_offset": req.reflectance_offset,
+        "pixel_values": req.pixel_values,
     }
     return "rib_" + hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 

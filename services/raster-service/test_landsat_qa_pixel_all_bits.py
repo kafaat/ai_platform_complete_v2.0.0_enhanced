@@ -145,7 +145,7 @@ def test_process_path_keeps_clear_pixels_and_reports_cirrus_share(tmp_path):
     product = stats["validated_raster_product"]
     assert product["cloud_mask_applied"] is True
     # New mask semantics carry a new identity: never collide with bits3-5-only v1.
-    assert product["provenance"]["qa_mask_version"] == "landsat_qa_pixel/2"
+    assert product["provenance"]["qa_mask_version"] == "landsat_qa_pixel/3"
 
 
 def test_process_path_clear_scene_positive_control(tmp_path):

@@ -12401,6 +12401,47 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الباقي:** وحدةُ الصندوق غير مُعلَنة في عقد النموذج، وتُعلَن مع أوّل نموذجٍ يُعتمد. وعتبةُ التمويه، ونسبةُ أبعاد الصورة (تُضغَط إلى مربّع)، وخطأُ إرجاع موضع الصورة إلى الأرض، كلُّها تحتاج صوراً مقيسة ومواصفةَ تدريب كلّ نموذج. وعدسةٌ مغطّاة يتسرّب إليها ضوءٌ ليست لوناً واحداً، فلا تُكشَف.
 - **وحدٌّ في التصميم (C5):** المشاهدةُ تحمل وقتَ إرسالها لا وقتَ التقاط صورتها (`services/sahool-platform/api/scouting_pins.py`، `mobile/sahool_app/lib/features/scouting/presentation/new_observation_cubit.dart`)، فصورةٌ من المعرض قد تبدو اليوم وهي أقدم.
 - **شرط الإغلاق:** الدمج.
+## RASTER-QA-NODATA-COUNTED-CLEAR-01 — عيّنةُ قناعٍ مفقودة كانت تُعدّ سماءً صافية، ويتغيّر الحكم بوجود القصّ
+
+- **الحالة:** open — مُصلَحة في الفرع `claude/raster-pixel-contract-20261227`، وتبقى حتى الدمج.
+- **العطل:** قراءةُ نطاق الجودة في `services/raster-service/raster_pixel_processing.py:1063` (`band_raw`) كانت تُسقط قناع NoData إلّا لـCLP. بلا قصٍّ عُدّ نصفُ SCL المفقود صافياً (١٠٢٤ بكسلاً من ١٠٢٤، ومتوسّط ٠٫٢٥، وجودة ١٫٠)، ومع القصّ سقط (٥١٢ و٠٫٥٠ و٠٫٥٣). وLandsat `QA_PIXEL` وCLM بالعكس: القصُّ يملأ المفقود بصفر، والصفر فيهما «صافٍ».
+- **الإصلاح:** القناع يصل إلى الاستراتيجيّات في الحالتين (`raster_cloud_mask_strategies.py:150` و`:175` و`:282`)، ورقمٌ ليس صنفَ SCL ليس رصداً. CLM=0 يبقى صافياً ولو كان NoData الملفّ صفراً. وعيّنةٌ ليست رقماً (NaN) في CLM أو `QA_PIXEL` ليست رصداً. وهويّة قناع Landsat صارت `landsat_qa_pixel/3`، فلا يُهمِل المخزنُ القانونيّ إعادةَ الحساب تحت الهويّة القديمة.
+- **الشاهد:** `services/raster-service/test_raster_pixel_contract.py::test_a_missing_qa_sample_is_no_observation_with_or_without_a_clip`.
+- **الباقي:** منتجٌ محفوظ سابقاً من Landsat بقصّ وNoData معلَن في `QA_PIXEL` لا يُعاد حسابه تلقائيّاً، وهويّته `/2` تبقى مقبولة. وهويّة Sentinel-2 لم تُرفَع: رفعُها يقطع كلّ سلسلةٍ قائمة، ولم يُقَس كم مشهداً محفوظاً فيه عيّنةٌ مفقودة.
+
+## RASTER-BATCH-CALIBRATION-DROPPED-01 — الدفعة كانت تُسقط معايرة الطلب ولا تعدّها ولا الشمس في مفتاح الحجز
+
+- **الحالة:** open — مُصلَحة في الفرع نفسه، وتبقى حتى الدمج.
+- **العطل:** `BatchProcessRequest` بلا `reflectance_scale` و`reflectance_offset` و`pixel_values`: الملفُّ نفسه ٠٫٢٤٤٤٤٤ مفرداً و٠٫١٤٢٨٥٧ في الدفعة. ومفتاح `services/raster-service/indicator_batch_claim.py:57` بلا زاويتي الشمس: طلبٌ بسمت ٢٧٠ أخذ مهمّة سمت ٩٠. ومهمّةٌ انتهى إيجارها كانت تُشغّل طلب المستدعي الجديد تحت معرّف الأوّل.
+- **الإصلاح:** الحقول الثلاثة في النموذج (`raster_api_models.py:214`) وفي الطلب المفرد (`raster_job_orchestration.py:534`)، وهي والشمس في المفتاح؛ والمهمّة المستعادة تُشغّل الطلب المخزَّن معها، أو طلبَ المستدعي إن صار المخزَّن مرفوضاً، (`raster_batch_job_store.py:125` و`routers/processing.py:153`).
+- **الشاهد:** `test_raster_pixel_contract.py::test_every_field_of_a_batch_reaches_the_single_requests_and_the_claim_key`، و`test_raster_batch_postgres_integration.py::test_a_job_whose_lease_expired_runs_the_request_it_was_claimed_for`.
+- **الباقي:** كلّ المفاتيح القديمة لا تطابق بعد النشر، فطلبٌ محجوز قبله يُحسب مرّةً أخرى إن أُعيد. والمفتاح لا يحمل نسخة الخوارزميّة ولا مصدر الارتفاعات.
+
+## RASTER-REFLECTANCE-TRANSFORM-UNCHECKED-01 — مقياسُ صفر يعطي NDVI صفراً بجودة عالية، ووسومُ الملفّ تُطبَّق على انعكاسٍ معلَن
+
+- **الحالة:** open — مُصلَحة في الفرع نفسه، وتبقى حتى الدمج.
+- **العطل:** مقياسٌ صفر مع إزاحة ٠٫٢ يجعل كلّ نطاق ٠٫٢، فيخرج NDVI صفراً على الحقل كلّه بجودة ٠٫٩٠. وعشريٌّ أعلنه المستدعي انعكاساً ووسومُه تحمل تحويلاً: ٠٫٣٣٣٣ بدل ٠٫٥٠.
+- **الإصلاح:** `raster_pixel_processing.py:846` (`_assert_transform_usable`) يرفض 422 بـ`reflectance_scale_invalid` أو `reflectance_declaration_contradicted`، من الطلب أو من الوسوم، في المؤشّر والصورة. ومن يعلم أنّ الوسوم قديمة يرسل المقياس ١ والإزاحة ٠.
+- **الباقي:** عشريٌّ موسوم بلا إعلان يُفكّ مرّةً بوسومه كما كان؛ وأعدادٌ خام بلا مقياس معلَن كانت تخرج في الصورة الملوّنة بيضاء، فتُرفَض الآن 422 بـ`reflectance_scale_not_declared`، من أيّ مصدر. وصورةُ ٨ بتّات بلا مقياس تبقى بيضاء كما كانت. وملفٌّ أكثرُ من نصفه حشوٌ غير معلَن قد يختلف جوابه بين المشهد كلّه والمقصوص.
+
+## RASTER-TRUECOLOR-POSED-AS-MEASUREMENT-01 — الصورة الملوّنة كانت تحمل متوسّطاً صفراً مصنوعاً، وتخرج سوداء من انعكاسٍ عشريّ
+
+- **الحالة:** open — مُصلَحة في الفرع نفسه، وتبقى حتى الدمج.
+- **العطل:** الإحصاءات ٠/٢٥٥/٠/٠ مكتوبةٌ باليد، ومعها كلّ البكسلات صالحة تحت غيمٍ كامل؛ وملفٌّ شفّاف بصفر بكسل صالح يُنشَر؛ وانعكاسٌ عشريّ من Sentinel-2 يُضرب في ٠٫٠٠٠١ مرّةً ثانية فيسودّ.
+- **الإصلاح:** `raster_pixel_processing.py:505` (`_display_image_stats`): لا أرقام، و`measurement: false` بسببَيه؛ والفارغة 422 `raw_raster_no_valid_pixels` قبل كتابة الملفّ؛ والمقياس الافتراضيّ للأعداد المخزَّنة وحدها. و`raster_indices_evidence.py` يرفضها دليلاً بـ`display_image_not_a_measurement`.
+- **الباقي:** المسار الخام للصورة يتجاهل `min_raw_quality_score`. وما نُشر سابقاً في المخزن القانونيّ بمتوسّط ٠٫٠ لـ`truecolor` لا يُمحى؛ عدُّه يحتاج دوراً يتجاوز RLS.
+
+## RASTER-EVIDENCE-QUALITY-METADATA-UNREAD-01 — دليلُ الطبقة كان يقبل درجةً ١٫٢ ويقرأ النصّ «لا درجة»
+
+- **الحالة:** open — مُصلَحة في الفرع نفسه، وتبقى حتى الدمج.
+- **العطل:** `assess_layer` يقول «كافٍ» لدرجة ١٫٢، وللنصّ "0.1"، ولثقةٍ بديلة ٠٫١، ولـ`quality_gate_passed=false` و`real_data=false`. وصورةُ درونٍ لا يُعرَف أصلُها إلّا من `satellite` عُدّت قمراً.
+- **الإصلاح:** `services/raster-service/raster_indices_evidence.py:77` (`_quality_reasons`)، و`:57` في قاعدة الدرون القائمة (ADR-0061). ولا مُنتِج اليوم يوصل `satellite` وحده إلى القاعدة: العمود يُترجَم في كلّ قارئ.
+- **الباقي:** القواعد في `assess_layer` وحدها؛ الشبكة والوصفة والسلسلة لا تقرأ الدرجة كما كانت. و`raster_assets.quality_score` بلا قيد ٠–١ في القاعدة؛ صفٌّ قديم على مقياس ٠–١٠٠ يصير محجوباً. يُعدّ قبل النشر بدورٍ يتجاوز RLS: `SELECT count(*) FROM raster_assets WHERE quality_score > 1 OR quality_score < 0`.
+
+## IMAGERY-AUTOMATION-SENDS-UNKNOWN-SOURCE-FORMAT-01 — طلبُ الدفعة من المنصّة يحمل نوعَ مصدرٍ لا يعرفه الراستر
+
+- **الحالة:** open — `services/sahool-platform/api/imagery_automation.py:1391` يرسل `source_format: "cog"`، وليس من قيم `SourceFormat` (`services/raster-service/raster_api_models.py:84`)، فيردّ الراستر 422 متى وُجد `raster_url`. ولا مُنتِج في المنصّة يضع `raster_url` في المشهد اليوم، فالعطل كامن.
+- **لِمَ لم تُصلَح هنا:** ملفُّ COG بلا اسم مصدرٍ ولا مقياس لا يُعرَف قناعُ غيمه ولا انعكاسُه. وضعُ `custom` مكانها يمرّر الطلب ويعطي صورةً بلا قناع. الصحيح أن يحمل المشهد نوعَ مصدره ومعايرتَه.
 ## CROP-VIGOR-AVERAGED-WATER-AND-SALT-INDICES-01 — متوسط الحيويّة كان يجمع مؤشّري الماء والملوحة مع مؤشّرات الخضرة
 
 - **الحالة:** open — أُصلح في الفرع `claude/vigor-from-canopy-20261227`، بلا دمج.
