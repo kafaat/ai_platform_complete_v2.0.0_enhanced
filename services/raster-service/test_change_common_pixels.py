@@ -168,6 +168,18 @@ async def test_a_pixel_that_is_no_measurement_is_left_out_of_both(compare, bad):
     assert out["delta_grid"] == [[0.0, 0.0], [0.0, 0.0]]
 
 
+async def test_an_image_s_own_mask_does_not_turn_its_empty_value_into_a_measurement(compare):
+    """A file may carry both; GDAL then reports the mask alone and the empty value as a reading."""
+    crop, strong = field_of_two_crops(20)
+    after = np.where(strong, 0.0, crop)
+    paths = compare.save(A, crop, nodata=0.0), compare.save(B, after, nodata=0.0)
+    for path in paths:
+        with rasterio.open(path, "r+") as out:
+            out.write_mask(np.full(crop.shape, 255, dtype="uint8"))
+    out = await compare(grid=2)
+    assert {v for row in out["delta_grid"] for v in row} == {0.0}
+
+
 async def test_the_ndvi_range_is_not_asked_of_another_index(compare):
     compare.save(A, np.full((4, 4), 1.5))
     compare.save(B, np.full((4, 4), 2.0))
