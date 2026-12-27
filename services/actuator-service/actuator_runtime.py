@@ -2570,7 +2570,7 @@ _SALINITY_WORD = re.compile(r"(ec|ec[eaw]|ecsoil|soilec|tds|.*conductivit.*|sal(
 def _measures_salinity(sensor_type: str) -> bool:
     # The name is the installer's own: soil_ec, soilEC, SoilECSensor, EC5, ملوحة_التربة.
     name = str(sensor_type)
-    words = re.sub(r"([a-z])([A-Z])|([A-Z]{2,})([A-Z][a-z])", r"\1\3 \2\4", name).lower()
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z]{2})(?=[A-Z][a-z])", " ", name).lower()
     return "ملوح" in name or any(
         _SALINITY_WORD.fullmatch(word) for word in re.split(r"[^a-z]+", words)
     )
