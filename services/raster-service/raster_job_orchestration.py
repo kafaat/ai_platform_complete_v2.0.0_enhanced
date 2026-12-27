@@ -303,6 +303,7 @@ def run_processing(ctx, job_id: str, req):
                     and layer["cloud_mask_applied"]
                 )
             layer["field_coverage"] = meta.get("field_coverage")
+            layer["published_observation"] = meta.get("published_observation")
             ctx._layers[layer_id] = layer
             # فهرس حقل→طبقات (للبحث عن أحدث COG لحقل+مؤشّر في شبكة المؤشّر). يُستخدَم
             # ``ctx._field_layers`` (فهرس field_id→[layer_id]) لا ``ctx._layers`` (مخزن

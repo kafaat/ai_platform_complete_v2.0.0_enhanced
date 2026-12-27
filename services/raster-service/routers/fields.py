@@ -1152,9 +1152,8 @@ async def field_prescription(
 async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: str = Header(None)):
     """كشف التغيّر المكاني (per-pixel 2D) للحقل بين تاريخين — أين تدهور/تحسّن.
 
-    يبني شبكتي المؤشّر الحقيقيّتين (من COG المقصوص لكلّ تاريخ، نفس مسار
-    indicator-grid) ويُمرّرهما لـdetect_change. صدق: إن لم تتوفّر شبكة حقيقيّة
-    لأحد التاريخين (لا COG / لا rasterio) يُرجِع real_data=False بلا تغيّر مُفبرَك.
+    يُحسب الفرق من البكسلات التي قاستها الصورتان معاً (compare_field_pair)، لا من متوسّط كلّ
+    صورة على بكسلاتها. بلا شبكة حقيقيّة لأحد التاريخين ⇒ real_data=False بلا تغيّر مُفبرَك.
     وشبكتان غير متحاذيتين أو مرفوضتا الجودة ⇒ status=not_assessable (field_change_refusal).
     """
     _require_service_token(x_agent_token)  # توكن خدمة إلزاميّ (مطابقة الشقيقات — منع كشف الحقول)
@@ -1184,8 +1183,8 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
 
     from field_pair_review import compare_field_pair
 
-    # Keep both the review lookup and the pixel calculation off the event loop.
-    pair_key, result = await to_thread.run_sync(
+    # Keep the review lookup, the image reads and the pixel calculation off the event loop.
+    pair_key, result = await run_raster_io(
         compare_field_pair, _REQ_TENANT.get(), field_id, req, grid_a, grid_b
     )
     if pair_key:
@@ -1249,6 +1248,7 @@ async def field_timeseries(
             cached,
             db_persist.list_asset_dates,
             required=durable,
+            **rhp.asked_days(since, before),
         )
         dates_list, window = rhp.discovered_window(seen, since, before)
 

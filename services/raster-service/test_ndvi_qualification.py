@@ -292,7 +292,7 @@ async def test_a_validated_series_asks_the_store_for_the_owner_and_the_days(loca
     async def allow(fid, *, owner_lookup=None):
         asked.append(owner_lookup)
 
-    async def days(fid, index, *, tenant_id, required):
+    async def days(fid, index, *, tenant_id, required, since, before):
         asked.append((tenant_id, required))
         return ["2026-01-02"]
 
