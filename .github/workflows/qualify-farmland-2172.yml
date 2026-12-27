@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   BASE: 09ebc76d32e220411567740a45fa13f593d851c9
-  SEED: b9297061cc52a54df117f523468eb6014dd11872
+  SEED: 0bf8f568482743d7a5225dff51c99e77ba1b0efd
   SOURCE: a6318c25d3cd42a912a77d864de4e9bac06f5782
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: b9297061cc52a54df117f523468eb6014dd11872
+          ref: 0bf8f568482743d7a5225dff51c99e77ba1b0efd
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(git rev-parse origin/main)" = "$SEED"
+          git merge-base --is-ancestor "$SEED" origin/main
           git merge-base --is-ancestor "$BASE" "$SEED"
           git merge-base --is-ancestor "$BASE" "$SOURCE"
           test -z "$(git status --porcelain)"
@@ -54,6 +54,64 @@ jobs:
           done
           git diff --cached --check
           git commit -m "integrate: reuse PR 2172 exact source on pinned main"
+      - name: Native RED GREEN owner currency for economic intensities
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/proof"
+          python - <<'PY'
+          from pathlib import Path
+          for filename, old, new in [["frontend/src/components/fieldview/SeasonProfitabilityCard.test.tsx","  it('offers the calculation when the owner supplied complete recorded costs and area', () => {","  it('owner-currency-intensity: uses the economic owner USD before profitability exists', () => {\n    renderEconomics({ ...economics, economic_state: { ...economics.economic_state!, water_cost_per_m3: 7 } });\n    const text = screen.getByTestId('economic-intensities').textContent ?? '';\n    expect(text).toContain('2 USD');\n    expect(text).toContain('7 USD');\n    expect(text).not.toContain('YER');\n  });\n  it('owner-currency-intensity: withholds monetary intensity without owner currency but keeps physical water', () => {\n    renderEconomics({ ...economics, currency: undefined, economic_state: { ...economics.economic_state!, water_m3_per_ha: 150, water_cost_per_m3: 7 } });\n    const text = screen.getByTestId('economic-intensities').textContent ?? '';\n    expect(text).toContain('150');\n    expect(text).not.toContain('تكلفة/هـ');\n    expect(text).not.toContain('تكلفة الماء/م³');\n  });\n  it('owner-currency-intensity: withholds monetary intensity when selection and owner differ', () => {\n    renderEconomics({ ...economics, currency: 'EUR', economic_state: { ...economics.economic_state!, water_m3_per_ha: 150, water_cost_per_m3: 7 } });\n    const text = screen.getByTestId('economic-intensities').textContent ?? '';\n    expect(text).toContain('150');\n    expect(text).not.toContain('تكلفة/هـ');\n    expect(text).not.toContain('تكلفة الماء/م³');\n  });\n  it('offers the calculation when the owner supplied complete recorded costs and area', () => {"]]:
+              p = Path(filename)
+              s = p.read_text(encoding="utf-8")
+              assert s.count(old) == 1, (filename, old)
+              p.write_text(s.replace(old, new), encoding="utf-8")
+          PY
+          cd frontend
+          npm ci --ignore-scripts --no-audit --no-fund
+          set +e
+          npm run test:ci -- src/components/fieldview/SeasonProfitabilityCard.test.tsx --reporter=json --outputFile="$RUNNER_TEMP/proof/currency-red.json"
+          rc=$?
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import json, os
+          p = os.path.join(os.environ["RUNNER_TEMP"], "proof", "currency-red.json")
+          d = json.load(open(p, encoding="utf-8"))
+          a = [x for t in d["testResults"] for x in t["assertionResults"]]
+          failed = [x for x in a if x["status"] == "failed"]
+          assert len(failed) == 3 and all("owner-currency-intensity:" in x["title"] for x in failed), failed
+          assert all(x["status"] in ("passed", "failed") for x in a), a
+          assert d["numPassedTests"] >= 6, d["numPassedTests"]
+          print("RED confirmed:", len(failed), "expected UI regressions;", d["numPassedTests"], "existing controls passed")
+          PY
+          cd ..
+          python - <<'PY'
+          from pathlib import Path
+          for filename, old, new in [["frontend/src/components/fieldview/SeasonProfitabilityCard.tsx","  const intensities = economicIntensities(eco, view.currency);","  // Unit intensities belong to the economic-state owner, not the profitability display fallback.\n  const ownerCurrency = economicState?.currency;\n  const intensityCurrency = ownerCurrency && /^[A-Z]{3}$/.test(ownerCurrency) &&\n    (!currency || currency === ownerCurrency) ? ownerCurrency : null;\n  const intensities = economicIntensities(eco, intensityCurrency);"],["frontend/src/lib/fieldProfitability.ts","export function economicIntensities(state: EconomicStateBody | null | undefined, currency = 'YER'): EconomicIntensity[] {","export function economicIntensities(state: EconomicStateBody | null | undefined, currency: string | null = 'YER'): EconomicIntensity[] {"],["frontend/src/lib/fieldProfitability.ts","  if (state.cost_per_ha != null) out.push(","  if (currency != null && state.cost_per_ha != null) out.push("],["frontend/src/lib/fieldProfitability.ts","  if (state.water_cost_per_m3 != null) out.push(","  if (currency != null && state.water_cost_per_m3 != null) out.push("]]:
+              p = Path(filename)
+              s = p.read_text(encoding="utf-8")
+              assert s.count(old) == 1, (filename, old)
+              p.write_text(s.replace(old, new), encoding="utf-8")
+          PY
+          cd frontend
+          npm run test:ci -- src/components/fieldview/SeasonProfitabilityCard.test.tsx src/lib/fieldProfitability.test.ts --reporter=json --outputFile="$RUNNER_TEMP/proof/currency-green.json"
+          python - <<'PY'
+          import json, os
+          p = os.path.join(os.environ["RUNNER_TEMP"], "proof", "currency-green.json")
+          d = json.load(open(p, encoding="utf-8"))
+          a = [x for t in d["testResults"] for x in t["assertionResults"]]
+          assert len([x for x in a if "owner-currency-intensity:" in x["title"] and x["status"] == "passed"]) == 3, a
+          assert all(x["status"] == "passed" for x in a), a
+          print("GREEN confirmed:", d["numPassedTests"], "native tests passed")
+          PY
+          npx --no-install tsc --noEmit
+          cd ..
+          git add -- frontend/src/components/fieldview/SeasonProfitabilityCard.tsx frontend/src/components/fieldview/SeasonProfitabilityCard.test.tsx frontend/src/lib/fieldProfitability.ts
+          git diff --cached --check
+          git diff --cached --binary > "$RUNNER_TEMP/proof/owner-currency.patch"
+          git commit -m "fix(farmland-ui): keep monetary intensity in its owner currency"
+          test -z "$(git status --porcelain)"
       - name: Install official dependencies
         run: |
           python -m pip install -c constraints-ci-tools.txt ruff
@@ -103,7 +161,7 @@ jobs:
           printf '%s\n' "$BASE" "$SEED" "$SOURCE" > "$RUNNER_TEMP/proof/inputs"
           git bundle create "$RUNNER_TEMP/proof/carrier.bundle" refs/heads/measured "^$SEED"
           cd "$RUNNER_TEMP/proof"
-          sha256sum generated.patch source-identity identity inputs carrier.bundle > SHA256SUMS
+          sha256sum generated.patch source-identity identity inputs carrier.bundle currency-red.json currency-green.json owner-currency.patch > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-farmland-2172
