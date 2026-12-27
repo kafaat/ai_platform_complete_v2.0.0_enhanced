@@ -2888,11 +2888,6 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_p2_georag_decision.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_sowing_depth_spatial_advisory.py",
-          "signal": "pytest.mark.unit"
         }
       ],
       "title": "Field registry and boundaries",
@@ -2913,8 +2908,7 @@
         "tests_v9/test_field_boundary_backends_v59_5.py",
         "tests_v9/test_field_geometry_save_guard_20260703.py",
         "tests_v9/test_field_workspace_closure_workflow_declares_its_boundary.py",
-        "tests_v9/test_p2_georag_decision.py",
-        "tests_v9/test_sowing_depth_spatial_advisory.py"
+        "tests_v9/test_p2_georag_decision.py"
       ]
     },
     {
@@ -3070,11 +3064,6 @@
         {
           "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
-          "signal": "filename:_test."
-        },
-        {
-          "evidence_type": "unit",
-          "path": "mobile/sahool_app/test/features/crop_season/sowing_depth_advisory_test.dart",
           "signal": "filename:_test."
         },
         {
@@ -3439,7 +3428,6 @@
         "mobile/sahool_app/test/features/crop_season/harvest_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
-        "mobile/sahool_app/test/features/crop_season/sowing_depth_advisory_test.dart",
         "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/fields/cross_feature_routes_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_reconcile_default_ledger_test.dart",
@@ -7042,17 +7030,7 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_salinity_by_depth.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_salinity_capability_contract.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_salinity_told_honestly.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -7111,9 +7089,7 @@
         "services/sahool-platform/tests/test_fao56_dual_kc_salinity_validation.py",
         "services/sahool-platform/tests/test_h5_salinity_ecw_binding.py",
         "services/sahool-platform/tests/test_irrigation_water_analysis.py",
-        "services/sahool-platform/tests/test_salinity_by_depth.py",
         "services/sahool-platform/tests/test_salinity_capability_contract.py",
-        "services/sahool-platform/tests/test_salinity_told_honestly.py",
         "services/soil-service/test_soil_land_quality.py",
         "services/soil-service/test_soil_p3_products.py",
         "services/soil-service/test_soil_salinity_screening.py",
@@ -8925,11 +8901,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_sowing_depth_route.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "shared/gis/test_phase5_runtime.py",
           "signal": "pytest.mark.unit"
         },
@@ -8987,7 +8958,6 @@
       "title": "Management zones",
       "unit_test_paths": [
         "services/sahool-platform/tests/test_productivity_zones_ai_brief.py",
-        "services/sahool-platform/tests/test_sowing_depth_route.py",
         "shared/gis/test_phase5_runtime.py",
         "shared/precision_agriculture/test_phase6_intelligence.py",
         "tests_v9/test_canonical_vri_prescription.py",
@@ -9842,6 +9812,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_geo01_coverage.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_historical_backfill.py",
           "signal": "filename:test_"
         },
@@ -10070,6 +10045,7 @@
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
         "services/raster-service/test_element84_vrt_defect_witnesses.py",
+        "services/raster-service/test_geo01_coverage.py",
         "services/raster-service/test_historical_backfill.py",
         "services/raster-service/test_imagery_source_gate_no_bypass_static.py",
         "services/raster-service/test_indicator_provenance_transport.py",
@@ -10505,11 +10481,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/raster-service/test_raster_indicator_product.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/raster-service/test_raster_publication_gate.py",
           "signal": "pytest.mark.unit"
         },
@@ -10805,6 +10776,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_geo02_change_scopes.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_kc_from_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -10885,7 +10861,6 @@
         "services/raster-service/test_ndvi_same_day_withdrawal.py",
         "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
         "services/raster-service/test_persisted_thumbnail_path.py",
-        "services/raster-service/test_raster_indicator_product.py",
         "services/raster-service/test_raster_publication_gate.py",
         "services/raster-service/test_raster_read_pool.py",
         "services/raster-service/test_reflectance_decode_gate.py",
@@ -10942,6 +10917,7 @@
         "tests_v9/test_field_state_projection.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_fvc.py",
+        "tests_v9/test_geo02_change_scopes.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
         "tests_v9/test_ndvi_evidence_policy.py",

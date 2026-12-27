@@ -56,6 +56,25 @@ def test_declining_and_stable_directions() -> None:
     assert abs(stable["delta"]) <= STABLE_BAND
 
 
+@pytest.mark.parametrize(
+    "index,rise",
+    [("ndvi", "improving"), ("NDMI", "improving"), ("msi", "declining"), ("salinity", "declining")]
+    + [(index, "context_dependent") for index in ("lst", "bsi", "rvi")],
+)
+def test_a_rise_means_what_the_index_says(index, rise) -> None:
+    """More water stress is not an improvement, and warmer or barer is not judged at all."""
+
+    def direction(first, last):
+        points = [_pt("2026-03-01", first), _pt("2026-05-01", last)]
+        out = summarize_field_change(points, field_id="f", tenant_id="t", index=index)
+        return out["direction"]
+
+    unjudged = rise == "context_dependent"
+    fall = {"improving": "declining", "declining": "improving"}.get(rise, rise)
+    assert direction(0.5, 0.6) == rise and direction(0.6, 0.5) == fall
+    assert direction(0.5, 0.52) == direction(0.52, 0.5) == (rise if unjudged else "stable")
+
+
 def test_cloudy_and_null_points_excluded() -> None:
     # سحاب > 30% أو غير مقيس (None) أو mean=None ⇒ غير مؤهّل.
     out = summarize_field_change(

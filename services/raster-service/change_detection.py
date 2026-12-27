@@ -15,59 +15,20 @@ change_detection.py — كشف التغيير المكاني بين تاريخي
 
 from __future__ import annotations
 
-# اتّجاه المؤشّر لكشف التغيّر — ثلاثة أصناف صريحة (S3-b: اسم خارجها يُرفض ValueError ⇒ 422
-# على الحدود بدل أن يسقط صامتاً على «الأدنى أسوأ» فيقلب التدهور تحسّناً):
-#
-# • القيمة الأعلى = أسوأ: الملوحة (salinity/ndsi)، و**مؤشّرات الإجهاد المائيّ بتعريفها**:
-#   MSI = SWIR/NIR (B11/B08) يرتفع بنقص ماء الورقة؛ CWSI = مؤشّر إجهاد مائيّ للمحصول
-#   (0 = بلا إجهاد، 1 = إجهاد أقصى)؛ TVDI = مؤشّر جفاف حرارة–نبات (0 رطب، 1 جاف). كانت
-#   الثلاثة في «الأدنى أسوأ» فيُوسَم تفاقم الإجهاد «تحسّناً» — حُسِم بتعريفاتها (لا تخمين)،
-#   ويطابق tile_render._INDEX_DOMAIN (invert=True لـmsi/cwsi/tvdi) الذي تشتقّ منه شدّة
-#   indicator_grid.
-# • الاتّجاه يتبع السياق (لا حكم عامّ تحسّن/تدهور): تربة عارية/سطوع/حراثة (bsi/bi/bi2/dbsi/
-#   ndti) — ارتفاعها قد يكون تدهور غطاء أو حراثة/حصاد مقصودين؛ وLST — ارتفاعها إجهاد حراريّ
-#   في الصيف وقد يكون موسميّاً محضاً. يُحفَظ فرق البكسل وإحصاؤه ويُحجَب وسم التحسّن/التدهور
-#   مع سبب صريح (index_direction_context_dependent). بقي مفتوحاً: ربط اتّجاهها بالموسم/مرحلة
-#   المحصول، واتّجاه sipi (ما زال على الافتراض الموروث «الأدنى أسوأ»).
-# • القيمة الأدنى = أسوأ: الغطاء النباتيّ/اليخضور/الرطوبة/المياه وTCI/VHI (عالٍ = صحّيّ).
-#
-# truecolor/et_inputs ليست مؤشّراً قياسيّاً بقيمة واحدة فلا اتّجاه لها. نسخة الحدود
-# raster_api_models.canonical_change_index تطابق canonical_index (مفروض باختبار) — الوحدتان
-# ورقتان تُحمَّلان بمساريهما فلا تستورد إحداهما الأخرى (ولا تحمل نسخة الحدود اتّجاهاً).
-_HIGHER_IS_WORSE = {"salinity", "ndsi", "msi", "cwsi", "tvdi"}
-_CONTEXT_DEPENDENT = {"bsi", "bi", "bi2", "dbsi", "ndti", "lst"}
-_LOWER_IS_WORSE = {
-    "ndvi", "evi", "savi", "ndwi", "ndmi", "gndvi", "fapar", "vari", "gli", "tgi",
-    "ndre", "reci", "gci", "arvi", "sipi", "nbr", "ccci", "msavi", "moisture",
-    "satvi", "tci", "vhi",
-}  # fmt: skip
+import math
+
+from shared.field_change_summary import CONTEXT_DEPENDENT, HIGHER_IS_WORSE, canonical_index
+
+# أصناف الاتّجاه وسببُ كلٍّ منها في ``shared/field_change_summary.py`` مع ملخّص السلسلة.
 _DIRECTION_WITHHELD_REASON = "index_direction_context_dependent"
-_INDEX_ALIASES = {
-    "salt": "salinity",
-    "soil_salinity": "salinity",
-    "ndvu": "ndvi",
-    "vegetation": "ndvi",
-}
-
-
-def canonical_index(index: str | None) -> str:
-    """يطبّع اسم المؤشّر (حالة الأحرف/مسافات/شرطات/أسماء بديلة) ويتحقّق منه.
-
-    يرفع ValueError («unknown_change_index») لاسم خارج القائمة المعروفة.
-    """
-    key = str(index or "").strip().lower().replace(" ", "_").replace("-", "_")
-    key = _INDEX_ALIASES.get(key, key)
-    if key not in _HIGHER_IS_WORSE | _LOWER_IS_WORSE | _CONTEXT_DEPENDENT:
-        raise ValueError(f"unknown_change_index: {index!r}")
-    return key
 
 
 def index_direction(index: str) -> str:
     """اتّجاه المؤشّر الصريح بعد التطبيع: higher_is_worse | lower_is_worse | context_dependent."""
     key = canonical_index(index)
-    if key in _HIGHER_IS_WORSE:
+    if key in HIGHER_IS_WORSE:
         return "higher_is_worse"
-    if key in _CONTEXT_DEPENDENT:
+    if key in CONTEXT_DEPENDENT:
         return "context_dependent"
     return "lower_is_worse"
 
@@ -104,12 +65,17 @@ def _to_float_array(grid):
 def _classify_pixel(delta: float, higher_is_worse: bool, slight: float, severe: float) -> int:
     """يصنّف بكسلاً واحداً حسب فرق المؤشّر (after-before) واتّجاهه وشدّته."""
     mag = abs(delta)
-    if mag < slight:
+    # Decimal inputs straddling a subtraction ulp must agree at the boundary.
+    if mag < slight and not math.isclose(mag, slight, rel_tol=1e-14, abs_tol=0.0):
         return CODE_STABLE
     # الأثر: للملوحة الزيادة(+) تدهور؛ للنبات النقص(−) تدهور.
     worsening = (delta > 0) if higher_is_worse else (delta < 0)
     if worsening:
-        return CODE_SEVERE_DEGRADATION if mag >= severe else CODE_DEGRADATION
+        return (
+            CODE_SEVERE_DEGRADATION
+            if mag >= severe or math.isclose(mag, severe, rel_tol=1e-14, abs_tol=0.0)
+            else CODE_DEGRADATION
+        )
     return CODE_IMPROVEMENT
 
 
@@ -155,7 +121,7 @@ def _interpret_ar(
         return "لا بكسلات صالحة للمقارنة (تغطية صفر — غيوم أو فجوات بين التاريخين)."
 
     parts: list[str] = []
-    if index in _CONTEXT_DEPENDENT:
+    if index in CONTEXT_DEPENDENT:
         parts.append(
             f"فرق المؤشّر محسوب (متوسّط {mean_delta:+.3f})، لكن لا حكم عامّ بالتحسّن أو التدهور: "
             f"اتّجاه {index} يتبع السياق (حراثة/حصاد/موسم مقابل تدهور غطاء) — "
@@ -273,8 +239,8 @@ def detect_change(
     index = canonical_index(index)
     rows, cols = (int(b.shape[0]), int(b.shape[1])) if b.size else (0, 0)
     total = rows * cols
-    higher_is_worse = index in _HIGHER_IS_WORSE
-    verdict_withheld = index in _CONTEXT_DEPENDENT
+    higher_is_worse = index in HIGHER_IS_WORSE
+    verdict_withheld = index in CONTEXT_DEPENDENT
     slight = abs(float(slight_threshold))
     severe = max(abs(float(severe_threshold)), slight)
 

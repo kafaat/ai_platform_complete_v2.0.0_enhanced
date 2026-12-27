@@ -6104,6 +6104,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/field_pair_review.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/follow_up_store.py",
     "kind": "backend"
   },
@@ -6405,6 +6409,10 @@
   },
   {
     "path": "services/raster-service/test_final_field_imagery_runtime_contract_static_20260626.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_geo03_pair.py",
     "kind": "tests"
   },
   {
@@ -9733,6 +9741,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_gaps_v91.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_geo05_report_evidence.py",
     "kind": "tests"
   },
   {

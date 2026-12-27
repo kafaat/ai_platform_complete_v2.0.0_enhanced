@@ -2171,7 +2171,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/sentinel_hub_server.py",
-    "line": 319,
+    "line": 320,
     "method": "POST",
     "path": "/v1/mcp/tools/call",
     "handler": "call_tool",
@@ -2180,7 +2180,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/sentinel_hub_server.py",
-    "line": 510,
+    "line": 511,
     "method": "GET",
     "path": "/healthz",
     "handler": "healthz",
@@ -2189,7 +2189,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/sentinel_hub_server.py",
-    "line": 510,
+    "line": 511,
     "method": "GET",
     "path": "/health",
     "handler": "healthz",
@@ -2198,7 +2198,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/sentinel_hub_server.py",
-    "line": 515,
+    "line": 516,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -2612,7 +2612,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 643,
+    "line": 644,
     "method": "GET",
     "path": "/v1/fields/{field_id}/imagery/backfill/{run_id}",
     "handler": "field_backfill_run_status",
@@ -2621,7 +2621,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 661,
+    "line": 662,
     "method": "POST",
     "path": "/v1/fields/{field_id}/imagery/process-date",
     "handler": "field_process_date",
@@ -2630,7 +2630,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 735,
+    "line": 736,
     "method": "POST",
     "path": "/v1/fields/{field_id}/geometry/versions",
     "handler": "create_field_geometry_version",
@@ -2639,7 +2639,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 764,
+    "line": 765,
     "method": "POST",
     "path": "/v1/fields/analytics/geoparquet/export",
     "handler": "export_field_analytics_geoparquet",
@@ -2648,7 +2648,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 816,
+    "line": 817,
     "method": "POST",
     "path": "/v1/fields/{field_id}/process-cdse",
     "handler": "process_cdse",
@@ -2657,7 +2657,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 881,
+    "line": 882,
     "method": "GET",
     "path": "/v1/fields/{field_id}/indicator-grid",
     "handler": "field_indicator_grid",
@@ -2666,7 +2666,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 919,
+    "line": 920,
     "method": "GET",
     "path": "/v1/fields/{field_id}/indicator-observation-bundle",
     "handler": "field_indicator_observation_bundle",
@@ -2675,7 +2675,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1009,
+    "line": 1010,
     "method": "GET",
     "path": "/v1/fields/{field_id}/pixel",
     "handler": "field_pixel_value",
@@ -2684,7 +2684,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1069,
+    "line": 1070,
     "method": "POST",
     "path": "/v1/fields/{field_id}/prescription",
     "handler": "field_prescription",
@@ -2693,7 +2693,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1151,
+    "line": 1152,
     "method": "POST",
     "path": "/v1/fields/{field_id}/change",
     "handler": "field_change",
@@ -2846,7 +2846,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 123,
+    "line": 125,
     "method": "POST",
     "path": "/v1/imagery/search",
     "handler": "imagery_search",
@@ -2855,7 +2855,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 135,
+    "line": 137,
     "method": "GET",
     "path": "/v1/imagery/search/radar",
     "handler": "imagery_search_radar",
@@ -2864,7 +2864,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 160,
+    "line": 162,
     "method": "GET",
     "path": "/v1/imagery/search/landsat",
     "handler": "imagery_search_landsat",
@@ -2873,7 +2873,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 160,
+    "line": 162,
     "method": "GET",
     "path": "/v1/imagery/search/landsat-thermal",
     "handler": "imagery_search_landsat",
@@ -2882,7 +2882,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 189,
+    "line": 191,
     "method": "GET",
     "path": "/v1/imagery/dem",
     "handler": "imagery_dem",
@@ -4871,7 +4871,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision.py",
-    "line": 32,
+    "line": 31,
     "method": "GET",
     "path": "/api/v1/decision/for-location",
     "handler": "decision_for_location_endpoint",
@@ -4880,7 +4880,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision.py",
-    "line": 50,
+    "line": 46,
     "method": "GET",
     "path": "/api/v1/decision/explain",
     "handler": "decision_explain_endpoint",
@@ -4898,7 +4898,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 155,
+    "line": 154,
     "method": "POST",
     "path": "/api/v1/decision/unified",
     "handler": "unified_decision_endpoint",
@@ -4907,7 +4907,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 229,
+    "line": 227,
     "method": "POST",
     "path": "/api/v1/decision/dispatch/evaluate",
     "handler": "evaluate_dispatch_endpoint",
@@ -4916,7 +4916,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 278,
+    "line": 275,
     "method": "POST",
     "path": "/api/v1/decision/dispatch/execute",
     "handler": "execute_dispatch_endpoint",
@@ -4925,7 +4925,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 440,
+    "line": 436,
     "method": "POST",
     "path": "/api/v1/decision/dispatch/consume",
     "handler": "consume_dispatch_queue",
@@ -4934,7 +4934,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 493,
+    "line": 489,
     "method": "GET",
     "path": "/api/v1/decision/dispatch/decisions",
     "handler": "list_dispatch_decisions",
@@ -4943,7 +4943,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 528,
+    "line": 524,
     "method": "GET",
     "path": "/api/v1/decision/dispatch/queue",
     "handler": "list_dispatch_queue",
@@ -4952,7 +4952,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 589,
+    "line": 585,
     "method": "POST",
     "path": "/api/v1/decision/ledger",
     "handler": "record_execution_outcome",
@@ -4961,7 +4961,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_dispatch.py",
-    "line": 687,
+    "line": 683,
     "method": "GET",
     "path": "/api/v1/decision/ledger",
     "handler": "list_execution_ledger",
@@ -6392,7 +6392,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 185,
+    "line": 190,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/stac",
     "handler": "stac_root",
@@ -6401,7 +6401,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 192,
+    "line": 197,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/stac/conformance",
     "handler": "stac_conformance",
@@ -6410,7 +6410,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 199,
+    "line": 204,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/stac/queryables",
     "handler": "get_stac_queryables",
@@ -6419,7 +6419,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 206,
+    "line": 211,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/stac/collections",
     "handler": "list_stac_collections",
@@ -6428,7 +6428,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 221,
+    "line": 226,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/stac/search",
     "handler": "stac_search_post",
@@ -6437,7 +6437,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 251,
+    "line": 256,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/scene-ranking",
     "handler": "scene_ranking",
@@ -6446,7 +6446,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 268,
+    "line": 273,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/scene-processing-plan",
     "handler": "scene_processing_plan",
@@ -6455,7 +6455,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 285,
+    "line": 290,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/tile-cache-plan",
     "handler": "get_tile_cache_plan",
@@ -6464,7 +6464,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 301,
+    "line": 306,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/ogc",
     "handler": "ogc_root",
@@ -6473,7 +6473,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 308,
+    "line": 313,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/ogc/conformance",
     "handler": "ogc_conformance",
@@ -6482,7 +6482,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 315,
+    "line": 320,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/ogc/collections",
     "handler": "get_ogc_collections",
@@ -6491,7 +6491,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 322,
+    "line": 327,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/ogc/collections/fields/items",
     "handler": "ogc_field_items",
@@ -6500,7 +6500,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 348,
+    "line": 353,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/ai-boundary/plan",
     "handler": "plan_ai_boundary_extraction",
@@ -6509,7 +6509,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 358,
+    "line": 363,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/management-zones/summary",
     "handler": "summarize_management_zones",
@@ -6518,7 +6518,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 366,
+    "line": 371,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/editing-sessions/undo-redo",
     "handler": "editing_session_undo_redo",
@@ -6527,7 +6527,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 427,
+    "line": 432,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/cog-registry",
     "handler": "register_cog",
@@ -6536,7 +6536,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 482,
+    "line": 487,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/stac/search",
     "handler": "stac_search",
@@ -6545,7 +6545,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 503,
+    "line": 508,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/stac/collections/{collection_id}",
     "handler": "get_collection",
@@ -6554,7 +6554,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 519,
+    "line": 524,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/mosaicjson",
     "handler": "mosaicjson",
@@ -6563,7 +6563,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 538,
+    "line": 543,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json",
     "handler": "raster_tilejson",
@@ -6572,7 +6572,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 556,
+    "line": 561,
     "method": "GET",
     "path": "/api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png",
     "handler": "raster_cog_tile",
@@ -6581,7 +6581,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 588,
+    "line": 593,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/editing-sessions",
     "handler": "upsert_editing_session",
@@ -6590,7 +6590,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 626,
+    "line": 631,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/locks",
     "handler": "acquire_geometry_lock",
@@ -6599,7 +6599,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 663,
+    "line": 668,
     "method": "DELETE",
     "path": "/api/v1/gis/cloud-native/locks/{field_id}",
     "handler": "release_geometry_lock",
@@ -6608,7 +6608,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 681,
+    "line": 686,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/geoparquet/export",
     "handler": "export_geoparquet",
@@ -6617,7 +6617,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 707,
+    "line": 712,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/phase6/boundaries/extract",
     "handler": "phase6_extract_boundary",
@@ -6626,7 +6626,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 726,
+    "line": 731,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/phase6/management-zones/generate",
     "handler": "phase6_generate_management_zones",
@@ -6635,7 +6635,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 745,
+    "line": 747,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/phase6/prescriptions/generate",
     "handler": "phase6_generate_prescription_map",
@@ -6644,7 +6644,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 761,
+    "line": 763,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/phase6/yield-stability",
     "handler": "phase6_yield_stability",
@@ -6653,7 +6653,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 769,
+    "line": 771,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/phase6/profitability-map",
     "handler": "phase6_profitability_map",
@@ -6662,7 +6662,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/gis_cloud_native.py",
-    "line": 785,
+    "line": 787,
     "method": "POST",
     "path": "/api/v1/gis/cloud-native/phase6/digital-twin/snapshot",
     "handler": "phase6_digital_twin_snapshot",
@@ -7238,7 +7238,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_recommendation.py",
-    "line": 114,
+    "line": 113,
     "method": "POST",
     "path": "/api/v1/irrigation-recommendation",
     "handler": "irrigation_recommendation",
@@ -7247,7 +7247,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_recommendation.py",
-    "line": 209,
+    "line": 208,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/irrigation-recommendation",
     "handler": "field_irrigation_recommendation",
@@ -7787,7 +7787,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/productivity.py",
-    "line": 71,
+    "line": 67,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/productivity-zones",
     "handler": "productivity_zones_endpoint",
@@ -7796,7 +7796,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/productivity.py",
-    "line": 90,
+    "line": 86,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/zone-sampling-plan",
     "handler": "zone_sampling_plan_endpoint",
@@ -7805,7 +7805,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/productivity.py",
-    "line": 113,
+    "line": 109,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/daily-ai-brief",
     "handler": "daily_ai_brief_endpoint",
@@ -8039,7 +8039,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 105,
+    "line": 106,
     "method": "GET",
     "path": "/api/v1/reports/field/{field_id}/summary",
     "handler": "report_field_summary",
@@ -8048,7 +8048,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 223,
+    "line": 225,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/sustainability",
     "handler": "field_sustainability",
@@ -8057,7 +8057,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 273,
+    "line": 289,
     "method": "GET",
     "path": "/api/v1/reports/season/{season_id}/summary",
     "handler": "report_season_summary",
@@ -8066,7 +8066,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 334,
+    "line": 351,
     "method": "POST",
     "path": "/api/v1/reports/operation",
     "handler": "operation_report_csv",
@@ -8075,7 +8075,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 384,
+    "line": 401,
     "method": "POST",
     "path": "/api/v1/reports/build",
     "handler": "build_report",
@@ -8291,7 +8291,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/seed.py",
-    "line": 63,
+    "line": 60,
     "method": "GET",
     "path": "/api/v1/seed/sowing-depth",
     "handler": "seed_sowing_depth_endpoint",
@@ -9515,7 +9515,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 33,
+    "line": 22,
     "method": "POST",
     "path": "/v1/soil/observations",
     "handler": "create_observation",
@@ -9524,7 +9524,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 89,
+    "line": 62,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/observations",
     "handler": "observations",
@@ -9533,7 +9533,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 106,
+    "line": 79,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/profile/rebuild",
     "handler": "rebuild_profile",
@@ -9542,7 +9542,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 124,
+    "line": 97,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/profile",
     "handler": "current_profile",
@@ -9551,7 +9551,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 139,
+    "line": 112,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/profile/history",
     "handler": "profile_history",
@@ -9560,7 +9560,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 182,
+    "line": 155,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/evidence",
     "handler": "ingest_typed_evidence",
@@ -9569,7 +9569,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 256,
+    "line": 226,
     "method": "GET",
     "path": "/v1/soil/cutover/readiness",
     "handler": "soil_cutover_readiness",

@@ -15,6 +15,8 @@ pytest.importorskip("numpy")
 import change_detection as cd  # noqa: E402
 import tile_render  # noqa: E402
 
+from shared import field_change_summary as rules  # noqa: E402
+
 pytestmark = pytest.mark.unit
 
 
@@ -61,7 +63,7 @@ def test_context_dependent_without_common_pixels_is_not_assessable():
 def test_direction_classes_are_disjoint_and_cover_the_boundary_names():
     from raster_api_models import _CHANGE_INDEXES
 
-    h, lo, ctx = cd._HIGHER_IS_WORSE, cd._LOWER_IS_WORSE, cd._CONTEXT_DEPENDENT
+    h, lo, ctx = rules.HIGHER_IS_WORSE, rules.LOWER_IS_WORSE, rules.CONTEXT_DEPENDENT
     assert not (h & lo) and not (h & ctx) and not (lo & ctx)
     assert h | lo | ctx == _CHANGE_INDEXES
 

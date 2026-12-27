@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **8510**
-- Ambiguous artifacts queued: **328**
-- Unmapped artifacts queued: **4003**
+- Files scanned: **8497**
+- Ambiguous artifacts queued: **327**
+- Unmapped artifacts queued: **4001**
 
 ## Capability coverage
 
@@ -32,9 +32,9 @@
 | DEC-010 | decision | 4 | 95 | 60 | 13 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 51 | 6 |
 | FM-002 | farm_management | 48 | 59 | 100 | 64 | 28 | 36 | 100 | 7 |
-| FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 20 | 7 |
-| FM-004 | farm_management | 36 | 82 | 82 | 51 | 20 | 21 | 83 | 7 |
-| FM-005 | farm_management | 15 | 0 | 0 | 18 | 5 | 1 | 9 | 5 |
+| FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 19 | 7 |
+| FM-004 | farm_management | 36 | 82 | 82 | 49 | 20 | 19 | 82 | 7 |
+| FM-005 | farm_management | 14 | 0 | 0 | 17 | 5 | 1 | 9 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 2 | 3 | 0 | 2 | 4 |
 | FM-007 | farm_management | 9 | 19 | 8 | 1 | 1 | 4 | 9 | 7 |
 | FM-008 | farm_management | 10 | 32 | 5 | 3 | 0 | 0 | 11 | 5 |
@@ -54,7 +54,7 @@
 | IRR-006 | irrigation | 0 | 0 | 0 | 4 | 0 | 0 | 5 | 2 |
 | IRR-007 | irrigation | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 2 |
 | IRR-008 | irrigation | 4 | 1 | 2 | 14 | 0 | 0 | 5 | 5 |
-| IRR-009 | irrigation | 10 | 1 | 7 | 4 | 3 | 0 | 16 | 6 |
+| IRR-009 | irrigation | 10 | 1 | 7 | 4 | 2 | 0 | 14 | 6 |
 | IRR-010 | irrigation | 3 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | OPS-001 | operations | 0 | 0 | 24 | 12 | 0 | 1 | 5 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 10 | 1 | 0 | 9 | 6 |
@@ -64,12 +64,12 @@
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | OPS-007 | operations | 2 | 4 | 29 | 2 | 7 | 1 | 5 | 7 |
 | OPS-008 | operations | 1 | 7 | 0 | 0 | 0 | 0 | 0 | 2 |
-| PA-001 | precision | 9 | 35 | 8 | 4 | 2 | 0 | 13 | 6 |
+| PA-001 | precision | 9 | 34 | 8 | 4 | 2 | 0 | 12 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 42 | 2 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 73 | 6 |
+| SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 74 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
 | SAT-003 | satellite | 68 | 50 | 6 | 100 | 39 | 5 | 100 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
