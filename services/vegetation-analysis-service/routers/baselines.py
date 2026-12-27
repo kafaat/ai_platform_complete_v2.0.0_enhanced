@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 import httpx
 import main
-from baseline_engine import build_baselines
+from baseline_engine import GrowthStageConflict, build_baselines
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -54,16 +54,19 @@ async def baseline_comparisons(
     except Exception as exc:
         raise HTTPException(424, "canonical observation timeline unavailable") from exc
 
-    comparisons = build_baselines(
-        field_id=field_id,
-        indicator=request.indicator,
-        entries=list(timeline.get("entries") or []),
-        current_stage=request.current_stage,
-        stage_by_observation=request.stage_by_observation,
-        max_history=request.max_history,
-        max_gap_days=request.max_gap_days,
-        as_of=datetime.now(UTC),
-    )
+    try:
+        comparisons = build_baselines(
+            field_id=field_id,
+            indicator=request.indicator,
+            entries=list(timeline.get("entries") or []),
+            current_stage=request.current_stage,
+            stage_by_observation=request.stage_by_observation,
+            max_history=request.max_history,
+            max_gap_days=request.max_gap_days,
+            as_of=datetime.now(UTC),
+        )
+    except GrowthStageConflict as exc:
+        raise HTTPException(422, str(exc)) from exc
     if not comparisons:
         reasons = sorted(
             {

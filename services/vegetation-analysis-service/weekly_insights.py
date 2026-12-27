@@ -7,7 +7,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from anomaly_engine import detect_signals
-from baseline_engine import build_baselines
+from baseline_engine import GrowthStageConflict, build_baselines
 
 from shared.contracts.remote_sensing.admission import admission_reasons
 
@@ -41,15 +41,19 @@ def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[di
             # Do not resurrect an older signal when the newest date is unknowable.
             reasons.append("invalid_observation_timestamp")
             entries = []
-        comparisons = build_baselines(
-            field_id=field["field_id"],
-            indicator="ndvi",
-            entries=entries,
-            current_stage=field.get("current_stage"),
-            stage_by_observation=field.get("stage_by_observation"),
-            as_of=week_end,
-            max_gap_days=7,
-        )
+        try:
+            comparisons = build_baselines(
+                field_id=field["field_id"],
+                indicator="ndvi",
+                entries=entries,
+                current_stage=field.get("current_stage"),
+                stage_by_observation=field.get("stage_by_observation"),
+                as_of=week_end,
+                max_gap_days=7,
+            )
+        except GrowthStageConflict as exc:  # this field's own; the others still get their week
+            reasons.append(str(exc))
+            comparisons = []
         signals = detect_signals(
             field_id=field["field_id"],
             indicator="ndvi",

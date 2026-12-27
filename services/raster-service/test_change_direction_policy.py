@@ -37,7 +37,7 @@ def test_stress_index_decrease_is_improvement(index):
     assert res["change_grid"] == [[cd.CODE_IMPROVEMENT]]
 
 
-@pytest.mark.parametrize("index", ["bsi", "bi", "bi2", "dbsi", "ndti", "lst"])
+@pytest.mark.parametrize("index", ["bsi", "bi", "bi2", "dbsi", "ndti", "lst", "ndwi"])
 def test_context_dependent_index_keeps_delta_and_withholds_verdict(index):
     res = cd.detect_change([[0.1, 0.4, None]], [[0.5, 0.42, 0.3]], index=index)
     assert cd.index_direction(index) == "context_dependent"

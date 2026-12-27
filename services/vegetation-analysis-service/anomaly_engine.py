@@ -120,6 +120,8 @@ def detect_signals(
             continue
         if deviation_percent is None or not deviation_percent.is_finite():
             continue
+        if deviation == 0:  # a limit of 0 % asks for every change, and this is none
+            continue
         severity = _severity(deviation_percent, deviation)
         direction = "decline" if deviation < 0 else "increase"
         signal_type = f"{indicator}_{direction}"
