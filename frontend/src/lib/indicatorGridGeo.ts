@@ -19,6 +19,7 @@ export interface GridIdentity {
   geometry_revision?: number;
   rows?: number;
   cols?: number;
+  camera?: string | null; // 'drone' for a drone's image; a satellite's grid has none
 }
 
 export interface GridGeoInput {

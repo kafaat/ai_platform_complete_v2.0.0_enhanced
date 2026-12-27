@@ -154,8 +154,11 @@ def shape_yield_result(prediction: Mapping[str, object]) -> dict[str, object]:
 
     كان `confidence_interval` يُحسَب `×0.85` و`×1.15` على أيّ تنبّؤ ويُقرأ في الواجهة
     فاصلَ ثقة. الآن: يُنشَر فقط إن أنتجه النموذجُ أو معايرتُه، وإلّا `None` مع قيدٍ مسمّى.
+
+    ولا **عددَ نباتات**: `plant_count` من المُقدِّر هو تباينُ ألوان الصورة ×100 مضروباً بمعامل
+    المرحلة، مُدخَلُ نموذجٍ لا عدّ. صورةٌ خضراء صافية وأخرى حمراء صافية تعطيان «13 نبتة».
     """
-    limitations: list[str] = []
+    limitations: list[str] = ["plant_count_not_measured"]
     interval = prediction.get("confidence_interval")
     shaped_interval: dict[str, float] | None = None
     if (
@@ -170,11 +173,10 @@ def shape_yield_result(prediction: Mapping[str, object]) -> dict[str, object]:
     else:
         limitations.append("yield_uncertainty_not_calibrated")
     biomass = prediction.get("biomass_proxy")
-    plant_count = prediction.get("plant_count")
     return {
         "estimated_yield_kg_ha": round(float(prediction["yield_kg_ha"]), 2),
         "confidence_interval": shaped_interval,
         "biomass_proxy": None if biomass is None else round(float(biomass), 2),
-        "plant_count_estimate": None if plant_count is None else int(plant_count),
+        "plant_count_estimate": None,
         "limitations": limitations,
     }
