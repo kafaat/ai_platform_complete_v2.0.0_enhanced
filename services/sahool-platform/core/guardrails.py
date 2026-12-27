@@ -20,6 +20,7 @@ sahool_core.guardrails
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -229,6 +230,13 @@ class PonytailIntent:
     field_id: str
 
 
+def _has_value(value: Any) -> bool:
+    """A key alone is no evidence: ``et0: None``, NaN and an empty forecast say nothing."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return math.isfinite(value)
+    return bool(value)
+
+
 @dataclass(frozen=True)
 class FieldStateSnapshot:
     irrigation_state: dict[str, Any] | None = None
@@ -239,18 +247,22 @@ class FieldStateSnapshot:
 
     def has_irrigation_context(self) -> bool:
         irr = self.irrigation_state or {}
-        return any(k in irr for k in ("etc_mm", "net_irrigation_mm", "gross_irrigation_mm"))
+        return any(
+            _has_value(irr.get(k)) for k in ("etc_mm", "net_irrigation_mm", "gross_irrigation_mm")
+        )
 
     def has_lab_context(self) -> bool:
         lab = self.lab_state or {}
         return any(
-            k in lab for k in ("ec", "soil_ec", "ph", "npk", "nitrogen", "phosphorus", "potassium")
+            _has_value(lab.get(k))
+            for k in ("ec", "soil_ec", "ph", "npk", "nitrogen", "phosphorus", "potassium")
         )
 
     def has_weather_context(self) -> bool:
         w = self.weather_state or {}
         return any(
-            k in w for k in ("forecast", "hourly", "daily", "et0", "weather_days", "temp_max_c")
+            _has_value(w.get(k))
+            for k in ("forecast", "hourly", "daily", "et0", "weather_days", "temp_max_c")
         )
 
 
@@ -416,7 +428,7 @@ class RecommendationPonytail:
             )
         )
 
-        if field_state.confidence < self.policy.simplify_threshold:
+        if not field_state.confidence >= self.policy.simplify_threshold:  # NaN is no confidence
             return finish(
                 self._simplified_advisory(field_state),
                 PonytailAction.SIMPLIFY,

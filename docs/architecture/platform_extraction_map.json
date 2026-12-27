@@ -386,7 +386,7 @@
       "function": "run_cycle",
       "method": "POST",
       "path": "/cycle",
-      "line": 150,
+      "line": 151,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /cycle::run_cycle"
@@ -396,7 +396,7 @@
       "function": "events_from_plan",
       "method": "POST",
       "path": "/events/from-plan",
-      "line": 198,
+      "line": 202,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /events/from-plan::events_from_plan"
@@ -406,7 +406,7 @@
       "function": "replay_events",
       "method": "POST",
       "path": "/events/replay",
-      "line": 204,
+      "line": 208,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /events/replay::replay_events"
@@ -416,7 +416,7 @@
       "function": "assign_variant",
       "method": "POST",
       "path": "/experiments/assign",
-      "line": 191,
+      "line": 195,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /experiments/assign::assign_variant"
@@ -426,7 +426,7 @@
       "function": "preview_iot_dispatch",
       "method": "POST",
       "path": "/iot/dispatch/preview",
-      "line": 219,
+      "line": 223,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /iot/dispatch/preview::preview_iot_dispatch"
@@ -436,7 +436,7 @@
       "function": "simulate_iot_dispatch",
       "method": "POST",
       "path": "/iot/dispatch/simulate",
-      "line": 259,
+      "line": 263,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /iot/dispatch/simulate::simulate_iot_dispatch"
@@ -446,7 +446,7 @@
       "function": "verify_iot_telemetry",
       "method": "POST",
       "path": "/iot/telemetry/verify",
-      "line": 281,
+      "line": 285,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /iot/telemetry/verify::verify_iot_telemetry"
@@ -456,7 +456,7 @@
       "function": "register_model",
       "method": "POST",
       "path": "/models/register",
-      "line": 177,
+      "line": 181,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /models/register::register_model"
@@ -466,7 +466,7 @@
       "function": "create_execution_plan",
       "method": "POST",
       "path": "/plan",
-      "line": 114,
+      "line": 115,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /plan::create_execution_plan"
@@ -476,7 +476,7 @@
       "function": "command_verification_loop",
       "method": "POST",
       "path": "/verify-loop",
-      "line": 209,
+      "line": 213,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /verify-loop::command_verification_loop"
@@ -486,7 +486,7 @@
       "function": "verify_execution",
       "method": "POST",
       "path": "/verify",
-      "line": 136,
+      "line": 137,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/phase9_autonomous_farm_os.py::POST /verify::verify_execution"
@@ -2263,7 +2263,7 @@
       "function": "list_maintenance",
       "method": "GET",
       "path": "/api/v1/equipment/{equipment_id}/maintenance",
-      "line": 311,
+      "line": 325,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/equipment.py::GET /api/v1/equipment/{equipment_id}/maintenance::list_maintenance"

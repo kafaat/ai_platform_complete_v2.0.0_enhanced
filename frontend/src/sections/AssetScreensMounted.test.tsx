@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -32,6 +32,39 @@ it('the equipment page shows the farm’s assets, and tells them when its own re
   page(<EquipmentPage />);
   expect(screen.getByText(JSON.stringify({ equipmentFailed: false }))).toBeInTheDocument();
   expect(await screen.findByText(JSON.stringify({ equipmentFailed: true }))).toBeInTheDocument();
+});
+
+it('a finished repair is sent as done, so the server can return the equipment to work', async () => {
+  vi.spyOn(kongApi, 'get').mockResolvedValue({ data: [
+    { equipment_id: 'pump', name: 'مضخة', type: 'pump', status: 'broken' },
+  ] });
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { maintenance_id: 'm', message_ar: '' } });
+  page(<EquipmentPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'مضخة' }));
+  fireEvent.click(await screen.findByRole('button', { name: /تسجيل صيانة/ }));
+  const [kind, status] = screen.getAllByRole('combobox').slice(-2);
+  fireEvent.change(kind, { target: { value: 'repair' } });
+  expect(screen.queryByText(/إصلاحٌ أُنجز يعيد/)).not.toBeInTheDocument();
+  fireEvent.change(status, { target: { value: 'done' } });
+  expect(screen.getByText(/إصلاحٌ أُنجز يعيد/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith(
+    '/api/v1/equipment/pump/maintenance', { kind: 'repair', status: 'done' }, expect.anything()));
+
+  // A performed date alone says it is done; not for a breakdown, nor for a day still to come.
+  // The date is typed before the kind is picked, so the order must not matter.
+  for (const [what, performed_date, sent] of [
+    ['repair', '2026-12-26', 'done'],
+    ['repair', '2999-01-01', 'planned'],
+    ['breakdown', '2026-12-26', 'planned'],
+  ]) {
+    fireEvent.click(await screen.findByRole('button', { name: /تسجيل صيانة/ }));
+    fireEvent.change(screen.getByLabelText(/تاريخ التنفيذ/), { target: { value: performed_date } });
+    fireEvent.change(screen.getAllByRole('combobox').slice(-2)[0], { target: { value: what } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith(
+      '/api/v1/equipment/pump/maintenance', { kind: what, status: sent, performed_date }, expect.anything()));
+  }
 });
 
 it('an inspection task offers the as-built entry for its own field, and another task does not', async () => {

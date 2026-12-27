@@ -1965,6 +1965,7 @@ jobs:
             --cov-append --cov-report= \
             tests_v9/test_soil_moisture_calibration_live_pg.py \
             tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
+            tests_v9/test_water_ledger_expert_fraction_live_pg.py \
             --junitxml="$RUNNER_TEMP/soil-calibration.xml"
           python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
           import sys
@@ -2049,7 +2050,7 @@ jobs:
             tests_v9/test_scouting_verification_bridge_live_pg.py \
             tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py \
             tests_v9/test_scouting_draft_receipts_rls_live_pg.py \
-            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 107 --database-per-worker \
+            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 108 --database-per-worker \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # FM-INSPECTION-PRE-V292-NO-CI-LANE-01: production runs this code before v292 is applied, so
       # the legacy journey is certified on a database migrated with the manifest minus v292 (the

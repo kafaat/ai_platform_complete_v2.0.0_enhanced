@@ -26,6 +26,7 @@ from fastapi import HTTPException
 from api.canonical_as_applied_irrigation import RUN_LENGTH_UNCERTAIN
 from api.farm_scope import person_uuid
 from api.irrigation_commissioning_runtime import newest_commissioning_records
+from api.water_ledger_auto import expert_fraction_version, ledger_notes_from_decision
 from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
@@ -321,8 +322,25 @@ def ledger_trigger_basis(ledger_row, client_root_depth_m=None) -> dict | None:
         "raw_fraction": round(raw / taw, 3),
         "taw_source": "texture_fallback" if fallback else LEDGER_TAW_SOURCE_ROOT_ZONE,
         "root_zone_texture_fallback": fallback,
+        "raw_calibration_version": expert_fraction_version(decision),
         "limitations": limitations,
     }
+
+
+def ledger_expert_fraction(ledger_row) -> float | None:
+    """RAW/TAW of a row whose threshold is, or may be, an expert's activation; else ``None``.
+
+    Read from the row, not from the activation as it is now: the balance and its threshold then
+    stay one statement until the worker computes the next day. A person's remark on the worker's
+    row replaces (or empties) the notes that named the activation, and its threshold stays: the
+    row's own fraction is used then too.
+    """
+    row = dict(ledger_row)
+    decision = row.get("decision")
+    if ledger_notes_from_decision(decision) is not None and not expert_fraction_version(decision):
+        return None
+    basis = ledger_trigger_basis(row, None)
+    return basis["raw_fraction"] if basis else None
 
 
 def apply_ledger_trigger_basis(basis: dict, sw: dict, soil_prov: dict):
@@ -334,6 +352,11 @@ def apply_ledger_trigger_basis(basis: dict, sw: dict, soil_prov: dict):
         "taw": {"source": taw_source},
         "limitations": [*soil_prov["limitations"], *basis["limitations"]],
         **({} if basis["root_zone_texture_fallback"] else {"confidence_penalty": 0.0}),
+        **(
+            {"raw": {"source": "expert_activation", "version": basis["raw_calibration_version"]}}
+            if basis.get("raw_calibration_version")
+            else {}
+        ),
     }
     return basis["taw_mm"], taw_source, sw, soil_prov
 

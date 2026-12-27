@@ -264,6 +264,118 @@ def test_created_proxy_key_is_recorded(main, monkeypatch):
     assert state.zlm_proxy_key == "__defaultVhost__/live/test"
 
 
+_KEY = "__defaultVhost__/live/test"
+
+
+def _dead_camera(main, monkeypatch, delete):
+    """A stream behind a proxy whose camera never answers; ``delete`` is the media server."""
+    seen = []
+
+    class FakeClient:
+        def __init__(self, base_url="", secret=""):
+            seen.append((base_url, secret))
+
+        def del_stream_proxy(self, key):
+            return {"ok": delete(key, state)}
+
+    async def no_frame(source):
+        return None
+
+    async def opened(client, stream_id, url):
+        return _KEY
+
+    real_sleep = asyncio.sleep
+
+    async def no_wait(seconds):
+        await real_sleep(0)
+
+    async def emit(event):
+        return None
+
+    import routers.streams as streams
+
+    monkeypatch.setattr(streams, "_client", FakeClient)
+    monkeypatch.setattr(streams, "emit_stream_event", emit)
+    monkeypatch.setattr(main, "ZLMediaKitClient", FakeClient)
+    monkeypatch.setattr(main, "ZLMEDIA_API_URL", "http://zlm.invalid")
+    monkeypatch.setattr(main, "ZLMEDIAKIT_API_SECRET", "s3cret")
+    monkeypatch.setattr(main, "_open_zlm_proxy", opened)
+    monkeypatch.setattr(main, "async_capture", no_frame)
+    monkeypatch.setattr(main.asyncio, "sleep", no_wait)
+    state = main.StreamState(
+        main.StreamConfig(
+            stream_id="test", rtsp_url="rtsp://camera.invalid/live", tenant_id="tenant_a"
+        )
+    )
+    monkeypatch.setattr(main, "STREAMS", {"test": state})
+    return streams, state, seen
+
+
+def test_a_stream_that_gives_up_deletes_its_proxy(main, monkeypatch):
+    """Nobody is left to end it: the failed stream may be dropped to make room."""
+    calls = []
+
+    def delete(key, state):
+        calls.append((key, state.status))
+        return True
+
+    _streams, state, seen = _dead_camera(main, monkeypatch, delete)
+    asyncio.run(main.process_stream_loop("test"))
+    # Deleted once, while the stream still held its slot; then the slot is given up.
+    assert calls == [(_KEY, "active")]
+    assert seen == [("http://zlm.invalid", "s3cret")]
+    assert state.status == "error" and not state.holds_slot
+
+
+def test_a_refused_deletion_keeps_the_slot_and_the_stop_tries_again(main, monkeypatch):
+    """The camera is still pulled: the key is the only way left to end that."""
+    answers = [False, True]
+    streams, state, _seen = _dead_camera(main, monkeypatch, lambda key, s: answers.pop(0))
+    asyncio.run(main.process_stream_loop("test"))
+    assert state.status == "error" and state.zlm_proxy_key == _KEY and state.holds_slot
+    asyncio.run(streams.stop_stream("test", user={"tenant_id": "tenant_a"}))
+    assert answers == [] and state.zlm_proxy_key is None
+
+
+def test_a_stop_during_the_deletion_answers_after_it(main, monkeypatch):
+    """Else the late deletion hits the proxy of a new stream with the same id."""
+    import threading
+
+    began, finish, order = threading.Event(), threading.Event(), []
+
+    def delete(key, state):
+        began.set()
+        finish.wait(5)
+        order.append("deleted")
+        return True
+
+    streams, state, _seen = _dead_camera(main, monkeypatch, delete)
+
+    async def run():
+        state.task = asyncio.create_task(main.process_stream_loop("test"))
+        await asyncio.to_thread(began.wait, 5)
+        stop = asyncio.create_task(streams.stop_stream("test", user={"tenant_id": "tenant_a"}))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        order.append("still waiting" if not stop.done() else "answered too early")
+        with pytest.raises(main.HTTPException) as gone:
+            await streams.stop_stream("test", user={"tenant_id": "tenant_a"})
+        assert gone.value.status_code == 404
+        with pytest.raises(main.HTTPException) as taken:
+            await streams.create_stream(
+                main.CreateStreamRequest(stream_id="test", usb_index=1),
+                user={"tenant_id": "tenant_a"},
+            )
+        assert taken.value.status_code == 409
+        finish.set()
+        await stop
+        order.append("answered")
+        assert main.STREAMS == {}
+
+    asyncio.run(run())
+    assert order == ["still waiting", "deleted", "answered"]
+
+
 def test_stop_stream_deletes_the_zlmediakit_proxy(main, monkeypatch):
     import routers.streams as streams
 
@@ -283,9 +395,19 @@ def test_stop_stream_deletes_the_zlmediakit_proxy(main, monkeypatch):
         main.StreamConfig(stream_id="p1", rtsp_url="rtsp://camera.invalid/live", tenant_id="t1")
     )
     state.zlm_proxy_key = "__defaultVhost__/live/p1"
+    state.task = type("Capture", (), {"cancel": lambda self: deleted.append("cancelled")})()
     monkeypatch.setattr(main, "STREAMS", {"p1": state})
+
+    async def cut_short(client):
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as cut:
+        cut.setattr(state, "close_proxy", cut_short)
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(streams.stop_stream("p1", user={"tenant_id": "t1"}))
+    assert main.STREAMS == {"p1": state} and deleted == ["cancelled"]
     asyncio.run(streams.stop_stream("p1", user={"tenant_id": "t1"}))
-    assert deleted == ["__defaultVhost__/live/p1"]
+    assert deleted == ["cancelled", "cancelled", "__defaultVhost__/live/p1"]
 
 
 # ── usb_index محصور في فهرس جهازٍ صرف (لا اختيار خلفيّة OpenCV ولا «أيّ كاميرا») ──
