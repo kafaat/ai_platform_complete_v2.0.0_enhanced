@@ -198,6 +198,12 @@ def test_structured_redaction_covers_coordinate_keys_and_arrays():
         ("http://134744072:8000/v1", True),
         ("http://[2001:4860:4860::8888]/v1", True),
         ("gpu.example.com/v1", True),
+        ("http://vllm.railway.internal.:8000/v1", False),
+        ("http://vllm.default.svc:8000/v1", False),
+        ("http://box.local:8000/v1", False),
+        ("http://evilinternal.com/v1", True),
+        ("http://0.0.0.0:8000/v1", True),
+        ("http://[gpu/v1", True),
     ],
 )
 @pytest.mark.parametrize("provider,var", [("vllm", "VLLM_BASE_URL"), ("local", "OLLAMA_BASE_URL")])

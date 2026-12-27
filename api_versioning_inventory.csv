@@ -606,7 +606,7 @@ sahool-platform,services/sahool-platform/api/routers/edge.py,62,POST,/v1/edge/sy
 sahool-platform,services/sahool-platform/api/routers/equipment.py,61,POST,/api/v1/equipment,create_equipment,versioned
 sahool-platform,services/sahool-platform/api/routers/equipment.py,117,GET,/api/v1/equipment,list_equipment,versioned
 sahool-platform,services/sahool-platform/api/routers/equipment.py,175,POST,/api/v1/equipment/{equipment_id}/maintenance,log_maintenance,versioned
-sahool-platform,services/sahool-platform/api/routers/equipment.py,320,GET,/api/v1/equipment/{equipment_id}/maintenance,list_maintenance,versioned
+sahool-platform,services/sahool-platform/api/routers/equipment.py,326,GET,/api/v1/equipment/{equipment_id}/maintenance,list_maintenance,versioned
 sahool-platform,services/sahool-platform/api/routers/escalation.py,25,POST,/api/v1/escalation/assess,escalation_assess,versioned
 sahool-platform,services/sahool-platform/api/routers/etc_dual.py,252,POST,/api/v1/fields/{field_id}/etc-dual,field_etc_dual,versioned
 sahool-platform,services/sahool-platform/api/routers/events.py,31,GET,/api/v1/events/{entity_type}/{entity_id},entity_events,versioned

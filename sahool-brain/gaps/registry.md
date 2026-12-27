@@ -7986,6 +7986,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **شرط الإغلاق:** انتقال حالة صريح أو نوع صيانة «إصلاح» يعيدها.
 - **التقرير:** [`reports/mobile_overhaul_20261026.md`](../reports/mobile_overhaul_20261026.md).
 - **تحديث (2026-12-27):** أُصلح على فرع `claude/small-safety-gaps-20261227`، ويُغلق بدمجه. صيانةٌ نوعها `repair` وحالتها `done` تعيد المعدّة «المعطّلة» إلى «عاملة»، ولا تمسّ «خارج الخدمة». حدّ: إصلاحٌ واحد يكفي ولو سُجّل عطلان، إذ لا مسار يُنهي سجلّ العطل. الشاهد: `tests_v9/test_field_task_inspection_live_pg.py::test_a_finished_repair_returns_broken_equipment_to_work`.
+- **تتمّة (2026-12-27، بعد المراجعة المستقلّة):** إصلاحٌ أقدم من العطل بأكثر من يوم لا يعيد المعدّة عاملة. ونموذجُ الويب لم يكن يرسل الحالة فكان كلّ إصلاح «مخطَّطاً»؛ صار يسألها.
 
 ## PLATFORM-DEVICE-AND-EQUIPMENT-NO-SINGLE-GET-01 — لا GET لجهاز أو معدّة واحدة
 
@@ -8340,6 +8341,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **شرط الإغلاق:** فصلُ فشل التبديل عن تعذّر تسليم الإيصال وإعادةُ إرساله بنفس المفتاح.
 - **التقرير:** [`reports/ai_review_20261026.md`](../reports/ai_review_20261026.md).
 - **تحديث (2026-12-27):** أُصلح على فرع `claude/small-safety-gaps-20261227`، ويُغلق بدمجه. إيصالُ النجاح خارج `try` التبديل: إن ضاع لا يُرسَل إيصالُ فشل، والمحاولة التالية تعيده بالمفتاح نفسه. الشاهد: `services/model-registry-adapter/tests/test_claim_recovery.py::test_a_lost_receipt_does_not_report_the_swap_as_failed`.
+- **تتمّة (2026-12-27، بعد المراجعة المستقلّة):** إن لم يُؤكَّد التبديل وتعذّرت قراءة الحالة الحيّة فلا يُرسَل إيصال، لأنّ تبديلاً سابقاً قد يكون قائماً؛ ويُعاد الأمر. وجوابُ 404 عن الاسم يبقى فشلاً نهائيّاً.
 
 ## MCP-STREAMABLE-HTTP-TRANSPORT-BROKEN-ON-HTTPX-028-01 — نقلُ MCP المتدفّق معطَّل
 
@@ -8477,6 +8479,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **شرط الإغلاق:** مضيفٌ خارج قائمةٍ داخليّة ⇒ خارجيّ.
 - **التقرير:** [`reports/ai_review_20261026.md`](../reports/ai_review_20261026.md).
 - **تحديث (2026-12-27):** أُصلح على فرع `claude/small-safety-gaps-20261227`، ويُغلق بدمجه. `config_is_external` يحكم بالمضيف: عنوانٌ خاصّ أو اسمُ حاوية أو لاحقةٌ داخليّة داخليٌّ، وما عداه خارجيّ فتحكمه سياسةُ مشاركة البيانات والتنقيح. الشاهد: `tests_v9/test_ai_tool_result_redaction.py`. نماذجُ التضمين في `services/local-ai-rag` و`services/rag-retrieval` لم تُراجَع هنا.
+- **تتمّة (2026-12-27، بعد المراجعة المستقلّة):** بوّابة المحادثة نفسها مغطّاة باختبار (`tests_v9/test_ai_generation_status_label_v58.py`). ويُعَدّ خارجيّاً أيضاً عنوانُ `100.64.x`، و`.lan`، واسمٌ من صيغة `service.namespace`؛ وسؤالُ الصوت على مضيفٍ خارجيّ يُرفَض 403.
 
 ## AI-OPT-OUT-NOT-ENFORCED-ON-POLICY-READ-FAILURE-01 — فشلُ قراءة السياسة يُقرأ كغياب صفّ
 
@@ -11840,6 +11843,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **بعد المراجعة المستقلّة (PASS_WITH_NOTES على `5adb993f9`، 2026-12-26):** المُصغَّرة كانت ترسم قدرةَ VV باسم `rvi`، كما كانت البلاطات؛ صارت لا تُرسَم لملفّ الزوج (`services/raster-service/tile_render.py`). **يبقى:** ملفُّ dB مُلِئت أطرافُه بالصفر بلا nodata معلَن يمرّ، لأنّ 0 dB قيمةٌ ممكنة، فتُحسَب أطرافُه من الحقل. ولا شيء يكتب صور رادار اليوم.
 - **من تدقيق A9 متعدّد المسارات (2026-12-26، على `a83ccc2b9`):** `GET /v1/indices?indices=sar` كان يعيد قدرةَ النطاق الأوّل VV بوصفها مؤشّراً معتمَداً (0.1 بدل 0.6667). صار الاسمان يُجابان بالمؤشّر نفسه من الدالّة نفسها. ولا مستهلك في المستودع يطلب `sar` من هذا المسار.
 - **تحديث (2026-12-27):** الإصلاح في `main` عند `d830c0244`، وشاهده `services/raster-service/test_observation_outbox.py` هناك. لم يُنشر.
+- **تتمّة (2026-12-27، بعد المراجعة المستقلّة):** الشاهد الصحيح `services/raster-service/test_sar_rvi_units.py`، لا المذكور في السطر السابق.
 
 ## RADAR-DAY-AND-RAW-POWER-01 — متوسّطُ الرادار بلا يومه، وقدرةُ الرادار الخام تُعرَض مؤشّراً
 

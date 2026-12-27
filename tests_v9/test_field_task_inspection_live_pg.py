@@ -2778,20 +2778,22 @@ def test_approved_inspection_creates_one_durable_planned_maintenance():
 def test_a_finished_repair_returns_broken_equipment_to_work():
     async def target():
         async with Live() as live:
-            pump, retired = ("eqp_" + uuid.uuid4().hex[:12] for _ in range(2))
+            pump, late, retired = ("eqp_" + uuid.uuid4().hex[:12] for _ in range(3))
             await live.admin.execute(
                 "INSERT INTO equipment (equipment_id,tenant_id,name,type,status) VALUES"
-                " ($1,$3::uuid,$1,'pump','operational'),($2,$3::uuid,$2,'pump','retired')",
+                " ($1,$4::uuid,$1,'pump','operational'),($2,$4::uuid,$2,'pump','operational'),"
+                "($3,$4::uuid,$3,'pump','retired')",
                 pump,
+                late,
                 retired,
                 live.tenant,
             )
             live.platform_user("manager", "manager")
 
-            async def log(equipment_id, kind, status):
+            async def log(equipment_id, kind, status, **dates):
                 response = await live.platform.post(
                     f"/api/v1/equipment/{equipment_id}/maintenance",
-                    json={"kind": kind, "status": status},
+                    json={"kind": kind, "status": status, **dates},
                 )
                 assert response.status_code == 201, response.text
                 return await live.admin.fetchval(
@@ -2803,12 +2805,23 @@ def test_a_finished_repair_returns_broken_equipment_to_work():
                 for unfinished in (("repair", "planned"), ("repair", "cancelled")):
                     assert await log(pump, *unfinished) == "broken"
                 assert await log(pump, "inspection", "done") == "broken"
+                # An old repair entered late does not clear a newer breakdown.
+                today = datetime.now(UTC).date()
+                old = (today - timedelta(days=2)).isoformat()
+                assert await log(pump, "repair", "done", performed_date=old) == "broken"
+                yesterday = (today - timedelta(days=1)).isoformat()
+                assert await log(pump, "repair", "done", performed_date=yesterday) == "operational"
+                # A breakdown sent late, with its own earlier day, is cleared by its repair.
+                assert await log(late, "breakdown", "planned", scheduled_date=old) == "broken"
+                assert await log(late, "repair", "done", performed_date=old) == "operational"
+                assert await log(pump, "breakdown", "planned") == "broken"
                 assert await log(pump, "repair", "done") == "operational"
                 assert await log(retired, "repair", "done") == "retired"
             finally:
                 for table in ("equipment_maintenance", "equipment"):
                     await live.admin.execute(
-                        f"DELETE FROM {table} WHERE equipment_id=ANY($1::text[])", [pump, retired]
+                        f"DELETE FROM {table} WHERE equipment_id=ANY($1::text[])",
+                        [pump, late, retired],
                     )
 
     run(target())

@@ -257,13 +257,19 @@ async def log_maintenance(
                     equipment_id,
                     str(user.tenant_id),
                 )
-            # A finished repair returns it to work; a retired or serviced one keeps its status.
+            # A finished repair returns it to work; a retired or serviced one keeps its status, and
+            # so does one whose breakdown is newer (a day's grace: local dates, UTC timestamps).
             elif req.kind == "repair" and req.status == "done":
                 await conn.execute(
                     "UPDATE equipment SET status = 'operational' "
-                    "WHERE equipment_id = $1 AND tenant_id = $2::uuid AND status = 'broken'",
+                    "WHERE equipment_id = $1 AND tenant_id = $2::uuid AND status = 'broken' "
+                    "AND NOT EXISTS (SELECT 1 FROM equipment_maintenance b "
+                    "WHERE b.equipment_id = $1 AND b.tenant_id = $2::uuid "
+                    "AND b.kind = 'breakdown' AND b.status = 'planned' "
+                    "AND LEAST(b.scheduled_date, b.created_at::date) > $3::date + 1)",
                     equipment_id,
                     str(user.tenant_id),
+                    performed,
                 )
             payload: dict[str, object] = {
                 "equipment_id": equipment_id,
