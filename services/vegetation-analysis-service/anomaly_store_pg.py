@@ -21,7 +21,9 @@ from anomaly_store import (
     AnomalyNotFound,
     InvalidTransition,
     plan_attach,
+    plan_evaluation,
     plan_release,
+    plan_renewal,
     plan_reservation,
     validate_transition,
 )
@@ -177,6 +179,31 @@ class PostgresAnomalyStore:
             ),
         )
 
+    async def record_evaluation(
+        self, anomaly_ref: str, *, evaluation: dict[str, Any], tenant_id: str
+    ) -> dict[str, Any]:
+        """Not a lifecycle change: the version a person may be holding stays valid."""
+        return await self._mutate(
+            anomaly_ref,
+            None,
+            tenant_id,
+            lambda current, payload, task_ref: plan_evaluation(
+                current, payload, task_ref, evaluation=evaluation
+            ),
+        )
+
+    async def renew_verification_deadline(
+        self, anomaly_ref: str, *, expected_version: int, idempotency_key: str, tenant_id: str
+    ) -> dict[str, Any]:
+        return await self._mutate(
+            anomaly_ref,
+            expected_version,
+            tenant_id,
+            lambda current, payload, task_ref: plan_renewal(
+                current, payload, task_ref, idempotency_key=idempotency_key
+            ),
+        )
+
     async def attach_verification_task(
         self,
         anomaly_ref: str,
@@ -220,11 +247,14 @@ class PostgresAnomalyStore:
     async def _mutate(
         self,
         anomaly_ref: str,
-        expected_version: int,
+        expected_version: int | None,
         tenant_id: str,
         plan: Any,
     ) -> dict[str, Any]:
-        """One versioned, row-locked state change; ``plan`` decides the new state."""
+        """One versioned, row-locked state change; ``plan`` decides the new state.
+
+        Without an expected version the row keeps the one it has; a plan of None writes nothing.
+        """
         pool = await self._get_pool()
         async with pool.acquire() as conn, conn.transaction():
             await self._tenant_conn(conn, tenant_id)
@@ -235,15 +265,19 @@ class PostgresAnomalyStore:
             if not row:
                 raise AnomalyNotFound(anomaly_ref)
             current = str(row["status"])
-            if int(row["version"]) != expected_version:
+            held = int(row["version"])
+            if expected_version is not None and held != expected_version:
                 raise InvalidTransition("aggregate_version_conflict")
             payload = row["payload_json"]
             if isinstance(payload, str):
                 payload = json.loads(payload)
-            new_status, payload, task_ref = plan(current, payload, row["task_ref"])
+            planned = plan(current, payload, row["task_ref"])
+            if planned is None:
+                return self._row(row)
+            new_status, payload, task_ref = planned
             payload["status"] = new_status
             payload["updated_at"] = datetime.now(UTC).isoformat()
-            version = expected_version + 1
+            version = held if expected_version is None else held + 1
             updated_status = await conn.execute(
                 """UPDATE signal_anomalies
                        SET status = $1, version = $2,
@@ -255,7 +289,7 @@ class PostgresAnomalyStore:
                 task_ref,
                 json.dumps(payload, sort_keys=True, default=str),
                 anomaly_ref,
-                expected_version,
+                held,
             )
             if updated_status != "UPDATE 1":
                 raise InvalidTransition("aggregate_version_conflict")

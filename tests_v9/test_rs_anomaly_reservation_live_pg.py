@@ -17,6 +17,7 @@ import asyncio
 import os
 import sys
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -192,6 +193,66 @@ async def test_a_release_restores_the_prior_state():
         )
         resolved = await store.transition(ref, "resolved", expected_version=6, tenant_id=tenant)
         assert resolved["status"] == "resolved", "a released anomaly is open again"
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_a_request_without_an_evaluation_reserves_the_newest_and_an_overdue_one_is_dated_again():
+    anomaly_store, store, tenant, ref = await _seeded()
+    now = datetime.now(UTC)
+    asked_by = {
+        "detection_run_ref": "urn:sahool:processing-run:newest",
+        "severity": "critical",
+        "verification_deadline": (now - timedelta(hours=1)).isoformat(),
+        "reason_codes": ["direction:decline"],
+        "detected_at": (now - timedelta(hours=25)).isoformat(),
+    }
+    older = {**asked_by, "severity": "low", "detected_at": (now - timedelta(days=3)).isoformat()}
+    try:
+        with pytest.raises(anomaly_store.AnomalyNotFound):
+            await store.record_evaluation(ref, evaluation=older, tenant_id=str(uuid.uuid4()))
+        # Concurrent detections: whichever is written last, the newest is the one that stays.
+        await asyncio.gather(
+            *(
+                store.record_evaluation(ref, evaluation=item, tenant_id=tenant)
+                for item in (older, asked_by, older)
+            )
+        )
+        kept = await store.get(ref, tenant_id=tenant)
+        assert kept["aggregate_version"] == 1, "not a lifecycle change"
+        assert kept["payload"]["latest_evaluation"] == asked_by, kept
+        assert kept["payload"]["severity"] == "high", "the first detection is not rewritten"
+
+        reserved = await store.reserve_verification(
+            ref, expected_version=1, idempotency_key=KEY, tenant_id=tenant
+        )
+        evaluation = reserved["payload"]["verification_reservation"]["evaluation"]
+        assert evaluation["severity"] == "critical", evaluation
+        due = datetime.fromisoformat(evaluation["verification_deadline"])
+        assert timedelta(hours=23) < due - now < timedelta(hours=25), evaluation
+        assert evaluation["visit_overdue_since"] == asked_by["verification_deadline"], evaluation
+        # The visit is asked for: a later detection leaves its terms and its record alone.
+        assert await store.record_evaluation(ref, evaluation=older, tenant_id=tenant) == reserved
+
+        with pytest.raises(anomaly_store.InvalidTransition, match="key_mismatch"):
+            await store.renew_verification_deadline(
+                ref, expected_version=2, idempotency_key="x" * 64, tenant_id=tenant
+            )
+        # Two resumed requests: one dates it, the other must read what was written.
+        renewed = await asyncio.gather(
+            *(
+                store.renew_verification_deadline(
+                    ref, expected_version=2, idempotency_key=KEY, tenant_id=tenant
+                )
+                for _ in range(2)
+            ),
+            return_exceptions=True,
+        )
+        assert sorted(type(item).__name__ for item in renewed) == ["InvalidTransition", "dict"]
+        current = await store.get(ref, tenant_id=tenant)
+        assert current["aggregate_version"] == 3, current
+        assert current["payload"]["verification_reservation"]["state"] == "pending", current
     finally:
         await store.close()
 

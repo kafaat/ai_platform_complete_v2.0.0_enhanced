@@ -284,7 +284,14 @@ def test_a_vegetation_anomaly_becomes_one_stored_task_and_a_replay_does_not_dupl
     async def scenario():
         async with Live(monkeypatch) as live:
             anomaly = live.anomaly()
+
+            async def held(tenant):
+                return await live.bridge.find_scouting_task(anomaly=anomaly, tenant_id=tenant)
+
+            assert await held(live.tenant) is None, "the owner says it holds none"
             first = await live.send(anomaly, _key(anomaly))
+            assert await held(live.tenant) == first.task_ref
+            assert await held(live.other_tenant) is None, "another tenant's task is not named"
             assert first.persisted is True, first
             task_id = first.task_ref.removeprefix("urn:sahool:task:")
             assert str(uuid.UUID(task_id)) == task_id, f"a real task id: {first.task_ref}"
