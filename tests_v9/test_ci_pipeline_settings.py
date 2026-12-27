@@ -90,9 +90,14 @@ def test_the_longest_job_has_the_decided_ceiling_not_a_six_hour_default() -> Non
     في ``tests_v9/test_mutation_sweep_headroom.py``. ويبقى الخفضُ لاحقاً بقياس P95
     عبر جولات، لا بتخمين.
     """
-    timeout = _ci()["jobs"]["unit-tests"].get("timeout-minutes")
-
-    assert timeout == 90, f"السقف {timeout} ≠ 90 المقرَّر — إن كان تغييراً مقيساً فحدِّث هذا القفل معه"
+    jobs = _ci()["jobs"]
+    # الجناح في وظيفتين منذ ٢٧ ديسمبر ٢٠٢٦؛ والسقفُ المقرَّر يبقى على كلٍّ منهما كما هو.
+    for key in UNIT_PARTS:
+        timeout = jobs[key].get("timeout-minutes")
+        assert timeout == 90, (
+            f"السقف {timeout} ≠ 90 المقرَّر — إن كان تغييراً مقيساً فحدِّث هذا القفل معه"
+        )
+    assert jobs[UNIT_REPORT].get("timeout-minutes") == 15
 
 
 def test_pip_caches_are_bound_to_each_jobs_actual_dependency_file() -> None:
@@ -115,9 +120,10 @@ def test_pip_caches_are_bound_to_each_jobs_actual_dependency_file() -> None:
             else:
                 uncached.append(job_name)
 
-    assert cached.get("unit-tests", "").strip() == "tests_v9/requirements-test.txt", (
-        "مفتاح unit-tests يجب أن يتغيّر عند تغيّر ملفّها الفعليّ وحده"
-    )
+    for key in (*UNIT_PARTS, UNIT_REPORT):
+        assert cached.get(key, "").strip() == "tests_v9/requirements-test.txt", (
+            f"مفتاح {key} يجب أن يتغيّر عند تغيّر ملفّها الفعليّ وحده"
+        )
     for job_name, path in cached.items():
         assert path.strip(), f"{job_name}: cache بلا cache-dependency-path يلتقط غير المقصود"
         # رفعته مراجعةٌ آليّة وقِيس: `services/*/requirements.txt` طابق ٢٩ ملفّاً
@@ -164,6 +170,9 @@ def test_check_names_survive_the_slice_and_unit_tests_is_a_singleton() -> None:
     assert not missing, f"أسماءٌ مطلوبة في حماية الفرع غابت عن ci.yml: {sorted(missing)}"
 
 
+UNIT_GATE = "unit-tests"
+UNIT_PARTS = ("unit-tests-part-1", "unit-tests-part-2")
+UNIT_REPORT = "unit-tests-report"
 GATE = "integration-gate"
 GATE_PARTS = ("integration-general", "integration-tests", "integration-certifications-late")
 
@@ -181,9 +190,9 @@ def _needs(jobs: dict, key: str) -> list[str]:
     return [direct] if isinstance(direct, str) else list(direct)
 
 
-def _gate_exit(jobs: dict, results: dict[str, str]) -> int:
+def _gate_exit(jobs: dict, results: dict[str, str], gate: str = "integration-gate") -> int:
     """Run the gate's own step with the results GitHub would hand it; a missing one is empty."""
-    (step,) = jobs[GATE]["steps"]
+    (step,) = jobs[gate]["steps"]
     env = {"PATH": "/usr/bin:/bin"}
     for name, value in (step.get("env") or {}).items():
         half = re.fullmatch(r"\$\{\{ needs\.([\w-]+)\.result \}\}", str(value))
@@ -217,12 +226,38 @@ GATE_JOB = {
         }
     ],
 }
+UNIT_GATE_JOB = {
+    "name": "Unit Tests",
+    "needs": [*UNIT_PARTS, UNIT_REPORT],
+    "if": "always()",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": 5,
+    "permissions": {},
+    "steps": [
+        {
+            "name": "Both parts of the unit suite and their report must have passed",
+            "env": {
+                "PART_1": "${{ needs.unit-tests-part-1.result }}",
+                "PART_2": "${{ needs.unit-tests-part-2.result }}",
+                "REPORT": "${{ needs.unit-tests-report.result }}",
+            },
+            "run": "set -euo pipefail\n"
+            'echo "part 1=$PART_1 part 2=$PART_2 report=$REPORT"\n'
+            '[ "$PART_1" = success ] && [ "$PART_2" = success ] && [ "$REPORT" = success ]\n',
+        }
+    ],
+}
+# The only step of a unit part that may carry `if`: it reads the commits of a pull request.
+PR_STEP = (
+    "labelled review findings in PR commits must name a registered gap ID",
+    "github.event_name == 'pull_request'",
+)
 # The only step of a part that may carry `if`: it uploads evidence, also after a failure.
 ALWAYS_STEP = "Preserve raster PostgreSQL certification evidence"
 SHARED_RUN = "pytest -v -m integration --tb=short"
 
 
-def _emptied(part: str, job: dict) -> list[str]:
+def _emptied(part: str, job: dict, job_env: dict | None) -> list[str]:
     """Settings under which a part stays green although its tests did not run.
 
     A shell that only parses (`bash -n {0}`) or `--collect-only` in PYTEST_ADDOPTS empties every
@@ -230,7 +265,7 @@ def _emptied(part: str, job: dict) -> list[str]:
     is pinned in tests_v9/test_lab_ci_certification_steps.py.
     """
     problems = []
-    if "defaults" in job or job.get("env") != {"COVERAGE_CORE": "sysmon"}:
+    if "defaults" in job or job.get("env") != job_env:
         problems.append(f"{part}: job-wide `defaults` or another `env` would reach its tests")
     for step in job.get("steps") or []:
         env, run = set(step.get("env") or {}), step.get("run") or ""
@@ -261,11 +296,34 @@ def _integration_gate_problems(ci: dict) -> list[str]:
             continue
         if "if" in jobs[half] or jobs[half].get("continue-on-error") or _needs(jobs, half):
             problems.append(f"{half}: must run on its own and must block")
-        problems += _emptied(half, jobs[half])
+        problems += _emptied(half, jobs[half], {"COVERAGE_CORE": "sysmon"})
         for step in jobs[half].get("steps") or []:
             name = step.get("name", step.get("run", step.get("uses")))
             if "continue-on-error" in step or ("if" in step and name != ALWAYS_STEP):
                 problems.append(f"{half}: step {name!r} could fail or be skipped unseen")
+    return problems
+
+
+def _unit_gate_problems(ci: dict) -> list[str]:
+    """`Unit Tests` in the form of the integration gate: two parts and the report on both."""
+    jobs = ci["jobs"]
+    problems = []
+    if jobs[UNIT_GATE] != UNIT_GATE_JOB:
+        problems.append(f"{UNIT_GATE}: differs from its one accepted form (UNIT_GATE_JOB)")
+    if "defaults" in ci or "env" in ci:
+        problems.append("ci.yml: workflow-wide `defaults` or `env` would reach the gate's step")
+    for key in (*UNIT_PARTS, UNIT_REPORT):
+        if key not in jobs:
+            problems.append(f"{key}: missing")
+            continue
+        needs = list(UNIT_PARTS) if key == UNIT_REPORT else []
+        if "if" in jobs[key] or jobs[key].get("continue-on-error") or _needs(jobs, key) != needs:
+            problems.append(f"{key}: must block, and must need exactly {needs}")
+        problems += _emptied(key, jobs[key], None)
+        for step in jobs[key].get("steps") or []:
+            name = step.get("name", step.get("run", step.get("uses")))
+            if "continue-on-error" in step or ("if" in step and (name, step["if"]) != PR_STEP):
+                problems.append(f"{key}: step {name!r} could fail or be skipped unseen")
     return problems
 
 
@@ -286,6 +344,9 @@ def _lane_problems(ci: dict, required: set[str]) -> list[str]:
         job = jobs[key]
         if key == GATE:
             problems += _integration_gate_problems(ci)
+            continue
+        if key == UNIT_GATE:
+            problems += _unit_gate_problems(ci)
             continue
         if "if" in job:
             problems.append(f"{key}: `if:` على وظيفةٍ مطلوبة — تخطّيها يُحسَب نجاحاً")
@@ -315,9 +376,9 @@ def test_the_required_lane_runs_on_every_pr_and_cannot_be_skipped_green() -> Non
     والخطوط الاختياريّة (بقيّة الـworkflows، ومنها المُرشَّحة بالمسارات) حرّةٌ في ذلك
     ما دامت لا تحمل اسماً مطلوباً.
 
-    **استثناءٌ واحد بقرار المالك (٢٧ ديسمبر ٢٠٢٦):** `Integration Tests` بوّابةٌ على أجزائها الثلاثة
-    (`_integration_gate_problems`). `if: always()` لا يتخطّاها أبداً، وهي تفشل ما لم تكن نتيجةُ
-    كلٍّ منها `success` حرفيّاً.
+    **استثناءان بقرار المالك (٢٧ ديسمبر ٢٠٢٦):** `Integration Tests` بوّابةٌ على أجزائها الثلاثة
+    (`_integration_gate_problems`)، و`Unit Tests` على جزأيها وتقريرهما (`_unit_gate_problems`).
+    `if: always()` لا يتخطّاهما أبداً، وتفشل كلٌّ منهما ما لم تكن نتيجةُ كلِّ جزءٍ `success` حرفيّاً.
     """
     ci = _ci()
     on = ci.get(True, ci.get("on"))
@@ -408,7 +469,7 @@ def _script(old: str, new: str):
         _script('"$GENERAL" = success', '"$GENERAL" != failure'),
         _script('"$CERTIFICATIONS" = success', '"$CERTIFICATIONS" != skipped'),
         _script(' && [ "$CERTIFICATIONS_LATE" = success ]', ""),
-        _set("unit-tests", "if", "always()"),
+        _set("security-scan", "if", "always()"),
         _set("security-scan", "needs", ["integration-general"]),
     ],
 )
@@ -417,6 +478,66 @@ def test_every_other_form_of_the_integration_gate_is_refused(change) -> None:
     assert _lane_problems(ci, _required()) == []
     change(ci["jobs"])
     assert _lane_problems(ci, _required())
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda jobs: jobs[UNIT_GATE].pop("if"),
+        _set(UNIT_GATE, "if", "success()"),
+        _set(UNIT_GATE, "needs", list(UNIT_PARTS)),
+        _set(UNIT_GATE, "needs", [UNIT_PARTS[0], UNIT_REPORT]),
+        _set(UNIT_GATE, "continue-on-error", True),
+        _set(UNIT_GATE, "steps", []),
+        _set(UNIT_GATE, "env", {"PART_2": "success"}),
+        lambda jobs: jobs.pop(UNIT_REPORT),
+        lambda jobs: jobs.pop(UNIT_PARTS[1]),
+        _set(UNIT_REPORT, "if", "always()"),
+        _set(UNIT_REPORT, "needs", [UNIT_PARTS[0]]),
+        _set(UNIT_REPORT, "continue-on-error", True),
+        *(
+            _set(part, field, value)
+            for part in UNIT_PARTS
+            for field, value in (
+                ("if", "github.event_name == 'push'"),
+                ("continue-on-error", True),
+                ("needs", ["lint"]),
+                ("env", {"PYTEST_ADDOPTS": "--collect-only"}),
+                ("defaults", {"run": {"shell": "bash -n {0}"}}),
+            )
+        ),
+        *(
+            lambda jobs, key=key, field=field, value=value: jobs[key]["steps"][-3].__setitem__(
+                field, value
+            )
+            for key in (*UNIT_PARTS, UNIT_REPORT)
+            for field, value in (
+                ("if", "success()"),
+                ("continue-on-error", True),
+                ("shell", "bash -n {0}"),
+                ("env", {"BASH_ENV": "x"}),
+            )
+        ),
+    ],
+)
+def test_every_other_form_of_the_unit_gate_is_refused(change) -> None:
+    ci = _ci()
+    assert _lane_problems(ci, _required()) == []
+    change(ci["jobs"])
+    assert _lane_problems(ci, _required())
+
+
+@pytest.mark.parametrize("bad", ["failure", "cancelled", "skipped", None])
+@pytest.mark.parametrize("part", [*UNIT_PARTS, UNIT_REPORT])
+def test_unit_tests_is_red_when_a_part_or_the_report_did_not_succeed(part, bad) -> None:
+    jobs = _ci()["jobs"]
+    results = dict.fromkeys([*UNIT_PARTS, UNIT_REPORT], "success")
+    assert _gate_exit(jobs, results, UNIT_GATE) == 0
+    if bad is None:
+        del results[part]
+    else:
+        results[part] = bad
+    assert _gate_exit(jobs, results, UNIT_GATE) != 0
 
 
 @pytest.mark.parametrize("field", ["defaults", "env"])
@@ -526,9 +647,11 @@ def test_the_sweep_stays_in_unit_tests_until_the_ruleset_is_set() -> None:
     )
     shard_names = {f"Mutation Sweep {i}/5" for i in range(1, 6)}
     required = set(contract["required_contexts"])
+    jobs = _ci()["jobs"]
     sweep_in_unit_tests = any(
         "guard_mutation_guard.py --run" in str(step.get("run", ""))
-        for step in _ci()["jobs"]["unit-tests"]["steps"]
+        for key in (*UNIT_PARTS, UNIT_REPORT, UNIT_GATE)
+        for step in jobs[key]["steps"]
     )
 
     if shard_names & required:
