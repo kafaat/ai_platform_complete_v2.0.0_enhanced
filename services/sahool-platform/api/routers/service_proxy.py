@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import os
 import re
 from collections.abc import Iterable
@@ -129,6 +130,40 @@ async def _assert_form_field_in_tenant(request: Request, user: UserSchema) -> No
         raise
     except Exception as e:  # noqa: BLE001 — cannot prove ownership ⇒ fail closed
         raise _db_unavailable("إثبات ملكيّة الحقل", e) from e
+
+
+async def _assert_seed_placement_scope(request: Request, user: UserSchema) -> None:
+    """A measured seed depth is written on a field the caller may write to and under that field's
+    running season. Asked in its own short transaction: no connection waits for soil-service."""
+    try:
+        body = json.loads(await request.body())
+    except (ValueError, RecursionError):
+        return  # soil-service refuses what it cannot read
+    if not isinstance(body, dict) or body.get("property") != "sowing_depth":
+        return
+    field_id, claims = body.get("field_id"), body.get("provenance")
+    season_id = claims.get("season_id") if isinstance(claims, dict) else None
+    if not all(isinstance(v, str) and v.strip() for v in (field_id, season_id)):
+        raise HTTPException(422, "placement_field_and_season_required")
+    from api.farm_scope import refuse_ungranted_field
+
+    try:
+        async with tenant_connection(user) as conn:
+            await _assert_field_in_tenant(conn, field_id)
+            await refuse_ungranted_field(conn, user, field_id)
+            running = await conn.fetchval(
+                "SELECT 1 FROM seasons WHERE season_id = $1 AND field_id = $2"
+                " AND tenant_id = $3::uuid AND status = 'active'",
+                season_id.strip(),
+                field_id,
+                str(user.tenant_id),
+            )
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 — cannot prove the season ⇒ fail closed
+        raise _db_unavailable("إثبات موسم قياس عمق البذر", e) from e
+    if not running:
+        raise HTTPException(409, "الموسم المذكور ليس موسماً نشطاً لهذا الحقل")
 
 
 def _service_token() -> str:
@@ -318,6 +353,8 @@ async def proxy_soil(
 ) -> Response:
     """واجهة التربة → JWT → platform → X-Agent-Token + X-Tenant-Id → soil-service."""
     path = _authorize_soil_path(path, request.method, user)
+    if request.method == "POST" and path == "v1/soil/observations":
+        await _assert_seed_placement_scope(request, user)
     base = os.getenv("SOIL_SERVICE_URL", "http://sahool-soil-service:8000")
     return await _proxy(
         request=request, user=user, base_url=base, path=path, timeout=60.0, inject_actor=True

@@ -61,6 +61,10 @@ def _as_utc(moment: datetime) -> datetime:
     return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
 
 
+#: What an operation did, not what the soil is: such a row enters no soil profile.
+SEED_PLACEMENT_PROPERTY = "sowing_depth"
+
+
 def stored_observation_matches(
     row, item: SoilObservation, *, check_observed_at: bool = True
 ) -> bool:
@@ -236,6 +240,8 @@ async def persist_observation_in_transaction(conn, observation: SoilObservation)
                 raise SoilIngestConflict(
                     "soil_observation_supersession_target_invalid_or_already_replaced"
                 )
+        if observation.property == SEED_PLACEMENT_PROPERTY:
+            return True
         import projection_jobs
 
         await projection_jobs.enqueue(
@@ -407,6 +413,7 @@ async def rebuild_snapshot_in_transaction(
             UNION ALL
             (SELECT * FROM soil_observations
              WHERE tenant_id=$1::uuid AND field_id=$2 AND source_type<>'laboratory'
+               AND property<>$3
              ORDER BY observed_at DESC, received_at DESC LIMIT 5000)
         )
         SELECT o.observation_id, o.contract_version, o.tenant_id::text, o.field_id, o.zone_id,
@@ -423,6 +430,7 @@ async def rebuild_snapshot_in_transaction(
         """,
         tenant_id,
         field_id,
+        SEED_PLACEMENT_PROPERTY,
     )
     snapshot = profile_composer.compose_snapshot(
         tenant_id=tenant_id,

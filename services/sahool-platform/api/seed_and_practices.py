@@ -366,6 +366,7 @@ MAX_READ = 500
 PROPERTIES = ("soil_moisture", "soil_temperature", "texture", "ec", "bulk_ec", "sowing_depth")
 DEPTH_PROCEDURE = "manual-seed-placement.v1"
 SURFACE_REFERENCE = "finished_mineral_soil_surface"
+PLACEMENT_REPORT = "authenticated_operator_report_unverified"
 # How long a record speaks for the seedbed. The texture and the depth the seed was put at do not
 # change within a season; a laboratory salinity has the platform's own age limit.
 MAX_AGE_S = {
@@ -425,7 +426,8 @@ OBSERVATION_SQL = """
            o.quality_status, o.confidence, o.quality_flags::text AS quality_flags_json,
            o.provenance->>'season_id' AS season_id,
            o.provenance->>'surface_reference' AS surface_reference,
-           o.provenance->>'method_code' AS method_code
+           o.provenance->>'method_code' AS method_code,
+           o.provenance->>'custody_status' AS custody_status
       FROM soil_observations o
      WHERE o.field_id = $1 AND o.tenant_id = $2::uuid
        AND o.property = ANY($3::text[])
@@ -566,6 +568,7 @@ def evaluate_observation(row, *, now, tenant_id, field_id, season_id):
     value, unit = _normal_value(prop, _json(row.get("value_json")), row.get("unit"))
     if value is None:
         reasons.append("value_or_unit_unproven")
+    custody = {}
     if prop == "sowing_depth":
         # Newly explicit field-record convention. It establishes a recorded value,
         # not independent machine validation or a verified placement distribution.
@@ -579,6 +582,14 @@ def evaluate_observation(row, *, now, tenant_id, field_id, season_id):
             reasons.append("placement_measurement_contract_unproven")
         if value is not None and a is not None and b is not None and not a <= value <= b:
             reasons.append("placement_outside_sample_band")
+        # Who stands behind the number: soil-service names the signed-in person of every record it
+        # takes since it has a door of its own for them. Nobody has verified either kind on site.
+        custody = {
+            "custody_status": PLACEMENT_REPORT
+            if row.get("custody_status") == PLACEMENT_REPORT
+            else "legacy_report_unverified",
+            "physical_verification": False,
+        }
     return {
         "observation_id": row.get("observation_id"),
         "property": prop,
@@ -607,6 +618,7 @@ def evaluate_observation(row, *, now, tenant_id, field_id, season_id):
         "status": "recorded_context" if not reasons else "unverified_context",
         "reasons": reasons,
         "decision_eligible": False,
+        **custody,
     }
 
 

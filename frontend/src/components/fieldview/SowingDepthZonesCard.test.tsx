@@ -4,7 +4,8 @@ import SowingDepthZonesCard from './SowingDepthZonesCard';
 
 const mocks = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), scope: vi.fn(() => 'owner') }));
 vi.mock('../../services/api', () => ({ kongApi: { post: mocks.post, get: mocks.get } }));
-vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope }));
+vi.mock('../../services/api/client', () => ({ soilApi: { post: vi.fn() } }));
+vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope, getTenantId: () => 'tenant-a' }));
 vi.mock('../../lib/leafletSetup', () => ({}));
 vi.mock('leaflet', () => ({ default: { geoJSON: () => ({ getBounds: () => ({ isValid: () => true }) }) } }));
 vi.mock('react-leaflet', () => ({ MapContainer: ({ children }: { children: React.ReactNode }) => <div data-testid="spatial-map">{children}</div>, GeoJSON: () => null }));
@@ -70,15 +71,59 @@ describe('SowingDepthZonesCard read-only boundary', () => {
     await screen.findByText(/تعذّر قراءة الأدلة الحقلية/);
   });
 
+  // After the owner's SD-R6 patch: who stands behind a depth is told, and a depth that claims more
+  // than the server may say spoils the whole answer.
+  const depth = { observation_id: 'obs-depth', property: 'sowing_depth', status: 'recorded_context', value: 31, unit: 'mm',
+    source_id: 'sample-1', source_type: 'field', procedure_id: 'manual-seed-placement.v1', quality_status: 'accepted',
+    observed_at: '2026-01-01T10:00:00Z', decision_eligible: false,
+    custody_status: 'authenticated_operator_report_unverified', physical_verification: false };
+  const answer = (change: object, more: object = {}) => ({ data: { sowing_depth: {
+    field_id: 'field-a', season_id: 'season-a', input_source: 'field_observations', operational_eligible: false,
+    recommended_depth_mm: null, candidate_range_mm: null, reference_range_mm: { min: 20, max: 50 }, source: 'crop reference',
+    field_context: { status: 'hold', hold_reasons: [], hold_reasons_ar: [], observations: [{ ...depth, ...change }] }, ...more,
+  } } });
+  const read = () => fireEvent.click(screen.getByText('قراءة الأدلة الحقلية'));
+
+  it.each([
+    ['authenticated_operator_report_unverified', /31 مم.*بلاغ شخص مسجّل الدخول، لم يُتحقق منه/],
+    ['legacy_report_unverified', /31 مم.*سجل سابق لا يُعرف من أبلغ به/],
+  ])('tells who stands behind a recorded depth: %s', async (custody_status, words) => {
+    mocks.get.mockResolvedValue(answer({ custody_status }));
+    openCard(); read();
+    expect(await screen.findByText(words)).toBeTruthy();
+  });
+
+  it.each([
+    ['no custody', { custody_status: undefined }, {}],
+    ['a custody nobody knows', { custody_status: 'verified_by_machine' }, {}],
+    ['a word every object carries', { custody_status: 'toString' }, {}],
+    ['no word on verification', { physical_verification: undefined }, {}],
+    ['a depth said to be verified', { physical_verification: true }, {}],
+    ['an unverified row said to be verified', { status: 'unverified_context', physical_verification: true }, {}],
+    ['a day without a time', { observed_at: '2026-01-01' }, {}],
+    ['a time without a zone', { observed_at: '2026-01-01T10:00:00' }, {}],
+    ['another procedure', { procedure_id: 'other' }, {}],
+    ['a recorded depth without a number', { value: null }, {}],
+    ['a reference range without its source', {}, { source: null }],
+  ])('refuses the whole answer for %s and drops the one before', async (_, change, more) => {
+    mocks.get.mockResolvedValueOnce(answer({})).mockResolvedValueOnce(answer(change, more));
+    openCard(); read();
+    await screen.findByText(/عمق بذر مقيس/);
+    read();
+    await screen.findByRole('alert');
+    expect(screen.queryByText(/عمق بذر مقيس/)).toBeNull();
+    expect(screen.queryByText(/النطاق المرجعي/)).toBeNull();
+  });
+
   it('reads the authenticated field-season hold and recorded depth without calling it a recommendation', async () => {
     mocks.get.mockResolvedValue({ data: { sowing_depth: {
       field_id: 'field-a', season_id: 'season-a', input_source: 'field_observations', operational_eligible: false, recommended_depth_mm: null, candidate_range_mm: null,
-      reference_range_mm: { min: 20, max: 50 }, source: 'crop reference', field_context: { status: 'hold', hold_reasons: ['local_crop_variety_limits_unvalidated'], hold_reasons_ar: ['لم تُختبر حدود المحصول والصنف محلياً'], observations: [{ observation_id: 'obs-depth', property: 'sowing_depth', status: 'recorded_context', value: 31, unit: 'mm', source_id: 'sample-1', source_type: 'field', procedure_id: 'manual-seed-placement.v1', quality_status: 'accepted', observed_at: '2026-01-01', decision_eligible: false }, { observation_id: 'obs-texture', property: 'texture', status: 'recorded_context', value: 'sandy_loam', unit: 'class', source_id: 'texture-lab', decision_eligible: false }] },
+      reference_range_mm: { min: 20, max: 50 }, source: 'crop reference', field_context: { status: 'hold', hold_reasons: ['local_crop_variety_limits_unvalidated'], hold_reasons_ar: ['لم تُختبر حدود المحصول والصنف محلياً'], observations: [{ observation_id: 'obs-depth', property: 'sowing_depth', status: 'recorded_context', value: 31, unit: 'mm', source_id: 'sample-1', source_type: 'field', procedure_id: 'manual-seed-placement.v1', quality_status: 'accepted', observed_at: '2026-01-01T10:00:00Z', custody_status: 'legacy_report_unverified', physical_verification: false, decision_eligible: false }, { observation_id: 'obs-texture', property: 'texture', status: 'recorded_context', value: 'sandy_loam', unit: 'class', source_id: 'texture-lab', decision_eligible: false }] },
     } } });
     openCard();
     fireEvent.click(screen.getByText('قراءة الأدلة الحقلية'));
     await screen.findByText(/عمق بذر مقيس/);
-    expect(screen.getByText(/31 مم/)).toBeTruthy();
+    expect(screen.getByText(/عمق بذر مقيس.*31 مم/)).toBeTruthy();
     expect(screen.getByText(/ليس توصية/)).toBeTruthy();
     expect(mocks.get).toHaveBeenLastCalledWith('/api/v1/fields/field-a/seasons/season-a/state', { params: { include_sowing_depth: true } });
   });

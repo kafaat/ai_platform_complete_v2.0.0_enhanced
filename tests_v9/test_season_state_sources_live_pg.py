@@ -570,7 +570,10 @@ def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold
             live.tenant,
             live.field_id,
         )
-        new = await record(live, live.tenant, "sowing_depth", 33, "mm", 30, **placement)
+        named = {**placement["says"], "custody_status": "authenticated_operator_report_unverified"}
+        new = await record(
+            live, live.tenant, "sowing_depth", 33, "mm", 30, **{**placement, "says": named}
+        )
         await live.owner.execute(
             """INSERT INTO soil_observation_supersessions
                    (tenant_id, superseded_observation_id, replacement_observation_id, reason)
@@ -584,6 +587,8 @@ def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold
         told = {o["observation_id"]: o for o in context["observations"]}
         assert {told[placed]["value"], told[new]["value"]} == {31, 33}
         assert told[placed]["status"] == told[analysis]["status"] == "recorded_context"
+        assert told[placed]["custody_status"] == "legacy_report_unverified"
+        assert told[new]["custody_status"] == "authenticated_operator_report_unverified"
         assert wrong not in told and foreign not in told
         assert depth["reference_range_mm"] == {"min": 20, "max": 40}
         assert (depth["recommended_depth_mm"], depth["candidate_range_mm"]) == (None, None)
@@ -619,5 +624,107 @@ def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold
             live.field_id, live.season_id, _user(live.tenant)
         )
         assert "sowing_depth" not in plain
+
+    _run(monkeypatch, platform_writes_required=True, case=case)
+
+
+def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_field(monkeypatch):
+    """The platform proves field and season on its own database, and holds no connection while
+    soil-service answers."""
+    import httpx
+    from fastapi import HTTPException, Request
+
+    _platform()
+    from api.routers import service_proxy
+
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", uuid.uuid4().hex)
+
+    async def case(live, _seasons, _client):
+        forwarded = []
+
+        class Upstream:
+            def __init__(self, **_kw):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc):
+                pass
+
+            async def request(self, _method, _url, *, content, headers, **_kw):
+                forwarded.append(
+                    (
+                        json.loads(content),
+                        headers["X-Actor-Id"],
+                        live.pool.get_size() - live.pool.get_idle_size(),
+                    )
+                )
+                return httpx.Response(201, json={"status": "created"})
+
+        monkeypatch.setattr(service_proxy.httpx, "AsyncClient", Upstream)
+
+        async def send(user=None, **changes):
+            body = {
+                "property": "sowing_depth",
+                "field_id": live.field_id,
+                "provenance": {"season_id": live.season_id},
+                **changes,
+            }
+            raw = json.dumps(body).encode()
+
+            async def receive():
+                return {"type": "http.request", "body": raw, "more_body": False}
+
+            scope = {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/soil/v1/soil/observations",
+                "query_string": b"",
+                "headers": [(b"content-type", b"application/json"), (b"x-actor-id", b"spoofed")],
+            }
+            user = user or _user(live.tenant)
+            try:
+                answer = await service_proxy.proxy_soil(
+                    "v1/soil/observations", Request(scope, receive), user
+                )
+            except HTTPException as exc:
+                return exc.status_code
+            return answer.status_code, user.user_id
+
+        assert await send() == 409  # the fixture's season is closed
+        await live.owner.execute(
+            "UPDATE seasons SET status = 'active', season_end = NULL WHERE season_id = $1",
+            live.season_id,
+        )
+        for claims in ({}, {"season_id": " "}, {"season_id": 4}, None, "s"):
+            assert await send(provenance=claims) == 422
+        assert await send(field_id=None) == 422
+        assert await send(provenance={"season_id": "another"}) == 409
+        assert await send(user=_user(str(uuid.uuid4()))) in (403, 404)
+        assert await send(field_id="no-such-field") in (403, 404)
+        # With farm scope on, a person who was given no farm cannot write on this field.
+        from core.canonical_schemas import UserRole, UserSchema
+
+        def farmless():
+            return UserSchema(
+                user_id=f"u-{uuid.uuid4().hex[:8]}",
+                tenant_id=live.tenant,
+                role=UserRole.AGRONOMIST,
+                name_ar="مهندس",
+            )
+
+        with monkeypatch.context() as switched:
+            switched.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
+            assert await send(user=farmless()) in (403, 404)
+        assert forwarded == []
+
+        status, actor = await send(user=farmless())
+        assert status == 201
+        ((body, told_actor, busy),) = forwarded
+        assert (body["field_id"], told_actor, busy) == (live.field_id, actor, 0)
+
+        # Another property keeps the route it had.
+        assert (await send(property="soil_moisture", provenance={}))[0] == 201
 
     _run(monkeypatch, platform_writes_required=True, case=case)

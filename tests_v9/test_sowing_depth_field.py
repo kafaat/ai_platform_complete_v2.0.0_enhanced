@@ -59,6 +59,61 @@ def evaluate(row):
     return evaluate_observation(row, now=NOW, tenant_id=TENANT, field_id=FIELD, season_id=SEASON)
 
 
+def test_what_the_soil_service_stores_is_what_this_reader_takes_as_a_record(monkeypatch):
+    """The writer and the reader live in two services and share no code: one row through both."""
+    from shared.contracts.soil import SoilObservation
+
+    soil = Path(__file__).resolve().parents[1] / "services/soil-service"
+    monkeypatch.syspath_prepend(str(soil))
+    for name in ("seed_placement", "soil_store", "profile_composer"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    import seed_placement
+
+    try:
+        stored = seed_placement.placement_record(
+            SoilObservation(
+                tenant_id=TENANT,
+                field_id=FIELD,
+                property="sowing_depth",
+                value=3.1,
+                unit="cm",
+                depth_from_cm=0,
+                depth_to_cm=10,
+                observed_at=NOW - timedelta(days=9),
+                source_type="field",
+                source_id="row 4",
+                procedure_id=DEPTH_PROCEDURE,
+                idempotency_key="k",
+                provenance={"season_id": SEASON, "surface_reference": SURFACE_REFERENCE},
+            ),
+            "u-1",
+            now=NOW,
+        )
+    finally:
+        for name in ("seed_placement", "soil_store", "profile_composer"):
+            sys.modules.pop(name, None)
+    row = stored.model_dump(mode="python") | {
+        "source_type": stored.source_type.value,
+        "quality_status": stored.quality_status.value,
+        "value_json": json.dumps(stored.value),
+        "quality_flags_json": json.dumps(stored.quality_flags),
+        **{
+            k: stored.provenance.get(k)
+            for k in ("season_id", "surface_reference", "custody_status")
+        },
+    }
+    told = evaluate(row)
+    assert (told["value"], told["status"], told["reasons"]) == (31.0, "recorded_context", [])
+    assert told["custody_status"] == "authenticated_operator_report_unverified"
+    assert told["physical_verification"] is False
+    # Whatever an older record says of itself, nobody is named and nothing is verified.
+    for claim in (None, "verified", ["authenticated_operator_report_unverified"]):
+        old = evaluate(row | {"custody_status": claim, "physical_verification": True})
+        assert old["custody_status"] == "legacy_report_unverified"
+        assert old["physical_verification"] is False
+    assert "custody_status" not in evaluate(sample())
+
+
 class ObservationTests(unittest.TestCase):
     def test_fraction_to_vwc_and_no_decision(self):
         record = evaluate(sample())

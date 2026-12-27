@@ -1,0 +1,125 @@
+"""How deep the seed was found: one door for a person's own measurement.
+
+It says what an operation did, not what the soil is: it never enters a soil profile. The platform
+proves the field, the farm and the season before it forwards the request, and names the signed-in
+person in ``X-Actor-Id``; whatever the request itself says about who measured is not taken.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from datetime import UTC, datetime, timedelta
+
+import soil_store
+
+from shared.contracts.soil import SoilObservation, SoilObservationSource
+from shared.contracts.soil.observation import OBSERVATION_CLOCK_SKEW_TOLERANCE_S
+
+PROCEDURE = "manual-seed-placement.v1"
+SURFACE_REFERENCE = "finished_mineral_soil_surface"
+CUSTODY = "authenticated_operator_report_unverified"
+#: The deepest value the platform's reader takes as a depth.
+MAX_DEPTH_MM = 300
+_MAX_TEXT = 200
+_OPTIONAL_CLAIMS = ("plot_id", "evidence_ref")
+
+
+def _text(value, name: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > _MAX_TEXT:
+        raise ValueError(f"placement_{name}_required")
+    return value.strip()
+
+
+def placement_record(
+    observation: SoilObservation, actor_id: str, *, now: datetime
+) -> SoilObservation:
+    """The row to store, with who, when and which season bound by the service."""
+    claims = observation.provenance
+    season_id = _text(claims.get("season_id"), "season_id")
+    sample_id = _text(observation.source_id, "sample_id")
+    if (
+        observation.source_type != SoilObservationSource.FIELD
+        or observation.procedure_id != PROCEDURE
+        or claims.get("surface_reference") != SURFACE_REFERENCE
+    ):
+        raise ValueError("placement_method_not_declared")
+    value, unit = observation.value, observation.unit
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or unit not in {"mm", "cm"}:
+        raise ValueError("placement_value_or_unit_invalid")
+    depth_mm = round(float(value) * (10 if unit == "cm" else 1), 3)
+    top, bottom = observation.depth_from_cm, observation.depth_to_cm
+    # The contract's default band is 0-30 cm: a band nobody said is not where the seed was looked for.
+    if not {"depth_from_cm", "depth_to_cm"} <= observation.model_fields_set:
+        raise ValueError("placement_sample_band_required")
+    if not all(math.isfinite(n) for n in (depth_mm, top, bottom)):
+        raise ValueError("placement_value_or_unit_invalid")
+    if not 0 <= top * 10 <= depth_mm <= bottom * 10 <= MAX_DEPTH_MM:
+        raise ValueError("placement_outside_sample_band")
+    # The table keeps two decimals of a centimetre; a rounded band could leave the value outside it.
+    if round(top, 2) != top or round(bottom, 2) != bottom:
+        raise ValueError("placement_sample_band_too_precise")
+    observed = observation.observed_at
+    if observed.tzinfo is None:
+        raise ValueError("placement_time_without_zone")
+    if observed - now > timedelta(seconds=OBSERVATION_CLOCK_SKEW_TOLERANCE_S):
+        raise ValueError("placement_time_in_the_future")
+    provenance = {
+        "season_id": season_id,
+        "surface_reference": SURFACE_REFERENCE,
+        "observer_id": actor_id,
+        "custody_status": CUSTODY,
+        "physical_verification": False,
+        **{k: _text(claims[k], k) for k in _OPTIONAL_CLAIMS if claims.get(k) is not None},
+    }
+    # One sample of a season is one record, whoever sends it and however often.
+    identity = hashlib.sha256(
+        json.dumps(
+            [observation.tenant_id, observation.field_id, season_id, sample_id],
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    return observation.model_copy(
+        update={
+            "observation_id": f"sob_{identity[:32]}",
+            "idempotency_key": f"seed-placement:{identity}",
+            "source_id": sample_id,
+            "value": depth_mm,
+            "unit": "mm",
+            "observed_at": observed.astimezone(UTC),
+            "received_at": now,
+            "provenance": provenance,
+        }
+    )
+
+
+async def record(pool, observation: SoilObservation, actor_id: str) -> dict[str, object]:
+    """Store the measurement once. The same sample with another content is a conflict; a wrong
+    entry is corrected by a new sample that names the one it replaces, in the same season."""
+    row = placement_record(observation, actor_id, now=datetime.now(UTC))
+    async with soil_store.tenant_transaction(pool, row.tenant_id) as conn:
+        if row.supersedes_observation_id and not await conn.fetchval(
+            "SELECT 1 FROM soil_observations WHERE tenant_id=$1::uuid AND observation_id=$2"
+            " AND field_id=$3 AND property=$4 AND provenance->>'season_id'=$5",
+            row.tenant_id,
+            row.supersedes_observation_id,
+            row.field_id,
+            soil_store.SEED_PLACEMENT_PROPERTY,
+            row.provenance["season_id"],
+        ):
+            raise soil_store.SoilIngestConflict("placement_correction_of_another_season")
+        inserted = await soil_store.persist_observation_in_transaction(conn, row)
+    if not inserted:
+        stored = await soil_store.load_observation_by_key(pool, row.tenant_id, row.idempotency_key)
+        claims = stored["provenance"] if stored else None
+        claims = json.loads(claims) if isinstance(claims, str) else claims
+        if claims != row.provenance or not soil_store.stored_observation_matches(stored, row):
+            raise soil_store.SoilIngestConflict("placement_sample_already_recorded")
+    return {
+        "status": "created" if inserted else "duplicate",
+        "observation_id": row.observation_id,
+        "custody_status": CUSTODY,
+        "physical_verification": False,
+        "operational_eligible": False,
+    }
