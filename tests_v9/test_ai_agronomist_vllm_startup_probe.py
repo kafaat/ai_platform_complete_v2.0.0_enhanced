@@ -74,7 +74,7 @@ async def test_provider_snapshot_detects_ollama_digest_drift_and_outage_after_st
     from services.ai_agronomist import main
 
     monkeypatch.setenv("AI_PROVIDER", "local")
-    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://sahool-ollama:11434")
     monkeypatch.setenv("OLLAMA_REQUIRED_GENERATION_DIGEST", "sha256:" + "a" * 64)
     monkeypatch.setattr(
         main.app.state,
@@ -138,7 +138,7 @@ async def test_vllm_observation_checks_the_model_currently_served(monkeypatch, m
 @pytest.mark.parametrize("digest_matches", [True, False])
 async def test_ollama_pin_controls_both_preload_and_generation(monkeypatch, digest_matches):
     monkeypatch.setenv("AI_PROVIDER", "local")
-    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://sahool-ollama:11434")
     monkeypatch.setenv("OLLAMA_REQUIRED_GENERATION_DIGEST", "a" * 64)
     digest = ("a" if digest_matches else "b") * 64
 
