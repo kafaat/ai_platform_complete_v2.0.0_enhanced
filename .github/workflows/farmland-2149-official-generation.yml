@@ -1,0 +1,94 @@
+name: Prepare Farmland 2149 official generation (read-only)
+on:
+  push:
+    branches: [ci/prepare-farmland-2149-ef73b85c]
+permissions:
+  contents: read
+env:
+  SEED: ef73b85cfee6dafc031b3063355bde91e14d8ca3
+  BASE: 8bbdade858bc69421addd36c89201fbc666804c4
+  PARENT: b6373bf1b236259b6cd1e1f97f2baed628cc0b57
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  regenerate:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/prepare-farmland-2149-ef73b85c'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ef73b85cfee6dafc031b3063355bde91e14d8ca3
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install generation dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4 'PyJWT[crypto]==2.15.0'
+      - name: Official regeneration on exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" HEAD
+          test -z "$(git status --porcelain)"
+          git switch -c measured
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge-base --is-ancestor "$PARENT" HEAD
+          mapfile -t paths < <(git diff --name-only "$PARENT" HEAD -- '*.py')
+          test "${#paths[@]}" -gt 0
+          printf '%s\n' "${paths[@]}"
+          ruff format "${paths[@]}"
+          ruff check "${paths[@]}"
+          ruff format --check "${paths[@]}"
+          git diff --check
+          comm -23 <(git diff --name-only | sort) <(printf '%s\n' "${paths[@]}" | sort) > "$RUNNER_TEMP/unexpected-format-paths"
+          test ! -s "$RUNNER_TEMP/unexpected-format-paths"
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_router_size_ratchet.py
+          mkdir -p "$RUNNER_TEMP/verified"
+          git diff --binary > "$RUNNER_TEMP/verified/format.patch"
+          cat "$RUNNER_TEMP/verified/format.patch"
+          git add -- "${paths[@]}"
+          if ! git diff --cached --quiet; then
+            git commit -m "style: format Farmland 2149 source and tests"
+          fi
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/formatted-identity"
+          python scripts/ci/guard_mutation_guard.py
+          python scripts/ci/capability_traceability_report.py
+          git add -- capabilities/generated
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          python scripts/ci/capability_traceability_report.py
+          if ! git diff --quiet -- capabilities/generated; then
+            git add -- capabilities/generated
+            bash scripts/ci/regenerate_all_generated.sh
+          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py
+          test -z "$(git ls-files --others --exclude-standard)"
+          git add -u
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
+          mkdir -p "$RUNNER_TEMP/verified"
+          git diff --cached --stat
+          git diff --cached --binary > "$RUNNER_TEMP/verified/generated.patch"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: regenerate Farmland 2149 candidate artifacts on fixed base"
+          fi
+          test -z "$(git status --porcelain)"
+          if [ "$(git rev-parse HEAD)" != "$SEED" ]; then
+            git bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
+          fi
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
+          printf '%s\n' "$SEED" "$BASE" > "$RUNNER_TEMP/verified/source-base"
+          cd "$RUNNER_TEMP/verified"
+          sha256sum format.patch formatted-identity generated.patch identity source-base > SHA256SUMS
+          if [ -f carrier.bundle ]; then sha256sum carrier.bundle >> SHA256SUMS; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-2149-ef73b85c-format-and-generated
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
