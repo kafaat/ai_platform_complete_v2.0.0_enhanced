@@ -888,30 +888,12 @@ jobs:
           path: frontend/playwright-report/
           retention-days: 14
 
-  unit-tests:
-    name: Unit Tests
+  # UNIT-TESTS-TWO-PARTS (owner, 27 December 2026): one job took 27 to 41 minutes. The suite now
+  # runs in two jobs. `unit-tests-report` reads both: every test ran once, the skip inventory, the
+  # coverage floor. `unit-tests` below keeps the required name and is red unless all three passed.
+  unit-tests-part-1:
+    name: Unit Tests Part 1
     runs-on: ubuntu-24.04
-    # السقف الافتراضيّ ٦ ساعات، وزرعُ الطفرات × إقلاع pytest هو الحدّ الأطول. والسقف
-    # يترك هامشاً فوق أبطأ قياسٍ حقيقيّ: سقفٌ أضيق من الواقع يصنع فشلاً زائفاً.
-    #
-    # MUT-SWEEP-TIMEOUT-01 (2026-08-21): الهامش أوشك أن يُستهلَك صامتاً. المقيس على
-    # #882: ٥٩:٠٢ مقابل سقف ٦٠ — مرّت بـ**٥٨ ثانية**، والأساس على `1cb3f278` كان
-    # ٤٦:٠٦. والسببُ مقيسٌ لا مفترَض: `guard_mutation_registry.json` انتقل من ٣٨٤
-    # إلى ٤٠١ طفرةً مُعلَنة، و`MUT-PRE0` فوقها فعّلت ٨ مواصفاتٍ كانت **محسوبةً في
-    # ٣٨٤ ولا تُشغَّل قطّ** (مفاتيحُ أعلى الجذر) — أي ~٢٥ دورةَ زرعٍ↔pytest↔ردٍّ
-    # إضافيّة على المسار الحرج. وهو الثمنُ الصحيح لتحويل تغطيةٍ مُعلَنةٍ ميّتة إلى
-    # تغطيةٍ حقيقيّة، لكنّه هبط في وظيفةٍ كانت أصلاً قرب سقفها.
-    #
-    # ورقما التعليق السابق (٢٤٧ طفرة · ٤٠–٤٢ دقيقة) كانا بائتين — يصفان كوناً أصغر
-    # ممّا يُشغَّل، فيُقرأ الهامشُ أوسعَ ممّا هو. فتُكتَب الأرقام بتاريخ قياسها.
-    #
-    # ٩٠ تُعيد الهامش إلى ~٣٤٪ فوق أبطأ قياس. **ولا تُقرأ رخصةً للنموّ بلا حدّ:**
-    # الحدّ البنيويّ نقلُ المكنسة إلى وظيفةٍ مستقلّة (المكتوب أدناه منذ كُتِب) —
-    # ويلزمه إضافةُ اسمِ الوظيفة الجديدة إلى الفحوص المطلوبة في الـRuleset، وإلّا
-    # صارت المكنسةُ إرشاديّةً صامتاً؛ وذلك إعدادٌ خارج المستودع لا يُفرَض من هنا.
-    # **والقيدُ مقيس:** القائمةُ المطلوبة أربعةَ عشرَ اسماً حرفيّاً مُدوَّنةً في
-    # `tests_v9/test_ci_pipeline_settings.py` — و`Unit Tests` منها، ووظيفةٌ جديدة
-    # ليست فيها.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -940,26 +922,6 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python scripts/ci/pr_finding_gap_id_guard.py --base "origin/${BASE_REF}" --head HEAD
-      # الشطر المُنفَّذ من حارس الطفرات — موضعه هنا لا في *Lint & Format*: يزرع
-      # العطل في مصدر كلّ حارس مُواصَف ويُشغّل **pytest** ويؤكّد سقوط الاختبار
-      # المُسمّى، فيلزمه جناح اختبار مُثبَّت. (وُضِع أوّلاً في وظيفة الـlint حيث لا
-      # pytest، فأبلغ ١٨ إخفاقاً صحيحاً بسبب صحيح: انهيار المُشغِّل ليس دليلاً.)
-      # حين يكبر عدد المُواصَفين تُنقَل إلى وظيفة مستقلّة. **وقد كبر** — راجع
-      # MUT-SWEEP-TIMEOUT-01 في تعليق `timeout-minutes` أعلاه: هذه الخطوة وحدها هي
-      # ما رفع الوظيفة من ٤٦ إلى ٥٩ دقيقة. والنقلُ مؤجَّلٌ لسببٍ يُقال صراحةً لا
-      # لإهمال: يلزمه إضافةُ اسمِ الوظيفة الجديدة إلى الفحوص المطلوبة في الـRuleset،
-      # وبدونها تصير المكنسةُ إرشاديّةً **صامتاً** — وهو صنفُ «حارسٌ كفّ عن الحجب بلا
-      # أن يحمرّ» الذي يطارده هذا المستودع كلّه. فلا يُنقَل قبل أن يُضبَط القفل.
-      # GUARD-DIES-PRINTING-ITS-OWN-SUCCESS-UNDER-C-LOCALE-01: حارسٌ يحسب صحيحاً ثمّ
-      # يموت وهو يطبع نجاحه ⇒ rc=1 يُقرَأ حجباً وهو قد مرّ. أوّل إشعالٍ لكلّ حارسٍ تحت
-      # `LC_ALL=C` أعطى ٣٥ انهياراً في الكتابة و٢٣ في القراءة — وكلّها خضراء في CI،
-      # لأنّ عدّاء Linux افتراضيّه UTF-8. فالخضرة كانت شهادةً على لغة العدّاء.
-      #
-      # وموضعها هنا لا في *Lint & Format*: البوّابة **تُشغّل** كلّ حارس، فيلزمها
-      # تبعيّاته وإلّا مات بالاستيراد قبل أوّل طباعة — ومرورٌ كهذا ليس دليلاً. وهي
-      # تُعلِن عدد من لم يُقَس لهذا السبب بالضبط، فلا تُقرأ خضرتُها أوسع ممّا قاست.
-      - name: Every guard survives being run under a C locale
-        run: python scripts/ci/guard_locale_survival_guard.py
       # REDIS-ACL-LIVE-IN-NO-CI-JOB-01 (S1 F3 on #1369, measured by the skip inventory's first
       # CI run on #1374: run 42914096801): this job had no redis-server, so the 18 live Redis
       # ACL proofs (per-service users, JWT revocation on the shared Redis, the platform token
@@ -1028,7 +990,7 @@ jobs:
       # البيان يحمرّ حين يُعيد أحدُها كتابةَ ملفٍّ مُتعقَّب أثناء البناء. والتغطية تُجمَع
       # عبر النصفين (`--cov-append`) فتُقاس الأرضيّة ٤٣ على الجناح كاملاً كما كانت.
       # والتتامّ مفروض: test_a_tree_writer_split_keeps_both_halves_in_the_same_job.
-      - name: Unit suite — parallel half (all unit tests except tree_writer)
+      - name: Unit suite — parallel half, part 1 of 2 (all unit tests except tree_writer)
         env:
           REDIS_ACL_LIVE_REQUIRED: "1"
           # EVD-03: the audit byte bound that keeps JWT revocations writable is proven on a
@@ -1039,25 +1001,134 @@ jobs:
           -n auto --maxprocesses=4
           --cov=services
           --cov-report=
-          --junitxml=unit-par.xml
-      - name: Unit suite — serial tree_writer half + coverage ratchet over both halves
+          -p tests_v9.unit_part --unit-part=1/2 --unit-part-record=unit-part-1.json
+          --junitxml=unit-par-1.xml
+      - name: Unit suite — serial tree_writer half
         env:
           REDIS_ACL_LIVE_REQUIRED: "1"
         run: >-
           pytest -v -m "unit and tree_writer"
           --cov=services
           --cov-append
-          --cov-report=xml
-          --cov-report=term
-          --cov-fail-under=43
+          --cov-report=
           --junitxml=unit-tw.xml
-      # S1 F3 (OFFICE-20261110:F3 on #1369): every skip report of the two stages above, by
-      # node id and reason, must equal docs/testing/unit_skip_inventory.json. A new skip, a
-      # changed reason, a declared skip that stopped happening or a skip in another stage is
-      # BLOCKED. Entries stay `open` until the owner records a named exception; this step
-      # never turns a skip into a pass. Pinned by tests_v9/test_unit_skip_inventory_guard.py.
-      - name: Unit skip inventory (every skip declared, by node id and reason)
-        run: python scripts/ci/unit_skip_inventory_guard.py --junit parallel=unit-par.xml --junit tree_writer=unit-tw.xml
+      # Lab receipt 1976-v6 on PR 1976, X01 and X07: a `pytest.py` or `pluggy.py` at the
+      # repository root, one line `raise SystemExit(0)`,
+      # ends every `python -m pytest` above with status 0 before a test runs, and the guard
+      # that reads these workflows goes green through it too. No reading of this file sees
+      # that. So one test that always fails is run by both spellings used above, bare and
+      # with the options above that make pytest load more (`--cov`, `-n auto`: a
+      # `coverage.py` or `psutil.py` at the root hides failures only under those; lab
+      # receipt 1989-v1, T15, T16 and T20), and has to fail each time. Last among the test steps: it speaks for the tree and the interpreter as the
+      # steps above left them. `-I -S` keeps the script's own process clear of what it looks
+      # for (a module beside it, sitecustomize, a .pth file), and status 0 is not enough: the
+      # last line it prints has to be the one it prints only when all four commands reported
+      # the failure (hospital verdict on PR 1989 at 16618e86, S1 and S2).
+      - name: Failure canary (a test that fails has to fail this job's pytest)
+        run: |
+          if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
+          printf '%s\n' "$out"
+          [ "$status" -eq 0 ]
+          [ "${out##*$'\n'}" = "CANARY_OK 4" ]
+      - name: Hand the coverage data and the reports of part 1 to Unit Tests Report
+        run: |
+          cp .coverage coverage-data.suite-1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-tests-part-1
+          path: |
+            unit-part-1.json
+            unit-par-1.xml
+            unit-tw.xml
+            coverage-data.suite-1
+          if-no-files-found: error
+          retention-days: 3
+
+  unit-tests-part-2:
+    name: Unit Tests Part 2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # `test_no_registry_entry_that_main_has_disappears_from_this_branch` يحتاج
+          # `merge-base origin/main HEAD`، وهو غير قابل للحلّ في استنساخ ضحل (الافتراضي 1).
+          # وبلا التاريخ الكامل كان الحارس **يُتخطّى** فيُقرأ أخضرُه شهادةً على ما لم يُقَس.
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - run: pip install -r tests_v9/requirements-test.txt
+      # الشطر المُنفَّذ من حارس الطفرات — موضعه هنا لا في *Lint & Format*: يزرع
+      # العطل في مصدر كلّ حارس مُواصَف ويُشغّل **pytest** ويؤكّد سقوط الاختبار
+      # المُسمّى، فيلزمه جناح اختبار مُثبَّت. (وُضِع أوّلاً في وظيفة الـlint حيث لا
+      # pytest، فأبلغ ١٨ إخفاقاً صحيحاً بسبب صحيح: انهيار المُشغِّل ليس دليلاً.)
+      # حين يكبر عدد المُواصَفين تُنقَل إلى وظيفة مستقلّة. **وقد كبر** — راجع
+      # MUT-SWEEP-TIMEOUT-01 في تعليق `timeout-minutes` أعلاه: هذه الخطوة وحدها هي
+      # ما رفع الوظيفة من ٤٦ إلى ٥٩ دقيقة. والنقلُ مؤجَّلٌ لسببٍ يُقال صراحةً لا
+      # لإهمال: يلزمه إضافةُ اسمِ الوظيفة الجديدة إلى الفحوص المطلوبة في الـRuleset،
+      # وبدونها تصير المكنسةُ إرشاديّةً **صامتاً** — وهو صنفُ «حارسٌ كفّ عن الحجب بلا
+      # أن يحمرّ» الذي يطارده هذا المستودع كلّه. فلا يُنقَل قبل أن يُضبَط القفل.
+      # GUARD-DIES-PRINTING-ITS-OWN-SUCCESS-UNDER-C-LOCALE-01: حارسٌ يحسب صحيحاً ثمّ
+      # يموت وهو يطبع نجاحه ⇒ rc=1 يُقرَأ حجباً وهو قد مرّ. أوّل إشعالٍ لكلّ حارسٍ تحت
+      # `LC_ALL=C` أعطى ٣٥ انهياراً في الكتابة و٢٣ في القراءة — وكلّها خضراء في CI،
+      # لأنّ عدّاء Linux افتراضيّه UTF-8. فالخضرة كانت شهادةً على لغة العدّاء.
+      #
+      # وموضعها هنا لا في *Lint & Format*: البوّابة **تُشغّل** كلّ حارس، فيلزمها
+      # تبعيّاته وإلّا مات بالاستيراد قبل أوّل طباعة — ومرورٌ كهذا ليس دليلاً. وهي
+      # تُعلِن عدد من لم يُقَس لهذا السبب بالضبط، فلا تُقرأ خضرتُها أوسع ممّا قاست.
+      - name: Every guard survives being run under a C locale
+        run: python scripts/ci/guard_locale_survival_guard.py
+      - name: redis-server for live ACL and AOF recovery (Redis 8.4.10, 6379 empty)
+        run: |
+          set -euo pipefail
+          redis_image=redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+          redis_runtime=$(mktemp -d "$RUNNER_TEMP/unit-redis.XXXXXX")
+          redis_container=$(docker create --platform linux/amd64 --network none "$redis_image")
+          trap 'docker rm -v "$redis_container" >/dev/null' EXIT
+          mkdir -p "$redis_runtime/bin" "$redis_runtime/image/"{lib,usr-lib,usr-local-lib}
+          docker cp "$redis_container:/usr/local/bin/redis-server" "$redis_runtime/image/redis-server"
+          docker cp "$redis_container:/lib/." "$redis_runtime/image/lib"
+          docker cp "$redis_container:/usr/lib/." "$redis_runtime/image/usr-lib"
+          docker cp "$redis_container:/usr/local/lib/." "$redis_runtime/image/usr-local-lib"
+          cat > "$redis_runtime/bin/redis-server" <<'SH'
+          #!/bin/sh
+          set -eu
+          image=$(dirname "$0")/../image
+          exec "$image/lib/ld-musl-x86_64.so.1" --library-path "$image/lib:$image/usr-lib:$image/usr-local-lib" "$image/redis-server" "$@"
+          SH
+          chmod +x "$redis_runtime/bin/redis-server"
+          redis_version=$("$redis_runtime/bin/redis-server" --version)
+          printf '%s\n' "$redis_version"
+          if [[ "$redis_version" != "Redis server v=8.4.10 "* ]]; then
+            echo "::error::Unit Tests requires the pinned Redis 8.4.10 build"
+            exit 1
+          fi
+          python - <<'PY'
+          import socket
+
+          with socket.socket() as probe:
+              probe.bind(("127.0.0.1", 6379))
+          PY
+          printf '%s\n' "$redis_runtime/bin" >> "$GITHUB_PATH"
+      - name: Unit suite — parallel half, part 2 of 2 (all unit tests except tree_writer)
+        env:
+          REDIS_ACL_LIVE_REQUIRED: "1"
+          # EVD-03: the audit byte bound that keeps JWT revocations writable is proven on a
+          # real redis-server; with this switch a missing one fails instead of skipping.
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: "1"
+        run: >-
+          pytest -v -m "unit and not tree_writer"
+          -n auto --maxprocesses=4
+          --cov=services
+          --cov-report=
+          -p tests_v9.unit_part --unit-part=2/2 --unit-part-record=unit-part-2.json
+          --junitxml=unit-par-2.xml
+      # The floor is read on the suite alone, as before: the groups below append to `.coverage`.
+      - name: Keep the coverage of the suite apart from the service-local groups
+        run: cp .coverage coverage-data.suite-2
       # raster-tiler-service: in-service tests sit outside `testpaths = tests_v9`, so
       # `-m unit` never collects them; TiTiler is stubbed, deps come from requirements-test.
       - name: raster-tiler-service wrapper route contracts
@@ -1134,24 +1205,59 @@ jobs:
             run_group services/vegetation-analysis-service/test_anomaly_engine.py services/vegetation-analysis-service/test_anomaly_store.py services/vegetation-analysis-service/test_baseline_engine.py services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py services/vegetation-analysis-service/test_decision_bridge_candidate.py services/vegetation-analysis-service/test_diagnosis_engine.py services/vegetation-analysis-service/test_geo_batch_client.py services/vegetation-analysis-service/test_geo_bulk.py services/vegetation-analysis-service/test_geo_current_integrity.py services/vegetation-analysis-service/test_ground_verification_bridge.py services/vegetation-analysis-service/test_platform_field_catalog_boundary.py services/vegetation-analysis-service/test_raster_bundle_boundary.py services/vegetation-analysis-service/test_rs_final_hardening.py services/vegetation-analysis-service/test_rs_review_hardening.py services/vegetation-analysis-service/test_verification_delivery.py services/vegetation-analysis-service/test_vegetation_event_admission.py services/vegetation-analysis-service/test_vegetation_logic.py services/vegetation-analysis-service/test_vegetation_router_decomposition_guard.py
             run_group services/video-processor/test_video_processor_router_decomposition_guard.py
             run_group shared/enterprise_gis/test_phase7_enterprise.py shared/enterprise_gis/test_phase8_global_scale.py shared/gis/test_cloud_native_gis.py shared/gis/test_cloud_native_runtime.py shared/gis/test_phase5_runtime.py shared/precision_agriculture/test_phase6_intelligence.py shared/test_autonomous_farm_os_phase9.py shared/test_continuous_learning_phase10.py shared/test_federated_agent_runtime.py shared/test_federated_agents_phase11.py shared/test_field_runtime_cohesion.py shared/test_marketplace_ecosystem_phase12.py shared/test_marketplace_plugin_runtime.py
-      # Lab receipt 1976-v6 on PR 1976, X01 and X07: a `pytest.py` or `pluggy.py` at the
-      # repository root, one line `raise SystemExit(0)`,
-      # ends every `python -m pytest` above with status 0 before a test runs, and the guard
-      # that reads these workflows goes green through it too. No reading of this file sees
-      # that. So one test that always fails is run by both spellings used above, bare and
-      # with the options above that make pytest load more (`--cov`, `-n auto`: a
-      # `coverage.py` or `psutil.py` at the root hides failures only under those; lab
-      # receipt 1989-v1, T15, T16 and T20), and has to fail each time. Last among the test steps: it speaks for the tree and the interpreter as the
-      # steps above left them. `-I -S` keeps the script's own process clear of what it looks
-      # for (a module beside it, sitecustomize, a .pth file), and status 0 is not enough: the
-      # last line it prints has to be the one it prints only when all four commands reported
-      # the failure (hospital verdict on PR 1989 at 16618e86, S1 and S2).
       - name: Failure canary (a test that fails has to fail this job's pytest)
         run: |
           if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
           printf '%s\n' "$out"
           [ "$status" -eq 0 ]
           [ "${out##*$'\n'}" = "CANARY_OK 4" ]
+      - name: Hand the coverage data and the reports of part 2 to Unit Tests Report
+        run: |
+          cp .coverage coverage-data.all-2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-tests-part-2
+          path: |
+            unit-part-2.json
+            unit-par-2.xml
+            coverage-data.suite-2
+            coverage-data.all-2
+          if-no-files-found: error
+          retention-days: 3
+
+  # No `if`: when a part did not succeed this job is skipped, and `unit-tests` is red for both.
+  unit-tests-report:
+    name: Unit Tests Report
+    needs: [unit-tests-part-1, unit-tests-part-2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - run: pip install -r tests_v9/requirements-test.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unit-tests-part-*
+          merge-multiple: true
+      - name: Every selected test ran in exactly one part
+        run: python scripts/ci/unit_parts_guard.py --part unit-part-1.json=unit-par-1.xml --part unit-part-2.json=unit-par-2.xml
+      # S1 F3 (OFFICE-20261110:F3 on #1369): every skip report of the two stages, by
+      # node id and reason, must equal docs/testing/unit_skip_inventory.json. A new skip, a
+      # changed reason, a declared skip that stopped happening or a skip in another stage is
+      # BLOCKED. Entries stay `open` until the owner records a named exception; this step
+      # never turns a skip into a pass. Pinned by tests_v9/test_unit_skip_inventory_guard.py.
+      - name: Unit skip inventory (every skip declared, by node id and reason)
+        run: python scripts/ci/unit_skip_inventory_guard.py --junit parallel=unit-par-1.xml --junit parallel=unit-par-2.xml --junit tree_writer=unit-tw.xml
+      - name: Coverage ratchet over the whole suite
+        run: |
+          python -m coverage combine --keep --data-file=.coverage.suite coverage-data.suite-1 coverage-data.suite-2
+          python -m coverage report --data-file=.coverage.suite --fail-under=43
+      - name: Join the coverage of the suite and the service-local groups
+        run: python -m coverage combine --keep --data-file=.coverage coverage-data.suite-1 coverage-data.all-2
       # Service-local groups append their coverage to the unit data file (--cov-append above),
       # so the one unit-tests upload counts every test CI runs, not only tests_v9 (codecov/patch
       # on #1504 read the supervisor-agent tests and the code they cover as unmeasured).
@@ -1175,6 +1281,26 @@ jobs:
           flags: unit-tests
           disable_search: true
           fail_ci_if_error: false
+
+  unit-tests:
+    # A required check that is skipped counts as passed, so this job always runs and reads the
+    # results itself. Anything but "success" (failure, cancelled, skipped) fails it.
+    name: Unit Tests
+    needs: [unit-tests-part-1, unit-tests-part-2, unit-tests-report]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both parts of the unit suite and their report must have passed
+        env:
+          PART_1: ${{ needs.unit-tests-part-1.result }}
+          PART_2: ${{ needs.unit-tests-part-2.result }}
+          REPORT: ${{ needs.unit-tests-report.result }}
+        run: |
+          set -euo pipefail
+          echo "part 1=$PART_1 part 2=$PART_2 report=$REPORT"
+          [ "$PART_1" = success ] && [ "$PART_2" = success ] && [ "$REPORT" = success ]
 
   repository-tests:
     name: Repository Tests (tests/)

@@ -530,7 +530,9 @@ def test_the_sweep_still_runs_inside_the_job_the_ruleset_actually_requires():
     المحادثات وحده)، فلا شيءَ في الشجرة يمنع ذلك الخروج. فيبقى التأكيدُ هنا: ما دامت
     المكنسةُ في *Unit Tests* فهي محكومةٌ بما يحكم اسماً **في القائمة فعلاً**.
     """
-    steps = _unit_tests_job().get("steps") or []
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    assert _unit_tests_job()["needs"] == [k for k in jobs if k.startswith("unit-tests-")]
+    steps = [step for k in jobs if k.startswith("unit-tests") for step in jobs[k]["steps"]]
     runs = [str(s.get("run") or "") for s in steps if isinstance(s, dict)]
     contract = json.loads(
         (ROOT / "docs/architecture/required_status_checks_contract.json").read_text(
