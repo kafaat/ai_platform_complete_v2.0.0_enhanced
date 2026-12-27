@@ -377,6 +377,8 @@ def _validated_scene(scene: dict) -> dict:
 
 class TimeSeriesAnalyzeRequest(BaseModel):
     scene_values: list[Annotated[dict, AfterValidator(_validated_scene)]]
+    #: What the values are of. Without it the answer says rising or falling, not better or worse.
+    index: str | None = Field(None, max_length=40)
 
 
 class ManagementZonesRequest(BaseModel):

@@ -12319,3 +12319,4 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العطل:** `linear_trend` (`services/raster-service/time_series.py`) لا يعرف المؤشّر: ارتفاعُ الملوحة من 0.05 إلى 0.40 «improving»، وانغلاقُ الغطاء في NDWI من −0.40 إلى −0.78 «declining».
 - **الأثر:** جوابُ API فقط؛ قارئُ الاتّجاه في الويب (`AnalyzeCabin`) يطلب NDVI.
 - **شرط الإغلاق:** يأخذ الاتّجاهُ مؤشّرَه ويقرأ `shared/field_change_summary.py` الذي يعرف ما الأعلى فيه أسوأ وما لا اتّجاه له.
+- **تحديث (2026-12-27، الفرع `claude/trend-direction-by-index-20261227`، غير مدموج):** الاتّجاهُ يأخذ مؤشّرَه: ارتفاعُ الملوحة وMSI `declining`، وNDWI والتربةُ العارية `context_dependent`. و`movement` (`rising`/`falling`/`stable`) يقول ما قيس بلا حكم. ومسارا `/v1/imagery/timeseries/analyze` و`/parallel` يقبلان `index`، ومن لم يذكره لا يُحكَم له بتحسّنٍ ولا تدهور. الشاهد: `services/raster-service/test_time_series_trend_axis.py::test_better_or_worse_is_the_indexs_to_say`.

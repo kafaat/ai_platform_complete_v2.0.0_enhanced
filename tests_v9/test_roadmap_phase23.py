@@ -2839,7 +2839,7 @@ def test_remote_sensing_enhancements():
             {"datetime": "2024-04-01", "mean": 0.6},
             {"datetime": "2024-05-01", "mean": 0.7},
         ]
-        res = ts.build_time_series(scenes)
+        res = ts.build_time_series(scenes, index="ndvi")
         if res["scenes_used"] == 4 and len(res["monthly_composite"]) == 3:
             r.append(("\u2713", "time-series: تركيب شهري (median) صحيح"))
         if res["trend"]["direction"] == "improving":
