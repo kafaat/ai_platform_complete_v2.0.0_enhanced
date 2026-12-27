@@ -1,5 +1,6 @@
 """Regression cases for day selection and the bounded native QA retry."""
 
+import json
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -69,7 +70,15 @@ def test_ground_seen_twice_is_counted_once_and_a_quality_choice_joins_nothing():
 def test_a_part_that_cannot_be_read_leaves_the_whole_outline_unknown():
     parts = [{"type": "Feature", "geometry": g} for g in (GEOM, None)]
     assert sp._footprint({"type": "FeatureCollection", "features": parts[:1]}, None) is not None
-    assert sp._footprint({"type": "FeatureCollection", "features": parts}, None) is None
+    for unread in (parts, parts[::-1], []):
+        assert sp._footprint({"type": "FeatureCollection", "features": unread}, None) is None
+
+
+def test_an_outline_of_two_plots_is_both():
+    plots = [box(44, 15, 44.5, 16), box(44.5, 15, 45, 16)]
+    features = [{"type": "Feature", "geometry": mapping(p)} for p in plots]
+    outline = {"type": "FeatureCollection", "features": features}
+    assert sp._footprint(outline, None).equals(box(*FIELD))
 
 
 @pytest.mark.parametrize("other,coverage", [("26", 35), ("other", 1)])
@@ -113,17 +122,22 @@ def test_cloud_mask_is_measured_before_commit(rows, weak):
 
 
 def run_job(tmp_path, monkeypatch, client, indicators, *, durable=True, **request):
-    """The real download task; only the provider and the raster processing are doubles."""
+    """The real download task; only the provider and the raster processing are doubles.
+
+    A job is read back as it was last saved, as the shared store does."""
     monkeypatch.setattr(cdse_client, "get_client", lambda: client)
     job = {"job_id": "j"} | ({"_durable_anchor": "2026-10-27T00:00:00+00:00"} if durable else {})
-    jobs, published = {"j": job}, []
+    jobs, published = {"j": json.dumps(job)}, []
+
+    def save(jid, value):
+        jobs[jid] = json.dumps(value)
 
     def run(jid, processed):
         published.append(processed.capture_datetime[:10])
-        jobs[jid].update(status="completed", result={"persisted": True})
+        save(jid, json.loads(jobs[jid]) | {"status": "completed", "result": {"persisted": True}})
 
     ctx = SimpleNamespace(
-        _jobs=SimpleNamespace(get=jobs.get, set=jobs.__setitem__),
+        _jobs=SimpleNamespace(get=lambda jid: json.loads(jobs[jid]), set=save),
         UPLOAD_DIR=str(tmp_path),
         JobStatus=SimpleNamespace(
             processing="processing", completed="completed", pending="pending", failed="failed"
@@ -147,10 +161,17 @@ def run_job(tmp_path, monkeypatch, client, indicators, *, durable=True, **reques
         tenant_id="t",
     )
     processing.run_cdse_processing(ctx, "j", "f", SimpleNamespace(**(values | request)))
-    asked = [
-        (c.kwargs["index"], c.kwargs["time_from"][8:10]) for c in client.process_index.mock_calls
-    ]
-    return jobs["j"], published, asked
+    asked, field = [], ((values | request)["bbox"], (values | request)["geometry"])
+    for call in client.process_index.mock_calls:
+        sent = call.kwargs
+        # One day, over this field, and the newest pass of that day: these choose the pixels.
+        assert sent["time_from"][:10] == sent["time_to"][:10]
+        assert (sent["bbox"], sent["geometry"]) == field
+        assert sent["mosaicking_order"] == cdse_client.MOSAIC_MOST_RECENT
+        asked.append((sent["index"], sent["time_from"][8:10]))
+    searched = client.search_scenes.call_args.kwargs
+    assert (searched["bbox"], searched["geometry"]) == field
+    return json.loads(jobs["j"]), published, asked
 
 
 def provider(*products, scenes=None):
@@ -167,7 +188,7 @@ def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, seco
     job, published, asked = run_job(tmp_path, monkeypatch, client, indicators)
     assert asked == [("ndvi", "26"), ("ndvi", "24"), (second, "24")]
     assert published == ["2026-10-24", "2026-10-24"]
-    assert job["_durable_window"][3] == "24"
+    assert (job["_durable_window"][3], job["coverage_fallback_from"]) == ("24", "26")
 
 
 def test_only_the_first_index_can_change_the_day(tmp_path, monkeypatch):
@@ -195,6 +216,16 @@ def test_a_stop_before_the_other_day_leaves_all_for_later(tmp_path, monkeypatch)
     assert job["_cdse_deferred"] == ["ndvi", "ndmi"]
 
 
+def test_a_stop_between_two_indices_leaves_the_one_not_done(tmp_path, monkeypatch):
+    """The native index goes first: by the request's order, it was done again and the picture lost."""
+    answers = iter([False, False, True])
+    monkeypatch.setattr(processing, "stop_requested", lambda: next(answers))
+    client = provider(product(9))
+    job, published, asked = run_job(tmp_path, monkeypatch, client, ["truecolor", "ndvi"])
+    assert (asked, published) == ([("ndvi", "26")], ["2026-10-26"])
+    assert job["_cdse_deferred"] == ["truecolor"]
+
+
 def test_what_is_left_to_retry_follows_the_order_of_the_work(tmp_path, monkeypatch):
     """The native index goes first: by the request's order, the picture was never retried."""
     client = provider(product(9), httpx.ReadTimeout("slow"))
@@ -210,13 +241,17 @@ def test_a_job_that_downloads_nothing_says_why_for_each_index(tmp_path, monkeypa
     job, *_ = run_job(tmp_path, monkeypatch, clouded, asked_for, durable=durable)
     assert job["status"] == "failed"
     assert job["cdse_failed"] == dict.fromkeys(asked_for, "cdse_no_eligible_scene")
-    down = provider()
-    down.search_scenes.side_effect = TimeoutError()
-    job, *_ = run_job(tmp_path, monkeypatch, down, asked_for, durable=durable)
-    assert (job["status"], job["cdse_failed"]) == (
-        "failed",
-        dict.fromkeys(asked_for, "TimeoutError"),
-    )
+    assert not job.get("_cdse_retry"), "there was an answer: asking again is another day's work"
+    for reason, again in (("timeout", dict.fromkeys(asked_for, 0.0)), ("bad_response", {})):
+        down = provider()
+        down.search_scenes.side_effect = cdse_client.CdseCatalogError(reason)
+        job, *_ = run_job(tmp_path, monkeypatch, down, asked_for, durable=durable)
+        assert (job["status"], job["cdse_failed"]) == (
+            "failed",
+            dict.fromkeys(asked_for, "CdseCatalogError"),
+        )
+        if durable:  # only a durable job is taken up again
+            assert job["_cdse_retry"] == again
 
 
 @pytest.mark.asyncio

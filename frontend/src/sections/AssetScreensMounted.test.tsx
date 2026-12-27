@@ -68,14 +68,33 @@ it('a finished repair is sent as done, so the server can return the equipment to
       '/api/v1/equipment/pump/maintenance', { kind: what, status: sent, performed_date }, expect.anything()));
   }
 
-  // "Done" was said of the repair. Kept for a breakdown, the broken asset stayed "operational".
+  // What was said of a repair is not said of a breakdown, nor the other way: kept, "done" left the
+  // broken asset "operational". "Not done yet" is kept, and a breakdown that is over can be said so.
+  for (const [steps, kindSent, sent] of [
+    [['repair', 'done', 'breakdown'], 'breakdown', 'planned'],
+    [['breakdown', 'done', 'repair'], 'repair', 'planned'],
+    [['breakdown', 'done'], 'breakdown', 'done'],
+    [['repair', 'done', 'inspection'], 'inspection', 'done'],
+  ] as const) {
+    fireEvent.click(await screen.findByRole('button', { name: /تسجيل صيانة/ }));
+    for (const step of steps) {
+      const box = screen.getAllByRole('combobox').slice(-2)[step === 'done' ? 1 : 0];
+      fireEvent.change(box, { target: { value: step } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith(
+      '/api/v1/equipment/pump/maintenance', { kind: kindSent, status: sent }, expect.anything()));
+  }
+  // With a day already past, "not done yet" is still what the person said.
+  const performed_date = '2026-12-26';
   fireEvent.click(await screen.findByRole('button', { name: /تسجيل صيانة/ }));
-  fireEvent.change(screen.getAllByRole('combobox').slice(-1)[0], { target: { value: 'done' } });
-  fireEvent.change(screen.getAllByRole('combobox').slice(-2)[0], { target: { value: 'breakdown' } });
-  expect(screen.getAllByRole('combobox').slice(-1)[0]).toHaveValue('planned');
+  fireEvent.change(screen.getByLabelText(/تاريخ التنفيذ/), { target: { value: performed_date } });
+  for (const [box, value] of [[-2, 'repair'], [-1, 'planned'], [-2, 'breakdown'], [-2, 'repair']] as const) {
+    fireEvent.change(screen.getAllByRole('combobox').slice(box)[0], { target: { value } });
+  }
   fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
   await waitFor(() => expect(post).toHaveBeenLastCalledWith(
-    '/api/v1/equipment/pump/maintenance', { kind: 'breakdown', status: 'planned' }, expect.anything()));
+    '/api/v1/equipment/pump/maintenance', { kind: 'repair', status: 'planned', performed_date }, expect.anything()));
 });
 
 it('an inspection task offers the as-built entry for its own field, and another task does not', async () => {
