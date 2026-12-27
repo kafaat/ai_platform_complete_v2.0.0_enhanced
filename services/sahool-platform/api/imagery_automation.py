@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import random
 from contextlib import asynccontextmanager
@@ -217,10 +218,9 @@ _WRITE_VEGETATION = (
 # whole time limit. The fields are asked in another order every pass, so the same slow ones do not
 # keep the others out.
 _MAX_UNREACHED = 5
-# The hourly question about the stored NDVI, and the field states computed again after it: at most
-# this long each, so many fields between two looks at the clock, and so many states at once.
+# The hourly question about the stored NDVI, and the field states computed again after it: neither
+# starts another field after this long, and so many states at once.
 _RECHECK_BUDGET_S = 120.0
-_RECHECK_BATCH = 64
 _RECOMPUTED_AT_ONCE = 500
 # A kept state names the NDVI it was computed from. One written before it did is compared by its
 # NDVI age. A withdrawn value comes first: that state may call a field ready.
@@ -1022,7 +1022,7 @@ class ImageryAutomation:
         An approval can end after the value was stored (a drone record withdrawn, an image refused
         since). Its readers (alerts, field state, completeness, the ETc page) ask no raster, and
         the scan comes once a day; a value past its age limit waits for that. Other scheduled jobs
-        wait for this one, so it stops after ``_RECHECK_BUDGET_S``: the order is another each time.
+        wait for this one, so after ``_RECHECK_BUDGET_S`` no other field is asked about.
         Then the kept field states that say another NDVI are computed again, whoever changed it."""
         if self._pool is None or await self.load_from_db(only_new=True) is None:
             return 0
@@ -1032,25 +1032,23 @@ class ImageryAutomation:
                 date.today() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS) + 1),
             )
         held = [self._fields[r["field_id"]] for r in rows if r["field_id"] in self._fields]
-        random.shuffle(held)
-        clock, changed = asyncio.get_running_loop().time, 0
-        until = clock() + _RECHECK_BUDGET_S
-        for at in range(0, len(held), _RECHECK_BATCH):
-            if clock() >= until:
-                logger.warning("NDVI المحفوظ: لم يُسأل عن %d حقل هذه المرّة", len(held) - at)
-                break
-            changed += await self._refresh_means(held[at : at + _RECHECK_BATCH], others=())
+        changed = await self._refresh_means(held, others=(), budget_s=_RECHECK_BUDGET_S)
         await self._recompute_outdated_states()
         return changed
 
     async def _refresh_means(
-        self, fields: list[TrackedField], others: tuple[str, ...] = ("ndmi", "msi")
+        self,
+        fields: list[TrackedField],
+        others: tuple[str, ...] = ("ndmi", "msi"),
+        budget_s: float = math.inf,
     ) -> int:
-        """Save raster's newest approved means of ``fields``; how many fields changed."""
+        """Save raster's newest approved means of ``fields``, in another order each time; how many
+        fields changed. No field is begun after ``budget_s``."""
         semaphore, unreached = asyncio.Semaphore(_scan_concurrency()), []
+        until = asyncio.get_running_loop().time() + budget_s
         saved = await asyncio.gather(
             *(
-                self._save_approved_means(tf, semaphore, unreached, others)
+                self._save_approved_means(tf, semaphore, unreached, others, until)
                 for tf in random.sample(fields, len(fields))
             ),
             return_exceptions=True,
@@ -1060,6 +1058,8 @@ class ImageryAutomation:
                 raise outcome
         if len(unreached) >= _MAX_UNREACHED:
             logger.warning("توقّف حفظ قيم الصور لهذه الدورة: خدمة الصور لا تجيب")
+        if late := sum(outcome is None for outcome in saved):
+            logger.warning("NDVI المحفوظ: لم يُسأل عن %d حقل هذه المرّة", late)
         changed = sum(outcome is True for outcome in saved)
         logger.info("قيم الصور المعتمَدة: تغيّرت في %d من %d حقل", changed, len(saved))
         return changed
@@ -1099,7 +1099,8 @@ class ImageryAutomation:
         semaphore: asyncio.Semaphore,
         unreached: list[str],
         others: tuple[str, ...],
-    ) -> bool:
+        until: float = math.inf,
+    ) -> bool | None:
         """Bring the field's stored means up to raster's newest approved image, whoever had it
         processed: the catalogue search above only discovers scenes, and what CDSE computes for a
         field stays in raster-service. A value is replaced by one of a newer image, or by a
@@ -1108,12 +1109,14 @@ class ImageryAutomation:
         An NDVI that raster no longer approves (kept before the approval rule, or its image
         withdrawn since) gives way to the newest approved one of the last 14 days, older as it is,
         and without any becomes unknown. NDMI and MSI have no writer that clears: they only move
-        on, and nothing is decided on the stored ones."""
+        on, and nothing is decided on the stored ones. ``None``: its turn came after ``until``."""
         if self._pool is None or not tf.tenant_id:
             return False
         async with semaphore:
             if len(unreached) >= _MAX_UNREACHED:
                 return False  # raster is away: the next pass asks again
+            if asyncio.get_running_loop().time() >= until:
+                return None
             try:
                 async with self._pool.acquire() as conn:
                     async with self._tenant_write_transaction(conn, tf.tenant_id):

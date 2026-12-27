@@ -1059,6 +1059,12 @@ async def test_a_withdrawn_image_leaves_the_stored_mean_and_state_before_the_nex
             "UPDATE field_state SET ndvi_age_days=3, inputs = inputs - 'ndvi_mean' - 'ndvi_date'"
         )
         await admin.execute(f"{forget} WHERE field_id=$1", fields["gone"])
+        # One place in the pass: the withdrawn one takes it, for its state may call a field ready.
+        with monkeypatch.context() as crowded:
+            crowded.setattr(imagery, "_RECOMPUTED_AT_ONCE", 1)
+            await worker.recheck_stored_ndvi()
+        assert (await stored("gone"))["version"] == 3
+        assert [(await stored(name))["version"] for name in ("late", "old")] == [1, 1]
         await worker.recheck_stored_ndvi()
         assert tuple(await stored("late")) == (0.61, 2, 2)
         assert tuple(await stored("old")) == (0.6, 52, 2)

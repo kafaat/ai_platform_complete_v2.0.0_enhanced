@@ -482,7 +482,7 @@ async def test_the_pass_stops_asking_a_service_that_does_not_answer(
     # The later fields of the same pass see what the earlier ones met.
     asked = []
 
-    async def unanswered(tf, semaphore, unreached, _others):
+    async def unanswered(tf, semaphore, unreached, *_rest):
         async with semaphore:
             if len(unreached) < imagery._MAX_UNREACHED:
                 asked.append(tf.field_id)

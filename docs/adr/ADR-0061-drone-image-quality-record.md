@@ -104,9 +104,9 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
      would leave the image accepted everywhere. raster's readers refuse the image at once, and
      indicators-service with them, because it looks for the revision raster names. The platform keeps
      a copy of the field's newest NDVI mean (alerts, field state, completeness and the ETc page read
-     it). Once an hour it asks raster about every kept one still within its age limit, for two minutes
-     at most and in another order each time, and clears or replaces what is not approved any more; an
-     older one waits for the daily scan. Then it computes again every kept field state that names
+     it). Once an hour it asks raster about every kept one still within its age limit, beginning
+     no other field after two minutes and in another order each time, and clears or replaces what is
+     not approved any more; an older one waits for the daily scan. Then it computes again every kept field state that names
      another NDVI than the stored one, whoever changed it, so a failed or stopped pass is made good by
      the next. A withdrawal therefore shows there after about an hour, later when raster does not
      answer, the platform restarts or the fields are too many for two minutes. The copy does not say
