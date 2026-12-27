@@ -51,14 +51,33 @@ void main() {
   test('placement records are separate and do not imply acceptance', () {
     final json = payload();
     final context = json['field_context'] as Map;
-    context['observations'] = [
-      {'observation_id': 'a', 'property': 'sowing_depth', 'value': 15,
+    final placed = {'observation_id': 'a', 'property': 'sowing_depth', 'value': 15,
        'status': 'recorded_context', 'source_type': 'field', 'unit': 'mm',
-       'decision_eligible': false},
+       'source_id': 'row 4', 'procedure_id': 'manual-seed-placement.v1',
+       'quality_status': 'accepted', 'observed_at': '2026-12-20T05:30:00+00:00',
+       'custody_status': 'authenticated_operator_report_unverified',
+       'physical_verification': false, 'decision_eligible': false};
+    for (final change in [
+      {'source_id': ' '}, {'source_id': null}, {'procedure_id': 'lab'}, {'quality_status': 'suspect'},
+      {'observed_at': null}, {'observed_at': '2026-12-20T05:30:00'}, {'source_type': 'sensor'},
+      {'custody_status': null}, {'custody_status': 'verified'}, {'physical_verification': null},
+      {'physical_verification': true},
+      {'status': 'unverified_context', 'physical_verification': true},
+    ]) {
+      context['observations'] = [{...placed, ...change}];
+      expect(() => parse(json), throwsFormatException, reason: '$change');
+    }
+    context['observations'] = [
+      placed,
       {'property': 'sowing_depth', 'status': 'unverified_context',
+       'custody_status': 'legacy_report_unverified', 'physical_verification': false,
        'decision_eligible': false},
     ];
-    expect(parse(json).recordedPlacementsMm, [15]);
+    final told = parse(json).recordedPlacements.single;
+    expect(told.reporterKnown, true);
+    expect(told.depthMm, 15);
+    expect(told.sampleId, 'row 4');
+    expect(told.observedAt, DateTime.utc(2026, 12, 20, 5, 30));
     expect(parse(json).minMm, 20);
     (context['observations'] as List).add((context['observations'] as List).first);
     expect(() => parse(json), throwsFormatException);

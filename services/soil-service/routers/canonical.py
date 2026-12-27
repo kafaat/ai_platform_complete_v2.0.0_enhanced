@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import main
+import seed_placement
 import soil_store
 from fastapi import APIRouter, Header, HTTPException, Query
 
@@ -29,7 +30,11 @@ def _require_salinity_depth(source_type, names, given: set[str]) -> None:
 
 
 @router.post("/v1/soil/observations", status_code=201)
-async def create_observation(observation: SoilObservation, x_agent_token: str = Header(None)):
+async def create_observation(
+    observation: SoilObservation,
+    x_agent_token: str = Header(None),
+    x_actor_id: str = Header(None),
+):
     main._require_service_token(x_agent_token)
     tenant_id = _tenant_required()
     if observation.tenant_id != tenant_id:
@@ -40,6 +45,15 @@ async def create_observation(observation: SoilObservation, x_agent_token: str = 
     )
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if observation.property == soil_store.SEED_PLACEMENT_PROPERTY:
+        if not (x_actor_id or "").strip():
+            raise HTTPException(403, "placement_signed_in_person_required")
+        try:
+            return await seed_placement.record(main._pool, observation, x_actor_id.strip())
+        except soil_store.SoilIngestConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     try:
         inserted = await soil_store.persist_observation(main._pool, observation)
     except soil_store.SoilIngestConflict as exc:
@@ -173,6 +187,8 @@ async def ingest_typed_evidence(
     tenant_id = _tenant_required()
     await main._require_field_tenant(field_id)
     _require_salinity_depth(payload.source_type, payload.properties, payload.model_fields_set)
+    if soil_store.SEED_PLACEMENT_PROPERTY in payload.properties:
+        raise HTTPException(422, "placement_uses_the_observations_route")
     if not main._pool:
         raise HTTPException(503, "database unavailable")
     try:

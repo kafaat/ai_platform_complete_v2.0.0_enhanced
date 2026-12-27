@@ -345,3 +345,165 @@ def test_a_season_of_sensor_rows_does_not_push_a_laboratory_reading_out_of_the_p
         assert "soil_moisture" in layer["properties"], "the sensor's rows are read as before"
 
     _run(case)
+
+
+def test_a_soil_property_is_corrected_only_at_its_own_depth(soil):
+    """Only a seed's band may differ: a soil reading of another layer replaces nothing."""
+    store = soil["soil_store"]
+
+    async def case(pool, tenant, field_id):
+        for prop, unit in (("ph", None), ("ec", "dS/m")):
+            old = _observation(tenant, field_id, prop, 7.0, unit)
+            assert await store.persist_observation(pool, old) is True
+            for band in ({"depth_to_cm": 60}, {"depth_from_cm": 10}):
+                new = _observation(tenant, field_id, prop, 7.5, unit).model_copy(
+                    update={
+                        "supersedes_observation_id": old.observation_id,
+                        "supersession_reason": "misread",
+                        **band,
+                    }
+                )
+                with pytest.raises(store.SoilIngestConflict, match="target_invalid"):
+                    await store.persist_observation(pool, new)
+            same = new.model_copy(update={"depth_from_cm": 0.0, "depth_to_cm": 30.0})
+            assert await store.persist_observation(pool, same) is True
+
+    _run(case)
+
+
+def test_a_measured_seed_depth_is_kept_once_and_never_becomes_a_soil_property(soil, monkeypatch):
+    """The same sample twice is one row, another content under it is a conflict, a correction names
+    what it replaces in its own season, and the soil profile never hears of any of it."""
+    from fastapi import HTTPException
+
+    from shared.contracts.soil import SoilObservation
+
+    main, soil_store = soil["main"], soil["soil_store"]
+    canonical = importlib.import_module("routers.canonical")
+    at = datetime.now(UTC) - timedelta(hours=2)
+
+    async def case(pool, tenant, field_id):
+        async def send(
+            value=32, *, sample="row 4", season="s-1", actor="u-1", dug_cm=10, field=None, **more
+        ):
+            return await canonical.create_observation(
+                SoilObservation(
+                    tenant_id=tenant,
+                    field_id=field or field_id,
+                    property="sowing_depth",
+                    value=value,
+                    unit="mm",
+                    depth_from_cm=0,
+                    depth_to_cm=dug_cm,
+                    observed_at=at,
+                    source_type="field",
+                    source_id=sample,
+                    procedure_id="manual-seed-placement.v1",
+                    idempotency_key=uuid.uuid4().hex,
+                    provenance={
+                        "season_id": season,
+                        "surface_reference": "finished_mineral_soil_surface",
+                    },
+                    **more,
+                ),
+                x_agent_token=TOKEN,
+                x_actor_id=actor,
+            )
+
+        async def refusal(**call):
+            with pytest.raises(HTTPException) as caught:
+                await send(**call)
+            return caught.value.status_code, caught.value.detail
+
+        async def rows():
+            async with soil_store.tenant_transaction(pool, tenant) as conn:
+                return await conn.fetch(
+                    "SELECT value_json::text AS value, provenance->>'observer_id' AS observer"
+                    " FROM soil_observations WHERE tenant_id=$1::uuid AND property='sowing_depth'"
+                    " ORDER BY received_at",
+                    tenant,
+                )
+
+        async def jobs():
+            async with soil_store.tenant_transaction(pool, tenant) as conn:
+                return await conn.fetchval(
+                    "SELECT count(*) FROM soil_profile_projection_jobs WHERE tenant_id=$1::uuid",
+                    tenant,
+                )
+
+        monkeypatch.setattr(main, "_pool", pool)
+        token = main._REQ_TENANT.set(tenant)
+        try:
+            first = await send()
+            again = await send()
+            assert (first["status"], again["status"]) == ("created", "duplicate")
+            assert first["observation_id"] == again["observation_id"]
+            taken = (409, "placement_sample_already_recorded")
+            assert await refusal(value=33) == await refusal(actor="u-2") == taken
+            for nobody in (None, " "):
+                assert await refusal(actor=nobody) == (403, "placement_signed_in_person_required")
+            assert (await refusal(sample=" "))[0] == 422
+            correction = {
+                "supersedes_observation_id": first["observation_id"],
+                "supersession_reason": "misread",
+            }
+            assert await refusal(sample="row 5", season="s-2", **correction) == (
+                409,
+                "placement_correction_of_another_season",
+            )
+            # The new sample was dug to its own depth, and sent twice it is still one correction.
+            fixed = {"sample": "row 5", "dug_cm": 8, **correction}
+            assert (await send(41, **fixed))["status"] == "created"
+            assert (await send(41, **fixed))["status"] == "duplicate"
+            assert await refusal(value=42, sample="row 6", **correction) == (
+                409,
+                "soil_observation_supersession_target_invalid_or_already_replaced",
+            )
+            assert [(float(v), who) for v, who in await rows()] == [(32, "u-1"), (41, "u-1")]
+            # A sample that is already recorded does not become a correction by being sent again.
+            other = await send(50, sample="x" * 160)
+            late = {**correction, "supersedes_observation_id": other["observation_id"]}
+            assert await refusal(value=41, sample="row 5", dug_cm=8, **late) == taken
+            listed = await soil_store.list_observations(pool, tenant_id=tenant, field_id=field_id)
+            assert {r["value_json"]: r["is_superseded"] for r in listed} == {
+                32: True,
+                41: False,
+                50: False,
+            }
+
+            # Sent several times at the same moment, one sample is one row and every send is told so.
+            for n in range(80):
+                at_once = await asyncio.gather(*(send(20, sample=f"plant {n}") for _ in range(3)))
+                assert sorted(a["status"] for a in at_once) == ["created", "duplicate", "duplicate"]
+            assert len(await rows()) == 3 + 80
+
+            batch = canonical.EvidenceBatchIn(
+                source_type="field", source_id="x", properties={"sowing_depth": 30}
+            )
+            with pytest.raises(HTTPException) as caught:
+                await canonical.ingest_typed_evidence(field_id, batch, x_agent_token=TOKEN)
+            assert caught.value.status_code == 422
+        finally:
+            main._REQ_TENANT.reset(token)
+
+        assert await jobs() == 0
+        with pytest.raises(ValueError, match="no_usable_observations"):
+            await soil_store.rebuild_snapshot_locked(pool, tenant_id=tenant, field_id=field_id)
+        await soil_store.persist_observation(
+            pool, _observation(tenant, field_id, "field_capacity", 0.31, "m3/m3")
+        )
+        snapshot = await soil_store.rebuild_snapshot_locked(
+            pool, tenant_id=tenant, field_id=field_id
+        )
+        assert {p for layer in snapshot.layers for p in layer.properties} == {"field_capacity"}
+        ready = await soil_store.get_cutover_readiness(pool, tenant_id=tenant)
+        # A second field with nothing but a seed depth has no soil evidence to wait for.
+        token = main._REQ_TENANT.set(tenant)
+        try:
+            await send(30, field=f"{field_id}-b")
+        finally:
+            main._REQ_TENANT.reset(token)
+        assert ready["fields_total"] == ready["profiles_ready"] == 1
+        assert await soil_store.get_cutover_readiness(pool, tenant_id=tenant) == ready
+
+    _run(case)

@@ -10,7 +10,8 @@
 // المحاصيل من القاموس المشترك lib/cropOptions؛ كلّ خيار يُحلّ إلى بطاقة محصول.
 // ═══════════════════════════════════════════════════════════════
 import WheatSeasonPlanner from '../WheatSeasonPlanner';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import { Sprout, Wheat, Plus } from 'lucide-react';
 import { kongApi, apiErrorMessage } from '../../services/api';
 import StepShell from './StepShell';
@@ -48,6 +49,7 @@ export default function SeasonStep({
   const legacyUnspecified = !!ctx.crop?.trim() && isUnspecifiedCrop(ctx.crop);
   const [crops, setCrops] = useState<string[]>(initialCrop);
   const [planned, setPlanned] = useState(false);
+  const queryClient = useContext(QueryClientContext);
   const [cultivar, setCultivar] = useState('');
   const [irrType, setIrrType] = useState('drip');
   const [landDate, setLandDate] = useState('');
@@ -128,6 +130,8 @@ export default function SeasonStep({
         actual_yield_kg_ha: actualYieldVal,
         notes_ar: notesAr.trim() || undefined,
       });
+      // The server closes the season this one replaces: the map must not go on naming it.
+      void queryClient?.invalidateQueries({ queryKey: ['seasons'] });
       onNext();
     } catch (e: unknown) {
       setError(apiErrorMessage(e, 'تعذّر حفظ الموسم — تحقّق من القاعدة/الصلاحيّة والتواريخ.'));
