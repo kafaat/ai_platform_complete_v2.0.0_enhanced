@@ -21,13 +21,13 @@ function rejectionReason(error: unknown): string {
 }
 
 /** Each POST is independent: a permanent rejection must not hide a saved or queued peer. */
-export async function savePivotDraftBatch(drafts: readonly DrawFeature[]): Promise<PivotDraftSaveOutcome[]> {
+export async function savePivotDraftBatch(drafts: readonly DrawFeature[], ownerScope?: string): Promise<PivotDraftSaveOutcome[]> {
   const results = await Promise.allSettled(drafts.map(draft => createDrawingFeatureOfflineFirst({
     ...draft,
     draft: false,
     properties: { ...draft.properties, localOwnerScope: undefined, workflow: 'design-pivot' },
     updatedAt: new Date().toISOString(),
-  })));
+  }, ownerScope)));
   return results.map((result, index) => result.status === 'fulfilled'
     ? { status: isDrawingPendingSync(result.value) ? 'queued' : 'saved', draft: drafts[index], feature: result.value }
     : { status: 'rejected', draft: drafts[index], reason: rejectionReason(result.reason) });

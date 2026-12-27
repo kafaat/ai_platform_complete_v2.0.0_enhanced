@@ -109,7 +109,7 @@ import { FieldTimelineShell } from './maphub/FieldTimelineShell';
 import { MapActionPalette } from './maphub/MapActionPalette';
 import { RoleAwareMapSurface } from './maphub/RoleAwareMapSurface';
 import { pivotSaveFeedback, remainingPivotDrafts, savePivotDraftBatch } from './maphub/pivotDraftSave';
-import { askSeasonOfDrawing } from './maphub/drawingSeason';
+import { askSeasonOfDrawing, someoneElseSignedIn } from './maphub/drawingSeason';
 import {
   isOperationalOverlayBlocked,
   mapClutterBlockedTitle,
@@ -1524,6 +1524,7 @@ function MapHubCore() {
   const selectedActiveSeasonId = lifecycleMpcSeasonId;
   // Only a hint on the delete button: the server refuses a field with an active season by itself.
   const selectedHasActiveSeason = strictlyActiveSeason?.field_id === fieldId;
+  const { refetch: rereadSeasons } = seasonsQ;
   const seasonLink = selectedActiveSeasonId ? 'known' : seasonsQ.isError || strictlyActiveSeason ? 'unsure'
     : seasonsQ.data ? 'none' : 'asking';
   // business-2: موسم بعملتين يُعيد 409 بأسمائهما؛ يختار الخبير عملة العرض (لا جمع عبر العملات).
@@ -1663,7 +1664,7 @@ function MapHubCore() {
   }, [pivotEndAngleDeg, pivotRadiusM, pivotRingCount, pivotSpanCount, pivotStartAngleDeg, selected, canDesignPivot, drawingOwnerScope]);
 
   const handleClearPivotDrafts = () => {
-    if (!canDesignPivot || drawingOwnerScope !== getAuthScope()) return;
+    if (!canDesignPivot || pivotSyncBusy || drawingOwnerScope !== getAuthScope()) return;
     setPivotDrafts((prev) => prev.filter((draft) =>
       draft.properties.fieldId !== fieldId || draft.properties.localOwnerScope !== drawingOwnerScope));
   };
@@ -1678,11 +1679,13 @@ function MapHubCore() {
     setPivotSyncBusy(true);
     try {
       const season = await askSeasonOfDrawing(savingFieldId, drawingOwnerScope);
-      if (currentOwnerRef.current !== drawingOwnerScope) return;
+      if (someoneElseSignedIn(drawingOwnerScope)) return;
+      if ((season.id ?? null) !== selectedActiveSeasonId) void rereadSeasons();
       const outcomes = await savePivotDraftBatch(fieldPivotDrafts.map((draft) => (
-        { ...draft, properties: { ...draft.properties, seasonId: season.id } })));
+        { ...draft, properties: { ...draft.properties, seasonId: season.id } })), drawingOwnerScope);
       if (currentOwnerRef.current !== drawingOwnerScope) return;
       setPivotDrafts((prev) => remainingPivotDrafts(prev, outcomes));
+      if (season.unsure && outcomes.some(outcome => outcome.status !== 'rejected')) warnSeasonless();
       if (currentFieldRef.current !== savingFieldId || currentOwnerRef.current !== drawingOwnerScope) return;
       if (outcomes.some(outcome => outcome.status !== 'rejected')) {
         setLoadedDrawings({ owner: drawingOwnerScope, field: selected.id });
@@ -1697,13 +1700,12 @@ function MapHubCore() {
       }
       const feedback = pivotSaveFeedback(outcomes);
       toastStore.add(feedback.type, feedback.title, feedback.message);
-      if (season.unsure && outcomes.some(outcome => outcome.status !== 'rejected')) warnSeasonless();
     } catch (e) {
       toastStore.add('error', 'فشل حفظ Pivot', apiErrorMessage(e, 'تعذّر حفظ تصاميم Pivot في الخادم.'));
     } finally {
       setPivotSyncBusy(false);
     }
-  }, [fieldPivotDrafts, selected?.id, fieldEditAllowed, drawingOwnerScope]);
+  }, [fieldPivotDrafts, selected?.id, fieldEditAllowed, drawingOwnerScope, selectedActiveSeasonId, rereadSeasons]);
 
   const handleCreateZoneFromField = useCallback(async () => {
     if (!fieldEditAllowed) return;
@@ -1732,9 +1734,11 @@ function MapHubCore() {
     setZoneSyncBusy(true);
     try {
       const season = await askSeasonOfDrawing(selected.id, drawingOwnerScope);
-      if (currentOwnerRef.current !== drawingOwnerScope) return;
+      if (someoneElseSignedIn(drawingOwnerScope)) return;
+      if ((season.id ?? null) !== selectedActiveSeasonId) void rereadSeasons();
       const feature = buildAgriculturalZoneFeature({ ...drawing, seasonId: season.id });
-      const saved = await createDrawingFeature(feature);
+      const saved = await createDrawingFeature(feature, drawingOwnerScope);
+      if (season.unsure && currentOwnerRef.current === drawingOwnerScope) warnSeasonless();
       if (currentFieldRef.current !== selected.id || currentOwnerRef.current !== drawingOwnerScope) return;
       setLoadedDrawings({ owner: drawingOwnerScope, field: selected.id });
       setZonePersisted((prev) => [saved, ...prev.filter((f) => f.id !== saved.id)]);
@@ -1744,13 +1748,12 @@ function MapHubCore() {
       } else {
         toastStore.add('success', 'تم حفظ Zone', `${feature.properties.name} · ${(feature.measurements?.areaHa ?? 0).toFixed(2)} هـ`);
       }
-      if (season.unsure) warnSeasonless();
     } catch (e) {
       toastStore.add('error', 'فشل حفظ Zone', apiErrorMessage(e, 'تعذّر حفظ منطقة الإدارة/الوصفة في الخادم.'));
     } finally {
       setZoneSyncBusy(false);
     }
-  }, [activeIndicator, selected, zoneKind, zoneRate, zoneRateUnit, fieldEditAllowed, drawingOwnerScope]);
+  }, [activeIndicator, selected, zoneKind, zoneRate, zoneRateUnit, fieldEditAllowed, drawingOwnerScope, selectedActiveSeasonId, rereadSeasons]);
 
   const pivotSummary = useMemo(() => summarizePivotDesign({
     center: selectedPoint ? [selectedPoint[1], selectedPoint[0]] : [44, 15],
@@ -2675,8 +2678,9 @@ function MapHubCore() {
                             حفظ Pivot
                           </button>
                           <button
-                            type="button" onClick={handleClearPivotDrafts}
-                            className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-lg"
+                            type="button" onClick={handleClearPivotDrafts} disabled={pivotSyncBusy}
+                            data-testid="btn-clear-pivot-drafts"
+                            className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-lg disabled:opacity-60"
                             style={{ color: T.danger, border: `1px solid ${T.line}` }}
                           >
                             <Trash2 className="w-3 h-3" /> مسح تصاميم Pivot
