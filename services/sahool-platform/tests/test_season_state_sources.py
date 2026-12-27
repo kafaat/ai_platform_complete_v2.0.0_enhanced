@@ -33,8 +33,9 @@ async def test_season_image_date_and_identity(monkeypatch, variant):
         raster_service_client, "get_available_dates", AsyncMock(return_value=catalogue)
     )
 
-    async def points(field, *, tenant_id, index, dates):
-        assert (field, tenant_id, dates) == ("pivot", TENANT, "2025-03-10")
+    async def points(field, *, tenant_id, index, dates, drone_images):
+        # One day's scene, not a history: a drone's image may be it.
+        assert (field, tenant_id, dates) == ("pivot", TENANT, "2025-03-10") and drone_images
         base = {"datetime": dates, "scene_id": "s1", "geometry_revision": 2, "mean": 0.2}
         if index == "ndmi":
             base.update(

@@ -101,6 +101,12 @@ def test_a_raster_that_does_not_finish_is_not_waited_for(card, monkeypatch):
     assert card(None) == {"ndvi_unavailable": "approved_images_unavailable"}
 
 
+def test_the_card_shows_no_more_images_than_it_asked_for(card):
+    got = card([_point(0.01 * ago, ago) for ago in range(30, 0, -1)])
+    assert len(got["ndvi_history"]) == card.asked[0]["latest"]
+    assert got["ndvi_history"][0] == got["ndvi_current"] == pytest.approx(0.01)
+
+
 def test_figures_of_an_older_boundary_are_left_out(card):
     got = card([_point(0.5, 12), _point(0.9, 2, revision=1)])
     assert (got["ndvi_current"], got["ndvi_history"]) == (0.5, [0.5])
@@ -121,8 +127,9 @@ def test_only_a_recent_image_speaks_for_today(card, ago, current):
     "answer",
     [
         RuntimeError("raster down"),
-        {"field_id": "other", "index": "ndvi", "points": []},
-        {"field_id": FIELD, "index": "ndmi", "points": []},
+        # Good in everything but the one thing asked for.
+        {"field_id": "other", "index": "ndvi", "points": [_point(0.6, 2)]},
+        {"field_id": FIELD, "index": "ndmi", "points": [_point(0.6, 2)]},
         {"field_id": FIELD, "index": "ndvi"},
         # No image approved so far is not yet "no approved image".
         {"field_id": FIELD, "index": "ndvi", "points": []},

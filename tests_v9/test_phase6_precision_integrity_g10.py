@@ -61,6 +61,13 @@ def test_non_nutrient_rates_are_exact():
     assert seed["features"][0]["properties"]["rate"] == round(160 * 0.5 * 0.92, 2) == 73.6
 
 
+@pytest.mark.parametrize("kind", ["sowing_depth", "Depth", "nitrgen", "", "Seed"])
+def test_an_unknown_prescription_is_refused_and_never_drawn_at_a_made_up_rate(kind):
+    for crop in ("wheat", "barley"):
+        with pytest.raises(ValueError, match="unknown prescription_type"):
+            generate_prescription_map([{"id": "s", "zone": 1}], crop=crop, prescription_type=kind)
+
+
 @pytest.mark.parametrize("multiplier", [-1, -0.01, float("nan"), float("inf"), True, "1"])
 @pytest.mark.parametrize("kind", ["seed", "irrigation"])
 def test_invalid_non_nutrient_multiplier_is_rejected(multiplier, kind):

@@ -617,6 +617,8 @@ def _timeseries_point(real: dict, date: str) -> dict:
         "algorithm_version": provenance.get("algorithm_version"),
         "qa_mask_version": provenance.get("qa_mask_version"),
         **({"successor_unreadable": True} if real.get("successor_unreadable") else {}),
+        # ADR-0061: one drone image is evidence of its day; a trend is not drawn through it.
+        **({"drone_image": True} if "drone_quality" in real else {}),
         # Shown for diagnosis only: whoever infers something from a series leaves these points out.
         **(
             {
@@ -656,7 +658,11 @@ async def _common_mask_analysis(
             "geometry_revision": p.get("geometry_revision"),
             "path": object_store.to_gdal_path(p["source_uri"]) if p.get("source_uri") else None,
             "excluded_reason": (
-                "quality_gate_refused" if p.get("quality_gate_passed") is False else None
+                "quality_gate_refused"
+                if p.get("quality_gate_passed") is False
+                else "drone_image"
+                if p.get("drone_image")
+                else None
             ),
         }
         for p in points

@@ -274,6 +274,56 @@ async def test_a_rule_with_a_bounded_duration_reaches_the_device_with_it(runtime
     assert body["id"] == rows[0]["command_id"]
 
 
+@pytest.mark.parametrize("sensor", ["soil_ec", "EC", "bulk-ec", "water_salinity", "ec_dsm"])
+async def test_a_salinity_reading_closes_and_never_opens(runtime, world, sensor):
+    """The owner, 2026-12-26: no leaching or irrigation starts from a salinity warning alone."""
+    tenant, field, device = world
+    for command, payload in (("open_valve", {"duration_sec": 60}), ("close_valve", {})):
+        await _add_rule(tenant, field, device, command, payload)
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        await admin.execute(
+            "UPDATE automation_rules SET trigger_sensor = $2 WHERE tenant_id = $1::uuid",
+            tenant,
+            sensor,
+        )
+    finally:
+        await admin.close()
+    later = []
+    out = await runtime.evaluate_rules(sensor, 42.0, tenant, field)
+    out += await runtime.evaluate_rules(
+        sensor, 42.0, tenant, field, later=lambda *a: later.append(a)
+    )
+    assert {o["command"] for o in out} == {"close_valve"} and later == [], out
+    assert {json.loads(raw)["cmd"] for _t, raw in _Broker.published} == {"CLOSE"}
+
+
+def test_only_salinity_is_read_as_salinity(runtime):
+    others = ("cec", "sar", "sec", "device", "sale_price", "soilMoisture", "decision", "eco_mode")
+    for sensor in (
+        *others,
+        "soil_moisture",
+        "air_temp",
+        "pressure",
+        "record",
+        "SECSensor",
+        "direct",
+        "second",
+        "",
+    ):
+        assert runtime._measures_salinity(sensor) is False, sensor
+    for sensor in (
+        *("ec", "EC", "soil_ec", "soilEC", "EC5", "ec_25c", "ECe", "ecw", "eca", "TDS", "tds_ppm"),
+        *("salinity", "salinityIndex", "soilSalinity", "saline_water", "salts", "salt"),
+        *("electricalConductivity", "bulk_electrical_conductivity", "conductivity_ds_m"),
+        *("SoilECSensor", "ECSensor", "ECValue", "TDSMeter", "soilec", "ecsoil"),
+        *("ECsensor", "ECSENSOR", "ECprobe", "ECwater", "ECmS", "bulkec", "TDSmeter", "soil_cond"),
+        *("SALTsensor", "SALTmeter", "SALTlevel", "SALTwater"),
+        *("conductivité", "ملوحة_التربة", "أملاح_التربة", "الموصلية_الكهربائية"),
+    ):
+        assert runtime._measures_salinity(sensor) is True, sensor
+
+
 async def test_under_an_engaged_switch_a_close_passes_and_an_open_is_held(runtime, world):
     tenant, field, device = world
     admin = await asyncpg.connect(_ADMIN_DSN)

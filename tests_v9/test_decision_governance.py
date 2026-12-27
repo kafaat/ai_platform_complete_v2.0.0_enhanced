@@ -33,6 +33,17 @@ def _salinity_field_request():
     return req, soil_fn, sensing_fn
 
 
+def _trend_field_request():
+    """قرارٌ actionable لا يطلب إنساناً: NDVI هابط. الملوحة تطلبه دائماً (ADR-0062)."""
+    from core.field_intelligence_coordinator import FieldRequest
+
+    def sensing_fn(_req):
+        return {"ndvi": 0.6, "field_coverage": 0.95}
+
+    history = [0.85, 0.78, 0.70, 0.62, 0.55]
+    return FieldRequest(field_id="F-GOV-2", tenant_id="t-gov"), sensing_fn, history
+
+
 @pytest.mark.unit
 def test_no_guardrails_means_not_evaluated_and_not_executable():
     """(أ) قرار بلا guardrails_fn: governance=not_evaluated و**غير قابل للتنفيذ**."""
@@ -60,13 +71,13 @@ def test_approved_guardrails_makes_decision_executable(monkeypatch):
     # علم التجاوز هنا لاختبار آليّة البوّابة (approved+actionable ⇒ executable).
     monkeypatch.setenv("FIELD_INTELLIGENCE_DIRECT_EXECUTABLE_ENABLED", "1")
 
-    req, soil_fn, sensing_fn = _salinity_field_request()
+    req, sensing_fn, history = _trend_field_request()
 
     def guardrails_fn(_decision, _state):
         return {"status": "approved", "note": "مُخلَّص"}
 
     result = run_field_intelligence(
-        req, soil_fn=soil_fn, sensing_fn=sensing_fn, guardrails_fn=guardrails_fn
+        req, sensing_fn=sensing_fn, ndvi_history=history, guardrails_fn=guardrails_fn
     )
 
     assert result.policy_decision.get("actionable") is True
@@ -84,13 +95,13 @@ def test_approved_guardrails_alone_not_executable_by_default(monkeypatch):
 
     monkeypatch.delenv("FIELD_INTELLIGENCE_DIRECT_EXECUTABLE_ENABLED", raising=False)
 
-    req, soil_fn, sensing_fn = _salinity_field_request()
+    req, sensing_fn, history = _trend_field_request()
 
     def guardrails_fn(_decision, _state):
         return {"status": "approved", "note": "مُخلَّص"}
 
     result = run_field_intelligence(
-        req, soil_fn=soil_fn, sensing_fn=sensing_fn, guardrails_fn=guardrails_fn
+        req, sensing_fn=sensing_fn, ndvi_history=history, guardrails_fn=guardrails_fn
     )
 
     assert result.policy_decision.get("actionable") is True

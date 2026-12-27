@@ -12,6 +12,7 @@ import 'package:sahool_app/core/widgets/widgets.dart';
 
 import '../data/crop_season_api.dart';
 import '../data/season_models.dart';
+import 'sowing_depth_card.dart';
 
 sealed class SeasonStateViewState {
   const SeasonStateViewState();
@@ -188,6 +189,12 @@ class SeasonStateScreen extends StatelessWidget {
           label: 'عمليّات مفتوحة',
           value: _n(d['open_operations']),
           decimals: 0,
+        ),
+        SowingDepthCard(
+          key: ValueKey((fieldId, season.seasonId)),
+          fieldId: fieldId,
+          seasonId: season.seasonId,
+          api: api ?? CropSeasonApi.instance,
         ),
         if (calendar['reason_ar'] != null)
           SectionCard(

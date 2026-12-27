@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCoffeeSiteParams,
+  buildCropSowingDepthParams,
   buildGerminationParams,
   buildMoistureCheckParams,
   buildSowingDepthParams,
@@ -79,5 +80,25 @@ describe('status colors — honest mapping (known server statuses only)', () => 
     expect(coffeeRatingColor('optimal')).toBe('#86efac');
     expect(coffeeRatingColor('marginal')).toBe('#fdba74');
     expect(coffeeRatingColor('unknown')).toBeNull();
+  });
+});
+
+describe('crop-specific sowing depth', () => {
+  const base = { cropId: 'wheat', moistureFrom: '', moistureTo: '', soilTexture: 'loam', risk: 'unknown' } as const;
+  it('omits missing moisture instead of assuming zero', () => {
+    expect(buildCropSowingDepthParams(base)).toEqual({
+      ok: true, payload: { crop_id: 'wheat', precision: false, soil_texture: 'loam', seedbed_risk: 'unknown' },
+    });
+  });
+  it('preserves explicit zero and the complete interval', () => {
+    expect(buildCropSowingDepthParams({ ...base, moistureFrom: '0', moistureTo: '40' })).toMatchObject({
+      ok: true, payload: { moisture_from_mm: 0, moisture_to_mm: 40 },
+    });
+  });
+  it('rejects invalid range, unknown syntax, and missing paired input', () => {
+    for (const [a, b] of [['1',''], ['40','20'], ['NaN','40'], ['0','Infinity'], ['-1','40'], ['0','1001']]) {
+      expect(buildCropSowingDepthParams({ ...base, moistureFrom: a, moistureTo: b }).ok).toBe(false);
+    }
+    expect(buildCropSowingDepthParams({ ...base, cropId: '../wheat' }).ok).toBe(false);
   });
 });

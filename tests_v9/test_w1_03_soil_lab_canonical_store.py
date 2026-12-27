@@ -39,6 +39,18 @@ def _store():
     return store
 
 
+@pytest.fixture(autouse=True)
+def _a_fixed_today(monkeypatch):
+    """The rows below carry fixed days, and an ECe older than a year is no current one."""
+
+    class _Day(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 12, 1)
+
+    monkeypatch.setattr(_store(), "date", _Day)
+
+
 def _candidate(
     ref: str, result, sampled_on=date(2026, 11, 1), age=15.0, method="saturated_paste"
 ) -> dict:
@@ -50,6 +62,11 @@ def _candidate(
         "evidence_ref": ref,
         "method_code": None if legacy else method,
         "age_days": age,
+        # v156 stores the sample's depth; the legacy table never recorded one.
+        "depth_from_cm": None if legacy else 0,
+        "depth_to_cm": None if legacy else 30,
+        "zone_id": None,
+        "sample_id": ref,
     }
 
 
@@ -81,10 +98,15 @@ def test_approved_v156_result_wins_and_cites_its_result_id(monkeypatch):
 
 
 def test_legacy_fallback_is_labelled(monkeypatch):
-    out = _latest(monkeypatch, [_candidate("soil_lab_tests:soil_abc", {"ece_ds_m": 4.4})])
+    rows = [_candidate("soil_lab_tests:soil_abc", {"ece_ds_m": 4.4, "ph": 7.4})]
+    out = _latest(monkeypatch, rows, analyte="ph")
     assert out["source"] == "legacy_soil_lab_tests", f"fallback must be labelled: {out}"
-    assert out["value"] == 4.4 and out["test_id"] == "soil_abc", out
+    assert out["value"] == 7.4 and out["test_id"] == "soil_abc", out
     assert out["result_id"] is None, "a legacy row has no v156 result_id"
+    # The legacy table never recorded a depth: its ECe is evidence, not the surface's salinity.
+    assert _latest(monkeypatch, rows) is None
+    found = _store().ece_evidence_from_candidates(rows)
+    assert (found["surface_status"], found["unplaced_ece"]["value"]) == ("unknown_depth", 4.4)
 
 
 def test_missing_lab_value_is_unavailable_not_zero(monkeypatch):
@@ -286,16 +308,17 @@ def test_published_only_keeps_a_published_legacy_ece_newer_than_a_v156_extract()
     store = _store()
     rows = _ec_candidates("approved")
     out = store.ece_evidence_from_candidates(rows, legacy_published_only=True)
-    assert out["ece"] is not None, f"the published legacy ECe is the newest accepted EC: {out}"
-    assert (out["ece"]["test_id"], out["ece"]["value"]) == ("soil_pub", 3.0), out
-    assert out["ece"]["legacy_status"] == "published", out
-    assert out["newer_other_extract"] is None, "the older 1:5 is not newer than the ECe"
+    found = out["unplaced_ece"]
+    assert (found["test_id"], found["value"]) == ("soil_pub", 3.0), out
+    assert found["legacy_status"] == "published", out
+    assert out["ece"] is None, "its depth is unknown: it is not the surface's salinity"
     # Negative control: the earlier reading (include_legacy=False) loses the published row
     # and lets the older 1:5 make the ECe unknown.
     old = store.ece_evidence_from_candidates(rows, include_legacy=False)
     assert old["ece"] is None and old["newer_other_extract"]["result_id"] == "rid-15", old
+    assert old["unplaced_ece"] is None, old
     # field_state's rule (all approved/published legacy rows) still takes the newest one.
-    assert store.ece_evidence_from_candidates(rows)["ece"]["value"] == 9.9, "default unchanged"
+    assert store.ece_evidence_from_candidates(rows)["unplaced_ece"]["value"] == 9.9
 
 
 def test_published_only_skips_a_legacy_row_without_a_status():
@@ -303,7 +326,9 @@ def test_published_only_skips_a_legacy_row_without_a_status():
     store = _store()
     rows = [{k: v for k, v in r.items() if k != "legacy_status"} for r in _ec_candidates(None)]
     out = store.ece_evidence_from_candidates(rows, legacy_published_only=True)
-    assert out["ece"] is None, f"an unlabelled legacy row must not be read as published: {out}"
+    assert out["unplaced_ece"] is None and out["ece"] is None, (
+        f"an unlabelled legacy row must not be read as published: {out}"
+    )
     assert out["newer_other_extract"]["result_id"] == "rid-15", out
 
 
@@ -327,13 +352,14 @@ def test_season_readiness_and_field_state_agree_on_a_published_legacy_ece(
         {"status": newest_legacy_status, "result": {"ec": 9.9}},
         {"status": "published", "result": {"ec": 3.0, "ph": 7.0}},
     ][0 if newest_legacy_status else 1 :]
-    soil = sw._accepted_soil(history, None, evidence["ece"], evidence["newer_other_extract"])
+    measured = evidence["ece"] or evidence["unplaced_ece"]
+    soil = sw._accepted_soil(history, None, measured, evidence["newer_other_extract"])
     assert soil.get("ec_ds_m") == 3.0, f"readiness must accept the published legacy ECe: {soil}"
     checks = {c["key"]: c["ok"] for c in sw._readiness({}, None, history, None, soil)["checks"]}
     assert checks["soil_ec"] is True, f"soil EC must not be reported missing: {checks}"
     if newest_legacy_status is None:
         field_state = asyncio.run(store.soil_ece_evidence(None, field_id="f1"))
-        assert field_state["ece"]["value"] == soil["ec_ds_m"], (
+        assert field_state["unplaced_ece"]["value"] == soil["ec_ds_m"], (
             f"readiness and field_state must read the same ECe: {field_state} vs {soil}"
         )
 
@@ -359,6 +385,8 @@ def test_include_legacy_false_skips_a_newer_legacy_candidate(monkeypatch):
         _candidate("soil_lab_tests:soil_new", {"ec": 1.0}, sampled_on=date(2026, 11, 10)),
         _candidate("soil_lab_results:rid-ece", {"ec_dsm": 9.0}),
     ]
+    # A legacy ECe of unknown depth hides no measured surface either way.
+    assert _latest(monkeypatch, ec_rows)["value"] == 9.0
     out = _latest(monkeypatch, ec_rows, include_legacy=False)
     assert (out["source"], out["value"]) == ("soil_lab_results", 9.0), out
 
@@ -377,12 +405,17 @@ def test_ece_evidence_keeps_the_prior_ece_behind_a_non_ece_extract():
     assert out["newer_other_extract"]["result_id"] == "r15", "the newest extract is labelled"
     assert out["newer_other_extract"]["extraction_method"] == "soil_water_1_5", out
     assert out["prior_ece"]["value"] == 12.0 and out["prior_ece"]["result_id"] == "rid-old", out
-    out = store.ece_evidence_from_candidates([rows[2]])
+    assert out["critical_ece"]["result_id"] == "rid-old", out
+    out = store.ece_evidence_from_candidates([rows[2]], today=date(2026, 12, 1))
     assert out["ece"]["value"] == 12.0 and out["prior_ece"] is None, out
     assert store.ece_evidence_from_candidates([]) == {
         "ece": None,
+        "surface_status": "missing",
         "newer_other_extract": None,
         "prior_ece": None,
+        "critical_ece": None,
+        "unplaced_ece": None,
+        "layers": [],
     }
 
 
@@ -394,9 +427,16 @@ def test_etc_dual_uses_the_field_state_ece_rule():
     from api.routers.etc_dual import _soil_ece_input
 
     prior = {"value_dsm": 12.0, "critical": True}
+    critical = {"value_dsm": 12.0, "current": False}
     other = {"value_dsm": 0.4, "extraction_method": "soil_water_1_5"}
     assert _soil_ece_input(
-        None, {"soil_ec": None, "soil_ec_other_extract": other, "soil_ec_prior_ece": prior}
+        None,
+        {
+            "soil_ec": None,
+            "soil_ec_other_extract": other,
+            "soil_ec_prior_ece": prior,
+            "soil_ec_critical": critical,
+        },
     ) == (
         0.0,
         "default_ece_unknown_newer_extract_not_ece",
@@ -410,9 +450,16 @@ def test_etc_dual_uses_the_field_state_ece_rule():
     assert _soil_ece_input(None, {}) == (0.0, "default", False)
     assert _soil_ece_input(3.0, {"soil_ec_prior_ece": prior}) == (3.0, "request", False)
     # The last ECe is past its age limit: unknown, and a critical one still asks a person.
-    for critical in (True, False):
-        old = {"soil_ec": None, "soil_ec_prior_ece": {"critical": critical}}
-        assert _soil_ece_input(None, old) == (0.0, "default_ece_unknown_last_ece_too_old", critical)
+    for told in (critical, None):
+        old = {"soil_ec": None, "soil_ec_prior_ece": prior, "soil_ec_critical": told}
+        unknown = (0.0, "default_ece_unknown_last_ece_too_old", told is not None)
+        assert _soil_ece_input(None, old) == unknown
+    # Only a deeper layer is measured: the surface is unknown, not low; and a surface that is
+    # known does not silence a critical layer below it.
+    deep = {"soil_ec": None, "soil_ec_layers": [critical], "soil_ec_critical": critical}
+    assert _soil_ece_input(None, deep) == (0.0, "default_ece_unknown_surface_not_measured", True)
+    low = {"soil_ec": 1.0, "soil_ec_source": "soil_lab_results", "soil_ec_critical": critical}
+    assert _soil_ece_input(None, low) == (1.0, "soil_lab_results", True)
 
 
 def test_sustainability_signals_read_v156_names_without_inventing_units():

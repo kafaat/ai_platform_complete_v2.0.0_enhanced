@@ -39,6 +39,8 @@ from core.season_phenology import (
     stage_kc_map,
 )
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 
 def kc_map_for_crop(crop: str | None) -> tuple[dict[str, float], bool]:
     """Kc لكلّ مرحلة (initial/development/mid/late) لمحصول ⇒ (الخريطة، هل المحصول مُعرّف).
@@ -339,7 +341,8 @@ def _leaching_plan(
     gross = (net + leaching) / float(irrigation_efficiency)
     note = (
         f"غسيل الأملاح: LR={lr * 100:.0f}% ⇒ غسل {leaching:.1f} مم فوق الصافي (ECw={water_ec})؛ "
-        f"الإجماليّ {gross:.1f} مم بكفاءة {float(irrigation_efficiency):g}."
+        f"الإجماليّ {gross:.1f} مم بكفاءة {float(irrigation_efficiency):g}. "
+        f"{LEACHING_CHECKS_AR}."
         if leaching > 0.0
         else ""
     )

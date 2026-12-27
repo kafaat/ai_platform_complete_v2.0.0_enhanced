@@ -14,9 +14,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from core.crop_intelligence.roots import build_root_state
+from core.salinity_policy import root_zone_ece
 
 from api.connection_lease import released
-from api.lab_store import latest_approved_soil_analyte
+from api.lab_store import soil_ece_evidence
 from api.soil_hydraulic_client import get_soil_hydraulic_profile
 
 SCHEMA_VERSION = "canonical_root_zone_profile.v1"
@@ -111,8 +112,12 @@ def build_canonical_root_zone_profile(
     soil_ec_ds_m: float | None = None,
     now: datetime | None = None,
     soil_ec_evidence: dict[str, Any] | None = None,
+    soil_ece_layers: list[dict[str, Any]] | None = None,
 ) -> CanonicalRootZoneProfile | dict[str, Any]:
-    """Build the canonical profile or return a fail-closed blocked payload."""
+    """Build the canonical profile or return a fail-closed blocked payload.
+
+    ``soil_ece_layers`` (``soil_ece_evidence``): the root zone's salinity is their depth-weighted
+    mean over this crop's current rooting depth, None while a part of it is not measured."""
     now = now or datetime.now(UTC)
     if not isinstance(soil_profile, dict) or not soil_profile.get("executable"):
         return {"status": "blocked", "reason": "soil_hydraulic_profile_not_executable"}
@@ -237,6 +242,9 @@ def build_canonical_root_zone_profile(
     if not measured_core:
         limitations.append("field capacity or wilting point includes pedotransfer evidence")
 
+    if soil_ece_layers:
+        soil_ec_evidence = root_zone_ece(soil_ece_layers, root_depth_cm)
+        soil_ec_ds_m = soil_ec_evidence["ece"]
     soil_ec = _number(soil_ec_ds_m)
     raw_mm = taw_mm * p
     # Root-zone-only refill cap. This is deliberately not named a final
@@ -403,17 +411,9 @@ async def resolve_canonical_root_zone_profile(
         soil_profile = await get_soil_hydraulic_profile(tenant_id=tenant_id, field_id=field_id)
     if soil_profile is None:
         return {"status": "blocked", "reason": "governed_soil_hydraulic_profile_missing"}
-    # W1-03: أحدث EC معتمَد من المخزن القانونيّ (soil_lab_results بـresult_id) أو القديم
-    # موسوماً — عبر lab_store. غيابه ⇒ None (لا صفر). JSONB نصّاً يُقرأ أيضاً (data-10).
-    ec_reading = await latest_approved_soil_analyte(
-        conn, field_id=field_id, analyte="ec_dsm", tenant_id=tenant_id
-    )
-    ec = ec_reading["value"] if ec_reading else None
-    ec_evidence = (
-        {k: ec_reading[k] for k in ("source", "evidence_ref", "result_id", "test_id")}
-        if ec_reading
-        else None
-    )
+    # W1-03: ECe المعتمَدة لكلّ عمق من المخزن القانونيّ (lab_store)، تُوزَن على عمق الجذور؛ غيابُ
+    # القياس لجزءٍ منه ⇒ None (لا صفر، ولا ملوحةُ السطح بدلها).
+    salinity = await soil_ece_evidence(conn, field_id=field_id, tenant_id=tenant_id)
     profile = build_canonical_root_zone_profile(
         tenant_id=tenant_id,
         field_id=field_id,
@@ -423,8 +423,7 @@ async def resolve_canonical_root_zone_profile(
         raw_fraction=raw_fraction,
         root_policy=dict(policy),
         soil_profile=soil_profile,
-        soil_ec_ds_m=ec,
-        soil_ec_evidence=ec_evidence,
+        soil_ece_layers=salinity["layers"],
     )
     if isinstance(profile, CanonicalRootZoneProfile):
         await persist_canonical_root_zone_profile(conn, profile)

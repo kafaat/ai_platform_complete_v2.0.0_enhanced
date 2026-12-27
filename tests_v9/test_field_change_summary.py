@@ -111,3 +111,10 @@ def test_an_image_raster_refused_is_not_compared() -> None:
     refused = _pt("2026-05-01", 0.10) | {"quality_gate_passed": False}
     out = summarize_field_change([*kept, refused], field_id="f1", tenant_id="t1", index="ndvi")
     assert out["to"]["date"] == "2026-04-01" and out["observations_used"] == 2
+
+
+def test_a_drone_image_is_not_compared_with_the_satellites() -> None:
+    kept = [_pt("2026-03-01", 0.40), _pt("2026-04-01", 0.52)]
+    drone = _pt("2026-05-01", 0.80) | {"quality_gate_passed": True, "drone_image": True}
+    out = summarize_field_change([*kept, drone], field_id="f1", tenant_id="t1", index="ndvi")
+    assert out["to"]["date"] == "2026-04-01" and out["observations_used"] == 2

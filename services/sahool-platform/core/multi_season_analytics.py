@@ -32,6 +32,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 
 class TrendDirection(str, Enum):
     IMPROVING = "improving"  # تحسّن إيجابي
@@ -197,7 +199,7 @@ def analyze_salinity_trend(
         reason = (
             f"⚠️ ملوحة متزايدة بـ{pct_per_year:.1f}%/سنة "
             f"(من {first_ec:.2f} إلى {last_ec:.2f} dS/m) — "
-            f"تحتاج برنامج غسيل"
+            f"ابحث عن السبب. {LEACHING_CHECKS_AR}"
         )
     elif pct_per_year < -5.0:
         direction = TrendDirection.IMPROVING

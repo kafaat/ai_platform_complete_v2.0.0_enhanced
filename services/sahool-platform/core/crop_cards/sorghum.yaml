@@ -115,3 +115,10 @@ phenology:
         source: "Vanderlip 1993 (KSU S-3) + KSU sorghum uptake pattern; grain-fill N tail and continuing P, approximate"
 
 # NO calibration block. NO yield. NO zone_factor. Those are districts/tenant OUTPUTS.
+
+# Published advisory interval, not a local prescription.
+establishment:
+  sowing_depth_mm: { min: 30, max: 40 }
+  source: "https://cdn.csu.edu.au/__data/assets/pdf_file/0020/4310651/Chapter8_PratleyStanton.pdf#page=22"
+  scope: "متوسّط أعماق البذر في كتاب أستراليّ (الجدول 8.8)؛ وإرشاد جامعة كنتاكي أضحل (19–32 مم) في التربة الرطبة، فيلزم رأيُ مختصّ."
+  calibration_status: reference_only

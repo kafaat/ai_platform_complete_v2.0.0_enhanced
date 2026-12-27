@@ -325,7 +325,7 @@
       "apis": [
         "ANY /api/field-forms/{path:path} @ services/sahool-platform/api/routers/service_proxy.py:350",
         "DELETE /api/v1/fields/{field_id} @ services/sahool-platform/api/routers/fields.py:1612",
-        "DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:668",
+        "DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:663",
         "GET / @ services/field-management-service/main.py:337",
         "GET /api/v1/admin/break-glass/{token}/fields @ services/sahool-platform/api/routers/break_glass.py:351",
         "GET /api/v1/agro/kc-timeseries/{field_id} @ services/sahool-platform/api/routers/kc_timeseries.py:143",
@@ -460,7 +460,7 @@
       },
       "evidence_truncated": {
         "apis": 269,
-        "tests": 195,
+        "tests": 196,
         "mobile_consumers": 49
       }
     },
@@ -491,7 +491,7 @@
         "GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:597",
         "GET /api/v1/fields/{field_id}/season-workspace @ services/sahool-platform/api/routers/season_workspace.py:335",
         "GET /api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:593",
-        "GET /api/v1/reports/season/{season_id}/summary @ services/sahool-platform/api/routers/reports.py:272",
+        "GET /api/v1/reports/season/{season_id}/summary @ services/sahool-platform/api/routers/reports.py:273",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events @ services/scout-ingest-service/media_api.py:612",
         "GET /internal/seasons @ services/scout-ingest-service/season_api.py:478",
         "GET /internal/seasons/{season_id}/detail @ services/scout-ingest-service/season_api.py:668",
@@ -522,6 +522,7 @@
         "mobile/sahool_app/lib/features/crop_season/data/crop_season_api.dart",
         "mobile/sahool_app/lib/features/crop_season/data/harvest_api.dart",
         "mobile/sahool_app/lib/features/crop_season/data/season_models.dart",
+        "mobile/sahool_app/lib/features/crop_season/data/sowing_depth_advisory.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/field_picker.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/harvest_screen.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/phenology_cards.dart",
@@ -531,6 +532,7 @@
         "mobile/sahool_app/lib/features/crop_season/presentation/season_state_screen.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/seasons_cubit.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/seasons_screen.dart",
+        "mobile/sahool_app/lib/features/crop_season/presentation/sowing_depth_card.dart",
         "mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
         "mobile/sahool_app/lib/features/fields/presentation/workspace/season_section.dart"
@@ -540,6 +542,7 @@
         "mobile/sahool_app/test/features/crop_season/harvest_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
+        "mobile/sahool_app/test/features/crop_season/sowing_depth_advisory_test.dart",
         "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "services/raster-service/test_eo_season.py",
         "services/sahool-platform/tests/test_farm_full_season_forensic.py",
@@ -559,8 +562,7 @@
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_season_stage_risk.py",
         "services/sahool-platform/tests/test_season_state_sources.py",
-        "services/sahool-platform/tests/test_season_state_weather_inputs.py",
-        "services/sahool-platform/tests/test_season_weather_contract.py"
+        "services/sahool-platform/tests/test_season_state_weather_inputs.py"
       ],
       "runtime": {
         "metrics": [],
@@ -592,7 +594,7 @@
           "path": "migrations/v207_historical_season_simulation_bridge.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=29, tests=25, ui=2, mobile=16. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=29, tests=25, ui=2, mobile=18. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -601,7 +603,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 32
+        "tests": 33
       }
     },
     {
@@ -650,6 +652,7 @@
         "mobile/sahool_app/lib/features/crop_season/data/crop_season_api.dart",
         "mobile/sahool_app/lib/features/crop_season/data/harvest_api.dart",
         "mobile/sahool_app/lib/features/crop_season/data/season_models.dart",
+        "mobile/sahool_app/lib/features/crop_season/data/sowing_depth_advisory.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/field_picker.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/harvest_screen.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/phenology_cards.dart",
@@ -658,13 +661,15 @@
         "mobile/sahool_app/lib/features/crop_season/presentation/season_form_screen.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/season_state_screen.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/seasons_cubit.dart",
-        "mobile/sahool_app/lib/features/crop_season/presentation/seasons_screen.dart"
+        "mobile/sahool_app/lib/features/crop_season/presentation/seasons_screen.dart",
+        "mobile/sahool_app/lib/features/crop_season/presentation/sowing_depth_card.dart"
       ],
       "tests": [
         "mobile/sahool_app/test/features/crop_season/crop_season_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/harvest_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
+        "mobile/sahool_app/test/features/crop_season/sowing_depth_advisory_test.dart",
         "services/decision-service/tests/test_wx10_6_crop_candidate_downstream_e2e.py",
         "services/sahool-platform/tests/test_advice_host_disease_unknown_crop_and_knowledge.py",
         "services/sahool-platform/tests/test_crop_cards.py",
@@ -684,8 +689,7 @@
         "services/sahool-platform/tests/test_crop_intelligence_phase4.py",
         "services/sahool-platform/tests/test_crop_intelligence_phase5.py",
         "services/sahool-platform/tests/test_crop_intelligence_spectral_state.py",
-        "services/sahool-platform/tests/test_crop_introduction.py",
-        "services/sahool-platform/tests/test_crop_market_gap.py"
+        "services/sahool-platform/tests/test_crop_introduction.py"
       ],
       "runtime": {
         "metrics": [],
@@ -727,7 +731,7 @@
           "path": "services/agriai-engine/pcse_data/wofost72_crop/potato.yaml"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=25, tests=25, ui=0, mobile=13. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=25, tests=25, ui=0, mobile=15. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -736,7 +740,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 33
+        "tests": 34
       }
     },
     {
@@ -1056,7 +1060,7 @@
         "services/field-management-service/main.py"
       ],
       "apis": [
-        "DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:668",
+        "DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:663",
         "GET /api/v1/decisions/{decision_id}/agronomic-evidence @ services/sahool-platform/api/routers/decision_review.py:88",
         "GET /api/v1/fields/{field_id}/boundary-graph @ services/sahool-platform/api/routers/boundaries.py:272",
         "GET /api/v1/fields/{field_id}/geometry/history @ services/sahool-platform/api/routers/fields.py:1448",
@@ -1069,9 +1073,9 @@
         "POST /api/v1/fields/{field_id}/boundary/clean @ services/sahool-platform/api/routers/boundaries.py:187",
         "POST /api/v1/fields/{field_id}/boundary/score @ services/sahool-platform/api/routers/boundaries.py:84",
         "POST /api/v1/fields/{field_id}/geometry/revert/{revision} @ services/sahool-platform/api/routers/fields.py:1495",
-        "POST /api/v1/gis/cloud-native/ai-boundary/plan @ services/sahool-platform/api/routers/gis_cloud_native.py:353",
-        "POST /api/v1/gis/cloud-native/locks @ services/sahool-platform/api/routers/gis_cloud_native.py:631",
-        "POST /api/v1/gis/cloud-native/phase6/boundaries/extract @ services/sahool-platform/api/routers/gis_cloud_native.py:712",
+        "POST /api/v1/gis/cloud-native/ai-boundary/plan @ services/sahool-platform/api/routers/gis_cloud_native.py:348",
+        "POST /api/v1/gis/cloud-native/locks @ services/sahool-platform/api/routers/gis_cloud_native.py:626",
+        "POST /api/v1/gis/cloud-native/phase6/boundaries/extract @ services/sahool-platform/api/routers/gis_cloud_native.py:707",
         "POST /api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:641",
         "POST /api/v1/learning/activation-requests/{activation_request_id}/review @ services/sahool-platform/api/routers/decision_review.py:685",
         "POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:553",
@@ -1216,8 +1220,8 @@
         "GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62",
         "GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29",
         "POST /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:87",
-        "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
-        "POST /api/v1/gis/cloud-native/phase6/profitability-map @ services/sahool-platform/api/routers/gis_cloud_native.py:771"
+        "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:745",
+        "POST /api/v1/gis/cloud-native/phase6/profitability-map @ services/sahool-platform/api/routers/gis_cloud_native.py:769"
       ],
       "ui_consumers": [
         "frontend/e2e/map-tools.spec.ts"
@@ -1441,6 +1445,7 @@
         "services/soil-service/test_soil_spatial_validation.py",
         "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
         "tests_v9/test_geospatial.py",
+        "tests_v9/test_sowing_depth_spatial_advisory.py",
         "tests_v9/test_spatial_e2e_smoke.py",
         "tests_v9/test_trial_spatial_identity.py",
         "tests_v9/test_trial_spatial_review_guards.py"
@@ -1477,7 +1482,7 @@
           "path": "services/raster-service/trial_zonal_outcomes.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=12, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=13, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -1502,14 +1507,14 @@
         "services/raster-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/gis/cloud-native/scene-processing-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:273",
-        "GET /api/v1/gis/cloud-native/scene-ranking @ services/sahool-platform/api/routers/gis_cloud_native.py:256",
-        "GET /api/v1/gis/cloud-native/stac @ services/sahool-platform/api/routers/gis_cloud_native.py:190",
-        "GET /api/v1/gis/cloud-native/stac/collections @ services/sahool-platform/api/routers/gis_cloud_native.py:211",
-        "GET /api/v1/gis/cloud-native/stac/collections/{collection_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:508",
-        "GET /api/v1/gis/cloud-native/stac/conformance @ services/sahool-platform/api/routers/gis_cloud_native.py:197",
-        "GET /api/v1/gis/cloud-native/stac/queryables @ services/sahool-platform/api/routers/gis_cloud_native.py:204",
-        "GET /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:487",
+        "GET /api/v1/gis/cloud-native/scene-processing-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:268",
+        "GET /api/v1/gis/cloud-native/scene-ranking @ services/sahool-platform/api/routers/gis_cloud_native.py:251",
+        "GET /api/v1/gis/cloud-native/stac @ services/sahool-platform/api/routers/gis_cloud_native.py:185",
+        "GET /api/v1/gis/cloud-native/stac/collections @ services/sahool-platform/api/routers/gis_cloud_native.py:206",
+        "GET /api/v1/gis/cloud-native/stac/collections/{collection_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:503",
+        "GET /api/v1/gis/cloud-native/stac/conformance @ services/sahool-platform/api/routers/gis_cloud_native.py:192",
+        "GET /api/v1/gis/cloud-native/stac/queryables @ services/sahool-platform/api/routers/gis_cloud_native.py:199",
+        "GET /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:482",
         "GET /v1/activation/satellite_cdse @ services/decision-service/main.py:2368",
         "GET /v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2384",
         "GET /v1/activation/satellite_cdse/source @ services/decision-service/main.py:2375",
@@ -1519,7 +1524,7 @@
         "GET /v1/imagery/best @ services/raster-service/routers/imagery_search.py:66",
         "GET /v1/stac @ services/raster-service/routers/stac.py:17",
         "GET /v1/stac/collections @ services/raster-service/routers/stac.py:25",
-        "POST /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:226",
+        "POST /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:221",
         "POST /v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2308",
         "POST /v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2321",
         "POST /v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2355",
@@ -1829,37 +1834,37 @@
         "services/raster-service/main.py"
       ],
       "apis": [
-        "DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:668",
-        "GET /api/v1/gis/cloud-native/mosaicjson @ services/sahool-platform/api/routers/gis_cloud_native.py:524",
-        "GET /api/v1/gis/cloud-native/ogc @ services/sahool-platform/api/routers/gis_cloud_native.py:306",
-        "GET /api/v1/gis/cloud-native/ogc/collections @ services/sahool-platform/api/routers/gis_cloud_native.py:320",
-        "GET /api/v1/gis/cloud-native/ogc/collections/fields/items @ services/sahool-platform/api/routers/gis_cloud_native.py:327",
-        "GET /api/v1/gis/cloud-native/ogc/conformance @ services/sahool-platform/api/routers/gis_cloud_native.py:313",
-        "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json @ services/sahool-platform/api/routers/gis_cloud_native.py:543",
-        "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png @ services/sahool-platform/api/routers/gis_cloud_native.py:561",
-        "GET /api/v1/gis/cloud-native/scene-processing-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:273",
-        "GET /api/v1/gis/cloud-native/scene-ranking @ services/sahool-platform/api/routers/gis_cloud_native.py:256",
-        "GET /api/v1/gis/cloud-native/stac @ services/sahool-platform/api/routers/gis_cloud_native.py:190",
-        "GET /api/v1/gis/cloud-native/stac/collections @ services/sahool-platform/api/routers/gis_cloud_native.py:211",
-        "GET /api/v1/gis/cloud-native/stac/collections/{collection_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:508",
-        "GET /api/v1/gis/cloud-native/stac/conformance @ services/sahool-platform/api/routers/gis_cloud_native.py:197",
-        "GET /api/v1/gis/cloud-native/stac/queryables @ services/sahool-platform/api/routers/gis_cloud_native.py:204",
-        "GET /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:487",
-        "GET /api/v1/gis/cloud-native/tile-cache-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:290",
-        "POST /api/v1/gis/cloud-native/ai-boundary/plan @ services/sahool-platform/api/routers/gis_cloud_native.py:353",
-        "POST /api/v1/gis/cloud-native/cog-registry @ services/sahool-platform/api/routers/gis_cloud_native.py:432",
-        "POST /api/v1/gis/cloud-native/editing-sessions @ services/sahool-platform/api/routers/gis_cloud_native.py:593",
-        "POST /api/v1/gis/cloud-native/editing-sessions/undo-redo @ services/sahool-platform/api/routers/gis_cloud_native.py:371",
-        "POST /api/v1/gis/cloud-native/geoparquet/export @ services/sahool-platform/api/routers/gis_cloud_native.py:686",
-        "POST /api/v1/gis/cloud-native/locks @ services/sahool-platform/api/routers/gis_cloud_native.py:631",
-        "POST /api/v1/gis/cloud-native/management-zones/summary @ services/sahool-platform/api/routers/gis_cloud_native.py:363",
-        "POST /api/v1/gis/cloud-native/phase6/boundaries/extract @ services/sahool-platform/api/routers/gis_cloud_native.py:712",
-        "POST /api/v1/gis/cloud-native/phase6/digital-twin/snapshot @ services/sahool-platform/api/routers/gis_cloud_native.py:787",
-        "POST /api/v1/gis/cloud-native/phase6/management-zones/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:731",
-        "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
-        "POST /api/v1/gis/cloud-native/phase6/profitability-map @ services/sahool-platform/api/routers/gis_cloud_native.py:771",
-        "POST /api/v1/gis/cloud-native/phase6/yield-stability @ services/sahool-platform/api/routers/gis_cloud_native.py:763",
-        "POST /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:226"
+        "DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:663",
+        "GET /api/v1/gis/cloud-native/mosaicjson @ services/sahool-platform/api/routers/gis_cloud_native.py:519",
+        "GET /api/v1/gis/cloud-native/ogc @ services/sahool-platform/api/routers/gis_cloud_native.py:301",
+        "GET /api/v1/gis/cloud-native/ogc/collections @ services/sahool-platform/api/routers/gis_cloud_native.py:315",
+        "GET /api/v1/gis/cloud-native/ogc/collections/fields/items @ services/sahool-platform/api/routers/gis_cloud_native.py:322",
+        "GET /api/v1/gis/cloud-native/ogc/conformance @ services/sahool-platform/api/routers/gis_cloud_native.py:308",
+        "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json @ services/sahool-platform/api/routers/gis_cloud_native.py:538",
+        "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png @ services/sahool-platform/api/routers/gis_cloud_native.py:556",
+        "GET /api/v1/gis/cloud-native/scene-processing-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:268",
+        "GET /api/v1/gis/cloud-native/scene-ranking @ services/sahool-platform/api/routers/gis_cloud_native.py:251",
+        "GET /api/v1/gis/cloud-native/stac @ services/sahool-platform/api/routers/gis_cloud_native.py:185",
+        "GET /api/v1/gis/cloud-native/stac/collections @ services/sahool-platform/api/routers/gis_cloud_native.py:206",
+        "GET /api/v1/gis/cloud-native/stac/collections/{collection_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:503",
+        "GET /api/v1/gis/cloud-native/stac/conformance @ services/sahool-platform/api/routers/gis_cloud_native.py:192",
+        "GET /api/v1/gis/cloud-native/stac/queryables @ services/sahool-platform/api/routers/gis_cloud_native.py:199",
+        "GET /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:482",
+        "GET /api/v1/gis/cloud-native/tile-cache-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:285",
+        "POST /api/v1/gis/cloud-native/ai-boundary/plan @ services/sahool-platform/api/routers/gis_cloud_native.py:348",
+        "POST /api/v1/gis/cloud-native/cog-registry @ services/sahool-platform/api/routers/gis_cloud_native.py:427",
+        "POST /api/v1/gis/cloud-native/editing-sessions @ services/sahool-platform/api/routers/gis_cloud_native.py:588",
+        "POST /api/v1/gis/cloud-native/editing-sessions/undo-redo @ services/sahool-platform/api/routers/gis_cloud_native.py:366",
+        "POST /api/v1/gis/cloud-native/geoparquet/export @ services/sahool-platform/api/routers/gis_cloud_native.py:681",
+        "POST /api/v1/gis/cloud-native/locks @ services/sahool-platform/api/routers/gis_cloud_native.py:626",
+        "POST /api/v1/gis/cloud-native/management-zones/summary @ services/sahool-platform/api/routers/gis_cloud_native.py:358",
+        "POST /api/v1/gis/cloud-native/phase6/boundaries/extract @ services/sahool-platform/api/routers/gis_cloud_native.py:707",
+        "POST /api/v1/gis/cloud-native/phase6/digital-twin/snapshot @ services/sahool-platform/api/routers/gis_cloud_native.py:785",
+        "POST /api/v1/gis/cloud-native/phase6/management-zones/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:726",
+        "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:745",
+        "POST /api/v1/gis/cloud-native/phase6/profitability-map @ services/sahool-platform/api/routers/gis_cloud_native.py:769",
+        "POST /api/v1/gis/cloud-native/phase6/yield-stability @ services/sahool-platform/api/routers/gis_cloud_native.py:761",
+        "POST /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:221"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -2186,9 +2191,9 @@
       ],
       "apis": [
         "GET /api/raster/{path:path} @ services/sahool-platform/api/routers/compat_gateway.py:157",
-        "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json @ services/sahool-platform/api/routers/gis_cloud_native.py:543",
-        "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png @ services/sahool-platform/api/routers/gis_cloud_native.py:561",
-        "GET /api/v1/gis/cloud-native/tile-cache-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:290",
+        "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json @ services/sahool-platform/api/routers/gis_cloud_native.py:538",
+        "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png @ services/sahool-platform/api/routers/gis_cloud_native.py:556",
+        "GET /api/v1/gis/cloud-native/tile-cache-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:285",
         "GET /api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2236",
         "GET /api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2107",
         "GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2121",
@@ -2305,7 +2310,7 @@
       },
       "evidence_truncated": {
         "apis": 71,
-        "tests": 226
+        "tests": 227
       }
     },
     {
@@ -2931,7 +2936,7 @@
         "GET /v1/fields/{field_id}/soil/sampling-plan @ services/raster-service/routers/soil_tiles.py:177",
         "GET /v1/fields/{field_id}/soil/sampling-plans/current @ services/soil-service/routers/p1_products.py:158",
         "GET /v1/fields/{field_id}/soil/sampling-zones.geojson @ services/raster-service/routers/soil_tiles.py:150",
-        "POST /api/v1/fields/{field_id}/zone-sampling-plan @ services/sahool-platform/api/routers/productivity.py:86",
+        "POST /api/v1/fields/{field_id}/zone-sampling-plan @ services/sahool-platform/api/routers/productivity.py:90",
         "POST /api/v1/lab/samples @ services/sahool-platform/api/routers/soil_sampling.py:332",
         "POST /api/v1/lab/samples/{sample_id}/transition @ services/sahool-platform/api/routers/soil_sampling.py:620",
         "POST /api/v1/lab/soil-results @ services/sahool-platform/api/routers/soil_sampling.py:411",
@@ -3402,10 +3407,10 @@
         "GET /api/v1/recommendations/engines @ services/sahool-platform/api/routers/recommendations.py:394",
         "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:754",
         "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2360",
-        "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:208",
+        "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:209",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:734",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:451",
-        "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:113",
+        "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:114",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:553",
         "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2670",
         "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380",
@@ -3743,14 +3748,18 @@
         "POST /v1/salinity/classify @ services/raster-service/routers/analysis.py:189",
         "POST /v1/sar/rvi @ services/raster-service/routers/analysis.py:127"
       ],
-      "ui_consumers": [],
+      "ui_consumers": [
+        "frontend/src/components/decision/DecisionDeepPanel.salinity.test.tsx"
+      ],
       "mobile_consumers": [],
       "tests": [
         "services/raster-service/test_sar_rvi_units.py",
         "services/raster-service/test_sar_tillage_change_evidence.py",
         "services/sahool-platform/tests/test_fao56_dual_kc_salinity_validation.py",
         "services/sahool-platform/tests/test_h5_salinity_ecw_binding.py",
+        "services/sahool-platform/tests/test_salinity_by_depth.py",
         "services/sahool-platform/tests/test_salinity_capability_contract.py",
+        "services/sahool-platform/tests/test_salinity_told_honestly.py",
         "services/soil-service/test_soil_salinity_screening.py",
         "tests_v9/test_canonical_salinity.py",
         "tests_v9/test_canonical_salinity_contract_truth.py",
@@ -3817,7 +3826,7 @@
           "path": "services/raster-service/sar_tillage_evidence.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=7, tests=14, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=7, tests=16, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3900,9 +3909,9 @@
         "services/vegetation-analysis-service/main.py"
       ],
       "apis": [
-        "POST /api/v1/fields/{field_id}/productivity-zones @ services/sahool-platform/api/routers/productivity.py:67",
-        "POST /api/v1/gis/cloud-native/management-zones/summary @ services/sahool-platform/api/routers/gis_cloud_native.py:363",
-        "POST /api/v1/gis/cloud-native/phase6/management-zones/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:731"
+        "POST /api/v1/fields/{field_id}/productivity-zones @ services/sahool-platform/api/routers/productivity.py:71",
+        "POST /api/v1/gis/cloud-native/management-zones/summary @ services/sahool-platform/api/routers/gis_cloud_native.py:358",
+        "POST /api/v1/gis/cloud-native/phase6/management-zones/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:726"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -3972,7 +3981,7 @@
       "apis": [
         "GET /api/v1/fields/{field_id}/prescriptions/{prescription_id}/export @ services/sahool-platform/api/routers/prescriptions.py:378",
         "POST /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:216",
-        "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
+        "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:745",
         "POST /v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1069",
         "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:406"
       ],
@@ -5052,7 +5061,7 @@
         "POST /v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:2147",
         "POST /v1/evidence/field-counts @ services/decision-service/main.py:1538",
         "POST /v1/evidence/vegetation-snapshots @ services/decision-service/main.py:716",
-        "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:155",
+        "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:168",
         "POST /v1/learning/reconcile-evidence @ services/decision-service/main.py:3534"
       ],
       "ui_consumers": [
@@ -5427,15 +5436,15 @@
         "services/decision-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/decision/dispatch/decisions @ services/sahool-platform/api/routers/decision_dispatch.py:489",
-        "GET /api/v1/decision/dispatch/queue @ services/sahool-platform/api/routers/decision_dispatch.py:524",
-        "GET /api/v1/decision/ledger @ services/sahool-platform/api/routers/decision_dispatch.py:683",
+        "GET /api/v1/decision/dispatch/decisions @ services/sahool-platform/api/routers/decision_dispatch.py:493",
+        "GET /api/v1/decision/dispatch/queue @ services/sahool-platform/api/routers/decision_dispatch.py:528",
+        "GET /api/v1/decision/ledger @ services/sahool-platform/api/routers/decision_dispatch.py:687",
         "GET /v1/dispatch/decisions @ services/decision-service/main.py:1293",
-        "POST /api/v1/decision/dispatch/consume @ services/sahool-platform/api/routers/decision_dispatch.py:436",
-        "POST /api/v1/decision/dispatch/evaluate @ services/sahool-platform/api/routers/decision_dispatch.py:227",
-        "POST /api/v1/decision/dispatch/execute @ services/sahool-platform/api/routers/decision_dispatch.py:275",
-        "POST /api/v1/decision/ledger @ services/sahool-platform/api/routers/decision_dispatch.py:585",
-        "POST /api/v1/decision/unified @ services/sahool-platform/api/routers/decision_dispatch.py:154",
+        "POST /api/v1/decision/dispatch/consume @ services/sahool-platform/api/routers/decision_dispatch.py:440",
+        "POST /api/v1/decision/dispatch/evaluate @ services/sahool-platform/api/routers/decision_dispatch.py:229",
+        "POST /api/v1/decision/dispatch/execute @ services/sahool-platform/api/routers/decision_dispatch.py:278",
+        "POST /api/v1/decision/ledger @ services/sahool-platform/api/routers/decision_dispatch.py:589",
+        "POST /api/v1/decision/unified @ services/sahool-platform/api/routers/decision_dispatch.py:155",
         "POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/sahool-platform/api/routers/decision_review.py:337",
         "POST /api/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/sahool-platform/api/routers/decision_review.py:290",
         "POST /v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end @ services/decision-service/main.py:1883",
@@ -5580,7 +5589,7 @@
         "services/decision-service/main.py"
       ],
       "apis": [
-        "POST /api/v1/decision/ledger @ services/sahool-platform/api/routers/decision_dispatch.py:585",
+        "POST /api/v1/decision/ledger @ services/sahool-platform/api/routers/decision_dispatch.py:589",
         "POST /api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:399",
         "POST /api/v1/outcome/measure @ services/sahool-platform/api/routers/outcome.py:73",
         "POST /api/v1/outcome/record @ services/sahool-platform/api/routers/decision_record.py:467",

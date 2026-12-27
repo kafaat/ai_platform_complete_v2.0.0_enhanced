@@ -58,6 +58,7 @@ platform,soil-service,shared-contract,services/sahool-platform/api/irrigation_en
 platform,soil-service,shared-contract,services/sahool-platform/api/irrigation_recommendation_policy.py
 platform,soil-service,shared-contract,services/sahool-platform/api/irrigation_state_guard.py
 platform,soil-service,shared-contract,services/sahool-platform/api/routers/weather.py
+platform,soil-service,shared-contract,services/sahool-platform/api/seed_and_practices.py
 platform,soil-service,shared-contract,services/sahool-platform/api/soil_telemetry.py
 platform,soil-service,shared-contract,services/sahool-platform/api/unified_decision.py
 platform,soil-service,shared-contract,services/sahool-platform/api/water_twin_seed.py

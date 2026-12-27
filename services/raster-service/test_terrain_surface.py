@@ -386,17 +386,22 @@ def test_heights_declared_in_feet_are_refused(tmp_path, slope, which, where):
     assert result["reason"]
 
 
-def test_the_bands_scale_and_offset_are_applied(tmp_path, slope):
+@pytest.mark.parametrize("scale", [0.1, 1.0])  # 1.0: an offset alone moves the heights too
+def test_the_bands_scale_and_offset_are_applied(tmp_path, slope, scale):
     path, ring = model(tmp_path / "d.tif", slope, unit="metre")
     plain, whole = ask(path, ring), ta.compute_slope_aspect(path)
     with rasterio.open(path, "r+") as ds:
-        ds.scales, ds.offsets = (0.1,), (1000.0,)
+        ds.scales, ds.offsets = (scale,), (1000.0,)
     result = ask(path, ring)
     for key in ("min", "max", "mean"):
-        want = plain["elevation_m"][key] * 0.1 + 1000
+        want = plain["elevation_m"][key] * scale + 1000
         assert result["elevation_m"][key] == pytest.approx(want, abs=1e-3)
     assert result["surface"]["rows_m"][10][10] > 1000
-    assert ta.compute_slope_aspect(path)["slope_deg"]["mean"] < whole["slope_deg"]["mean"] / 5
+    moved = ta.compute_slope_aspect(path)["slope_deg"]["mean"]
+    if scale == 1.0:
+        assert moved == pytest.approx(whole["slope_deg"]["mean"], abs=1e-3)
+    else:
+        assert moved < whole["slope_deg"]["mean"] / 5
 
 
 @pytest.mark.parametrize(

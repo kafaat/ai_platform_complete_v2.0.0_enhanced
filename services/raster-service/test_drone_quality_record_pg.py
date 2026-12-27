@@ -283,11 +283,12 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)
     monkeypatch.setenv("DATABASE_URL", DSN)
     import main
-    from routers import observability, storage
+    from routers import analysis, observability, storage
 
     # Both copied the token when they were first imported, which another file may have done.
     monkeypatch.setattr(main, "AGENT_TOKEN", SERVICE)
     monkeypatch.setattr(observability, "AGENT_TOKEN", SERVICE)
+    monkeypatch.setattr(analysis, "AGENT_TOKEN", SERVICE)
     monkeypatch.setattr(main, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(storage, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(raster_settings, "UPLOAD_DIR", str(tmp_path))
@@ -441,6 +442,19 @@ def test_a_record_speaks_for_its_own_image_only(farm, client, tmp_path):
 def test_a_record_does_not_follow_the_image_to_another_boundary_or_flight(farm, change):
     farm.accepted_image()
     farm.sql(f"UPDATE raster_assets SET {change} WHERE field_id=$1", farm.field)
+    _reason(farm, "drone_quality_record_of_another_image")
+
+
+def test_an_outline_known_to_neither_side_is_no_match(farm):
+    """The table does not ask for the outline's digest, so only the reader can notice that image
+    and inspection both lack it. Two unknowns are not the same field."""
+    farm.image()
+    farm.sql("UPDATE raster_assets SET field_geometry_hash=NULL WHERE field_id=$1", farm.field)
+    made = farm.record()
+    assert made.status_code == 201, made.text
+    assert farm.review(made.json()["record_id"]).status_code == 201
+    held = "SELECT count(*) FROM drone_quality_events WHERE field_id=$1 AND record_event='recorded'"
+    assert farm.sql(held + " AND field_geometry_hash IS NULL", farm.field) == 1
     _reason(farm, "drone_quality_record_of_another_image")
 
 
@@ -1039,6 +1053,75 @@ def test_a_drone_upload_does_not_pass_for_a_satellite_image(farm, how):
     _reason(farm, "drone_quality_record_missing")
 
 
+def test_an_accepted_drone_image_is_shown_and_no_change_is_inferred_through_it(farm):
+    """ADR-0061: its camera gives other figures than a satellite's for the same crop."""
+    farm.accepted_image()
+    first_of_month = datetime.fromisoformat(DAY).date().replace(day=1)
+    old, new = (str(first_of_month - timedelta(days=d)) for d in (40, 10))  # two other months
+    for captured in (old, new):
+        scene = _received(farm, "raster", farm.mosaic(clear=True))
+        job = farm.process(f"file://{scene}", scene=f"S2 {captured}", day=captured, **SCENE)
+        assert job["status"] == "completed", job
+
+    def series(*days, **more):
+        answer = farm.client.get(
+            f"/v1/fields/{farm.field}/timeseries",
+            headers=farm.service,
+            params={"index": "ndvi", "dates": ",".join(days)} | more,
+        )
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    def change(a, b):
+        answer = farm.client.post(
+            f"/v1/fields/{farm.field}/change",
+            headers=farm.service,
+            json={"index": "ndvi", "date_a": a, "date_b": b, "grid": 16},
+        )
+        return answer.json().get("reason_codes") or []
+
+    whole = series(old, new, DAY, validated_ndvi=True)
+    shown = {p["datetime"]: p.get("drone_image", False) for p in whole["points"]}
+    assert shown == {old: False, new: False, DAY: True}
+    months = [m["month"] for m in whole["monthly_composite"]]
+    assert months == [old[:7], new[:7]] and whole["trend"]["points"] == 2
+
+    masked = series(old, new, DAY, common_mask=True)
+    told = {s["datetime"]: s["reason"] for s in masked["common_mask"]["scenes"]}
+    assert told == {old: None, new: None, DAY: "drone_image"}
+    pair = series(new, DAY, common_mask=True)
+    assert pair["common_mask"]["status"] != "ok" and pair["trend"].get("slope") is None
+
+    camera = "change_grid_different_cameras"
+    assert camera in change(new, DAY) and camera in change(DAY, old)
+    assert camera not in change(old, new) and camera not in change(DAY, DAY)
+
+    def grid(day):
+        answer = farm.client.get(
+            f"/v1/fields/{farm.field}/indicator-grid",
+            headers=farm.service,
+            params={"index": "ndvi", "date": day, "grid": 16},
+        )
+        return answer.json()
+
+    def detect(before, after):
+        # As the remote-sensing skill tells its caller to: two grids and the identity of each.
+        sides = {"before": grid(before), "after": grid(after)}
+        body = {"field_id": farm.field, "index": "ndvi"}
+        for name, day in (("before", before), ("after", after)):
+            body[f"date_{name}"] = day
+            body[f"grid_{name}"] = sides[name]["grid"]
+            body[f"grid_{name}_identity"] = sides[name]["grid_identity"]
+        return farm.client.post("/v1/change/detect", headers=farm.service, json=body)
+
+    assert grid(DAY)["grid_identity"]["camera"] == "drone"
+    assert "camera" not in grid(new)["grid_identity"]
+    refused = detect(new, DAY)
+    assert refused.status_code == 422 and camera in refused.text
+    alike = detect(old, new)
+    assert alike.status_code == 200 and "camera" not in alike.json()["grid_identity"], alike.text
+
+
 def test_several_indices_at_once_do_not_get_a_drone_upload_past_the_rule(farm):
     path = _received(farm, "drone", farm.mosaic(clear=True))
     answer = farm.client.post(
@@ -1471,6 +1554,11 @@ def test_a_field_that_is_not_the_tenants_takes_no_event(farm):
         farm.record(product_sha256=digest),
         farm.review(record),
         farm.follow(record, "withdrawal"),
+        farm.client.get(
+            f"/v1/fields/{farm.field}/drone-quality-records",
+            params={"index": "ndvi", "capture_date": DAY, "scene_id": "flight-1"},
+            headers=farm.person("inspector"),
+        ),
     ):
         assert (answer.status_code, answer.json()["detail"]) == (404, "field_not_found")
 
@@ -1520,6 +1608,28 @@ def test_not_being_able_to_look_is_not_an_absent_record(farm, monkeypatch):
         params={"index": "ndvi", "validated_ndvi": True, "latest": 1},
     )
     assert checked.status_code == 503
+
+
+def test_a_right_the_service_lacks_is_not_the_persons_refusal(farm, monkeypatch):
+    """PostgreSQL says "permission denied" with the code the table's own refusals use. That is an
+    installation that is not finished: 503 without the database's words, never "you may not"."""
+    needs = "FROM drone_quality_events r"
+    assert needs in drone_quality_records._EVENTS
+    barred = "FROM (SELECT * FROM drone_quality_events WHERE EXISTS (SELECT 1 FROM pg_authid)) r"
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        farm.sql("SELECT count(*) FROM pg_authid")
+    monkeypatch.setattr(
+        drone_quality_records, "_EVENTS", drone_quality_records._EVENTS.replace(needs, barred)
+    )
+    answer = farm.client.get(
+        f"/v1/fields/{farm.field}/drone-quality-records",
+        params={"index": "ndvi", "capture_date": DAY, "scene_id": "flight-1"},
+        headers=farm.person("inspector"),
+    )
+    assert (answer.status_code, answer.json()) == (
+        503,
+        {"detail": "drone_quality_store_unavailable"},
+    )
 
 
 def test_a_failed_look_takes_no_answer_from_the_satellite_fields(farm, monkeypatch):

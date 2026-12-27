@@ -396,6 +396,8 @@ class ChangeGridIdentity(BaseModel):
     geometry_revision: int = Field(ge=0)
     rows: int = Field(ge=1, le=256)
     cols: int = Field(ge=1, le=256)
+    #: Said of a drone's grid alone: its figures are not a satellite's for the same crop (ADR-0061).
+    camera: Literal["drone"] | None = None
 
 
 class ChangeComparisonEvidence(BaseModel):
@@ -469,6 +471,8 @@ def change_grid_alignment_error(
     (CRS + affine + geometry_revision + rows/cols) متطابقة حرفيّاً، affine غير منفرد،
     والأبعاد الفعليّة تطابق المُعلَنة. لا إعادة إسقاط/اعتيان صامتة — يُرفض عدم التطابق.
     """
+    if before.camera != after.camera:
+        return "change_grid_different_cameras"
     if before != after:
         return "change_grid_spatial_identity_mismatch"
     a, b, _, d, e, _ = before.transform

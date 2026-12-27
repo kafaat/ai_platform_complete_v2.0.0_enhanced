@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 from datetime import UTC
 from enum import Enum
 
+from shared.agronomy.crop_salinity import ECE_METHODS
+
 logger = logging.getLogger(__name__)
 
 
@@ -123,7 +125,7 @@ class Prescription:
 # Soil-N forms that are plant-available and may be deducted from an N rate.
 AVAILABLE_SOIL_N_FORMS = frozenset({"nitrate_n", "mineral_n"})
 # EC extraction methods the salinity thresholds here are written for (ECe).
-SOIL_ECE_METHODS = frozenset({"saturated_paste"})
+SOIL_ECE_METHODS = ECE_METHODS
 
 CROP_BASE_NITROGEN = {
     "wheat": {"low": 80, "medium": 120, "high": 150},

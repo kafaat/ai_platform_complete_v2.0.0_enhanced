@@ -27,7 +27,7 @@ def core_on_path():
     pytest.importorskip("fastapi")
 
 
-def _ec_row(ref, value, *, sampled_on=None, method="saturated_paste"):
+def _ec_row(ref, value, *, sampled_on=None, method="saturated_paste", depth=(0, 30), zone=None):
     """One ``soil_analyte_candidates(analyte='ec_dsm')`` row, as lab_store returns it."""
     legacy = ref.startswith("soil_lab_tests:")
     return {
@@ -37,14 +37,18 @@ def _ec_row(ref, value, *, sampled_on=None, method="saturated_paste"):
         "evidence_ref": ref,
         "method_code": None if legacy else method,
         "age_days": 0.0,
+        "depth_from_cm": None if legacy else depth[0],
+        "depth_to_cm": None if legacy else depth[1],
+        "zone_id": zone,
+        "sample_id": ref,
     }
 
 
 @pytest.fixture(autouse=True)
 def ec_candidates(monkeypatch):
     """W1-03: the ECe is read per analyte (lab_store.soil_ece_evidence over
-    soil_analyte_candidates). That reader is stubbed at function level: by default the legacy
-    row of _Conn (its ``ec``); a test sets ``ec_candidates["rows"]`` for v156 evidence."""
+    soil_analyte_candidates). That reader is stubbed at function level: by default a surface
+    sample of _Conn (its ``ec``); a test sets ``ec_candidates["rows"]`` for v156 evidence."""
     if CORE not in sys.path:
         sys.path.insert(0, CORE)
     import api.lab_store as store
@@ -55,7 +59,7 @@ def ec_candidates(monkeypatch):
         if "rows" in override:
             return override["rows"]
         ec = getattr(conn, "_ec", None)
-        return [] if ec is None else [_ec_row("soil_lab_tests:soil_t1", ec)]
+        return [] if ec is None else [_ec_row("soil_lab_results:rid-conn", ec)]
 
     monkeypatch.setattr(store, "soil_analyte_candidates", candidates)
     return override
@@ -454,35 +458,56 @@ async def test_approved_v156_ec_alone_escalates_salinity(core_on_path, monkeypat
         "ec_other_extract": None,
         "ec_prior_ece": None,
         "ece_unknown_prior_critical": False,
+        "surface_status": "complete",
+        "critical_ece": None,
+        "ece_layers": [
+            {
+                "value_dsm": 10.0,
+                "depth_from_cm": 0.0,
+                "depth_to_cm": 30.0,
+                "zone_id": None,
+                "sampled_on": date.today().isoformat(),
+                "current": True,
+                "source": "soil_lab_results",
+                "evidence_ref": "soil_lab_results:rid-ec",
+            }
+        ],
         "sampled_on_source": "sampled_on",
     }, st["soil_lab"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("result", "expected_ec"),
+    ("result", "measured"),
     [
         ('{"ec": 4.2}', 4.2),
         ({"ec_ds_m": 3.1}, 3.1),
+        ({"ec": 12.0}, 12.0),
         ({"ph": 7}, None),
         (None, None),
         ("{bad json", None),
     ],
 )
-async def test_legacy_fallback_is_labelled_in_field_state(
-    core_on_path, ec_candidates, result, expected_ec
+async def test_a_legacy_ece_of_unknown_depth_is_evidence_not_the_surface(
+    core_on_path, ec_candidates, result, measured
 ):
+    """The legacy table never recorded a depth; none is invented (owner, 2026-12-26)."""
     from api.field_state_projection import recompute_field_state
 
     row = _ec_row("soil_lab_tests:soil_t1", None)
     ec_candidates["rows"] = [{**row, "result": result}] if result is not None else []
     st = (await recompute_field_state(_Conn(ndvi_mean=0.7, ec=None), "fld_1"))["state"]
-    assert st["soil_lab"]["source"] == "legacy_soil_lab_tests", st["soil_lab"]
-    assert st["soil_lab"]["ec_dsm"] == expected_ec
-    assert st["soil_lab"]["ec_source"] == (
-        "legacy_soil_lab_tests" if expected_ec is not None else None
-    )
-    assert st["soil_lab"]["ec_result_id"] is None, "a legacy row has no v156 result_id"
+    soil = st["soil_lab"]
+    assert soil["source"] == "legacy_soil_lab_tests", soil
+    assert (soil["ec_dsm"], soil["ec_source"], soil["ec_result_id"]) == (None, None, None), soil
+    assert [x["value_dsm"] for x in soil["ece_layers"]] == ([] if measured is None else [measured])
+    assert soil["surface_status"] == ("missing" if measured is None else "unknown_depth")
+    assert "salinity_class" not in st["agronomic"]["operational_truths"]
+    alerts = _derive_alerts(st)
+    assert ("salinity_evidence_incomplete" in alerts) is (measured is not None), alerts
+    # A critical one is heard all the same, and asks a person.
+    assert ("salinity_critical" in alerts) is (measured == 12.0), alerts
+    assert st["execution_mode"] == ("human_review" if measured == 12.0 else "auto")
 
 
 @pytest.mark.asyncio
@@ -504,6 +529,9 @@ async def test_no_lab_analysis_is_unavailable_not_zero(core_on_path, monkeypatch
         "ec_other_extract": None,
         "ec_prior_ece": None,
         "ece_unknown_prior_critical": False,
+        "surface_status": "missing",
+        "critical_ece": None,
+        "ece_layers": [],
         "sampled_on_source": None,
     }, st["soil_lab"]
     assert st["agronomic"]["operational_truths"].get("salinity_class") != "critical", (
@@ -521,7 +549,7 @@ async def test_non_ece_ec_is_labelled_and_kept_out_of_salinity(
 
     ec_candidates["rows"] = [
         _ec_row("soil_lab_results:r15", 2.0, method="soil_water_1_5"),
-        _ec_row("soil_lab_tests:soil_t1", 1.0, sampled_on=date(2026, 1, 1)),
+        _ec_row("soil_lab_tests:soil_t1", 1.0, sampled_on=date.today() - timedelta(days=200)),
     ]
     other = {
         "value_dsm": 2.0,
@@ -614,7 +642,9 @@ async def test_newer_non_ece_ec_over_critical_prior_ece_still_escalates(
 
     ec_candidates["rows"] = [
         _ec_row("soil_lab_results:r15", 0.4, method="soil_water_1_5"),
-        _ec_row("soil_lab_results:rid-old-ece", 12.0, sampled_on=date(2026, 1, 1)),
+        _ec_row(
+            "soil_lab_results:rid-old-ece", 12.0, sampled_on=date.today() - timedelta(days=200)
+        ),
     ]
     _ph_only_newest_analysis(monkeypatch)
     st = (await recompute_field_state(_Conn(ndvi_mean=0.7, ec=None), "fld_1"))["state"]
@@ -625,7 +655,7 @@ async def test_newer_non_ece_ec_over_critical_prior_ece_still_escalates(
     assert soil["ec_prior_ece"]["critical"] is True, soil
     assert soil["ece_unknown_prior_critical"] is True, soil
     assert st["execution_mode"] == "human_review", "a critical prior ECe must not fail open"
-    assert any("ECe" in r for r in st["reasons_ar"]), st["reasons_ar"]
+    assert any("ملوحة حرجة (12 dS/m)" in r for r in st["reasons_ar"]), st["reasons_ar"]
     assert "salinity_critical" in _derive_alerts(st)
 
 
@@ -670,7 +700,7 @@ async def test_newer_non_ece_ec_over_low_prior_ece_does_not_escalate(
 
     ec_candidates["rows"] = [
         _ec_row("soil_lab_results:r15", 0.4, method="soil_water_1_5"),
-        _ec_row("soil_lab_results:rid-old-ece", 1.0, sampled_on=date(2026, 1, 1)),
+        _ec_row("soil_lab_results:rid-old-ece", 1.0, sampled_on=date.today() - timedelta(days=200)),
     ]
     _ph_only_newest_analysis(monkeypatch)
     st = (await recompute_field_state(_Conn(ndvi_mean=0.7, ec=None), "fld_1"))["state"]

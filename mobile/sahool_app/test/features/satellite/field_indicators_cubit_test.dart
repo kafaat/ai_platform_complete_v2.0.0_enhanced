@@ -50,6 +50,23 @@ void main() {
     expect(s.latest?.mean, 0.62);
   });
 
+  test('صورة درون معتمَدة لا يصلها خطّ بصور القمر، ويُقال إنّها خارج الرسم', () {
+    final s = IndexSeries.fromJson('f1', 'ndvi', {
+      'points': [
+        {'datetime': '2026-10-01', 'mean': 0.5, 'quality_gate_passed': true},
+        {
+          'datetime': '2026-10-06',
+          'mean': 0.8,
+          'quality_gate_passed': true,
+          'drone_image': true,
+        },
+      ],
+    });
+    expect(s.points.map((p) => p.mean), [0.5]);
+    expect(s.latest?.mean, 0.5);
+    expect(s.droneNoteAr, contains('1'));
+  });
+
   test('a slow response for field A never overwrites field B', () async {
     final gates = <String, Completer<void>>{
       'A': Completer<void>(),

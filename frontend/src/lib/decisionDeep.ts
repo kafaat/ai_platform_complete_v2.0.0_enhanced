@@ -59,6 +59,8 @@ export interface ForLocationParams {
   elevation_m?: number;
   soil_ph?: number;
   soil_ec_dsm?: number;
+  /** مستخلص EC: حدود الملوحة مكتوبة للعجينة المشبعة (ECe) وحدها. */
+  soil_ec_method?: string;
   area_ha?: number;
 }
 
@@ -79,6 +81,7 @@ export interface DecisionForLocationResult {
   seasonal_risks_ar?: { high_severity_ar?: string[]; advice_ar?: string };
   chill_hours_ar?: { estimated?: number; verdict_ar?: string };
   salinity_alert_ar?: string;
+  salinity_note_ar?: string;
   alkalinity_alert_ar?: string;
   area_note_ar?: string;
   decision_summary_ar?: string;
@@ -290,6 +293,7 @@ export function buildForLocationParams(fields: {
   elevationM?: string;
   soilPh?: string;
   soilEcDsm?: string;
+  soilEcMethod?: string;
   areaHa?: string;
 }): ForLocationParams {
   const p: ForLocationParams = {};
@@ -303,7 +307,10 @@ export function buildForLocationParams(fields: {
   const ph = numFromText(fields.soilPh);
   if (ph !== undefined) p.soil_ph = ph;
   const ec = numFromText(fields.soilEcDsm);
-  if (ec !== undefined) p.soil_ec_dsm = ec;
+  if (ec !== undefined) {
+    p.soil_ec_dsm = ec;
+    if (fields.soilEcMethod) p.soil_ec_method = fields.soilEcMethod;
+  }
   const area = numFromText(fields.areaHa);
   if (area !== undefined) p.area_ha = area;
   return p;

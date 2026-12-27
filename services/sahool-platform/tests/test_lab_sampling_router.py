@@ -519,7 +519,7 @@ def test_published_value_comes_from_the_row_whose_id_is_recorded(monkeypatch):
         bridge.publish_soil_lab_evidence(
             tenant_id="00000000-0000-0000-0000-000000000001",
             field_id="pivot",
-            sample={"sample_id": "s-1"},
+            sample={"sample_id": "s-1", "depth_cm_from": 0, "depth_cm_to": 30},
             results={"ec_dsm": 1.2, "ph": 7.1},  # a value from a different row than r-new
             result_rows=rows,
         )

@@ -352,6 +352,12 @@ scheduler = Scheduler()
 # والـhttp client. هنا نُعرّف الهيكل القابل للاختبار فقط.
 
 
+def _jobs_pool():
+    from api import main as platform_main
+
+    return platform_main._JOBS_POOL or platform_main._DB_POOL
+
+
 def register_default_tasks(
     *,
     fetch_weather: TaskFn | None = None,
@@ -373,6 +379,19 @@ def register_default_tasks(
         # ~5 أيّام)، والحقل نفسه لا يُعاد فحصه إلّا بعد مرور 24 ساعة على وقت التقاط
         # صورته السابقة (حارس per-field في imagery_automation.scan_all).
         scheduler.register("scan_new_imagery", 86400, scan_new_imagery)
+
+        # واعتمادُ صورةٍ قد يُسحَب بعد حفظ متوسّطها: يُعاد السؤال عن المحفوظ كلّ ساعة لا كلّ يوم.
+        async def recheck() -> None:
+            from api.imagery_automation import imagery_automation
+
+            if changed := await imagery_automation.recheck_stored_ndvi():
+                logger.info("NDVI المحفوظ: تغيّر أو سُحب لـ%s حقل", changed)
+
+        scheduler.register(
+            "recheck_stored_ndvi",
+            3600,
+            cluster_singleton(recheck, task_name="recheck_stored_ndvi", pool_getter=_jobs_pool),
+        )
     if check_decision_freshness:
         # فحص نضارة القرارات — كلّ ساعة
         scheduler.register("check_decision_freshness", 3600, check_decision_freshness)
@@ -401,27 +420,22 @@ def register_default_tasks(
 
     register_harvest_dispatch(scheduler, cluster_singleton)
 
-    def jobs_pool():
-        from api import main as platform_main
-
-        return platform_main._JOBS_POOL or platform_main._DB_POOL
-
     async def refresh() -> None:
-        await run_season_learning_refresh(jobs_pool())
+        await run_season_learning_refresh(_jobs_pool())
 
     scheduler.register(
         "season_learning_refresh",
         60,
-        cluster_singleton(refresh, task_name="season_learning_refresh", pool_getter=jobs_pool),
+        cluster_singleton(refresh, task_name="season_learning_refresh", pool_getter=_jobs_pool),
     )
 
     async def overdue() -> None:
-        await alert_overdue_findings(jobs_pool())
+        await alert_overdue_findings(_jobs_pool())
 
     scheduler.register(
         "overdue_corrective_findings",
         3600,
-        cluster_singleton(overdue, task_name="overdue_corrective_findings", pool_getter=jobs_pool),
+        cluster_singleton(overdue, task_name="overdue_corrective_findings", pool_getter=_jobs_pool),
     )
 
 

@@ -149,6 +149,9 @@ async def publish_soil_lab_evidence(
             prior_observation = row.get("superseded_published_observation_id")
             if prior_observation:
                 supersedes_observation_ids[canonical] = prior_observation
+    depths = [sample.get("depth_cm_from"), sample.get("depth_cm_to")]
+    if None in depths:  # 0-30 cm was written in its place, and read as the surface's
+        raise RuntimeError("the sample's depth is not recorded")
     payload = {
         "source_type": "laboratory",
         "source_id": sample["sample_id"],
@@ -160,8 +163,8 @@ async def publish_soil_lab_evidence(
         # provenance). Legacy rows were stored with the canonical units too.
         "observed_at_by_property": observed_by_property,
         "method_by_property": methods_by_property,
-        "depth_from_cm": float(sample.get("depth_cm_from") or 0),
-        "depth_to_cm": float(sample.get("depth_cm_to") or 30),
+        "depth_from_cm": float(depths[0]),
+        "depth_to_cm": float(depths[1]),
         "approved": True,
         "procedure_id": PLATFORM_LAB_PROCEDURE,
         "supersedes_observation_ids": supersedes_observation_ids,

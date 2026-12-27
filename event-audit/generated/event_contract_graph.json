@@ -7,7 +7,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 4726,
+      "line": 4752,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -19,7 +19,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 4877,
+      "line": 4903,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -43,7 +43,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "producer",
-      "line": 2080,
+      "line": 2082,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -103,7 +103,7 @@
       "dynamic_expr": "GuardrailEvent('agent.guardrail', rule, intent.field_id, action.value, reason)",
       "file": "services/sahool-platform/core/guardrails.py",
       "kind": "producer",
-      "line": 343,
+      "line": 356,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -375,7 +375,7 @@
           "dynamic_expr": null,
           "file": "services/actuator-service/actuator_runtime.py",
           "kind": "consumer",
-          "line": 4879,
+          "line": 4905,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool/+/+/telemetry/+/mesh"
@@ -390,7 +390,7 @@
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
     "dynamic_contracts": 19,
-    "files_scanned": 1412,
+    "files_scanned": 1415,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,
