@@ -18,6 +18,7 @@ from typing import Any
 import asyncpg
 from fastapi import HTTPException
 
+from api.calibration_ingest import active_raw_activation
 from api.canonical_irrigation_capability_graph import irrigation_capability_graph_blocker
 from api.canonical_water_state import _rowdict, resolve_canonical_water_state
 from api.canonical_well_capability import (
@@ -504,6 +505,7 @@ async def _active_season_id(conn, field_id: str) -> str | None:
 async def _domain_changed_since_snapshot(
     conn,
     *,
+    tenant_id: str,
     field_id: str,
     season_id: str,
     water: dict[str, Any],
@@ -533,11 +535,16 @@ async def _domain_changed_since_snapshot(
     )
     current = _rowdict(ledger) or {}
     threshold = {key: current.pop(key, None) for key in ("decision", "taw_mm", "raw_mm")}
-    if (current or None) != evidence.get("ledger") or (
-        # The row's threshold may be another activation's by now, or the table's again.
-        ledger_trigger_basis(threshold) is not None
-        and expert_fraction_version(threshold["decision"])
-        != evidence.get("raw_calibration_version")
+    # The threshold may be another activation's by now, or the table's again. A row without one
+    # follows the activation in force, so that is asked again.
+    version = expert_fraction_version(threshold["decision"])
+    if current and ledger_trigger_basis(threshold) is None:
+        activation = await active_raw_activation(
+            conn, tenant_id=tenant_id, field_id=field_id, season_id=season_id
+        )
+        version = activation["version"] if activation else None
+    if (current or None) != evidence.get("ledger") or version != evidence.get(
+        "raw_calibration_version"
     ):
         changed.append("water_ledger")
     row = await conn.fetchrow(
@@ -1125,6 +1132,7 @@ async def orchestrate_irrigation_recommendation(
     if isinstance(conn, TenantConnectionLease) and conn.releases:
         changed = await _domain_changed_since_snapshot(
             conn,
+            tenant_id=tenant_id,
             field_id=field_id,
             season_id=season_id,
             water=water_dict,

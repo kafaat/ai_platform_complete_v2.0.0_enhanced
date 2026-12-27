@@ -512,13 +512,15 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
     return {"version": str(version), "action": req.action, **values}
 
 
-async def irrigation_calibration_effect(conn, field_id: str, season) -> dict:
+async def irrigation_calibration_effect(conn, field_id: str, season, crop) -> dict:
     """Whether, and from when, a RAW activation steers the field's irrigation.
 
     - A depletion without a TAW/RAW of its own (a person's entry): the recommendation and the
       canonical water state read the activation now.
     - A threshold in the newest row: only the daily worker writes one, and it reads the
-      activation when it next computes the field (``next_ledger_run``).
+      activation when it next computes the field (``next_ledger_run``). It computes with the
+      field's own crop and elevation: another crop than the season's, or no elevation, and it
+      will not apply the fraction (``field_crop_differs``, ``field_elevation_missing``).
     - No row, or a row without a depletion: nothing to steer yet. ``takes_effect`` is ``None``:
       the fraction applies once the worker computes a balance, and this process cannot see
       whether the worker is switched on.
@@ -527,6 +529,7 @@ async def irrigation_calibration_effect(conn, field_id: str, season) -> dict:
     """
     from api.field_context import field_irrigation_type
     from api.irrigation_state_guard import fetch_latest_ledger_row, ledger_trigger_basis
+    from api.water_ledger_inputs import field_elevation_m
 
     if await field_irrigation_type(conn, field_id, season) == "rainfed":
         return {"takes_effect": False, "reason": "rainfed_field"}
@@ -537,6 +540,13 @@ async def irrigation_calibration_effect(conn, field_id: str, season) -> dict:
     if ledger.get("depletion_mm") is None:
         return {"takes_effect": None, "reason": "ledger_depletion_unavailable"}
     if ledger_trigger_basis(ledger, None) is not None:
+        field = await conn.fetchrow(
+            "SELECT crop, elevation_m FROM fields WHERE field_id=$1", field_id
+        )
+        if field is None or field_elevation_m(field["elevation_m"]) is None:
+            return {"takes_effect": False, "reason": "field_elevation_missing"}
+        if resolve_crop_id(field["crop"]) != resolve_crop_id(crop):
+            return {"takes_effect": False, "reason": "field_crop_differs"}
         return {"takes_effect": True, "reason": "next_ledger_run"}
     return {"takes_effect": True, "reason": None}
 

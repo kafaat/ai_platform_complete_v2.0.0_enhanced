@@ -222,6 +222,10 @@ def test_the_row_names_the_activation_and_its_reader_keeps_the_fraction():
 
     entry = _entry(depletion_fraction_expert="v-1")
     assert entry["confidence"] == CONFIDENCE_AUTO
+    # Only the note is added: the day's recorded irrigation stays a known depth.
+    named = "depletion_fraction_expert:v-1"
+    assert entry["notes"] == [*_entry()["notes"], named]
+    assert entry["irrigation_known"] is True and _entry()["irrigation_known"] is True
     row = {"decision": entry["decision"], "taw_mm": 120.0, "raw_mm": 36.0}
     assert ledger_expert_fraction(row) == 0.3
     assert ledger_trigger_basis(row, None)["raw_calibration_version"] == "v-1"
@@ -229,6 +233,8 @@ def test_the_row_names_the_activation_and_its_reader_keeps_the_fraction():
     plain = {**row, "decision": _entry()["decision"]}
     assert ledger_expert_fraction(plain) is None
     assert ledger_expert_fraction({**row, "decision": None}) is None
+    # A person's remark took the notes' place; the threshold beside it is still the row's own.
+    assert ledger_expert_fraction({**row, "decision": "الحقل رطب"}) == 0.3
 
 
 # ── الأعلام تدخل القيد وتُخفّض الثقة ──

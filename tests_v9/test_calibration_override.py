@@ -328,7 +328,12 @@ async def test_raw_activation_reports_whether_the_recommendation_will_use_it(
 ):
     from api import calibration_ingest, field_context, irrigation_state_guard
 
-    sentinel = object()
+    class Conn:
+        async def fetchrow(self, sql, *args):
+            assert "FROM fields" in sql
+            return {"crop": "wheat", "elevation_m": 2200}
+
+    sentinel = Conn()
 
     async def irrigation_type(conn, field_id, season):
         assert conn is sentinel and field_id == "fld_1"
@@ -340,7 +345,9 @@ async def test_raw_activation_reports_whether_the_recommendation_will_use_it(
 
     monkeypatch.setattr(field_context, "field_irrigation_type", irrigation_type)
     monkeypatch.setattr(irrigation_state_guard, "fetch_latest_ledger_row", latest)
-    effect = await calibration_ingest.irrigation_calibration_effect(sentinel, "fld_1", None)
+    effect = await calibration_ingest.irrigation_calibration_effect(
+        sentinel, "fld_1", None, "wheat"
+    )
     assert (effect["takes_effect"], effect["reason"]) == expected
 
 
@@ -391,7 +398,8 @@ async def test_raw_revocation_reports_no_effect(monkeypatch, action):
     async def record(conn, tenant, actor, scope, req):
         return {"version": "1", "action": req.action}
 
-    async def effect(conn, field_id, season):
+    async def effect(conn, field_id, season, crop):
+        assert crop == "wheat"
         return {"takes_effect": True, "reason": None}
 
     monkeypatch.setattr(router, "tenant_connection", connection)

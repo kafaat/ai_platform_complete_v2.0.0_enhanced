@@ -106,7 +106,7 @@ async def _change(w, field, action, fraction=0.3, *, days=30, now=None):
             ),
             now=now,
         )
-        return await irrigation_calibration_effect(conn, field, season)
+        return await irrigation_calibration_effect(conn, field, season, crop)
 
 
 def _live(monkeypatch, body):
@@ -270,5 +270,34 @@ def test_the_expert_is_told_when_there_is_no_balance_to_steer_yet(monkeypatch):
         assert effect == {"takes_effect": None, "reason": "no_water_ledger"}
         await w.workers.run_water_ledger_once(w.pool)
         assert _fraction(await w.row(field, _today())) == pytest.approx(0.3, abs=0.001)
+
+    _live(monkeypatch, body)
+
+
+def test_the_expert_is_told_when_the_worker_will_not_apply_the_fraction(monkeypatch):
+    async def body(w):
+        from api.water_ledger_auto import expert_fraction_version
+
+        async def named(field):
+            await w.workers.run_water_ledger_once(w.pool)
+            return expert_fraction_version((await w.row(field, _today()))["decision"]) is not None
+
+        # The season grows another crop than the one stored with the field.
+        rotated = await _field(w)
+        await w.workers.run_water_ledger_once(w.pool)
+        crop = await w.admin.fetchval("SELECT crop FROM fields WHERE field_id = $1", rotated)
+        changed = "potato" if crop != "potato" else "wheat"
+        await w.admin.execute("UPDATE fields SET crop = $2 WHERE field_id = $1", rotated, changed)
+        effect = await _change(w, rotated, "activate")
+        assert effect == {"takes_effect": False, "reason": "field_crop_differs"}
+        assert await named(rotated) is False
+
+        # The worker skips a field without an elevation.
+        flat = await _field(w)
+        await w.workers.run_water_ledger_once(w.pool)
+        await w.admin.execute("UPDATE fields SET elevation_m = NULL WHERE field_id = $1", flat)
+        effect = await _change(w, flat, "activate")
+        assert effect == {"takes_effect": False, "reason": "field_elevation_missing"}
+        assert await named(flat) is False
 
     _live(monkeypatch, body)

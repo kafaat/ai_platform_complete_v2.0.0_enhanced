@@ -26,7 +26,7 @@ from fastapi import HTTPException
 from api.canonical_as_applied_irrigation import RUN_LENGTH_UNCERTAIN
 from api.farm_scope import person_uuid
 from api.irrigation_commissioning_runtime import newest_commissioning_records
-from api.water_ledger_auto import expert_fraction_version
+from api.water_ledger_auto import expert_fraction_version, ledger_notes_from_decision
 from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
@@ -328,13 +328,19 @@ def ledger_trigger_basis(ledger_row, client_root_depth_m=None) -> dict | None:
 
 
 def ledger_expert_fraction(ledger_row) -> float | None:
-    """RAW/TAW of a row whose threshold an expert's activation set, or ``None``.
+    """RAW/TAW of a row whose threshold is, or may be, an expert's activation; else ``None``.
 
     Read from the row, not from the activation as it is now: the balance and its threshold then
-    stay one statement until the worker computes the next day.
+    stay one statement until the worker computes the next day. A person's remark on the worker's
+    row replaces the notes that named the activation, and its threshold stays: the row's own
+    fraction is used then too.
     """
     row = dict(ledger_row)
-    if expert_fraction_version(row.get("decision")) is None:
+    decision = row.get("decision")
+    if not decision or (
+        ledger_notes_from_decision(decision) is not None
+        and expert_fraction_version(decision) is None
+    ):
         return None
     basis = ledger_trigger_basis(row, None)
     return basis["raw_fraction"] if basis else None

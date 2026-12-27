@@ -41,6 +41,7 @@ class Domain:
         self.season_id = "s1"
         self.depletion_mm = 80.0
         self.ledger_notes = "auto:irrigation_unobserved"
+        self.taw_mm: float | None = 100.0
         self.elevation_m = 400.0
         # The coordinates the water state records (see the _field_weather_context stub).
         self.lat = 15.0
@@ -112,7 +113,7 @@ class Conn:
                 "kc": 1.0,
                 "etc_mm": 5.0,
                 "rain_mm": 0.0,
-                "taw_mm": 100.0,
+                "taw_mm": self.d.taw_mm,
                 "raw_mm": 55.0,
                 "decision": self.d.ledger_notes,
             }
@@ -364,6 +365,29 @@ async def test_a_domain_fact_that_changes_during_the_wait_is_refused_not_stored(
     assert named in out["missing"]
     assert harness.domain.schedules == []
     assert harness.pool.held == 0
+
+
+@pytest.mark.parametrize("after", [{"raw_fraction": 0.3, "version": "v-1"}, None])
+async def test_a_persons_balance_follows_the_activation_still_in_force(harness, monkeypatch, after):
+    """The row carries no threshold, so nothing in it shows a revocation during the wait."""
+    from api import canonical_water_state
+    from api import irrigation_runtime_orchestrator as runtime
+
+    harness.domain.taw_mm, harness.domain.ledger_notes = None, "قياس بالمجسّ"
+    in_force = [{"raw_fraction": 0.3, "version": "v-1"}]
+
+    async def activation(conn, **_):
+        return in_force[0]
+
+    monkeypatch.setattr(canonical_water_state, "active_raw_activation", activation)
+    monkeypatch.setattr(runtime, "active_raw_activation", activation)
+    harness.hooks["hourly_etc"] = lambda: in_force.__setitem__(0, after)
+    out = await _with_lease(harness)
+    if after:
+        assert len(harness.domain.schedules) == 1
+    else:
+        assert out["missing"] == ["water_ledger"]
+        assert harness.domain.schedules == []
 
 
 async def test_an_unchanged_domain_is_stored_exactly_once(harness):
