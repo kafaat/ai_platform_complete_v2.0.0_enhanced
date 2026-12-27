@@ -28,7 +28,10 @@ jobs:
         run: |
           python -m pip install -c constraints-ci-tools.txt ruff
           python -m pip install pytest==9.1.1 'pytest-asyncio>=0.23.0' PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4 'PyJWT[crypto]==2.15.0'
+          # Match preflight's documented test environment; fail before expensive generation if plugins are missing.
+          python -m pip install -r tests_v9/requirements-test.txt
           python -m pip check
+          python -m pytest -c /dev/null --noconftest --markers --no-cov --asyncio-mode=auto > /dev/null
           python -c 'from importlib.metadata import version; print("pytest-asyncio", version("pytest-asyncio"))'
       - name: Official regeneration on exact source
         shell: bash
