@@ -26,6 +26,7 @@ import { Input, Select } from '../components/ds/forms';
 import { DataTable, type Column } from '../components/ds/table';
 import { equipStatusAr, equipStatusTone } from '../components/ds/status';
 import { T } from '../components/ds/tokens';
+import { today } from '../lib/harvestEntry';
 import { EquipmentReadinessCard } from '../components/EquipmentReadinessCard';
 import { FarmAssets } from './FarmAssets';
 
@@ -153,9 +154,12 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
   const log = useLogMaintenance(equipment.equipment_id);
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<MaintenanceKind>('scheduled');
-  const [status, setStatus] = useState<'planned' | 'done'>('planned');
   const [scheduled, setScheduled] = useState('');
   const [performed, setPerformed] = useState('');
+  const [chosen, setChosen] = useState<'planned' | 'done' | null>(null);
+  // A day it was done on means done, until the person says otherwise. Not for a breakdown (the
+  // server marks the asset broken only while it is open) nor for a day still to come.
+  const status = chosen ?? (kind !== 'breakdown' && performed && performed <= today() ? 'done' : 'planned');
   const [cost, setCost] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -172,7 +176,7 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       },
       {
-        onSuccess: () => { setScheduled(''); setPerformed(''); setCost(''); setNotes(''); setKind('scheduled'); setStatus('planned'); setOpen(false); },
+        onSuccess: () => { setScheduled(''); setPerformed(''); setCost(''); setNotes(''); setKind('scheduled'); setChosen(null); setOpen(false); },
       },
     );
   };
@@ -204,7 +208,7 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
           />
           <Select<'planned' | 'done'>
             label="الحالة" required
-            value={status} onChange={v => setStatus(v)}
+            value={status} onChange={v => setChosen(v)}
             options={[{ value: 'planned', label: 'لم تُنجَز بعد' }, { value: 'done', label: 'أُنجزت' }]}
           />
           <Input
@@ -217,7 +221,7 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
           />
           <Input
             label="تاريخ التنفيذ" type="date"
-            value={performed} onChange={v => { setPerformed(v); if (v) setStatus('done'); }}
+            value={performed} onChange={v => setPerformed(v)}
           />
           <Input
             label="ملاحظات" style={{ gridColumn: '1 / -1' }}
