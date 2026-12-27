@@ -1,4 +1,4 @@
-name: Farmland exact carrier pre-push and local live acceptance (read-only)
+name: Farmland signed approval isolation A-B proof (read-only)
 on:
   push:
     branches: [ci/prepare-farmland-2143-2149-reconcile-20261227]
@@ -6,11 +6,12 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: farmland-2143-2149-exact-prepush
+  group: farmland-2143-2149-jwt-isolation
   cancel-in-progress: false
 env:
   SEED: 2ada5fd8b6adff3bc382b7ec72581b6bd60dfe53
   BASE: 8bbdade858bc69421addd36c89201fbc666804c4
+  CURRENT_MAIN: d830c02443665fca6409978ffdcc4f544fb45435
   ECON: 255175948a53dbc9074139bedc759448a3de8500
   CANDIDATE: 9f1cb6910e03b6245fc767ac297521649bf43251
   CANDIDATE_TREE: ea9534e69483f22ac913e3f1509b71e36b56836c
@@ -23,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [preflight, farm180-live]
+        lane: [main-control, candidate-isolated]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -37,7 +38,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(git rev-parse origin/main)" = "$BASE"
+          test "$(git rev-parse origin/main)" = "$CURRENT_MAIN"
+          printf "Carrier seed and current main trees:\n"
+          git rev-parse "$SEED^{tree}" "$CURRENT_MAIN^{tree}"
           proof="$RUNNER_TEMP/carrier-proof"
           mkdir -p "$proof"
           gh api repos/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/artifacts/17973021715/zip > "$RUNNER_TEMP/carrier.zip"
@@ -53,6 +56,10 @@ jobs:
           test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
           git merge-base --is-ancestor "$SEED" HEAD
           test -z "$(git status --porcelain)"
+          if [ "${{ matrix.lane }}" = main-control ]; then
+            git switch --detach "$CURRENT_MAIN"
+            test "$(git rev-parse HEAD)" = "$CURRENT_MAIN"
+          fi
           git rev-parse HEAD 'HEAD^{tree}'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -62,15 +69,7 @@ jobs:
           python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
           python -m pip check
           python -m pytest -c /dev/null --noconftest --markers --no-cov --asyncio-mode=auto > /dev/null
-      - name: Full preflight, not fast-only
-        if: matrix.lane == 'preflight'
-        run: |
-          python -m pip install -c constraints-ci-tools.txt bandit pip-audit
-          python -m pip check
-          bash scripts/ci/preflight.sh --full --no-fetch
-          test -z "$(git status --porcelain)"
       - name: Start Postgres+PostGIS and Redis, then provision the client from the image
-        if: matrix.lane == 'farm180-live'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -105,19 +104,16 @@ jobs:
           done
           docker exec sahool-redis redis-cli ping | grep -qx PONG
       - name: Install integration requirements
-        if: matrix.lane == 'farm180-live'
         run: |
           python -m pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
           python -m pip check
       - name: Apply migrations to test DB
-        if: matrix.lane == 'farm180-live'
         env:
           PGPASSWORD: test_password
         run: |
           bash scripts/ci/apply_migration_manifest.sh \
             --port 5433 --user sahool_test --db sahool_test
       - name: Migrations must have created a schema (a silent no-op is a failure)
-        if: matrix.lane == 'farm180-live'
         # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
         # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
         # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
@@ -132,14 +128,12 @@ jobs:
           [ "$tables" -gt 0 ] || {
             echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
       - name: Migrations must re-apply cleanly on the already-migrated DB (idempotency measured, not printed)
-        if: matrix.lane == 'farm180-live'
         env:
           PGPASSWORD: test_password
         run: |
           bash scripts/ci/apply_migration_manifest.sh \
             --port 5433 --user sahool_test --db sahool_test
       - name: Create restricted application role for RLS certification
-        if: matrix.lane == 'farm180-live'
         env:
           PGPASSWORD: test_password
         run: |
@@ -177,7 +171,6 @@ jobs:
                FROM (VALUES ('sahool_app_test', 'INSERT, UPDATE, DELETE, TRUNCATE')) AS v(r, w)")
           test "$wider" = f || { echo "::error::sahool_app_test keeps rights that production revokes"; exit 1; }
       - name: Existing farm180 journey and combined carrier regression
-        if: matrix.lane == 'farm180-live'
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
@@ -192,27 +185,38 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/farm180-results"
           git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/farm180-results/identity"
-          python -m pytest -v -m integration -rsx -p no:cacheprovider \
-            tests_v9/test_ledger_season_currency_governance_live_pg.py \
-            tests_v9/test_imagery_automation_rls_live_pg.py \
-            tests_v9/test_farm180_irrigation_journey_live_pg.py \
-            tests_v9/test_decision_advice_receipt_live_pg.py \
-            tests_v9/test_rls_tenant_isolation_live_pg.py \
-            --junitxml="$RUNNER_TEMP/farm180-results/junit.xml"
-          python - <<'PY'
+          # Match ci.yml: a fresh interpreter per certification suite.
+          # Never override the suite's signing identity or relax signature validation.
+          rc=0
+          for suite in farm180_irrigation_journey ledger_season_currency_governance imagery_automation_rls decision_advice_receipt rls_tenant_isolation; do
+            echo "=== $suite ==="
+            python -m pytest -v -m integration -rsx -p no:cacheprovider \
+              "tests_v9/test_${suite}_live_pg.py" \
+              --junitxml="$RUNNER_TEMP/farm180-results/$suite.xml" || rc=1
+          done
+          python - <<'PY' || rc=1
           import os
           from pathlib import Path
           from xml.etree import ElementTree
-          cases = ElementTree.parse(Path(os.environ["RUNNER_TEMP"]) / "farm180-results/junit.xml").findall(".//testcase")
-          assert cases, "No cases executed"
-          skipped = [c.attrib["name"] for c in cases if c.find("skipped") is not None]
-          assert not skipped, f"Unqualified cases (including xfail): {skipped}"
+          root = Path(os.environ["RUNNER_TEMP"]) / "farm180-results"
+          files = sorted(root.glob("*.xml"))
+          assert len(files) == 5, "Missing suite results"
+          bad = []
+          for f in files:
+              cases = ElementTree.parse(f).findall(".//testcase")
+              assert cases, f"No cases executed: {f.name}"
+              skips = [c.attrib["name"] for c in cases if c.find("skipped") is not None]
+              errors = [c.attrib["name"] for c in cases if c.find("failure") is not None or c.find("error") is not None]
+              print(f.name, "total", len(cases), "failures/errors", len(errors), "skipped/xfail", len(skips))
+              bad.extend(skips + errors)
+          assert not bad, f"Unqualified cases: {bad}"
           PY
+          exit "$rc"
       - name: Archive live test output even on failure
-        if: always() && matrix.lane == 'farm180-live'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: exact-farm180-live-qualification
+          name: jwt-isolation-${{ matrix.lane }}
           path: ${{ runner.temp }}/farm180-results/
           if-no-files-found: warn
           retention-days: 7
