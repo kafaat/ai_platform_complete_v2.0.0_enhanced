@@ -698,8 +698,10 @@ app = FastAPI(title="SAHOOL Video Processor", version="9.1.0", lifespan=lifespan
 # API Endpoints
 # ══════════════════════════════════════════════════════════════
 class CreateStreamRequest(BaseModel):
+    # يدخل نصُّه في روابط خادم الوسائط وأوامره: «?» في المعرّف كان يفتح بثَّ مستأجِرٍ آخر.
     stream_id: str = Field(
-        default_factory=lambda: f"stream_{uuid.uuid4().hex[:12]}"
+        default_factory=lambda: f"stream_{uuid.uuid4().hex[:12]}",
+        pattern=r"^[A-Za-z0-9_-]{1,64}$",
     )  # MED-VIDEO-03
     rtsp_url: str | None = None
     http_url: str | None = None

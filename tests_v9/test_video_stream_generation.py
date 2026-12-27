@@ -223,12 +223,17 @@ class KeptPictures:
             self.kept.setdefault(params["url"], self.camera)
         picture = self.kept.get(params["url"])
         if picture is None:
-            return httpx.Response(200, json={"code": -1})
+            return httpx.Response(
+                200, content=b"PLACEHOLDER", headers={"content-type": "image/png"}
+            )
         return httpx.Response(200, content=picture, headers={"content-type": "image/jpeg"})
 
 
+@pytest.mark.parametrize("next_owner", [OWNER, OTHER])
 @pytest.mark.parametrize("restarted", [False, True])
-def test_the_picture_of_who_held_the_id_before_is_never_given(vp, monkeypatch, restarted):
+def test_the_picture_of_who_held_the_id_before_is_never_given(
+    vp, monkeypatch, restarted, next_owner
+):
     """Camera 2 cannot be captured: the media server then offers what it kept from camera 1."""
     server = KeptPictures()
     streams = sys.modules["routers.streams"]
@@ -246,12 +251,13 @@ def test_the_picture_of_who_held_the_id_before_is_never_given(vp, monkeypatch, r
         if restarted:  # the pictures outlive the service, its generations do not
             streams.registry._generations = itertools.count(1)
         server.camera = None
-        await _create(vp, 2, user=OTHER)
-        return first.body, again.body, await vp.snapshot_zlm("cam", user=OTHER)
+        await _create(vp, 2, user=next_owner)
+        return first.body, again.body, await vp.snapshot_zlm("cam", user=next_owner)
 
     first, again, second = asyncio.run(run())
     assert (first, again) == (b"CAMERA-1", b"CAMERA-1")
-    assert second["snapshot"]["ok"] is False
+    assert second["snapshot"]["error"] == "zlmediakit_gave_no_picture"
+    assert not second["snapshot"]["content"]
     assert len(server.kept) == 1
 
 
@@ -543,3 +549,37 @@ def test_the_served_model_is_accepted_and_shown(vp):
     body = {"stream_id": "cam", "usb_index": 1, "ai_model": "pest_yolov8"}
     assert _http(vp, "POST", "/v1/streams", json=body).status_code == 200
     assert _http(vp, "GET", "/v1/streams/cam").json()["config"]["ai_model"] == "pest_yolov8"
+
+
+# ── the id is a name, not a piece of the media server's address ──
+@pytest.mark.parametrize(
+    "stream_id", ["cam.live.flv?x=", "cam -i /etc/passwd", "../cam", "cam#", "cam&", "", "a" * 65]
+)
+def test_an_id_cannot_point_at_another_stream(vp, stream_id):
+    body = {"stream_id": stream_id, "usb_index": 1}
+    assert _http(vp, "POST", "/v1/streams", json=body).status_code == 422
+    assert not vp.STREAMS
+
+
+def test_an_order_nobody_waits_for_leaves_no_traceback(vp, monkeypatch):
+    server = MediaServer(OK)
+    streams = sys.modules["routers.streams"]
+    monkeypatch.setattr(streams, "_client", lambda: server)
+    complaints = []
+
+    async def run():
+        asyncio.get_running_loop().set_exception_handler(lambda _l, c: complaints.append(c))
+        await _create(vp, 1)
+        asked = asyncio.create_task(vp.record_start("cam", user=OWNER))
+        assert await asyncio.to_thread(server.asked.wait, 5)
+        asked.cancel()
+        await asyncio.gather(asked, return_exceptions=True)
+        await vp.stop_stream("cam", user=OWNER)  # the order now ends in a 404 nobody hears
+        server.answer.set()
+        while len(server.calls) < 2:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+        gc.collect()
+
+    asyncio.run(run())
+    assert complaints == []

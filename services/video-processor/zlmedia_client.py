@@ -98,6 +98,11 @@ class ZLMediaKitClient:
                 out["ok"] = False
                 if http_ok:
                     out["error"] = "zlmediakit_rejected"
+            elif http_ok and str(content_type or "").split(";")[0].strip() != "image/jpeg":
+                # التقاطٌ فاشل يعود 200 بصورةٍ بديلة (png) أو بسجلّ ffmpeg نصّاً: ليس لقطةً للكاميرا.
+                out["content"] = b""
+                out["ok"] = False
+                out["error"] = "zlmediakit_gave_no_picture"
         else:
             data = self._json(resp, out)
             out["data"] = data
