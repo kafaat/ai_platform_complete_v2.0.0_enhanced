@@ -4965,7 +4965,7 @@
       "function": "report_season_summary",
       "method": "GET",
       "path": "/api/v1/reports/season/{season_id}/summary",
-      "line": 271,
+      "line": 272,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/reports.py::GET /api/v1/reports/season/{season_id}/summary::report_season_summary"
@@ -4975,7 +4975,7 @@
       "function": "build_report",
       "method": "POST",
       "path": "/api/v1/reports/build",
-      "line": 382,
+      "line": 383,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/reports.py::POST /api/v1/reports/build::build_report"
@@ -4985,7 +4985,7 @@
       "function": "operation_report_csv",
       "method": "POST",
       "path": "/api/v1/reports/operation",
-      "line": 332,
+      "line": 333,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/reports.py::POST /api/v1/reports/operation::operation_report_csv"
