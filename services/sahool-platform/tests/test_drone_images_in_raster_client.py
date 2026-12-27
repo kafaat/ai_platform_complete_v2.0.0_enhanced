@@ -83,6 +83,9 @@ def test_many_new_drone_days_do_not_hide_the_older_pair(monkeypatch):
     assert newest(1) == ["2026-12-09"] and len(asked) == 1
     flights.clear()
     assert newest(2) == ["2026-11-21", "2026-11-11"] and len(asked) == 1
+    satellite.update({f"2026-10-{day:02}": None for day in range(1, 9)})
+    satellite.update(dict.fromkeys(["2026-11-01", "2026-11-11", "2026-11-21"]))
+    assert newest(2) == [] and len(asked) == 1  # unreadable images are not a reason to go on
 
 
 def test_the_scene_of_a_day_may_be_a_drones():
