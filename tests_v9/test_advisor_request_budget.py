@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from threading import Event
 
 import httpx
@@ -700,3 +701,42 @@ async def test_unconfirmed_effects_transition_blocks_owner_write(
     assert unavailable.value.detail == "advisor_idempotency_store_unavailable"
     assert keyed_replay.released == [("request-key", "digest", "reservation-token")]
     assert not keyed_replay.completed
+
+
+async def test_the_results_of_one_answer_are_bounded_together(monkeypatch, set_transport):
+    """An answer above 256 KiB is not kept for a retry, so its results share one limit."""
+    from services.ai_agronomist import tool_governance
+
+    source = _FIELD_STATE["ai_context_pack"]
+    envelope = {**source["ai_policy_envelope"], "allowed_tools": ["get_field_state"]}
+    state = {**_FIELD_STATE, "ai_context_pack": {**source, "ai_policy_envelope": envelope}}
+
+    def handler(request):
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=state)
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
+    monkeypatch.setattr(
+        runtime,
+        "_build_agent_tool_fetcher",
+        lambda **_kw: lambda _tool, _params: {"field_state": {"text": "wheat " * 8_500}},
+    )
+    set_transport(handler)
+    answer = await runtime.build_evidence_response(
+        AdvisorQuery(
+            question="ما قياسات الحقل؟",
+            field_id=FIELD,
+            tool_calls=[
+                {"tool": "get_field_state", "params": {"field_id": FIELD, "part": i}}
+                for i in range(4)
+            ],
+        ),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+    sizes = [len(json.dumps(r, ensure_ascii=False).encode()) for r in answer["tool_calls"]]
+    assert len(sizes) == 4 and max(sizes) > 50_000
+    assert sum(sizes) <= tool_governance._MAX_ANSWER_BYTES

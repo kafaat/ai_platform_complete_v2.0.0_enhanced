@@ -164,6 +164,16 @@ def test_smoothing_never_erases_the_whole_weak_class():
 _RAMP = _grid(16, 16, lambda r, c: 0.25 if r < 8 else 0.75)
 
 
+def test_a_map_left_unsmoothed_is_said_to_be():
+    """Smoothing this one leaves two classes no NDVI order, so the map is shown as measured."""
+    grid = [[0.25, 0.25, 0.25], [0.75, 0.5, 0.25], [0.75, 0.25, 0.75]]
+    asked = {"boundary": _outline(_BBOX), "zone_count": 3}
+    out = PZ.propose_productivity_zones(asked | {"ndvi_grid": grid})
+    assert out["status"] == "proposal" and "zones_not_smoothed" in out["limitations"]
+    plain = PZ.propose_productivity_zones(asked | {"ndvi_grid": _RAMP})
+    assert "zones_not_smoothed" not in plain["limitations"]
+
+
 def test_a_patchy_layer_does_not_empty_the_map():
     whole = _grid(16, 16, lambda r, c: r / 16)
     patchy = _grid(16, 16, lambda r, c: 0.4 if c < 6 else None)
@@ -240,6 +250,12 @@ def test_the_share_is_of_the_field_not_of_the_rectangle_around_it(stored):
     )
     assert out["status"] == "proposal" and out["classified_field_share"] > 0.9
     assert "share_of_the_field_not_measured" not in out["limitations"]
+    # Cells sent beyond the outline add nothing to its share.
+    past = asked | {"ndvi_grid": _grid(32, 32, lambda r, _c: 0.25 if r < 16 else 0.75)}
+    whole = PZ.propose_productivity_zones(
+        past, evidence_context={"field_profile": {"geometry": stored}}
+    )
+    assert whole["classified_field_share"] == 1.0
     empty = PZ.propose_productivity_zones(
         asked | {"ndvi_grid": _seen_in(_DIAMOND, columns=16)},
         evidence_context={"field_profile": {"geometry": stored}},
@@ -594,5 +610,8 @@ def test_the_results_of_one_answer_fit_together():
     size = sum(len(json.dumps(r, ensure_ascii=False).encode()) for r in out)
     assert size <= tool_governance._MAX_ANSWER_BYTES
     assert out[0] == results[0], "the plan is cut last"
+    small = {"tool": "get_alerts", "outcome": "executed", "data": {"x": "y" * 30_000}}
+    largest = [tool_governance.sanitize_tool_result(r) for r in (_large_plan(90), *[small] * 3)]
+    assert tool_governance.within_answer_budget(largest)[0] == largest[0]
     assert [r["data"] == big["data"] for r in out].count(True) == 1
     assert tool_governance.within_answer_budget(results[:2]) == results[:2]
