@@ -38,8 +38,8 @@ class TransitionRequest(BaseModel):
 
 class VerificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    # No ``priority``: it was accepted and never read. The anomaly's severity sets it.
     expected_version: int = Field(ge=1)
-    priority: str | None = Field(default=None, max_length=32)
 
 
 class VerificationCompletion(BaseModel):
