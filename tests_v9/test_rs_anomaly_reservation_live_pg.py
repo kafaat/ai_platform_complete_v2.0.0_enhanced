@@ -167,8 +167,9 @@ async def test_a_release_restores_the_prior_state():
     anomaly_store, store, tenant, ref = await _seeded()
     try:
         await store.transition(ref, "triaged", expected_version=1, tenant_id=tenant)
+        asked_by = {"severity": "critical"}
         await store.reserve_verification(
-            ref, expected_version=2, idempotency_key=KEY, tenant_id=tenant
+            ref, expected_version=2, idempotency_key=KEY, tenant_id=tenant, evaluation=asked_by
         )
         released = await store.release_verification_reservation(
             ref,
@@ -180,7 +181,16 @@ async def test_a_release_restores_the_prior_state():
         assert released["status"] == "triaged", released
         assert released["task_ref"] is None, released
         assert "verification_reservation" not in released["payload"], released["payload"]
-        resolved = await store.transition(ref, "resolved", expected_version=4, tenant_id=tenant)
+        # The next reservation, one that names no evaluation, still knows why it was asked for.
+        again = await store.reserve_verification(
+            ref, expected_version=4, idempotency_key=KEY, tenant_id=tenant
+        )
+        assert again["payload"]["verification_reservation"]["evaluation"] == asked_by, again
+        assert "verification_reservation_released" not in again["payload"], again["payload"]
+        await store.release_verification_reservation(
+            ref, expected_version=5, idempotency_key=KEY, reason="x", tenant_id=tenant
+        )
+        resolved = await store.transition(ref, "resolved", expected_version=6, tenant_id=tenant)
         assert resolved["status"] == "resolved", "a released anomaly is open again"
     finally:
         await store.close()
