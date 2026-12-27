@@ -1209,6 +1209,7 @@ def test_a_failed_dispatch_publish_is_recorded_publish_failed(wired, monkeypatch
     ids=[
         "allow",
         "owner-refusal",
+        "soil-refusal",
         "wrong-field",
         "wrong-duration",
         "wrong-tenant",
