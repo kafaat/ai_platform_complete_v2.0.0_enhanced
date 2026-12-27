@@ -1,60 +1,11 @@
-name: Transfer verified Farmland 2144 Git objects (no PR write)
-on:
-  push:
-    branches: [ci/prepare-farmland-2144-cdd933e7]
-permissions: {}
+name: Farmland 2144 transfer retired (read-only)
+on: workflow_dispatch
+permissions:
+  contents: read
 jobs:
-  transfer:
+  retired:
     if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/prepare-farmland-2144-cdd933e7'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: read
-    env:
-      SEED: cdd933e7a22abb651b475c5e71698651a38483d2
-      BASE: 8bbdade858bc69421addd36c89201fbc666804c4
-      TARGET: b6373bf1b236259b6cd1e1f97f2baed628cc0b57
-      TREE: 18889c1d0c24fb33b7b6361bdd73e7776193fc9f
-      TRANSFER: ci/transfer-farmland-2144-b6373bf1
-      PR_BRANCH: chatgpt/farmland-economic-evidence-8bbdade8-20261227-a9
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: cdd933e7a22abb651b475c5e71698651a38483d2
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify fixed artifact and transfer exact objects only
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$BASE"
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/$PR_BRANCH --jq .object.sha)" = "$SEED"
-          tmp="$(mktemp -d)"
-          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17949227851/zip > "$tmp/artifact.zip"
-          echo "b7e3d8d603dfe7bac2313e89886b881b35d6ce72824b9bd0e6fd8e38a0e5f9ec  $tmp/artifact.zip" | sha256sum -c -
-          unzip -q "$tmp/artifact.zip" -d "$tmp/files"
-          (cd "$tmp/files" && sha256sum -c SHA256SUMS)
-          printf '%s\n' "$SEED" "$BASE" | cmp - "$tmp/files/source-base"
-          printf '%s\n' "$TARGET" "$TREE" | cmp - "$tmp/files/identity"
-          git bundle verify "$tmp/files/carrier.bundle"
-          git fetch "$tmp/files/carrier.bundle" refs/heads/measured:refs/heads/verified-measured
-          test "$(git rev-parse verified-measured)" = "$TARGET"
-          test "$(git rev-parse verified-measured^{tree})" = "$TREE"
-          test "$(git rev-list --count "$SEED..$TARGET")" = 2
-          git merge-base --is-ancestor "$SEED" "$TARGET"
-          git diff --exit-code "$SEED" "$TARGET" -- .github/workflows shared mobile frontend/src migrations
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$BASE"
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/$PR_BRANCH --jq .object.sha)" = "$SEED"
-          # No execution of downloaded source; only authenticated creation of one transfer ref.
-          if gh api repos/$GITHUB_REPOSITORY/git/ref/heads/$TRANSFER --jq .object.sha > "$tmp/existing" 2>/dev/null; then
-            test "$(cat "$tmp/existing")" = "$TARGET"
-          else
-            gh auth setup-git
-            git push origin "$TARGET:refs/heads/$TRANSFER"
-          fi
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/$TRANSFER --jq .object.sha)" = "$TARGET"
-          printf 'TRANSFER_VERIFIED %s %s\n' "$TARGET" "$TREE"
+      - run: echo "Transfer completed in run 52048836409; no write, generation, or deployment."
