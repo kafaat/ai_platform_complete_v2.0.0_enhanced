@@ -13,24 +13,34 @@ class GridGeometryError(ValueError):
     """A geographic grid cannot be used at the requested location."""
 
 
+def _rings_closed(outline):
+    parts = outline["coordinates"]
+    if outline["type"] == "Polygon":
+        parts = [parts]
+    return all(ring[0] == ring[-1] for part in parts for ring in part)
+
+
 def _known_field(evidence, requested_bbox):
     """The stored outline of the field, inside the rectangle asked for; ``None`` if not known.
 
     A rectangle is never the field: raster empties the cells outside the outline, so a whole
     diamond-shaped field covers half of its rectangle.
     """
-    from shapely.errors import GEOSException
+    from shapely.errors import ShapelyError
     from shapely.geometry import box, shape
 
     profile = evidence.get("field_profile") if isinstance(evidence, dict) else None
     outline = profile.get("geometry") if isinstance(profile, dict) else None
     try:
-        field = shape(json.loads(outline) if isinstance(outline, str) else outline)
+        outline = json.loads(outline) if isinstance(outline, str) else outline
+        field = shape(outline)
+        if not _rings_closed(outline):
+            return None  # Cut on the way here: shapely would close what is left of it.
         if field.geom_type not in ("Polygon", "MultiPolygon") or not field.is_valid:
             return None
         if requested_bbox is not None:
             field = field.intersection(box(*requested_bbox))
-    except (AttributeError, KeyError, TypeError, ValueError, GEOSException):
+    except (AttributeError, LookupError, TypeError, ValueError, ShapelyError):
         return None
     return field if field.area > 0 else None
 

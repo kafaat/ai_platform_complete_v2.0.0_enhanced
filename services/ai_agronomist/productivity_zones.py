@@ -196,6 +196,7 @@ def propose_productivity_zones(
     # multi-variable clustering, not NDVI-only). Aux is fail-safe: misaligned ⇒ NDVI-only.
     from .productivity_zones_clustering import (
         MIN_FIELD_SHARE,
+        WHOLE_FIELD_SHARE,
         extract_aux_grids,
         extract_ndvi_grid,
         indicator_sources,
@@ -307,7 +308,7 @@ def propose_productivity_zones(
                 *(["caller_grid_georeferencing_required"] if georef.declared else []),
                 *(
                     ["part_of_the_field_not_classified"]
-                    if field_share is not None and field_share < 0.995
+                    if field_share is not None and field_share < WHOLE_FIELD_SHARE
                     else ["share_of_the_field_not_measured"]
                     if field_share is None
                     else []

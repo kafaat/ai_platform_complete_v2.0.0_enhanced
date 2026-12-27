@@ -740,3 +740,63 @@ async def test_the_results_of_one_answer_are_bounded_together(monkeypatch, set_t
     sizes = [len(json.dumps(r, ensure_ascii=False).encode()) for r in answer["tool_calls"]]
     assert len(sizes) == 4 and max(sizes) > 50_000
     assert sum(sizes) <= tool_governance._MAX_ANSWER_BYTES
+
+
+async def test_the_plan_s_owner_gets_it_before_the_answer_is_cut(monkeypatch, set_transport):
+    """Soil-service stores the points of a plan; the answer's shared limit drops their positions."""
+    source = _FIELD_STATE["ai_context_pack"]
+    envelope = {**source["ai_policy_envelope"], "allowed_tools": ["plan_soil_sampling"]}
+    state = {**_FIELD_STATE, "ai_context_pack": {**source, "ai_policy_envelope": envelope}}
+    handed = []
+
+    def handler(request):
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=state)
+        if request.url.path == "/internal/events/ai-advice":
+            handed.extend(json.loads(request.content)["soil_sampling_plans"])
+            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    def plan(_tool, params):
+        return {
+            "field_id": FIELD,
+            "soil_sampling_plan": {"plan_id": f"ssp-{params['samples_per_zone']}"},
+            "sample_points": [
+                {
+                    "sample_id": f"ss-{i}",
+                    "zone_id": "pz-low-1",
+                    "point": {"type": "Point", "coordinates": [44.0 + i / 1e4, 16.0]},
+                    "location_id": "core " * 50,
+                }
+                for i in range(150)
+            ],
+        }
+
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
+    monkeypatch.setattr(runtime, "_build_agent_tool_fetcher", lambda **_kw: plan)
+    set_transport(handler)
+    answer = await runtime.build_evidence_response(
+        AdvisorQuery(
+            question="ما قياسات الحقل؟",
+            field_id=FIELD,
+            tool_calls=[
+                {
+                    "tool": "plan_soil_sampling",
+                    "params": {
+                        "field_id": FIELD,
+                        "zones": [{"zone_id": "z"}],
+                        "samples_per_zone": i,
+                    },
+                }
+                for i in (1, 2, 3)
+            ],
+        ),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+    shown = [call["data"]["sample_points"] for call in answer["tool_calls"]]
+    assert any("point" not in points[0] for points in shown), "the answer itself was cut"
+    assert len(handed) == 3
+    assert all(len(p["sample_points"]) == 150 and p["sample_points"][9]["point"] for p in handed)

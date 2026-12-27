@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -308,6 +309,51 @@ def test_large_imagery_history_leaves_priority_evidence_and_reports_omissions():
     timeline = index_timeline(payload, "field-A", "truecolor", 730)["index_timeline"]
     assert timeline["truncated"] and timeline["total_in_window"] is None
     assert timeline["loaded_in_window"] == len(block["dates"])
+
+
+def _pivot(corners: int) -> dict:
+    ring = [
+        [
+            44.0 + math.cos(2 * math.pi * i / corners) / 90,
+            16.0 + math.sin(2 * math.pi * i / corners) / 90,
+        ]
+        for i in range(corners)
+    ]
+    return {"type": "Polygon", "coordinates": [[*ring, ring[0]]]}
+
+
+@pytest.mark.parametrize("column", ["geometry", "geom"])
+@pytest.mark.parametrize("stored", [dict, json.dumps])
+def test_the_field_s_outline_arrives_whole(column, stored):
+    """The app draws a pivot with 96 corners; its first 50 are the outline of another field."""
+    outline = _pivot(96)
+    pack = _pack()
+    pack["field_profile"] |= {"geom": outline, column: stored(outline)}
+    profile = apply_final_context_budget(pack)[0]["field_profile"]
+    (ring,) = profile["geometry"]["coordinates"]
+    assert len(ring) == 97 and ring[0] == ring[-1]
+    assert ring == [[round(x, 6), round(y, 6)] for x, y in outline["coordinates"][0]]
+    assert "geom" not in profile
+
+
+@pytest.mark.parametrize("outline", [_pivot(700), "{", json.dumps(_pivot(700))])
+def test_an_outline_that_does_not_fit_is_left_out_not_cut(outline):
+    pack = _pack()
+    pack["field_profile"]["geometry"] = outline
+    profile = apply_final_context_budget(pack)[0]["field_profile"]
+    assert "geometry" not in profile
+    assert profile.get("geometry_omitted_by_budget", False) is (outline != "{")
+
+
+def test_old_image_dates_make_room_for_the_outline():
+    pack = _pack()
+    pack["field_profile"]["geometry"] = _pivot(96)
+    pack["imagery_timeline"] = _imagery(90, "ndvi", "ndmi", "ndre", "reci", "msavi", "evi")
+    payload, budget, _ = apply_final_context_budget(pack)
+    _assert_bound(payload, budget)
+    assert len(payload["field_profile"]["geometry"]["coordinates"][0]) == 97
+    ndvi = payload["imagery_timeline"]["per_indicator"]["ndvi"]
+    assert ndvi["dates"] and ndvi["dates_omitted_by_budget"]
 
 
 def test_scene_history_shrinks_before_current_zoning_grid():

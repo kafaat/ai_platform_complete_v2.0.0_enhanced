@@ -275,6 +275,8 @@ def _class_for_rank(rank: int, k: int) -> str:
 # The owner's floor for the share of a field an image must show (raster-service
 # ``MIN_FIELD_VALID_RATIO``, platform ``MIN_FIELD_COVERAGE``).
 MIN_FIELD_SHARE = 0.60
+# Cells on the outline of a round field are empty or not by their centre; that is no missing part.
+WHOLE_FIELD_SHARE = 0.98
 
 
 def _layers_sharing_the_field(

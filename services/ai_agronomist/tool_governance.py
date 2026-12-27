@@ -87,8 +87,9 @@ _ALLOWED_RESULT_KEYS = {
 }
 _MAX_RESULT_BYTES = 8000  # what the model reads
 _MAX_KEPT_BYTES = 64_000  # what one result keeps for the screen and for the plan's owner
-# What all results of one answer keep. An answer above 256 KiB is not kept for a retry
-# (``agent_stores``), so the results may take half of that.
+# What all results of one answer are cut towards. An answer above 256 KiB is not kept for a retry
+# (``agent_stores``), so the large results may take half of that; those the model reads whole
+# (``_MAX_RESULT_BYTES`` each) are never cut.
 _MAX_ANSWER_BYTES = 128_000
 _MAX_RESULT_LIST_ITEMS = 200
 _ZONE_GEOMETRY_LISTS = {
@@ -121,6 +122,16 @@ _BRIEF_KEYS: dict[str, tuple[str, tuple[tuple[str, ...], ...]]] = {
                 "sampling_purpose",
                 "composite",
                 "indicators",
+                "indicator_sources",
+            ),
+            (
+                "sample_id",
+                "location_id",
+                "zone_id",
+                "productivity_class",
+                "priority",
+                "point",
+                "depth_cm",
             ),
             ("sample_id", "zone_id", "priority"),
         ),

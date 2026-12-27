@@ -9,6 +9,7 @@ one used, and a long answer lost its outlines before the sampling plan was made.
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import sys
@@ -223,6 +224,20 @@ _DIAMOND = {
 }
 
 
+def _pivot(corners=96):
+    ring = [
+        [44.008 + 0.008 * math.cos(a), 16.008 + 0.008 * math.sin(a)]
+        for a in (2 * math.pi * i / corners for i in range(corners))
+    ]
+    return {"type": "Polygon", "coordinates": [[*ring, ring[0]]]}
+
+
+_CROSSED = {
+    "type": "Polygon",
+    "coordinates": [[[44.0, 16.0], [44.016, 16.016], [44.016, 16.0], [44.0, 16.01], [44.0, 16.0]]],
+}
+
+
 def _seen_in(outline, columns=32):
     """What raster sends: the cells outside the field's outline are empty."""
     from shapely.geometry import Point, shape
@@ -267,7 +282,12 @@ def test_the_share_is_of_the_field_not_of_the_rectangle_around_it(stored):
 @pytest.mark.parametrize(
     "profile",
     [None, {}, {"geometry": None}, {"geometry": "{"}, {"geometry": {"type": "Point"}}]
-    + [{"geometry": _outline([10.0, 10.0, 11.0, 11.0])}],
+    + [{"geometry": _outline([10.0, 10.0, 11.0, 11.0])}]
+    # A row, not an outline; one cut on its way; one that crosses itself; an empty one.
+    + [{"geometry": {"type": "Feature", "geometry": _DIAMOND}}]
+    + [{"geometry": {**_pivot(), "coordinates": [_pivot()["coordinates"][0][:50]]}}]
+    + [{"geometry": _CROSSED}]
+    + [{"geometry": {"type": "Polygon", "coordinates": [[]]}}],
 )
 def test_a_field_of_unknown_outline_gets_no_share_and_says_so(profile):
     out = PZ.propose_productivity_zones(
@@ -277,6 +297,42 @@ def test_a_field_of_unknown_outline_gets_no_share_and_says_so(profile):
     assert out["status"] == "proposal" and out["classified_field_share"] is None
     assert "share_of_the_field_not_measured" in out["limitations"]
     assert "part_of_the_field_not_classified" not in out["limitations"]
+
+
+@pytest.mark.parametrize(("columns", "share"), [(32, 0.99), (21, 0.7), (16, None)])
+def test_the_share_of_a_drawn_pivot_as_the_platform_sends_it(columns, share):
+    """Through the platform's own trimming, then the advisor's own fetcher."""
+    from api.field_context import apply_final_context_budget
+
+    stored = {
+        "field_id": "f-1",
+        "field_profile": {"field_id": "f-1", "geometry": _pivot()},
+        "imagery_timeline": {},
+        "operations_timeline": {"events": []},
+    }
+    pack = json.loads(json.dumps(apply_final_context_budget(stored)[0]))
+    pack |= {"ndvi_grid": _seen_in(_pivot(), columns), **_history(_DAYS, "ndvi")}
+    fetch = runtime._build_agent_tool_fetcher(field_state={}, ai_pack=pack, annotations={})
+    out = fetch(ZONES, {"field_id": "f-1", "bbox": _BBOX, "zone_count": 2})
+    if share is None:
+        assert out["reason_codes"] == ["too_little_of_the_field_classified"]
+        assert out["classified_field_share"] == pytest.approx(0.5, abs=0.02)
+    else:
+        assert out["classified_field_share"] == pytest.approx(share, abs=0.02)
+        assert ("part_of_the_field_not_classified" in out["limitations"]) is (columns < 32)
+
+
+def test_an_outline_that_crosses_itself_measures_nothing():
+    """Asked by the grid's own identity: no rectangle is sent."""
+    out = PZ.propose_productivity_zones(
+        {"zone_count": 2},
+        evidence_context={
+            "field_profile": {"geometry": _CROSSED},
+            "ndvi_grid": _seen_in(_DIAMOND),
+            "grid_metadata": {"ndvi": _meta(32, 32)},
+        },
+    )
+    assert out["status"] == "proposal" and out["classified_field_share"] is None
 
 
 def _meta(rows=16, cols=16):
@@ -552,7 +608,10 @@ def test_what_the_answer_keeps_is_still_bounded():
     assert kept["data"] == large["data"]
 
 
-def _large_plan(points):
+_MIXED = (30_000, 45_000, 60_000)
+
+
+def _large_plan(points, scene="S2-1"):
     return {
         "tool": PLAN,
         "outcome": "executed",
@@ -566,6 +625,9 @@ def _large_plan(points):
                     "priority": "high",
                     "point": {"type": "Point", "coordinates": [44.0 + i / 1e4, 16.0]},
                     "depth_cm": [0, 30],
+                    "location_id": f"core-{i}",
+                    "indicators": ["ndvi"],
+                    "indicator_sources": {"ndvi": {"scene_id": scene}},
                     "analytes": ["phosphorus_available_mg_kg"] * 16,
                 }
                 for i in range(points)
@@ -579,6 +641,15 @@ def test_a_large_plan_keeps_its_positions():
     points = kept["data"]["sample_points"]
     assert len(points) == 158 and "analytes" not in points[0]
     assert all(p["point"]["coordinates"] and p["depth_cm"] == [0, 30] for p in points)
+    # What ties a laboratory result to its core and to the image the zone came from.
+    assert points[3]["location_id"] == "core-3" and points[3]["indicators"] == ["ndvi"]
+    assert points[3]["indicator_sources"] == {"ndvi": {"scene_id": "S2-1"}}
+    assert kept["data"]["details_omitted_reason"] == "result_budget"
+    larger = tool_governance.sanitize_tool_result(_large_plan(190, "S2-" * 60))["data"][
+        "sample_points"
+    ]
+    assert len(larger) == 190 and "indicator_sources" not in larger[0]
+    assert all(p["point"]["coordinates"] and p["location_id"] for p in larger)
     (copy,) = plan_copies_for_platform([kept], "f-1")
     assert copy["sample_points"] == points
 
@@ -615,3 +686,8 @@ def test_the_results_of_one_answer_fit_together():
     assert tool_governance.within_answer_budget(largest)[0] == largest[0]
     assert [r["data"] == big["data"] for r in out].count(True) == 1
     assert tool_governance.within_answer_budget(results[:2]) == results[:2]
+    # The largest is cut first: cutting the smallest would cut more results than needed.
+    mixed = [{"tool": "get_alerts", "outcome": "executed", "data": {"x": "y" * n}} for n in _MIXED]
+    mixed = [tool_governance.sanitize_tool_result(r) for r in mixed]
+    out = tool_governance.within_answer_budget(mixed)
+    assert [a == b for a, b in zip(out, mixed, strict=True)] == [True, True, False]
