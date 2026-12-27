@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
+import { today } from '../lib/harvestEntry';
 import { kongApi } from '../services/api';
 import EquipmentPage from './EquipmentPage';
 import TasksPage from './TasksPage';
@@ -55,6 +56,7 @@ it('a finished repair is sent as done, so the server can return the equipment to
   // The date is typed before the kind is picked, so the order must not matter.
   for (const [what, performed_date, sent] of [
     ['repair', '2026-12-26', 'done'],
+    ['repair', today(), 'done'],
     ['repair', '2999-01-01', 'planned'],
     ['breakdown', '2026-12-26', 'planned'],
   ]) {
@@ -65,6 +67,34 @@ it('a finished repair is sent as done, so the server can return the equipment to
     await waitFor(() => expect(post).toHaveBeenLastCalledWith(
       '/api/v1/equipment/pump/maintenance', { kind: what, status: sent, performed_date }, expect.anything()));
   }
+
+  // What was said of a repair is not said of a breakdown, nor the other way: kept, "done" left the
+  // broken asset "operational". "Not done yet" is kept, and a breakdown that is over can be said so.
+  for (const [steps, kindSent, sent] of [
+    [['repair', 'done', 'breakdown'], 'breakdown', 'planned'],
+    [['breakdown', 'done', 'repair'], 'repair', 'planned'],
+    [['breakdown', 'done'], 'breakdown', 'done'],
+    [['repair', 'done', 'inspection'], 'inspection', 'done'],
+  ] as const) {
+    fireEvent.click(await screen.findByRole('button', { name: /تسجيل صيانة/ }));
+    for (const step of steps) {
+      const box = screen.getAllByRole('combobox').slice(-2)[step === 'done' ? 1 : 0];
+      fireEvent.change(box, { target: { value: step } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith(
+      '/api/v1/equipment/pump/maintenance', { kind: kindSent, status: sent }, expect.anything()));
+  }
+  // With a day already past, "not done yet" is still what the person said.
+  const performed_date = '2026-12-26';
+  fireEvent.click(await screen.findByRole('button', { name: /تسجيل صيانة/ }));
+  fireEvent.change(screen.getByLabelText(/تاريخ التنفيذ/), { target: { value: performed_date } });
+  for (const [box, value] of [[-2, 'repair'], [-1, 'planned'], [-2, 'breakdown'], [-2, 'repair']] as const) {
+    fireEvent.change(screen.getAllByRole('combobox').slice(box)[0], { target: { value } });
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(
+    '/api/v1/equipment/pump/maintenance', { kind: 'repair', status: 'planned', performed_date }, expect.anything()));
 });
 
 it('an inspection task offers the as-built entry for its own field, and another task does not', async () => {
