@@ -90,7 +90,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # with the CDSE admission and NDVI revision checks; the optical index set, the backfill and
     # durable-CDSE admission, the timeline layer filter (raster_backfill_admission) and the tile
     # version decision (raster_field_runtime.tile_response_version) moved out.
-    "services/raster-service/routers/fields.py": 1634,
+    # 1634 → 1631 (2026-12-27): the comparison of two dates moved to field_pair_review.py.
+    "services/raster-service/routers/fields.py": 1631,
     # 1029 → 1027 (audit security batch 2026-11-01): T6 request_digest consolidation.
     # 1027 → 996 (wave 2, 2026-11-08): budget/actual fetch moved to core.farm_operations_ledger
     # while the planned-vs-executed status filter landed here. 996 → 988 (2026-11-12): tenant-scope

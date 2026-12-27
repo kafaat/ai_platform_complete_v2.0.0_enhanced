@@ -76,6 +76,14 @@ def pair(tmp_path, monkeypatch):
         yield compare, grids, path, review
 
 
+def test_the_requested_thresholds_judge_the_pair(pair):
+    compare, *_ = pair
+    assert compare()["change_grid"] == [[0, 0], [0, 0]]
+    assert compare(slight_threshold=0.04)["change_grid"] == [[-1, -1], [-1, -1]]
+    strict = compare(slight_threshold=0.01, severe_threshold=0.04)
+    assert strict["change_grid"] == [[-2, -2], [-2, -2]]
+
+
 def test_review_is_bound_to_actual_pixels_provenance_tenant_and_dates(pair):
     compare, grids, path, review = pair
     result = compare()

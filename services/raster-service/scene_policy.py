@@ -483,8 +483,14 @@ def select_backfill_scenes_by_policy(
     max_cloud_pct: float = NDVI_PULL_MAX_CLOUD_PCT,
     limit: int = 8,
     min_spacing_days: float = NDVI_PULL_MIN_SPACING_DAYS,
+    geometry: dict | None = None,
+    bbox: list | tuple | None = None,
 ) -> list[dict]:
-    """Select provider scenes for historical backfill using the NDVI timeline policy."""
+    """Select provider scenes for historical backfill using the NDVI timeline policy.
+
+    A stored image must come from one scene and show 60 % of the field, so each scene
+    qualifies on its own: a clear corner takes no slot of a month, nor its neighbours' days.
+    """
     requested = {str(i).lower() for i in (indices or [])}
     core_requested = bool(requested & CORE_TIMELINE_INDICES) or not requested
     effective_max_cloud = NDVI_PULL_MAX_CLOUD_PCT if core_requested else float(max_cloud_pct)
@@ -512,6 +518,7 @@ def select_backfill_scenes_by_policy(
         item["clear_pct"] = round(clear, 3) if clear is not None else None
         item["quality_label"] = scene_quality_label(item)
         eligible.append(item)
+    eligible = coverage_candidates(eligible, geometry=geometry, bbox=bbox)
 
     selected: list[dict] = []
     selected_dt: list[datetime] = []

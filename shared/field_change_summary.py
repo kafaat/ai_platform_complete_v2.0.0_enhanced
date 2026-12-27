@@ -26,6 +26,64 @@ STABLE_BAND = 0.02
 MAX_CLOUD_PCT = 30.0
 
 
+# اتّجاه المؤشّر — ثلاثة أصناف صريحة، **مصدر واحد** لخريطة التغيّر في raster (``change_detection``)
+# ولهذا الملخّص، الذي كان يسمّي كلّ ارتفاع «تحسّناً» ولو كان إجهاداً مائيّاً أو ملوحة. واسمٌ خارجها
+# يُرفض ValueError ⇒ 422 على حدود الخريطة (S3-b):
+#
+# • القيمة الأعلى = أسوأ: الملوحة (salinity/ndsi)، و**مؤشّرات الإجهاد المائيّ بتعريفها**:
+#   MSI = SWIR/NIR (B11/B08) يرتفع بنقص ماء الورقة؛ CWSI = مؤشّر إجهاد مائيّ للمحصول
+#   (0 = بلا إجهاد، 1 = إجهاد أقصى)؛ TVDI = مؤشّر جفاف حرارة–نبات (0 رطب، 1 جاف). كانت
+#   الثلاثة في «الأدنى أسوأ» فيُوسَم تفاقم الإجهاد «تحسّناً» — حُسِم بتعريفاتها (لا تخمين)،
+#   ويطابق tile_render._INDEX_DOMAIN (invert=True لـmsi/cwsi/tvdi) الذي تشتقّ منه شدّة
+#   indicator_grid.
+# • الاتّجاه يتبع السياق (لا حكم عامّ تحسّن/تدهور): تربة عارية/سطوع/حراثة (bsi/bi/bi2/dbsi/
+#   ndti) — ارتفاعها قد يكون تدهور غطاء أو حراثة/حصاد مقصودين؛ وLST — ارتفاعها إجهاد حراريّ
+#   في الصيف وقد يكون موسميّاً محضاً. يُحفَظ فرق البكسل وإحصاؤه ويُحجَب وسم التحسّن/التدهور
+#   مع سبب صريح (index_direction_context_dependent). بقي مفتوحاً: ربط اتّجاهها بالموسم/مرحلة
+#   المحصول، واتّجاه sipi (ما زال على الافتراض الموروث «الأدنى أسوأ»).
+# • القيمة الأدنى = أسوأ: الغطاء النباتيّ/اليخضور/الرطوبة/المياه وTCI/VHI (عالٍ = صحّيّ).
+#
+# truecolor/et_inputs ليست مؤشّراً قياسيّاً بقيمة واحدة فلا اتّجاه لها. نسخة الحدود
+# raster_api_models.canonical_change_index تطابق canonical_index (مفروض باختبار).
+HIGHER_IS_WORSE = frozenset({"salinity", "ndsi", "msi", "cwsi", "tvdi"})
+CONTEXT_DEPENDENT = frozenset({"bsi", "bi", "bi2", "dbsi", "ndti", "lst"})
+LOWER_IS_WORSE = frozenset(
+    "ndvi evi savi ndwi ndmi gndvi fapar vari gli tgi ndre reci gci arvi sipi nbr ccci msavi"
+    " moisture satvi tci vhi".split()
+)
+INDEX_ALIASES = {
+    "salt": "salinity",
+    "soil_salinity": "salinity",
+    "ndvu": "ndvi",
+    "vegetation": "ndvi",
+}
+
+
+def canonical_index(index: str | None) -> str:
+    """يطبّع اسم المؤشّر (حالة الأحرف/مسافات/شرطات/أسماء بديلة) ويتحقّق منه.
+
+    يرفع ValueError («unknown_change_index») لاسم خارج القائمة المعروفة.
+    """
+    key = str(index or "").strip().lower().replace(" ", "_").replace("-", "_")
+    key = INDEX_ALIASES.get(key, key)
+    if key not in HIGHER_IS_WORSE | LOWER_IS_WORSE | CONTEXT_DEPENDENT:
+        raise ValueError(f"unknown_change_index: {index!r}")
+    return key
+
+
+def mean_direction(delta: float, index: str | None) -> str:
+    """improving | declining | stable، أو context_dependent لمؤشّر لا حكم عامّ على اتّجاهه."""
+    try:
+        key = canonical_index(index)
+    except ValueError:
+        return "context_dependent"  # e.g. radar: no known meaning of more or less
+    if key in CONTEXT_DEPENDENT:
+        return "context_dependent"
+    if abs(delta) <= STABLE_BAND:
+        return "stable"
+    return "declining" if (delta > 0) == (key in HIGHER_IS_WORSE) else "improving"
+
+
 class InsufficientObservations(ValueError):
     """أقلّ من مشاهدتَين حقيقيّتَين مؤهّلتَين للمقارنة."""
 
@@ -76,12 +134,6 @@ def summarize_field_change(
     delta = round(last["mean"] - first["mean"], 4)
     if not math.isfinite(delta):
         raise InsufficientObservations("nonfinite change")
-    if delta > STABLE_BAND:
-        direction = "improving"
-    elif delta < -STABLE_BAND:
-        direction = "declining"
-    else:
-        direction = "stable"
     return {
         "field_id": field_id,
         "tenant_id": tenant_id,
@@ -89,7 +141,7 @@ def summarize_field_change(
         "from": first,
         "to": last,
         "delta": delta,
-        "direction": direction,
+        "direction": mean_direction(delta, index),
         "temporal_scope": "difference_of_observation_means",
         "temporal_stable_band": STABLE_BAND,
         "observations_used": len(real),

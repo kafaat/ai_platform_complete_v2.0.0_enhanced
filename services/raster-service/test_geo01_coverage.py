@@ -163,3 +163,43 @@ async def test_providers_preserve_footprint_for_single_scene_selection(monkeypat
         result = await search(FIELD, "2026-10-24", "2026-10-26", 30, 10)
         candidates = sp.coverage_candidates(result["items"], bbox=FIELD)
         assert [x["item_id"] for x in candidates] == ["24"]
+
+
+def test_history_gives_no_slot_to_a_corner():
+    corner = scene("12", geometry=mapping(box(43, 14, 44.02, 17)))
+    whole = dict(scene("10", geometry=mapping(box(43, 14, 46, 17))), aoi_cloud_pct=30)
+    other = dict(scene("25", [43, 14, 46, 17]), aoi_cloud_pct=40)
+
+    def month(items, limit=2, **field):
+        picked = sp.select_backfill_scenes_by_policy(items, max_cloud_pct=50, limit=limit, **field)
+        return [item["id"] for item in picked]
+
+    # Judged by its cloud alone, the clear corner wins and keeps out the whole image beside it.
+    assert month([corner, whole, other]) == ["12", "25"]
+    for field in ({"geometry": GEOM}, {"bbox": FIELD}):
+        assert month([corner, whole, other], **field) == ["10", "25"]
+        assert month([corner], **field) == []
+    # Two halves of a day are two scenes, and one stored image comes from one of them.
+    halves = [scene("12", [44, 15, 44.5, 16]), dict(scene("12", [44.5, 15, 45, 16]), id="right")]
+    assert month(halves, bbox=FIELD) == []
+    # A scene that does not say where it is can still be tried, also beside a clouded one.
+    clouded = dict(whole, aoi_cloud_pct=90)
+    assert month([scene("12"), clouded], bbox=FIELD) == ["12"]
+
+
+def test_a_follow_up_waits_for_an_image_of_the_field():
+    from datetime import UTC, datetime
+
+    from follow_up_runtime import select_scene
+
+    def item(day, west, east, cloud):
+        found = dict(item_id=day, provider="cdse", cloud_cover_pct=cloud, cloud_cover_known=True)
+        return dict(scene(day, geometry=mapping(box(west, 14, east, 17))), **found)
+
+    window = datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 10, 31, tzinfo=UTC)
+    corner, whole = item("26", 43, 44.02, 0), item("24", 43, 46, 20)
+    assert select_scene([corner, whole], *window, GEOM)["item_id"] == "24"
+    assert select_scene([corner, "not a scene"], *window, GEOM) is None
+    # A whole scene refused for its cloud does not hide one whose outline is not told.
+    silent = {**item("22", 43, 46, 5), "geometry": None, "bbox": None}
+    assert select_scene([item("24", 43, 46, 90), silent], *window, GEOM)["item_id"] == "22"

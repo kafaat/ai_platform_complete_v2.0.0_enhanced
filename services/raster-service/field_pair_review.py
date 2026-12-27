@@ -13,6 +13,7 @@ import re
 from datetime import date
 from pathlib import Path
 
+from change_detection import detect_change
 from raster_api_models import ChangeComparisonEvidence
 
 
@@ -70,3 +71,19 @@ def reviewed_pair(tenant, field, req, before, after):
         return key, data.model_dump()
     except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
         return key, None
+
+
+def compare_pair(tenant, field, req, before, after):
+    """The change between two accepted grids, with the review of this very pair if there is one."""
+    key, review = reviewed_pair(tenant, field, req, before, after)
+    result = detect_change(
+        before["grid"],
+        after["grid"],
+        index=req.index,
+        comparison_evidence=review,
+        slight_threshold=req.slight_threshold,
+        severe_threshold=req.severe_threshold,
+    )
+    if key:
+        result["comparison"]["pair_sha256"] = key
+    return result

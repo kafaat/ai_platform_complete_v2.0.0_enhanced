@@ -396,3 +396,33 @@ def test_available_dates_merges_aoi_quality_and_applies_one_timeline_window(monk
     assert first["acquisition_datetime"] is None
     assert first["contributors"] == 2
     assert second["has_cog"] is False and second["aoi_cloud_pct"] is None
+
+
+def test_backfill_does_not_choose_a_scene_of_the_fields_corner(monkeypatch):
+    """A clear scene that shows a corner of the field is not its image of the month."""
+    monkeypatch.setattr(main, "AGENT_TOKEN", "test-token")
+
+    async def fake_search(bbox, dt_start, dt_end, max_cloud, limit):
+        corner = {**_scene(dt_start[:7], "corner", 0.0), "bbox": [43.0, 14.0, 44.0005, 16.0]}
+        whole = {**_scene(dt_start[:7], "whole", 25.0), "bbox": [43.0, 14.0, 45.0, 16.0]}
+        return {"count": 2, "items": [corner, whole]}
+
+    monkeypatch.setattr(field_routes, "_stac_search", fake_search)
+    resp = TestClient(main.app).post(
+        "/v1/fields/F-1/imagery/backfill",
+        headers={"x-agent-token": "test-token", "x-tenant-id": "T-1"},
+        json={
+            "tenant_id": "T-1",
+            "preset": "custom",
+            "from_date": "2026-01-01",
+            "to_date": "2026-01-31",
+            "indices": ["ndvi"],
+            "limit_per_month": 1,
+            "max_cloud_pct": 30,
+            "dry_run": True,
+            "clip_polygon_geojson": _poly(),
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    chosen = str(resp.json()["jobs"])
+    assert "S2_2026-01_whole" in chosen and "corner" not in chosen
