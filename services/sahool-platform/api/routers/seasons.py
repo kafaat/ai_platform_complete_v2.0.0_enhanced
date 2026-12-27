@@ -594,6 +594,7 @@ async def field_season_state_endpoint(
     field_id: str,
     season_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    include_sowing_depth: bool = False,
 ):
     """الحقيقة التشغيليّة الموحّدة للحقل-الموسم (Season Evidence) — قراءة واحدة.
 
@@ -623,6 +624,7 @@ async def field_season_state_endpoint(
     def7 = def14 = open_tasks = None
     outcome_records = recommendation_outcomes = unbound_outcomes = None
     dispatch_links = {}
+    sowing_depth = None
     try:
         async with tenant_connection(user) as conn:
             srow = await conn.fetchrow(
@@ -637,6 +639,14 @@ async def field_season_state_endpoint(
                 raise HTTPException(
                     status_code=404, detail="الموسم غير موجود لهذا الحقل ضمن هذا المستأجِر"
                 )
+            if include_sowing_depth:
+                from api.seed_and_practices import field_sowing_depth
+
+                sowing_depth = await field_sowing_depth(
+                    conn, field_id=field_id, tenant_id=tenant, expected_season_id=season_id
+                )
+                if sowing_depth is None:
+                    raise HTTPException(status_code=404, detail="الحقل غير موجود ضمن هذا المستأجِر")
             start, end = srow["sowing_date"], srow["season_end"]
             as_of = min(today, end) if end else today
             dated = (
@@ -783,4 +793,6 @@ async def field_season_state_endpoint(
     summary["unbound_outcome_records"] = unbound_outcomes
     summary["source"] = "platform" if local else "decision-service"
     blank_counts_when_unavailable(summary)
+    if include_sowing_depth:
+        state["sowing_depth"] = sowing_depth
     return state

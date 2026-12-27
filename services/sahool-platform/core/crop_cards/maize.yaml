@@ -120,3 +120,10 @@ phenology:
 # أعلاه. البنية ثابتة، والمعايرة الإقليميّة (كمعدّل تصحيح) من districts/ لا من هنا.
 
 # NO calibration block. NO yield. NO zone_factor. Those are districts/tenant OUTPUTS.
+
+# Published advisory interval, not a local prescription.
+establishment:
+  sowing_depth_mm: { min: 38, max: 51 }
+  source: "https://doi.org/10.1002/agj2.20701"
+  scope: "توصيةُ وسط غرب الولايات المتّحدة كما نقلتها دراسة أوهايو ٢٠١٧–٢٠١٩، لا كلّ الأعماق المجرَّبة فيها."
+  calibration_status: reference_only

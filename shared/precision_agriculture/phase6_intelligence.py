@@ -448,9 +448,12 @@ def generate_prescription_map(
     target_yield_t_ha: float | None = None,
 ) -> dict[str, Any]:
     crop_key = crop.lower()
-    base_rate, unit = BASE_RATES.get(crop_key, BASE_RATES["default"]).get(
-        prescription_type, BASE_RATES["default"].get(prescription_type, (100, "unit/ha"))
-    )
+    if prescription_type not in BASE_RATES["default"]:
+        # It was drawn at 100 "unit/ha": a sowing depth, or a typing error, came back as a rate.
+        raise ValueError(
+            f"unknown prescription_type {prescription_type!r}; known: {sorted(BASE_RATES['default'])}"
+        )
+    base_rate, unit = BASE_RATES.get(crop_key, BASE_RATES["default"])[prescription_type]
     if target_yield_t_ha and prescription_type in {"nitrogen", "phosphorus", "potassium"}:
         base_rate *= max(0.7, min(1.4, target_yield_t_ha / 5.0))
     features: list[PrescriptionFeature] = []

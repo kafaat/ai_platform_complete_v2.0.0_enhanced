@@ -1633,10 +1633,10 @@ export function useSeedStorageCheck(params: StorageCheckParams | null): UseQuery
   });
 }
 
-/** عمق البذر ~5× حجم البذرة (2× للزراعة الدقيقة). */
+/** نطاق عمق البذر المرجعي/الاستشاري (لا وصفة تشغيل). */
 export function useSeedSowingDepth(params: SowingDepthParams | null): UseQueryResult<SowingDepthResponse> {
   return useQuery<SowingDepthResponse>({
-    queryKey: ['seed-sowing-depth', params?.seed_size_mm ?? 'none', params?.precision ?? false],
+    queryKey: ['seed-sowing-depth', params],
     queryFn:  () => kongApi.get('/api/v1/seed/sowing-depth', { params }).then(r => r.data),
     staleTime:60 * 60_000,
     enabled:  !!params,

@@ -19,6 +19,7 @@ import 'package:sahool_app/core/network/response_shape.dart';
 
 import 'harvest_api.dart';
 import 'season_models.dart';
+import 'sowing_depth_advisory.dart';
 
 class CropSeasonApi {
   CropSeasonApi([ApiClient? client]) : _client = client ?? ApiClient.instance;
@@ -83,6 +84,20 @@ class CropSeasonApi {
       '${_f(fieldId)}/seasons/${Uri.encodeComponent(seasonId)}/state',
     );
     return asJsonMap(r);
+  }
+
+  /// Contextual reference, never a machine setting. Refuse a different season.
+  Future<SowingDepthAdvisory> getSowingDepth(
+    String fieldId,
+    String seasonId,
+  ) async {
+    final r = await _client.get(
+      '${_f(fieldId)}/seasons/${Uri.encodeComponent(seasonId)}/state',
+      query: {'include_sowing_depth': true},
+    );
+    return SowingDepthAdvisory.fromJson(
+      asJsonMap(asJsonMap(r)['sowing_depth']), fieldId: fieldId, seasonId: seasonId,
+    );
   }
 
   /// خطّ زمن مراحل نموّ الموسم النشط.

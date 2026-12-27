@@ -16,13 +16,15 @@ from pathlib import Path
 
 import yaml
 
+from shared.agronomy.sowing_depth import validate_establishment
+
 CARDS_DIR = Path(__file__).parent
 
 
 def _safe_id(card_id: str) -> str | None:
     """يعقّم معرّف البطاقة لمنع path traversal.
     يسمح فقط بحروف/أرقام/شرطة سفلية — يرفض المسارات الصاعدة والفواصل."""
-    if not card_id or not re.fullmatch(r"[A-Za-z0-9_]+", card_id):
+    if not card_id or not re.fullmatch(r"[A-Za-z0-9_]{1,64}", card_id):
         return None
     return card_id
 
@@ -298,6 +300,8 @@ def validate_crop_card(card: dict) -> dict:
     for block in ("kc", "salinity"):
         if block in card and "source" not in card[block]:
             errors.append(f"{block} بلا مصدر موثّق")
+    if "establishment" in card:
+        errors.extend(validate_establishment(card["establishment"]))
     _validate_phenology(card, errors)  # مراحل النمو (اختياريّة — تُتحقَّق إن وُجدت)
     _validate_diseases(card, errors)  # الأمراض العائليّة (اختياريّة — تُتحقَّق إن وُجدت)
     if "life_form" in card and card["life_form"] not in ALLOWED_LIFE_FORMS:
@@ -420,6 +424,8 @@ def validate_variety_card(card: dict) -> dict:
     forbidden = FORBIDDEN & set(card.keys())
     if forbidden:
         errors.append(f"حقول تكسر حياد الموقع: {forbidden}")
+    if "establishment" in card:
+        errors.extend(validate_establishment(card["establishment"]))
     # توقيت مراحل النمو للصنف (اختياريّ): إن وُجد فلا بدّ من مصدر + نضج موثّق.
     ph = card.get("phenology")
     if ph is not None:

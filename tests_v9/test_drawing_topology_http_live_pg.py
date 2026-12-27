@@ -215,3 +215,129 @@ async def _exercise_http(monkeypatch, dsn):
             await outer.rollback()
     finally:
         await conn.close()
+
+
+def test_the_sowing_depth_map_reads_the_seasons_own_drawings_and_stays_advisory(monkeypatch):
+    """The same route that draws management zones, in its read-only mode (SD-R2)."""
+    if os.getenv("DRAWING_TOPOLOGY_CERTIFICATION_REQUIRED") != "1":
+        pytest.skip("requires the restricted-role drawing topology certification step")
+    asyncio.run(_exercise_sowing_depth(monkeypatch, os.environ["TEST_DATABASE_URL"]))
+
+
+async def _exercise_sowing_depth(monkeypatch, dsn):
+    import asyncpg
+    import httpx
+    from api import main
+    from core.canonical_schemas import UserRole, UserSchema
+
+    conn = await asyncpg.connect(dsn, timeout=5)
+    outer = conn.transaction()
+    await outer.start()  # one rollback removes every row
+    try:
+        monkeypatch.setattr(main, "_DB_POOL", _OneConnectionPool(conn))
+        owner, other = (
+            UserSchema(user_id=uuid4().hex, tenant_id=str(uuid4()), role=UserRole.OWNER, name_ar=n)
+            for n in ("مالك", "مالك آخر")
+        )
+        caller = {"user": owner}
+        monkeypatch.setitem(
+            main.app.dependency_overrides, main.get_current_user, lambda: caller["user"]
+        )
+        tag = uuid4().hex[:12]
+        field, season, closed = f"sow-{tag}", f"s-{tag}", f"old-{tag}"
+        async with main.tenant_connection(owner) as scoped:
+            await scoped.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, geometry, crop)"
+                " VALUES ($1, $1, $2::uuid, $3::jsonb, 'wheat')",
+                field,
+                str(owner.tenant_id),
+                json.dumps(_square(44.0, 15.0, 0.01)),
+            )
+            for sid, status in ((season, "active"), (closed, "closed")):
+                await scoped.execute(
+                    "INSERT INTO seasons (season_id, tenant_id, field_id, crops, status)"
+                    " VALUES ($1, $2::uuid, $3, '[\"wheat\"]'::jsonb, $4)",
+                    sid,
+                    str(owner.tenant_id),
+                    field,
+                    status,
+                )
+            whole, half = _square(44.0, 15.0, 0.01), _square(43.995, 15.0, 0.01)
+            for name, sid, kind, shape, draft, deleted in (
+                ("zone", season, "management-zone", half, False, False),
+                ("hole", season, "exclusion-zone", _square(44.001, 15.001, 0.002), False, False),
+                ("draft", season, "management-zone", whole, True, False),
+                ("deleted", season, "management-zone", whole, False, True),
+                ("old", closed, "management-zone", whole, False, False),
+                ("loose", None, "management-zone", whole, False, False),
+                ("shut", closed, "exclusion-zone", whole, False, False),
+                ("rate", None, "prescription-zone", whole, False, False),
+                ("pivot", None, "pivot", whole, False, False),
+            ):
+                await scoped.execute(
+                    "INSERT INTO drawing_features (feature_id, tenant_id, field_id, season_id, kind,"
+                    " geometry, draft, version, deleted_at) VALUES ($1, $2::uuid, $3, $4, $5,"
+                    " $6::jsonb, $7, 1, CASE WHEN $8 THEN now() END)",
+                    f"{name}-{tag}",
+                    str(owner.tenant_id),
+                    field,
+                    sid,
+                    kind,
+                    json.dumps(shape),
+                    draft,
+                    deleted,
+                )
+
+        seen = {
+            "zone_id": f"zone-{tag}",
+            "zone_version": 1,
+            "moisture_from_mm": 22,
+            "moisture_to_mm": 35,
+            "seedbed_risk": "clear",
+        }
+        body = {
+            "mode": "sowing-depth-advisory",
+            "field_id": field,
+            "season_id": season,
+            "assessments": [seen],
+        }
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=main.app), base_url="http://platform"
+        ) as client:
+
+            async def ask(**changes):
+                return await client.post(
+                    "/api/v1/gis/cloud-native/phase6/management-zones/generate",
+                    json={**body, **changes},
+                )
+
+            answer = await ask()
+            assert answer.status_code == 200, answer.text
+            told = answer.json()
+            assert told["operational_eligible"] is False
+            parts = {x["properties"]["kind"]: x["properties"] for x in told["features"]}
+            assert set(parts) == {"management-zone", "exclusion-zone", "unassigned"}, told
+            assert len(told["features"]) == 3, "a draft, a deleted or an older drawing was read"
+            for part in parts.values():
+                assert part["recommended_depth_mm"] is None, part
+                assert part["operational_eligible"] is False, part
+            assert told["zones_outside_season"] == 4  # each of them also stops a new zone
+            assert parts["management-zone"]["candidate_range_mm"] == {"min": 22, "max": 35}
+
+            ended = await ask(season_id=closed, assessments=[])
+            assert (ended.status_code, ended.json()["status"]) == (200, "hold"), ended.text
+            for refused in (
+                {"assessments": [seen, seen]},
+                {"assessments": [{**seen, "zone_version": 2}]},
+                {"assessments": [{**seen, "moisture_from_mm": 40}]},
+                {"assessments": [{**seen, "zone_id": f"draft-{tag}"}]},
+                {"samples": []},
+            ):
+                bad = await ask(**refused)
+                assert bad.status_code == 422, (refused, bad.text)
+            assert (await ask(season_id="none")).status_code == 404
+            caller["user"] = other
+            assert (await ask()).status_code == 404
+    finally:
+        await outer.rollback()
+        await conn.close()

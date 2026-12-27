@@ -78,3 +78,10 @@ phenology:
       day_end: 105
       kc: 0.30
       key_action_ar: "تقليل الريّ قبل الحصاد"
+
+# Published advisory interval, not a local prescription.
+establishment:
+  sowing_depth_mm: { min: 20, max: 30 }
+  source: "https://dl.ojocv.gov.et/admin_/book/Agronomy.pdf#page=514"
+  scope: "كتاب عامّ في المحاصيل (الدخن اللؤلؤيّ والدخن الصغير)، مرجعٌ عامّ فقط."
+  calibration_status: reference_only
