@@ -374,7 +374,7 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 batch_size=batch_size,
             )
 
-        outage, settled = None, 0
+        outage = None
         for row in rows:
             action = build_plugin_worker_action(
                 decision=str(row["decision"]),
@@ -418,7 +418,6 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                             row["id"],
                             action["status"],
                         )
-            settled += outage is None or not send
 
         async with conn.transaction():
             await reclaim_expired(conn, table="marketplace_plugin_runtime_events")
@@ -463,14 +462,13 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     assignments=assignments,
                     params=(),
                 )
-            settled += outage is None
         if outage is not None:
             waiting = await conn.fetchval(
                 "SELECT count(*) FROM marketplace_plugin_runtime_events"
                 " WHERE status IN ('pending','failed')"
             )
             raise EventsHeldError(f"{waiting} plugin events held: {outage}") from outage
-        return settled
+        return len(rows) + len(event_rows)
 
 
 async def _model_metadata(conn: Any, tenant_id: Any, model_id: str | None) -> dict[str, Any]:

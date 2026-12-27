@@ -431,6 +431,16 @@ def test_an_outage_is_said_once_and_waited_for_once(monkeypatch, migrated_db):
             for live in (one, two):
                 row = await live.promotion("p-held")
                 assert (row["status"], row["claim_token"]) == ("pending", None)
+
+            async def refused(subject, payload, *, msg_id=None, one_try=False):
+                tried.append(payload["promotion_id"])
+                raise RuntimeError("nats_refused_event")
+
+            # A refusal is one event's own: the other is still tried, and nothing is "held".
+            monkeypatch.setattr(one.workers, "_publish_nats", refused)
+            await one.workers.run_model_registry_once(one.owner)
+            assert tried == ["p-held"] * 3
+            for live in (one, two):
                 async with live.owner.acquire() as conn:  # not left for the next test's worker
                     await conn.execute(
                         "DELETE FROM model_promotion_history_runtime WHERE tenant_id = $1",
@@ -509,7 +519,7 @@ def test_a_retried_older_promotion_never_overwrites_a_newer_alias(monkeypatch, m
             async def a_fails_once(subject, payload, *, msg_id=None, one_try=False):
                 if payload["promotion_id"] == "p-a" and "p-a" not in failed:
                     failed.add("p-a")
-                    raise RuntimeError("nats_refused_event")  # an outage would hold p-b too
+                    raise RuntimeError("nats_refused_event")
                 sent.append(payload["promotion_id"])
 
             failed: set[str] = set()

@@ -23,7 +23,7 @@ def _period_change(entries: list[dict], *, since: datetime, until: datetime) -> 
     The signal compares the last two images only: five images of a fall of 26 % showed five
     changes of 5 %, and the week read as quiet."""
     current, history = comparable_history(
-        indicator="ndvi", entries=entries, max_gap_days=7, as_of=until
+        indicator="ndvi", entries=entries, max_history=len(entries), max_gap_days=7, as_of=until
     )
 
     def taken(item: dict) -> datetime:
@@ -125,8 +125,8 @@ def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[di
         ):
             reasons.append("period_change_above_policy_threshold")
             summary = {
-                "ar": "لم يتجاوز التغيّر بين آخر رصدين العتبة، لكنّ التغيّر عبر الأسبوع تجاوزها؛ لا إنذار عليه، فراجعه.",
-                "en": "The last two observations differ by less than the threshold, but the change over the week exceeds it; it raises no alert, so review it.",
+                "ar": "بلغ التغيّر عبر الأسبوع عتبة السياسة، ولا إنذار عليه لأنّ الإنذار يقارن آخر رصدين فقط؛ فراجعه.",
+                "en": "The change over the week reaches the policy threshold, and raises no alert because alerts compare the last two observations only; review it.",
             }
         rows.append(
             {
@@ -160,7 +160,7 @@ def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[di
         "fields": rows,
         # A field mean cannot say that the weak half moved, and no growth stage was given.
         "limits": ["field_mean_only"]
-        + ([] if any(f.get("current_stage") for f in fields) else ["growth_stage_not_used"]),
+        + ([] if all(f.get("current_stage") for f in fields) else ["growth_stage_not_used"]),
         "confidence_is_probability": False,
         "delivery_status": "not_requested",
         "persistence": "response_snapshot_only",

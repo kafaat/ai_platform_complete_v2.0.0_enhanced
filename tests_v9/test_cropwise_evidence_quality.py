@@ -626,6 +626,47 @@ def test_the_period_starts_in_the_week_and_a_steady_week_says_nothing_more(monke
     assert from_zero["period_change"]["deviation_percent"] is None
 
 
+def test_the_change_over_the_week_is_judged_as_the_pair_is(monkeypatch):
+    reached = "period_change_above_policy_threshold"
+    (row,) = _week(monkeypatch, [0.5, 0.482, 0.465])["fields"]  # exactly 7 %
+    assert float(row["period_change"]["deviation_percent"]) == -7 and reached in row["reason_codes"]
+    (row,) = _week(monkeypatch, [0.5, 0.483, 0.466])["fields"]
+    assert reached not in row["reason_codes"]
+    (row,) = _week(monkeypatch, [-0.1, -0.104, -0.108])["fields"]  # a fall below zero is a fall
+    assert float(row["period_change"]["deviation_percent"]) == pytest.approx(-8)
+    (row,) = _week(monkeypatch, [0.8, 0.5])["fields"]  # an alert keeps its own words
+    assert row["status"] == "review_requested" and reached not in row["reason_codes"]
+    assert "عبر الأسبوع" not in row["summary"]["ar"]
+    # Two weeks without an image is no week's change.
+    gap = entries([0.8, 0.8]) + [{**entries([0.5])[0], "observation_ref": "late"}]
+    gap[-1]["acquired_at"] = "2026-07-12T00:00:00Z"
+    weekly = sys.modules["cropwise_weekly_period"]
+    assert weekly._period_change(gap, since=_july(1), until=_july(12)) is None
+
+
+def _july(day):
+    from datetime import UTC, datetime
+
+    return datetime(2026, 7, day, tzinfo=UTC)
+
+
+def test_the_week_starts_at_its_first_image_however_many_it_has(monkeypatch):
+    many = entries([0.8 - i / 100 for i in range(28)])
+    for index, item in enumerate(many):
+        item["acquired_at"] = f"2026-07-{1 + index // 4:02}T{index % 4 * 6:02}:00:00Z"
+    _week(monkeypatch, [0.8])
+    report = sys.modules["cropwise_weekly_period"].build_weekly_insights(
+        tenant_id=str(UUID(int=1)),
+        week_end=_july(8),
+        fields=[
+            {"field_id": "a", "season_id": "s", "entries": many},
+            {"field_id": "b", "season_id": "s", "entries": [], "current_stage": "tillering"},
+        ],
+    )
+    assert report["fields"][0]["period_change"]["first_observation_ref"] == "obs1"
+    assert "growth_stage_not_used" in report["limits"]  # not used for one of the two
+
+
 def test_null_evidence_is_validation_error_not_type_error():
     from pydantic import ValidationError
 
