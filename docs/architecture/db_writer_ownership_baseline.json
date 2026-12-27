@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "2733c4c49ccb361c26fb33e986218e3f672bf141",
+  "measured_on": "486e5769f4a95149630c11fb7d963690157e7a2c",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -711,7 +711,6 @@
       "learning_drift_reports",
       "management_zone_sets",
       "market_analytics_snapshots",
-      "marketplace_plugin_execution_runs",
       "marketplace_plugin_output_validations",
       "marketplace_plugin_quota_ledger",
       "mobile_sync_clients",
@@ -914,6 +913,14 @@
         ],
         "table_name_value_sites": []
       },
+      "marketplace_plugin_execution_runs": {
+        "measured_writers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": [
+          "services/sahool-platform/api/phase_runtime_workers.py"
+        ]
+      },
       "mfa_audit_events": {
         "measured_writers": [
           "auth"
@@ -1043,7 +1050,7 @@
       }
     }
   },
-  "violation_count": 62,
+  "violation_count": 63,
   "violations": {
     "actuator_command_outbox::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
@@ -1162,6 +1169,9 @@
     ],
     "marketplace_installations::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
+    ],
+    "marketplace_plugin_execution_runs::sahool-platform": [
+      "services/sahool-platform/api/phase_runtime_workers.py"
     ],
     "mfa_audit_events::auth": [
       "services/auth/mfa_runtime.py"
