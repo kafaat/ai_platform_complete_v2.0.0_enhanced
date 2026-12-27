@@ -86,6 +86,7 @@ _EVALUATION = (
     "detected_at",
 )
 _OVERDUE = "visit_overdue_since:"
+_SEVERITY = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
 def _moment(value: Any) -> datetime | None:
@@ -101,17 +102,21 @@ def _first_evaluation(payload: dict) -> dict[str, Any]:
     return {name: payload[name] for name in _EVALUATION if name in payload}
 
 
-def _newest_evaluation(payload: dict) -> dict[str, Any]:
-    known = (
-        (payload.get("verification_reservation_released") or {}).get("evaluation"),
-        payload.get("latest_evaluation"),
-        _first_evaluation(payload),
-    )
+def _evaluation_to_ask_with(payload: dict) -> dict[str, Any]:
+    """The newest evaluation; for a visit asked for and given back, never a milder one than the
+    visit was asked for with. A later, milder reading is no visit: nobody has been there yet."""
+    given_back = (payload.get("verification_reservation_released") or {}).get("evaluation")
+    known = (given_back, payload.get("latest_evaluation"), _first_evaluation(payload))
     # On a tie the earlier entry: a visit given back carries what was already asked for.
-    return max(
+    newest = max(
         (item for item in known if item is not None),
         key=lambda item: _moment(item.get("detected_at")) or datetime.min.replace(tzinfo=UTC),
     )
+    if given_back and _SEVERITY.get(given_back.get("severity"), 0) > _SEVERITY.get(
+        newest.get("severity"), 0
+    ):
+        return given_back
+    return newest
 
 
 def plan_evaluation(
@@ -198,7 +203,7 @@ def plan_reservation(
     task yet; the prior status is kept so a dispatch that created no task can restore it.
     ``evaluation`` is what asked for the visit; it is stored with the reservation because every
     retry must send the owner of the task the same request. A request that names none is asked
-    for on the newest evaluation of the anomaly.
+    for on ``_evaluation_to_ask_with``.
     """
     if not idempotency_key:
         raise InvalidTransition("verification_reservation_key_required")
@@ -207,7 +212,7 @@ def plan_reservation(
         raise InvalidTransition("reverification_not_supported:anomaly_already_has_task")
     now = datetime.now(UTC)
     evaluation = _dated_for(
-        evaluation or _newest_evaluation(payload),
+        evaluation or _evaluation_to_ask_with(payload),
         (payload.get("verification_reservation_released") or {}).get("evaluation"),
         now,
     )

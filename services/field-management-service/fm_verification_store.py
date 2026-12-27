@@ -165,12 +165,13 @@ async def resolve_scope(
     ):
         raise HTTPException(409, "inspection_site_not_in_current_field_boundary")
     site = dict(pin)
-    # A reading whose radius reaches past every corner of the field from where it fell is the same
-    # reading inside the field and outside it.
-    if site["accuracy_m"] is not None and site["accuracy_m"] >= await conn.fetchval(
-        "SELECT max(ST_Distance(corner.geom::geography, "
-        "ST_SetSRID(ST_MakePoint($2,$3),4326)::geography)) "
-        "FROM ST_DumpPoints(ST_SetSRID(ST_GeomFromGeoJSON($1),4326)) AS corner",
+    # A reading whose radius reaches past every corner of the plot from where it fell is the same
+    # reading inside the plot and outside it. (``not <``: PostgreSQL stores a NaN accuracy.)
+    if site["accuracy_m"] is not None and not site["accuracy_m"] < await conn.fetchval(
+        "SELECT max(ST_Distance(corner.geom::geography, pin.geom::geography)) "
+        "FROM (SELECT ST_SetSRID(ST_MakePoint($2,$3),4326) AS geom) AS pin, "
+        "ST_Dump(ST_SetSRID(ST_GeomFromGeoJSON($1),4326)) AS plot, "
+        "ST_DumpPoints(plot.geom) AS corner WHERE ST_Covers(plot.geom, pin.geom)",
         canonical(geometry),
         site["lng"],
         site["lat"],

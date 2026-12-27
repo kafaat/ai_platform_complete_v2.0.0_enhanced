@@ -997,6 +997,31 @@ async def test_the_newest_evaluation_stands_whether_it_is_milder_or_the_first(vi
     assert [post["priority"] for post in visits.owner.posts] == ["low"], visits.owner.posts
 
 
+async def test_a_visit_nobody_made_is_not_made_milder_by_a_later_reading(visits):
+    """Critical at T0 and refused; low against another baseline two days later; asked for again."""
+    await visits.asked(404, False)
+    visits.at(48)
+    visits.measure("previous_valid", -10)
+    await visits.detect(False)
+    assert visits.stored()["payload"]["latest_evaluation"]["severity"] == "low"
+    await visits.ask()
+    last = visits.owner.posts[-1]
+    assert last["priority"] == "critical", last
+    assert last["verification_deadline"] == (T0 + 72 * HOUR).isoformat(), last
+    assert _overdue_since(last) == [(T0 + 24 * HOUR).isoformat()], last
+
+
+async def test_a_visit_given_back_takes_the_newer_of_two_equal_readings(visits):
+    await visits.asked(404, False)
+    visits.at(1)
+    visits.measure("same_phenological_stage", -45)
+    await visits.detect(False)
+    visits.measure("previous_valid", -45)
+    await visits.detect(False)
+    await visits.ask()
+    assert "baseline:previous_valid" in visits.owner.posts[-1]["reason_codes"], visits.owner.posts
+
+
 async def test_a_visit_already_asked_for_keeps_its_record_as_its_owner_read_it(visits):
     """field-management compares a digest of the whole record before it delivers a result."""
     await visits.asked(201, True)

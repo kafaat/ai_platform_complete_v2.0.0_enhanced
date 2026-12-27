@@ -864,11 +864,29 @@ def test_a_position_wider_than_the_field_does_not_place_the_visit_in_it(monkeypa
             await live.admin.execute(
                 "UPDATE scouting_pins SET lat=15.292, lng=44.192 WHERE pin_id=$1", live.pin
             )
-            for accuracy, status in ((1000, 200), (2600, 200), (3000, 409), (5000, 409)):
+            for accuracy, status in (
+                (1000, 200),
+                (2600, 200),
+                (3000, 409),
+                (float("nan"), 409),
+                (5000, 409),
+            ):
                 await _place(live, "gps", accuracy)
                 context = await live.context()
                 assert context.status_code == status, (accuracy, context.text)
             assert context.json()["detail"] == "inspection_site_accuracy_wider_than_the_field"
+            # A second plot of the same field, 50 km away, does not make the reading any better.
+            far = [[[x + 0.5, y] for x, y in ring] for ring in live.geometry["coordinates"]]
+            plots = {"type": "MultiPolygon", "coordinates": [live.geometry["coordinates"], far]}
+            await live.admin.execute(
+                "UPDATE fields SET geometry=$1::jsonb WHERE tenant_id=$2::uuid AND field_id=$3",
+                json.dumps(plots),
+                live.tenant,
+                live.field,
+            )
+            for accuracy, status in ((2600, 200), (5000, 409)):
+                await _place(live, "gps", accuracy)
+                assert (await live.context()).status_code == status, accuracy
 
     run(target())
 
