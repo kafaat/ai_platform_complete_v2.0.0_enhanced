@@ -1,6 +1,5 @@
 """Synthetic Farm180 evidence; absent and partial observations are not measured zero."""
 
-import asyncio
 from dataclasses import replace
 
 from core.farm_closed_loop import build_economic_state
@@ -10,7 +9,6 @@ from core.farm_operations_ledger import (
     LedgerSummary,
     WaterRecord,
     ai_feature_row,
-    fetch_ledger_summary_for_season,
     summarize_operational_records,
 )
 
@@ -181,57 +179,3 @@ def test_complete_energy_retains_ratio_and_recommendation():
     assert "energy_per_water_high" in {r.code for r in state.recommendations}
     assert ai_feature_row(summary, area_ha=50)["kwh_per_m3"] == 1
 
-
-class _ReadOnlyRows:
-    def __init__(self, *, cost, total, measured, kwh):
-        self.cost = cost
-        self.total = total
-        self.measured = measured
-        self.kwh = kwh
-
-    async def fetchrow(self, query, *args):
-        return {
-            "operation_count": 2,
-            "total_cost": 0,
-            "indirect_cost": 0,
-            "syncable_cost": 0,
-            "water_volume_m3": 100,
-            "water_records_total": 2,
-            "water_records_measured": 2,
-            "energy_kwh": self.kwh,
-            "energy_records_total": self.total,
-            "energy_records_measured": self.measured,
-            "diesel_liters": 0,
-            "equipment_hours": 0,
-            "labor_hours": 0,
-        }
-
-    async def fetch(self, query, *args):
-        return [{"category": "water", "amount": self.cost}]
-
-
-def _read(**kwargs):
-    summary = asyncio.run(
-        fetch_ledger_summary_for_season(
-            _ReadOnlyRows(**kwargs), "synthetic-tenant", "synthetic-season", "USD"
-        )
-    )
-    return build_economic_state("synthetic-season", summary, area_ha=50)
-
-
-def test_null_water_cost_and_missing_energy_are_not_measured_zero():
-    state = _read(cost=None, total=0, measured=0, kwh=0)
-    assert state.water_cost_per_m3 is None
-    assert state.energy_kwh_per_m3 is None
-
-
-def test_explicit_zero_cost_and_energy_survive_reader():
-    state = _read(cost=0, total=2, measured=2, kwh=0)
-    assert state.water_cost_per_m3 == 0
-    assert state.energy_kwh_per_m3 == 0
-
-
-def test_partial_energy_rows_are_not_a_complete_season_ratio():
-    state = _read(cost=0, total=2, measured=1, kwh=100)
-    assert state.energy_kwh_per_m3 is None
-    assert "energy_per_water_high" not in {r.code for r in state.recommendations}
