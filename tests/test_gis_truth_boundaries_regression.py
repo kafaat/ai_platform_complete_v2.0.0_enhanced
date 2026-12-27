@@ -30,13 +30,21 @@ def test_no_common_valid_pixels_is_not_assessable():
 
 
 def test_field_route_preserves_kernel_assessment_status():
-    # The field handler is an async HTTP integration boundary; this guard checks
-    # the exact production assignment rather than importing the whole app stack.
+    # Follow the route into its worker. The service suite also exercises both
+    # statuses with real COGs in test_field_change_alignment.py.
     source = (ROOT / "services/raster-service/routers/fields.py").read_text(encoding="utf-8")
-    start = source.index("    result = cd.detect_change(")
+    start = source.index("async def field_change(")
     end = source.index("    return result", start)
     section = source[start:end]
-    assert '"status": "assessed"' not in section
+    worker = section.split("from field_pair_review import ", 1)[1].split()[0]
+    assert f"{worker}, _REQ_TENANT.get(), field_id, req, grid_a, grid_b" in section
+    helper = (ROOT / "services/raster-service/field_pair_review.py").read_text(encoding="utf-8")
+    comparison = helper.split(f"def {worker}(", 1)[1].split("\ndef ", 1)[0]
+    assert "result = detect_change(" in comparison
+    assert "comparison_evidence=review" in comparison
+    for boundary in (section, comparison):
+        assert '"status": "assessed"' not in boundary
+        assert 'result["status"] =' not in boundary
     assert '"available": result.get("status") == "assessed"' in section
     assert '"real_data": True,' in section
 

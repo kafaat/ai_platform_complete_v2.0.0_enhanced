@@ -252,9 +252,12 @@ def _run_with_prior_item_error(worker, monkeypatch, item_error):
         return {"items": [dict(ELEMENT84_SCENE)]}
 
     monkeypatch.setattr(worker.stac_search_helpers, "stac_search", _search)
-    monkeypatch.setattr(
-        worker.scene_policy, "select_backfill_scenes_by_policy", lambda items, **_k: list(items)
-    )
+
+    def _select(items, **asked):
+        assert asked["geometry"] == POLYGON, "the scenes are not judged against the field"
+        return list(items)
+
+    monkeypatch.setattr(worker.scene_policy, "select_backfill_scenes_by_policy", _select)
     processed: list[str] = []
 
     def _process(scene, index, *_a):

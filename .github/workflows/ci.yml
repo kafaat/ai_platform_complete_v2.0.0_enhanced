@@ -1128,7 +1128,7 @@ jobs:
             # soil-service: every test_*.py there is named by a workflow (live-PG ones in the soil
             # certification steps). 20 database-free files had been named by none, among them the
             # depth-rounding witness of #1827; tests_v9/test_soil_service_tests_are_wired.py.
-            run_group services/soil-service/test_p4_measurements.py services/soil-service/test_soil_execution_authority.py services/soil-service/test_analog_cohort_identity.py services/soil-service/test_canonical_soil_profile.py services/soil-service/test_farmland_drainage_design.py services/soil-service/test_p3_numeric_contract.py services/soil-service/test_p3_owner_scope.py services/soil-service/test_reclamation_binding_refusal_witness.py services/soil-service/test_reclamation_drainage_identity.py services/soil-service/test_reclamation_drainage_readback.py services/soil-service/test_reclamation_economics_drainage_identity_witness.py services/soil-service/test_reclamation_economics_owner_link.py services/soil-service/test_reclamation_economics_readback_witness.py services/soil-service/test_soil_canonical_duplicate_identity.py services/soil-service/test_synthetic_learning.py services/soil-service/test_synthetic_provenance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_cutover_readiness.py services/soil-service/test_soil_evidence_adapters_and_policy.py services/soil-service/test_soil_hydraulic_projection.py services/soil-service/test_soil_ingest_entrypoint_parity.py services/soil-service/test_soil_lab_supersession_adapter.py services/soil-service/test_soil_land_quality.py services/soil-service/test_soil_observation_provenance.py services/soil-service/test_soil_override_edition.py services/soil-service/test_soil_p1_products.py services/soil-service/test_soil_p2_products.py services/soil-service/test_soil_p3_products.py services/soil-service/test_soil_p4_action_owner.py services/soil-service/test_soil_p4_governance.py services/soil-service/test_soil_p4_write_targets.py services/soil-service/test_soil_p5_calibration_evaluation_owner.py services/soil-service/test_soil_p5_calibration_owner_readback.py services/soil-service/test_soil_p5_certification.py services/soil-service/test_soil_p5_certification_route.py services/soil-service/test_soil_p5_leakage_and_dedup.py services/soil-service/test_soil_p5_learning_owner.py services/soil-service/test_soil_p5_learning_replay_source.py services/soil-service/test_soil_p5_validation_snapshot.py services/soil-service/test_soil_p6_certification.py services/soil-service/test_soil_projection_jobs.py services/soil-service/test_soil_projection_observability.py services/soil-service/test_soil_remote_sensing_evidence.py services/soil-service/test_soil_router_decomposition_guard.py services/soil-service/test_soil_salinity_screening.py services/soil-service/test_soil_sampling_plan_origin.py services/soil-service/test_soil_snapshot_identity.py services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_supersession_current_pointer.py services/soil-service/test_soil_terrain_finite.py services/soil-service/test_soil_spatial_validation.py services/soil-service/test_soil_validation.py services/soil-service/test_terrain_d8.py services/soil-service/test_soil_spatial_diagnostics.py
+            run_group services/soil-service/test_p4_measurements.py services/soil-service/test_seed_placement.py services/soil-service/test_soil_execution_authority.py services/soil-service/test_analog_cohort_identity.py services/soil-service/test_canonical_soil_profile.py services/soil-service/test_farmland_drainage_design.py services/soil-service/test_p3_numeric_contract.py services/soil-service/test_p3_owner_scope.py services/soil-service/test_reclamation_binding_refusal_witness.py services/soil-service/test_reclamation_drainage_identity.py services/soil-service/test_reclamation_drainage_readback.py services/soil-service/test_reclamation_economics_drainage_identity_witness.py services/soil-service/test_reclamation_economics_owner_link.py services/soil-service/test_reclamation_economics_readback_witness.py services/soil-service/test_soil_canonical_duplicate_identity.py services/soil-service/test_synthetic_learning.py services/soil-service/test_synthetic_provenance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_cutover_readiness.py services/soil-service/test_soil_evidence_adapters_and_policy.py services/soil-service/test_soil_hydraulic_projection.py services/soil-service/test_soil_ingest_entrypoint_parity.py services/soil-service/test_soil_lab_supersession_adapter.py services/soil-service/test_soil_land_quality.py services/soil-service/test_soil_observation_provenance.py services/soil-service/test_soil_override_edition.py services/soil-service/test_soil_p1_products.py services/soil-service/test_soil_p2_products.py services/soil-service/test_soil_p3_products.py services/soil-service/test_soil_p4_action_owner.py services/soil-service/test_soil_p4_governance.py services/soil-service/test_soil_p4_write_targets.py services/soil-service/test_soil_p5_calibration_evaluation_owner.py services/soil-service/test_soil_p5_calibration_owner_readback.py services/soil-service/test_soil_p5_certification.py services/soil-service/test_soil_p5_certification_route.py services/soil-service/test_soil_p5_leakage_and_dedup.py services/soil-service/test_soil_p5_learning_owner.py services/soil-service/test_soil_p5_learning_replay_source.py services/soil-service/test_soil_p5_validation_snapshot.py services/soil-service/test_soil_p6_certification.py services/soil-service/test_soil_projection_jobs.py services/soil-service/test_soil_projection_observability.py services/soil-service/test_soil_remote_sensing_evidence.py services/soil-service/test_soil_router_decomposition_guard.py services/soil-service/test_soil_salinity_screening.py services/soil-service/test_soil_sampling_plan_origin.py services/soil-service/test_soil_snapshot_identity.py services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_supersession_current_pointer.py services/soil-service/test_soil_terrain_finite.py services/soil-service/test_soil_spatial_validation.py services/soil-service/test_soil_validation.py services/soil-service/test_terrain_d8.py services/soil-service/test_soil_spatial_diagnostics.py
             run_group services/supervisor-agent/test_ai_orchestration_forensic.py services/supervisor-agent/test_chaos_resilience.py services/supervisor-agent/test_circuit_breaker.py services/supervisor-agent/test_circuit_observability.py services/supervisor-agent/test_graceful_degradation.py services/supervisor-agent/test_remote_sensing_skill_observation.py services/supervisor-agent/test_router.py services/supervisor-agent/test_supervisor_router_decomposition_guard.py services/supervisor-agent/test_ndvi_scientific_replay.py
             run_group services/tts-service/test_tts_router_decomposition_guard.py
             run_group services/vegetation-analysis-service/test_anomaly_engine.py services/vegetation-analysis-service/test_anomaly_store.py services/vegetation-analysis-service/test_baseline_engine.py services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py services/vegetation-analysis-service/test_decision_bridge_candidate.py services/vegetation-analysis-service/test_diagnosis_engine.py services/vegetation-analysis-service/test_geo_batch_client.py services/vegetation-analysis-service/test_geo_bulk.py services/vegetation-analysis-service/test_geo_current_integrity.py services/vegetation-analysis-service/test_ground_verification_bridge.py services/vegetation-analysis-service/test_platform_field_catalog_boundary.py services/vegetation-analysis-service/test_raster_bundle_boundary.py services/vegetation-analysis-service/test_rs_final_hardening.py services/vegetation-analysis-service/test_rs_review_hardening.py services/vegetation-analysis-service/test_verification_delivery.py services/vegetation-analysis-service/test_vegetation_event_admission.py services/vegetation-analysis-service/test_vegetation_logic.py services/vegetation-analysis-service/test_vegetation_router_decomposition_guard.py
@@ -1346,11 +1346,166 @@ jobs:
         working-directory: services/weather-service
         run: PYTHONPATH=. pytest tests -q -p no:cacheprovider
 
+  # One job held the general run and the certification
+  # steps. On main d830c0244 it was cancelled at 45 minutes with no test failing. The two halves
+  # now run side by side, each with its own database, and the required check "Integration Tests"
+  # is the job at the end that passes only when both passed.
+  integration-general:
+    permissions:
+      contents: read
+      packages: read
+    name: Integration General Run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: {COVERAGE_CORE: sysmon}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - name: Start Postgres+PostGIS and Redis, then provision the client from the image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae
+          postgis_image=sahool-postgis-15:ci
+          redis_image=public.ecr.aws/docker/library/redis@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
+          bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
+          redis_image="$(cat "$RUNNER_TEMP/redis-id")"
+          # md5: the client derives a SCRAM key in Python on every connect (4096 rounds, ~25 ms), and
+          # this job connects thousands of times. fsync: nothing here outlives the server.
+          docker run -d --name sahool-pg \
+            -e POSTGRES_INITDB_ARGS=--auth-host=md5 -e POSTGRES_HOST_AUTH_METHOD=md5 \
+            -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
+            -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never "$postgis_image" -c fsync=off
+          docker run -d --name sahool-redis -p 6380:6379 --pull=never "$redis_image"
+          # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
+          # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
+          # وحلقة الانتظار المسقوفة لم تبدأ). timeout يفشل سريعاً فيُعاد على runner سليم.
+          bash scripts/ci/provision_pg_client.sh sahool-pg
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          command -v pg_isready >/dev/null
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5433 -U sahool_test && break
+            echo "بانتظار Postgres ($i)"; sleep 2
+          done
+          pg_isready -h localhost -p 5433 -U sahool_test
+          for i in $(seq 1 30); do
+            docker exec sahool-redis redis-cli ping | grep -qx PONG && break
+            echo "بانتظار Redis ($i)"; sleep 2
+          done
+          docker exec sahool-redis redis-cli ping | grep -qx PONG
+      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+      - name: Install audited Edge transport for TTS egress acceptance
+        run: pip install 'edge-tts==7.2.8'
+      # تطبيق مخطّط الترحيلات على قاعدة الاختبار قبل اختبارات التكامل (RLS/DB)،
+      # وإلّا تفشل الاختبارات التي تُدرج في field_boundaries/ndvi_timeseries… (الجداول غير موجودة).
+      - name: Apply migrations to test DB
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Migrations must have created a schema (a silent no-op is a failure)
+        # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
+        # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
+        # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
+        # exist`. فالعدّ هنا يحوّل الصمت إلى فشلٍ يسمّي نفسه في موضعه.
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -euo pipefail
+          declared=$(grep -cvE '^[[:space:]]*#|^[[:space:]]*$' migrations/MANIFEST.txt)
+          tables=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          echo "هجرات مُعلَنة=$declared . جداول مُنشأة=$tables"
+          [ "$tables" -gt 0 ] || {
+            echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
+      - env:
+          TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_REDIS_URL: redis://localhost:6380/0
+          JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
+          # البرهانُ الحيّ لـ§6-11 يُتخطّى بلا DSN. وبلا هذا العَلَم يصير نزعُ
+          # `TEST_DATABASE_URL` يوماً ما تحويلاً صامتاً للشهادة إلى تخطٍّ أخضر.
+          CLAIM_LEASE_CERTIFICATION_REQUIRED: "1"
+          # HIL must not skip its durable write/read and restricted-role proof on DB failure.
+          HIL_CERTIFICATION_REQUIRED: "1"
+          # RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01: the closure condition
+          # written into the gap when it was registered is live evidence, and it was deferred
+          # because "no live database was available". That was true of a sandbox, never of
+          # this job: it runs Postgres on 5433 and applies the manifest twice. Without this
+          # flag, dropping TEST_DATABASE_URL one day would turn the certification into a
+          # green skip — the class this repository keeps closing.
+          RECONCILIATION_RESUMPTION_CERTIFICATION_REQUIRED: "1"
+          # MIGRATOR-PROCEEDS-TO-APPLY-AFTER-READINESS-TIMEOUT-01 (#1160): the live migrator
+          # certification (tests_v9/test_apply_in_compose_live_pg.py) must not turn into a green
+          # skip when the DB is unreachable or the DSN is dropped — a skip is a HARD failure here.
+          MIGRATOR_CERTIFICATION_REQUIRED: "1"
+          # A field-geometry save is atomic with its history row
+          # (tests_v9/test_field_geometry_save_atomic_live_pg.py): the module drives the real
+          # handlers under a throwaway NOBYPASSRLS role it creates from this superuser DSN. With
+          # the switch, a missing or unmigrated database is a failure, not a green skip.
+          FIELD_GEOMETRY_CERTIFICATION_REQUIRED: "1"
+          # The unified timeline answers a foreign field with 404
+          # (tests_v9/test_field_timeline_tenant_scope_live_pg.py): the module drives the real
+          # handler under a throwaway NOBYPASSRLS role it creates from this superuser DSN. With
+          # the switch, a missing or unmigrated database is a failure, not a green skip.
+          FIELD_TIMELINE_CERTIFICATION_REQUIRED: "1"
+          # Notification delivery receipts follow their state machine on the migrated v83 table
+          # (tests_v9/test_notification_delivery_transitions_live_pg.py): the module drives the
+          # real handler under a throwaway NOBYPASSRLS role it creates from this superuser DSN.
+          # With the switch, a missing or unmigrated database is a failure, not a green skip.
+          NOTIFICATION_DELIVERY_CERTIFICATION_REQUIRED: "1"
+          # FIELD-STATE-VERSION-NEVER-BUMPED-01: every recompute bumps field_state.version
+          # (tests_v9/test_field_state_version_bump_live_pg.py). With the switch, a missing or
+          # unmigrated database is a failure, not a green skip.
+          FIELD_STATE_VERSION_CERTIFICATION_REQUIRED: "1"
+          # Service Center SC-1 farm scope (tests_v9/test_farm_access_scope_live_pg.py): v287's
+          # policies leave visibility unchanged while enforcement is off, reproduce it with the
+          # backfilled grants, and key on the JWT sub, never the platform users.id. The module
+          # builds throwaway databases and a NOBYPASSRLS role from this superuser DSN. With the
+          # switch, a missing database is a failure, not a green skip.
+          FARM_SCOPE_CERTIFICATION_REQUIRED: "1"
+          # F-D11: a ledger input deducts a named inventory batch only behind its flag, once per
+          # Idempotency-Key, never another tenant's or below zero
+          # (tests_v9/test_farm_ledger_inventory_deduction_live_pg.py, throwaway NOBYPASSRLS
+          # role). With the switch, a missing or unmigrated database is a failure, not a skip.
+          FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
+          # The hourly MPC schedule writer stores what the solver computed, on v179 as written, via a
+          # throwaway NOBYPASSRLS role (tests_v9/test_hourly_mpc_schedule_writer_live_pg.py). It
+          # could never persist a schedule until this was measured live; a skip is a failure here.
+          IRR_SCHEDULE_WRITER_CERTIFICATION_REQUIRED: "1"
+          # The optional recommendation-policy read rolls back to a savepoint on failure
+          # (tests_v9/test_recommendation_policy_savepoint_live_pg.py); a skip is a failure here.
+          RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED: "1"
+          # The raster GeoParquet export reads real fields on the migrated schema and refuses a
+          # failed query instead of an empty success
+          # (tests_v9/test_raster_geoparquet_export_live_pg.py); a skip is a failure here.
+          RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED: "1"
+          # v307 installs the R27 owner-write, lock and lease routines staging already has: fresh,
+          # second-database, re-apply (verify only), drift and down/up are measured on throwaway
+          # databases (tests_v9/test_r27_owner_write_functions_live_pg.py); a skip is a failure here.
+          R27_OWNER_FUNCTIONS_CERTIFICATION_REQUIRED: "1"
+          # v310 carries what staging received by hand in R34, R35 and R45: fresh install, re-apply
+          # (verify only), the hand-applied staging state, drift, v307 after it and down/up are measured on
+          # throwaway databases (tests_v9/test_v310_staging_ownership_sync_live_pg.py); a skip is a failure here.
+          STAGING_OWNERSHIP_SYNC_CERTIFICATION_REQUIRED: "1"
+          # These four modules require a restricted connection and run in the mandatory C3 step below.
+          PYTEST_ADDOPTS: >-
+            --ignore=tests_v9/test_harvest_season_filter_live_pg.py
+            --ignore=tests_v9/test_commissioning_owner_certificate_live_pg.py
+            --ignore=tests_v9/test_farmland_commissioning_owner_ids_pg.py
+            --ignore=tests_v9/test_season_supersession_boundary_live_pg.py
+        run: pytest -v -m integration --tb=short
+
   integration-tests:
     permissions:
       contents: read
       packages: read
-    name: Integration Tests
+    name: Integration Certifications
     runs-on: ubuntu-24.04
     # سقف صارم: المدّة الطبيعيّة المقيسة وصلت ~٣٠ دقيقة مع اتّساع خطوات الشهادات الحيّة
     # (تشغيلان 49931347641 و49934337963 أُلغيا عند الخطوة ٦٩ بعد نجاح ٦٨ خطوة اختبار)؛
@@ -1455,7 +1610,7 @@ jobs:
           PGOPTIONS="-c default_transaction_read_only=on" psql -X -h localhost -p 5433 -U sahool_test -d sahool_test -At -F '|' -c "$q" || true
           echo "in-session SET route (the probe's contract; expected on|on):"
           psql -X -h localhost -p 5433 -U sahool_test -d sahool_test -At -F '|' -c "SET SESSION default_transaction_read_only = on" -c "$q" || true
-      # Measure fixture-backed soil HTTP routes before the shared live run.
+      # Measure fixture-backed soil HTTP routes.
       # The restricted-role certification steps later append to the same report.
       - name: Soil spatial calibration HTTP coverage (fixture store)
         env:
@@ -1464,84 +1619,8 @@ jobs:
           pytest -q -rs -p no:cacheprovider services/soil-service/test_soil_spatial_validation.py
           --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
-      - env:
-          TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          TEST_REDIS_URL: redis://localhost:6380/0
-          JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
-          # البرهانُ الحيّ لـ§6-11 يُتخطّى بلا DSN. وبلا هذا العَلَم يصير نزعُ
-          # `TEST_DATABASE_URL` يوماً ما تحويلاً صامتاً للشهادة إلى تخطٍّ أخضر.
-          CLAIM_LEASE_CERTIFICATION_REQUIRED: "1"
-          # HIL must not skip its durable write/read and restricted-role proof on DB failure.
-          HIL_CERTIFICATION_REQUIRED: "1"
-          # RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01: the closure condition
-          # written into the gap when it was registered is live evidence, and it was deferred
-          # because "no live database was available". That was true of a sandbox, never of
-          # this job: it runs Postgres on 5433 and applies the manifest twice. Without this
-          # flag, dropping TEST_DATABASE_URL one day would turn the certification into a
-          # green skip — the class this repository keeps closing.
-          RECONCILIATION_RESUMPTION_CERTIFICATION_REQUIRED: "1"
-          # MIGRATOR-PROCEEDS-TO-APPLY-AFTER-READINESS-TIMEOUT-01 (#1160): the live migrator
-          # certification (tests_v9/test_apply_in_compose_live_pg.py) must not turn into a green
-          # skip when the DB is unreachable or the DSN is dropped — a skip is a HARD failure here.
-          MIGRATOR_CERTIFICATION_REQUIRED: "1"
-          # A field-geometry save is atomic with its history row
-          # (tests_v9/test_field_geometry_save_atomic_live_pg.py): the module drives the real
-          # handlers under a throwaway NOBYPASSRLS role it creates from this superuser DSN. With
-          # the switch, a missing or unmigrated database is a failure, not a green skip.
-          FIELD_GEOMETRY_CERTIFICATION_REQUIRED: "1"
-          # The unified timeline answers a foreign field with 404
-          # (tests_v9/test_field_timeline_tenant_scope_live_pg.py): the module drives the real
-          # handler under a throwaway NOBYPASSRLS role it creates from this superuser DSN. With
-          # the switch, a missing or unmigrated database is a failure, not a green skip.
-          FIELD_TIMELINE_CERTIFICATION_REQUIRED: "1"
-          # Notification delivery receipts follow their state machine on the migrated v83 table
-          # (tests_v9/test_notification_delivery_transitions_live_pg.py): the module drives the
-          # real handler under a throwaway NOBYPASSRLS role it creates from this superuser DSN.
-          # With the switch, a missing or unmigrated database is a failure, not a green skip.
-          NOTIFICATION_DELIVERY_CERTIFICATION_REQUIRED: "1"
-          # FIELD-STATE-VERSION-NEVER-BUMPED-01: every recompute bumps field_state.version
-          # (tests_v9/test_field_state_version_bump_live_pg.py). With the switch, a missing or
-          # unmigrated database is a failure, not a green skip.
-          FIELD_STATE_VERSION_CERTIFICATION_REQUIRED: "1"
-          # Service Center SC-1 farm scope (tests_v9/test_farm_access_scope_live_pg.py): v287's
-          # policies leave visibility unchanged while enforcement is off, reproduce it with the
-          # backfilled grants, and key on the JWT sub, never the platform users.id. The module
-          # builds throwaway databases and a NOBYPASSRLS role from this superuser DSN. With the
-          # switch, a missing database is a failure, not a green skip.
-          FARM_SCOPE_CERTIFICATION_REQUIRED: "1"
-          # F-D11: a ledger input deducts a named inventory batch only behind its flag, once per
-          # Idempotency-Key, never another tenant's or below zero
-          # (tests_v9/test_farm_ledger_inventory_deduction_live_pg.py, throwaway NOBYPASSRLS
-          # role). With the switch, a missing or unmigrated database is a failure, not a skip.
-          FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
-          # The hourly MPC schedule writer stores what the solver computed, on v179 as written, via a
-          # throwaway NOBYPASSRLS role (tests_v9/test_hourly_mpc_schedule_writer_live_pg.py). It
-          # could never persist a schedule until this was measured live; a skip is a failure here.
-          IRR_SCHEDULE_WRITER_CERTIFICATION_REQUIRED: "1"
-          # The optional recommendation-policy read rolls back to a savepoint on failure
-          # (tests_v9/test_recommendation_policy_savepoint_live_pg.py); a skip is a failure here.
-          RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED: "1"
-          # The raster GeoParquet export reads real fields on the migrated schema and refuses a
-          # failed query instead of an empty success
-          # (tests_v9/test_raster_geoparquet_export_live_pg.py); a skip is a failure here.
-          RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED: "1"
-          # v307 installs the R27 owner-write, lock and lease routines staging already has: fresh,
-          # second-database, re-apply (verify only), drift and down/up are measured on throwaway
-          # databases (tests_v9/test_r27_owner_write_functions_live_pg.py); a skip is a failure here.
-          R27_OWNER_FUNCTIONS_CERTIFICATION_REQUIRED: "1"
-          # v310 carries what staging received by hand in R34, R35 and R45: fresh install, re-apply
-          # (verify only), the hand-applied staging state, drift, v307 after it and down/up are measured on
-          # throwaway databases (tests_v9/test_v310_staging_ownership_sync_live_pg.py); a skip is a failure here.
-          STAGING_OWNERSHIP_SYNC_CERTIFICATION_REQUIRED: "1"
-          # These four modules require a restricted connection and run in the mandatory C3 step below.
-          PYTEST_ADDOPTS: >-
-            --ignore=tests_v9/test_harvest_season_filter_live_pg.py
-            --ignore=tests_v9/test_commissioning_owner_certificate_live_pg.py
-            --ignore=tests_v9/test_farmland_commissioning_owner_ids_pg.py
-            --ignore=tests_v9/test_season_supersession_boundary_live_pg.py
-        run: pytest -v -m integration --tb=short
       # ── IRR-F01 live certification ─────────────────────────────────────────────────
-      # The shared run above connects as the superuser sahool_test, so the live reservation
+      # The shared run (job integration-general) connects as the superuser sahool_test, so the live reservation
       # gates SKIP there (RLS needs a real app role). These dedicated steps run them for real
       # as a restricted NOSUPERUSER/NOBYPASSRLS role with IRR_F01_CERTIFICATION_REQUIRED=1, so
       # any skip (DB down, missing migration, wrong role) becomes a HARD failure — no
@@ -2618,6 +2697,25 @@ jobs:
           path: ${{ runner.temp }}/raster-live-pg/
           if-no-files-found: error
           retention-days: 14
+
+  integration-gate:
+    # A required check that is skipped counts as passed, so this job always runs and reads the
+    # results itself. Anything but "success" (failure, cancelled, skipped) fails it.
+    name: Integration Tests
+    needs: [integration-general, integration-tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both halves of the integration suite must have passed
+        env:
+          GENERAL: ${{ needs.integration-general.result }}
+          CERTIFICATIONS: ${{ needs.integration-tests.result }}
+        run: |
+          set -euo pipefail
+          echo "general=$GENERAL certifications=$CERTIFICATIONS"
+          [ "$GENERAL" = success ] && [ "$CERTIFICATIONS" = success ]
 
   decision-service-tests:
     permissions:

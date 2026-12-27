@@ -24,7 +24,8 @@ export function remainingKg(s: HarvestReview, lot: Lot) {
   return (Math.round(lot.quantity_kg * 100) - sold) / 100;
 }
 
-const today = () => {
+/** Today in the person's own calendar, for a date input. */
+export const today = () => {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };

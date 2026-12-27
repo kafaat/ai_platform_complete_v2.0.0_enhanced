@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FIELDS } from '../../e2e/fixtures/fields';
-import { STORAGE_KEYS } from '../lib/authStorage';
+import { getAuthScope, STORAGE_KEYS } from '../lib/authStorage';
+import { listDrawingSyncQueue, withDrawingOwnerScope } from '../components/maphub/drawing/drawingOfflineSync';
 import { useAuthStore } from '../hooks/useAuth';
-import { indicatorsApi, kongApi, rasterApi, soilApi, vegetationApi, weatherApi } from '../services/api';
+import { authApi, indicatorsApi, kongApi, rasterApi, soilApi, vegetationApi, weatherApi } from '../services/api';
 import { toastStore } from '../services/websocket';
 import MapHub from './MapHub';
 
@@ -34,6 +35,7 @@ let polls: string[];
 type DatesAsked = { index?: string; include_provider?: boolean; months?: number } | undefined;
 let answers: Record<string, (params?: DatesAsked) => Promise<unknown>>;
 
+const ADAPTER = kongApi.defaults.adapter;
 const pathOf = (fieldId: string, tail: string) => `/api/v1/fields/${fieldId}/${tail}`;
 const shownDates = () => screen.queryAllByTestId('imagery-timeline-items')
   .flatMap(list => [...list.querySelectorAll('[data-date]')].map(item => item.getAttribute('data-date')));
@@ -90,6 +92,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  kongApi.defaults.adapter = ADAPTER;
   useAuthStore.setState(useAuthStore.getInitialState());
   for (const toast of toastStore.getAll()) toastStore.remove(toast.id);
   localStorage.clear();
@@ -1395,4 +1398,288 @@ it.each(['product', 'provider', 'missing-id', 'absent', 'wrong-day', 'legacy'])(
   } else {
     expect(screen.queryByTestId('btn-process-date')).toBeNull();
   }
+});
+
+const season = (field: typeof A, id: string, status = 'active') => ({
+  field_id: field.field_id, season_id: id, status, crops: ['wheat'], sowing_date: '2026-11-01',
+});
+
+/** Records what is stored as a drawing; every other POST keeps its answer. */
+function drawingsStored() {
+  const stored: { properties: { seasonId?: string } }[] = [];
+  const post = vi.mocked(kongApi.post).getMockImplementation()!;
+  vi.mocked(kongApi.post).mockImplementation((path, body, ...rest) => {
+    if (path !== '/api/v1/drawing-features') return post(path, body, ...rest);
+    stored.push(body as { properties: { seasonId?: string } });
+    return Promise.resolve({ data: body });
+  });
+  return stored;
+}
+const SEASONLESS = 'حُفظ الرسم بلا موسم';
+
+it.each([
+  ['one active season', [season(A, 'old', 'closed'), season(A, 'now')], 'مربوطة بالموسم', 'now', false],
+  ['only a planned one', [season(A, 'later', 'planned')], 'لا موسم نشط', undefined, false],
+  ['two active seasons', [season(A, 'one'), season(A, 'two')], 'الموسم غير مؤكَّد', undefined, true],
+  ['a season of another field', [season(B, 'other')], 'الموسم غير مؤكَّد', undefined, true],
+  ['no answer', null, 'الموسم غير مؤكَّد', undefined, true],
+])('stores a zone under the field\'s own season: %s', async (_, seasons, label, id, warned) => {
+  answers[pathOf(A.field_id, 'seasons')] = async () => {
+    if (!seasons) throw new Error('unreachable');
+    return seasons;
+  };
+  const stored = drawingsStored();
+  const toast = vi.spyOn(toastStore, 'add');
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-zone-designer'));
+  const panel = await screen.findByTestId('zone-designer-panel');
+  await waitFor(() => expect(panel).toHaveTextContent(label));
+  fireEvent.click(screen.getByTestId('btn-create-zone-from-field'));
+  await waitFor(() => expect(stored).toHaveLength(1));
+  expect(stored[0].properties.seasonId).toBe(id);
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByTestId('btn-create-zone-from-field')).toBeEnabled());
+  expect(toast.mock.calls.some(call => call[1] === SEASONLESS)).toBe(warned);
+});
+
+it('waits for the season of a zone saved before the seasons list has answered', async () => {
+  let answer!: (seasons: unknown[]) => void;
+  const held = new Promise<unknown[]>(done => { answer = done; });
+  answers[pathOf(A.field_id, 'seasons')] = () => held;
+  const stored = drawingsStored();
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-zone-designer'));
+  expect(await screen.findByTestId('zone-designer-panel')).toHaveTextContent('جارٍ التحقق من الموسم');
+  fireEvent.click(screen.getByTestId('btn-create-zone-from-field'));
+  await act(async () => { await Promise.resolve(); });
+  expect(stored).toEqual([]);
+  await act(async () => { answer([season(A, 'now')]); await held; });
+  await waitFor(() => expect(stored.map(d => d.properties.seasonId)).toEqual(['now']));
+});
+
+it('stores a pivot under the season known when it is saved, not when it was drawn', async () => {
+  let answer!: (seasons: unknown[]) => void;
+  const held = new Promise<unknown[]>(done => { answer = done; });
+  answers[pathOf(A.field_id, 'seasons')] = () => held;
+  const stored = drawingsStored();
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-pivot-designer'));
+  await waitFor(() => expect(map.shown.onAddPivotDraft).toBeTypeOf('function'));
+  act(() => { (map.shown.onAddPivotDraft as (lat: number, lng: number) => void)(15.5, 44.2); });
+  const save = await screen.findByTestId('btn-save-pivot-drafts');
+  // Closed, the designer still tells the season of what is left to save.
+  fireEvent.click(screen.getByTestId('btn-pivot-designer'));
+  await act(async () => { answer([season(A, 'now')]); await held; });
+  await waitFor(() => expect(screen.getByTestId('pivot-designer-panel')).toHaveTextContent('مربوط بالموسم'));
+  fireEvent.click(save);
+  await waitFor(() => expect(stored.map(d => d.properties.seasonId)).toEqual(['now']));
+});
+
+it.each([
+  ['one active season', [season(A, 'now')], 'مربوط بالموسم', 'now', false],
+  ['two active seasons', [season(A, 'one'), season(A, 'two')], 'الموسم غير مؤكَّد', undefined, true],
+])('tells the pivot designer the season before anything is drawn, and warns when unsure: %s', async (_, seasons, label, id, warned) => {
+  answers[pathOf(A.field_id, 'seasons')] = async () => seasons;
+  const stored = drawingsStored();
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-pivot-designer'));
+  await waitFor(() => expect(screen.getByTestId('pivot-designer-panel')).toHaveTextContent(label));
+  act(() => { (map.shown.onAddPivotDraft as (lat: number, lng: number) => void)(15.5, 44.2); });
+  fireEvent.click(await screen.findByTestId('btn-save-pivot-drafts'));
+  await waitFor(() => expect(stored.map(d => d.properties.seasonId)).toEqual([id]));
+  await waitFor(() => expect(titles()).toContain('Pivot'));
+  expect(titles().includes(SEASONLESS)).toBe(warned);
+});
+
+/** The save button of a zone, or of a pivot drawn first. */
+async function readyToSave(what: string) {
+  if (what === 'a zone') {
+    fireEvent.click(screen.getByTestId('btn-zone-designer'));
+    return screen.findByTestId('btn-create-zone-from-field');
+  }
+  fireEvent.click(screen.getByTestId('btn-pivot-designer'));
+  await waitFor(() => expect(map.shown.onAddPivotDraft).toBeTypeOf('function'));
+  act(() => { (map.shown.onAddPivotDraft as (lat: number, lng: number) => void)(15.5, 44.2); });
+  return screen.findByTestId('btn-save-pivot-drafts');
+}
+
+it.each(['a zone', 'a pivot'])('keeps %s for its owner when the session has expired before the save', async what => {
+  // The real client finds the expiry, on the first request of the save, and signs the person out.
+  const token = (seconds: number) => ['h', btoa(JSON.stringify({ exp: Date.now() / 1000 + seconds })), 's'].join('.');
+  const get = vi.mocked(kongApi.get).getMockImplementation()!;
+  vi.mocked(kongApi.get).mockRestore();
+  vi.mocked(kongApi.post).mockRestore();
+  const sent: string[] = [];
+  kongApi.defaults.adapter = async config => {
+    sent.push(`${config.method} ${config.url}`);
+    const { data } = await get(config.url!, config) as { data: unknown };
+    return { data, status: 200, statusText: '', headers: {}, config };
+  };
+  const leave = () => { void useAuthStore.getState().logout(); };
+  vi.spyOn(authApi, 'post').mockResolvedValue({ data: {} });
+  window.addEventListener('sahool:auth:unauthorized', leave);
+  try {
+    answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'now')];
+    sessionStorage.setItem(STORAGE_KEYS.accessToken, token(3600));
+    await visit();
+    const save = await readyToSave(what);
+    const owner = getAuthScope()!;
+    await settle();
+    sent.length = 0;
+    sessionStorage.setItem(STORAGE_KEYS.accessToken, token(-3600));
+    fireEvent.click(save);
+    await waitFor(() => expect(withDrawingOwnerScope(owner, () => listDrawingSyncQueue())).toHaveLength(1));
+    const [kept] = withDrawingOwnerScope(owner, () => listDrawingSyncQueue());
+    expect(kept.feature).toMatchObject({
+      kind: what === 'a zone' ? 'management-zone' : 'pivot', properties: { fieldId: A.field_id } });
+    expect(getAuthScope()).toBeNull();
+    expect(sent.filter(request => request.startsWith('post'))).toEqual([]);
+  } finally {
+    window.removeEventListener('sahool:auth:unauthorized', leave);
+  }
+});
+
+it.each(['a zone', 'a pivot'])('says that %s was kept without a season even when the map has moved to another field', async what => {
+  let fail!: (cause: Error) => void;
+  const held = new Promise<unknown[]>((_, refuse) => { fail = refuse; });
+  answers[pathOf(A.field_id, 'seasons')] = () => held;
+  const stored = drawingsStored();
+  await visit();
+  fireEvent.click(await readyToSave(what));
+  await switchTo(B);
+  await act(async () => { fail(new Error('unreachable')); await held.catch(() => undefined); });
+  await waitFor(() => expect(stored).toHaveLength(1));
+  await waitFor(() => expect(titles()).toContain(SEASONLESS));
+});
+
+it('gives no word on the season of pivots that were all refused, and keeps them from being cleared meanwhile', async () => {
+  let answer!: (seasons: unknown[]) => void;
+  const held = new Promise<unknown[]>(done => { answer = done; });
+  answers[pathOf(A.field_id, 'seasons')] = () => held;
+  await visit();
+  const save = await readyToSave('a pivot');
+  const post = vi.mocked(kongApi.post).getMockImplementation()!;
+  vi.mocked(kongApi.post).mockImplementation((path, ...rest) => (path === '/api/v1/drawing-features'
+    ? Promise.reject(Object.assign(new Error('refused'), { response: { status: 422, data: {} } })) : post(path, ...rest)));
+  expect(screen.getByTestId('btn-clear-pivot-drafts')).toBeEnabled();
+  fireEvent.click(save);
+  expect(screen.getByTestId('btn-clear-pivot-drafts')).toBeDisabled();
+  await act(async () => { answer([season(A, 'one'), season(A, 'two')]); await held; });
+  await waitFor(() => expect(titles()).toContain('تعذّر حفظ تصاميم Pivot'));
+  expect(titles()).not.toContain(SEASONLESS);
+  expect(screen.getByTestId('btn-clear-pivot-drafts')).toBeEnabled();
+});
+
+it.each(['a zone', 'a pivot'])('stores %s for nobody when the person changes while the season is asked', async what => {
+  let answer!: (seasons: unknown[]) => void;
+  const held = new Promise<unknown[]>(done => { answer = done; });
+  answers[pathOf(A.field_id, 'seasons')] = () => held;
+  const stored = drawingsStored();
+  await visit();
+  fireEvent.click(await readyToSave(what));
+  await nextPerson();
+  await act(async () => { answer([season(A, 'now')]); await held; });
+  await settle();
+  expect(stored).toEqual([]);
+});
+
+it.each(['a zone', 'a pivot'])('tells the next person nothing of the missing season of %s', async what => {
+  answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'one'), season(A, 'two')];
+  await visit();
+  const save = await readyToSave(what);
+  let answer!: () => void;
+  const post = vi.mocked(kongApi.post).getMockImplementation()!;
+  vi.mocked(kongApi.post).mockImplementation((path, body, ...rest) => (path === '/api/v1/drawing-features'
+    ? new Promise(done => { answer = () => done({ data: body }); }) : post(path, body, ...rest)));
+  fireEvent.click(save);
+  await waitFor(() => expect(answer).toBeTypeOf('function'));
+  await nextPerson();
+  await act(async () => { answer(); });
+  await settle();
+  expect(titles()).not.toContain(SEASONLESS);
+});
+
+it('offers to delete a field with an active season and lets the server refuse', async () => {
+  answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'now')];
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-zone-designer'));
+  expect(await screen.findByText(/يرفض الخادم حذفه حتى يُغلق الموسم/)).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('delete-selected-field'));
+  expect(titles()).not.toContain('لا يمكن حذف الحقل');
+  expect(await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'))).toBeInTheDocument();
+});
+
+it('stores a zone under the season that replaced the one on screen', async () => {
+  let current = 'old';
+  answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, current)];
+  const stored = drawingsStored();
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-zone-designer'));
+  await waitFor(() => expect(screen.getByTestId('zone-designer-panel')).toHaveTextContent('مربوطة بالموسم'));
+  current = 'new';
+  fireEvent.click(screen.getByTestId('btn-create-zone-from-field'));
+  await waitFor(() => expect(stored.map(d => d.properties.seasonId)).toEqual(['new']));
+  // Asked and stored as the person who pressed save, so another session cannot do it for them.
+  expect(kongApi.get).toHaveBeenCalledWith(pathOf(A.field_id, 'seasons'), { expectedAuthScope: getAuthScope() });
+  expect(kongApi.post).toHaveBeenCalledWith(
+    '/api/v1/drawing-features', stored[0], expect.objectContaining({ expectedAuthScope: getAuthScope() }));
+});
+
+it('stops saying a pivot is tied to a season that the save found closed, and stores it as its owner', async () => {
+  let status = 'active';
+  answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'now', status)];
+  const stored = drawingsStored();
+  await visit();
+  const save = await readyToSave('a pivot');
+  const panel = screen.getByTestId('pivot-designer-panel');
+  await waitFor(() => expect(panel).toHaveTextContent('مربوط بالموسم'));
+  status = 'closed';
+  fireEvent.click(save);
+  await waitFor(() => expect(stored.map(d => d.properties.seasonId)).toEqual([undefined]));
+  await waitFor(() => expect(panel).toHaveTextContent('لا موسم نشط'));
+  expect(kongApi.post).toHaveBeenCalledWith(
+    '/api/v1/drawing-features', stored[0], expect.objectContaining({ expectedAuthScope: getAuthScope() }));
+});
+
+it('stops saying a zone is tied to a season that the save found closed', async () => {
+  let status = 'active';
+  answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'now', status)];
+  const stored = drawingsStored();
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-zone-designer'));
+  const panel = screen.getByTestId('zone-designer-panel');
+  await waitFor(() => expect(panel).toHaveTextContent('مربوطة بالموسم'));
+  expect(screen.getByText(/يرفض الخادم حذفه حتى يُغلق الموسم/)).toBeInTheDocument();
+  status = 'closed';
+  fireEvent.click(screen.getByTestId('btn-create-zone-from-field'));
+  await waitFor(() => expect(stored.map(d => d.properties.seasonId)).toEqual([undefined]));
+  await waitFor(() => expect(panel).toHaveTextContent('لا موسم نشط'));
+  expect(screen.queryByText(/يرفض الخادم حذفه حتى يُغلق الموسم/)).toBeNull();
+});
+
+it('reads the sowing depth of the season the seasons list names, and of no other field', async () => {
+  answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'now')];
+  answers[pathOf(B.field_id, 'seasons')] = async () => [season(B, 'next', 'planned')];
+  const asked: string[] = [];
+  answers[pathOf(A.field_id, 'seasons/now/state')] = async params => {
+    if ((params as { include_sowing_depth?: boolean })?.include_sowing_depth) asked.push('now');
+    throw new Error('no evidence');
+  };
+  // The other expert cards are not under test: they get the refusal they already show.
+  const get = vi.mocked(kongApi.get).getMockImplementation()!;
+  vi.mocked(kongApi.get).mockImplementation(async (path, config) => {
+    const known = path === '/api/v1/fields' || answers[path] || /available-dates$/.test(path)
+      || FIELDS.some(field => path === `/api/v1/fields/${field.field_id}`);
+    if (!known) throw new Error('not in this test');
+    return get(path, config);
+  });
+  localStorage.setItem('sahool:fieldview:mode', 'expert');
+  await visit();
+  const read = () => screen.getByText('قراءة الأدلة الحقلية');
+  await waitFor(() => expect(read()).toBeEnabled());
+  fireEvent.click(read());
+  await waitFor(() => expect(asked).toEqual(['now']));
+  expect(await screen.findByText(/تعذّر قراءة الأدلة الحقلية/)).toBeInTheDocument();
+  await switchTo(B);
+  await waitFor(() => expect(read()).toBeDisabled());
 });

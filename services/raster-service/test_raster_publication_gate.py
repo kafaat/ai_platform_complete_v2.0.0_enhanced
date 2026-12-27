@@ -180,7 +180,11 @@ def test_the_result_of_a_job_says_whether_its_image_is_approved(
 
     def process(*args):
         stats, *rest = pixels(*args)
-        product = {"provenance": {"qa_mask_version": mask}}
+        # The producer names a mask only when it applied it (raster_validated_product).
+        product = {
+            "cloud_mask_applied": mask is not None,
+            "provenance": {"qa_mask_version": mask},
+        }
         measured = {
             "cloud_pct": cloud,
             "quality_score": quality,

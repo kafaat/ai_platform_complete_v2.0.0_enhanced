@@ -431,6 +431,8 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                 indices=[str(i) for i in indices],
                 max_cloud_pct=max_cloud,
                 limit=limit_per_month,
+                geometry=clip,
+                bbox=bbox,
             )
             selected.extend(items)
             months_scanned += 1

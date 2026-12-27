@@ -979,6 +979,7 @@ class CdseClient:
                 "include": [
                     "id",
                     "bbox",
+                    "geometry",
                     "properties.datetime",
                     "properties.eo:cloud_cover",
                     "properties.platform",

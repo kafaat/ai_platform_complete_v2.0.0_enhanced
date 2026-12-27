@@ -35,13 +35,13 @@ export function listDrawingFeatures(fieldId: string): Promise<PersistedDrawFeatu
     .then((r) => r.data.features ?? []);
 }
 
-function idempotencyConfig(meta?: DrawingOfflineSyncRequestMeta) {
+function idempotencyConfig(meta?: Partial<DrawingOfflineSyncRequestMeta>) {
   const ownerScope = meta?.ownerScope ?? getAuthScope();
   if (!ownerScope) throw new Error('يلزم تسجيل الدخول لحفظ الرسم.');
   return { expectedAuthScope: ownerScope, ...(meta?.idempotencyKey ? { headers: { 'Idempotency-Key': meta.idempotencyKey } } : {}) };
 }
 
-export function createDrawingFeature(feature: DrawFeature, meta?: DrawingOfflineSyncRequestMeta): Promise<PersistedDrawFeature> {
+export function createDrawingFeature(feature: DrawFeature, meta?: Partial<DrawingOfflineSyncRequestMeta>): Promise<PersistedDrawFeature> {
   return kongApi
     .post<PersistedDrawFeature>('/api/v1/drawing-features', feature, idempotencyConfig(meta))
     .then((r) => r.data);
@@ -104,10 +104,13 @@ function shouldQueueOffline(error: unknown): boolean {
   return isLikelyOfflineError(error) || classifyDrawingSyncError(error) === 'auth';
 }
 
-export async function createDrawingFeatureOfflineFirst(feature: DrawFeature): Promise<PersistedDrawFeature> {
-  const ownerScope = getAuthScope();
+/** `ownerScope` is whoever pressed save, when something was awaited since. If their session ended
+ * meanwhile, the client refuses the request and the drawing waits for them in the queue. */
+export async function createDrawingFeatureOfflineFirst(
+  feature: DrawFeature, ownerScope: string | null = getAuthScope(),
+): Promise<PersistedDrawFeature> {
   try {
-    return await createDrawingFeature(feature);
+    return await createDrawingFeature(feature, ownerScope ? { ownerScope } : undefined);
   } catch (error) {
     if (!ownerScope || (getAuthScope() !== null && getAuthScope() !== ownerScope) || !shouldQueueOffline(error)) throw error;
     const queued = withDrawingOwnerScope(ownerScope, () => enqueueDrawingCreate(feature));
