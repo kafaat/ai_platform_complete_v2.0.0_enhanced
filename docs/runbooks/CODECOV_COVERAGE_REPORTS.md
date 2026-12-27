@@ -30,7 +30,9 @@ invitations.py, session_tokens.py, sahool-platform api/routers/security_audit.py
 (services/auth for the three auth steps, services/sahool-platform/api and core for the
 platform step). The selected tests and their assertions are unchanged. A root export
 omits services/auth/tests, the guard refuses that prefix and requires hits in the four
-files above, and the upload carries flag integration-auth.
+files above, and the upload carries flag integration-auth. The second half of the certification
+steps runs in its own job, Integration Certifications 2, and uploads its own report with flag
+integration-late under the same rules.
 
 The uploads are flagged unit-tests / platform-unit-tests / decision-service-tests /
 integration-auth,
@@ -39,7 +41,7 @@ scripts/ci/codecov_coverage_guard.py fails closed if generated XML has missing,
 duplicate, untracked, unmeasured, or out-of-scope source paths. Codecov merges
 reports for a single commit. No global path fixes are needed because XML carries Git-root paths.
 Uploads remain non-blocking on provider outages (fail_ci_if_error: false);
-codecov.yml delays statuses and comments until all four uploads arrive.
+codecov.yml delays statuses and comments until every upload has arrived (after_n_builds).
 No threshold is configured or lowered.
 
 Acceptance not yet proven until provider CI:
