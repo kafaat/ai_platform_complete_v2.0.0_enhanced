@@ -1,5 +1,5 @@
 {
-  "edge_count": 1568,
+  "edge_count": 1569,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -13302,6 +13302,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_geo05_report_evidence.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/gis_cloud_native.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15702,7 +15712,7 @@
     "EMITS": 3,
     "READS": 914,
     "ROUTES_TO": 86,
-    "WRITES": 493
+    "WRITES": 494
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15717,8 +15727,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1409,
-      "resolved": 1407,
+      "observed": 1410,
+      "resolved": 1408,
       "unresolved_component_paths": 0
     }
   }

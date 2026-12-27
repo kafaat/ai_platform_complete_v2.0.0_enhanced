@@ -1182,14 +1182,21 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
         return {"field_id": field_id, "index": req.index, **refusal}
 
     import change_detection as cd
+    from field_pair_review import reviewed_pair
 
+    pair_key, review = await to_thread.run_sync(
+        reviewed_pair, _REQ_TENANT.get(), field_id, req, grid_a, grid_b
+    )
     result = cd.detect_change(
         grid_a["grid"],
         grid_b["grid"],
         index=req.index,
+        comparison_evidence=review,
         slight_threshold=req.slight_threshold,
         severe_threshold=req.severe_threshold,
     )
+    if pair_key:
+        result["comparison"]["pair_sha256"] = pair_key
     result.update(
         {
             "field_id": field_id,

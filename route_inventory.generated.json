@@ -2426,7 +2426,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1209,
+    "line": 1216,
     "method": "GET",
     "path": "/v1/fields/{field_id}/timeseries",
     "function": "field_timeseries"
@@ -2434,7 +2434,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1280,
+    "line": 1287,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png",
     "function": "field_tile"
@@ -2442,7 +2442,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1359,
+    "line": 1366,
     "method": "GET",
     "path": "/v1/fields/{field_id}/available-dates",
     "function": "field_available_dates"
@@ -2450,7 +2450,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1472,
+    "line": 1479,
     "method": "GET",
     "path": "/v1/fields/{field_id}/terrain",
     "function": "field_terrain"
@@ -2458,7 +2458,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1540,
+    "line": 1547,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tilejson",
     "function": "field_tilejson"
@@ -2554,7 +2554,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 123,
+    "line": 125,
     "method": "POST",
     "path": "/v1/imagery/search",
     "function": "imagery_search"
@@ -2562,7 +2562,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 135,
+    "line": 137,
     "method": "GET",
     "path": "/v1/imagery/search/radar",
     "function": "imagery_search_radar"
@@ -2570,7 +2570,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 160,
+    "line": 162,
     "method": "GET",
     "path": "/v1/imagery/search/landsat",
     "function": "imagery_search_landsat"
@@ -2578,7 +2578,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 160,
+    "line": 162,
     "method": "GET",
     "path": "/v1/imagery/search/landsat-thermal",
     "function": "imagery_search_landsat"
@@ -2586,7 +2586,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery_search.py",
-    "line": 189,
+    "line": 191,
     "method": "GET",
     "path": "/v1/imagery/dem",
     "function": "imagery_dem"
@@ -7186,7 +7186,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 105,
+    "line": 106,
     "method": "GET",
     "path": "/api/v1/reports/field/{field_id}/summary",
     "function": "report_field_summary"
@@ -7194,7 +7194,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 223,
+    "line": 225,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/sustainability",
     "function": "field_sustainability"
@@ -7202,7 +7202,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 272,
+    "line": 289,
     "method": "GET",
     "path": "/api/v1/reports/season/{season_id}/summary",
     "function": "report_season_summary"
@@ -7210,7 +7210,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 333,
+    "line": 351,
     "method": "POST",
     "path": "/api/v1/reports/operation",
     "function": "operation_report_csv"
@@ -7218,7 +7218,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/reports.py",
-    "line": 383,
+    "line": 401,
     "method": "POST",
     "path": "/api/v1/reports/build",
     "function": "build_report"

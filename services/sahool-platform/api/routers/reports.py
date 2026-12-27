@@ -38,7 +38,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
-from api.reports import FieldReport, OperationReport, operation_to_csv
+from api.reports import FieldReport, OperationReport, operation_to_csv, with_report_evidence
 
 router = APIRouter()
 
@@ -83,14 +83,14 @@ async def report_farm_summary(
             )
             crop_rows = await conn.fetch(
                 "SELECT crop, COALESCE(SUM(area_ha), 0) AS total_area_ha FROM fields "
-                "WHERE tenant_id = $1::uuid GROUP BY crop",
+                "WHERE tenant_id = $1::uuid GROUP BY crop ORDER BY crop",
                 tid,
             )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة ملخّص المزرعة", e) from e
-    return _shape_farm_summary(
+    report = _shape_farm_summary(
         farms_count=farms_count,
         fields_count=fields_count,
         total_area_ha=total_area,
@@ -99,6 +99,7 @@ async def report_farm_summary(
         open_alerts_count=open_alerts,
         area_by_crop=_shape_area_by_crop(crop_rows),
     )
+    return with_report_evidence(report, tenant_id=tid, kind="farm_summary")
 
 
 @router.get("/api/v1/reports/field/{field_id}/summary")
@@ -123,7 +124,7 @@ async def report_field_summary(
             season = await conn.fetchrow(
                 "SELECT season_id, crops, cultivar, sowing_date, season_end, status "
                 "FROM seasons WHERE field_id = $1 AND status = 'active' "
-                "ORDER BY created_at DESC LIMIT 1",
+                "ORDER BY created_at DESC, season_id DESC LIMIT 1",
                 field_id,
             )
             by_type_rows = await conn.fetch(
@@ -140,7 +141,7 @@ async def report_field_summary(
             recent_alert_rows = await conn.fetch(
                 "SELECT alert_id, field_id, alert_type, severity, title_ar, "
                 "message_ar, status, created_at FROM alerts "
-                "WHERE field_id = $1 ORDER BY created_at DESC LIMIT 5",
+                "WHERE field_id = $1 ORDER BY created_at DESC, alert_id DESC LIMIT 5",
                 field_id,
             )
     except HTTPException:
@@ -167,7 +168,7 @@ async def report_field_summary(
             "status": season["status"],
         }
     by_status = _count_by_key(by_status_rows, "status")
-    return {
+    report = {
         "field_id": field["field_id"],
         "name": field["name"],
         "area_ha": float(field["area_ha"]) if field["area_ha"] is not None else 0.0,
@@ -185,6 +186,7 @@ async def report_field_summary(
         "activities_by_status": by_status,
         "recent_alerts": [_row_to_alert(r).model_dump() for r in recent_alert_rows],
     }
+    return with_report_evidence(report, tenant_id=str(user.tenant_id), kind="field_summary")
 
 
 def _soil_lab_signals(soil_result) -> dict:
@@ -260,12 +262,27 @@ async def field_sustainability(
         # v156 by analyte name (N in mg/kg is not n_kg_ha: absent, not converted); legacy as stored.
         **_soil_lab_signals(soil and (soil["legacy_result"] or soil["values"])),
     }
-    return {
+    report = {
         "field_id": field_id,
         "sustainability": compute_field_sustainability(signals),
         "soil_lab_source": soil["source"] if soil else None,
         "soil_lab_evidence_ref": soil["evidence_ref"] if soil else None,
     }
+    # ECe and the latest lab sample can come from different observations.
+    lab = state.get("soil_lab") or {}
+    return with_report_evidence(
+        report,
+        tenant_id=str(user.tenant_id),
+        kind="field_sustainability",
+        source_inputs={
+            "signals": signals,
+            "sampled_on": soil.get("sampled_on") if soil else None,
+            "sampled_on_source": soil.get("sampled_on_source") if soil else None,
+            "result_ids": soil.get("result_ids") if soil else None,
+            "ec_evidence_ref": lab.get("ec_evidence_ref"),
+            "ec_sampled_on": lab.get("ec_sampled_on"),
+        },
+    )
 
 
 @router.get("/api/v1/reports/season/{season_id}/summary")
@@ -312,7 +329,7 @@ async def report_season_summary(
     crops = _arr(season["crops"])
     stages = _arr(season["stages"])
     activities_by_status = _count_by_key(activity_status_rows, "status")
-    return {
+    report = {
         "season_id": season["season_id"],
         "field_id": season["field_id"],
         "crops": crops if isinstance(crops, list) else [],
@@ -327,6 +344,7 @@ async def report_season_summary(
         "activities_done_count": _activities_done(activities_by_status),
         "activities_by_status": activities_by_status,
     }
+    return with_report_evidence(report, tenant_id=str(user.tenant_id), kind="season_summary")
 
 
 @router.post("/api/v1/reports/operation", response_class=PlainTextResponse)

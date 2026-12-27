@@ -5955,7 +5955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4978aa741fea2857542e949f6fdeb481b11bcc737543447505e5e5397d20cd31"
+          "content": "e49ab3c9494850c876040f56d4783d27d8ea795193d801fc6b027217bee7f230"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -24885,7 +24885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3f5b00544a6ef803c6734b6cc1bda34996de90a466db958bcd33de8222575f15"
+          "content": "76c3e66d2f023f3e9255799daf737375b5a307af26c959a96abdbdd0e815358e"
         }
       ],
       "name": "services/raster-service/cdse_client.py",
@@ -24975,7 +24975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8035d7c7a1b96de067f3679a18cd6da06ec4eedc013b11d5bea647d959608979"
+          "content": "99774ce5ab7784d2ca19cf9f846773dce16128107c47423c1e073659e4f3c41e"
         }
       ],
       "name": "services/raster-service/change_detection.py",
@@ -25039,6 +25039,16 @@
         }
       ],
       "name": "services/raster-service/eo_season.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "35822a4173da90ec0a651ffe19c159d6cd1fbc43612a2cb0f8e0cf3f9eed2c80"
+        }
+      ],
+      "name": "services/raster-service/field_pair_review.py",
       "type": "file"
     },
     {
@@ -25435,7 +25445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a409c5245ade2a0723854cc09dafa67017d738ec021cb027fedff17cc5af71ca"
+          "content": "9ac96da4625c24618b5fa0300cd04fe8d6c922f3e225939c21035914c3eafdbc"
         }
       ],
       "name": "services/raster-service/raster_cdse_processing.py",
@@ -25445,7 +25455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5d322c5c234c8f6811f35b6c8cea6db5e3acb3ebb902326734f9f82b966e3525"
+          "content": "8af571f483bb2ff247af00a5a0e9d14048d3bea2d631bf1eb9bbea361b70d708"
         }
       ],
       "name": "services/raster-service/raster_cdse_tile_runtime.py",
@@ -25815,7 +25825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c76d33906ea28cd50a31b35269e0ea59ea058bb3c53c483b2b8105356b361c4c"
+          "content": "25da96f0c511cf0931940b1f1c6d6d6186f333bb7405321bce836d6e5a7e09a2"
         }
       ],
       "name": "services/raster-service/routers/fields.py",
@@ -25845,7 +25855,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "51bc2ff351d52d221eddf816019cf701d7558d076822de56b5235ba5361a0b26"
+          "content": "da1b8099b2b0ba90428c4fba73795841373226c22aeff13375e25760a85e0be2"
         }
       ],
       "name": "services/raster-service/routers/imagery_search.py",
@@ -25995,7 +26005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d764a1203220f5dfbb8225b3175f00a74a47f1ef79ac0d01737dbff28b42db74"
+          "content": "c9ac084149d4e8ce0c36edd46ffcaf04963290dd614dd1eeb0cf8e6fb89ffbc1"
         }
       ],
       "name": "services/raster-service/scene_policy.py",
@@ -26055,7 +26065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ea48ad366a280cee377405ee4a65d1df89ce1b6a226f7ca0df4b8ed1ff8ea428"
+          "content": "ee33d03ca6aeab81c058a15bc3df82464068ff992be59a859da6c465c692683e"
         }
       ],
       "name": "services/raster-service/stac_search.py",
@@ -26829,6 +26839,26 @@
         }
       ],
       "name": "services/raster-service/test_final_field_imagery_runtime_contract_static_20260626.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "23c2c11d2d38128964bc78fbf5c65aeaa7d69d596b2fea51f40046e08d88e0b6"
+        }
+      ],
+      "name": "services/raster-service/test_geo01_coverage.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b52c0a068fd0b04fd65e7ecfff9c7a1fd4f538d06252313decc84c8930400df4"
+        }
+      ],
+      "name": "services/raster-service/test_geo03_pair.py",
       "type": "file"
     },
     {
@@ -30715,7 +30745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8e1578cf930e72174b0c7debbf977fad6ffc11d878c4fd65489da8a47209a8f4"
+          "content": "590e8cd398f3a2e8f48f97d2a76681a54b9545b9b597de425c2f3977ed1656c7"
         }
       ],
       "name": "services/sahool-platform/api/reports.py",
@@ -32105,7 +32135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d58d036b9057dd629c4d817c91a91901778688c0f54560910613642a0b68e09"
+          "content": "d00ff2403d6e14534eb6932b1d925ba99780293bdf7b2feaa93d86f1aad2c580"
         }
       ],
       "name": "services/sahool-platform/api/routers/reports.py",
@@ -39329,6 +39359,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_gdd_tracker.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a4e92fd83ab547f73540a27c8cd42953ced6d77f5b624c84e4d51cf439cea3c1"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_geo05_report_evidence.py",
       "type": "file"
     },
     {
@@ -47505,7 +47545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cd5a8876ce46c36b01a2c43da0320a39f8bd36df89b71af15a18bdffe3c16851"
+          "content": "9169d1cc01c7d8f3f8e04d6d892f5ee3178b23968e4c4c4d13736953e790c0ec"
         }
       ],
       "name": "shared/field_change_summary.py",

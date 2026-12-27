@@ -15,6 +15,8 @@ change_detection.py — كشف التغيير المكاني بين تاريخي
 
 from __future__ import annotations
 
+import math
+
 # اتّجاه المؤشّر لكشف التغيّر — ثلاثة أصناف صريحة (S3-b: اسم خارجها يُرفض ValueError ⇒ 422
 # على الحدود بدل أن يسقط صامتاً على «الأدنى أسوأ» فيقلب التدهور تحسّناً):
 #
@@ -104,12 +106,17 @@ def _to_float_array(grid):
 def _classify_pixel(delta: float, higher_is_worse: bool, slight: float, severe: float) -> int:
     """يصنّف بكسلاً واحداً حسب فرق المؤشّر (after-before) واتّجاهه وشدّته."""
     mag = abs(delta)
-    if mag < slight:
+    # Decimal inputs straddling a subtraction ulp must agree at the boundary.
+    if mag < slight and not math.isclose(mag, slight, rel_tol=1e-14, abs_tol=0.0):
         return CODE_STABLE
     # الأثر: للملوحة الزيادة(+) تدهور؛ للنبات النقص(−) تدهور.
     worsening = (delta > 0) if higher_is_worse else (delta < 0)
     if worsening:
-        return CODE_SEVERE_DEGRADATION if mag >= severe else CODE_DEGRADATION
+        return (
+            CODE_SEVERE_DEGRADATION
+            if mag >= severe or math.isclose(mag, severe, rel_tol=1e-14, abs_tol=0.0)
+            else CODE_DEGRADATION
+        )
     return CODE_IMPROVEMENT
 
 

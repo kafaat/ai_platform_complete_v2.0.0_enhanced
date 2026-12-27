@@ -134,6 +134,96 @@ def scene_day_key(scene: dict | Any) -> str | None:
     return dt.date().isoformat() if dt else None
 
 
+def _coverage(scene: dict) -> float | None:
+    props = scene.get("properties") or {}
+    value = scene.get("coverage_pct", props.get("sahool:coverage_pct"))
+    return parse_cloud_cover_pct(value) if not isinstance(value, bool) else None
+
+
+def _footprint(geometry, bbox):
+    """Catalogue polygons, with bounding rectangles as upper bounds only."""
+    from shapely.errors import GEOSException
+    from shapely.geometry import box, shape
+
+    try:
+        if geometry:
+            if geometry.get("type") == "FeatureCollection":
+                from shapely.ops import unary_union
+
+                parts = [_footprint(f, None) for f in geometry.get("features") or []]
+                if not parts or any(part is None for part in parts):
+                    return None
+                return unary_union(parts)
+            if geometry.get("type") == "Feature":
+                geometry = geometry.get("geometry")
+            polygon = shape(geometry)
+        elif isinstance(bbox, (tuple, list)) and len(bbox) == 4:
+            if not (bbox[0] < bbox[2] and bbox[1] < bbox[3]):
+                return None
+            polygon = box(*bbox)
+        else:
+            return None
+        if polygon.geom_type not in ("Polygon", "MultiPolygon") or not polygon.is_valid:
+            return None
+        if not polygon.is_empty and polygon.area > 0:
+            return polygon
+    except (GEOSException, ValueError, TypeError, KeyError, AttributeError, IndexError):
+        return None
+    return None
+
+
+def coverage_candidates(scenes, *, geometry=None, bbox=None, mosaic=False):
+    """Screen footprints before download. This never approves pixel quality.
+
+    Only the day-window Process API can combine footprints. A single STAC item
+    must qualify on its own. Unknown footprints are a last resort, not 100%.
+    """
+    from raster_indices_evidence import MIN_FIELD_VALID_RATIO
+    from shapely.ops import unary_union
+
+    target = _footprint(geometry, bbox)
+    groups = {}
+    for i, scene in enumerate(scenes):
+        item = scene_to_dict(scene)
+        day = scene_day_key(item) if mosaic else None
+        groups.setdefault(day or i, []).append(item)
+    qualified, unknown = [], []
+    for group in groups.values():
+        parts = []
+        incomplete = False
+        upper_bounds = {}
+        estimates = []
+        for item in group:
+            shape = (
+                _footprint(item.get("geometry"), item.get("bbox")) if target is not None else None
+            )
+            share = _coverage(item)
+            bound = 100 if share is None else share
+            if shape is None:
+                incomplete = True
+                estimates.append(share or 0)
+            else:
+                clipped = target.intersection(shape)
+                parts.append(clipped)
+                bound = min(bound, 100 * clipped.area / target.area)
+            # Duplicate catalogue rows must not purchase extra area. For
+            # distinct contributors the sum is only an upper bound.
+            key = _scene_identity(item) or (
+                scene_day_key(item),
+                shape.wkb if shape is not None else None,
+            )
+            upper_bounds[key] = max(upper_bounds.get(key, 0), bound)
+        if sum(upper_bounds.values()) + 1e-9 < MIN_FIELD_VALID_RATIO * 100:
+            continue
+        if parts:
+            estimates.append(100 * unary_union(parts).area / target.area)
+        if max(estimates, default=0) + 1e-9 >= MIN_FIELD_VALID_RATIO * 100:
+            qualified.extend(group)
+        elif incomplete:
+            unknown.extend(group)
+    return qualified or unknown
+
+
 def scene_quality_score(
     scene: dict | Any,
     *,
@@ -160,11 +250,8 @@ def scene_quality_score(
         age_days = None
         recency_score = 0.25
 
-    coverage = d.get("coverage_pct", props.get("sahool:coverage_pct", 100.0))
-    try:
-        coverage_score = max(0.0, min(1.0, float(coverage) / 100.0))
-    except Exception:
-        coverage_score = 0.75
+    coverage = _coverage(d)
+    coverage_score = coverage / 100 if coverage is not None else 0.0
 
     provider_quality = d.get("provider_quality", props.get("sahool:quality", None))
     try:
@@ -194,6 +281,7 @@ def scene_quality_score(
         "cloud_known": cloud is not None,
         "cloud_source": cloud_source,
         "age_days": round(age_days, 2) if age_days is not None else None,
+        "coverage_known": coverage is not None,
         "coverage_score": round(coverage_score, 4),
         "recency_score": round(recency_score, 4),
         "provider_quality": round(provider_quality, 4),
@@ -237,7 +325,7 @@ class SceneSelectionPolicy(str, Enum):
     BEST_QUALITY = "best_quality"
 
 
-SELECTION_POLICY_VERSION = "1"
+SELECTION_POLICY_VERSION = "3"
 
 
 @dataclass(frozen=True)
@@ -287,6 +375,8 @@ def select_scene(
     *,
     policy: SceneSelectionPolicy,
     max_cloud_pct: float = 40.0,
+    geometry: dict | None = None,
+    bbox: list | tuple | None = None,
 ) -> SelectedScene | None:
     """المنتقي المركزيّ الوحيد. يستهلكه المسار الحيّ ومسار الإدامة معاً.
 
@@ -304,6 +394,18 @@ def select_scene(
     if not scenes:
         return None
 
+    candidates = []
+    for scene in scenes:
+        d = scene_to_dict(scene)
+        cloud, source = _scene_cloud(d)
+        if source != "invalid" and (cloud is None or cloud <= max_cloud_pct) and scene_datetime(d):
+            candidates.append(d)
+    scenes = coverage_candidates(
+        candidates,
+        geometry=geometry,
+        bbox=bbox,
+        mosaic=policy is SceneSelectionPolicy.LATEST_ACCEPTABLE,
+    )
     if policy is SceneSelectionPolicy.BEST_QUALITY:
         ranked = rank_scenes(scenes, max_cloud_pct=max_cloud_pct)
         # الاسم `ranked_scene` مقصود: `decision_lineage_graph.py:29` يمسح نصّ كلّ ملفّ

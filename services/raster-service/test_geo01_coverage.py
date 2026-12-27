@@ -1,0 +1,165 @@
+"""Regression cases for day selection and the bounded native QA retry."""
+
+from hashlib import sha256
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import cdse_client
+import cdse_native_product
+import numpy as np
+import pytest
+import raster_cdse_processing as processing
+import scene_policy as sp
+import stac_search
+from rasterio.io import MemoryFile
+from rasterio.transform import from_bounds
+from shapely.geometry import box, mapping
+
+FIELD = [44, 15, 45, 16]
+GEOM = mapping(box(*FIELD))
+LATEST = sp.SceneSelectionPolicy.LATEST_ACCEPTABLE
+
+
+def scene(day, bounds=None, **extra):
+    return dict(
+        id=str(day), datetime=f"2026-10-{day}T08:00:00Z", bbox=bounds, aoi_cloud_pct=1, **extra
+    )
+
+
+@pytest.mark.parametrize("policy", list(sp.SceneSelectionPolicy))
+def test_corner_loses_to_whole_field_even_when_newer(policy):
+    items = [scene(26, [44.99, 15, 46, 16]), scene(24, FIELD)]
+    assert sp.select_scene(items, policy=policy, geometry=GEOM).scene_id == "24"
+    assert sp.select_scene(items, policy=policy, bbox=FIELD).scene_id == "24"
+
+
+def test_unknown_does_not_claim_coverage_but_can_be_probed():
+    unknown = scene(26)
+    assert not sp.scene_quality_score(unknown)["coverage_known"]
+    assert sp.select_scene([unknown], policy=LATEST).scene_id == "26"
+    assert sp.select_scene([unknown, scene(24, coverage_pct=60)], policy=LATEST).scene_id == "24"
+    assert sp.select_scene([scene(26, coverage_pct=59.99)], policy=LATEST) is None
+    assert sp.select_scene([scene(26, FIELD, coverage_pct=1)], policy=LATEST, bbox=FIELD) is None
+
+
+def test_union_same_day_only_once_and_only_eligible():
+    left = scene(26, [44, 15, 44.5, 16])
+    right = dict(scene(26, [44.5, 15, 45, 16]), id="right")
+
+    def choose(pair):
+        return sp.select_scene(pair, policy=LATEST, bbox=FIELD)
+
+    assert choose([left, left]) is None
+    assert choose([left, right]) is not None
+    assert choose([left, dict(right, aoi_cloud_pct=90)]) is None
+    assert choose([left, scene(25, right["bbox"])]) is None
+    assert sp.coverage_candidates([left, right], bbox=FIELD) == []
+
+
+@pytest.mark.parametrize("other,coverage", [("26", 35), ("other", 1)])
+def test_duplicates_cannot_override_reported_coverage(other, coverage):
+    small = scene(26, FIELD, coverage_pct=coverage)
+    full = scene(24, FIELD, coverage_pct=100)
+    for target in [None, FIELD]:
+        pair = [small, dict(small, id=other), full]
+        assert sp.select_scene(pair, policy=LATEST, bbox=target).scene_id == "24"
+
+
+def test_polygon_beats_scene_bbox():
+    sliver = scene(26, FIELD, geometry=mapping(box(44, 15, 44.1, 16)))
+    assert sp.select_scene([sliver], policy=LATEST, geometry=GEOM) is None
+
+
+def product(rows):
+    with MemoryFile() as mem:
+        with mem.open(
+            driver="GTiff",
+            width=10,
+            height=10,
+            count=4,
+            crs="EPSG:4326",
+            transform=from_bounds(*FIELD, 10, 10),
+            dtype="float32",
+        ) as src:
+            bands = np.ones((4, 10, 10), dtype=np.float32)
+            bands[1] = 4
+            bands[1, rows:] = 9
+            src.write(bands)
+        data = mem.read()
+    return cdse_native_product.NativeProduct(
+        data, sha256(data).hexdigest(), "script", (("tile", "2026-10-26T08:00:00Z"),)
+    )
+
+
+@pytest.mark.parametrize("rows,weak", [(0, True), (5, True), (6, False), (10, False)])
+def test_cloud_mask_is_measured_before_commit(rows, weak):
+    assert processing._weak_native_coverage(product(rows), GEOM) == weak
+
+
+@pytest.mark.parametrize("second", ["ndmi", "truecolor"])
+def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, second):
+    client = Mock()
+    monkeypatch.setattr(cdse_client, "get_client", lambda: client)
+    client.search_scenes.return_value = [scene(day, FIELD) for day in [26, 24, 22]]
+    client.process_index.side_effect = [product(5), product(6), product(7)]
+    jobs = {"j": {"job_id": "j", "_durable_anchor": "2026-10-27T00:00:00+00:00"}}
+    published = []
+
+    def run(jid, request):
+        published.append(request.capture_datetime[:10])
+        jobs[jid].update(status="completed", result={"persisted": True})
+
+    ctx = SimpleNamespace(
+        _jobs=SimpleNamespace(get=jobs.get, set=jobs.__setitem__),
+        UPLOAD_DIR=str(tmp_path),
+        JobStatus=SimpleNamespace(
+            processing="processing", completed="completed", pending="pending", failed="failed"
+        ),
+        IndicatorKind=str,
+        BandMapping=dict,
+        SourceFormat=SimpleNamespace(sentinel2_l2a="s2"),
+        ProcessRequest=SimpleNamespace,
+        logger=Mock(),
+        _run_processing=run,
+    )
+    req = SimpleNamespace(
+        indicators=[second, "ndvi"] if second == "truecolor" else ["ndvi", second],
+        bbox=FIELD,
+        geometry=GEOM,
+        geometry_revision=1,
+        lookback_days=10,
+        date_from=None,
+        date_to=None,
+        max_cloud_pct=30,
+        tenant_id="t",
+    )
+    processing.run_cdse_processing(ctx, "j", "f", req)
+    assert [c.kwargs["time_from"][:10] for c in client.process_index.call_args_list] == [
+        "2026-10-26",
+        "2026-10-24",
+        "2026-10-24",
+    ]
+    assert client.process_index.call_args_list[0].kwargs["index"] == "ndvi"
+    assert published == ["2026-10-24", "2026-10-24"]
+    assert jobs["j"]["_durable_window"][3] == "24"
+
+
+@pytest.mark.asyncio
+async def test_providers_preserve_footprint_for_single_scene_selection(monkeypatch):
+    features = [
+        {
+            "id": str(day),
+            "geometry": geometry,
+            "bbox": FIELD,
+            "properties": {"datetime": f"2026-10-{day}T08:00:00Z", "eo:cloud_cover": 1},
+        }
+        for day, geometry in [(26, mapping(box(44, 15, 44.01, 16))), (24, GEOM)]
+    ]
+    client = Mock()
+    client.search_scenes.return_value = features
+    monkeypatch.setattr(cdse_client, "get_client", lambda: client)
+    monkeypatch.setattr(stac_search, "stac_query", AsyncMock(return_value={"features": features}))
+    for search in [stac_search.stac_search_cdse, stac_search.stac_search_element84]:
+        result = await search(FIELD, "2026-10-24", "2026-10-26", 30, 10)
+        candidates = sp.coverage_candidates(result["items"], bbox=FIELD)
+        assert [x["item_id"] for x in candidates] == ["24"]
