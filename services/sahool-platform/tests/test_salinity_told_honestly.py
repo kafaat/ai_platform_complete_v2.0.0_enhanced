@@ -173,7 +173,8 @@ def test_zone_requests_carry_the_method_and_refuse_a_figure_that_is_none():
     assert known.status_code == 200, known.text
     assert EC_METHOD_UNKNOWN_AR not in known.text
     assert EC_METHOD_UNKNOWN_AR in zone(soil_ec_dsm=1.0).text
-    assert zone(soil_ec_dsm="nan").status_code == 422
+    for none in ("nan", "inf"):
+        assert zone(soil_ec_dsm=none).status_code == 422
     brief = client.post(
         "/api/v1/fields/f/daily-ai-brief", json={"signals": {"soil_ec_dsm": 10**400}}
     )
