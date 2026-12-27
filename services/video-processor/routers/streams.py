@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import UTC, datetime
 from weakref import WeakValueDictionary
 
@@ -43,13 +44,9 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _picture_age_allowed(created_at: str) -> int:
-    """خادم الوسائط يحفظ الصورة بالمعرّف: ما التُقط قبل هذا البثّ قد يكون لكاميرا مستأجِرٍ آخر."""
-    try:
-        age = (datetime.now(UTC) - datetime.fromisoformat(created_at)).total_seconds()
-    except (TypeError, ValueError):
-        return 0
-    return max(0, min(10, int(age) - 1))
+def _picture_key(entry) -> str:
+    """مفتاحُ صور هذا البثّ وحده. الجيلُ لا يكفي: يبدأ من 1 بعد إعادة التشغيل والصورُ باقية."""
+    return f"{entry.generation}-{re.sub('[^0-9]', '', str(entry.created_at))}"
 
 
 def _assert_registry_tenant(entry, user: dict) -> None:
@@ -259,9 +256,7 @@ async def snapshot_zlm(stream_id: str, user: dict = Depends(main._get_current_us
     entry = registry.get(stream_id)
     _assert_registry_tenant(entry, user)
     # النداء متزامن (httpx.Client) — نُشغّله في خيط كي لا نحجب حلقة الأحداث.
-    result = await asyncio.to_thread(
-        _client().snapshot, stream_id, max_age_sec=_picture_age_allowed(entry.created_at)
-    )
+    result = await asyncio.to_thread(_client().snapshot, stream_id, picture_key=_picture_key(entry))
     if not registry.is_current(entry):  # الصورة قد تكون لكاميرا البثّ الذي أخذ المعرّف
         raise HTTPException(404, "Stream not found")
     content = result.get("content")
@@ -272,7 +267,7 @@ async def snapshot_zlm(stream_id: str, user: dict = Depends(main._get_current_us
         return Response(
             content=content,
             media_type=result.get("content_type") or "image/jpeg",
-            # getSnap لا يقول متى التُقطت الصورة، وقد يعيد صورةً محفوظة عمرُها ``expire_sec``.
+            # getSnap لا يقول متى التُقطت الصورة، وإن فشل الالتقاط أعاد آخر صورةٍ لهذا البثّ.
             headers={
                 "X-Frame-Captured-At": "unknown",
                 "X-Stream-Status": capture.status if capture else "unknown",
@@ -289,7 +284,9 @@ async def _record(stream_id: str, user: dict, *, start: bool) -> dict:
     entry = registry.get(stream_id)
     _assert_registry_tenant(entry, user)
     # بلا قطع: طلبٌ أُلغي في منتصفه لا يترك تسجيلاً بدأ بلا قيد ولا إيقاف (كحذف الوكيل).
-    return await asyncio.shield(_run_record(entry, start=start))
+    order = asyncio.ensure_future(_run_record(entry, start=start))
+    order.add_done_callback(lambda done: done.cancelled() or done.exception())  # قد لا ينتظره أحد
+    return await asyncio.shield(order)
 
 
 async def _run_record(entry, *, start: bool) -> dict:

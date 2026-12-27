@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import itertools
 import sys
 import threading
 import types
@@ -23,6 +24,7 @@ pytestmark = pytest.mark.unit
 VIDEO = Path(__file__).resolve().parents[1] / "services" / "video-processor"
 MODULES = ("main", "router_registry", "routers", "routers.streams", "routers.health")
 OWNER = {"tenant_id": "tenant_a", "role": "user"}
+OTHER = {"tenant_id": "tenant_b", "role": "user"}
 FRAME = np.zeros((4, 4, 3), dtype=np.uint8)
 
 
@@ -75,8 +77,7 @@ class MediaServer:
     def stop_record(self, stream_id):
         return self._command("stop", stream_id)
 
-    def snapshot(self, stream_id, *, max_age_sec):
-        self.max_age_sec = max_age_sec
+    def snapshot(self, stream_id, *, picture_key):
         return self._command("snapshot", stream_id)
 
 
@@ -208,27 +209,50 @@ def test_a_late_media_server_picture_is_not_handed_over(vp, monkeypatch, again):
     assert answer == (404, "Stream not found")
 
 
-def test_a_picture_kept_from_before_the_stream_is_not_asked_for(vp, monkeypatch):
-    """The media server keeps pictures by id, for ten seconds, whoever held the id."""
-    server = MediaServer(OK)
-    server.answer.set()
+class KeptPictures:
+    """What ZLMediaKit's getSnap does with a kept picture: found by the URL's text, given back when
+    a new capture fails, however old, and within the same second even at ``expire_sec=0``."""
+
+    def __init__(self):
+        self.kept, self.camera = {}, None
+
+    def __call__(self, _url, params):
+        import httpx
+
+        if self.camera is not None:
+            self.kept.setdefault(params["url"], self.camera)
+        picture = self.kept.get(params["url"])
+        if picture is None:
+            return httpx.Response(200, json={"code": -1})
+        return httpx.Response(200, content=picture, headers={"content-type": "image/jpeg"})
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_the_picture_of_who_held_the_id_before_is_never_given(vp, monkeypatch, restarted):
+    """Camera 2 cannot be captured: the media server then offers what it kept from camera 1."""
+    server = KeptPictures()
     streams = sys.modules["routers.streams"]
-    monkeypatch.setattr(streams, "_client", lambda: server)
-    allowed = []
+    client = streams.ZLMediaKitClient
+    monkeypatch.setattr(
+        streams, "_client", lambda: client(base_url="http://zlm", secret="s", request_fn=server)
+    )
 
     async def run():
-        for age in (0, 5, 3600):
-            streams.registry.register(
-                stream_id="cam",
-                tenant_id="tenant_a",
-                source_url="usb:1",
-                created_at=(datetime.now(UTC) - timedelta(seconds=age)).isoformat(),
-            )
-            await vp.snapshot_zlm("cam", user=OWNER)
-            allowed.append(server.max_age_sec)
+        await _create(vp, 1)
+        server.camera = b"CAMERA-1"
+        first = await vp.snapshot_zlm("cam", user=OWNER)
+        again = await vp.snapshot_zlm("cam", user=OWNER)
+        await vp.stop_stream("cam", user=OWNER)
+        if restarted:  # the pictures outlive the service, its generations do not
+            streams.registry._generations = itertools.count(1)
+        server.camera = None
+        await _create(vp, 2, user=OTHER)
+        return first.body, again.body, await vp.snapshot_zlm("cam", user=OTHER)
 
-    asyncio.run(run())
-    assert allowed == [0, 4, 10]
+    first, again, second = asyncio.run(run())
+    assert (first, again) == (b"CAMERA-1", b"CAMERA-1")
+    assert second["snapshot"]["ok"] is False
+    assert len(server.kept) == 1
 
 
 def test_two_streams_do_not_wait_for_each_other(vp, monkeypatch):
