@@ -76,7 +76,7 @@ def test_a_db_job_without_a_job_timeout_is_blocked(tmp_path, monkeypatch):
         "    permissions:\n"
         "      contents: read\n"
         "      packages: read\n"
-        "    name: Integration Tests\n"
+        "    name: Integration Certifications\n"
         "    runs-on: ubuntu-24.04\n"
         "    # سقف صارم: المدّة الطبيعيّة المقيسة وصلت ~٣٠ دقيقة مع اتّساع خطوات الشهادات الحيّة\n"
         "    # (تشغيلان 49931347641 و49934337963 أُلغيا عند الخطوة ٦٩ بعد نجاح ٦٨ خطوة اختبار)؛\n"
@@ -87,7 +87,7 @@ def test_a_db_job_without_a_job_timeout_is_blocked(tmp_path, monkeypatch):
     wf.write_text(
         text.replace(
             marker,
-            "  integration-tests:\n    name: Integration Tests\n    runs-on: ubuntu-24.04\n",
+            "  integration-tests:\n    name: Integration Certifications\n    runs-on: ubuntu-24.04\n",
             1,
         ),
         encoding="utf-8",

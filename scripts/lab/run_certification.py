@@ -1,7 +1,7 @@
 """Run the restricted-role certification steps of the CI Integration Tests job.
 
 The steps are read from .github/workflows/ci.yml at run time, not copied: every step
-of the ``integration-tests`` job after the shared ``pytest -v -m integration`` run is
+of the ``integration-tests`` job from ``FIRST_STEP`` on is
 executed as CI executes it (``bash -eo pipefail`` on the step's own ``run`` text, with
 exactly the step's ``env``), so the lab cannot drift from CI. Only three things differ:
 
@@ -42,7 +42,9 @@ import yaml
 
 CI_WORKFLOW = Path(".github/workflows/ci.yml")
 JOB = "integration-tests"
+GENERAL_JOB = "integration-general"
 SHARED_RUN = "pytest -v -m integration --tb=short"
+FIRST_STEP = "Create restricted application role for RLS certification"
 UNSUPPORTED_KEYS = ("uses", "shell", "working-directory", "if", "with")
 COVERAGE_EXPORT_STEP = "Export live auth coverage with Git-relative paths"
 RASTER_EVIDENCE_UPLOAD_STEP = "Preserve raster PostgreSQL certification evidence"
@@ -68,13 +70,25 @@ exit "${PIPESTATUS[0]}"
 
 
 def certification_steps(workflow: Path = CI_WORKFLOW) -> list[dict]:
-    """Return the CI steps after the shared integration run, validated as runnable."""
+    """Return the CI certification steps, from FIRST_STEP on, validated as runnable.
+
+    The shared run belongs to GENERAL_JOB and run.sh executes it. A second copy, or none, means
+    the workflow is not the one this file was written for.
+    """
     doc = yaml.safe_load(workflow.read_text(encoding="utf-8"))
     steps = doc["jobs"][JOB]["steps"]
-    shared = [i for i, s in enumerate(steps) if (s.get("run") or "").strip() == SHARED_RUN]
-    if len(shared) != 1:
-        raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: {len(shared)} shared '{SHARED_RUN}' steps")
-    selected = steps[shared[0] + 1 :]
+    shared = [
+        job
+        for job, body in doc["jobs"].items()
+        for s in body.get("steps") or []
+        if (s.get("run") or "").strip() == SHARED_RUN
+    ]
+    if shared != [GENERAL_JOB]:
+        raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: shared '{SHARED_RUN}' step in jobs {shared}")
+    first = [i for i, s in enumerate(steps) if s.get("name") == FIRST_STEP]
+    if len(first) != 1:
+        raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: {len(first)} '{FIRST_STEP}' steps")
+    selected = steps[first[0] :]
     boundary = [i for i, s in enumerate(selected) if s.get("name") == COVERAGE_EXPORT_STEP]
     if boundary:
         for step in selected[boundary[0] :]:
@@ -88,7 +102,7 @@ def certification_steps(workflow: Path = CI_WORKFLOW) -> list[dict]:
                 raise SystemExit(f"LAB_CI_STEP_UNSUPPORTED: {name}: not a supported report step")
         selected = selected[: boundary[0]]
     if not selected:
-        raise SystemExit("LAB_CI_STEPS_UNREADABLE: no steps after the shared integration run")
+        raise SystemExit("LAB_CI_STEPS_UNREADABLE: no certification steps")
     for step in selected:
         name = step.get("name", "<unnamed>")
         bad = [k for k in UNSUPPORTED_KEYS if k in step]
@@ -265,7 +279,7 @@ def main(out_dir: str, venv_python: str) -> int:
     counter.unlink(missing_ok=True)
     roles = [_role_flags(role) for role in restricted_roles(steps)]
     doc = {
-        "source": f"{CI_WORKFLOW} jobs.{JOB}: steps after '{SHARED_RUN}', read at run time",
+        "source": f"{CI_WORKFLOW} jobs.{JOB}: steps from '{FIRST_STEP}', read at run time",
         "steps": results,
         "restricted_roles": roles,
         "ok": bool(results)

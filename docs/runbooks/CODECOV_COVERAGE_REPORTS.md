@@ -20,7 +20,7 @@ services/decision-service/tests directory so test code is never counted as
 product coverage. The root export with this same config creates
 coverage-decision-service.xml; the path guard rejects any test-directory entry.
 
-Integration Tests runs the live auth/admin certification steps against real
+Integration Certifications runs the live auth/admin certification steps against real
 PostgreSQL and Redis as the restricted role (MFA end-to-end, C-01 tenant scope, the
 #1427 authz gates, and the platform denial log). Before 2026-11-14 they ran pytest with
 no --cov, so lines exercised only there (services/auth/routers/users.py,
