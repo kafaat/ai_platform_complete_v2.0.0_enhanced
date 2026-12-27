@@ -84,4 +84,5 @@ def test_the_day_of_a_signal_is_its_day_in_utc(monkeypatch):
     monkeypatch.setattr(engine, "datetime", Clock)
     assert _signal_age_days("2026-12-12T02:00:00+03:00") == 15  # still the eleventh in UTC
     assert _signal_age_days("2026-12-11T22:00:00-03:00") == 14
+    assert _signal_age_days("2027-01-26") == -31  # ahead of the clock is not an old signal
     assert _signal_age_days("0001-01-01T00:00:00+03:00") is None  # no such instant in UTC

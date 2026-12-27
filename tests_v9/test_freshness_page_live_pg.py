@@ -107,7 +107,8 @@ async def _per_field_rows(conn, tenant):
     for field in fields:
         field_id = field["field_id"]
         ndvi = await conn.fetchval(
-            "SELECT extract(epoch FROM last_ndvi_date::timestamptz) "
+            # The image's day begins at midnight UTC, whatever the session's time zone.
+            "SELECT extract(epoch FROM last_ndvi_date::timestamp AT TIME ZONE 'UTC') "
             "FROM imagery_automation_fields WHERE field_id=$1",
             field_id,
         )
@@ -204,7 +205,7 @@ async def test_batch_matches_scoped_per_field_reads_with_two_queries_per_page(we
     assert rows == baseline
     assert [row[0] for row in rows] == [prefix + f"{i:03}" for i in range(1, 206)]
     assert rows[0][1:] == (
-        datetime(2024, 12, 31, 21, tzinfo=UTC).timestamp(),  # midnight in session time zone
+        datetime(2025, 1, 1, tzinfo=UTC).timestamp(),  # its own day, not the session's
         datetime(2025, 1, 1, 1, tzinfo=UTC).timestamp(),
         datetime(2025, 1, 1, 22, tzinfo=UTC).timestamp(),
     )
