@@ -764,10 +764,11 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
                 raw = np.where(raw == src.nodata, np.nan, raw)
             raw = ctx.band_math.to_reflectance(raw, _sc, _of, np)
             valid = np.isfinite(raw)
-            # GDAL's (1, 0) is "undeclared" too. Bytes stay: they are no reflectance in any case.
+            # GDAL's 1 is "undeclared" too, and an offset beside it declares no scale. Bytes stay:
+            # they are no reflectance in any case.
             undeclared = (
                 req.reflectance_scale is None
-                and _is_identity_transform(1.0 if _sc is None else _sc, _of or 0.0)
+                and _is_identity_transform(_sc, None)
                 and src.dtypes[idx - 1] != "uint8"
             )
             if undeclared and valid.any() and float(np.median(raw[valid])) > 2.0:
