@@ -1127,3 +1127,29 @@ class ProposeValuesRequest(FiniteNumericInput):
     price_uncertainty: FiniteNumber | None = None
     uptake_fractions: dict[str, FiniteNumber] | None = None
     source_ar: str | None = None
+
+
+class ManagementZonesGenerateRequest(BaseModel):
+    mode: Literal["management-zones"] = "management-zones"
+    samples: list[dict[str, Any]]
+    n_zones: int = Field(default=3, ge=2, le=7)
+    feature_keys: list[str] | None = None
+    weights: dict[str, float] | None = None
+
+
+class SowingDepthZoneAssessment(BaseModel):
+    model_config = {"extra": "forbid"}
+    zone_id: str = Field(min_length=1, max_length=96)
+    zone_version: int = Field(strict=True, ge=1)
+    moisture_from_mm: float = Field(strict=True, ge=0, le=1000, allow_inf_nan=False)
+    moisture_to_mm: float = Field(strict=True, ge=0, le=1000, allow_inf_nan=False)
+    soil_texture: Literal["sand", "loam", "silt", "clay", "unknown"] = "unknown"
+    seedbed_risk: Literal["unknown", "clear", "adverse"] = "unknown"
+
+
+class SowingDepthZonesRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    mode: Literal["sowing-depth-advisory"]
+    field_id: str = Field(min_length=1, max_length=96)
+    season_id: str | None = Field(default=None, min_length=1, max_length=96)
+    assessments: list[SowingDepthZoneAssessment] = Field(default_factory=list, max_length=250)

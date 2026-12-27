@@ -52,6 +52,10 @@ FORBIDDEN_KEYS = {
     "sowing_depth_mm",
     "seed_depth",
     "seed_depth_mm",
+    "planting_depth",
+    "planting_depth_mm",
+    "seeding_depth",
+    "seeding_depth_mm",
     "target_depth_mm",
     "recommended_depth_mm",
 }

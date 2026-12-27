@@ -17,9 +17,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from api.api_models import ManagementZonesGenerateRequest, SowingDepthZonesRequest
 from api.farm_scope import ON_VISIBLE_RASTER, person_uuid, refuse_ungranted_field
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
+from api.seed_and_practices import sowing_depth_spatial_advisory
 from shared.gis.cloud_native_gis import score_scene_quality
 from shared.gis.cloud_native_runtime import (
     export_records_to_geoparquet,
@@ -68,13 +70,6 @@ class Phase6BoundaryExtractRequest(BaseModel):
     model: str = "sam2-geosam"
     simplify_tolerance_m: float = Field(default=2.0, ge=0, le=50)
     human_review_required: bool = True
-
-
-class ManagementZonesGenerateRequest(BaseModel):
-    samples: list[dict[str, Any]]
-    n_zones: int = Field(default=3, ge=2, le=7)
-    feature_keys: list[str] | None = None
-    weights: dict[str, float] | None = None
 
 
 class PrescriptionGenerateRequest(BaseModel):
@@ -729,9 +724,11 @@ async def phase6_extract_boundary(
 
 @router.post("/phase6/management-zones/generate")
 async def phase6_generate_management_zones(
-    req: ManagementZonesGenerateRequest,
+    req: SowingDepthZonesRequest | ManagementZonesGenerateRequest,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
+    if isinstance(req, SowingDepthZonesRequest):
+        return await sowing_depth_spatial_advisory(req, user)
     try:
         return generate_management_zones(
             req.samples,

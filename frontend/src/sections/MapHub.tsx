@@ -69,6 +69,7 @@ import PlantingAdvisorCard from '../components/fieldview/PlantingAdvisorCard';
 import LedgerEntryCard from '../components/fieldview/LedgerEntryCard';
 import AgroKnowledgeCard from '../components/fieldview/AgroKnowledgeCard';
 import AgroCalculatorsCard from '../components/fieldview/AgroCalculatorsCard';
+import SowingDepthZonesCard from '../components/fieldview/SowingDepthZonesCard';
 import DiagnosticsCard from '../components/fieldview/DiagnosticsCard';
 import SoilGovernanceCard from '../components/fieldview/SoilGovernanceCard';
 import MpcGovernanceCard from '../components/fieldview/MpcGovernanceCard';
@@ -3044,7 +3045,15 @@ function MapHubCore() {
       {/* حاسبات قياس حقليّة (إنبات · تخزين بذور · عمق بذر · رطوبة حبوب · ارتفاع البنّ)
           — من قياسات المستخدم الفعليّة فقط، لا افتراضات. */}
       {selected && fieldMode === 'expert' && (
-        <AgroCalculatorsCard cropLabel={selected.crop} />
+        <AgroCalculatorsCard key={selected.id} cropLabel={selected.crop} />
+      )}
+      {selected && fieldMode === 'expert' && drawingOwnerScope && !detailQ.isPlaceholderData && !detailQ.isError && (
+        <SowingDepthZonesCard
+          key={JSON.stringify([drawingOwnerScope, selected.id, selectedActiveSeasonId, drawingRevision])}
+          fieldId={selected.id}
+          seasonId={selectedActiveSeasonId}
+          scope={drawingOwnerScope}
+        />
       )}
 
       {/* منضدة التشخيص الحقليّ: أعراض ⇒ مرشّحون مرتّبون (تشخيص أوّليّ لا قاطع) +

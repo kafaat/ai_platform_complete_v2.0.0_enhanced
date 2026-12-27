@@ -106,7 +106,7 @@ def screen_depth(
             "message_ar": "نطاق مرجعي فقط؛ يلزم تقييم الرطوبة والحرارة والملوحة والقشرة والانضغاط.",
         }
     start, end = max(low, a), min(high, b)
-    if start >= end:
+    if end - start < 1:  # a layer thinner than a millimetre is neither measured nor sown in
         return {
             **out,
             "status": "no_suitable_interval",

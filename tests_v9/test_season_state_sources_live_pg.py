@@ -485,3 +485,118 @@ def test_active_season_state_reads_thermal_time_from_weather_service(monkeypatch
             )
 
     _run(monkeypatch, platform_writes_required=True, case=case)
+
+
+def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold(monkeypatch):
+    """Two thousand sensor rows must not push out the one measured depth nor the laboratory's ECe,
+    another tenant's record is not read, and a replaced record is not told."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+
+    async def record(live, tenant, prop, value, unit, days, **more):
+        row = {
+            "source": "laboratory",
+            "to": 5,
+            "procedure": "lab",
+            "calibration": None,
+            "says": {},
+        } | more
+        name = f"so-{uuid.uuid4().hex}"
+        await live.owner.execute(
+            """INSERT INTO soil_observations (observation_id, contract_version, tenant_id, field_id,
+                   property, value_json, unit, depth_from_cm, depth_to_cm, observed_at, received_at,
+                   source_type, source_id, procedure_id, calibration_id, quality_status, confidence,
+                   idempotency_key, provenance)
+               VALUES ($1, 'soil-observation.v1', $2::uuid, $3, $4, $5::jsonb, $6, 0, $7, $8, $8,
+                       $9, 'src', $10, $11, 'accepted', 0.98, $1, $12::jsonb)""",
+            name,
+            tenant,
+            live.field_id,
+            prop,
+            json.dumps(value),
+            unit,
+            row["to"],
+            now - timedelta(days=days),
+            row["source"],
+            row["procedure"],
+            row["calibration"],
+            json.dumps(row["says"]),
+        )
+        return name
+
+    async def case(live, seasons, _client):
+        async def ask(user=None):
+            return await seasons.field_season_state_endpoint(
+                live.field_id,
+                live.season_id,
+                user or _user(live.tenant),
+                include_sowing_depth=True,
+            )
+
+        closed = (await ask())["sowing_depth"]
+        assert "requested_season_not_sole_active" in closed["field_context"]["hold_reasons"]
+        assert closed["field_context"]["observations"] == []
+        await live.owner.execute(
+            "UPDATE seasons SET status = 'active', season_end = NULL WHERE season_id = $1",
+            live.season_id,
+        )
+        placement = {
+            "source": "field",
+            "procedure": "manual-seed-placement.v1",
+            "says": {
+                "season_id": live.season_id,
+                "surface_reference": "finished_mineral_soil_surface",
+            },
+        }
+        ece = {"says": {"method_code": "saturated_paste"}}
+        placed = await record(live, live.tenant, "sowing_depth", 31, "mm", 40, **placement)
+        wrong = await record(live, live.tenant, "sowing_depth", 44, "mm", 30, **placement)
+        analysis = await record(live, live.tenant, "ec", 1.5, "dS/m", 90, **ece)
+        foreign = await record(live, str(uuid.uuid4()), "ec", 9, "dS/m", 1, **ece)
+        await live.owner.execute(
+            """INSERT INTO soil_observations (observation_id, contract_version, tenant_id, field_id,
+                   property, value_json, unit, depth_from_cm, depth_to_cm, observed_at, received_at,
+                   source_type, source_id, calibration_id, quality_status, confidence,
+                   idempotency_key)
+               SELECT 'sm-' || $1 || p || depth || '-' || i, 'soil-observation.v1', $1::uuid, $2, p,
+                      '0.2'::jsonb, CASE p WHEN 'ec' THEN 'dS/m' ELSE 'm3/m3' END, 0, depth,
+                      now() - make_interval(secs => i), now(), 'sensor', 'probe', 'cal', 'accepted',
+                      0.9, 'sm-' || $1 || p || depth || '-' || i
+                 FROM generate_series(1, 500) i, unnest(ARRAY['ec', 'soil_moisture']) p,
+                      unnest(ARRAY[5, 30]) depth""",
+            live.tenant,
+            live.field_id,
+        )
+        new = await record(live, live.tenant, "sowing_depth", 33, "mm", 30, **placement)
+        await live.owner.execute(
+            """INSERT INTO soil_observation_supersessions
+                   (tenant_id, superseded_observation_id, replacement_observation_id, reason)
+               VALUES ($1::uuid, $2, $3, 'misread')""",
+            live.tenant,
+            wrong,
+            new,
+        )
+        result = await ask()
+        depth, context = result["sowing_depth"], result["sowing_depth"]["field_context"]
+        told = {o["observation_id"]: o for o in context["observations"]}
+        assert {told[placed]["value"], told[new]["value"]} == {31, 33}
+        assert told[placed]["status"] == told[analysis]["status"] == "recorded_context"
+        assert wrong not in told and foreign not in told
+        assert depth["reference_range_mm"] == {"min": 20, "max": 40}
+        assert (depth["recommended_depth_mm"], depth["candidate_range_mm"]) == (None, None)
+        assert context["status"] == "hold" and depth["operational_eligible"] is False
+        assert not {
+            "seed_placement_measurement_missing",
+            "current_seedbed_salinity_missing",
+            "current_seedbed_moisture_missing",
+        } & set(context["hold_reasons"])
+        assert "observation_limit_reached" in context["hold_reasons"]
+        assert len(context["hold_reasons_ar"]) == len(context["hold_reasons"])
+
+        plain = await seasons.field_season_state_endpoint(
+            live.field_id, live.season_id, _user(live.tenant)
+        )
+        assert "sowing_depth" not in plain
+
+    _run(monkeypatch, platform_writes_required=True, case=case)

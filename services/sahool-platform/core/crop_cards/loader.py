@@ -24,7 +24,7 @@ CARDS_DIR = Path(__file__).parent
 def _safe_id(card_id: str) -> str | None:
     """يعقّم معرّف البطاقة لمنع path traversal.
     يسمح فقط بحروف/أرقام/شرطة سفلية — يرفض المسارات الصاعدة والفواصل."""
-    if not card_id or not re.fullmatch(r"[A-Za-z0-9_]+", card_id):
+    if not card_id or not re.fullmatch(r"[A-Za-z0-9_]{1,64}", card_id):
         return None
     return card_id
 

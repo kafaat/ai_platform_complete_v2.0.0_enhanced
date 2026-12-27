@@ -1,18 +1,16 @@
-"""SD-R1 independent unit assertions; usable with pytest or stdlib unittest."""
+"""SD-R1 independent unit assertions; run by the unit suite."""
 
 import json
 import sys
 import unittest
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 # Same platform source root convention as tests_v9/test_roadmap_phase23.py.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services/sahool-platform"))
-try:
-    import pytest
-except ModuleNotFoundError:  # standalone standard-library replay
-    pass
-else:
-    pytestmark = pytest.mark.unit
 
 from api.seed_and_practices import crop_sowing_depth, sowing_depth  # noqa: E402
 from core.crop_cards.loader import list_crop_cards, load_crop_card, validate_crop_card  # noqa: E402
