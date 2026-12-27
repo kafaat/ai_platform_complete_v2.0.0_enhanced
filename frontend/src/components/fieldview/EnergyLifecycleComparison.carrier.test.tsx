@@ -110,6 +110,17 @@ describe('persisted blocked aquifer quota remains visible without attaching quan
     expect(screen.queryByTestId('aquifer-plan-evidence')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+  it.each([['scope', 'tenant-b:user-b'], ['tenant', 'tenant-b']] as const)(
+    'hides the quota when the signed-in %s changes under an open card', async (who, now) => {
+      const { input } = await load(blocked());
+      try {
+        mocks[who].mockReturnValue(now); // no property of the card changes, so it is not built again
+        fireEvent.change(input, { target: { value: input.value + ' ' } });
+        expect(screen.queryByTestId('aquifer-plan-evidence')).toBeNull();
+      } finally {
+        mocks[who].mockReturnValue(who === 'scope' ? 'tenant-a:user-a' : 'tenant-a');
+      }
+    });
   it.each([
     { tenant_id: 'tenant-b' }, { field_id: 'pivot-b' }, { season_id: 'old' },
     { persistence_status: 'not_persisted' }, { execution_allowed: true },
