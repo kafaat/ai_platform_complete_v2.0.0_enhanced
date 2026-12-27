@@ -85,7 +85,7 @@ def test_the_season_says_what_the_trend_is_of(post):
         ),
     ]
     season = {**SEASON, "as_of": "2026-05-01T00:00:00Z"}
-    for extra in ({}, {"index": "ndvi"}):
+    for extra in ({}, {"index": "ndvi"}, {"index": " NDVI "}, {"index": ""}):
         trend = post(rows, season, **extra).json()["trend"]
         assert (trend["index"], trend["direction"]) == ("ndvi", "improving")
     assert post(rows, season, index="ndsi").status_code == 422  # another index than the season's
