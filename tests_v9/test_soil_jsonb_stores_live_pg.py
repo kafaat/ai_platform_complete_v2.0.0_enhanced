@@ -40,6 +40,7 @@ _SOIL_MODULES = (
     "router_registry",
     "routers",
     "soil_store",
+    "seed_placement",
     "p1_store",
     "p2_store",
     "p3_store",
