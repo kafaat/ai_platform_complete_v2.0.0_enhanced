@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from api.platform_runtime import require_permission
+from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
 
@@ -43,7 +44,7 @@ class ProductivityObservationIn(BaseModel):
     lng: float | None = Field(default=None, ge=-180, le=180)
 
 
-class ProductivityZonesRequest(BaseModel):
+class ProductivityZonesRequest(FiniteNumericInput):
     field_id: str = Field(..., min_length=1, max_length=128)
     observations: list[ProductivityObservationIn] = Field(default_factory=list)
 

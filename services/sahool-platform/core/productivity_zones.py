@@ -144,11 +144,11 @@ def productivity_score(obs: ProductivityObservation) -> tuple[float | None, list
 
 def classify_productivity_zone(obs: ProductivityObservation) -> ProductivityZone:
     score, limits, confidence = productivity_score(obs)
-    if score is None:
+    if obs.soil_ec_dsm is not None and obs.soil_ec_dsm >= 8.0:
         zclass: ZoneClass = "problem"
-    elif obs.soil_ec_dsm is not None and obs.soil_ec_dsm >= 8.0:
-        zclass = "problem"
         limits = [*limits, "ملوحة شديدة تحتاج خطة علاج قبل رفع المدخلات"]
+    elif score is None:
+        zclass = "problem"
     elif score < 0.40:
         zclass = "low"
     elif score < 0.68:

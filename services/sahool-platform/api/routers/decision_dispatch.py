@@ -54,6 +54,7 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.soil_hydraulic_client import read_reclamation_context
+from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -206,7 +207,7 @@ async def unified_decision_endpoint(
     return out
 
 
-class DispatchEvaluateRequest(BaseModel):
+class DispatchEvaluateRequest(FiniteNumericInput):
     """مدخلات معاينة قرار التوزيع: التوصية + سياق الحواجز (كلّه اختياريّ بحدود آمنة)."""
 
     recommendation_id: str

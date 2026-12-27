@@ -144,23 +144,32 @@ def test_an_ec_of_unknown_method_classes_no_zone_alone_and_says_why():
         assert (zone.zone_class, zone.score, zone.confidence) == ("problem", 0.0, 0.0)
     assert any(EC_METHOD_UNKNOWN_AR in text for text in low.limiting_factors_ar)
     assert "ملوحة تربة مؤثرة" in high.limiting_factors_ar
+    severe = "ملوحة شديدة تحتاج خطة علاج قبل رفع المدخلات"
+    assert severe not in high.limiting_factors_ar
+    assert severe in _zone(soil_ec_dsm=8.0).limiting_factors_ar
     # Lowering a score is no evidence for it.
     assert _zone(ndvi_mean=0.9, soil_ec_dsm=3.9).confidence == _zone(ndvi_mean=0.9).confidence
 
 
-def test_zone_requests_carry_the_method_and_refuse_a_figure_that_is_none():
+def _client(monkeypatch):
     from api.platform_runtime import get_current_user
-    from api.routers.productivity import router
+    from api.routers import decision, decision_dispatch, productivity
     from core.canonical_schemas import UserRole
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    monkeypatch.setattr(decision_dispatch, "_dispatch_enabled", lambda: True)
     app = FastAPI()
-    app.include_router(router)
+    for module in (decision, decision_dispatch, productivity):
+        app.include_router(module.router)
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
         user_id="u", tenant_id="t", role=UserRole.OWNER, is_active=True
     )
-    client = TestClient(app)
+    return TestClient(app)
+
+
+def test_zone_requests_carry_the_method(monkeypatch):
+    client = _client(monkeypatch)
 
     def zone(**ec):
         body = {
@@ -173,12 +182,55 @@ def test_zone_requests_carry_the_method_and_refuse_a_figure_that_is_none():
     assert known.status_code == 200, known.text
     assert EC_METHOD_UNKNOWN_AR not in known.text
     assert EC_METHOD_UNKNOWN_AR in zone(soil_ec_dsm=1.0).text
-    for none in ("nan", "inf"):
-        assert zone(soil_ec_dsm=none).status_code == 422
-    brief = client.post(
-        "/api/v1/fields/f/daily-ai-brief", json={"signals": {"soil_ec_dsm": 10**400}}
+
+
+# 1e999 is valid JSON: a strict client can send it, and it is read as infinity.
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "1e999", '"nan"', '"inf"'])
+@pytest.mark.parametrize(
+    "path,body",
+    [
+        (
+            "decision/dispatch/evaluate",
+            '{"recommendation_id":"r","action_type":"irrigate","risk_level":"LOW","soil_ec_ds_m":EC}',
+        ),
+        (
+            "decision/dispatch/execute",
+            '{"recommendation_id":"r","action_type":"irrigate","risk_level":"LOW","soil_ec_ds_m":EC}',
+        ),
+        (
+            "fields/f/productivity-zones",
+            '{"field_id":"f","observations":[{"id":"z","area_ha":1,"soil_ec_dsm":EC}]}',
+        ),
+    ],
+)
+def test_an_ec_that_is_no_number_is_refused_by_name(monkeypatch, path, body, token):
+    answer = _client(monkeypatch).post(
+        f"/api/v1/{path}",
+        content=body.replace("EC", token),
+        headers={"content-type": "application/json"},
     )
-    assert brief.status_code == 200
+    assert answer.status_code == 422, answer.text
+    assert "soil_ec" in answer.text
+
+
+@pytest.mark.parametrize("path", ["for-location", "explain"])
+@pytest.mark.parametrize("ec", ["nan", "inf"])
+def test_the_location_decision_refuses_an_ec_that_is_no_number(monkeypatch, path, ec):
+    answer = _client(monkeypatch).get(
+        f"/api/v1/decision/{path}", params={"location": "الجوف", "soil_ec_dsm": ec}
+    )
+    assert answer.status_code == 422
+
+
+@pytest.mark.parametrize("ec", ["NaN", "1e999", "1" + "0" * 400])
+def test_the_brief_reads_no_ec_that_is_no_number(monkeypatch, ec):
+    answer = _client(monkeypatch).post(
+        "/api/v1/fields/f/daily-ai-brief",
+        content='{"signals":{"soil_ec_dsm":' + ec + "}}",
+        headers={"content-type": "application/json"},
+    )
+    assert answer.status_code == 200
+    assert not [a for a in answer.json()["actions"] if "salinity" in a["action_id"]]
 
 
 def test_a_high_ec_of_unknown_method_still_lowers_a_zone():
@@ -223,11 +275,10 @@ def test_twin_does_not_call_an_unmeasured_soil_low(current, risk):
     assert simulate_salinity_risk(state).risks["salinity"] == risk
 
 
-def _strings(value, skip=("yemen_note_ar",)):
+def _strings(value):
     if isinstance(value, dict):
-        for key, item in value.items():
-            if key not in skip:  # background about the region, no advice for this field
-                yield from _strings(item)
+        for item in value.values():
+            yield from _strings(item)
     elif isinstance(value, list | tuple):
         for item in value:
             yield from _strings(item)
