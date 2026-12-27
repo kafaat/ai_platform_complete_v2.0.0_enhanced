@@ -106526,7 +106526,7 @@
         {
           "source": "services/raster-service/db_persist.py",
           "kind": "import",
-          "line": 1047
+          "line": 1049
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
@@ -106546,7 +106546,7 @@
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 935
+          "line": 937
         },
         {
           "source": "services/sahool-platform/api/raster_service_client.py",
@@ -106556,17 +106556,17 @@
         {
           "source": "services/sahool-platform/api/routers/field_intelligence.py",
           "kind": "import",
-          "line": 936
+          "line": 938
         },
         {
           "source": "services/sahool-platform/api/routers/regional_bulletin.py",
           "kind": "import",
-          "line": 937
+          "line": 939
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 938
+          "line": 940
         }
       ],
       "unresolved": []
