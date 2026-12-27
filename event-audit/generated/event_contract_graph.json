@@ -103,7 +103,7 @@
       "dynamic_expr": "GuardrailEvent('agent.guardrail', rule, intent.field_id, action.value, reason)",
       "file": "services/sahool-platform/core/guardrails.py",
       "kind": "producer",
-      "line": 356,
+      "line": 368,
       "queue": null,
       "resolution": "dynamic",
       "subject": null

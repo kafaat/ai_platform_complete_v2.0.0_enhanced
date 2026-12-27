@@ -1071,7 +1071,7 @@
         },
         {
           "function": "run_cycle",
-          "line": 151,
+          "line": 152,
           "method": "POST",
           "module": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
           "path": "/cycle",
@@ -1094,7 +1094,7 @@
         },
         {
           "function": "register_model",
-          "line": 178,
+          "line": 182,
           "method": "POST",
           "module": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
           "path": "/models/register",
@@ -1223,7 +1223,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1197,
-  "route_inventory_sha256": "1a3a721236dbad52fbf94d4a5eabbef1c44f71f5a5ca468275647825b2195edb",
+  "route_inventory_sha256": "2191535303f7ac74666d7f40710b35f7dc4090bcef2ef53d0a2fa75f84b51404",
   "runtime_verified": false,
   "schema_version": 1
 }

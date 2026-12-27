@@ -223,7 +223,7 @@ medium,sahool-platform,function,fetch_season_revenue,services/sahool-platform/co
 medium,sahool-platform,function,utc_now_iso,services/sahool-platform/core/field_event_sourcing.py,78,0,review_before_delete,False,False,False
 medium,sahool-platform,function,make_candidate_evaluator,services/sahool-platform/core/field_intelligence_coordinator.py,576,0,review_before_delete,False,False,False
 medium,sahool-platform,function,state_explanation_ar,services/sahool-platform/core/field_lifecycle.py,119,0,review_before_delete,False,False,False
-medium,sahool-platform,class,ConfidenceComposer,services/sahool-platform/core/guardrails.py,296,0,review_before_delete,False,False,False
+medium,sahool-platform,class,ConfidenceComposer,services/sahool-platform/core/guardrails.py,308,0,review_before_delete,False,False,False
 medium,sahool-platform,function,evaluate_harvest_feedback,services/sahool-platform/core/harvest_feedback.py,48,0,review_before_delete,False,False,False
 medium,sahool-platform,function,identity_summary,services/sahool-platform/core/identity.py,236,0,review_before_delete,False,False,False
 medium,sahool-platform,function,validate_machine_task,services/sahool-platform/core/isoxml_vrt.py,182,0,review_before_delete,False,False,False
