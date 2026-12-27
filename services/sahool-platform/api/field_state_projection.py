@@ -867,7 +867,7 @@ async def recompute_field_state(
     )
     state = resolve_field_state(field_id, **inputs).to_dict()
     state["inputs"] = inputs  # شفافيّة التدقيق: المصادر التي دخلت القرار
-    # Stage D: قيمة NDVI الحقيقيّة (من Sentinel عبر raster، مزوّدون مجّانيّون) —
+    # Stage D: قيمة NDVI الحقيقيّة (صورة معتمَدة عبر raster: قمر أو درون) —
     # معلوماتيّة لا تُغيّر صلاحيّة القرار (تغيير عتبات أغرونوميّة يحتاج تحقّقاً
     # ميدانيّاً). صدق: لا قيمة محسوبة ⇒ available=false لا رقم مُلفَّق.
     _ndvi = fresh.get("ndvi_mean")
@@ -875,7 +875,7 @@ async def recompute_field_state(
         "available": _ndvi is not None,
         "ndvi_mean": _ndvi,
         "ndvi_date": fresh["ndvi_date"].isoformat() if fresh.get("ndvi_date") else None,
-        "source": "sentinel-2 (raster-service)" if _ndvi is not None else None,
+        "source": "raster-service (satellite or drone)" if _ndvi is not None else None,
     }
     # W1-03: أيّ مخزن مختبريّ غذّى نضارة التربة وEC (soil_lab_results أو القديم الموسوم).
     state["soil_lab"] = {

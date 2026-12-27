@@ -65,6 +65,35 @@ async def test_overdue_findings_are_looked_for_every_hour(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_stored_ndvi_is_asked_about_every_hour(monkeypatch):
+    monkeypatch.syspath_prepend(PLATFORM)
+    import api
+    from api import imagery_automation as imagery
+    from api import scheduler as module
+
+    jobs_pool, service, look, alone = object(), module.Scheduler(), AsyncMock(return_value=1), {}
+
+    def one_replica_at_a_time(task, *, task_name, pool_getter):
+        alone[task_name] = pool_getter
+        return task
+
+    monkeypatch.setattr(module, "scheduler", service)
+    monkeypatch.setattr(imagery.imagery_automation, "recheck_stored_ndvi", look)
+    monkeypatch.setattr(module, "cluster_singleton", one_replica_at_a_time)
+    main = SimpleNamespace(_JOBS_POOL=jobs_pool)
+    monkeypatch.setattr(api, "main", main, raising=False)
+    monkeypatch.setitem(sys.modules, "api.main", main)
+    module.register_default_tasks()
+    assert "recheck_stored_ndvi" not in service._tasks, "without imagery there is none to ask about"
+    module.register_default_tasks(scan_new_imagery=AsyncMock())
+    task = service._tasks["recheck_stored_ndvi"]
+    assert task.enabled and task.interval_seconds == 3600
+    await task.fn()
+    look.assert_awaited_once_with()
+    assert alone["recheck_stored_ndvi"]() is jobs_pool
+
+
+@pytest.mark.asyncio
 async def test_refresh_connection_failure_is_visible_to_the_scheduler(monkeypatch):
     monkeypatch.syspath_prepend(PLATFORM)
     from api import platform_runtime, scheduler

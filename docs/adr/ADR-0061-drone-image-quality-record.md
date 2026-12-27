@@ -102,7 +102,12 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
      again. While the image stays unreadable it can be reviewed as failed, or withdrawn.
    - What ends an acceptance is kept even when its offer cannot be written: refusing the withdrawal
      would leave the image accepted everywhere. raster's readers refuse the image at once, and
-     indicators-service with them, because it looks for the revision raster names. The answer then says
+     indicators-service with them, because it looks for the revision raster names. The platform keeps
+     a copy of the field's newest NDVI mean (alerts, field state, completeness and the ETc page read
+     it): it asks raster about every kept one each hour, clears or replaces what is not approved any
+     more and computes the field state again, so there a withdrawal shows within the hour while raster
+     answers. The copy does not say which camera took the image, and its source line says so. The
+     answer to the withdrawal then says
      `observation_end_pending`, an error is logged, and the next record of the image offers the missing
      end. Nothing sends it by itself before that.
    - Offered once per record: the outbox keeps one row per exact content. Events about one image wait
