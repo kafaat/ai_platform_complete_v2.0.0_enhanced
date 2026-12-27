@@ -60,6 +60,7 @@ CORE_TIMELINE_INDICES: set[str] = {
     "ndwi",
     "ndsi",
 }
+MIN_FIELD_VALID_RATIO = 0.60
 NDVI_PULL_MIN_CLEAR_PCT = 50.0
 NDVI_PULL_MAX_CLOUD_PCT = 100.0 - NDVI_PULL_MIN_CLEAR_PCT
 NDVI_HIGH_QUALITY_CLEAR_PCT = 70.0
@@ -178,7 +179,6 @@ def coverage_candidates(scenes, *, geometry=None, bbox=None, mosaic=False):
     Only the day-window Process API can combine footprints. A single STAC item
     must qualify on its own. Unknown footprints are a last resort, not 100%.
     """
-    from raster_indices_evidence import MIN_FIELD_VALID_RATIO
     from shapely.ops import unary_union
 
     target = _footprint(geometry, bbox)

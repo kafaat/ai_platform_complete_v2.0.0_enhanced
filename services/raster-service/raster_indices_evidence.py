@@ -18,9 +18,9 @@ from typing import Any
 import drone_quality
 from raster_available_dates import utc_day, utc_instant
 from raster_cloud_mask_strategies import cloud_is_unmasked
+from scene_policy import MIN_FIELD_VALID_RATIO
 
 MIN_QUALITY_SCORE = 0.55
-MIN_FIELD_VALID_RATIO = 0.60
 RADAR_INDICES = frozenset({"rvi", "sar"})  # radar sees through cloud
 
 
