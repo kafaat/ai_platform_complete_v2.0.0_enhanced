@@ -48,10 +48,11 @@ router = APIRouter(prefix="/internal/field-tasks")
 remote_client = VegetationVerificationClient()
 # Mirrors v289's scouting_verification_delivery_guard; the database refuses a claim beyond it.
 MAX_DELIVERY_ATTEMPTS = 8
-# `refused` (the receiver's configuration refused the request; nothing applied) is not terminal:
-# the reviewer dispatches again once an operator fixed the configuration, and its attempt is
-# refunded. `rejected` (the owner will never apply this request) is terminal and keeps the
-# owner's reason. `delivery_exhausted` is terminal for sending; dispatching it only reconciles.
+# `refused` (the receiver's configuration or clock refused the request; nothing applied) is not
+# terminal: the reviewer dispatches again once an operator fixed the configuration, or once the
+# receiver's clock reached the completion, and its attempt is refunded. `rejected` (the owner
+# will never apply this request) is terminal and keeps the owner's reason. `delivery_exhausted`
+# is terminal for sending; dispatching it only reconciles.
 TERMINAL_DELIVERY_STATES = frozenset(
     {"delivered", "delivered_review_required", "blocked", "rejected", "delivery_exhausted"}
 )

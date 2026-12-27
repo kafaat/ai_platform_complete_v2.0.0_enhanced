@@ -20,9 +20,16 @@ from anomaly_requests import (
     VerificationRequest,
 )
 from anomaly_runtime import store as _store
-from anomaly_store import _ALLOWED_TRANSITIONS, AnomalyNotFound, InvalidTransition
+from anomaly_store import (
+    _ALLOWED_TRANSITIONS,
+    AnomalyNotFound,
+    InvalidTransition,
+    visit_is_overdue,
+)
 from fastapi import APIRouter, Depends, Header, HTTPException
 from ground_verification_bridge import GroundVerificationBridge, TaskAlreadyExists
+
+from shared.contracts.remote_sensing.verification_delivery import CLOCK_BEHIND
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -174,6 +181,54 @@ def _resumable_reservation(record: dict[str, Any]) -> bool:
 _VISIT_TERMS = ("severity", "verification_deadline", "reason_codes")
 
 
+async def _settle_overdue(record: dict[str, Any], tenant_id: str, key: str) -> dict[str, Any]:
+    """A visit whose deadline passed while nobody knew whether its task was stored.
+
+    Its owner is asked before anything is dated again: the task it holds is the visit, with the
+    terms it was sent. Only when it holds none is there an attempt to date anew, and the new terms
+    are stored before they are sent, so that a retry repeats them.
+    """
+    found = await _bridge.find_scouting_task(anomaly=record["payload"], tenant_id=tenant_id)
+    if found:
+        raise TaskAlreadyExists(found)
+    return await _store.renew_verification_deadline(
+        record["anomaly_ref"],
+        expected_version=record["aggregate_version"],
+        idempotency_key=key,
+        tenant_id=tenant_id,
+    )
+
+
+async def _dispatch(record: dict[str, Any], tenant_id: str, key: str) -> str:
+    """Send the task on the terms stored with its reservation; the ref of the stored task."""
+    asked_by = record["payload"]["verification_reservation"].get("evaluation") or {}
+    try:
+        result = await _bridge.create_scouting_task(
+            anomaly={
+                **record["payload"],
+                **{term: asked_by[term] for term in _VISIT_TERMS if term in asked_by},
+            },
+            tenant_id=tenant_id,
+            idempotency_key=key,
+        )
+    except TaskAlreadyExists:
+        raise
+    except RuntimeError as exc:
+        if str(exc) != "task_service_rejected:409":
+            raise
+        # The owner holds a task under this key that was sent on other terms (an earlier attempt
+        # finished after this one was dated again), and its conflict does not name it: ask.
+        found = None
+        try:
+            found = await _bridge.find_scouting_task(anomaly=record["payload"], tenant_id=tenant_id)
+        except RuntimeError as read_exc:
+            logger.warning("Scouting task read after a conflict failed (%s)", read_exc)
+        if not found:
+            raise
+        return found
+    return result.task_ref
+
+
 async def _reserve_and_dispatch(
     anomaly_ref: str,
     record: dict[str, Any],
@@ -186,8 +241,9 @@ async def _reserve_and_dispatch(
     The reservation is taken against ``expected_version`` atomically in the anomaly store
     before the task exists, so a concurrent resolve can no longer strand a pending task.
 
-    ``evaluation`` is the one that asked for the visit. The anomaly keeps the evaluation it was
-    first detected with, which may be milder, so the task takes its terms from the reservation.
+    ``evaluation`` is the one that asked for the visit; without one the store takes the newest it
+    holds. The anomaly keeps the evaluation it was first detected with, which may be milder, so
+    the task takes its terms from the reservation, and the reservation says which one that was.
     """
     key = _verification_key(anomaly_ref)
     replay = _reservation_replay(record, expected_version, key)
@@ -205,18 +261,12 @@ async def _reserve_and_dispatch(
             evaluation=evaluation,
         )
         owns_reservation = True
-    asked_by = reserved["payload"]["verification_reservation"].get("evaluation") or {}
     try:
-        task_ref = (
-            await _bridge.create_scouting_task(
-                anomaly={
-                    **reserved["payload"],
-                    **{term: asked_by[term] for term in _VISIT_TERMS if term in asked_by},
-                },
-                tenant_id=tenant_id,
-                idempotency_key=key,
-            )
-        ).task_ref
+        if replay == "pending" and visit_is_overdue(
+            reserved["payload"]["verification_reservation"], reserved["payload"]
+        ):
+            reserved = await _settle_overdue(reserved, tenant_id, key)
+        task_ref = await _dispatch(reserved, tenant_id, key)
     except TaskAlreadyExists as exc:
         # The owner keeps one task per anomaly and named it: attach that task rather than
         # leaving it unreferenced behind a reservation that every replay would refuse again.
@@ -339,6 +389,10 @@ async def detect_signal_anomalies(
         )
         if record is None:
             record = await _store.upsert_detected(payload)
+        # A person may ask for the visit later, with a request that brings no evaluation.
+        record = await _store.record_evaluation(
+            record["anomaly_ref"], evaluation=signal.to_dict(), tenant_id=tenant_id
+        )
         record["current_evaluation"] = {**signal.to_dict(), "anomaly_ref": record["anomaly_ref"]}
         # A reservation left pending by an ambiguous dispatch failure is resumed here too
         # (same deterministic key, current version), so a transient task-service outage does
@@ -467,6 +521,8 @@ async def accept_verification_result(
     if not secrets.compare_digest(task_service_token, _TASK_CALLBACK_TOKEN):
         raise HTTPException(403, "invalid task-service callback token")
     tenant_id = main._tenant_from_claims(main._verify_claims(token))
+    if request.clock_is_behind():
+        raise HTTPException(503, CLOCK_BEHIND)
     try:
         record = await _store.get(anomaly_ref, tenant_id=tenant_id)
         if record["tenant_id"] != tenant_id:

@@ -1550,7 +1550,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 83,
+    "line": 84,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-context",
     "handler": "verification_context",
@@ -1559,7 +1559,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 128,
+    "line": 129,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-links",
     "handler": "create_verification_link",
@@ -1568,7 +1568,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 156,
+    "line": 157,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments",
     "handler": "approve_verification_assessment",
@@ -1577,7 +1577,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 193,
+    "line": 194,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}",
     "handler": "verification_delivery",
@@ -1586,7 +1586,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 215,
+    "line": 216,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id}",
     "handler": "verification_assessment",
@@ -1595,7 +1595,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 525,
+    "line": 526,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver",
     "handler": "deliver_verification",
@@ -10316,7 +10316,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 301,
+    "line": 351,
     "method": "POST",
     "path": "/v1/fields/{field_id}/signal-anomalies/detect",
     "handler": "detect_signal_anomalies",
@@ -10325,7 +10325,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 396,
+    "line": 450,
     "method": "GET",
     "path": "/v1/fields/{field_id}/signal-anomalies",
     "handler": "list_signal_anomalies",
@@ -10334,7 +10334,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 410,
+    "line": 464,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/transition",
     "handler": "transition_anomaly",
@@ -10343,7 +10343,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 434,
+    "line": 488,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/verification-requests",
     "handler": "request_ground_verification",
@@ -10352,7 +10352,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 459,
+    "line": 513,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/verification-results",
     "handler": "accept_verification_result",
@@ -10460,7 +10460,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/verification.py",
-    "line": 230,
+    "line": 231,
     "method": "GET",
     "path": "/internal/anomalies/{anomaly_ref:path}/verification-context",
     "handler": "verification_context",
@@ -10469,7 +10469,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/verification.py",
-    "line": 247,
+    "line": 248,
     "method": "POST",
     "path": "/internal/anomalies/{anomaly_ref:path}/verification-results",
     "handler": "verification_result",

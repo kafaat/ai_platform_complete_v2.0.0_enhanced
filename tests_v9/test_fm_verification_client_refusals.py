@@ -65,6 +65,7 @@ def _error(module, status, body=None, *, text=None):
         (403, "invalid_task_service_token"),
         (403, "verification_caller_scope_invalid"),
         (403, "invalid_verification_tenant_assertion"),
+        (503, "verification_completed_at_ahead_of_receiver_clock"),
     ],
 )
 def test_a_receiver_configuration_refusal_is_refused_not_unknown(client_module, status, detail):

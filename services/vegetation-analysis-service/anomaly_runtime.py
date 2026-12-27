@@ -81,6 +81,25 @@ class AnomalyStoreFacade:
             )
         )
 
+    async def record_evaluation(
+        self, anomaly_ref: str, *, evaluation: dict[str, Any], tenant_id: str
+    ) -> dict[str, Any]:
+        return await _maybe(
+            self._backend.record_evaluation(anomaly_ref, evaluation=evaluation, tenant_id=tenant_id)
+        )
+
+    async def renew_verification_deadline(
+        self, anomaly_ref: str, *, expected_version: int, idempotency_key: str, tenant_id: str
+    ) -> dict[str, Any]:
+        return await _maybe(
+            self._backend.renew_verification_deadline(
+                anomaly_ref,
+                expected_version=expected_version,
+                idempotency_key=idempotency_key,
+                tenant_id=tenant_id,
+            )
+        )
+
     async def attach_verification_task(
         self,
         anomaly_ref: str,

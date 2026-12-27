@@ -117,7 +117,9 @@ async def resolve_scope(
     remote,
     *,
     permission=INSPECTION_REVIEW,
+    linked_scope=None,
 ):
+    """``linked_scope`` is the scope a stored link was made on: it is compared in its own shape."""
     field = await require_actor(conn, caller, field_id, permission)
     a = await anomaly_task(conn, caller, field_id, task_id)
     b, _events = await _load(conn, caller, field_id, inspection_id, write=False)
@@ -148,7 +150,8 @@ async def resolve_scope(
     if not isinstance(geometry, dict) or geometry.get("type") not in {"Polygon", "MultiPolygon"}:
         raise HTTPException(409, "field_boundary_required")
     pin = await conn.fetchrow(
-        "SELECT lat, lng FROM scouting_pins WHERE tenant_id=$1::uuid AND field_id=$2 AND pin_id=$3",
+        "SELECT lat, lng, location_source, accuracy_m FROM scouting_pins "
+        "WHERE tenant_id=$1::uuid AND field_id=$2 AND pin_id=$3",
         caller.tenant_id,
         field_id,
         b["pin_id"],
@@ -161,6 +164,22 @@ async def resolve_scope(
         pin["lat"],
     ):
         raise HTTPException(409, "inspection_site_not_in_current_field_boundary")
+    site = dict(pin)
+    # A reading whose radius reaches past every corner of the plot from where it fell is the same
+    # reading inside the plot and outside it. (``not <``: PostgreSQL stores a NaN accuracy.)
+    if site["accuracy_m"] is not None and not site["accuracy_m"] < await conn.fetchval(
+        "SELECT max(ST_Distance(corner.geom::geography, pin.geom::geography)) "
+        "FROM (SELECT ST_SetSRID(ST_MakePoint($2,$3),4326) AS geom) AS pin, "
+        "ST_Dump(ST_SetSRID(ST_GeomFromGeoJSON($1),4326)) AS plot, "
+        "ST_DumpPoints(plot.geom) AS corner WHERE ST_Covers(plot.geom, pin.geom)",
+        canonical(geometry),
+        site["lng"],
+        site["lat"],
+    ):
+        raise HTTPException(409, "inspection_site_accuracy_wider_than_the_field")
+    if linked_scope is not None and "location_source" not in linked_scope["inspection_site"]:
+        # Linked before the source and accuracy were part of the scope: its digest has neither.
+        site = {name: site[name] for name in ("lat", "lng")}
     heads = await conn.fetch(
         "SELECT e.event_id,e.action,e.season_id,s.accepted_by,s.accepted_at,s.trust_status "
         "FROM scout_photo_season_link_events e JOIN season_records s "
@@ -217,7 +236,7 @@ async def resolve_scope(
             "field_geometry_version": field["geometry_version"],
             "field_geometry": geometry,
             "field_geometry_digest": digest(geometry),
-            "inspection_site": dict(pin),
+            "inspection_site": site,
             "target": "field_signal",
             "site_is_representative_of_target": "not_inferred",
         }
@@ -424,6 +443,7 @@ async def write_assessment(conn, caller, field_id, link_id, req: AssessmentReque
         link["scope_snapshot"]["season_binding"],
         remote,
         permission=OBSERVATION_RECORD,
+        linked_scope=link["scope_snapshot"],
     )
     if ctx["context_digest"] != link["context_digest"].strip():
         raise HTTPException(409, "verification_context_changed")
@@ -549,6 +569,7 @@ async def revalidate_delivery(conn, caller, field_id, delivery):
         link["scope_snapshot"]["season_binding"],
         source,
         permission=OBSERVATION_RECORD,
+        linked_scope=link["scope_snapshot"],
     )
     if ctx["context_digest"] != link["context_digest"].strip():
         raise HTTPException(409, "delivery_scope_changed")

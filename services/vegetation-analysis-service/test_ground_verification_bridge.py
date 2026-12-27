@@ -260,6 +260,9 @@ class _Bridge:
             raise RuntimeError(self.error)
         return type("R", (), {"task_ref": self.task_ref})()
 
+    async def find_scouting_task(self, **kwargs):
+        return None
+
 
 async def _request(anomalies, version):
     from anomaly_requests import VerificationRequest
@@ -838,31 +841,344 @@ async def test_the_visit_carries_the_evaluation_that_asked_for_it(scouting):
 
 
 async def test_a_visit_given_back_is_asked_for_again_on_the_newest_terms(scouting):
-    """404: the owner stored nothing, so the next request may carry other terms. One that brings
-    none (a person's request) keeps the last ones, not those of the first detection."""
+    """404: the owner stored nothing, so the next request may carry other terms, never milder ones.
+    One that brings none (a person's request) keeps the last ones, not those of the first
+    detection."""
     from anomaly_requests import VerificationRequest
 
     scouting.measure("previous_valid", -10)
     await scouting.detect(False)
-    scouting.measure("same_phenological_stage", -40)
-    refused = _Bridge(error="task_service_rejected:404")
-    critical = await scouting.detect(bridge=refused)
-    assert critical["status"] == "detected", critical
     scouting.measure("same_phenological_stage", -25)
+    refused = _Bridge(error="task_service_rejected:404")
     high = await scouting.detect(bridge=refused)
+    assert high["status"] == "detected", high
+    scouting.measure("same_phenological_stage", -40)
+    critical = await scouting.detect(bridge=refused)
     sent = [_terms(call["anomaly"]) for call in refused.calls]
-    assert sent == [_terms(r["current_evaluation"]) for r in (critical, high)], sent
-    assert [item["severity"] for item in sent] == ["critical", "high"], sent
+    assert sent == [_terms(r["current_evaluation"]) for r in (high, critical)], sent
+    assert [item["severity"] for item in sent] == ["high", "critical"], sent
 
     healthy = _Bridge("urn:sahool:task:t1")
     scouting.routes._bridge = healthy
     await scouting.routes.request_ground_verification(
-        high["anomaly_ref"],
-        VerificationRequest(expected_version=high["aggregate_version"]),
+        critical["anomaly_ref"],
+        VerificationRequest(expected_version=critical["aggregate_version"]),
         authorization="Bearer user-jwt",
         token=object(),
     )
     assert [_terms(call["anomaly"]) for call in healthy.calls] == sent[1:], healthy.calls
+
+
+T0 = datetime(2026, 12, 27, 10, tzinfo=UTC)
+HOUR = timedelta(hours=1)
+
+
+class _Owner:
+    """field-management's scouting routes: one task per key, a replay answers with it, the same
+    key with another body is 409, and a list by anomaly. ``answer`` is the status it gives."""
+
+    def __init__(self):
+        self.answer, self.stores, self.posts, self.reads, self.tasks = 201, True, [], [], {}
+        self.listing = None
+        self.before_post = None
+
+    def __call__(self, request):
+        key = request.headers.get("idempotency-key")
+        if request.method == "GET":
+            scope = dict(request.url.params)
+            self.reads.append(scope)
+            if self.listing is not None:
+                return self.listing
+            items = [
+                {**body, "task_ref": f"urn:sahool:task:{name}"}
+                for name, body in self.tasks.items()
+                if all(body[field] == value for field, value in scope.items())
+            ]
+            return httpx.Response(200, json={"items": items})
+        body = json.loads(request.content)
+        self.posts.append(body)
+        if self.before_post:
+            self.before_post()
+        if self.stores:
+            if self.tasks.setdefault(key, body) != body:
+                detail = {"code": "idempotency_key_reused_with_different_request"}
+                return httpx.Response(409, json={"detail": detail})
+        if self.answer != 201:
+            return httpx.Response(self.answer, json={"detail": "x"})
+        return httpx.Response(201, json={"persisted": True, "task_ref": f"urn:sahool:task:{key}"})
+
+
+@pytest.fixture
+def visits(scouting, monkeypatch, service_env):
+    """The routes, the store and the bridge as they are; the owner behind HTTP; one clock."""
+    import anomaly_engine
+    import anomaly_store
+    from anomaly_requests import VerificationRequest
+
+    clock = {"now": T0}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock["now"]
+
+    monkeypatch.setattr(anomaly_store, "datetime", Clock)
+    monkeypatch.setattr(anomaly_engine, "datetime", Clock)
+    owner = _Owner()
+    _route_to(monkeypatch, lambda request: owner(request))
+    bridge = GroundVerificationBridge("http://fm")
+
+    async def ask(version=None):
+        """A person's request: it brings no evaluation. The record, or the refusal's detail."""
+        from fastapi import HTTPException
+
+        monkeypatch.setattr(scouting.routes, "_bridge", bridge)
+        (record,) = scouting.store.list(TENANT, "fld_demo", "sea_demo")
+        try:
+            return await scouting.routes.request_ground_verification(
+                record["anomaly_ref"],
+                VerificationRequest(expected_version=version or record["aggregate_version"]),
+                authorization="Bearer user-jwt",
+                token=object(),
+            )
+        except HTTPException as exc:
+            return exc.detail
+
+    async def critical_asked_at_t0(answer, stores):
+        scouting.measure("same_phenological_stage", -40)
+        owner.answer, owner.stores = answer, stores
+        await scouting.detect(bridge=bridge)
+        assert [post["priority"] for post in owner.posts] == ["critical"], owner.posts
+        assert owner.posts[0]["verification_deadline"] == (T0 + 24 * HOUR).isoformat()
+        owner.answer, owner.stores = 201, True
+
+    scouting.owner, scouting.ask, scouting.asked = owner, ask, critical_asked_at_t0
+    scouting.at = lambda hours: clock.update(now=T0 + hours * HOUR)
+    scouting.bridge = bridge
+    scouting.stored = lambda: scouting.store.list(TENANT, "fld_demo", "sea_demo")[0]
+    return scouting
+
+
+def _overdue_since(post):
+    return [c.split(":", 1)[1] for c in post["reason_codes"] if c.startswith("visit_overdue_since")]
+
+
+async def test_a_first_request_by_a_person_carries_the_newest_evaluation_and_names_it(visits):
+    """No automatic request came before it. The task was sent on the first evaluation, priority 4
+    and three days, although a critical one was known."""
+    visits.measure("previous_valid", -10)
+    first = await visits.detect(False)
+    visits.at(1)
+    visits.measure("same_phenological_stage", -40)
+    newest = await visits.detect(False)
+    assert newest["aggregate_version"] == 1, "a request being written now is not refused"
+    visits.at(2)
+    done = await visits.ask(version=1)
+    (post,) = visits.owner.posts
+    assert post["priority"] == "critical", post
+    assert post["verification_deadline"] == (T0 + 25 * HOUR).isoformat(), post
+    assert "baseline:same_phenological_stage" in post["reason_codes"], post
+    asked_by = done["payload"]["verification_reservation"]["evaluation"]
+    assert asked_by["detected_at"] == (T0 + HOUR).isoformat(), asked_by
+    assert asked_by["severity"] == "critical", asked_by
+    assert _terms(done["payload"]) == _terms(first["payload"]), "the first detection is not lost"
+
+
+async def test_the_newest_evaluation_stands_whether_it_is_milder_or_the_first(visits):
+    visits.measure("same_phenological_stage", -40)
+    await visits.detect(False)
+    visits.at(1)
+    visits.measure("previous_valid", -10)
+    await visits.detect(False)
+    ref = visits.stored()["anomaly_ref"]
+    # A detection that started earlier and finished later is not the newest.
+    late = {**visits.stored()["payload"], "detected_at": T0.isoformat()}
+    visits.store.record_evaluation(ref, evaluation=late, tenant_id=TENANT)
+    await visits.ask()
+    assert [post["priority"] for post in visits.owner.posts] == ["low"], visits.owner.posts
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+async def test_a_visit_nobody_made_is_not_made_milder_by_a_later_reading(visits, automatic):
+    """Critical at T0 and refused; milder against another baseline two days later; asked for
+    again, by a person or by the detection itself."""
+    await visits.asked(404, False)
+    visits.at(48)
+    visits.measure("previous_valid", -13 if automatic else -10)
+    if automatic:
+        await visits.detect(True, visits.bridge)
+    else:
+        await visits.detect(False)
+        assert visits.stored()["payload"]["latest_evaluation"]["severity"] == "low"
+        await visits.ask()
+    assert len(visits.owner.posts) == 2, visits.owner.posts
+    last = visits.owner.posts[-1]
+    assert last["priority"] == "critical", last
+    assert last["verification_deadline"] == (T0 + 72 * HOUR).isoformat(), last
+    assert _overdue_since(last) == [(T0 + 24 * HOUR).isoformat()], last
+
+
+async def test_a_visit_given_back_takes_the_newer_of_two_equal_readings(visits):
+    await visits.asked(404, False)
+    visits.at(1)
+    visits.measure("same_phenological_stage", -45)
+    await visits.detect(False)
+    visits.measure("previous_valid", -45)
+    await visits.detect(False)
+    await visits.ask()
+    assert "baseline:previous_valid" in visits.owner.posts[-1]["reason_codes"], visits.owner.posts
+
+
+async def test_a_visit_already_asked_for_keeps_its_record_as_its_owner_read_it(visits):
+    """field-management compares a digest of the whole record before it delivers a result."""
+    await visits.asked(201, True)
+    before = visits.stored()
+    assert before["status"] == "verification_requested" and before["task_ref"], before
+    visits.at(1)
+    visits.measure("previous_valid", -10)
+    await visits.detect(True, visits.bridge)
+    assert visits.stored() == before
+
+
+async def test_a_refused_visit_is_dated_from_the_day_it_is_asked_for_again(visits):
+    """404 at T0, asked for again 48 h later: the 24 h limit had passed a day before."""
+    await visits.asked(404, False)
+    visits.at(48)
+    visits.owner.answer, visits.owner.stores = 404, False
+    assert (await visits.ask())["reservation"] == "released"
+    visits.at(100)
+    visits.owner.answer, visits.owner.stores = 201, True
+    done = await visits.ask()
+    again, last = visits.owner.posts[1:]
+    assert again["verification_deadline"] == (T0 + 72 * HOUR).isoformat(), again
+    assert last["verification_deadline"] == (T0 + 124 * HOUR).isoformat(), last
+    # It is late, and says so: as urgent as it was, due since the first day.
+    due = (T0 + 24 * HOUR).isoformat()
+    for post in (again, last):
+        assert post["priority"] == "critical" and _overdue_since(post) == [due], post
+    evaluation = done["payload"]["verification_reservation"]["evaluation"]
+    assert evaluation["visit_overdue_since"] == due, evaluation
+    assert evaluation["detected_at"] == T0.isoformat(), "the evaluation itself is not renewed"
+    assert visits.owner.reads == [], "the owner said no: there is nothing to ask it"
+
+
+async def test_a_deadline_still_ahead_is_not_moved(visits):
+    await visits.asked(404, False)
+    visits.at(23)
+    await visits.ask()
+    assert visits.owner.posts[1] == visits.owner.posts[0], visits.owner.posts
+
+
+async def test_a_new_detection_does_not_hide_that_the_visit_is_overdue(visits):
+    await visits.asked(404, False)
+    visits.at(48)
+    await visits.detect(True, visits.bridge)
+    last = visits.owner.posts[-1]
+    assert last["verification_deadline"] == (T0 + 72 * HOUR).isoformat(), last
+    assert _overdue_since(last) == [(T0 + 24 * HOUR).isoformat()], last
+
+
+async def test_an_unanswered_visit_is_attached_when_its_owner_holds_it(visits):
+    """503 after the task was stored: 48 h later that task is the visit, with its own terms."""
+    await visits.asked(503, True)
+    visits.at(48)
+    done = await visits.ask()
+    (stored,) = visits.owner.tasks
+    assert done["task_ref"] == f"urn:sahool:task:{stored}", done
+    assert len(visits.owner.posts) == 1, "it is not sent a second time"
+    assert _overdue_since(done["payload"]["verification_reservation"]["evaluation"]) == []
+
+
+async def test_an_unanswered_visit_is_dated_again_only_when_its_owner_holds_none(visits):
+    await visits.asked(503, False)
+    visits.at(48)
+    visits.owner.answer, visits.owner.stores = 503, False
+    refused = await visits.ask()
+    visits.owner.answer, visits.owner.stores = 201, True
+    visits.at(49)
+    done = await visits.ask(refused["resume_expected_version"])
+    first, second, third = visits.owner.posts
+    assert second["verification_deadline"] == (T0 + 72 * HOUR).isoformat(), second
+    assert second["priority"] == "critical", second
+    assert _overdue_since(second) == [first["verification_deadline"]], second
+    assert third == second, "the new terms are an attempt of their own, repeated as they were sent"
+    ref = done["anomaly_ref"]
+    assert visits.owner.reads == [
+        {"field_id": "fld_demo", "season_id": "sea_demo", "anomaly_ref": ref}
+    ]
+    assert len(visits.owner.tasks) == 1 and done["task_ref"], done
+
+
+async def test_an_unanswered_visit_not_yet_due_is_sent_again_as_it_was(visits):
+    await visits.asked(503, True)
+    visits.at(23)
+    done = await visits.ask()
+    assert done["task_ref"] and visits.owner.posts[0] == visits.owner.posts[1], done
+    assert visits.owner.reads == []
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        httpx.Response(503, json={"detail": "field task store unavailable"}),
+        httpx.Response(404, json={"detail": "Not Found"}),
+        httpx.Response(200, content=b"<html>proxy</html>"),
+        httpx.Response(200, json={"detail": "x"}),
+        httpx.Response(200, json={"items": None}),
+        httpx.Response(200, json={"items": [{"task_ref": "t", "anomaly_ref": "another"}]}),
+    ],
+)
+async def test_while_the_owner_does_not_say_nothing_is_dated_or_sent(visits, listing):
+    await visits.asked(503, False)
+    before = visits.stored()
+    visits.at(48)
+    visits.owner.listing = listing
+    detail = await visits.ask()
+    assert detail["reservation"] == "pending", detail
+    assert detail["reason"].startswith("task_service_"), detail
+    assert len(visits.owner.posts) == 1, visits.owner.posts
+    assert visits.stored() == before
+
+
+async def test_a_first_attempt_that_lands_late_is_the_visit(visits):
+    """It was stored between the owner's "none" and the new attempt, on the first terms. The
+    conflict does not name it, and every retry met the same conflict."""
+    await visits.asked(503, False)
+    (first,) = visits.owner.posts
+    visits.at(48)
+
+    def lands():
+        key = visits.routes._verification_key(first["anomaly_ref"])
+        visits.owner.tasks.setdefault(key, first)
+
+    visits.owner.before_post = lands
+    done = await visits.ask()
+    assert len(visits.owner.posts) == 2 and len(visits.owner.tasks) == 1, visits.owner.posts
+    assert done["task_ref"] and done["task_ref"].endswith(next(iter(visits.owner.tasks))), done
+
+
+async def test_the_owner_is_asked_with_service_credentials_for_that_method(
+    monkeypatch, service_env
+):
+    seen = {}
+
+    def handler(request):
+        seen.update(request.headers)
+        return httpx.Response(200, json={"items": []})
+
+    _route_to(monkeypatch, handler)
+    bridge = GroundVerificationBridge("http://fm")
+    assert await bridge.find_scouting_task(anomaly=ANOMALY, tenant_id=TENANT) is None
+    assert "authorization" not in seen and "idempotency-key" not in seen, seen
+    verify_tenant_assertion(
+        seen["x-tenant-assertion"],
+        {"current": ASSERTION_KEY},
+        "vegetation-analysis-service",
+        TENANT,
+        expected_method="GET",
+        expected_path=SCOUTING_TASKS_PATH,
+        expected_request_id=seen["x-request-id"],
+    )
 
 
 async def test_a_reservation_older_than_this_rule_is_retried_as_it_was_first_sent(scouting):

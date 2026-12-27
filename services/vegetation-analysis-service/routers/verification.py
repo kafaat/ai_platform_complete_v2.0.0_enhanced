@@ -23,6 +23,7 @@ from anomaly_store import AnomalyNotFound, InvalidTransition
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from shared.contracts.remote_sensing.verification_delivery import (
+    CLOCK_BEHIND,
     canonical_completion_digest,
     canonical_completion_payload,
     flag_enabled,
@@ -282,6 +283,8 @@ async def verification_result(
             raise InvalidTransition("aggregate_version_conflict")
         if record["status"] != "verification_requested":
             raise InvalidTransition("verification_not_requested")
+        if request.clock_is_behind():
+            raise HTTPException(503, CLOCK_BEHIND)
         receipt = {
             "idempotency_key": key,
             "request_digest": digest,

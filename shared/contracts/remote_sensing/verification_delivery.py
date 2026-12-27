@@ -27,6 +27,10 @@ _FIELDS = frozenset(
 )
 
 
+# The receiver's clock is a little behind the completion it was sent: nothing was applied, and the
+# same request (same key, same body) is accepted once the clock reaches it.
+CLOCK_BEHIND = "verification_completed_at_ahead_of_receiver_clock"
+
 _TRUE = frozenset({"1", "true", "yes", "on"})
 
 
