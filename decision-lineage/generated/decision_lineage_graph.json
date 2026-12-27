@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1073,
+      "evidence_count": 1072,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -349,7 +349,6 @@
         "services/raster-service/routers/observation_feed.py",
         "services/raster-service/routers/timeseries_routes.py",
         "services/raster-service/sar_tillage_evidence.py",
-        "services/raster-service/scene_policy.py",
         "services/raster-service/stac_search.py",
         "services/raster-service/test_acquisition_date_provenance.py",
         "services/raster-service/test_atomic_observation.py",
@@ -4156,7 +4155,6 @@
         "services/raster-service/raster_api_models.py",
         "services/raster-service/raster_cdse_processing.py",
         "services/raster-service/raster_cdse_tile_runtime.py",
-        "services/raster-service/scene_policy.py",
         "services/raster-service/stac_search.py",
         "services/raster-service/test_cdse_native_product.py",
         "services/raster-service/test_geo_cold.py",
@@ -4170,9 +4168,10 @@
         "services/sahool-platform/api/agronomic_consistency.py",
         "services/sahool-platform/api/agronomic_context_composer.py",
         "services/sahool-platform/api/agronomic_state_consumers.py",
-        "services/sahool-platform/api/api_models.py"
+        "services/sahool-platform/api/api_models.py",
+        "services/sahool-platform/api/calibration_ingest.py"
       ],
-      "source_evidence_count": 1073,
+      "source_evidence_count": 1072,
       "target_evidence_count": 682,
       "static_supported": true,
       "runtime_verified": false
@@ -4735,5 +4734,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "5b957c180b673db82c3bbbe39296e2b227a62b2b3f55c4ad529ee93d918b1585"
+  "content_sha256": "791df45a787c150d52b129f46d1752d0ee145a35d3858ceb1e6b430d3fb87086"
 }
