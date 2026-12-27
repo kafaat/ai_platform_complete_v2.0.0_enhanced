@@ -283,11 +283,12 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)
     monkeypatch.setenv("DATABASE_URL", DSN)
     import main
-    from routers import observability, storage
+    from routers import analysis, observability, storage
 
     # Both copied the token when they were first imported, which another file may have done.
     monkeypatch.setattr(main, "AGENT_TOKEN", SERVICE)
     monkeypatch.setattr(observability, "AGENT_TOKEN", SERVICE)
+    monkeypatch.setattr(analysis, "AGENT_TOKEN", SERVICE)
     monkeypatch.setattr(main, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(storage, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(raster_settings, "UPLOAD_DIR", str(tmp_path))
