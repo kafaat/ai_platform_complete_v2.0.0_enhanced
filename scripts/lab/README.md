@@ -37,7 +37,7 @@ pinned digest.
 ## Restricted-role certification steps
 
 After the shared suites, `run.sh` calls `run_certification.py`, which reads
-`.github/workflows/ci.yml` and runs every step of the `integration-tests` job from
+`.github/workflows/ci.yml` and runs every step of the `integration-tests` and `integration-certifications-late` jobs from
 `Create restricted application role for RLS certification` on (the shared
 `pytest -v -m integration --tb=short` step has its own job, `integration-general`). Each step's `run`
 text is executed with `bash -eo pipefail` and exactly that step's `env` (the
@@ -48,8 +48,8 @@ is a shim to the lab venv that adds
 `--junitxml` and a log per call, so each pytest call is its own suite
 (`certNN_<call>_<test file>`). A step the lab cannot run as written (an action,
 a `${{ }}` expression, an `if`/`shell`/`working-directory` override) stops the run.
-The job ends with Codecov reporting steps, from `Export live auth coverage with
-Git-relative paths` on (export, path guard, pinned upload), followed by a pinned
+Each job starts with the same role step, which the lab runs once, and ends with Codecov reporting steps, from `Export live auth coverage with
+Git-relative paths` on (export, path guard, pinned upload), in the first job followed by a pinned
 `Preserve raster PostgreSQL certification evidence` artifact upload. Its exact name,
 directory, always-run condition and retention contract are checked; arbitrary actions
 or commands remain refused. The lab retains its JUnit and JSON locally and stops before

@@ -71,6 +71,15 @@ def test_runner_reads_every_certification_step_from_ci() -> None:
 GENERAL = {"steps": [{"name": "shared", "run": "pytest -v -m integration --tb=short"}]}
 
 
+LATE = "integration-certifications-late"
+
+
+def _with_late(jobs: dict) -> dict:
+    """The second certification job in its smallest form, beside the jobs under test."""
+    role = {"name": _runner().FIRST_STEP, "run": "true"}
+    return {"jobs": {LATE: {"steps": [role, {"name": "late cert", "run": "true"}]}, **jobs}}
+
+
 def _shared_step() -> dict:
     import yaml
 
@@ -97,11 +106,64 @@ def test_runner_refuses_a_missing_or_repeated_shared_run(tmp_path: Path, jobs: d
     import yaml
 
     runner = _runner()
-    cert = {"steps": [{"name": runner.FIRST_STEP, "run": "true"}]}
+    cert = {"steps": [{"name": runner.FIRST_STEP, "run": "true"}, {"name": "cert", "run": "true"}]}
     cert["steps"] += jobs.get("integration-tests", {"steps": []})["steps"]
     path = tmp_path / "ci.yml"
-    path.write_text(yaml.safe_dump({"jobs": {**jobs, "integration-tests": cert}}), encoding="utf-8")
+    workflow = _with_late({**jobs, "integration-tests": cert})
+    path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
     with pytest.raises(SystemExit, match="LAB_CI_STEPS_UNREADABLE: shared"):
+        runner.certification_steps(path)
+
+
+def test_runner_runs_both_jobs_and_the_common_role_step_once() -> None:
+    import yaml
+
+    runner = _runner()
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    selected = runner.certification_steps(WORKFLOW)
+    expected = []
+    for job in runner.JOBS:
+        names = [s.get("name") for s in jobs[job]["steps"]]
+        first, end = names.index(runner.FIRST_STEP), names.index(runner.COVERAGE_EXPORT_STEP)
+        expected += jobs[job]["steps"][first + bool(expected) : end]
+    assert selected == expected
+    assert [s["name"] for s in selected].count(runner.FIRST_STEP) == 1
+    # A certification step outside both jobs would never reach the lab.
+    assert runner.JOBS == ("integration-tests", LATE)
+
+
+@pytest.mark.parametrize(
+    "late",
+    [
+        None,
+        {"steps": []},
+        {"steps": [{"name": "late cert", "run": "true"}]},
+        {"steps": [{"name": "ROLE", "run": "true"}]},
+        {"steps": [{"name": "ROLE", "run": "false"}, {"name": "late cert", "run": "true"}]},
+    ],
+)
+def test_runner_refuses_a_second_job_it_was_not_written_for(tmp_path: Path, late) -> None:
+    import yaml
+
+    runner = _runner()
+    role = {"name": runner.FIRST_STEP, "run": "true"}
+    workflow = _with_late(
+        {
+            "integration-general": GENERAL,
+            "integration-tests": {"steps": [role, {"name": "cert", "run": "true"}]},
+        }
+    )
+    path = tmp_path / "ci.yml"
+    path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
+    names = [s["name"] for s in runner.certification_steps(path)]
+    assert names == [runner.FIRST_STEP, "cert", "late cert"]
+    if late is None:
+        del workflow["jobs"][LATE]
+    else:
+        text = yaml.safe_dump(late).replace("ROLE", runner.FIRST_STEP)
+        workflow["jobs"][LATE] = yaml.safe_load(text)
+    path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
+    with pytest.raises(SystemExit, match="LAB_CI_STEPS_UNREADABLE"):
         runner.certification_steps(path)
 
 
@@ -338,12 +400,12 @@ def test_runner_refuses_steps_it_cannot_run_as_written(tmp_path: Path, extra: di
     import yaml
 
     step = {"name": "s", "run": "true", **extra}
-    workflow = {
-        "jobs": {
+    workflow = _with_late(
+        {
             "integration-tests": {"steps": [{"name": _runner().FIRST_STEP, "run": "true"}, step]},
             "integration-general": GENERAL,
         }
-    }
+    )
     path = tmp_path / "ci.yml"
     path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
     with pytest.raises(SystemExit, match="LAB_CI_STEP_UNSUPPORTED"):
@@ -368,7 +430,7 @@ def test_runner_stops_at_the_coverage_report_steps() -> None:
     selected = runner.certification_steps(WORKFLOW)
     tail = steps[names.index(runner.COVERAGE_EXPORT_STEP) :]
     assert all(step not in selected for step in tail)
-    assert names.index(selected[-1]["name"]) == names.index(runner.COVERAGE_EXPORT_STEP) - 1
+    assert steps[names.index(runner.COVERAGE_EXPORT_STEP) - 1] in selected
 
 
 def _raster_upload_step() -> dict:
@@ -423,8 +485,8 @@ def test_raster_upload_exception_cannot_hide_execution_or_unrelated_uploads(
     runner = _runner()
     upload = {**_raster_upload_step(), **change}
     assert not runner._is_raster_evidence_upload(upload)
-    workflow = {
-        "jobs": {
+    workflow = _with_late(
+        {
             "integration-general": GENERAL,
             "integration-tests": {
                 "steps": [
@@ -435,7 +497,7 @@ def test_raster_upload_exception_cannot_hide_execution_or_unrelated_uploads(
                 ]
             },
         }
-    }
+    )
     path = tmp_path / "ci.yml"
     path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
     with pytest.raises(SystemExit, match="LAB_CI_STEP_UNSUPPORTED"):
@@ -466,8 +528,8 @@ def test_runner_refuses_anything_but_reports_after_the_boundary(
     import yaml
 
     runner = _runner()
-    workflow = {
-        "jobs": {
+    workflow = _with_late(
+        {
             "integration-general": GENERAL,
             "integration-tests": {
                 "steps": [
@@ -479,14 +541,15 @@ def test_runner_refuses_anything_but_reports_after_the_boundary(
                 ]
             },
         }
-    }
+    )
     path = tmp_path / "ci.yml"
     path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
     with pytest.raises(SystemExit, match="LAB_CI_STEP_UNSUPPORTED"):
         runner.certification_steps(path)
     workflow["jobs"]["integration-tests"]["steps"].remove(after)
     path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
-    assert [s["name"] for s in runner.certification_steps(path)] == [runner.FIRST_STEP, "cert"]
+    names = [s["name"] for s in runner.certification_steps(path)]
+    assert names == [runner.FIRST_STEP, "cert", "late cert"]
 
 
 def test_market_mcp_step_switch_is_the_one_the_test_file_enforces() -> None:

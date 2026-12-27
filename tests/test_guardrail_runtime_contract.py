@@ -61,3 +61,37 @@ def test_ponytail_bypass_payload_is_hint_not_decision():
     assert out.action == mod.PonytailAction.BYPASS_LLM
     assert out.response["response_type"] == "computed_field_state_hint"
     assert "action" not in out.response
+
+
+def test_ponytail_reads_values_not_keys():
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    core = Path(__file__).resolve().parents[1] / "services/sahool-platform/core/guardrails.py"
+    spec = importlib.util.spec_from_file_location("guardrails_contract_values", core)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["guardrails_contract_values"] = mod
+    spec.loader.exec_module(mod)
+
+    def action(weather, confidence=0.9, etc_mm=40):
+        return (
+            mod.RecommendationPonytail()
+            .filter(
+                mod.PonytailIntent("irrigation", "simple_query", "F-1"),
+                mod.FieldStateSnapshot(
+                    irrigation_state={"etc_mm": etc_mm},
+                    weather_state=weather,
+                    confidence=confidence,
+                ),
+                mod.EvidenceSummary(has_weather=True),
+            )
+            .action
+        )
+
+    nan = float("nan")
+    for empty in ({"et0": None}, {"et0": nan}, {"forecast": []}):
+        assert action(empty) == mod.PonytailAction.INSUFFICIENT_EVIDENCE
+    assert action({"et0": 0.0}) == mod.PonytailAction.BYPASS_LLM
+    assert action({"et0": 5}, confidence=nan) == mod.PonytailAction.SIMPLIFY
+    assert action({"et0": 5}, etc_mm=None) == mod.PonytailAction.PROCEED

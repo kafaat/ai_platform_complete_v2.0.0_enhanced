@@ -3082,6 +3082,7 @@
         "FRAME_INTERVAL_SEC",
         "JWT_PUBLIC_KEY",
         "MAX_CONCURRENT_STREAMS",
+        "MAX_STREAMS_PER_TENANT",
         "MQTT_BROKER_URL",
         "MQTT_USERNAME",
         "NATS_URL",

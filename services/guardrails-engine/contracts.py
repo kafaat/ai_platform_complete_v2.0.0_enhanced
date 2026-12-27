@@ -29,6 +29,10 @@ def contract_violations(action_type: str, action_data: dict, farm_context: dict)
     if action_type == "fertilization":
         required["action_data"].extend(["N_kg_ha", "P_kg_ha", "K_kg_ha"])
         required["farm_context"].extend(["annual_N_kg_ha", "season_carbon_kg_co2e"])
+        # The yearly P and K limits need what the year already holds, once a dose adds to it.
+        required["farm_context"].extend(
+            f"annual_{key}_kg_ha" for key in ("P", "K") if action_data.get(f"{key}_kg_ha") != 0
+        )
     if action_type == "irrigation":
         required["action_data"].append("water_m3")
         required["farm_context"].extend(

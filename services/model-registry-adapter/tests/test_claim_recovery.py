@@ -24,6 +24,7 @@ import importlib
 import pathlib
 import sys
 from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import pytest
 
@@ -297,3 +298,59 @@ def test_one_tenant_feed_failure_does_not_starve_the_others(mods, monkeypatch):
     rt_all_down = _Runtime({TENANT_A: RuntimeError("down"), TENANT_B: RuntimeError("down")})
     with pytest.raises(mods.runtime.RuntimeContractError):
         svc.run_once(rt_all_down)
+
+
+@pytest.mark.parametrize(
+    "kind,command,live,state",
+    [
+        ("activation", ACTIVATION, "e" * 64, "activated"),
+        ("rollback", ROLLBACK, "d" * 64, "rolled_back"),
+    ],
+)
+def test_a_lost_receipt_does_not_report_the_swap_as_failed(
+    mods, monkeypatch, kind, command, live, state
+):
+    wk = mods.worker
+    receipts: list[dict] = []
+
+    def _post(path, payload, tenant_id, extra=None):
+        if path.endswith("/receipt"):
+            receipts.append(payload)
+            if len(receipts) == 1:
+                raise TimeoutError("receipt lost")
+        return {"accepted": True}
+
+    monkeypatch.setattr(wk, "_post", _post)
+    registry = _Registry(mods.adapter, current_digest=live, cas_ok=True)
+    monkeypatch.setattr(wk, "HttpRegistry", lambda: registry)
+    run = getattr(wk, f"execute_{kind}")
+    with pytest.raises(TimeoutError):
+        run(dict(command), TENANT_A)
+    assert [r["receipt_state"] for r in receipts] == [state]
+    run(dict(command), TENANT_A)
+    assert [r["receipt_state"] for r in receipts] == [state, state]
+    assert receipts[0]["idempotency_key"] == receipts[1]["idempotency_key"]
+
+
+@pytest.mark.parametrize("kind,command", [("activation", ACTIVATION), ("rollback", ROLLBACK)])
+@pytest.mark.parametrize("answer,receipts", [(None, 0), (503, 0), (404, 1)])
+def test_an_unreadable_registry_is_not_recorded_as_a_failed_swap(
+    mods, monkeypatch, kind, command, answer, receipts
+):
+    """An earlier attempt may have swapped and lost its receipt; only a registry that answers tells."""
+
+    class _Down:
+        def compare_and_swap(self, **k):
+            raise mods.adapter.RegistryError("registry unavailable")
+
+        def get(self, *_):
+            cause = TimeoutError() if answer is None else HTTPError("u", answer, "", None, None)
+            raise mods.adapter.RegistryError("registry unavailable") from cause
+
+    posts = _capture_posts(monkeypatch, mods.worker)
+    monkeypatch.setattr(mods.worker, "HttpRegistry", _Down)
+    with pytest.raises(mods.adapter.RegistryError):
+        getattr(mods.worker, f"execute_{kind}")(dict(command), TENANT_A)
+    failed = {"activation": "failed", "rollback": "rollback_failed"}[kind]
+    sent = [p["payload"]["receipt_state"] for p in posts if p["path"].endswith("/receipt")]
+    assert sent == [failed] * receipts

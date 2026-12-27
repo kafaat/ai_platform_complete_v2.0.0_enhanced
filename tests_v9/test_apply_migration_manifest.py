@@ -124,7 +124,8 @@ def test_both_jobs_use_the_one_canonical_runner_and_not_a_copied_loop():
     # والخامسة (OUTBOX-EVENT-INTEGRITY-01): قاعدةٌ مخصّصة بالبيان كاملاً لبرهان المُرحِّل الحيّ،
     # لأنّ المُرحِّل يصرف أحداثَ كلّ المستأجرين فلا يجري على القاعدة المشتركة — المُشغِّلُ نفسُه.
     # والسادسة: للتشغيل العام وظيفةٌ مستقلّة (integration-general) بقاعدتها — المُشغِّلُ نفسُه.
-    assert ci.count("apply_migration_manifest.sh") == 6
+    # والسابعة: للنصف الثاني من خطوات الشهادة وظيفتُه (integration-certifications-late) وقاعدتُها.
+    assert ci.count("apply_migration_manifest.sh") == 7
     # ولا يبقى **أيّ** مُعدِّدٍ آخر للبيان في الشجرة. النسخة الثالثة كانت في
     # `scripts/irr_f01/upgrade_gate_u1.sh` وأسقطت 32290853228 بعد أن ظننّا العطل
     # مُغلَقاً — لأنّ الفحص كان على `ci.yml` وحدها.

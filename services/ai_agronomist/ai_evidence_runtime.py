@@ -2057,7 +2057,7 @@ async def build_evidence_response(
         # a missing/invalid envelope blocks local and external providers; a valid
         # local_only envelope permits local generation while blocking external calls.
         _cfg = ai_generation.resolve_generation(req.model)
-        _external = _cfg is not None and ai_generation.provider_is_external(_cfg.provider)
+        _external = _cfg is not None and ai_generation.config_is_external(_cfg)
         _gen_gate = policy_envelope.gate_generation(
             _envelope,
             external=_external,

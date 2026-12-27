@@ -65,6 +65,8 @@ def test_reopened_transaction_rechecks_effective_commissioning_gate(
 
     class Connection:
         async def fetchval(self, sql, *args):
+            if "FROM calibration_audit" in sql:
+                return None  # no expert activation for this field
             assert "seasons" in sql
             return "season"
 
@@ -115,6 +117,7 @@ def test_reopened_transaction_rechecks_effective_commissioning_gate(
         conn.gate.update(execution_allowed=final_allowed, executability_digest=final_digest)
         changed = await runtime._domain_changed_since_snapshot(
             conn,
+            tenant_id="t",
             field_id="field",
             season_id="season",
             water={

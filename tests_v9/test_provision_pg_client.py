@@ -193,6 +193,7 @@ def _assert_each_pg_client_callsite_exports_before_use(workflow):
     job_ids = (
         "integration-general",
         "integration-tests",
+        "integration-certifications-late",
         "decision-service-tests",
         "live-pg-fake-connection-proofs",
     )
@@ -229,7 +230,7 @@ def _assert_each_pg_client_callsite_exports_before_use(workflow):
                 assert not any(
                     provision_index < index < export_index for index in client_indexes
                 ), f"{job_id}: استخدام العميل يسبق تصدير PATH"
-    assert expected_callsites == 4
+    assert expected_callsites == 5
 
 
 def test_pg_client_contract_accepts_multiline_failure_handling_but_rejects_removed_or_moved_export():
