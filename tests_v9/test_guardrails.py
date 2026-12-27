@@ -249,7 +249,13 @@ class TestUnknownIsNotZero:
     """N10: an absent dose / N history / EC is unknown, never a passing zero."""
 
     _FULL_FERT = {"N_kg_ha": 40, "P_kg_ha": 10, "K_kg_ha": 10}
-    _FULL_CTX = {"crop": "wheat", "annual_N_kg_ha": 20, "season_carbon_kg_co2e": 0}
+    _FULL_CTX = {
+        "crop": "wheat",
+        "annual_N_kg_ha": 20,
+        "annual_P_kg_ha": 0,
+        "annual_K_kg_ha": 0,
+        "season_carbon_kg_co2e": 0,
+    }
 
     def _tier(self, gr_mod, tier, action, data, ctx):
         return asyncio.run(getattr(gr_mod, tier)().validate(action, data, ctx))
@@ -281,6 +287,27 @@ class TestUnknownIsNotZero:
         check = self._tier(gr_mod, "ChemicalSafetyTier", "fertilization", self._FULL_FERT, ctx)
         assert check["passed"] is False
         assert "n_history_unknown" in _rules(check)
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("key,limit", [("N", 200), ("P", 100), ("K", 150)])
+    def test_the_yearly_total_counts_what_was_already_applied(self, gr_mod, key, limit):
+        data = {**self._FULL_FERT, f"{key}_kg_ha": 40}
+        rule = f"{key.lower()}_annual_exceeded"
+        for prior, over in ((limit - 40, False), (limit - 39, True)):
+            ctx = {**self._FULL_CTX, f"annual_{key}_kg_ha": prior}
+            check = self._tier(gr_mod, "ChemicalSafetyTier", "fertilization", data, ctx)
+            assert _rules(check).get(rule) == ("HIGH" if over else None), (prior, check)
+            assert check["passed"] is not over
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("key", ["P", "K"])
+    def test_unknown_yearly_history_matters_only_when_the_dose_adds_to_it(self, gr_mod, key):
+        ctx = {k: v for k, v in self._FULL_CTX.items() if k != f"annual_{key}_kg_ha"}
+        for dose, unknown in ((10, True), (0, False)):
+            data = {**self._FULL_FERT, f"{key}_kg_ha": dose}
+            check = self._tier(gr_mod, "ChemicalSafetyTier", "fertilization", data, ctx)
+            assert (f"{key.lower()}_history_unknown" in _rules(check)) is unknown
+            assert check["passed"] is not unknown
 
     @pytest.mark.unit
     def test_missing_carbon_inputs_fail_closed(self, gr_mod):

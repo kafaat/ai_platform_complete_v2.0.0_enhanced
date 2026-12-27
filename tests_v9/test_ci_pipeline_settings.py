@@ -165,7 +165,7 @@ def test_check_names_survive_the_slice_and_unit_tests_is_a_singleton() -> None:
 
 
 GATE = "integration-gate"
-GATE_HALVES = ("integration-general", "integration-tests")
+GATE_PARTS = ("integration-general", "integration-tests", "integration-certifications-late")
 
 
 def _reported(key: str, job: dict) -> set[str]:
@@ -197,26 +197,54 @@ def _gate_exit(jobs: dict, results: dict[str, str]) -> int:
 # reading of the results into a step that always passes (`shell: bash -n {0}` only parses it).
 GATE_JOB = {
     "name": "Integration Tests",
-    "needs": list(GATE_HALVES),
+    "needs": list(GATE_PARTS),
     "if": "always()",
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": 5,
     "permissions": {},
     "steps": [
         {
-            "name": "Both halves of the integration suite must have passed",
+            "name": "Every part of the integration suite must have passed",
             "env": {
                 "GENERAL": "${{ needs.integration-general.result }}",
                 "CERTIFICATIONS": "${{ needs.integration-tests.result }}",
+                "CERTIFICATIONS_LATE": "${{ needs.integration-certifications-late.result }}",
             },
             "run": "set -euo pipefail\n"
-            'echo "general=$GENERAL certifications=$CERTIFICATIONS"\n'
-            '[ "$GENERAL" = success ] && [ "$CERTIFICATIONS" = success ]\n',
+            'echo "general=$GENERAL certifications=$CERTIFICATIONS late=$CERTIFICATIONS_LATE"\n'
+            '[ "$GENERAL" = success ] && [ "$CERTIFICATIONS" = success ] '
+            '&& [ "$CERTIFICATIONS_LATE" = success ]\n',
         }
     ],
 }
-# The only step of a half that may carry `if`: it uploads evidence, also after a failure.
+# The only step of a part that may carry `if`: it uploads evidence, also after a failure.
 ALWAYS_STEP = "Preserve raster PostgreSQL certification evidence"
+SHARED_RUN = "pytest -v -m integration --tb=short"
+
+
+def _emptied(part: str, job: dict) -> list[str]:
+    """Settings under which a part stays green although its tests did not run.
+
+    A shell that only parses (`bash -n {0}`) or `--collect-only` in PYTEST_ADDOPTS empties every
+    step without touching its text. The shared run alone may carry PYTEST_ADDOPTS; its exact value
+    is pinned in tests_v9/test_lab_ci_certification_steps.py.
+    """
+    problems = []
+    if "defaults" in job or job.get("env") != {"COVERAGE_CORE": "sysmon"}:
+        problems.append(f"{part}: job-wide `defaults` or another `env` would reach its tests")
+    for step in job.get("steps") or []:
+        env, run = set(step.get("env") or {}), step.get("run") or ""
+        shared = part == "integration-general" and run.strip() == SHARED_RUN
+        refused = {"BASH_ENV"} if shared else {"BASH_ENV", "PYTEST_ADDOPTS"}
+        words = ("PYTEST_ADDOPTS", "BASH_ENV", "GITHUB_ENV")
+        if (
+            {"shell", "working-directory"} & set(step)
+            or env & refused
+            or any(word in run for word in words)
+        ):
+            name = step.get("name", run or step.get("uses"))
+            problems.append(f"{part}: step {name!r} could be green without running its tests")
+    return problems
 
 
 def _integration_gate_problems(ci: dict) -> list[str]:
@@ -227,12 +255,13 @@ def _integration_gate_problems(ci: dict) -> list[str]:
         problems.append(f"{GATE}: differs from the one form the owner accepted (GATE_JOB)")
     if "defaults" in ci or "env" in ci:
         problems.append("ci.yml: workflow-wide `defaults` or `env` would reach the gate's step")
-    for half in GATE_HALVES:
+    for half in GATE_PARTS:
         if half not in jobs:
             problems.append(f"{half}: missing")
             continue
         if "if" in jobs[half] or jobs[half].get("continue-on-error") or _needs(jobs, half):
             problems.append(f"{half}: must run on its own and must block")
+        problems += _emptied(half, jobs[half])
         for step in jobs[half].get("steps") or []:
             name = step.get("name", step.get("run", step.get("uses")))
             if "continue-on-error" in step or ("if" in step and name != ALWAYS_STEP):
@@ -286,9 +315,9 @@ def test_the_required_lane_runs_on_every_pr_and_cannot_be_skipped_green() -> Non
     والخطوط الاختياريّة (بقيّة الـworkflows، ومنها المُرشَّحة بالمسارات) حرّةٌ في ذلك
     ما دامت لا تحمل اسماً مطلوباً.
 
-    **استثناءٌ واحد بقرار المالك (٢٧ ديسمبر ٢٠٢٦):** `Integration Tests` بوّابةٌ على نصفَيها
+    **استثناءٌ واحد بقرار المالك (٢٧ ديسمبر ٢٠٢٦):** `Integration Tests` بوّابةٌ على أجزائها الثلاثة
     (`_integration_gate_problems`). `if: always()` لا يتخطّاها أبداً، وهي تفشل ما لم تكن نتيجةُ
-    كلٍّ منهما `success` حرفيّاً.
+    كلٍّ منها `success` حرفيّاً.
     """
     ci = _ci()
     on = ci.get(True, ci.get("on"))
@@ -355,13 +384,15 @@ def _script(old: str, new: str):
         _set(GATE, "if", "always() && github.event_name == 'push'"),
         _set(GATE, "if", "${{ !cancelled() }}"),
         _set(GATE, "needs", ["integration-general"]),
-        _set(GATE, "needs", [*GATE_HALVES, "lint"]),
+        _set(GATE, "needs", ["integration-general", "integration-tests"]),
+        _set(GATE, "needs", [*GATE_PARTS, "lint"]),
         _set(GATE, "continue-on-error", True),
         _set(GATE, "steps", []),
         _set("integration-general", "if", "github.event_name == 'push'"),
         _set("integration-general", "continue-on-error", True),
         _set("integration-tests", "needs", ["integration-general"]),
         lambda jobs: jobs.pop("integration-general"),
+        lambda jobs: jobs.pop("integration-certifications-late"),
         _step("if", "success()"),
         _step("shell", "bash -n {0}"),
         _set(GATE, "defaults", {"run": {"shell": "bash -n {0}"}}),
@@ -369,10 +400,14 @@ def _script(old: str, new: str):
         _script("set -euo pipefail\n", '[ "${GITHUB_ACTIONS:-}" != true ] || exit 0\n'),
         _step("continue-on-error", True),
         _step("env", {"GENERAL": "${{ needs.integration-general.result }}"}),
-        _step("env", {"GENERAL": "success", "CERTIFICATIONS": "success"}),
+        _step(
+            "env",
+            {"GENERAL": "success", "CERTIFICATIONS": "success", "CERTIFICATIONS_LATE": "success"},
+        ),
         _script(" ] && [ ", " ] || [ "),
         _script('"$GENERAL" = success', '"$GENERAL" != failure'),
         _script('"$CERTIFICATIONS" = success', '"$CERTIFICATIONS" != skipped'),
+        _script(' && [ "$CERTIFICATIONS_LATE" = success ]', ""),
         _set("unit-tests", "if", "always()"),
         _set("security-scan", "needs", ["integration-general"]),
     ],
@@ -392,23 +427,61 @@ def test_a_workflow_wide_setting_cannot_reach_the_gate(field: str) -> None:
 
 
 def test_a_step_of_a_half_cannot_fail_or_be_skipped_unseen() -> None:
-    for half, field in itertools.product(GATE_HALVES, ("if", "continue-on-error")):
+    for half, field in itertools.product(GATE_PARTS, ("if", "continue-on-error")):
         ci = _ci()
         ci["jobs"][half]["steps"][-3][field] = True
         assert _lane_problems(ci, _required()), (half, field)
 
 
 @pytest.mark.parametrize("bad", ["failure", "cancelled", "skipped", None])
-@pytest.mark.parametrize("half", GATE_HALVES)
+@pytest.mark.parametrize("half", GATE_PARTS)
 def test_the_required_check_is_red_when_a_half_did_not_succeed(half: str, bad: str | None) -> None:
     jobs = _ci()["jobs"]
-    results = dict.fromkeys(GATE_HALVES, "success")
+    results = dict.fromkeys(GATE_PARTS, "success")
     assert _gate_exit(jobs, results) == 0
     if bad is None:
         del results[half]
     else:
         results[half] = bad
     assert _gate_exit(jobs, results) != 0
+
+
+@pytest.mark.parametrize("part", GATE_PARTS)
+@pytest.mark.parametrize(
+    ("where", "field", "value"),
+    [
+        ("job", "defaults", {"run": {"shell": "bash -n {0}"}}),
+        ("job", "env", {"COVERAGE_CORE": "sysmon", "PYTEST_ADDOPTS": "--collect-only"}),
+        ("job", "env", {"COVERAGE_CORE": "sysmon", "BASH_ENV": "x"}),
+        ("test", "shell", "bash -n {0}"),
+        ("test", "working-directory", "/tmp"),
+        ("first", "env", {"PYTEST_ADDOPTS": "--collect-only"}),
+        ("test", "env", {"BASH_ENV": "x"}),
+        ("first", "run", 'echo "PYTEST_ADDOPTS=--collect-only" >> "$GITHUB_ENV"'),
+    ],
+)
+def test_a_part_cannot_be_green_without_running_its_tests(part, where, field, value) -> None:
+    ci = _ci()
+    job = ci["jobs"][part]
+    runs = [step for step in job["steps"] if "run" in step]
+    tests = [step for step in runs if "pytest" in step["run"].split()]
+    {"job": job, "first": runs[0], "test": tests[-1]}[where][field] = value
+    assert _lane_problems(ci, _required())
+
+
+def test_the_two_certification_jobs_prepare_the_same_database() -> None:
+    """The second half repeats the setup of the first, word for word, and no other step."""
+    jobs = _ci()["jobs"]
+    first, late = (jobs[key]["steps"] for key in GATE_PARTS[1:])
+    role = next(i for i, step in enumerate(late) if "restricted application role" in str(step))
+    assert role == 7
+    assert [step for step in first if step in late[: role + 1]] == late[: role + 1]
+    named = [step["name"] for step in [*first, *late[role + 1 :]] if "name" in step]
+    reports = {name for name in named if named.count(name) > 1}
+    assert reports == {
+        "Export live auth coverage with Git-relative paths",
+        "Verify live auth Codecov report paths",
+    }
 
 
 def test_the_sharded_sweep_job_declares_literal_check_names() -> None:

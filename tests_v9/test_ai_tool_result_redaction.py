@@ -182,3 +182,69 @@ def test_structured_redaction_covers_coordinate_keys_and_arrays():
     assert "a@b.co" not in out["note"]
     for key in ("lat", "Longitude", "lng", "bbox", "geometry"):
         assert out[key] == "[redacted-coordinates]"
+
+
+@pytest.mark.parametrize(
+    "base,external",
+    [
+        ("http://sahool-vllm-jais:8000/v1", False),
+        ("http://vllm.railway.internal:8000/v1", False),
+        ("http://10.0.0.7:8000/v1", False),
+        ("http://[fd12::7]:8000/v1", False),
+        ("http://127.0.0.1:8000/v1", False),
+        ("https://gpu.example.com/v1", True),
+        ("https://internal.example.com/v1", True),
+        ("http://8.8.8.8:8000/v1", True),
+        ("http://134744072:8000/v1", True),
+        ("http://[2001:4860:4860::8888]/v1", True),
+        ("gpu.example.com/v1", True),
+        ("http://vllm.railway.internal.:8000/v1", False),
+        ("http://vllm.default.svc:8000/v1", False),
+        ("http://box.local:8000/v1", False),
+        ("http://evilinternal.com/v1", True),
+        ("http://gpu.notlocal/v1", True),
+        ("http://gpu.notinternal/v1", True),
+        ("http://0.0.0.0:8000/v1", True),
+        ("http://[gpu/v1", True),
+    ],
+)
+@pytest.mark.parametrize("provider,var", [("vllm", "VLLM_BASE_URL"), ("local", "OLLAMA_BASE_URL")])
+def test_a_local_provider_on_an_outside_host_is_external(
+    monkeypatch, provider, var, base, external
+):
+    """The host decides where the field's data goes, not the provider's name."""
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "true")
+    monkeypatch.setenv("AI_PROVIDER", provider)
+    monkeypatch.setenv(var, base)
+    for name in ("AI_MODEL", "AI_MODELS", "VLLM_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    cfg = G.resolve_generation()
+    assert cfg is not None and G.config_is_external(cfg) is external
+    sent = G.prepare_context_for_provider(cfg, _EMAIL, {"data_sharing_level": "local_only"})
+    assert sent == (None if external else _EMAIL)
+    assert G.public_provider_snapshot()["provider_class"] == ("external" if external else "local")
+
+
+def test_tool_results_to_an_outside_vllm_host_are_redacted(monkeypatch):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "true")
+    monkeypatch.setenv("AI_PROVIDER", "vllm")
+    monkeypatch.setenv("VLLM_BASE_URL", "https://gpu.example.com/v1")
+    for name in ("AI_MODEL", "AI_MODELS", "VLLM_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    seen: list[str] = []
+
+    def _capture(request):
+        seen.append(request.content.decode("utf-8"))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    transport = httpx.MockTransport(_capture)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **k: real(transport=transport))
+    asyncio.run(
+        G.generate(
+            f"راسلني على {_EMAIL}",
+            f"المالك {_EMAIL}",
+            policy={"data_sharing_level": "redacted_external"},
+        )
+    )
+    assert seen and all(_EMAIL not in body for body in seen)

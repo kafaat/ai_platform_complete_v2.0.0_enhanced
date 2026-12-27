@@ -99,6 +99,26 @@ EXTERNAL_TEXT = {"policy_mode": "full_external", "external_llm_allowed": True}
 async def test_chat_uses_owner_restrictions_before_contacting_the_provider(
     monkeypatch, provider, restrictions, expected, attempts
 ):
+    await _chat_with(
+        monkeypatch, provider, "http://sahool-ollama:11434", restrictions, expected, attempts
+    )
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "restrictions", "expected", "attempts"),
+    [
+        ("http://sahool-vllm-jais:8000/v1", {}, None, 1),
+        ("https://gpu.example.com/v1", {}, "local_only_blocks_external_provider", 0),
+        ("https://gpu.example.com/v1", EXTERNAL_TEXT, None, 1),
+    ],
+)
+async def test_chat_judges_a_local_provider_by_its_host(
+    monkeypatch, endpoint, restrictions, expected, attempts
+):
+    await _chat_with(monkeypatch, "vllm", endpoint, restrictions, expected, attempts)
+
+
+async def _chat_with(monkeypatch, provider, endpoint, restrictions, expected, attempts):
     from types import SimpleNamespace
 
     monkeypatch.setattr(
@@ -126,7 +146,7 @@ async def test_chat_uses_owner_restrictions_before_contacting_the_provider(
     monkeypatch.setattr(
         runtime.ai_generation,
         "resolve_generation",
-        lambda _: SimpleNamespace(provider=provider, model="fixture"),
+        lambda _: SimpleNamespace(provider=provider, model="fixture", endpoint=endpoint),
     )
     generate = AsyncMock(return_value=None)
     monkeypatch.setattr(runtime.ai_generation, "generate", generate)

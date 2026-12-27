@@ -234,6 +234,25 @@ def test_empty_features_are_rejected_not_reported_as_zero_yield(yield_estimator)
         estimator.predict_yield([], crop="wheat", growth_stage="vegetative")
 
 
+def test_more_photos_of_the_same_field_do_not_mean_more_plants(yield_estimator):
+    class _Session:
+        def run(self, _outputs, feed):
+            self.fed = feed["x"][0].tolist()
+            return [[[3000.0]]]
+
+    estimator = yield_estimator.EdgeYieldEstimator(model_path="/nonexistent/yield.onnx")
+    photo = {"greenness": 1.0, "brightness": 0.5, "texture": 0.4, "plant_count_proxy": 40}
+    fed, counts = [], []
+    for photos in (1, 5):
+        session = _Session()
+        out = estimator._predict_yield_onnx(
+            session, "m", [photo] * photos, "wheat", "maturity", input_name="x"
+        )
+        fed.append(session.fed)
+        counts.append(out["plant_count"])
+    assert fed[0] == fed[1] and counts == [40, 40]
+
+
 def test_a_model_without_an_interval_publishes_none_and_a_named_limitation(gate):
     shaped = gate.shape_yield_result(
         {"yield_kg_ha": 3210.456, "biomass_proxy": 1.2, "plant_count": 40}

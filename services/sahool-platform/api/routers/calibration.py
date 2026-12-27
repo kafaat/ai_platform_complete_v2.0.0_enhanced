@@ -687,7 +687,7 @@ async def change_field_irrigation_calibration(
                 conn, str(user.tenant_id), str(user.user_id), scope, req
             )
             effect = (
-                await irrigation_calibration_effect(conn, field_id, season)
+                await irrigation_calibration_effect(conn, field_id, season, crop)
                 if req.action == "activate"
                 else {"takes_effect": False, "reason": "revoked"}
             )

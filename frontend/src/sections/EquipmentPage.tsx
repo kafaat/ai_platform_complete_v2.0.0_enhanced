@@ -26,6 +26,7 @@ import { Input, Select } from '../components/ds/forms';
 import { DataTable, type Column } from '../components/ds/table';
 import { equipStatusAr, equipStatusTone } from '../components/ds/status';
 import { T } from '../components/ds/tokens';
+import { today } from '../lib/harvestEntry';
 import { EquipmentReadinessCard } from '../components/EquipmentReadinessCard';
 import { FarmAssets } from './FarmAssets';
 
@@ -155,6 +156,10 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
   const [kind, setKind] = useState<MaintenanceKind>('scheduled');
   const [scheduled, setScheduled] = useState('');
   const [performed, setPerformed] = useState('');
+  const [chosen, setChosen] = useState<'planned' | 'done' | null>(null);
+  // A day it was done on means done, until the person says otherwise. Not for a breakdown (the
+  // server marks the asset broken only while it is open) nor for a day still to come.
+  const status = chosen ?? (kind !== 'breakdown' && performed && performed <= today() ? 'done' : 'planned');
   const [cost, setCost] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -164,13 +169,14 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
     log.mutate(
       {
         kind,
+        status,
         ...(scheduled ? { scheduled_date: scheduled } : {}),
         ...(performed ? { performed_date: performed } : {}),
         ...(cost.trim() !== '' ? { cost_usd: Number(cost) } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       },
       {
-        onSuccess: () => { setScheduled(''); setPerformed(''); setCost(''); setNotes(''); setKind('scheduled'); setOpen(false); },
+        onSuccess: () => { setScheduled(''); setPerformed(''); setCost(''); setNotes(''); setKind('scheduled'); setChosen(null); setOpen(false); },
       },
     );
   };
@@ -200,6 +206,11 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
             value={kind} onChange={v => setKind(v)}
             options={KIND_OPTIONS.map(k => ({ value: k, label: KIND_LABELS[k] }))}
           />
+          <Select<'planned' | 'done'>
+            label="الحالة" required
+            value={status} onChange={v => setChosen(v)}
+            options={[{ value: 'planned', label: 'لم تُنجَز بعد' }, { value: 'done', label: 'أُنجزت' }]}
+          />
           <Input
             label="التكلفة (USD)" type="number" inputMode="decimal"
             value={cost} onChange={v => setCost(v)} placeholder="0"
@@ -217,7 +228,12 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
             value={notes} onChange={v => setNotes(v)} placeholder="اختياري"
           />
         </div>
-        {kind === 'breakdown' && (
+        {kind === 'repair' && status === 'done' && equipment.status === 'broken' && (
+          <p className="text-[11px]" style={{ color: T.muted }}>
+            إصلاحٌ أُنجز يعيد المعدّة «المعطّلة» إلى «عاملة»، ما لم يكن العطل أحدث من تاريخ التنفيذ.
+          </p>
+        )}
+        {kind === 'breakdown' && status === 'planned' && (
           <p className="text-[11px] flex items-center gap-1" style={{ color: T.warn }}>
             <AlertTriangle className="w-3 h-3" /> تسجيل عطل سيقلب حالة المعدّة إلى «معطّلة».
           </p>

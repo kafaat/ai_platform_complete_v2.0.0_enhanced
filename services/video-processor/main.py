@@ -27,7 +27,7 @@ from fastapi.security import HTTPAuthorizationCredentials as _Creds
 from fastapi.security import HTTPBearer as _Bearer
 from jwt import PyJWTError as _v_JE
 from pydantic import BaseModel, Field, field_validator
-from zlmedia_client import api_verdict
+from zlmedia_client import ZLMediaKitClient, api_verdict
 
 from shared.security.access_tokens import decode_access_token
 from shared.security.tenant_assertion_headers import (
@@ -118,6 +118,10 @@ ZLMEDIA_API_URL = os.getenv(
 REDIS_URL = os.getenv("REDIS_URL", "")
 FRAME_INTERVAL_SEC = int(os.getenv("FRAME_INTERVAL_SEC", "5"))
 MAX_CONCURRENT_STREAMS = int(os.getenv("MAX_CONCURRENT_STREAMS", "10"))
+# One tenant may not take every slot. Unset: all but one, so a second tenant always finds room.
+MAX_STREAMS_PER_TENANT = int(
+    os.getenv("MAX_STREAMS_PER_TENANT") or max(1, MAX_CONCURRENT_STREAMS - 1)
+)
 ZLMEDIAKIT_API_SECRET = os.getenv("ZLMEDIAKIT_API_SECRET", os.getenv("ZLMEDIA_API_SECRET", ""))
 VIDEO_STRICT_READY = os.getenv("VIDEO_STRICT_READY", "false").strip().lower() in {
     "1",
@@ -317,6 +321,28 @@ class StreamState:
         # مفتاح وكيل ZLMediaKit الذي أنشأه هذا البثّ؛ يُزال عند الإيقاف كي لا يبقى الوكيل
         # يسحب الكاميرا ويُرفَض إنشاءُ المعرّف نفسه لاحقاً بـ«already exists».
         self.zlm_proxy_key: str | None = None
+        self._closing_proxy = asyncio.Lock()
+        self.stopping = False
+
+    @property
+    def holds_slot(self) -> bool:
+        """A stream that gave up captures nothing; until its proxy is gone the camera is pulled."""
+        return self.status != "error" or self.zlm_proxy_key is not None
+
+    async def close_proxy(self, client: ZLMediaKitClient) -> None:
+        """Delete this stream's proxy; a refused deletion keeps the key for the next try.
+
+        Shielded, one at a time: a stop waits for it and only then frees the stream's id, so it
+        cannot hit the proxy of a stream that takes the same id afterwards."""
+
+        async def _close() -> None:
+            async with self._closing_proxy:
+                if self.zlm_proxy_key:
+                    done = await asyncio.to_thread(client.del_stream_proxy, self.zlm_proxy_key)
+                    if done.get("ok"):
+                        self.zlm_proxy_key = None
+
+        await asyncio.shield(_close())
 
 
 STREAMS: dict[str, StreamState] = {}
@@ -469,6 +495,9 @@ async def process_stream_loop(stream_id: str):
                 state.error_count += 1
                 if state.error_count > 10:
                     logger.error(f"[{stream_id}] Too many capture failures, stopping")
+                    await state.close_proxy(
+                        ZLMediaKitClient(ZLMEDIA_API_URL, ZLMEDIAKIT_API_SECRET)
+                    )
                     state.status = "error"
                     break
                 await asyncio.sleep(5)
