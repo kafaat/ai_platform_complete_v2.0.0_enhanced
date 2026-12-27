@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import logging
@@ -47,6 +48,7 @@ from . import (
     observation_context,
     policy_envelope,
     runtime_evidence,
+    tool_governance,
     tool_loop,
 )
 from .approval_receipts import HeldApprovals
@@ -57,7 +59,7 @@ from .decision_contracts import (
     compose_confidence,
 )
 from .field_boundary_ai import propose_boundaries
-from .productivity_zones import propose_productivity_zones
+from .productivity_zones import propose_productivity_zones, with_proposed_outlines
 from .soil_sampling_planner import plan_copies_for_platform, plan_soil_sampling
 from .tenant_policies import build_store_from_env, normalize_policy
 from .vra_prescription_engine import generate_vra_prescription
@@ -721,6 +723,9 @@ def _build_agent_tool_fetcher(
         else {}
     )
 
+    # Zones proposed in this answer. The model sees them cut to its budget and names them by id.
+    proposed: list[dict[str, Any]] = []
+
     def fetcher(tool_name: str, params: dict[str, Any]) -> Any:
         # The fetcher serves one already-authorized field snapshot. The model chooses the
         # tool, but cannot redirect field A's evidence to field B by passing another
@@ -781,14 +786,16 @@ def _build_agent_tool_fetcher(
             ndvi_ev = runtime_evidence.pack_ndvi_grid_evidence(pack)
             if ndvi_ev is not None:
                 zoning_ctx["ndvi_grid_evidence"] = ndvi_ev
-            return propose_productivity_zones(
+            zoning = propose_productivity_zones(
                 params,
                 field_id=str(field_id) if field_id is not None else None,
                 evidence_context=zoning_ctx,
             )
+            proposed.extend(copy.deepcopy(zoning["productivity_zones"]))
+            return zoning
         if tool_name == "plan_soil_sampling":
             return plan_soil_sampling(
-                params,
+                with_proposed_outlines(params, proposed),
                 field_id=str(field_id) if field_id is not None else None,
                 evidence_context=pack,
             )
@@ -800,7 +807,7 @@ def _build_agent_tool_fetcher(
             if ndvi_ev is not None:
                 vra_ctx["ndvi_grid_evidence"] = ndvi_ev
             return generate_vra_prescription(
-                params,
+                with_proposed_outlines(params, proposed),
                 field_id=str(field_id) if field_id is not None else None,
                 evidence_context=vra_ctx,
             )
@@ -2243,6 +2250,7 @@ async def build_evidence_response(
     )
 
     all_tool_calls = list(provider_tool_calls) + list(tool_result.get("tool_calls") or [])
+    all_tool_calls = tool_governance.within_answer_budget(all_tool_calls)
     all_pending_approvals = list(provider_pending_approvals) + list(
         tool_result.get("pending_approvals") or []
     )
