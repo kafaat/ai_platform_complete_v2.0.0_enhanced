@@ -229,7 +229,8 @@ def test_a_follow_up_waits_for_an_image_of_the_field():
     window = datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 10, 31, tzinfo=UTC)
     corner, whole = item("26", 43, 44.02, 0), item("24", 43, 46, 20)
     earlier, clearer = item("20", 43, 46, 10), item("28", 43, 46, 5)
-    assert select_scene([earlier, whole, clearer], *window, GEOM)["item_id"] == "28"
+    newest = item("30", 43, 46, 12)
+    assert select_scene([earlier, whole, clearer, newest], *window, GEOM)["item_id"] == "28"
     assert select_scene([corner, whole], *window, GEOM)["item_id"] == "24"
     assert select_scene([corner, "not a scene"], *window, GEOM) is None
     # A whole scene refused for its cloud does not hide one whose outline is not told.
