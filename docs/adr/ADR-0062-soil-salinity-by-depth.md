@@ -38,8 +38,7 @@ the field had no laboratory EC even when it had one.
 7. **Nothing opens a valve from salinity alone.** Advice under a standing critical ECe changes no
    amount and waits for an expert; a person who asks for irrigation is told and decides. A sensor rule
    on salinity may close a valve and never open one. The actuator knows such a sensor by its name,
-   which the installer writes freely: one that names neither salt, EC, TDS nor conductivity, in
-   Arabic or English, is not held back.
+   which the installer writes freely: a name it does not recognise is not held back.
 8. **An automatic opening reads the laboratory again.** A sample may be accepted after the advice was
    authorized: a standing critical ECe refuses the reservation (`SOIL_SALINITY_REVIEW_REQUIRED`) and
    the opening itself (`soil_salinity_review_required`). A close asks nothing. A result accepted
