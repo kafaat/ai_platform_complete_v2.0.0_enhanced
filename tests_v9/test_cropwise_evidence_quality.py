@@ -489,7 +489,7 @@ def test_scouting_evaluation_counts_abstentions_and_rejects_field_leakage():
     # The same week of another year is another week.
     years = [*rows, {**rows[0], "week": "2025-W28"}]
     assert module.evaluate_scouting(field_weeks=years, training_fields=set(), k=2)["selected"] == 3
-    for week in ("2026-W54", "2025-W53", "2026-28", "W28", 202628, None):
+    for week in ("2026-W54", "2025-W53", "2026-28", "W28", "٢٠٢٦-W٢٨", 202628, None):
         with pytest.raises(ValueError, match="iso_week"):
             module.evaluate_scouting(
                 field_weeks=[{**rows[0], "week": week}], training_fields=set(), k=2

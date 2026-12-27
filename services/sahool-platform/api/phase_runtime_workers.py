@@ -179,6 +179,10 @@ class EventsHeldError(ConnectionError):
     """The broker is out of reach and the events wait, with no attempt spent."""
 
 
+class BrokerNotReachedError(ConnectionError):
+    """No connection was made, so nothing was sent: only here is a second sending safe."""
+
+
 #: Longer than any event's name, far below the protocol line a server accepts (4096 bytes).
 _MAX_SUBJECT = 512
 
@@ -220,7 +224,7 @@ async def _publish_nats(
         nats_url=nats_url, event_type=subject.replace("sahool.", ""), attempts=0, max_attempts=1
     )
     if action["action"] != "publish_nats":
-        raise ConnectionError(action["reason"] or "nats_not_ready")
+        raise BrokerNotReachedError(action["reason"] or "nats_not_ready")
     # The platform's client (2.10.0) sends any subject. The server drops the connection for a space
     # or a line break in it, which would read as an outage and hold every other event with it.
     # The prefix leaves only the shape to judge: not every worker's subject is an event's.
@@ -237,7 +241,7 @@ async def _publish_nats(
         # the event being sent. `shared.broker_url.broker_unavailable` reads this type.
         # Only the client's own words are quoted: a URL parser's error can repeat the credential.
         words = f": {exc}"[:160] if type(exc).__module__.startswith("nats.") else ""
-        raise ConnectionError(f"nats_connect_failed: {type(exc).__name__}{words}") from exc
+        raise BrokerNotReachedError(f"nats_connect_failed: {type(exc).__name__}{words}") from exc
     try:
         # The client keeps the last error it saw, also that of a first login that failed before
         # this connection was made: only what comes after this line is about the event.
@@ -370,6 +374,7 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 batch_size=batch_size,
             )
 
+        outage, settled = None, 0
         for row in rows:
             action = build_plugin_worker_action(
                 decision=str(row["decision"]),
@@ -377,6 +382,7 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 executor_url=executor_url,
                 has_sandbox_policy=has_plugin_sandbox_policy(row["sandbox_policy"]),
             )
+            send = action["action"] == "enqueue_external_executor"
             # كما في المُشغِّل: الإنهاءُ يسبق النشر، وCAS بوّابةٌ تمنع إرسالاً ثانياً.
             async with conn.transaction():
                 await _set_tenant(conn, row["tenant_id"])
@@ -386,17 +392,33 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     row_id=row["id"],
                     claim_token=row["claim_token"],
                     assignments="status=$1",
-                    params=(action["status"],),
+                    params=(row["status"] if send and outage else action["status"],),
                 )
-            if owned and action["action"] == "enqueue_external_executor":
-                await _publish_nats(
-                    "sahool.plugin.execution.requested",
-                    {
-                        "execution_id": row["execution_id"],
-                        "tenant_id": str(row["tenant_id"]),
-                        "executor": action["receipt"],
-                    },
-                )
+            if owned and send and outage is None:
+                try:
+                    await _publish_nats(
+                        "sahool.plugin.execution.requested",
+                        {
+                            "execution_id": row["execution_id"],
+                            "tenant_id": str(row["tenant_id"]),
+                            "executor": action["receipt"],
+                        },
+                        one_try=True,
+                    )
+                except BrokerNotReachedError as exc:
+                    # Never sent, so it waits again. After a connection it may have been sent,
+                    # and an execution is not asked for twice: that error leaves the loop.
+                    outage = exc
+                    async with conn.transaction():
+                        await _set_tenant(conn, row["tenant_id"])
+                        await conn.execute(
+                            "UPDATE marketplace_plugin_execution_runs SET status=$1"
+                            " WHERE id=$2 AND status=$3 AND claim_token IS NULL",
+                            row["status"],
+                            row["id"],
+                            action["status"],
+                        )
+            settled += outage is None or not send
 
         async with conn.transaction():
             await reclaim_expired(conn, table="marketplace_plugin_runtime_events")
@@ -413,7 +435,6 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 batch_size=batch_size,
             )
 
-        outage, settled = None, 0
         for row in event_rows:
             try:
                 if outage is not None:
@@ -449,7 +470,7 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 " WHERE status IN ('pending','failed')"
             )
             raise EventsHeldError(f"{waiting} plugin events held: {outage}") from outage
-        return len(rows) + settled
+        return settled
 
 
 async def _model_metadata(conn: Any, tenant_id: Any, model_id: str | None) -> dict[str, Any]:
@@ -612,7 +633,7 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
             rollbacks = await claim_batch(
                 conn,
                 table="model_rollback_history_runtime",
-                columns="t.id, t.tenant_id, t.rollback_id, t.alias, t.to_model_id",
+                columns="t.id, t.tenant_id, t.rollback_id, t.alias, t.to_model_id, t.status",
                 where="status IN ('planned','pending')",
                 batch_size=batch_size,
             )
@@ -623,29 +644,45 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                 serving_backend_url=serving_backend_url,
                 to_model_id=row["to_model_id"],
             )
-            requested = action["action"] == "request_serving_rollback"
+            status = "blocked"
+            if action["action"] == "request_serving_rollback":
+                # Sent before it is settled, under one stable id, as a promotion is.
+                try:
+                    if outage is not None:
+                        raise outage
+                    await _publish_nats(
+                        "sahool.model.rollback.requested",
+                        {
+                            "rollback_id": row["rollback_id"],
+                            "alias": row["alias"],
+                            "to_model_id": row["to_model_id"],
+                        },
+                        msg_id=f"model-rollback-requested:{row['id']}",
+                        one_try=True,
+                    )
+                    status = "queued"
+                except Exception as exc:  # noqa: BLE001 - any failure means "not sent"
+                    outage = exc if broker_unavailable(exc) else outage
+                    status = row["status"]
+                    if outage is None:
+                        logging.getLogger(__name__).error(
+                            "model rollback %s: not sent (%s)",
+                            row["rollback_id"],
+                            _failure_words(exc),
+                        )
             async with conn.transaction():
                 await _set_tenant(conn, row["tenant_id"])
-                owned = await finalize_claim(
+                await finalize_claim(
                     conn,
                     table="model_rollback_history_runtime",
                     row_id=row["id"],
                     claim_token=row["claim_token"],
                     assignments="status=$1",
-                    params=("queued" if requested else "blocked",),
-                )
-            if owned and requested:
-                await _publish_nats(
-                    "sahool.model.rollback.requested",
-                    {
-                        "rollback_id": row["rollback_id"],
-                        "alias": row["alias"],
-                        "to_model_id": row["to_model_id"],
-                    },
+                    params=(status,),
                 )
             processed += 1
         if outage is not None:
-            raise EventsHeldError(f"model promotions held: {outage}") from outage
+            raise EventsHeldError(f"model requests held: {outage}") from outage
         return processed
 
 

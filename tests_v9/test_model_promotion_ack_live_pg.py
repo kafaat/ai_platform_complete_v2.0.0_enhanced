@@ -440,6 +440,59 @@ def test_an_outage_is_said_once_and_waited_for_once(monkeypatch, migrated_db):
     _run(body())
 
 
+def test_a_rollback_asked_for_in_an_outage_is_asked_for_afterwards(monkeypatch, migrated_db):
+    """It was marked queued before it was sent: an outage at that moment lost the request."""
+
+    async def body():
+        async with Live(monkeypatch, migrated_db) as live:
+            monkeypatch.setenv("MODEL_SERVING_ROLLBACK_ENABLED", "true")
+            monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
+            async with live.owner.acquire() as conn:
+                row_id = await conn.fetchval(
+                    "INSERT INTO model_rollback_history_runtime (tenant_id, rollback_id, alias,"
+                    " from_model_id, to_model_id, reason) VALUES ($1,'r-1',$2,'m-b','m-a','x')"
+                    " RETURNING id",
+                    live.tenant,
+                    _ALIAS,
+                )
+
+            async def state():
+                async with live.owner.acquire() as conn:
+                    return tuple(
+                        await conn.fetchrow(
+                            "SELECT status, claim_token FROM model_rollback_history_runtime"
+                            " WHERE id=$1",
+                            row_id,
+                        )
+                    )
+
+            answers = [
+                live.workers.BrokerNotReachedError("nats is restarting"),
+                RuntimeError("nats_refused_event"),
+                None,
+            ]
+            sent: list[tuple] = []
+
+            async def answer(subject, payload, *, msg_id=None, one_try=False):
+                sent.append((subject, payload["rollback_id"], msg_id, one_try))
+                if (error := answers.pop(0)) is not None:
+                    raise error
+
+            monkeypatch.setattr(live.workers, "_publish_nats", answer)
+            with pytest.raises(live.workers.EventsHeldError):
+                await live.workers.run_model_registry_once(live.owner)
+            assert await state() == ("planned", None)
+            await live.workers.run_model_registry_once(live.owner)
+            assert await state() == ("planned", None)
+            await live.workers.run_model_registry_once(live.owner)
+            assert await state() == ("queued", None)
+            await live.workers.run_model_registry_once(live.owner)
+            once = ("sahool.model.rollback.requested", "r-1", f"model-rollback-requested:{row_id}")
+            assert sent == [(*once, True)] * 3
+
+    _run(body())
+
+
 def test_a_retried_older_promotion_never_overwrites_a_newer_alias(monkeypatch, migrated_db):
     """Devin on #1587: A's publish fails, B's succeeds, and the retry of A wrote A over B.
 
