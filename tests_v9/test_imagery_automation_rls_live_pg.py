@@ -926,6 +926,182 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
             await admin.close()
 
 
+#: ``gone``: withdrawn. ``late``: raster does not answer. ``aged``: 14 days old, still current.
+#: ``old``: past its age. ``stray``: a field the worker does not track.
+_RECHECKED = ("held", "gone", "late", "aged", "old", "stray")
+
+
+@pytest.mark.asyncio
+async def test_a_withdrawn_image_leaves_the_stored_mean_and_state_before_the_next_scan(
+    monkeypatch, caplog
+):
+    """A drone record is withdrawn after its mean was stored: alerts, field state, completeness
+    and the ETc page read the stored mean, and the kept state was computed from it."""
+    from datetime import date, timedelta
+
+    from api import field_state_projection, platform_runtime
+    from api import imagery_automation as imagery
+    from api import raster_service_client as client
+    from fastapi import HTTPException
+
+    day = date.today() - timedelta(days=2)
+    fields = {name: _field_id(f"recheck-{name}") for name in _RECHECKED}
+    names = {field_id: name for name, field_id in fields.items()}
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    pool = await asyncpg.create_pool(_ADMIN_DSN, min_size=0)
+    asked: list[str] = []
+
+    async def raster(path, *, tenant_id, params, timeout_s):
+        name = names[path.split("/")[3]]
+        asked.append((name, tenant_id, params["index"]))
+        if name == "late":
+            raise HTTPException(status_code=503)
+        point = {
+            "mean": 0.6,
+            "datetime": (day - timedelta(days=12 if name == "aged" else 0)).isoformat(),
+            "quality_gate_passed": True,
+            "geometry_revision": 1,
+        }
+        points = [point] if name in ("held", "aged") else []
+        said = {"field_id": fields[name], "index": "ndvi", "points": points}
+        return said if points else said | {"absence_confirmed": True}
+
+    async def no_scan(**_query):
+        raise AssertionError("the hourly question searches no catalogue")
+
+    async def stored(name):
+        return await admin.fetchrow(
+            f"SELECT i.last_ndvi_mean AS mean, s.ndvi_age_days AS age, s.version FROM {_TABLE} i"
+            " LEFT JOIN field_state s USING (field_id) WHERE i.field_id=$1",
+            fields[name],
+        )
+
+    monkeypatch.setattr(client, "raster_get_json", raster)
+    monkeypatch.setattr(imagery, "search_imagery_scenes", no_scan)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+    square = "[[[44,15],[44.001,15],[44.001,15.001],[44,15.001],[44,15]]]"
+    polygon = f'{{"type":"Polygon","coordinates":{square}}}'
+    try:
+        for name, field_id in fields.items():
+            await admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, geometry)"
+                " VALUES ($1,$1,$2::uuid,$3)",
+                field_id,
+                _TENANT_A,
+                polygon,
+            )
+            await admin.execute(
+                "INSERT INTO field_geometry_history (tenant_id, field_id, revision, geometry)"
+                " VALUES ($1::uuid,$2,1,$3)",
+                _TENANT_A,
+                field_id,
+                polygon,
+            )
+            await admin.execute(
+                f"INSERT INTO {_TABLE} (field_id, tenant_id, geometry_version, bbox_west,"
+                " bbox_south, bbox_east, bbox_north, last_ndvi_mean, last_ndvi_date)"
+                " SELECT field_id, tenant_id, geometry_version, 44, 15, 44.001, 15.001, 0.6, $2"
+                " FROM fields WHERE field_id=$1",
+                field_id,
+                day - timedelta(days={"old": 60, "aged": 12}.get(name, 0)),
+            )
+            async with pool.acquire() as conn, conn.transaction():
+                await field_state_projection.recompute_field_state(conn, field_id)
+        assert tuple(await stored("gone")) == (0.6, 2, 1)
+
+        worker = imagery.ImageryAutomation()
+        assert await worker.recheck_stored_ndvi() == 0, "without a database there is nothing kept"
+        worker.set_pool(pool)
+        # The database may hold other fields; this test answers for its own.
+        load, known = worker.load_from_db, set(names) - {fields["stray"]}
+
+        async def own_fields(**query):
+            loaded = await load(**query)
+            worker._fields = {k: v for k, v in worker._fields.items() if k in known}
+            return loaded
+
+        async def no_answer(**_query):
+            return None
+
+        monkeypatch.setattr(worker, "load_from_db", no_answer)
+        assert await worker.recheck_stored_ndvi() == 0 and not asked
+        monkeypatch.setattr(worker, "load_from_db", own_fields)
+
+        # The mean goes; computing its state again fails, or the pass is stopped: neither is lost.
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+        assert await worker.recheck_stored_ndvi() == 1
+        # A value past its age waits for the daily scan, and so do the moisture indices.
+        assert set(asked) == {(n, _TENANT_A, "ndvi") for n in ("held", "gone", "late", "aged")}
+        assert tuple(await stored("gone")) == (None, 2, 1)
+        assert f"{fields['gone']}: HTTPException" in caplog.text
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+        with monkeypatch.context() as stopped:
+
+            async def cancelled(*_args, **_query):
+                raise asyncio.CancelledError
+
+            stopped.setattr(worker, "_save_approved_means", cancelled)
+            with pytest.raises(asyncio.CancelledError):
+                await worker.recheck_stored_ndvi()
+        assert tuple(await stored("gone")) == (None, 2, 1)
+        assert await worker.recheck_stored_ndvi() == 0
+        assert tuple(await stored("gone")) == (None, None, 2)
+        for name in ("held", "late", "stray"):
+            assert tuple(await stored(name)) == (0.6, 2, 1), name
+        assert (await stored("aged"))["version"] == 1, "nothing changed: nothing computed again"
+
+        # Whoever writes the value, the kept state follows: another figure of the same day, another
+        # day, and a state kept before it named its NDVI.
+        write = f"UPDATE {_TABLE} SET last_ndvi_mean=$2, last_ndvi_date=$3 WHERE field_id=$1"
+        await admin.execute(write, fields["late"], 0.61, day)
+        await admin.execute(write, fields["old"], 0.6, day - timedelta(days=50))
+        forget = (
+            "UPDATE field_state SET ndvi_age_days=3, inputs = inputs - 'ndvi_mean' - 'ndvi_date'"
+        )
+        await admin.execute(f"{forget} WHERE field_id=$1", fields["gone"])
+        # One place in the pass: the withdrawn one takes it, for its state may call a field ready.
+        with monkeypatch.context() as crowded:
+            crowded.setattr(imagery, "_RECOMPUTED_AT_ONCE", 1)
+            for version in range(3, 11):  # not by chance
+                await admin.execute(f"{forget} WHERE field_id=$1", fields["gone"])
+                await worker.recheck_stored_ndvi()
+                assert (await stored("gone"))["version"] == version
+        assert [(await stored(name))["version"] for name in ("late", "old")] == [1, 1]
+        await worker.recheck_stored_ndvi()
+        assert tuple(await stored("late")) == (0.61, 2, 2)
+        assert tuple(await stored("old")) == (0.6, 52, 2)
+        assert tuple(await stored("gone")) == (None, None, 10)
+        kept = await admin.fetchval(
+            "SELECT inputs FROM field_state WHERE field_id=$1", fields["late"]
+        )
+        assert '"ndvi_mean": "0.61"' in kept and f'"ndvi_date": "{day}"' in kept
+        await worker.recheck_stored_ndvi()
+        assert (await stored("late"))["version"] == 2
+
+        # The tracked fields cannot be read: nobody is asked on an old list.
+        asked.clear()
+        with monkeypatch.context() as away:
+            away.setattr(worker, "load_from_db", no_answer)
+            assert await worker.recheck_stored_ndvi() == 0 and not asked
+
+        # Other scheduled jobs wait for this one: past its time it asks and computes no more.
+        await admin.execute(write, fields["late"], 0.62, day)
+        monkeypatch.setattr(imagery, "_RECHECK_BUDGET_S", 0.0)
+        asked.clear()
+        assert await worker.recheck_stored_ndvi() == 0 and not asked
+        assert (await stored("late"))["version"] == 2
+        assert "لم يُسأل عن 3 حقل" in caplog.text
+    finally:
+        await pool.close()
+        try:
+            for table in ("field_state", _TABLE, "fields"):
+                await admin.execute(
+                    f"DELETE FROM {table} WHERE field_id = ANY($1)", list(fields.values())
+                )
+        finally:
+            await admin.close()
+
+
 @pytest.mark.asyncio
 async def test_the_bulletin_and_the_card_read_only_what_raster_approved(monkeypatch):
     """The bulletin shows a field's approved, recent NDVI to its own tenant, and nothing else.

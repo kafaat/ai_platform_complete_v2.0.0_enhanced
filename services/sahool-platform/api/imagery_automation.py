@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import random
 from contextlib import asynccontextmanager
@@ -217,6 +218,20 @@ _WRITE_VEGETATION = (
 # whole time limit. The fields are asked in another order every pass, so the same slow ones do not
 # keep the others out.
 _MAX_UNREACHED = 5
+# The hourly question about the stored NDVI, and the field states computed again after it: neither
+# starts another field after this long, and so many states at once.
+_RECHECK_BUDGET_S = 120.0
+_RECOMPUTED_AT_ONCE = 500
+# A kept state names the NDVI it was computed from. One written before it did is compared by its
+# NDVI age. A withdrawn value comes first: that state may call a field ready.
+_OUTDATED_STATES = """
+SELECT s.field_id, s.tenant_id FROM field_state s
+JOIN imagery_automation_fields i ON i.field_id = s.field_id AND i.tenant_id = s.tenant_id
+WHERE (s.inputs->>'ndvi_mean')::float8 IS DISTINCT FROM i.last_ndvi_mean
+   OR s.inputs->>'ndvi_date' IS DISTINCT FROM to_char(i.last_ndvi_date, 'YYYY-MM-DD')
+   OR (i.last_ndvi_mean IS NULL AND s.ndvi_age_days IS NOT NULL)
+ORDER BY i.last_ndvi_mean IS NOT NULL, random() LIMIT $1
+"""
 
 
 def _stored_since(before, row, index: str) -> bool:
@@ -990,21 +1005,7 @@ class ImageryAutomation:
             elif found_new:
                 new_images += 1
 
-        unreached: list[str] = []
-        saved = await asyncio.gather(
-            *(
-                self._save_approved_means(tf, semaphore, unreached)
-                for tf in random.sample(list(self._fields.values()), len(self._fields))
-            ),
-            return_exceptions=True,
-        )
-        for outcome in saved:
-            if isinstance(outcome, asyncio.CancelledError):
-                raise outcome
-        values_saved = sum(outcome is True for outcome in saved)
-        if len(unreached) >= _MAX_UNREACHED:
-            logger.warning("توقّف حفظ قيم الصور لهذه الدورة: خدمة الصور لا تجيب")
-        logger.info("قيم الصور المعتمَدة: تغيّرت في %d من %d حقل", values_saved, len(saved))
+        values_saved = await self._refresh_means(list(self._fields.values()))
 
         return {
             "scanned": scanned,
@@ -1015,9 +1016,91 @@ class ImageryAutomation:
             "values_saved": values_saved,
         }
 
+    async def recheck_stored_ndvi(self) -> int:
+        """Ask raster again about every NDVI kept as current; how many changed.
+
+        An approval can end after the value was stored (a drone record withdrawn, an image refused
+        since). Its readers (alerts, field state, completeness, the ETc page) ask no raster, and
+        the scan comes once a day; a value past its age limit waits for that. Other scheduled jobs
+        wait for this one, so after ``_RECHECK_BUDGET_S`` no other field is asked about.
+        Then the kept field states that say another NDVI are computed again, whoever changed it."""
+        if self._pool is None or await self.load_from_db(only_new=True) is None:
+            return 0
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT field_id FROM imagery_automation_fields WHERE last_ndvi_date >= $1",
+                date.today() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS) + 1),
+            )
+        held = [self._fields[r["field_id"]] for r in rows if r["field_id"] in self._fields]
+        changed = await self._refresh_means(held, others=(), budget_s=_RECHECK_BUDGET_S)
+        await self._recompute_outdated_states()
+        return changed
+
+    async def _refresh_means(
+        self,
+        fields: list[TrackedField],
+        others: tuple[str, ...] = ("ndmi", "msi"),
+        budget_s: float = math.inf,
+    ) -> int:
+        """Save raster's newest approved means of ``fields``, in another order each time; how many
+        fields changed. No field is begun after ``budget_s``."""
+        semaphore, unreached = asyncio.Semaphore(_scan_concurrency()), []
+        until = asyncio.get_running_loop().time() + budget_s
+        saved = await asyncio.gather(
+            *(
+                self._save_approved_means(tf, semaphore, unreached, others, until)
+                for tf in random.sample(fields, len(fields))
+            ),
+            return_exceptions=True,
+        )
+        for outcome in saved:
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
+        if len(unreached) >= _MAX_UNREACHED:
+            logger.warning("توقّف حفظ قيم الصور لهذه الدورة: خدمة الصور لا تجيب")
+        if late := sum(outcome is None for outcome in saved):
+            logger.warning("NDVI المحفوظ: لم يُسأل عن %d حقل هذه المرّة", late)
+        changed = sum(outcome is True for outcome in saved)
+        logger.info("قيم الصور المعتمَدة: تغيّرت في %d من %d حقل", changed, len(saved))
+        return changed
+
+    async def _recompute_outdated_states(self) -> None:
+        """The field list and its count of ready fields read the kept state as it is. What is out
+        of date is asked of the database, not remembered: a pass that fails or is stopped leaves it
+        to the next one."""
+        from core.canonical_schemas import UserRole, UserSchema
+
+        from api.field_state_projection import recompute_field_state
+        from api.platform_runtime import tenant_connection
+
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(_OUTDATED_STATES, _RECOMPUTED_AT_ONCE)
+        clock = asyncio.get_running_loop().time
+        until = clock() + _RECHECK_BUDGET_S  # computing one may ask raster too
+        if len(rows) == _RECOMPUTED_AT_ONCE:
+            logger.warning("حالات حقول تنتظر إعادة الحساب في المرّة القادمة")
+        for row in rows:
+            if clock() >= until:
+                logger.warning("إعادة حساب حالات الحقول توقّفت لطول وقتها، وتُكمَل لاحقاً")
+                break
+            tenant = str(row["tenant_id"])
+            user = UserSchema("system-scheduler", tenant, UserRole.OWNER, "نظام الجدولة")
+            try:
+                async with tenant_connection(user) as conn:
+                    await recompute_field_state(conn, row["field_id"])
+            except Exception as e:  # noqa: BLE001 — one field does not stop the others
+                logger.warning(
+                    "تعذّرت إعادة حساب حالة الحقل %s: %s", row["field_id"], type(e).__name__
+                )
+
     async def _save_approved_means(
-        self, tf: TrackedField, semaphore: asyncio.Semaphore, unreached: list[str]
-    ) -> bool:
+        self,
+        tf: TrackedField,
+        semaphore: asyncio.Semaphore,
+        unreached: list[str],
+        others: tuple[str, ...],
+        until: float = math.inf,
+    ) -> bool | None:
         """Bring the field's stored means up to raster's newest approved image, whoever had it
         processed: the catalogue search above only discovers scenes, and what CDSE computes for a
         field stays in raster-service. A value is replaced by one of a newer image, or by a
@@ -1026,12 +1109,14 @@ class ImageryAutomation:
         An NDVI that raster no longer approves (kept before the approval rule, or its image
         withdrawn since) gives way to the newest approved one of the last 14 days, older as it is,
         and without any becomes unknown. NDMI and MSI have no writer that clears: they only move
-        on, and nothing is decided on the stored ones."""
+        on, and nothing is decided on the stored ones. ``None``: its turn came after ``until``."""
         if self._pool is None or not tf.tenant_id:
             return False
         async with semaphore:
             if len(unreached) >= _MAX_UNREACHED:
                 return False  # raster is away: the next pass asks again
+            if asyncio.get_running_loop().time() >= until:
+                return None
             try:
                 async with self._pool.acquire() as conn:
                     async with self._tenant_write_transaction(conn, tf.tenant_id):
@@ -1040,7 +1125,7 @@ class ImageryAutomation:
                     return False
                 answered, ndvi = await self._approved_ndvi(tf, before, unreached)
                 found = {"ndvi": ndvi} if ndvi else {}
-                for index in ("ndmi", "msi"):
+                for index in others:
                     if mean := await self._shown_mean(tf, index, unreached):
                         found[index] = mean
                 async with self._pool.acquire() as conn:

@@ -102,7 +102,15 @@ reviews it independently: «الاستثناء يخص طريقة إثبات ال
      again. While the image stays unreadable it can be reviewed as failed, or withdrawn.
    - What ends an acceptance is kept even when its offer cannot be written: refusing the withdrawal
      would leave the image accepted everywhere. raster's readers refuse the image at once, and
-     indicators-service with them, because it looks for the revision raster names. The answer then says
+     indicators-service with them, because it looks for the revision raster names. The platform keeps
+     a copy of the field's newest NDVI mean (alerts, field state, completeness and the ETc page read
+     it). Once an hour it asks raster about every kept one still within its age limit, beginning
+     no other field after two minutes and in another order each time, and clears or replaces what is
+     not approved any more; an older one waits for the daily scan. Then it computes again every kept field state that names
+     another NDVI than the stored one, whoever changed it, so a failed or stopped pass is made good by
+     the next. A withdrawal therefore shows there after about an hour, later when raster does not
+     answer, the platform restarts or the fields are too many for two minutes. The copy does not say
+     which camera took the image, and its source line says so. The answer to the withdrawal then says
      `observation_end_pending`, an error is logged, and the next record of the image offers the missing
      end. Nothing sends it by itself before that.
    - Offered once per record: the outbox keeps one row per exact content. Events about one image wait
@@ -150,8 +158,16 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
 
 - **An accepted drone image is stored, and still not used to infer change over time.** That rule
   (`shared/contracts/remote_sensing/admission.py`) wants a measured cloud share, which a drone image
-  does not have, so indicators-service gives it as `not_evaluated`. Comparing a drone's camera with a
-  satellite's in one series is a question for an agronomist, and is not decided here.
+  does not have, so indicators-service gives it as `not_evaluated`. raster-service holds to the same:
+  a drone's point is answered in a series with the mark `drone_image`, and no trend, monthly value,
+  anomaly or common mask is drawn through it. Two grids of different cameras are refused
+  (`change_grid_different_cameras`) by `/v1/fields/{id}/change`, and by `/v1/change/detect` when each
+  grid comes with its `grid_identity`, which says `camera: drone`. The field card neither counts such
+  an image as history nor measures it against the satellite's; the platform's reader of a history,
+  the MCP change tool, the web's lines and changes and the phone's line leave it out, and the web's
+  strip shows it labelled. A reader of one image, such as the twin, still gets the newest one, a
+  drone's included. Comparing a drone's camera with a satellite's in one series is a question for an
+  agronomist, and is not decided here.
 - **The store's table does not say by itself what is accepted now.** What it holds of an image whose
   field gets another boundary, or that is processed again, is not ended there; and the image processed
   again has the first one's revision name, so the store notes a conflict and keeps the first. Ask

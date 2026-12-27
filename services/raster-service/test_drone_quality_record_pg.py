@@ -283,11 +283,12 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)
     monkeypatch.setenv("DATABASE_URL", DSN)
     import main
-    from routers import observability, storage
+    from routers import analysis, observability, storage
 
     # Both copied the token when they were first imported, which another file may have done.
     monkeypatch.setattr(main, "AGENT_TOKEN", SERVICE)
     monkeypatch.setattr(observability, "AGENT_TOKEN", SERVICE)
+    monkeypatch.setattr(analysis, "AGENT_TOKEN", SERVICE)
     monkeypatch.setattr(main, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(storage, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(raster_settings, "UPLOAD_DIR", str(tmp_path))
@@ -1037,6 +1038,75 @@ def test_a_drone_upload_does_not_pass_for_a_satellite_image(farm, how):
     _reason(farm, "drone_quality_record_missing")
     assert _refused_as_satellite(farm, path)
     _reason(farm, "drone_quality_record_missing")
+
+
+def test_an_accepted_drone_image_is_shown_and_no_change_is_inferred_through_it(farm):
+    """ADR-0061: its camera gives other figures than a satellite's for the same crop."""
+    farm.accepted_image()
+    first_of_month = datetime.fromisoformat(DAY).date().replace(day=1)
+    old, new = (str(first_of_month - timedelta(days=d)) for d in (40, 10))  # two other months
+    for captured in (old, new):
+        scene = _received(farm, "raster", farm.mosaic(clear=True))
+        job = farm.process(f"file://{scene}", scene=f"S2 {captured}", day=captured, **SCENE)
+        assert job["status"] == "completed", job
+
+    def series(*days, **more):
+        answer = farm.client.get(
+            f"/v1/fields/{farm.field}/timeseries",
+            headers=farm.service,
+            params={"index": "ndvi", "dates": ",".join(days)} | more,
+        )
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    def change(a, b):
+        answer = farm.client.post(
+            f"/v1/fields/{farm.field}/change",
+            headers=farm.service,
+            json={"index": "ndvi", "date_a": a, "date_b": b, "grid": 16},
+        )
+        return answer.json().get("reason_codes") or []
+
+    whole = series(old, new, DAY, validated_ndvi=True)
+    shown = {p["datetime"]: p.get("drone_image", False) for p in whole["points"]}
+    assert shown == {old: False, new: False, DAY: True}
+    months = [m["month"] for m in whole["monthly_composite"]]
+    assert months == [old[:7], new[:7]] and whole["trend"]["points"] == 2
+
+    masked = series(old, new, DAY, common_mask=True)
+    told = {s["datetime"]: s["reason"] for s in masked["common_mask"]["scenes"]}
+    assert told == {old: None, new: None, DAY: "drone_image"}
+    pair = series(new, DAY, common_mask=True)
+    assert pair["common_mask"]["status"] != "ok" and pair["trend"].get("slope") is None
+
+    camera = "change_grid_different_cameras"
+    assert camera in change(new, DAY) and camera in change(DAY, old)
+    assert camera not in change(old, new) and camera not in change(DAY, DAY)
+
+    def grid(day):
+        answer = farm.client.get(
+            f"/v1/fields/{farm.field}/indicator-grid",
+            headers=farm.service,
+            params={"index": "ndvi", "date": day, "grid": 16},
+        )
+        return answer.json()
+
+    def detect(before, after):
+        # As the remote-sensing skill tells its caller to: two grids and the identity of each.
+        sides = {"before": grid(before), "after": grid(after)}
+        body = {"field_id": farm.field, "index": "ndvi"}
+        for name, day in (("before", before), ("after", after)):
+            body[f"date_{name}"] = day
+            body[f"grid_{name}"] = sides[name]["grid"]
+            body[f"grid_{name}_identity"] = sides[name]["grid_identity"]
+        return farm.client.post("/v1/change/detect", headers=farm.service, json=body)
+
+    assert grid(DAY)["grid_identity"]["camera"] == "drone"
+    assert "camera" not in grid(new)["grid_identity"]
+    refused = detect(new, DAY)
+    assert refused.status_code == 422 and camera in refused.text
+    alike = detect(old, new)
+    assert alike.status_code == 200 and "camera" not in alike.json()["grid_identity"], alike.text
 
 
 def test_several_indices_at_once_do_not_get_a_drone_upload_past_the_rule(farm):

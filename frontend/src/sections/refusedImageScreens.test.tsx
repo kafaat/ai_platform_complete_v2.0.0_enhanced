@@ -60,6 +60,7 @@ import SpatialIndicatorsPage from './SpatialIndicatorsPage';
 
 const point = (day: string, mean: number, quality_gate_passed?: boolean) =>
   ({ datetime: `2026-0${day}T10:00:00Z`, mean, cloudy_pct: 3, quality_gate_passed });
+const drone = (day: string, mean: number) => ({ ...point(day, mean, true), drone_image: true });
 const series = (...points: unknown[]) =>
   ({ available: true, real_data: true, field_id: 'f1', index: 'ndvi', points });
 const grid = (quality_gate_passed?: boolean) => ({
@@ -135,6 +136,42 @@ describe('SatellitePage', () => {
     expect(screen.getByText(/يلزم تاريخان معتمَدان/)).toBeInTheDocument();
   });
 
+  it('shows a drone image in the strip and draws no line or change through it', async () => {
+    st.ts = series(point('1-10', 0.4, true), drone('2-10', 0.8), point('2-20', 0.45, true), drone('3-10', 0.9));
+    await show(<SatellitePage />);
+    expect(drawn()).toEqual([0.4, 0.45]);
+    expect(screen.getAllByText('درون')).toHaveLength(2);
+    expect(screen.getByText('0.80')).toBeInTheDocument();
+    expect(screen.getByText(/2 من درون في الشريط/)).toBeInTheDocument();
+    expect(screen.queryByText(/للعرض فقط/)).not.toBeInTheDocument();
+    expect(screen.getAllByText('+0.05')).toHaveLength(1);
+    expect(screen.queryByText(/[+-]0\.[34]\d/)).not.toBeInTheDocument();
+    // The pair it opens on is the satellite's; a drone's date can still be chosen.
+    expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-02-20']);
+    fireEvent.change(screen.getByLabelText(/إلى \(الأحدث\)/), { target: { value: '2026-03-10' } });
+    expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-03-10']);
+    expect(screen.getAllByRole('option', { name: '2026-03-10 (درون)' })).toHaveLength(2);
+    expect(screen.getAllByTitle(/2026-03-10.*لا تُقارَن بصور القمر/)).toHaveLength(1);
+  });
+
+  it.each([
+    [[point('1-10', 0.4), drone('2-10', 0.8), drone('3-10', 0.9)], ['2026-02-10', '2026-03-10']],
+    [[drone('1-10', 0.8), point('2-10', 0.4), point('3-10', 0.5)], ['2026-02-10', '2026-03-10']],
+    [[point('1-10', 0.4), drone('2-10', 0.8)], ['2026-01-10', '2026-02-10']],
+  ])('opens on two dates of one camera when there are two', async (points, pair) => {
+    st.ts = series(...points);
+    await show(<SatellitePage />);
+    expect(st.compared.slice(-1)[0]).toEqual(pair);
+  });
+
+  it('says a field has drone images only', async () => {
+    st.ts = series(drone('1-10', 0.8), drone('2-10', 0.9));
+    await show(<SatellitePage />);
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+    expect(screen.getByText(/لا صورة قمر معتمَدة بعد/)).toBeInTheDocument();
+    expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-02-10']);
+  });
+
   it('draws no line from refused images alone', async () => {
     st.ts = series(point('1-10', 0.4, false));
     await show(<SatellitePage />);
@@ -146,6 +183,12 @@ describe('SatellitePage', () => {
 describe('AnalyticsPage', () => {
   it('leaves refused images out of the trend', async () => {
     st.ts = series(point('1-10', 0.4), point('2-10', 0.1, false), point('3-10', 0.5));
+    await show(<AnalyticsPage />);
+    expect(drawn()).toEqual([0.4, 0.5]);
+  });
+
+  it('leaves drone images out of the trend', async () => {
+    st.ts = series(point('1-10', 0.4), drone('2-10', 0.8), point('3-10', 0.5));
     await show(<AnalyticsPage />);
     expect(drawn()).toEqual([0.4, 0.5]);
   });

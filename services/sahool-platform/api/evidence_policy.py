@@ -119,7 +119,7 @@ def ndvi_evidence_entry(**kwargs) -> dict:
     """يبني مُدخَل ``evidence[]`` موحّداً لـNDVI (مصدر + دور + ثقة + سبب)."""
     cls = classify_ndvi_evidence(**kwargs)
     return {
-        "source": "sentinel-2 (raster-service)",
+        "source": "raster-service (satellite or drone)",
         "kind": "ndvi",
         "role": cls["role"],
         "value": cls["ndvi_mean"],
