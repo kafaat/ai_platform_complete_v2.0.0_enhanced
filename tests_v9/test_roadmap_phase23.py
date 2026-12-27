@@ -4787,7 +4787,8 @@ def test_exception_hygiene():
                 continue  # اختبارات: pass مقبول
             lines = open(path, encoding="utf-8", errors="ignore").readlines()
             for i, line in enumerate(lines):
-                broad = r"\s*except(\s+\(?\s*(Base)?Exception\b.*)?\s*:\s*$"
+                # Bare, or naming Exception anywhere: ``except (ValueError, Exception):`` is as broad.
+                broad = r"\s*except(\s.*\b(Base)?Exception\b.*)?\s*:\s*$"
                 if re.match(broad, line) and i + 1 < len(lines):
                     nxt = lines[i + 1].strip()
                     if nxt == "pass":  # pass صرف بلا تعليق/logging

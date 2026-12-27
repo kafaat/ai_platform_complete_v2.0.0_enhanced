@@ -323,8 +323,8 @@ _EVENT_SUMMARY_AR: dict[str, str] = {
     "task.updated": "حُدِّثت المهمّة",
     "work_order.created": "أُنشئ أمر عمل",
     "decision.recorded": "سُجِّل قرار",
-    "dispatch.decision.recorded": "سُجِّل قرار للتنفيذ",
-    "dispatch.execution.recorded": "سُجِّل تنفيذ القرار",
+    "dispatch.decision.recorded": "سُجِّلت حالة القرار",
+    "dispatch.execution.recorded": "سُجِّلت نتيجة تنفيذ القرار",
     "outcome.measured": "قيست نتيجة القرار",
     "lineage.linked": "رُبِط القرار بمراحل تنفيذه",
     "calibration.override.set": "ضُبِطت قيمة معايرة",
@@ -334,9 +334,8 @@ _EVENT_SUMMARY_AR: dict[str, str] = {
     "irrigation.schedule.created": "أُنشئ جدول ريّ",
     "irrigation.reservation.dispatch_requested": "طُلِب إرسال أمر ريّ محجوز ماؤه",
     "irrigation.reservation.dispatch_failed": "تعذّر إرسال أمر ريّ محجوز ماؤه",
-    "irrigation.reservation.partially_terminal_recovered": (
-        "أُعيد بعض الماء المحجوز، والباقي ينتظر المطابقة"
-    ),
+    # The group is released whole or held whole: ``_summarize_ar`` says which.
+    "irrigation.reservation.partially_terminal_recovered": "سُوِّي حجز ماء انتهى بعضه",
     "crop_rotation.added": "أُضيفت دورة زراعيّة",
     "inventory.item.created": "أُضيف صنف إلى المخزون",
     "inventory.batch.added": "أُضيفت دفعة إلى المخزون",
@@ -344,7 +343,7 @@ _EVENT_SUMMARY_AR: dict[str, str] = {
     "equipment.maintenance.logged": "سُجِّلت صيانة معدّة",
     "master_data.created": "أُضيف سجلّ مرجعيّ",
     "harvest.lot.created": "أُنشئت دفعة حصاد",
-    "harvest.custody.recorded": "سُجِّل انتقال عهدة الحصاد",
+    "harvest.custody.recorded": "سُجِّل حدث في عهدة الحصاد",
     "yield_map.ingested": "وصلت خريطة الإنتاج",
     "remote_sensing.ndvi.observed": "وصول قراءة NDVI",
     "soil.sample.recorded": "تسجيل عيّنة تربة",
@@ -372,6 +371,12 @@ def _summarize_ar(event_type: str, payload: dict[str, Any]) -> str:
             "POST_HARVEST": "ما بعد الحصاد",
         }.get(payload["to_stage"], payload["to_stage"])
         return f"{base}: {stage_ar}"
+
+    if event_type == "irrigation.reservation.partially_terminal_recovered":
+        if payload.get("held_for_reconciliation_ids"):
+            return f"{base}: بقي الماء محجوزاً حتى تتمّ المطابقة"
+        if payload.get("released_reservation_ids"):
+            return f"{base}: أُعيد الماء المحجوز"
 
     if event_type == "operation.irrigation.completed" and "water_m3" in payload:
         return f"{base} ({payload['water_m3']} م³)"

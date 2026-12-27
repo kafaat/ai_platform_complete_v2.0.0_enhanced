@@ -169,8 +169,9 @@ def test_a_report_with_a_cross_fails_its_test():
     good, bad = ("✓", "one"), ("✗", "the second line")
     _judged(lambda: [good])()
     _judged(lambda: None)()
-    with pytest.raises(AssertionError, match="the second line"):
-        _judged(lambda: [good, bad])()
+    for report in ([good, bad], [bad, good], [good, bad, good]):  # wherever the cross stands
+        with pytest.raises(AssertionError, match="the second line"):
+            _judged(lambda report=report: report)()
 
 
 def test_the_report_tests_of_this_run_are_judged(request):
