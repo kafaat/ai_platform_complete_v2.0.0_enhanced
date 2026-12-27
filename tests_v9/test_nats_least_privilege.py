@@ -549,6 +549,8 @@ async def _publish_through_worker(
             if headers_out is not None:
                 headers_out.append(headers)
 
+        last_error, max_payload = None, 1024 * 1024
+
         async def flush(self, timeout=None):
             return None
 
@@ -1666,11 +1668,11 @@ async def test_live_nobody_can_destroy_or_read_around_the_stream(broker):
 
 
 @pytest.mark.integration
-async def test_live_frozen_phase_worker_publishes_its_subject_and_a_refusal_is_silent(
+async def test_live_frozen_phase_worker_publishes_its_subject_and_a_refusal_is_raised(
     broker, monkeypatch
 ):
     """``_publish_nats`` الحقيقيّ (مجمَّدٌ خلف GATE-01): موضوعُه يُخزَّن، وموضوعُ غيره يُرفَض
-    **دون استثناء** — حدٌّ مُعلَنٌ يجعل مطابقةَ القائمة للشيفرة (العقدُ الساكن) شرطاً لا زينة."""
+    **باستثناءٍ** يحمل كلامَ الخادم، فلا يُوسَم منشوراً ما لم يُقبَل."""
     from nats.js.api import StreamConfig
 
     workers = _platform_import("api.phase_runtime_workers")
@@ -1685,7 +1687,8 @@ async def test_live_frozen_phase_worker_publishes_its_subject_and_a_refusal_is_s
 
         await workers._publish_nats("sahool.actuator.dispatch.requested", {"command_id": "c1"})
         assert await _settled(stored, lambda n: n >= 1) == 1
-        await workers._publish_nats("sahool.events.forged", {"event_id": "x"})  # لا يرفع
+        with pytest.raises(RuntimeError, match="nats_refused_event: .*violation"):
+            await workers._publish_nats("sahool.events.forged", {"event_id": "x"})
         violation = 'Publish Violation - Subject "sahool.events.forged"'
         # الرفضُ يُسجَّل قبل أيّ تخزين؛ فبعد ظهوره يكون عدُّ الرسائل نهائيّاً لا عابراً.
         assert violation in await _settled(

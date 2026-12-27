@@ -2041,14 +2041,27 @@ def test_a_claim_waits_for_another_relays_claim_to_commit(tmp_path):
 # ── The runtime outbox (`runtime_event_outbox`), relayed by a worker of its own ──────────────
 
 
+async def _silent_after_connect(reader, writer):
+    """A broker that accepts the login, then answers nothing more."""
+    writer.write(b'INFO {"server_id":"x","version":"2.15.0","max_payload":4096,"headers":true}\r\n')
+    while line := await reader.readline():
+        if line.startswith(b"PING"):
+            writer.write(b"PONG\r\n")
+            await reader.read()
+    writer.close()
+
+
 async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_path, monkeypatch):
     """`run_outbox_once` counted a broker that was down as the event's own failure: five polls
-    made it a dead letter. Now only what is wrong with the event itself spends an attempt."""
+    made it a dead letter. Now only what is wrong with the event itself spends an attempt, also
+    when it is the server, and not the client, that refuses it."""
     _platform_path()
     from api import phase_runtime_workers as workers
+    from nats.js.errors import NotFoundError
 
     broker = _Broker(tmp_path, repo_permissions=True, max_payload=4096)
-    tenant, events = str(uuid.uuid4()), [f"evt_{uuid.uuid4().hex}" for _ in range(4)]
+    tenant, events = str(uuid.uuid4()), [f"evt_{uuid.uuid4().hex}" for _ in range(6)]
+    created, too_large = "phase9.execution_plan.created", 2
     seen: dict = {}
 
     async with _Stack(broker) as stack:
@@ -2056,24 +2069,40 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
             await stack.admin.execute(
                 "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
                 " aggregate_id, event_type, payload, created_at) VALUES ($1::uuid, $2, 'plan',"
-                " 'p1', 'phase9.execution_plan.created', $3::jsonb,"
-                " now() - interval '1 hour' + make_interval(secs => $4))",
+                " 'p1', $3, $4::jsonb, now() - interval '1 hour' + make_interval(secs => $5))",
                 tenant,
                 event_id,
-                json.dumps({"n": "x" * 8192 if number == 0 else number}),
+                "phase9.not_allowed.thing" if number == 1 else created,
+                json.dumps({"n": "x" * 8192 if number == 0 else ""}),
                 float(number),
             )
+        # Fits the limit by itself and exceeds it with its header, which only the server counts.
+        row = await stack.admin.fetchrow(
+            f"SELECT {workers.RUNTIME_EVENT_ENVELOPE_COLUMNS['outbox']}"
+            " FROM runtime_event_outbox t WHERE event_id = $1",
+            events[too_large],
+        )
+        size = len(json.dumps(workers.runtime_event_envelope(row), default=str).encode())
+        await stack.admin.execute(
+            "UPDATE runtime_event_outbox SET payload = $2::jsonb WHERE event_id = $1",
+            events[too_large],
+            json.dumps({"n": "x" * (4090 - size)}),
+        )
 
         async def poll(name: str, url: str, times: int = 1) -> None:
             monkeypatch.setenv("NATS_URL", url)
-            started = time.monotonic()
-            processed = [await workers.run_outbox_once(stack.pool) for _ in range(times)]
+            started, answers = time.monotonic(), []
+            for _ in range(times):
+                try:
+                    answers.append(await workers.run_outbox_once(stack.pool))
+                except workers.EventsHeldError as exc:
+                    answers.append(str(exc))
             rows = await stack.admin.fetch(
                 "SELECT status, attempts, claim_token IS NULL AS free FROM runtime_event_outbox"
                 " WHERE tenant_id = $1::uuid ORDER BY created_at",
                 tenant,
             )
-            seen[name] = (processed, [tuple(r) for r in rows], time.monotonic() - started)
+            seen[name] = (answers, [tuple(r) for r in rows], time.monotonic() - started)
 
         password = broker.env["NATS_OUTBOX_WORKER_PASSWORD"]
         url = f"nats://sahool-phase-runtime-outbox-worker:{password}@127.0.0.1:{broker.port}"
@@ -2082,19 +2111,45 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
             await poll("unset", "", times=6)
             broker.stop()
             await poll("down", url, times=6)
+            # On a port of its own: the stack's clients keep trying the broker's.
+            async with await asyncio.start_server(_silent_after_connect, "127.0.0.1", 0) as silent:
+                await poll("silent", f"nats://127.0.0.1:{silent.sockets[0].getsockname()[1]}")
             await broker.start()
             await poll("back", url)
-            stored = [
-                (await stack.js.get_msg("sahool", seq)).headers["Nats-Msg-Id"] for seq in (1, 2, 3)
-            ]
+            stored: list = []
+            for _ in range(50):  # the stream can count a message a moment before it serves it
+                with contextlib.suppress(NotFoundError):
+                    stored = [
+                        (await stack.js.get_msg("sahool", seq)).headers["Nats-Msg-Id"]
+                        for seq in (1, 2, 3)
+                    ]
+                    break
+                await asyncio.sleep(0.1)
+            kept = (await stack.js.stream_info("sahool")).state.messages
         finally:
             await stack.admin.execute(
                 "DELETE FROM runtime_event_outbox WHERE tenant_id = $1::uuid", tenant
             )
 
-    held = [("pending", 0, True)] * 4
-    for name in ("refused", "unset", "down"):
-        assert seen[name][:2] == ([0] * 6, held), name
-        assert seen[name][2] < 30, name
-    assert seen["back"][:2] == ([4], [("failed", 1, True)] + [("published", 1, True)] * 3)
-    assert stored == events[1:]
+    held = [("pending", 0, True)] * 6
+    for name, reason in (
+        ("refused", "authorization violation"),
+        ("unset", "nats_url_missing"),
+        ("down", "nats_connect_failed: NoServersError"),
+        ("silent", "timeout"),
+    ):
+        answers, rows, seconds = seen[name]
+        # Logged in, the client refuses the first event by itself (over the limit) if its turn
+        # comes before the outage is seen: a claimed batch has no order.
+        if name == "silent" and rows[0] == ("failed", 1, True):
+            rows = held[:1] + rows[1:]
+        assert rows == held, name
+        for answer in answers:
+            assert str(answer).startswith("6 events held: "), (name, answer)
+            assert reason in answer.lower() or reason in answer, (name, answer)
+            assert password not in answer
+        assert seconds < 15, name  # one wait per poll, whatever the number of events
+    answers, rows, _ = seen["back"]
+    assert (answers, [status for status, _, _ in rows]) == ([6], ["failed"] * 3 + ["published"] * 3)
+    assert [attempts for _, attempts, _ in rows[1:]] == [1] * 5
+    assert (sorted(stored), kept) == (sorted(events[3:]), 3)

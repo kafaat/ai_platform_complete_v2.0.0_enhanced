@@ -175,6 +175,24 @@ async def reclaim_expired(conn: Any, *, table: str) -> int:
     return int(str(result).rsplit(" ", 1)[-1] or 0)
 
 
+class EventsHeldError(ConnectionError):
+    """The broker is out of reach and the events wait, with no attempt spent."""
+
+
+#: What a server says about itself, not about the event it was sent.
+_BROKER_STATE_ERRORS = ("shutdown", "maximum connections", "maximum account", "slow consumer")
+
+
+def _refused_by_server(error: BaseException | None) -> bool:
+    """Did the server name a fault of what was sent (too large, forbidden subject)?
+
+    The client keeps the server's own words in a plain ``nats.errors.Error``; a lost connection
+    or a rejected login has a type of its own.
+    """
+    words = str(error).lower()
+    return type(error).__name__ == "Error" and not any(w in words for w in _BROKER_STATE_ERRORS)
+
+
 async def _publish_nats(
     subject: str, payload: Json, *, msg_id: str | None = None, one_try: bool = False
 ) -> None:
@@ -196,15 +214,32 @@ async def _publish_nats(
     except Exception as exc:
         # No connection (broker down, refused credential, TLS, no client) is never the fault of
         # the event being sent. `shared.broker_url.broker_unavailable` reads this type.
-        raise ConnectionError(f"nats_connect_failed: {type(exc).__name__}") from exc
+        # Only the client's own words are quoted: a URL parser's error can repeat the credential.
+        words = f": {exc}"[:160] if type(exc).__module__.startswith("nats.") else ""
+        raise ConnectionError(f"nats_connect_failed: {type(exc).__name__}{words}") from exc
     try:
         # Nats-Msg-Id = event_id, as the platform OutboxWorker does (event_bus.py). The sahool
         # stream drops a republish only inside its duplicate window (server default 120 s);
         # a republish after the 300 s lease expiry falls outside it. Per-user delivery is
         # still deduplicated by the notification receipt keyed on event_id.
         headers = {"Nats-Msg-Id": msg_id} if msg_id else None
-        await nc.publish(subject, json.dumps(payload, default=str).encode("utf-8"), headers=headers)
-        await nc.flush(timeout=5)
+        data = json.dumps(payload, default=str).encode("utf-8")
+        # The client compares the payload alone with the limit; the server counts the header too,
+        # and drops the connection, which would read as an outage.
+        size = len(data) + len(f"NATS/1.0\r\nNats-Msg-Id: {msg_id}\r\n\r\n" if msg_id else "")
+        if size > nc.max_payload:
+            raise ValueError(f"nats_event_too_large: {size} > {nc.max_payload}")
+        await nc.publish(subject, data, headers=headers)
+        # The client buffers the event but writes the PING of flush() at once, so the first PONG
+        # comes back before the server has read the event. The second one comes after it.
+        try:
+            await nc.flush(timeout=5)
+            await nc.flush(timeout=5)
+        except Exception:
+            if not _refused_by_server(nc.last_error):
+                raise
+        if _refused_by_server(nc.last_error):
+            raise RuntimeError(f"nats_refused_event: {nc.last_error}")
     finally:
         await nc.close()
 
@@ -213,7 +248,8 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
     """Relays the held runtime events; returns how many were settled.
 
     An unreachable broker is an outage, not the event's failure (ADR-0050): the claimed rows go
-    back as they were, with no attempt spent, and the next poll tries again.
+    back as they were, with no attempt spent, the next poll tries again, and `EventsHeldError`
+    says so to the loop.
     """
     max_attempts = int(os.getenv("OUTBOX_MAX_ATTEMPTS", "5"))
     nats_url = os.getenv("NATS_URL") or os.getenv("SAHOOL_NATS_URL")
@@ -277,8 +313,12 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 )
             processed += outage is None
         if outage is not None:
-            held = {"worker": "outbox", "held": len(rows) - processed, "reason": str(outage)[:200]}
-            print(json.dumps(held), flush=True)
+            waiting = await conn.fetchval(
+                "SELECT count(*) FROM runtime_event_outbox"
+                " WHERE status IN ('pending','failed') AND attempts < $1",
+                max_attempts,
+            )
+            raise EventsHeldError(f"{waiting} events held: {outage}") from outage
         return processed
 
 
@@ -336,8 +376,11 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 batch_size=batch_size,
             )
 
+        outage = None
         for row in event_rows:
             try:
+                if outage is not None:
+                    raise outage  # one wait per poll, not one per event
                 await _publish_nats(
                     runtime_event_subject(str(row["event_type"])),
                     runtime_event_envelope(row),
@@ -345,7 +388,8 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     one_try=True,
                 )
                 assignments = "status='published'"
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - every failed event is tried again
+                outage = exc if broker_unavailable(exc) else None
                 assignments = "status='failed'"
             async with conn.transaction():
                 await _set_tenant(conn, row["tenant_id"])
@@ -481,9 +525,10 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                             "target_model_id": row["target_model_id"],
                         },
                         msg_id=f"model-promotion-requested:{row['id']}",
+                        one_try=True,
                     )
                 except Exception as exc:  # noqa: BLE001 - any failure means "not sent"
-                    released = ("pending", f"publish_failed:{type(exc).__name__}")
+                    released = ("pending", f"publish_failed:{type(exc.__cause__ or exc).__name__}")
                 else:
                     released = ("requested", None)
                 async with conn.transaction():
@@ -1342,6 +1387,12 @@ async def loop_worker(kind: str) -> None:
         while True:
             try:
                 processed = await runners[kind](pool)
+            except EventsHeldError as exc:
+                hb.mark_outage(str(exc))
+                hb.write()
+                print(json.dumps({"worker": kind, "outage": str(exc)}), flush=True)
+                await asyncio.sleep(interval)
+                continue
             except Exception as exc:  # noqa: BLE001 — نُسجّل الفشل في النبضة ثمّ نُعيد رفعه
                 hb.mark_error(str(exc))
                 hb.write()
