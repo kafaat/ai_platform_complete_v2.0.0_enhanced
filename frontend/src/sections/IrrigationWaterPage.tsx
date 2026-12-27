@@ -16,6 +16,7 @@ import { useSelectedField } from '../hooks/useSelectedField';
 import { apiErrorMessage, type LabSampleRecord, type WaterSampleInput, type WaterSourceKind } from '../services/api';
 import { WATER_SOURCE_OPTIONS, type WaterLabAnalysis, type WaterSamplePayload } from '../lib/waterFieldOps';
 import { fieldRepresentativePoint } from '../lib/geo';
+import { today as localDate } from '../lib/harvestEntry';
 import { ErrorState } from '../components/StateViews';
 
 const IONS: { key: keyof WaterSampleInput; label: string; hint: string }[] = [
@@ -377,7 +378,7 @@ function SaveAsLabResult({ measurement }: { measurement: Measurement }) {
         )}
         <label className="flex flex-col gap-1">
           <span className="text-xs text-sahool-muted">تاريخ أخذ العيّنة (اختياريّ)</span>
-          <input type="date" value={sampledOn} onChange={e => setSampledOn(e.target.value)}
+          <input type="date" max={localDate()} value={sampledOn} onChange={e => setSampledOn(e.target.value)}
             className="px-3 py-2 rounded-lg text-sm"
             style={{ background: 'rgb(var(--sahool-surface-2))', border: '1px solid rgb(var(--sahool-border))', color: 'rgb(var(--sahool-text))' }} />
         </label>

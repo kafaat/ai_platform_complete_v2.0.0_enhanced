@@ -1,7 +1,19 @@
+/// A depth a person reported for this season; nobody has verified it independently.
+class RecordedSeedPlacement {
+  const RecordedSeedPlacement(
+      this.depthMm, this.sampleId, this.observedAt, this.reporterKnown);
+
+  final double depthMm;
+  final String sampleId;
+  final DateTime observedAt;
+  /// The server took it from a signed-in person; an older record does not say from whom.
+  final bool reporterKnown;
+}
+
 /// Read-only, field-scoped reference. Never represents a machine setpoint.
 class SowingDepthAdvisory {
   const SowingDepthAdvisory._(this.minMm, this.maxMm, this.source, this.sourceScope,
-      this.status, this.holdReasons, this.messageAr, this.recordedPlacementsMm,
+      this.status, this.holdReasons, this.messageAr, this.recordedPlacements,
       this.recordedConditions);
 
   final double? minMm;
@@ -12,10 +24,11 @@ class SowingDepthAdvisory {
   final String status;
   final List<String> holdReasons;
   final String messageAr;
-  final List<double> recordedPlacementsMm;
+  final List<RecordedSeedPlacement> recordedPlacements;
   /// Moisture, temperature and salinity as recorded: shown, never judged here.
   final List<String> recordedConditions;
 
+  static const _personReport = 'authenticated_operator_report_unverified';
   static const _conditions = {
     'soil_moisture': 'رطوبة التربة',
     'soil_temperature': 'حرارة التربة',
@@ -58,7 +71,7 @@ class SowingDepthAdvisory {
     if (reasons.any((r) => r is! String || r.trim().isEmpty)) {
       throw const FormatException('Invalid hold reasons');
     }
-    final recorded = <double>[];
+    final recorded = <RecordedSeedPlacement>[];
     final conditions = <String>[];
     final toldConditions = <String>{};
     final ids = <String>{};
@@ -76,17 +89,30 @@ class SowingDepthAdvisory {
             '${_units[item['unit']] ?? item['unit'] ?? '(بلا وحدة)'}'
             ' (${item['observed_at'] ?? '—'})');
       }
-      if (item['property'] != 'sowing_depth' || item['status'] != 'recorded_context') {
-        continue;
+      if (item['property'] != 'sowing_depth') continue;
+      final custody = item['custody_status'];
+      if (item['physical_verification'] != false ||
+          (custody != _personReport && custody != 'legacy_report_unverified')) {
+        throw const FormatException('Invalid placement custody');
       }
+      if (item['status'] != 'recorded_context') continue;
       final id = item['observation_id'];
       final n = item['value'];
+      final sample = item['source_id'];
+      final at = item['observed_at'];
+      // Without a zone DateTime.tryParse answers this phone's local time: refused, not guessed.
+      final observed = at is String ? DateTime.tryParse(at) : null;
       if (id is! String || id.isEmpty || !ids.add(id) ||
           item['source_type'] != 'field' || item['unit'] != 'mm' ||
+          item['procedure_id'] != 'manual-seed-placement.v1' ||
+          item['quality_status'] != 'accepted' ||
+          sample is! String || sample.trim().isEmpty ||
+          observed == null || !observed.isUtc ||
           n is! num || !n.isFinite || n < 0 || n > 300) {
         throw const FormatException('Invalid recorded placement');
       }
-      recorded.add(n.toDouble());
+      recorded.add(RecordedSeedPlacement(
+          n.toDouble(), sample, observed, custody == _personReport));
     }
     double? min;
     double? max;
@@ -108,7 +134,7 @@ class SowingDepthAdvisory {
       json['source_scope'] is String ? json['source_scope'] as String : null,
       json['status'] as String, List<String>.unmodifiable(reasons.cast<String>()),
       json['message_ar'] is String ? json['message_ar'] as String : '',
-      List<double>.unmodifiable(recorded),
+      List<RecordedSeedPlacement>.unmodifiable(recorded),
       List<String>.unmodifiable(conditions),
     );
   }

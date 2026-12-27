@@ -278,6 +278,8 @@ def bind_scene_day_window(
     date_to: str,
     *,
     max_cloud_pct: float = MAX_CLOUD_PCT,
+    geometry=None,
+    bbox=None,
 ) -> tuple[str, str, scene_policy.SelectedScene | None]:
     """يضيّق نافذة بحثٍ ممتدّة إلى **يوم أحدث اكتساب مقبول**.
 
@@ -301,6 +303,8 @@ def bind_scene_day_window(
     selected = scene_policy.select_scene(
         scenes,
         policy=scene_policy.SceneSelectionPolicy.LATEST_ACCEPTABLE,
+        geometry=geometry,
+        bbox=bbox,
         max_cloud_pct=max_cloud_pct,
     )
     if selected is None:
@@ -468,7 +472,9 @@ async def ensure_field_cog(
                     type(e).__name__,
                 )
                 return None
-            bound_from, bound_to, selected = bind_scene_day_window(scenes, date_from, date_to)
+            bound_from, bound_to, selected = bind_scene_day_window(
+                scenes, date_from, date_to, geometry=field_geom, bbox=field_bbox
+            )
             if selected is not None:
                 date_from, date_to = bound_from, bound_to
                 break

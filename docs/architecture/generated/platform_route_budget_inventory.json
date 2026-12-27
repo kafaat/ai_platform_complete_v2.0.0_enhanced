@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "ad8145073f513954c993052b1281c69f21af83b5bc232ca876821f59c4bf78c2",
+  "inventory_sha256": "18dacecc427fc52a3b23584a9c382aba2c2a1337c42049b10863453fc6c3be2a",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "d3bcffcb27cd258fcd1bff45cc2ee4839be312b94911d6bbca714b0af287e4af"
+    "policy_sha256": "8e4a7d782062b13eb38e639d867bb696cc4ca9ed9738ef8264fd236924df718a"
   },
   "routes": [
     {
@@ -1194,7 +1194,7 @@
     {
       "classification": "domain",
       "function": "field_lab_context",
-      "line": 763,
+      "line": 780,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/lab-context",
       "source": "api/routers/soil_sampling.py"
@@ -1322,7 +1322,7 @@
     {
       "classification": "domain",
       "function": "field_sustainability",
-      "line": 222,
+      "line": 224,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/sustainability",
       "source": "api/routers/reports.py"
@@ -1658,7 +1658,7 @@
     {
       "classification": "domain",
       "function": "list_lab_samples",
-      "line": 269,
+      "line": 287,
       "method": "GET",
       "path": "/api/v1/lab/samples",
       "source": "api/routers/soil_sampling.py"
@@ -2034,7 +2034,7 @@
     {
       "classification": "domain",
       "function": "report_field_summary",
-      "line": 104,
+      "line": 105,
       "method": "GET",
       "path": "/api/v1/reports/field/{field_id}/summary",
       "source": "api/routers/reports.py"
@@ -2042,7 +2042,7 @@
     {
       "classification": "domain",
       "function": "report_season_summary",
-      "line": 272,
+      "line": 289,
       "method": "GET",
       "path": "/api/v1/reports/season/{season_id}/summary",
       "source": "api/routers/reports.py"
@@ -2170,7 +2170,7 @@
     {
       "classification": "domain",
       "function": "soil_depth_endpoint",
-      "line": 61,
+      "line": 68,
       "method": "GET",
       "path": "/api/v1/soil-sampling/depth",
       "source": "api/routers/soil_sampling.py"
@@ -2178,7 +2178,7 @@
     {
       "classification": "domain",
       "function": "soil_protocol_endpoint",
-      "line": 67,
+      "line": 74,
       "method": "GET",
       "path": "/api/v1/soil-sampling/protocol",
       "source": "api/routers/soil_sampling.py"
@@ -2186,7 +2186,7 @@
     {
       "classification": "domain",
       "function": "soil_subsamples_endpoint",
-      "line": 55,
+      "line": 62,
       "method": "GET",
       "path": "/api/v1/soil-sampling/subsamples",
       "source": "api/routers/soil_sampling.py"
@@ -3962,7 +3962,7 @@
     {
       "classification": "domain",
       "function": "create_lab_sample",
-      "line": 331,
+      "line": 349,
       "method": "POST",
       "path": "/api/v1/lab/samples",
       "source": "api/routers/soil_sampling.py"
@@ -3970,7 +3970,7 @@
     {
       "classification": "domain",
       "function": "transition_lab_sample",
-      "line": 619,
+      "line": 636,
       "method": "POST",
       "path": "/api/v1/lab/samples/{sample_id}/transition",
       "source": "api/routers/soil_sampling.py"
@@ -3978,7 +3978,7 @@
     {
       "classification": "domain",
       "function": "submit_soil_lab_result",
-      "line": 410,
+      "line": 428,
       "method": "POST",
       "path": "/api/v1/lab/soil-results",
       "source": "api/routers/soil_sampling.py"
@@ -3986,7 +3986,7 @@
     {
       "classification": "domain",
       "function": "submit_water_lab_result",
-      "line": 544,
+      "line": 562,
       "method": "POST",
       "path": "/api/v1/lab/water-results",
       "source": "api/routers/soil_sampling.py"
@@ -4226,7 +4226,7 @@
     {
       "classification": "domain",
       "function": "build_report",
-      "line": 383,
+      "line": 401,
       "method": "POST",
       "path": "/api/v1/reports/build",
       "source": "api/routers/reports.py"
@@ -4234,7 +4234,7 @@
     {
       "classification": "domain",
       "function": "operation_report_csv",
-      "line": 333,
+      "line": 351,
       "method": "POST",
       "path": "/api/v1/reports/operation",
       "source": "api/routers/reports.py"

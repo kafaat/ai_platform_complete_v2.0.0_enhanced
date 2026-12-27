@@ -1071,7 +1071,7 @@ class ImageryAutomation:
         from core.canonical_schemas import UserRole, UserSchema
 
         from api.field_state_projection import recompute_field_state
-        from api.platform_runtime import tenant_connection
+        from api.platform_runtime import _emit_domain_event, tenant_connection
 
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(_OUTDATED_STATES, _RECOMPUTED_AT_ONCE)
@@ -1087,7 +1087,14 @@ class ImageryAutomation:
             user = UserSchema("system-scheduler", tenant, UserRole.OWNER, "نظام الجدولة")
             try:
                 async with tenant_connection(user) as conn:
-                    await recompute_field_state(conn, row["field_id"])
+                    done = await recompute_field_state(conn, row["field_id"])
+                    if done["changed"]:
+                        # Nobody asked for this one: the timeline is where it is learnt from.
+                        said = {k: done["state"][k] for k in ("validity", "execution_mode")}
+                        said["trigger"] = "imagery.recheck"
+                        await _emit_domain_event(
+                            conn, user, "FIELD_STATE_CHANGED", "field", row["field_id"], said
+                        )
             except Exception as e:  # noqa: BLE001 — one field does not stop the others
                 logger.warning(
                     "تعذّرت إعادة حساب حالة الحقل %s: %s", row["field_id"], type(e).__name__

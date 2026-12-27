@@ -430,6 +430,8 @@ def test_the_root_zone_is_its_measured_depths_weighted_or_unknown():
     assert root_zone_ece(layers, 30)["ece"] == 2
     part = root_zone_ece(layers, 90)
     assert (part["ece"], part["covered_share"]) == (None, 0.6667)
+    places = salinity_by_depth([_r(2.5, zone="a"), _r(5, zone="b")], TODAY)["layers"]
+    assert root_zone_ece(places, 30)["ece"] == root_zone_ece(places[::-1], 30)["ece"] == 5
     old = salinity_by_depth([_r(2), _r(8, DEEP, 400)], TODAY)["layers"]
     assert root_zone_ece(old, 60)["ece"] is None
     assert root_zone_ece(salinity_by_depth([_r(2, UNKNOWN)], TODAY)["layers"], 30)["ece"] is None
@@ -506,6 +508,13 @@ def test_the_newest_analysis_of_a_sample_is_its_value_in_both_stores():
     ]
     found = ece_evidence_from_candidates(rows)
     assert (found["ece"]["value"], found["critical_ece"]) == (2.0, None)
+    # Another extract of the same sample is another measurement: it does not replace its ECe.
+    rows = [
+        {**rows[0], "method_code": "soil_water_1_5", "evidence_ref": "soil_lab_results:1-5"},
+        rows[1],
+    ]
+    found = ece_evidence_from_candidates(rows)
+    assert (found["ece"]["value"], found["critical_ece"]["value"]) == (12.0, 12.0)
 
     def said(value, hour):
         at = f"{day.isoformat()}T0{hour}:00:00+00:00"

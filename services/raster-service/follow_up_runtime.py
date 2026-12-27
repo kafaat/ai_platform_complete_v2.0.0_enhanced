@@ -14,6 +14,7 @@ from follow_up_store import FollowUpStore
 from follow_up_worker import PermanentFailure, RetryLater
 from imagery_product_identity import canonical_processing_version
 from raster_date_geo import bbox_from_geojson
+from scene_policy import coverage_candidates
 
 from shared.contracts.imagery_followup import POLICY_VERSION, ImageryFollowUpRequest
 
@@ -122,7 +123,10 @@ async def admission_payload(tenant: str, field: str, request: ImageryFollowUpReq
     )
 
 
-def select_scene(items: list[dict], start: datetime, end: datetime) -> dict | None:
+def select_scene(
+    items: list[dict], start: datetime, end: datetime, field: dict | None = None
+) -> dict | None:
+    """The clearest scene that can show the field; a corner of it is not worth ending the wait."""
     eligible = []
     for item in items:
         try:
@@ -137,10 +141,15 @@ def select_scene(items: list[dict], start: datetime, end: datetime) -> dict | No
                 and math.isfinite(cloud)
                 and 0 <= cloud <= 30
             ):
-                eligible.append((cloud, at, item["item_id"], item))
+                eligible.append(item)
         except (KeyError, TypeError, ValueError):
             continue  # Missing quality is unknown, never zero cloud.
-    return min(eligible, key=lambda v: v[:3])[3] if eligible else None
+    # Judged last, so a scene refused above cannot stand for the day in place of a usable one.
+    return min(
+        coverage_candidates(eligible, geometry=field),
+        key=lambda i: (float(i["cloud_cover_pct"]), aware_time(i["datetime"]), i["item_id"]),
+        default=None,
+    )
 
 
 async def process(row: dict, lease_store: FollowUpStore) -> dict:
@@ -176,7 +185,7 @@ async def process(row: dict, lease_store: FollowUpStore) -> dict:
             if isinstance(exc, HTTPException) and exc.status_code in {400, 401, 403, 422}:
                 raise PermanentFailure("catalog_configuration_rejected") from exc
             raise RetryLater("catalog_unavailable") from exc
-        scene = select_scene(found.get("items", []), row["due_at"], end)
+        scene = select_scene(found.get("items", []), row["due_at"], end, payload["geometry"])
         if scene is None:
             raise RetryLater("no_suitable_scene", no_scene=True)
         progress = {

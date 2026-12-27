@@ -97,3 +97,18 @@ def test_epoch_conversion_exact():
     assert ages["weather_age_hours"] == pytest.approx(6.0)
     # عند العتبة بالضبط ⇒ ليس قديماً (الفحص: > لا ≥)
     assert check_decision_freshness(**ages).consistent is True
+
+
+@pytest.mark.parametrize("hour", [0, 12, 23.99])
+@pytest.mark.parametrize(("days", "fresh"), [(0, True), (5, True), (6, False)])
+def test_an_image_is_as_old_as_its_day_at_every_hour(hour, days, fresh):
+    """The store gives an image's day as its midnight: the fifth day lasts to its last hour."""
+    today = _NOW // _DAY * _DAY
+    ages = compute_data_ages(
+        today + hour * _HOUR,
+        ndvi_at_epoch=today - days * _DAY,
+        soil_at_epoch=None,
+        weather_at_epoch=None,
+    )
+    assert ages["ndvi_age_days"] == days
+    assert check_decision_freshness(**ages).consistent is fresh

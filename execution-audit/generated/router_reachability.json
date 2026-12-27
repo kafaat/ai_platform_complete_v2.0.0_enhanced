@@ -1954,7 +1954,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.service_proxy",
       "node_id": "services.sahool-platform.api.routers.service_proxy:router",
       "route_count": 4,
@@ -1999,7 +1999,7 @@
     },
     {
       "kind": "router",
-      "line": 52,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.soil_sampling",
       "node_id": "services.sahool-platform.api.routers.soil_sampling:router",
       "route_count": 9,
@@ -2287,7 +2287,7 @@
     },
     {
       "kind": "router",
-      "line": 11,
+      "line": 12,
       "module": "services.soil-service.routers.canonical",
       "node_id": "services.soil-service.routers.canonical:router",
       "route_count": 7,
@@ -2574,7 +2574,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 107,
+  "include_edge_count": 108,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2764,6 +2764,15 @@
       "resolved": false,
       "source": "services.raster-service.test_eo_season:<dynamic-source>",
       "target": "services.raster-service.routers.timeseries_routes:router"
+    },
+    {
+      "expression": "fields.router",
+      "line": 48,
+      "module": "services/raster-service/test_geo03_pair.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_geo03_pair:<dynamic-source>",
+      "target": null
     },
     {
       "expression": "analysis.router",
@@ -3154,7 +3163,7 @@
     },
     {
       "expression": "mod.router",
-      "line": 417,
+      "line": 461,
       "module": "services/sahool-platform/tests/test_lab_sampling_router.py",
       "prefix": null,
       "resolved": false,
@@ -3163,7 +3172,7 @@
     },
     {
       "expression": "mod.router",
-      "line": 710,
+      "line": 754,
       "module": "services/sahool-platform/tests/test_lab_sampling_router.py",
       "prefix": null,
       "resolved": false,
@@ -3540,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "d4a93522ff03e5dbd4d263a2bc24a04db50e814772ace99bbbe6b121518f158c",
+  "inventory_sha256": "68be45e89354549692208612a3c24370f44016b66b7785fddef5e94a90371fba",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5386,7 +5395,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.service_proxy",
       "node_id": "services.sahool-platform.api.routers.service_proxy:router",
       "route_count": 4,
@@ -5436,7 +5445,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 52,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.soil_sampling",
       "node_id": "services.sahool-platform.api.routers.soil_sampling:router",
       "route_count": 9,
@@ -5686,7 +5695,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 11,
+      "line": 12,
       "module": "services.soil-service.routers.canonical",
       "node_id": "services.soil-service.routers.canonical:router",
       "route_count": 7,
@@ -5961,7 +5970,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 96,
+  "unresolved_include_count": 97,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6066,6 +6075,14 @@
       "module": "services.raster-service.test_eo_season",
       "source": null,
       "target_expression": "timeseries_routes.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_geo03_pair.py",
+      "line": 48,
+      "module": "services.raster-service.test_geo03_pair",
+      "source": null,
+      "target_expression": "fields.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6414,7 +6431,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_lab_sampling_router.py",
-      "line": 417,
+      "line": 461,
       "module": "services.sahool-platform.tests.test_lab_sampling_router",
       "source": null,
       "target_expression": "mod.router"
@@ -6422,7 +6439,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_lab_sampling_router.py",
-      "line": 710,
+      "line": 754,
       "module": "services.sahool-platform.tests.test_lab_sampling_router",
       "source": null,
       "target_expression": "mod.router"

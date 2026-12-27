@@ -2418,7 +2418,8 @@ export function useSeasons(fieldId?: string): UseQueryResult<SeasonSummary[], Er
     queryFn: scope && fieldId
       ? ({ signal }) => fetchSeasons(fieldId, { signal, expectedAuthScope: scope.authScope })
       : skipToken,
-    staleTime:5 * 60_000,
+    // Short: a season just started in the setup or record page must reach the map.
+    staleTime:30_000,
     retry:    false,
   });
 }
