@@ -18,6 +18,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import quote, urlparse
 
 import httpx
@@ -224,6 +225,11 @@ async def check_video_dependencies(timeout: float = 3.0) -> dict[str, dict[str, 
 USB_INDEX_MAX = 63
 
 
+# The edge serves one image job to this service (pest-detect), so this is the only name a stream
+# may carry; the model that really answered is ``model_version`` in ``last_detection``.
+ServedModel = Literal["pest_yolov8"]
+
+
 class StreamConfig(BaseModel):
     stream_id: str
     rtsp_url: str | None = None
@@ -232,7 +238,7 @@ class StreamConfig(BaseModel):
     field_id: str = "unknown"
     tenant_id: str = "default"
     ai_enabled: bool = True
-    ai_model: str = "pest_yolov8"
+    ai_model: ServedModel = "pest_yolov8"
     # محصول الحقل إن عُرِف؛ None ⇒ لا يُرسَل (لا «wheat» مُفترَض).
     crop: str | None = None
     detection_interval_sec: int = 5
@@ -309,12 +315,25 @@ def _edge_tenant_headers(tenant_id: str) -> dict[str, str]:
         return {}
 
 
+def stream_source(cfg: StreamConfig | CreateStreamRequest) -> str | int | None:
+    """What the stream captures from; None when it names nothing (never a guessed camera 0)."""
+    return cfg.rtsp_url or cfg.http_url or cfg.usb_index
+
+
+# A healthy loop leaves at most a sleep and an inference that ran to its 30 s limit between two
+# frames; the second interval is slack. An older frame is not what the camera sees now.
+FRAME_STALE_AFTER_SEC = 2 * FRAME_INTERVAL_SEC + 30
+
+
 class StreamState:
     def __init__(self, config: StreamConfig):
         self.config = config
         self.task: asyncio.Task | None = None
         self.last_frame: np.ndarray | None = None
+        self.last_frame_at: datetime | None = None
+        self._last_frame_clock: float | None = None  # monotonic: the age survives a clock change
         self.last_detection: dict | None = None
+        self.last_detection_at: datetime | None = None  # when its frame was captured
         self.status = "inactive"
         self.error_count = 0
         self.frame_count = 0
@@ -323,6 +342,22 @@ class StreamState:
         self.zlm_proxy_key: str | None = None
         self._closing_proxy = asyncio.Lock()
         self.stopping = False
+
+    def keep_frame(self, frame: np.ndarray) -> None:
+        self.last_frame = frame
+        self.last_frame_at = datetime.now(UTC)
+        self._last_frame_clock = time.monotonic()
+
+    @property
+    def frame_age_sec(self) -> float | None:
+        if self._last_frame_clock is None:
+            return None
+        return time.monotonic() - self._last_frame_clock
+
+    @property
+    def frame_is_current(self) -> bool:
+        age = self.frame_age_sec
+        return self.status == "active" and age is not None and age <= FRAME_STALE_AFTER_SEC
 
     @property
     def holds_slot(self) -> bool:
@@ -472,7 +507,11 @@ async def process_stream_loop(stream_id: str):
     cfg = state.config
 
     # Determine source
-    source = cfg.rtsp_url or cfg.http_url or (cfg.usb_index if cfg.usb_index is not None else 0)
+    source = stream_source(cfg)
+    if source is None:
+        logger.error(f"[{stream_id}] No source configured; nothing is captured")
+        state.status = "error"
+        return
     if cfg.rtsp_url and cfg.rtsp_url.startswith("rtsp://"):
         # If ZLMediaKit proxy available, use HTTP-FLV instead of raw RTSP
         try:
@@ -505,12 +544,13 @@ async def process_stream_loop(stream_id: str):
 
             state.error_count = 0
             state.frame_count += 1
-            state.last_frame = frame
+            state.keep_frame(frame)
 
             now = time.time()
             if cfg.ai_enabled and (now - last_detection_time) >= cfg.detection_interval_sec:
                 result = await run_inference(frame, cfg)
                 state.last_detection = result
+                state.last_detection_at = state.last_frame_at
                 last_detection_time = now
 
                 # Publish alert via MQTT only for what the edge itself deems alert-worthy
@@ -667,7 +707,7 @@ class CreateStreamRequest(BaseModel):
     field_id: str = "unknown"
     tenant_id: str = "default"
     ai_enabled: bool = True
-    ai_model: str = "pest_yolov8"
+    ai_model: ServedModel = "pest_yolov8"
     crop: str | None = Field(
         default=None, pattern="^(wheat|barley|maize|sorghum|millet|rice|potato|tomato|coffee)$"
     )

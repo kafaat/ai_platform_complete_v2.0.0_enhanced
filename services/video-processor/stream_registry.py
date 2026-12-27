@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import itertools
 import threading
 from dataclasses import dataclass, replace
 from typing import Any
@@ -27,6 +28,8 @@ class StreamEntry:
     state: str
     created_at: Any
     last_event: str | None = None
+    # رقم البثّ لا رقم المعرّف: معرّفٌ أُعيد استعماله يحمل رقماً آخر.
+    generation: int = 0
 
 
 class StreamRegistry:
@@ -40,6 +43,7 @@ class StreamRegistry:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._streams: dict[str, StreamEntry] = {}
+        self._generations = itertools.count(1)
 
     def register(
         self,
@@ -61,6 +65,7 @@ class StreamRegistry:
             state=state,
             created_at=created_at,
             last_event=last_event,
+            generation=next(self._generations),
         )
         with self._lock:
             self._streams[stream_id] = entry
@@ -82,15 +87,28 @@ class StreamRegistry:
         with self._lock:
             return [e for e in self._streams.values() if e.tenant_id == tid]
 
+    def is_current(self, entry: StreamEntry) -> bool:
+        """أما زال المعرّف لهذا البثّ نفسه؟ (لا: انتهى، أو أخذ المعرّفَ بثٌّ آخر)."""
+        cur = self.get(entry.stream_id)
+        return cur is not None and cur.generation == entry.generation
+
     def update_state(
-        self, stream_id: str, state: str, last_event: str | None = None
+        self,
+        stream_id: str,
+        state: str,
+        last_event: str | None = None,
+        *,
+        generation: int | None = None,
     ) -> StreamEntry | None:
-        """ينقل بثّاً إلى حالة جديدة. غير مسجَّل ⇒ ``None``؛ حالة غير قانونيّة ⇒ ``ValueError``."""
+        """ينقل بثّاً إلى حالة جديدة. غير مسجَّل ⇒ ``None``؛ حالة غير قانونيّة ⇒ ``ValueError``.
+
+        ``generation``: البثّ الذي تخصّه النتيجة؛ إن صار المعرّف لغيره ⇒ ``None`` بلا تغيير.
+        """
         if state not in VALID_STATES:
             raise ValueError(f"حالة بثّ غير قانونيّة: {state!r} (المسموح: {sorted(VALID_STATES)})")
         with self._lock:
             cur = self._streams.get(stream_id)
-            if cur is None:
+            if cur is None or generation not in (None, cur.generation):
                 return None
             updated = replace(
                 cur,
