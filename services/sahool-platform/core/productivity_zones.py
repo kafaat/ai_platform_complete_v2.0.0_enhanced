@@ -12,6 +12,7 @@ prescription maps -> tasks -> field diary -> AI daily brief.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isfinite
 from statistics import mean
 from typing import Literal
 
@@ -118,10 +119,12 @@ def productivity_score(obs: ProductivityObservation) -> tuple[float | None, list
         # Salinity is a penalty: <=2 no penalty, >=8 severe.
         salinity_health = 1.0 - _clamp((obs.soil_ec_dsm - 2.0) / 6.0, 0.0, 1.0)
         # Another extract reads lower than ECe, so its health is the most the soil can have:
-        # it may lower the score, never raise it.
+        # it may lower the score, never raise it, and
+        # it is no evidence of a class, so it adds no confidence and classes nothing alone.
         known = is_ece(obs.soil_ec_method)
-        if known or (salinity_health < mean(factors) if factors else obs.soil_ec_dsm >= 4.0):
+        if known or (factors and salinity_health < mean(factors)):
             factors.append(salinity_health)
+        if known:
             confidence_parts.append(0.20)
         if obs.soil_ec_dsm < 4.0 and not known:
             limits.append(f"EC {obs.soil_ec_dsm:g}: {EC_METHOD_UNKNOWN_AR}")
@@ -129,7 +132,7 @@ def productivity_score(obs: ProductivityObservation) -> tuple[float | None, list
             limits.append("ملوحة تربة مؤثرة")
 
     if not factors:
-        return None, ["لا توجد إشارات كافية لتصنيف الإنتاجية"], 0.0
+        return None, ["لا توجد إشارات كافية لتصنيف الإنتاجية", *limits], 0.0
 
     score = mean(factors)
     confidence = min(0.95, sum(confidence_parts))
@@ -256,7 +259,12 @@ def _first_number(signals: dict, *keys: str) -> float | None:
         if isinstance(value, bool):
             continue
         if isinstance(value, (int, float)):
-            return float(value)
+            try:
+                number = float(value)
+            except OverflowError:  # JSON integers have no bound
+                continue
+            if isfinite(number):
+                return number
     return None
 
 

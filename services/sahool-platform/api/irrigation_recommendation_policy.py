@@ -30,6 +30,7 @@ from core.engines.fao56 import leaching_requirement
 from core.salinity_policy import critical_ece_ar, surface_evidence_ar
 from core.thresholds import SALINITY_CRITICAL_ECE, SALINITY_MODERATE_ECE
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 from shared.agronomy.numeric_validation import (
     finite_number,
     validate_finite_result,
@@ -387,7 +388,8 @@ def recommend_irrigation(
             {
                 "source": "fao56.leaching_requirement",
                 "value": leaching_mm,
-                "note_ar": f"غسل مشروط +{leaching_mm} مم (ECw + صرف {drainage} + كفاءة {eff}).",
+                "note_ar": f"غسل مشروط +{leaching_mm} مم (ECw + صرف {drainage} + كفاءة {eff}). "
+                f"{LEACHING_CHECKS_AR}.",
             }
         )
 
@@ -507,6 +509,8 @@ def recommend_irrigation(
             f" ⚠ ملوحة حرجة (ECe={ece:.1f}) ونقص بيانات الغسل (ECw/صرف/كفاءة) — "
             "التوصية الصافية فقط؛ يلزم مراجعة خبير لخطّة غسل/صرف."
         )
+    elif policy == "salinity_with_leaching":
+        rationale_ar += f" الإجماليّ يحوي غسلاً قدره {leaching_mm} مم. {LEACHING_CHECKS_AR}."
     elif policy == "salinity_adjusted":
         rationale_ar += " (تقييم الملوحة: Ks مُطبَّق؛ الغسل غير محسوب لنقص ECw/صرف/كفاءة.)"
     elif policy == "net_only" and soil_ece is None:

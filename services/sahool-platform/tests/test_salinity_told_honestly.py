@@ -5,6 +5,7 @@ extract of the same soil reads lower, so "below the limit" of another or an unde
 not known. And salt is leached only after drainage, water table and sodium are checked.
 """
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +27,7 @@ def test_only_a_named_saturated_paste_is_ece(method):
     assert not is_ece(method)
     assert below_ece_limit(1.0, 4.0, method) is None
     assert below_ece_limit(4.1, 4.0, method) is False
+    assert below_ece_limit(float("nan"), 4.0, "saturated_paste") is None
 
 
 @pytest.mark.parametrize("method", ["saturated_paste", "saturation_extract_25c"])
@@ -54,8 +56,10 @@ def test_dispatch_guardrail_warns_of_a_low_ec_of_unknown_method(method):
     assert codes(9.5, method) == (["salinity_exceeds_crop"], False)
 
 
-def test_dispatch_requests_carry_the_method_to_the_guardrail(monkeypatch):
+@pytest.mark.parametrize("action", ["evaluate", "execute"])
+def test_dispatch_requests_carry_the_method_to_the_guardrail(monkeypatch, action):
     from api.routers import decision_dispatch as route
+    from pydantic import ValidationError
 
     seen = {}
 
@@ -64,22 +68,35 @@ def test_dispatch_requests_carry_the_method_to_the_guardrail(monkeypatch):
         raise RuntimeError("far enough")
 
     monkeypatch.setattr(route, "_dispatch_enabled", lambda: True)
-    monkeypatch.setattr(route, "check_guardrails", check)
-    request = route.DispatchEvaluateRequest(
-        recommendation_id="r",
-        action_type="irrigate",
-        risk_level="LOW",
-        soil_ec_ds_m=1.2,
-        crop_salinity_threshold_ds_m=6,
-        soil_ec_method="soil_water_1_5",
+    monkeypatch.setattr(
+        route,
+        "get_platform_decision_sor_mode",
+        lambda: SimpleNamespace(strict_decision_service_required=False),
     )
+    monkeypatch.setattr(route, "check_guardrails", check)
+    body = {
+        "recommendation_id": "r",
+        "action_type": "irrigate",
+        "risk_level": "LOW",
+        "soil_ec_ds_m": 1.2,
+        "crop_salinity_threshold_ds_m": 6,
+        "soil_ec_method": "soil_water_1_5",
+    }
+    user = SimpleNamespace(user_id="u")
     with pytest.raises(RuntimeError, match="far enough"):
-        route.evaluate_dispatch_endpoint(request, user=SimpleNamespace(user_id="u"))
+        if action == "evaluate":
+            route.evaluate_dispatch_endpoint(route.DispatchEvaluateRequest(**body), user=user)
+        else:
+            asyncio.run(
+                route.execute_dispatch_endpoint(route.DispatchExecuteRequest(**body), user=user)
+            )
     assert seen["soil_ec_method"] == "soil_water_1_5"
+    with pytest.raises(ValidationError):
+        route.DispatchExecuteRequest(**{**body, "soil_ec_ds_m": "nan"})
 
 
 def test_location_decision_and_its_explanation_say_the_ec_rules_nothing_out():
-    from api.decision_explainer import explain_decision
+    from api.decision_explainer import build_explanation_prompt, explain_decision
     from api.routers.decision import decision_explain_endpoint, decision_for_location_endpoint
 
     def ask(ec, method):
@@ -98,6 +115,11 @@ def test_location_decision_and_its_explanation_say_the_ec_rules_nothing_out():
     assert EC_METHOD_UNKNOWN_AR in explain_decision(low)["explanation_ar"]
     told = decision_explain_endpoint(location="الجوف", soil_ec_dsm=1.2, user=None)
     assert EC_METHOD_UNKNOWN_AR in told["explanation_ar"]
+    assert EC_METHOD_UNKNOWN_AR in str(build_explanation_prompt(low))
+    known = decision_explain_endpoint(
+        location="الجوف", soil_ec_dsm=1.2, soil_ec_method="saturated_paste", user=None
+    )
+    assert EC_METHOD_UNKNOWN_AR not in str(known)
 
 
 def _zone(**kwargs):
@@ -116,10 +138,51 @@ def test_a_low_ec_of_unknown_method_never_raises_a_zone():
     assert not any(EC_METHOD_UNKNOWN_AR in text for text in known.limiting_factors_ar)
 
 
+def test_an_ec_of_unknown_method_classes_no_zone_alone_and_says_why():
+    low, high = _zone(soil_ec_dsm=3.9), _zone(soil_ec_dsm=4.0)
+    for zone in (low, high):
+        assert (zone.zone_class, zone.score, zone.confidence) == ("problem", 0.0, 0.0)
+    assert any(EC_METHOD_UNKNOWN_AR in text for text in low.limiting_factors_ar)
+    assert "ملوحة تربة مؤثرة" in high.limiting_factors_ar
+    # Lowering a score is no evidence for it.
+    assert _zone(ndvi_mean=0.9, soil_ec_dsm=3.9).confidence == _zone(ndvi_mean=0.9).confidence
+
+
+def test_zone_requests_carry_the_method_and_refuse_a_figure_that_is_none():
+    from api.platform_runtime import get_current_user
+    from api.routers.productivity import router
+    from core.canonical_schemas import UserRole
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        user_id="u", tenant_id="t", role=UserRole.OWNER, is_active=True
+    )
+    client = TestClient(app)
+
+    def zone(**ec):
+        body = {
+            "field_id": "f",
+            "observations": [{"id": "z", "area_ha": 1, "ndvi_mean": 0.45, **ec}],
+        }
+        return client.post("/api/v1/fields/f/productivity-zones", json=body)
+
+    known = zone(soil_ec_dsm=1.0, soil_ec_method="saturated_paste")
+    assert known.status_code == 200, known.text
+    assert EC_METHOD_UNKNOWN_AR not in known.text
+    assert EC_METHOD_UNKNOWN_AR in zone(soil_ec_dsm=1.0).text
+    assert zone(soil_ec_dsm="nan").status_code == 422
+    brief = client.post(
+        "/api/v1/fields/f/daily-ai-brief", json={"signals": {"soil_ec_dsm": 10**400}}
+    )
+    assert brief.status_code == 200
+
+
 def test_a_high_ec_of_unknown_method_still_lowers_a_zone():
     without = _zone(ndvi_mean=0.7, soil_ph=7.0)
     assert _zone(ndvi_mean=0.7, soil_ph=7.0, soil_ec_dsm=6.0).score < without.score
-    assert _zone(soil_ec_dsm=6.0).limiting_factors_ar == ["ملوحة تربة مؤثرة"]
     assert _zone(ndvi_mean=0.7, soil_ec_dsm=9.0).zone_class == "problem"
 
 
@@ -143,8 +206,9 @@ def test_daily_brief_asks_for_ece_when_the_method_is_unknown(method):
     [
         ({}, "unknown"),
         ({"water_ec_ds_m": 1.0}, "unknown"),
-        ({"soil_ec_ds_m": 1.0}, "low"),
-        ({"soil_ec_ds_m": 1.0, "water_ec_ds_m": 1.0}, "low"),
+        ({"soil_ec_ds_m": 1.0}, "unknown"),
+        ({"soil_ec_ds_m": 1.0, "soil_ec_method": "saturated_paste"}, "low"),
+        ({"soil_ec_ds_m": 1.0, "water_ec_ds_m": 1.0}, "unknown"),
         ({"water_ec_ds_m": 3.5}, "medium"),
         ({"soil_ec_ds_m": 7.0}, "high"),
     ],
@@ -158,7 +222,7 @@ def test_twin_does_not_call_an_unmeasured_soil_low(current, risk):
     assert simulate_salinity_risk(state).risks["salinity"] == risk
 
 
-def _strings(value, skip=("yemen_note_ar", "yemen_context_ar")):
+def _strings(value, skip=("yemen_note_ar",)):
     if isinstance(value, dict):
         for key, item in value.items():
             if key not in skip:  # background about the region, no advice for this field
@@ -224,6 +288,24 @@ def _brief(**signals):
     return build_daily_ai_brief(field_id="f", signals=signals, tasks=[])
 
 
+def _recommended():
+    from api.recommendations_hub import RecommendationContext, build_recommendations
+
+    advice = build_recommendations(
+        RecommendationContext(field_id="f", salinity_class="critical"),
+        enabled_ids={"salinity_caution"},
+    )
+    return [item.detail_ar for item in advice]
+
+
+def _balance():
+    from api.water_balance import _leaching_plan
+
+    leaching, _, note, _ = _leaching_plan("wheat", 10.0, 2.5, "medium", 0.8)
+    assert leaching > 0
+    return note
+
+
 def _lab(ec):
     from core.lab_sampling import classify_soil_ec
 
@@ -244,6 +326,8 @@ def _water(ec):
         pytest.param(_policy, id="field-intelligence"),
         pytest.param(_satellite, id="satellite"),
         pytest.param(_trend, id="seasons"),
+        pytest.param(_recommended, id="hub"),
+        pytest.param(_balance, id="water-balance"),
         pytest.param(lambda: _brief(soil_ec_dsm=9), id="brief-soil"),
         pytest.param(lambda: _brief(water_ec_dsm=5), id="brief-water"),
         pytest.param(lambda: _lab(5.0), id="lab-high"),
@@ -262,9 +346,8 @@ def _water(ec):
 def test_leaching_is_never_named_without_what_must_be_checked_first(said):
     told = list(_strings(said()))
     assert any(LEACHING_CHECKS_AR in text for text in told), told
-    bare = [t for t in told if "غسيل" in t.replace(LEACHING_CHECKS_AR, "").replace("النظريّ", "")]
-    # The size of the requirement itself may be told, beside the checks.
-    assert all("احتياج الغسيل" in t and LEACHING_CHECKS_AR in t for t in bare), bare
+    named = [text for text in told if "غسيل" in text or "غسل" in text]
+    assert all(LEACHING_CHECKS_AR in text for text in named), named
 
 
 def test_gypsum_is_not_ordered_from_sar_or_ph_alone():

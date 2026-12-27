@@ -274,7 +274,7 @@ def classify_ec(ec_dsm: float | None) -> dict:
         return {
             "class": "moderate",
             "degree": DEGREE_SLIGHT_TO_MODERATE,
-            "restriction_ar": "قيود طفيفة إلى متوسّطة — راقب الملوحة وجزء الغسيل",
+            "restriction_ar": "قيود طفيفة إلى متوسّطة — راقب ملوحة التربة والصرف",
         }
     return {
         "class": "severe",

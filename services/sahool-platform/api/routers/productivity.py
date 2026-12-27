@@ -36,7 +36,7 @@ class ProductivityObservationIn(BaseModel):
     ndvi_mean: float | None = Field(default=None, ge=-1, le=1)
     ndvi_cv: float | None = Field(default=None, ge=0)
     yield_rel: float | None = Field(default=None, ge=0)
-    soil_ec_dsm: float | None = Field(default=None, ge=0)
+    soil_ec_dsm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     soil_ec_method: str | None = None
     soil_ph: float | None = Field(default=None, ge=0, le=14)
     lat: float | None = Field(default=None, ge=-90, le=90)

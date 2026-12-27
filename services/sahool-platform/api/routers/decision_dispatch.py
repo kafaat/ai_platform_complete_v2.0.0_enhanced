@@ -35,7 +35,7 @@ from core.dispatch_notification import build_dispatch_notification, normalize_ch
 from core.execution_ledger_entry import build_ledger_entry, normalize_outcome
 from core.guardrails import check_guardrails
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, TypeAdapter, field_validator
+from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, field_validator
 
 from api import farm_scope
 from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
@@ -217,7 +217,7 @@ class DispatchEvaluateRequest(BaseModel):
     # سياق الحواجز (يُمرَّر إلى check_guardrails كما هو):
     pesticide_phi_satisfied: bool | None = None
     has_governing_data: bool = True
-    soil_ec_ds_m: float | None = None
+    soil_ec_ds_m: FiniteFloat | None = None
     crop_salinity_threshold_ds_m: float | None = None
     soil_ec_method: str | None = None  # مستخلص soil_ec_ds_m؛ العتبة ECe (saturated_paste)
     deficit_salinity_risk: str | None = None

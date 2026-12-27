@@ -10,6 +10,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from shared.agronomy.crop_salinity import is_ece
+
 TwinRisk = Literal["low", "medium", "high", "unknown"]
 
 
@@ -117,8 +119,12 @@ def simulate_salinity_risk(state: FieldTwinState) -> FieldTwinState:
         risks["salinity"] = "unknown"
     else:
         max_ec = max(float(soil_ec or 0), float(water_ec or 0))
-        # Water alone does not say that the soil is free of salt.
-        low = "low" if soil_ec is not None else "unknown"
+        # Water alone, or a diluted extract, does not say that the soil is free of salt.
+        low = (
+            "low"
+            if soil_ec is not None and is_ece(state.current.get("soil_ec_method"))
+            else "unknown"
+        )
         risks["salinity"] = "high" if max_ec >= 6 else "medium" if max_ec >= 3 else low
     return FieldTwinState(
         state.field_id, state.current, state.expected, state.predicted, risks, state.assumptions

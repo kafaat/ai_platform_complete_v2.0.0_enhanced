@@ -85,7 +85,7 @@ def below_ece_limit(ec_dsm: float, limit_dsm: float, method: object) -> bool | N
     """
     if ec_dsm > limit_dsm:
         return False
-    return True if is_ece(method) else None
+    return True if is_ece(method) and ec_dsm <= limit_dsm else None  # NaN is neither
 
 
 class ValueMeaning(str, Enum):

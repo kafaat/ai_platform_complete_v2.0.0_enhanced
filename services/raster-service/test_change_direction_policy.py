@@ -69,3 +69,13 @@ def test_direction_classes_are_disjoint_and_cover_the_boundary_names():
 def test_renderer_invert_matches_higher_is_worse_for_stress_indices():
     for index in ("msi", "cwsi", "tvdi", "salinity", "ndsi"):
         assert tile_render._INDEX_DOMAIN[index][2] is True, index
+
+
+def test_an_image_orders_no_leaching():
+    """A salinity index of an image asks for a soil sample, never for water (ADR-0062, rule 11)."""
+    from salinity_calibration import classify_ndsi_salinity
+
+    from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
+    told = classify_ndsi_salinity(0.2)["action_ar"]
+    assert "خذ عيّنة تربة" in told and LEACHING_CHECKS_AR in told
