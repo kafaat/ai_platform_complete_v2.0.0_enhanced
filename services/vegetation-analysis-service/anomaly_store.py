@@ -102,13 +102,13 @@ def _first_evaluation(payload: dict) -> dict[str, Any]:
     return {name: payload[name] for name in _EVALUATION if name in payload}
 
 
-def _evaluation_to_ask_with(payload: dict) -> dict[str, Any]:
-    """The newest evaluation; for a visit asked for and given back, never a milder one than the
+def _evaluation_to_ask_with(payload: dict, brought: dict | None) -> dict[str, Any]:
+    """What the request brings, else the newest evaluation; for a visit asked for and given back, never a milder one than the
     visit was asked for with. A later, milder reading is no visit: nobody has been there yet."""
     given_back = (payload.get("verification_reservation_released") or {}).get("evaluation")
     known = (given_back, payload.get("latest_evaluation"), _first_evaluation(payload))
     # On a tie the earlier entry: a visit given back carries what was already asked for.
-    newest = max(
+    newest = brought or max(
         (item for item in known if item is not None),
         key=lambda item: _moment(item.get("detected_at")) or datetime.min.replace(tzinfo=UTC),
     )
@@ -212,7 +212,7 @@ def plan_reservation(
         raise InvalidTransition("reverification_not_supported:anomaly_already_has_task")
     now = datetime.now(UTC)
     evaluation = _dated_for(
-        evaluation or _evaluation_to_ask_with(payload),
+        _evaluation_to_ask_with(payload, evaluation),
         (payload.get("verification_reservation_released") or {}).get("evaluation"),
         now,
     )

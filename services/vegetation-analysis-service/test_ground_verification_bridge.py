@@ -841,27 +841,28 @@ async def test_the_visit_carries_the_evaluation_that_asked_for_it(scouting):
 
 
 async def test_a_visit_given_back_is_asked_for_again_on_the_newest_terms(scouting):
-    """404: the owner stored nothing, so the next request may carry other terms. One that brings
-    none (a person's request) keeps the last ones, not those of the first detection."""
+    """404: the owner stored nothing, so the next request may carry other terms, never milder ones.
+    One that brings none (a person's request) keeps the last ones, not those of the first
+    detection."""
     from anomaly_requests import VerificationRequest
 
     scouting.measure("previous_valid", -10)
     await scouting.detect(False)
-    scouting.measure("same_phenological_stage", -40)
-    refused = _Bridge(error="task_service_rejected:404")
-    critical = await scouting.detect(bridge=refused)
-    assert critical["status"] == "detected", critical
     scouting.measure("same_phenological_stage", -25)
+    refused = _Bridge(error="task_service_rejected:404")
     high = await scouting.detect(bridge=refused)
+    assert high["status"] == "detected", high
+    scouting.measure("same_phenological_stage", -40)
+    critical = await scouting.detect(bridge=refused)
     sent = [_terms(call["anomaly"]) for call in refused.calls]
-    assert sent == [_terms(r["current_evaluation"]) for r in (critical, high)], sent
-    assert [item["severity"] for item in sent] == ["critical", "high"], sent
+    assert sent == [_terms(r["current_evaluation"]) for r in (high, critical)], sent
+    assert [item["severity"] for item in sent] == ["high", "critical"], sent
 
     healthy = _Bridge("urn:sahool:task:t1")
     scouting.routes._bridge = healthy
     await scouting.routes.request_ground_verification(
-        high["anomaly_ref"],
-        VerificationRequest(expected_version=high["aggregate_version"]),
+        critical["anomaly_ref"],
+        VerificationRequest(expected_version=critical["aggregate_version"]),
         authorization="Bearer user-jwt",
         token=object(),
     )
@@ -997,14 +998,20 @@ async def test_the_newest_evaluation_stands_whether_it_is_milder_or_the_first(vi
     assert [post["priority"] for post in visits.owner.posts] == ["low"], visits.owner.posts
 
 
-async def test_a_visit_nobody_made_is_not_made_milder_by_a_later_reading(visits):
-    """Critical at T0 and refused; low against another baseline two days later; asked for again."""
+@pytest.mark.parametrize("automatic", [False, True])
+async def test_a_visit_nobody_made_is_not_made_milder_by_a_later_reading(visits, automatic):
+    """Critical at T0 and refused; milder against another baseline two days later; asked for
+    again, by a person or by the detection itself."""
     await visits.asked(404, False)
     visits.at(48)
-    visits.measure("previous_valid", -10)
-    await visits.detect(False)
-    assert visits.stored()["payload"]["latest_evaluation"]["severity"] == "low"
-    await visits.ask()
+    visits.measure("previous_valid", -13 if automatic else -10)
+    if automatic:
+        await visits.detect(True, visits.bridge)
+    else:
+        await visits.detect(False)
+        assert visits.stored()["payload"]["latest_evaluation"]["severity"] == "low"
+        await visits.ask()
+    assert len(visits.owner.posts) == 2, visits.owner.posts
     last = visits.owner.posts[-1]
     assert last["priority"] == "critical", last
     assert last["verification_deadline"] == (T0 + 72 * HOUR).isoformat(), last
