@@ -1295,42 +1295,6 @@ function MapHubCore() {
     return { totalArea, cropCount: crops.size, withGeometry };
   }, [fields]);
 
-  const selectedHasActiveSeason = useMemo(() => {
-    const d = detailQ.data as unknown as Record<string, unknown> | undefined;
-    if (!d) return false;
-    if (d.active_season || d.current_season) return true;
-    const seasons = d.seasons;
-    if (Array.isArray(seasons)) {
-      return seasons.some((season) => {
-        const s = season as Record<string, unknown>;
-        return s.status === 'active' || s.active === true || !s.season_end;
-      });
-    }
-    return false;
-  }, [detailQ.data]);
-
-
-  const selectedActiveSeasonId = useMemo(() => {
-    const d = detailQ.data as unknown as Record<string, unknown> | undefined;
-    const pickId = (value: unknown): string | null => {
-      if (!value || typeof value !== 'object') return null;
-      const obj = value as Record<string, unknown>;
-      const raw = obj.season_id ?? obj.id;
-      return typeof raw === 'string' && raw.trim() ? raw : null;
-    };
-    const direct = pickId(d?.active_season) ?? pickId(d?.current_season);
-    if (direct) return direct;
-    const seasons = d?.seasons;
-    if (Array.isArray(seasons)) {
-      const active = seasons.find((season) => {
-        const s = season as Record<string, unknown>;
-        return s.status === 'active' || s.active === true || !s.season_end;
-      });
-      return pickId(active);
-    }
-    return null;
-  }, [detailQ.data]);
-
   const mapDataStatus = useMemo(() => {
     if (!fieldId) return { tone: 'warn' as const, label: 'اختر حقلاً', hint: 'لن تُحمّل المؤشرات قبل تحديد حقل.' };
     if (!indicatorActive) return { tone: 'info' as const, label: 'لا طبقة نشطة', hint: 'افتح صورة الحقل الخام أو اختر مؤشراً تفسيرياً.' };
@@ -1530,7 +1494,8 @@ function MapHubCore() {
   const phenologyQ = useFieldPhenology(expertMode ? (fieldId ?? null) : null);
   const stageActionsQ = useFieldStageActions(expertMode ? (fieldId ?? null) : null);
   // سجلّ التتبّع: مواسم الحقل + العمليّات المكتملة (Farmonaut) — تقرير قابل للمشاركة.
-  const seasonsQ = useSeasons(expertMode ? (fieldId ?? undefined) : undefined);
+  // A zone or pivot drawn in either mode is stored under the field's season.
+  const seasonsQ = useSeasons(expertMode || zoneDesigner || pivotDesigner ? (fieldId ?? undefined) : undefined);
   // Strictly the active season: the crop twin reads only this, never a planned/closed one.
   const strictlyActiveSeason = useMemo(
     () => (seasonsQ.data ?? []).find((s) => s.status === 'active') ?? null,
@@ -1554,6 +1519,12 @@ function MapHubCore() {
     : seasonIrrigationMm(fieldId, waterPeriod, waterEfficiencyQ.data);
   // Persisted MPC recommendations require a confirmed active season, not the farm-book fallback.
   const lifecycleMpcSeasonId = selectLifecycleMpcSeason(fieldId, seasonsQ.data, seasonsQ.isError || seasonsQ.isPlaceholderData);
+  // Drawings and the sowing card take the same season: the field's own answer names none.
+  const selectedActiveSeasonId = lifecycleMpcSeasonId;
+  // Only a hint on the delete button: the server refuses a field with an active season by itself.
+  const selectedHasActiveSeason = strictlyActiveSeason?.field_id === fieldId;
+  const seasonLink = selectedActiveSeasonId ? 'known'
+    : seasonsQ.isError || !seasonsQ.data || strictlyActiveSeason ? 'unsure' : 'none';
   // business-2: موسم بعملتين يُعيد 409 بأسمائهما؛ يختار الخبير عملة العرض (لا جمع عبر العملات).
   const [ledgerCurrency, setLedgerCurrency] = useState<{ season: string | null; currency: string | null; currencies: string[] | null }>({ season: null, currency: null, currencies: null });
   const pickedForSeason = ledgerCurrency.season === activeSeasonId;
@@ -2641,7 +2612,7 @@ function MapHubCore() {
                       <span className="text-xs font-semibold" style={{ color: T.muted }}>مناطق الإدارة والوصفات</span>
                       <Pill tone="info">{zonePersisted.filter((f) => !isDrawingPendingSync(f)).length} محفوظة بالخادم</Pill><Pill tone="warn">{zonePersisted.filter(isDrawingPendingSync).length} محلية بانتظار المزامنة</Pill>
                       <Pill tone={activeIndicator ? 'ok' : 'warn'}>{activeIndicator ? `مصدر: ${activeIndicator.toUpperCase()}` : 'بلا طبقة مصدر'}</Pill>
-                      <Pill tone={selectedActiveSeasonId ? 'ok' : 'warn'}>{selectedActiveSeasonId ? 'مربوطة بالموسم' : 'لا موسم نشط'}</Pill>
+                      <Pill tone={selectedActiveSeasonId ? 'ok' : 'warn'}>{{ known: 'مربوطة بالموسم', unsure: 'الموسم غير مؤكَّد', none: 'لا موسم نشط' }[seasonLink]}</Pill>
                       <button
                         type="button" onClick={handleCreateZoneFromField} disabled={!fieldEditAllowed || zoneSyncBusy}
                         data-testid="btn-create-zone-from-field"
@@ -2688,7 +2659,7 @@ function MapHubCore() {
                       <span className="text-xs font-semibold" style={{ color: T.muted }}>مصمّم الريّ المحوريّ</span>
                       <span role="status"><Pill tone="info">{fieldPivotDrafts.length + pivotPersisted.length} تصميم</Pill></span>
                       {pivotDesigner && <span className="text-[11px]" style={{ color: T.faint }}>انقر على الخريطة لاختيار مركز المحوري</span>}
-                      <Pill tone={selectedActiveSeasonId ? 'ok' : 'warn'}>{selectedActiveSeasonId ? 'مربوط بالموسم' : 'لا موسم نشط'}</Pill>
+                      <Pill tone={selectedActiveSeasonId ? 'ok' : 'warn'}>{{ known: 'مربوط بالموسم', unsure: 'الموسم غير مؤكَّد', none: 'لا موسم نشط' }[seasonLink]}</Pill>
                       {fieldPivotDrafts.length > 0 && (
                         <>
                           <button

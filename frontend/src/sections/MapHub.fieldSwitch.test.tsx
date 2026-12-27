@@ -1396,3 +1396,59 @@ it.each(['product', 'provider', 'missing-id', 'absent', 'wrong-day', 'legacy'])(
     expect(screen.queryByTestId('btn-process-date')).toBeNull();
   }
 });
+
+const season = (field: typeof A, id: string, status = 'active') => ({
+  field_id: field.field_id, season_id: id, status, crops: ['wheat'], sowing_date: '2026-11-01',
+});
+
+it.each([
+  ['one active season', [season(A, 'old', 'closed'), season(A, 'now')], 'مربوطة بالموسم', 'now'],
+  ['only a planned one', [season(A, 'later', 'planned')], 'لا موسم نشط', undefined],
+  ['two active seasons', [season(A, 'one'), season(A, 'two')], 'الموسم غير مؤكَّد', undefined],
+  ['a season of another field', [season(B, 'other')], 'الموسم غير مؤكَّد', undefined],
+  ['no answer', null, 'الموسم غير مؤكَّد', undefined],
+])('stores a zone under the field\'s own season: %s', async (_, seasons, label, stored) => {
+  answers[pathOf(A.field_id, 'seasons')] = async () => {
+    if (!seasons) throw new Error('unreachable');
+    return seasons;
+  };
+  const saved = vi.fn(async (_body: unknown) => ({ data: {} }));
+  const post = vi.mocked(kongApi.post).getMockImplementation()!;
+  vi.mocked(kongApi.post).mockImplementation((path, body, ...rest) => (
+    path === '/api/v1/drawing-features' ? saved(body) : post(path, body, ...rest)));
+  await visit();
+  fireEvent.click(screen.getByTestId('btn-zone-designer'));
+  const panel = await screen.findByTestId('zone-designer-panel');
+  await waitFor(() => expect(panel).toHaveTextContent(label));
+  fireEvent.click(screen.getByTestId('btn-create-zone-from-field'));
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  const body = saved.mock.calls[0][0] as { properties: { seasonId?: string } };
+  expect(body.properties.seasonId).toBe(stored);
+});
+
+it('reads the sowing depth of the season the seasons list names, and of no other field', async () => {
+  answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'now')];
+  answers[pathOf(B.field_id, 'seasons')] = async () => [season(B, 'next', 'planned')];
+  const asked: string[] = [];
+  answers[pathOf(A.field_id, 'seasons/now/state')] = async params => {
+    if ((params as { include_sowing_depth?: boolean })?.include_sowing_depth) asked.push('now');
+    throw new Error('no evidence');
+  };
+  // The other expert cards are not under test: they get the refusal they already show.
+  const get = vi.mocked(kongApi.get).getMockImplementation()!;
+  vi.mocked(kongApi.get).mockImplementation(async (path, config) => {
+    const known = path === '/api/v1/fields' || answers[path] || /available-dates$/.test(path)
+      || FIELDS.some(field => path === `/api/v1/fields/${field.field_id}`);
+    if (!known) throw new Error('not in this test');
+    return get(path, config);
+  });
+  localStorage.setItem('sahool:fieldview:mode', 'expert');
+  await visit();
+  const read = () => screen.getByText('قراءة الأدلة الحقلية');
+  await waitFor(() => expect(read()).toBeEnabled());
+  fireEvent.click(read());
+  await waitFor(() => expect(asked).toEqual(['now']));
+  expect(await screen.findByText(/تعذّر قراءة الأدلة الحقلية/)).toBeInTheDocument();
+  await switchTo(B);
+  await waitFor(() => expect(read()).toBeDisabled());
+});
