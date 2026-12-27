@@ -22,7 +22,12 @@ from api.raster_service_client import (
     get_provider_status_sync,
 )
 
-from core.salinity_policy import critical_beside, ece_label, salinity_by_depth
+from core.salinity_policy import (
+    MIN_CONFIDENCE,
+    critical_beside,
+    ece_label,
+    salinity_by_depth,
+)
 
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
@@ -270,7 +275,9 @@ def _lab_ec_readings(layers: list, now: datetime) -> list[dict]:
                 reading = {
                     "value": x["value"],
                     "ece": name == "ec",
-                    "accepted": x.get("accepted") is True,
+                    # A reading its own laboratory record is unsure of waits for a person.
+                    "accepted": x.get("accepted") is True
+                    and _is_number(x.get("confidence"), MIN_CONFIDENCE, 1),
                     "sampled_on": sampled.date() if sampled else None,
                     "sampled_at": x.get("observed_at"),
                     "depth_from_cm": layer.get("depth_from_cm"),

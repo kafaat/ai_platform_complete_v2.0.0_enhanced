@@ -34,6 +34,12 @@ the field had no laboratory EC even when it had one.
 7. **Nothing opens a valve from salinity alone.** Advice under a standing critical ECe changes no
    amount and waits for an expert; a person who asks for irrigation is told and decides. A sensor rule
    on salinity may close a valve and never open one.
+8. **An automatic opening reads the laboratory again.** A sample may be accepted after the advice was
+   authorized: a standing critical ECe refuses the reservation (`SOIL_SALINITY_REVIEW_REQUIRED`) and
+   the opening itself (`soil_salinity_review_required`). A close asks nothing. A result accepted
+   after that last check and before the water flows is not seen.
+9. **A reading its laboratory is unsure of is told and not used**: below a confidence of 0.8, or with
+   none, it is `unverified`, in the profile that field intelligence reads.
 
 ## Alternatives
 

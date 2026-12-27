@@ -7,11 +7,13 @@ import asyncio
 import functools
 import importlib.util
 import itertools
+import math
 import random
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from core.field_intelligence_adapters import soil_signal_from_profile
 from core.salinity_policy import root_zone_ece, salinity_by_depth
 
 TODAY = datetime.now(UTC).date()
@@ -495,6 +497,7 @@ def test_the_newest_analysis_of_a_sample_is_its_value_in_both_stores():
             "unit": "dS/m",
             "source_type": "laboratory",
             "accepted": True,
+            "confidence": 0.98,
             "observed_at": day.isoformat(),
             "analysed_at": at,
             "source_id": "s1",
@@ -505,6 +508,7 @@ def test_the_newest_analysis_of_a_sample_is_its_value_in_both_stores():
         "unit": "dS/m",
         "selected_source": "laboratory",
         "verification_required": False,
+        "confidence": 0.98,
         "observed_at": day.isoformat(),
         "alternatives": [said(12.0, 1), said(2.0, 5)],
     }
@@ -515,3 +519,25 @@ def test_the_newest_analysis_of_a_sample_is_its_value_in_both_stores():
     ec["alternatives"] = [{"observation_id": "x", "value": 2.0, "source_type": "laboratory"}]
     soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [layer]})
     assert soil["ec_dsm"] == 12.0
+
+
+@pytest.mark.parametrize(
+    ("confidence", "trusted"),
+    [(0.8, True), (1.0, True), (1, True)]
+    + [(x, False) for x in (0.7999, 0.2, 0, 1.01, -0.1, None, True, "0.9", math.nan, 10**400)],
+)
+@pytest.mark.parametrize("told", [True, False])
+def test_a_reading_its_laboratory_is_unsure_of_is_told_and_not_used(confidence, trusted, told):
+    """The owner's patch of 2026-12-26 for #2139: a passed profile vouches for no single value."""
+    profile = _profile([_r(9.0), _r(1.0, DEEP)])
+    top = profile["layers"][0]["properties"]["ec"]
+    top["confidence"] = confidence
+    for x in top["alternatives"]:
+        x["confidence"] = confidence
+    if not told:  # composed before the profile named each reading
+        top["alternatives"] = []
+    signal = soil_signal_from_profile(profile)
+    assert signal["current"] is trusted
+    assert signal["ec_dsm"] == (9.0 if trusted else None)
+    assert signal["evidence_status"] == ("complete" if trusted else "unverified")
+    assert (signal["critical_ece"] or {}).get("value") is None  # said by the surface, or not said

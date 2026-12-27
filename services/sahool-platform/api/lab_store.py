@@ -1024,6 +1024,17 @@ async def soil_ece_evidence(
     )
 
 
+SOIL_SALINITY_REVIEW_REQUIRED = "soil_salinity_review_required"
+
+
+async def soil_opening_blocker(conn, *, tenant_id: str, field_id: str) -> str | None:
+    """Why an automatic opening on this field must wait for a person, read from the laboratory's
+    records at that moment: a critical ECe of any depth that nothing later answers. It may have
+    been accepted after the advice was given and authorized. Never asked before a close."""
+    found = await soil_ece_evidence(conn, field_id=field_id, tenant_id=tenant_id)
+    return SOIL_SALINITY_REVIEW_REQUIRED if found["critical_ece"] else None
+
+
 #: Every EC reading of a field, not the newest few: an old critical one of a depth nobody
 #: measured since is still heard.
 _EC_READINGS_MAX = 2000

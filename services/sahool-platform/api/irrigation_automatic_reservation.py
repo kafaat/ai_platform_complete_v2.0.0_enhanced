@@ -922,8 +922,12 @@ async def _hold_water(
     from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
     from api.irrigation_activation_gate import IrrigationActivationNotEnabled
     from api.irrigation_source_binding import aquifer_allocation_blocker
+    from api.lab_store import soil_opening_blocker
 
     fields = await _plan_fields(conn, tenant_id, plan)
+    for field_id in fields:
+        if reason := await soil_opening_blocker(conn, tenant_id=tenant_id, field_id=field_id):
+            raise AutomaticReservationRefused(reason.upper())
     planned_start, planned_end = (
         _instant(plan.get("planned_start")),
         _instant(plan.get("planned_end")),

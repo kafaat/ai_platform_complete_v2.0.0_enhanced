@@ -27,6 +27,7 @@ FARM180_JOURNEY_CERTIFICATION_REQUIRED=1 turns every skip into a failure.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import functools
 import json
@@ -2484,6 +2485,9 @@ async def test_a_queued_opening_waits_for_a_balance_that_can_be_read_and_dies_wi
 
     verdict = await preopen()
     assert (verdict["allowed"], verdict["reason"]) == (True, None), verdict
+    async with _soil_ece(farm, "A", (1, 0, 1), (12, 30, 0)):
+        verdict = await preopen()
+        assert (verdict["allowed"], verdict["reason"]) == (False, "soil_salinity_review_required")
     await _row(farm, "deficit_mm = deficit_mm - 1")
     verdict = await preopen()
     assert (verdict["allowed"], verdict["reason"]) == (
@@ -2537,3 +2541,64 @@ async def test_a_queued_opening_of_a_superseded_proposal_is_not_opened(farm):
     assert await blocked() is None
     await _worker_proposes(farm, policy="another-policy")
     assert await blocked() == "water_ledger_decision_not_current"
+
+
+@contextlib.asynccontextmanager
+async def _soil_ece(farm, key, *readings):
+    """Laboratory ECe of the field, accepted now: (dS/m, top of its 30 cm, days since sampled)."""
+    field = farm.fields[key]
+    for value, top, days in readings:
+        sample = str(uuid.uuid4())
+        await farm.admin.execute(
+            "INSERT INTO lab_samples (sample_id, tenant_id, field_id, kind, sampled_on,"
+            " depth_cm_from, depth_cm_to, latitude, longitude, status, created_by)"
+            " VALUES ($1, $2::uuid, $3, 'soil', $4, $5, $6, 15.4, 44.2, 'approved', 'lab')",
+            sample,
+            farm.tenant,
+            field,
+            _today() - dt.timedelta(days=days),
+            top,
+            top + 30,
+        )
+        await farm.admin.execute(
+            "INSERT INTO soil_lab_results (result_id, tenant_id, sample_id, analyte, value_json,"
+            " unit, method_code, quality_status, observed_at, approved_by, approved_at)"
+            " VALUES ($1, $2::uuid, $3, 'ec_dsm', $4::jsonb, 'dS/m', 'saturated_paste',"
+            " 'approved', now(), 'reviewer', now())",
+            uuid.uuid4(),
+            farm.tenant,
+            sample,
+            json.dumps(value),
+        )
+    try:
+        yield
+    finally:
+        await farm.admin.execute(
+            "DELETE FROM soil_lab_results r USING lab_samples s WHERE s.tenant_id = $1::uuid"
+            " AND r.tenant_id = s.tenant_id AND r.sample_id = s.sample_id AND s.field_id = $2",
+            farm.tenant,
+            field,
+        )
+        await farm.admin.execute(
+            "DELETE FROM lab_samples WHERE tenant_id = $1::uuid AND field_id = $2",
+            farm.tenant,
+            field,
+        )
+
+
+@pytest.mark.parametrize("critical", [(12, 0, 0), (12, 30, 0), (12, 60, 400)])
+async def test_a_critical_soil_reading_accepted_after_the_authorization_stops_the_opening(
+    farm, critical
+):
+    """At any depth, and past its age too: the owner asks for a person. Nothing is held."""
+    await farm.budget(SHARE_M3)
+    _, req = await farm.prepared("A", mm=0.4, opened=dt.datetime.now(UTC))
+    async with _soil_ece(farm, "A", critical):
+        refused = await farm.execute("A", req, expect=409)
+        assert "SOIL_SALINITY_REVIEW_REQUIRED" in json.dumps(refused)
+        assert await farm.held_rows() == 0 and await farm.dispatch() == 0
+    # A later reading of the same depth answers it, and a low one alone never stopped anything.
+    value, top, _ = critical
+    async with _soil_ece(farm, "A", (value, top, 5), (2, top, 1)):
+        await farm.execute("A", req)
+        assert await farm.held_rows() > 0
