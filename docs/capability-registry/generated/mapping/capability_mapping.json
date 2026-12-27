@@ -32,7 +32,7 @@
       "raw": 3806
     },
     "test_dependency_files": 2463,
-    "test_dependency_edges": 8568,
+    "test_dependency_edges": 8573,
     "test_dependency_bounded_files": 1415,
     "test_dependency_unresolved_relations": 31
   },
@@ -65306,37 +65306,62 @@
         {
           "source": "services/edge-inference/main.py",
           "kind": "loader",
-          "line": 72
+          "line": 73
         },
         {
           "source": "services/edge-inference/main.py",
           "kind": "source_read",
-          "line": 72
+          "line": 73
         },
         {
           "source": "services/edge-inference/models/__init__.py",
           "kind": "import",
-          "line": 63
+          "line": 64
+        },
+        {
+          "source": "services/edge-inference/models/errors.py",
+          "kind": "import",
+          "line": 824
+        },
+        {
+          "source": "services/edge-inference/models/image_decode.py",
+          "kind": "import",
+          "line": 778
         },
         {
           "source": "services/edge-inference/models/model_bundle.py",
           "kind": "import",
-          "line": 63
+          "line": 64
         },
         {
           "source": "services/edge-inference/models/pest_detector.py",
           "kind": "import",
-          "line": 297
+          "line": 311
         },
         {
           "source": "services/edge-inference/models/yield_estimator.py",
           "kind": "import",
-          "line": 305
+          "line": 319
+        },
+        {
+          "source": "services/sahool-platform/api/edge_models.py",
+          "kind": "source_read",
+          "line": 739
+        },
+        {
+          "source": "shared/security/__init__.py",
+          "kind": "import",
+          "line": 857
+        },
+        {
+          "source": "shared/security/scout_photo.py",
+          "kind": "import",
+          "line": 857
         },
         {
           "source": "shared/security/tenant_assertion_headers.py",
           "kind": "import",
-          "line": 30
+          "line": 31
         }
       ],
       "unresolved": []

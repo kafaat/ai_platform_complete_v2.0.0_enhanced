@@ -208,7 +208,7 @@
     },
     {
       "kind": "app",
-      "line": 50,
+      "line": 57,
       "module": "services.edge-inference.main",
       "node_id": "services.edge-inference.main:app",
       "route_count": 7,
@@ -2539,7 +2539,7 @@
     },
     {
       "kind": "app",
-      "line": 694,
+      "line": 710,
       "module": "services.video-processor.main",
       "node_id": "services.video-processor.main:app",
       "route_count": 0,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "d7f4464c3d20c2e01cf524bb402f1b9276ff2e0fb158da435969348145ee80c1",
+  "inventory_sha256": "fffefbac847968f3a9217007ff3e7066fce5944f7c45cca05e6e768d8265e002",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {

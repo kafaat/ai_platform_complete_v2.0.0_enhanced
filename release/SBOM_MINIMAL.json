@@ -14215,7 +14215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4a5d4cb9d6fddacf71f6fac29c439d4cdb3b168f1b75636e60380d47c70d0c32"
+          "content": "ee50f9064b68b2a9c32e7b22ae647d73b7eac5fc9679cc392c9fa5bfd2b82f4a"
         }
       ],
       "name": "mobile/sahool_app/lib/core/network/api_exception.dart",
@@ -17385,7 +17385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "14f3f3e1163a20b9d440da1062b8bea91a75fd6b679ef45504966f80ebc0b36e"
+          "content": "21d31f8f64aee1f19a6392c3ed0990f595248ecbc31708d6804f9d338b10adaf"
         }
       ],
       "name": "mobile/sahool_app/lib/features/scouting/data/scouting_models.dart",
@@ -17425,7 +17425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a37d9e6c28040531a6de6ad4d0545c6464532ff7da7d3e07e8fed35413934443"
+          "content": "ffda197200efb838c44e0926e78fbddb3ece996854fd6e0bc4f0641df6c3d7e0"
         }
       ],
       "name": "mobile/sahool_app/lib/features/scouting/presentation/pest_detect_cubit.dart",
@@ -17435,7 +17435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e5d72458d1a59837c44cd4129e8f0e11bfc46b46aa901ddd58f6111aa77d9417"
+          "content": "6fe62a0ad011bbf425054da3fe5211baf77b6258dbfb899c2df269be8bd2aea4"
         }
       ],
       "name": "mobile/sahool_app/lib/features/scouting/presentation/pest_detect_screen.dart",
@@ -19945,7 +19945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f75552f1938d2c88d6e8472e09f6add9373a36587d51c0dfb3aef97d9a8e7690"
+          "content": "3757a07599c73f488bf3c5fa0b4ccde39b940d37ad99b56c6524f83a5d5f1eb6"
         }
       ],
       "name": "mobile/sahool_app/test/features/scouting/pest_detect_test.dart",
@@ -23135,7 +23135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d6cde62ad7bc65edac3d2439558a856e12ba741a937e3790c102b917c092e7e"
+          "content": "2cbb306edbcafbe461558e28a2c3dad97e1384936ce2b2ce942a038825a72572"
         }
       ],
       "name": "services/edge-inference/MODEL_PROVISIONING.md",
@@ -23165,7 +23165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "827d752d95044d081ee34c98943648d5baea581099950b9ca445d938d25251bf"
+          "content": "5e20567323fe95a2dcdef8623a5fff42c1bcde940acc65b0f7417a4f68402635"
         }
       ],
       "name": "services/edge-inference/main.py",
@@ -23175,7 +23175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3fbef2f459be32e70921d13292d4cfe5e80aab6dd5d2334b34fcfe098942739e"
+          "content": "1c422d0be45949722397d00374f3272cf6fee2186f26abf3a6c07ecea1355a9e"
         }
       ],
       "name": "services/edge-inference/model_artifact_gate.py",
@@ -23195,7 +23195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "653e6d4fce065f2df74137429d53c775e587170cd84934170ce0eaca346373dc"
+          "content": "cca54f6f03e947c7e4a5e64fa87c59db43141e5cf4f4aa48ddb343c38dba9620"
         }
       ],
       "name": "services/edge-inference/models/errors.py",
@@ -23205,7 +23205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "126359f1e28204fbf1c1cbddc68940ebbed0e28a322e05d21c0797f0b0118418"
+          "content": "0a35142a007be7c0a9e7fded2438b436ad6f04c21fab1588a313e2a52b0e09f0"
         }
       ],
       "name": "services/edge-inference/models/image_decode.py",
@@ -23225,7 +23225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ab785c6b0b5e2988164398702c4b89b9ae54ee24a9f2e35c3c171f130a5a05f6"
+          "content": "1ecdbba2aeb8ca2c45f9fa5a471eb92b0b4e63e0ed893f65b560239f15af9000"
         }
       ],
       "name": "services/edge-inference/models/pest_detector.py",
@@ -23235,7 +23235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1a459e464ca93d2f32c4b244d68a8e50b9b1d09d842ae309ce43e652cf7cc590"
+          "content": "20bf924f0bd2e7bcba4b4f0fd7315010016a00800bc8cbf497f0ff5e5cb77319"
         }
       ],
       "name": "services/edge-inference/models/yield_estimator.py",
@@ -23355,7 +23355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a27dbec120095fc1a28d43564784d17e2ad498f161dc6c9d2fd07b5b42f82988"
+          "content": "670b544eaeed8ce34135b6d922945e842e2fa8037fe49be2001f64e10396acb8"
         }
       ],
       "name": "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
@@ -23365,7 +23365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a16a36283f083139e0ff209e790da3946149e0ec387725dedf5246dcf4de2ed4"
+          "content": "dea34015c9fcef6c493097961feb657243ef2c1cefe1ec2a32c4944b01d397cf"
         }
       ],
       "name": "services/edge-inference/tests/test_onnx_batch_contract.py",
@@ -45695,7 +45695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ab9b1dfebad9b82627a25ed521bdfaddc10a0f2d641062adcebed8c4c5183de9"
+          "content": "c3b27dc4b9f91718484875b12d2aa7b583535c750db38c9a31c8271de13d1eb1"
         }
       ],
       "name": "services/video-processor/main.py",
