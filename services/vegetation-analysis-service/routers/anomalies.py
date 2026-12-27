@@ -170,13 +170,24 @@ def _resumable_reservation(record: dict[str, Any]) -> bool:
     )
 
 
+# What the owner of the task reads from an evaluation: how urgent, until when, and why.
+_VISIT_TERMS = ("severity", "verification_deadline", "reason_codes")
+
+
 async def _reserve_and_dispatch(
-    anomaly_ref: str, record: dict[str, Any], expected_version: int, tenant_id: str
+    anomaly_ref: str,
+    record: dict[str, Any],
+    expected_version: int,
+    tenant_id: str,
+    evaluation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Reserve the verification, dispatch the field task, then attach it.
 
     The reservation is taken against ``expected_version`` atomically in the anomaly store
     before the task exists, so a concurrent resolve can no longer strand a pending task.
+
+    ``evaluation`` is the one that asked for the visit. The anomaly keeps the evaluation it was
+    first detected with, which may be milder, so the task takes its terms from the reservation.
     """
     key = _verification_key(anomaly_ref)
     replay = _reservation_replay(record, expected_version, key)
@@ -191,12 +202,17 @@ async def _reserve_and_dispatch(
             expected_version=expected_version,
             idempotency_key=key,
             tenant_id=tenant_id,
+            evaluation=evaluation,
         )
         owns_reservation = True
+    asked_by = reserved["payload"]["verification_reservation"].get("evaluation") or {}
     try:
         task_ref = (
             await _bridge.create_scouting_task(
-                anomaly=reserved["payload"],
+                anomaly={
+                    **reserved["payload"],
+                    **{term: asked_by[term] for term in _VISIT_TERMS if term in asked_by},
+                },
                 tenant_id=tenant_id,
                 idempotency_key=key,
             )
@@ -263,11 +279,10 @@ async def _baselines(field_id: str, request: DetectRequest, token: str) -> list[
         raise
     except Exception as exc:
         raise HTTPException(424, "canonical observation timeline unavailable") from exc
-    from baseline_engine import build_baselines
+    from baseline_engine import GrowthStageConflict, build_baselines
 
-    return [
-        item.to_dict()
-        for item in build_baselines(
+    try:
+        comparisons = build_baselines(
             field_id=field_id,
             indicator=request.indicator,
             entries=list(timeline.get("entries") or []),
@@ -277,7 +292,9 @@ async def _baselines(field_id: str, request: DetectRequest, token: str) -> list[
             max_gap_days=request.max_gap_days,
             as_of=datetime.now(UTC),
         )
-    ]
+    except GrowthStageConflict as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return [item.to_dict() for item in comparisons]
 
 
 @router.post("/v1/fields/{field_id}/signal-anomalies/detect")
@@ -337,7 +354,11 @@ async def detect_signal_anomalies(
             try:
                 record = {
                     **await _reserve_and_dispatch(
-                        record["anomaly_ref"], record, record["aggregate_version"], tenant_id
+                        record["anomaly_ref"],
+                        record,
+                        record["aggregate_version"],
+                        tenant_id,
+                        signal.to_dict(),
                     ),
                     "current_evaluation": record["current_evaluation"],
                 }

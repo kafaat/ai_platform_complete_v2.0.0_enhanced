@@ -58,7 +58,7 @@ const IND_META: Record<string, { color: string; icon: string; desc: string }> = 
   msavi:    { color:'#ea580c', icon:'🏜', desc:'تصحيح تربة ذاتي' },
   savi:     { color:'#f59e0b', icon:'🏜', desc:'تصحيح التربة' },
   gndvi:    { color:'#22c55e', icon:'🌱', desc:'NDVI أخضر' },
-  ndwi:     { color:'#3b82f6', icon:'💧', desc:'محتوى المياه' },
+  ndwi:     { color:'#3b82f6', icon:'💧', desc:'الماء السطحيّ' },
   ndmi:     { color:'#0ea5e9', icon:'💦', desc:'محتوى الرطوبة' },
   msi:      { color:'#0891b2', icon:'🌡', desc:'الإجهاد المائي (SWIR/NIR)' },
   salinity: { color:'#b45309', icon:'🧂', desc:'مؤشّر الملوحة' },
