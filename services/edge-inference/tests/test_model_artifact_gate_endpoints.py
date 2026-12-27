@@ -235,7 +235,11 @@ def test_yield_without_a_model_interval_publishes_none_and_the_limitation(monkey
     payload = response.json()
     assert payload["estimated_yield_kg_ha"] == 2500.0
     assert payload["confidence_interval"] is None
-    assert payload["limitations"] == ["yield_uncertainty_not_calibrated"]
+    assert payload["limitations"] == [
+        "plant_count_not_measured",
+        "yield_uncertainty_not_calibrated",
+    ]
+    assert payload["plant_count_estimate"] is None  # the 12 is the picture's contrast, no count
 
 
 def _queued(tmp_path) -> list[Path]:

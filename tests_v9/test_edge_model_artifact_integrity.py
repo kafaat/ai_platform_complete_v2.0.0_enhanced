@@ -259,7 +259,8 @@ def test_a_model_without_an_interval_publishes_none_and_a_named_limitation(gate)
     )
     assert shaped["estimated_yield_kg_ha"] == 3210.46
     assert shaped["confidence_interval"] is None
-    assert shaped["limitations"] == ["yield_uncertainty_not_calibrated"]
+    assert shaped["limitations"] == ["plant_count_not_measured", "yield_uncertainty_not_calibrated"]
+    assert shaped["plant_count_estimate"] is None  # the 40 is the picture's contrast, no count
 
 
 def test_a_model_supplied_interval_passes_through_unchanged(gate):
@@ -267,7 +268,7 @@ def test_a_model_supplied_interval_passes_through_unchanged(gate):
         {"yield_kg_ha": 3000, "confidence_interval": {"lower": 2500.004, "upper": 3400}}
     )
     assert shaped["confidence_interval"] == {"lower": 2500.0, "upper": 3400.0}
-    assert shaped["limitations"] == []
+    assert shaped["limitations"] == ["plant_count_not_measured"]
     assert shaped["biomass_proxy"] is None and shaped["plant_count_estimate"] is None
 
 

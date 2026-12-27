@@ -1145,11 +1145,11 @@ vegetation-analysis-service,services/vegetation-analysis-service/routers/analysi
 vegetation-analysis-service,services/vegetation-analysis-service/routers/analysis.py,159,GET,/v1/all_fields,all_fields,versioned
 vegetation-analysis-service,services/vegetation-analysis-service/routers/analysis.py,227,GET,/v1/indicators/registry,indicators_registry,versioned
 vegetation-analysis-service,services/vegetation-analysis-service/routers/analysis.py,234,GET,/v1/indicators/registry/{name},indicator_registry_item,versioned
-vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,284,POST,/v1/fields/{field_id}/signal-anomalies/detect,detect_signal_anomalies,versioned
-vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,375,GET,/v1/fields/{field_id}/signal-anomalies,list_signal_anomalies,versioned
-vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,389,POST,/v1/anomalies/{anomaly_ref:path}/transition,transition_anomaly,versioned
-vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,413,POST,/v1/anomalies/{anomaly_ref:path}/verification-requests,request_ground_verification,versioned
-vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,438,POST,/v1/anomalies/{anomaly_ref:path}/verification-results,accept_verification_result,versioned
+vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,301,POST,/v1/fields/{field_id}/signal-anomalies/detect,detect_signal_anomalies,versioned
+vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,396,GET,/v1/fields/{field_id}/signal-anomalies,list_signal_anomalies,versioned
+vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,410,POST,/v1/anomalies/{anomaly_ref:path}/transition,transition_anomaly,versioned
+vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,434,POST,/v1/anomalies/{anomaly_ref:path}/verification-requests,request_ground_verification,versioned
+vegetation-analysis-service,services/vegetation-analysis-service/routers/anomalies.py,459,POST,/v1/anomalies/{anomaly_ref:path}/verification-results,accept_verification_result,versioned
 vegetation-analysis-service,services/vegetation-analysis-service/routers/baselines.py,35,POST,/v1/fields/{field_id}/baseline-comparisons,baseline_comparisons,versioned
 vegetation-analysis-service,services/vegetation-analysis-service/routers/diagnoses.py,31,POST,/v1/anomalies/{anomaly_ref:path}/diagnoses,generate_diagnosis,versioned
 vegetation-analysis-service,services/vegetation-analysis-service/routers/diagnoses.py,55,POST,/v1/anomalies/{anomaly_ref:path}/decision-referrals,refer_to_decision,versioned

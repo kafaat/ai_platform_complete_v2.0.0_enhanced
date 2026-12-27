@@ -31,11 +31,17 @@ from shared.observation_time import (  # noqa: F401 — canonical_observed_at م
 
 # إصدارات (المراجعة الثانية: القرارات historical-sensitive — replay/audit)
 SCHEMA_VERSION = "1.0"
-FUSION_STRATEGY_VERSION = "1.0"
+FUSION_STRATEGY_VERSION = "1.1"  # 1.1: vigour from the canopy indices alone
 # Minimum share of the field polygon a remote-sensing value must cover to enter the fusion
 # (same 0.60 as raster-service /v1/indices and core.eo_stage_mismatch).
 MIN_FIELD_COVERAGE = 0.60
-# Signals taken from an image of the field: the only ones that rule applies to.
+# The optical indices whose mean is the crop's vigour: each rises with green canopy, on one scale.
+# NDWI (green − NIR) falls with it (about −0.8 over a dense crop), and NDSI is read as salinity,
+# where more is worse: averaged in, they called a dense crop stressed and let salt raise vigour.
+VIGOR_INDICES = ("ndvi", "ndre")
+# Told as an indication under its own name; decides neither the vigour nor the status.
+_INDICATION_SIGNALS = frozenset({"bsi", "si", "ndsi", "ndwi"})
+# Signals taken from an image of the field: the only ones MIN_FIELD_COVERAGE applies to.
 _IMAGE_SIGNALS = frozenset({"ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi", "sar"})
 
 # عتبات حلّ التعارض من المصدر الموحّد core.thresholds (SAL-SOIL-*؛ نفس القيم 8/4 dS/m).
@@ -215,7 +221,7 @@ class CanonicalFieldState:
             farm_id=d.get("farm_id"),
             generated_at=d["generated_at"],
             schema_version=d.get("schema_version", SCHEMA_VERSION),
-            fusion_strategy_version=d.get("fusion_strategy_version", FUSION_STRATEGY_VERSION),
+            fusion_strategy_version=d.get("fusion_strategy_version", "1.0"),  # before 1.1
             operational_truths=d.get("operational_truths", {}),
             confidence=d.get("confidence", "none"),
             confidence_reason=d.get("confidence_reason", ""),
@@ -323,7 +329,7 @@ def compose_field_state(
     prov: list = []
 
     # ── ١. صحّة نباتيّة من المؤشّرات الطيفيّة + الرادار (يعيد استخدام fuse_health) ──
-    spectral = [s for s in signals if s.source in ("ndvi", "ndre", "ndsi", "ndwi")]
+    spectral = [s for s in signals if s.source in VIGOR_INDICES]
     # رادار: RVI (مؤشّر الغطاء الراداري، مُطبَّع [0,1] — قابل للدمج مع البصري، عكس
     # الـbackscatter الخام بـdB). family="sar" ⇒ fuse_health يرفع وزنه عند السحب،
     # فيُكمل مقاومة الغيوم (البصري ينخفض، الرادار يرتفع).
@@ -371,7 +377,7 @@ def compose_field_state(
         except Exception as e:  # noqa: BLE001 — صدق: لو فشل، نُعلن لا نخترع
             state.contradictions.append(f"fuse_health تعذّر: {e}")
     else:
-        state.missing_signals.append("spectral_indices (ndvi/ndre/ndsi)")
+        state.missing_signals.append("spectral_indices (ndvi/ndre)")
 
     # ── ١-ب. مؤشّرات مشتقّة: LAI (من NDVI) + BSI/SI (قرائن، لا أدلّة) ──
     ndvi_sig = by_source.get("ndvi")
@@ -386,10 +392,12 @@ def compose_field_state(
                 prov.append({"source": "ndvi_lai", "contributes_to": "lai"})
         except Exception as e:  # noqa: BLE001
             state.contradictions.append(f"estimate_lai تعذّر: {e}")
-    # BSI (تربة عارية) وSI (ملوحة طيفي): قرائن توجّه لعيّنة، لا تحكم.
+    # BSI (تربة عارية) وSI/NDSI (ملوحة طيفي) وNDWI (ماء): قرائن توجّه لعيّنة، لا تحكم.
     for ind, key, note in (
         ("bsi", "bare_soil_index", "تربة عارية — قرينة غطاء"),
         ("si", "spectral_salinity", "ملوحة طيفيّة — قرينة لا حكم"),
+        ("ndsi", "swir_salinity_index", "ملوحة طيفيّة (SWIR) — قرينة لا حكم ولا حيويّة"),
+        ("ndwi", "water_index", "مؤشّر الماء (NDWI) — قرينة لا حيويّة"),
     ):
         sig = by_source.get(ind)
         if sig:
@@ -517,15 +525,22 @@ def compose_field_state(
     stale = [
         s.source for s in received if (_signal_age_days(s.observed_at or s.forecast_at) or 0) > 14
     ]
-    if stale:
+    # An indication governs nothing here, so its age takes nothing from what does. The age itself
+    # is still told below.
+    governing = {s.source for s in signals} - _METADATA_SIGNALS - _INDICATION_SIGNALS
+    if set(stale) - (_INDICATION_SIGNALS if governing else frozenset()):
         _downgrade = {"high": "medium", "medium": "low", "low": "low", "none": "none"}
         state.confidence = _downgrade.get(state.confidence, state.confidence)
         state.confidence_reason += " | خُفِّضت الثقة لقدم بيانات (>14 يوماً)"
+        aged_ar = "بيانات أقدم من 14 يوماً — الثقة مخفّضة"
+    else:
+        aged_ar = "قرينة أقدم من 14 يوماً — لا تحكم الحالة فلا تخفض ثقتها"
+    if stale:
         state.contradictions.append(
             {
                 "type": "stale_observation",
                 "sources": stale,
-                "reason_ar": "بيانات أقدم من 14 يوماً — الثقة مخفّضة",
+                "reason_ar": aged_ar,
             }
         )
 

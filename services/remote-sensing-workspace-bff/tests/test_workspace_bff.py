@@ -119,6 +119,40 @@ def test_overview_counts_use_real_upstream_keys(monkeypatch):
     assert body["partial"] is False
 
 
+@pytest.mark.parametrize(
+    ("silent", "unknown"),
+    [
+        ("observation-timeline", "observation_count"),
+        ("signal-anomalies", "open_anomaly_count"),
+        ("/v1/decisions", "decision_count"),
+    ],
+)
+@pytest.mark.parametrize("answer", [None, {}, {"entries": None, "anomalies": None}])
+def test_a_source_that_did_not_answer_has_no_count_of_zero(monkeypatch, silent, unknown, answer):
+    """The field screen showed "0 open anomalies" while the anomaly service was down."""
+
+    async def fake_get(client, url, headers, params=None):
+        if url.endswith(silent):
+            if answer is None:
+                raise RuntimeError("upstream_503")
+            return answer
+        return {"entries": [], "anomalies": [], "decisions": []}
+
+    monkeypatch.setattr(mod, "_get", fake_get)
+    response = client.get(
+        "/v1/fields/fld_a/remote-sensing-workspace",
+        params={"season_id": "s1", "include": "overview"},
+        headers={"Authorization": "Bearer x", "X-Tenant-Id": "t"},
+    )
+    assert response.status_code == 200, response.text
+    overview = response.json()["sections"]["overview"]
+    counts = ("observation_count", "open_anomaly_count", "decision_count")
+    assert {name: overview[name] for name in counts} == {
+        name: None if name == unknown else 0 for name in counts
+    }
+    assert response.json()["partial"] is (answer is None)
+
+
 def test_malformed_identifiers_rejected():
     # season_id with URL metacharacters must fail the identifier regex (400),
     # never reach an upstream URL.

@@ -374,7 +374,6 @@ def soil_adapter(req) -> dict | None:
 
 _INDICES = ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi")
 _RADAR = ("rvi", "sar")  # radar sees through cloud
-_FUSED_OPTICAL = ("ndvi", "ndre", "ndsi", "ndwi")  # what ``fuse_health`` weighs against it
 _LOWEST = dict.fromkeys(("ndvi", "ndre", "ndsi", "ndwi", "bsi"), -1.0) | {"rvi": 0.0}
 
 
@@ -446,11 +445,11 @@ def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
     Nor must one that the state refuses for showing too little of the field.
     Only where no optical image is fused does a recent one say how cloudy it is.
     """
-    from core.agronomic_state_engine import MIN_FIELD_COVERAGE
+    from core.agronomic_state_engine import MIN_FIELD_COVERAGE, VIGOR_INDICES
 
     fused = [
         k
-        for k in _FUSED_OPTICAL
+        for k in VIGOR_INDICES  # what ``fuse_health`` weighs against the radar
         if seen.get(k, {}).get("current") is True
         and seen[k]["field_coverage"] >= MIN_FIELD_COVERAGE
     ]

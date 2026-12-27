@@ -71,6 +71,14 @@ def test_state_roundtrip_and_cli(tmp_path, monkeypatch):
     # CLI check يعود 0 لنبضة طازجة، و1 لعامل مجهول (لا نبضة).
     assert hb.main(["check", "--worker", "phase-runtime-outbox", "--max-age", "3600"]) == 0
     assert hb.main(["check", "--worker", "does-not-exist", "--max-age", "10"]) == 1
+    # انقطاعُ الوسيط ⇒ صحّيّ (إعادةُ الحاوية لا تنفع) لكنّه ظاهرٌ بسببه، ولا يُحدِّث آخرَ نجاح.
+    success = state.last_success_at
+    state.mark_outage("7 events held: nats_connect_failed")
+    ok, reason = hb.evaluate_heartbeat(state.to_dict(), state.last_poll_at, 60)
+    assert ok and "state=waiting" in reason and "7 events held" in reason
+    assert (state.last_success_at, state.failed_total) == (success, 1)
+    state.mark_poll(1)
+    assert "events held" not in hb.evaluate_heartbeat(state.to_dict(), state.last_poll_at, 60)[1]
     # خطأ يُسجَّل حالة failed ⇒ غير صحّيّ حتى لو طازجاً.
     state.mark_error("kaboom")
     state.write()

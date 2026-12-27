@@ -2,9 +2,23 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
+from datetime import date
 
 from shared.contracts.remote_sensing.admission import finite_decimal
+
+_ISO_WEEK = re.compile(r"(\d{4})-?W(\d{2})", re.ASCII)
+
+
+def _week(value) -> str:
+    """``2026W48`` and ``2026-W48`` are one week, with one budget of visits."""
+    match = _ISO_WEEK.fullmatch(value) if isinstance(value, str) else None
+    try:
+        date.fromisocalendar(int(match[1]), int(match[2]), 1)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("week_must_be_an_iso_week") from exc
+    return f"{match[1]}-W{match[2]}"
 
 
 def evaluate_scouting(*, field_weeks: list[dict], training_fields: set[str], k: int) -> dict:
@@ -20,7 +34,8 @@ def evaluate_scouting(*, field_weeks: list[dict], training_fields: set[str], k: 
     groups = defaultdict(list)
     positives = labeled = eligible = 0
     for row in field_weeks:
-        key = (row["field_id"], row["week"])
+        week = _week(row["week"])
+        key = (row["field_id"], week)
         if key in seen or row["field_id"] in training_fields:
             raise ValueError("duplicate_or_training_field_in_holdout")
         seen.add(key)
@@ -36,7 +51,7 @@ def evaluate_scouting(*, field_weeks: list[dict], training_fields: set[str], k: 
         if score is None:
             raise ValueError("eligible_row_requires_finite_ranking_score")
         eligible += 1
-        groups[row["week"]].append((score, row["field_id"], label))
+        groups[week].append((score, row["field_id"], label))
     selected = []
     for rows in groups.values():
         # Do not rank using the outcome label or remove unlabeled rows before top-K.
