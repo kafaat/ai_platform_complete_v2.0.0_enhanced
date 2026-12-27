@@ -45,6 +45,7 @@ import socket  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
+import types  # noqa: E402
 import uuid  # noqa: E402
 from pathlib import Path  # noqa: E402
 from urllib.parse import urlsplit  # noqa: E402
@@ -2111,6 +2112,22 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
             await poll("unset", "", times=6)
             broker.stop()
             await poll("down", url, times=6)
+            # Holding the events is worth nothing if the outage ends the loop or reads as a
+            # good poll in the heartbeat.
+            beats: list = []
+
+            async def two_polls(_seconds):
+                beat = (tmp_path / "phase-runtime-outbox.json").read_text(encoding="utf-8")
+                beats.append(json.loads(beat))
+                if len(beats) == 2:
+                    raise asyncio.CancelledError
+
+            with monkeypatch.context() as loop:
+                loop.setenv("WORKER_HEARTBEAT_DIR", str(tmp_path))
+                loop.setenv("JOBS_DATABASE_URL", ADMIN_DSN)
+                loop.setattr(workers, "asyncio", types.SimpleNamespace(sleep=two_polls))
+                with pytest.raises(asyncio.CancelledError):
+                    await workers.loop_worker("outbox")
             # On a port of its own: the stack's clients keep trying the broker's.
             async with await asyncio.start_server(_silent_after_connect, "127.0.0.1", 0) as silent:
                 await poll("silent", f"nats://127.0.0.1:{silent.sockets[0].getsockname()[1]}")
@@ -2140,6 +2157,8 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
                 "DELETE FROM runtime_event_outbox WHERE tenant_id = $1::uuid", tenant
             )
 
+    assert [(b["current_state"], b["last_success_at"]) for b in beats] == [("waiting", None)] * 2
+    assert beats[1]["last_error"].startswith("6 events held: nats_connect_failed"), beats
     held = [("pending", 0, True)] * 6
     for name, reason in (
         ("refused", "authorization violation"),
@@ -2148,10 +2167,13 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
         ("silent", "timeout"),
     ):
         answers, rows, seconds = seen[name]
-        # Logged in, the client refuses the first event by itself (over the limit) if its turn
+        # Logged in, the client refuses the two events over the limit by itself if their turn
         # comes before the outage is seen: a claimed batch has no order.
-        if name == "silent" and rows[0] == ("failed", 1, True):
-            rows = held[:1] + rows[1:]
+        if name == "silent":
+            rows = [
+                held[n] if n in (0, too_large) and row == ("failed", 1, True) else row
+                for n, row in enumerate(rows)
+            ]
         assert rows == held, name
         for answer in answers:
             assert str(answer).startswith("6 events held: "), (name, answer)
@@ -2163,5 +2185,59 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
         [7],
         ["failed"] * 3 + ["published"] * 3 + ["failed"],
     )
-    assert [attempts for _, attempts, _ in rows[1:]] == [1] * 6
+    assert [attempts for n, (_, attempts, _) in enumerate(rows) if n not in (0, too_large)] == (
+        [1] * 5
+    )
     assert (sorted(stored), kept) == (sorted(events[3:]), 3)
+
+
+async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkeypatch, caplog):
+    """A refused plugin event has no attempt limit. A batch of them, the oldest, was claimed on
+    every poll and no later event was ever tried. An outage refuses none, and is waited for once."""
+    _platform_path()
+    from api import phase_runtime_workers as workers
+
+    broker = _Broker(tmp_path, repo_permissions=True)
+    tenant, batch = str(uuid.uuid4()), 3
+    seen: dict = {}
+    async with _Stack(broker) as stack:
+        for number in range(batch + 2):
+            await stack.admin.execute(
+                "INSERT INTO marketplace_plugin_runtime_events (tenant_id, app_id,"
+                " installation_id, execution_id, event_id, event_type, created_at) VALUES"
+                " ($1::uuid, 'a', 'i', 'e', $2, $3, now() + make_interval(secs => $4))",
+                tenant,
+                f"evt_{uuid.uuid4().hex}",
+                "plugin.not_allowed" if number < batch else "field.updated",
+                float(number),
+            )
+
+        async def poll(name: str, url: str) -> None:
+            monkeypatch.setenv("NATS_URL", url)
+            started = time.monotonic()
+            await workers.run_plugin_once(stack.pool, batch_size=batch)
+            rows = await stack.admin.fetch(
+                "SELECT status FROM marketplace_plugin_runtime_events"
+                " WHERE tenant_id = $1::uuid ORDER BY created_at",
+                tenant,
+            )
+            seen[name] = [row["status"] for row in rows], time.monotonic() - started
+
+        login = "nats://sahool-plugin-runtime-worker:" + broker.env["NATS_PLUGIN_WORKER_PASSWORD"]
+        try:
+            async with await asyncio.start_server(_silent_after_connect, "127.0.0.1", 0) as silent:
+                port = silent.sockets[0].getsockname()[1]
+                await poll("silent", f"nats://127.0.0.1:{port}")
+            await poll("first", f"{login}@127.0.0.1:{broker.port}")
+            await poll("second", f"{login}@127.0.0.1:{broker.port}")
+        finally:
+            await stack.admin.execute(
+                "DELETE FROM marketplace_plugin_runtime_events WHERE tenant_id = $1::uuid", tenant
+            )
+
+    assert seen["silent"][0] == ["pending"] * (batch + 2)
+    assert seen["silent"][1] < 9, "one wait per poll (5 s), not one per event"
+    assert seen["first"][0] == ["failed"] * batch + ["pending"] * 2
+    assert seen["second"][0] == ["failed"] * batch + ["published"] * 2
+    refusals = [r.getMessage() for r in caplog.records if "plugin event" in r.getMessage()]
+    assert len(refusals) == batch + 1 and all("nats_refused_event" in r for r in refusals)

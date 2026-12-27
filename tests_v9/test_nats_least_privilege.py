@@ -580,7 +580,9 @@ async def _publish_through_worker(
     return sent[0]
 
 
-async def _publish_on(monkeypatch, subject="sahool.events.a", *, before=None, during=None):
+async def _publish_on(
+    monkeypatch, subject="sahool.events.a", *, before=None, during=None, drop=False
+):
     """``_publish_nats`` on a client that already knows ``before`` and is told ``during``."""
     import nats
 
@@ -595,7 +597,7 @@ async def _publish_on(monkeypatch, subject="sahool.events.a", *, before=None, du
             self.last_error = during or self.last_error
 
         async def flush(self, timeout=None):
-            if during is not None and "drop" in str(during):
+            if drop:
                 raise nats.errors.ConnectionClosedError
 
         async def close(self):
@@ -642,8 +644,40 @@ async def test_an_error_from_before_the_connection_is_not_the_events(monkeypatch
 async def test_what_the_server_says_of_itself_is_not_the_events_fault(monkeypatch, words):
     from nats.errors import ConnectionClosedError, Error
 
-    _, exc = await _publish_on(monkeypatch, during=Error(f"nats: '{words}' drop"))
+    _, exc = await _publish_on(monkeypatch, during=Error(f"nats: '{words}'"), drop=True)
     assert isinstance(exc, ConnectionClosedError)
+
+
+@pytest.mark.unit
+async def test_a_dropped_connection_is_a_refusal_only_when_the_server_named_one(monkeypatch):
+    from nats.errors import ConnectionClosedError, Error
+
+    refusal = Error("nats: 'Maximum Payload Violation'")
+    _, exc = await _publish_on(monkeypatch, during=refusal, drop=True)
+    assert isinstance(exc, RuntimeError) and str(exc).startswith("nats_refused_event")
+    _, exc = await _publish_on(monkeypatch, before=refusal, drop=True)
+    assert isinstance(exc, ConnectionClosedError), "an old error says nothing about this event"
+
+
+@pytest.mark.unit
+async def test_no_message_repeats_the_brokers_password(monkeypatch):
+    """The worker writes them to its log and its heartbeat. A URL parser repeats what it read."""
+    import nats
+
+    workers = _platform_import("api.phase_runtime_workers")
+
+    async def connect(*_a, **_k):
+        raise ValueError("Port could not be cast to integer value as 'hunter2'")
+
+    monkeypatch.setenv("NATS_URL", "nats://worker:hunter2")
+    monkeypatch.setattr(nats, "connect", connect)
+    with pytest.raises(ConnectionError) as refused:
+        await workers._publish_nats("sahool.events.a", {})
+    assert str(refused.value) == "nats_connect_failed: ValueError"
+    assert workers._failure_words(ValueError("hunter2")) == "ValueError"
+    assert workers._failure_words(ValueError("nats_subject_invalid: 'a b'")) == (
+        "ValueError: nats_subject_invalid: 'a b'"
+    )
 
 
 @pytest.mark.unit

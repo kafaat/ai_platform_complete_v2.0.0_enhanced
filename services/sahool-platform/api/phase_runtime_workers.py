@@ -203,6 +203,12 @@ def _refused_by_server(error: BaseException | None) -> bool:
     return type(error).__name__ == "Error" and not any(w in words for w in _BROKER_STATE_ERRORS)
 
 
+def _failure_words(error: Exception) -> str:
+    """For the log: only our own words and the server's are quoted, others can hold a secret."""
+    said = f": {error}"[:200] if str(error).startswith("nats_") else ""
+    return f"{type(error).__name__}{said}"
+
+
 async def _publish_nats(
     subject: str, payload: Json, *, msg_id: str | None = None, one_try: bool = False
 ) -> None:
@@ -318,15 +324,13 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     )
                     assignments = "status=$1, attempts=attempts+1"
                     params = (next_status,)
-                    # The row keeps no reason. Only our own words and the server's are quoted.
-                    said = f": {exc}"[:200] if str(exc).startswith("nats_") else ""
+                    # The row keeps no reason.
                     logging.getLogger(__name__).error(
-                        "runtime event %s: %s after attempt %s (%s%s)",
+                        "runtime event %s: %s after attempt %s (%s)",
                         row["event_id"],
                         next_status,
                         int(row["attempts"] or 0) + 1,
-                        type(exc).__name__,
-                        said,
+                        _failure_words(exc),
                     )
             # TX-2: إنهاءٌ بـCAS — إن انتهت إجارتُنا فالصفُّ لغيرنا ولا نكتب فوقه.
             async with conn.transaction():
@@ -401,6 +405,9 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 table="marketplace_plugin_runtime_events",
                 columns=RUNTIME_EVENT_ENVELOPE_COLUMNS["plugin"],
                 where="status IN ('pending','failed')",
+                # A refused event is tried without end: only after those not refused yet, or a
+                # batch of refused ones holds every later event.
+                order_by="status = 'failed', created_at",
                 batch_size=batch_size,
             )
 
@@ -418,7 +425,11 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 assignments = "status='published'"
             except Exception as exc:  # noqa: BLE001 - every failed event is tried again
                 outage = exc if broker_unavailable(exc) else None
-                assignments = "status='failed'"
+                assignments = "status=status" if outage else "status='failed'"
+                if outage is None:
+                    logging.getLogger(__name__).error(
+                        "plugin event %s: failed (%s)", row["event_id"], _failure_words(exc)
+                    )
             async with conn.transaction():
                 await _set_tenant(conn, row["tenant_id"])
                 await finalize_claim(
