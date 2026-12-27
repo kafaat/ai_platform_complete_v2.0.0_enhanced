@@ -15628,6 +15628,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_unit_suite_parts.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_uwrp_learning_scripts_candidate.py",
     "kind": "tests"
   },
