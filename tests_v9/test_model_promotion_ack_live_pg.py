@@ -32,6 +32,7 @@ import os
 import subprocess
 import sys
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit, urlunsplit
@@ -554,6 +555,48 @@ def test_a_held_rollback_does_not_undo_a_newer_promotion(monkeypatch, migrated_d
                     live.tenant,
                 )
             assert dict(map(tuple, rows)) == {"r-old": "skipped", "r-new": "queued"}
+
+    _run(body())
+
+
+@pytest.mark.parametrize("newer", ["switched off", "blocked", "same moment", "another alias"])
+def test_a_rollback_is_skipped_only_for_a_newer_promotion_that_goes_out(
+    monkeypatch, migrated_db, newer
+):
+    """With promotions switched off in an incident, a rollback is what is still wanted."""
+
+    async def body():
+        async with Live(monkeypatch, migrated_db) as live:
+            monkeypatch.setenv(
+                "MODEL_SERVING_ENABLED", "false" if newer == "switched off" else "true"
+            )
+            monkeypatch.setenv("MODEL_SERVING_ROLLBACK_ENABLED", "true")
+            monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
+            await live.persist(_promotion("p-new", target="m-c"), model_id="m-c")
+            async with live.owner.acquire() as conn:
+                if newer == "blocked":
+                    await conn.execute(
+                        "UPDATE model_promotion_history_runtime SET status = 'blocked'"
+                        " WHERE tenant_id = $1",
+                        live.tenant,
+                    )
+                await conn.execute(
+                    "INSERT INTO model_rollback_history_runtime (tenant_id, rollback_id,"
+                    " alias, from_model_id, to_model_id, reason, created_at)"
+                    " SELECT $1, 'r', $2, 'm-b', 'm-a', 'x', created_at - $3::interval"
+                    " FROM model_promotion_history_runtime WHERE tenant_id = $1",
+                    live.tenant,
+                    _ALIAS + ("-other" if newer == "another alias" else ""),
+                    timedelta(minutes=0 if newer == "same moment" else 1),
+                )
+            await live.workers.run_model_registry_once(live.owner)
+            assert "r" in [p.get("rollback_id") for _, p in live.published]
+            async with live.owner.acquire() as conn:
+                status = await conn.fetchval(
+                    "SELECT status FROM model_rollback_history_runtime WHERE tenant_id = $1",
+                    live.tenant,
+                )
+            assert status == "queued"
 
     _run(body())
 

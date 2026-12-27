@@ -654,14 +654,16 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
             status, overtaken_by = "blocked", None
             if action["action"] == "request_serving_rollback":
                 # Held by an outage while a later promotion was recorded: sent now, it would undo
-                # that promotion. The alias names the newest one.
+                # that promotion. The alias names the newest one, sent or not: one that is blocked,
+                # as all are with promotions switched off, never reaches serving and undoes nothing.
                 async with conn.transaction():
                     await _set_tenant(conn, row["tenant_id"])
                     overtaken_by = await conn.fetchval(
                         "SELECT p.promotion_id FROM model_serving_aliases_runtime a"
                         " JOIN model_promotion_history_runtime p"
                         " ON p.tenant_id = a.tenant_id AND p.promotion_id = a.promotion_id"
-                        " WHERE a.tenant_id = $1 AND a.alias = $2 AND p.created_at > $3",
+                        " WHERE a.tenant_id = $1 AND a.alias = $2 AND p.created_at > $3"
+                        " AND p.status IN ('pending','requested')",
                         row["tenant_id"],
                         row["alias"],
                         row["created_at"],
