@@ -188,6 +188,10 @@ class ApiException implements Exception {
   /// غيرها يعرض `detail` الخادم إن وُجد.
   static String messageForStatus(int? code, Object? detail) {
     if (code == 503) {
+      // سببٌ مُسمًّى من الخدمة نفسها ليس عطلَ قاعدة البيانات.
+      if (detail is Map) {
+        return _messageIn(detail) ?? 'الخدمة غير متاحة حاليّاً.';
+      }
       return 'الخدمة غير متاحة حاليّاً (قاعدة البيانات معطّلة على الخادم).';
     }
     if (code == 403) return 'لا تملك صلاحيّة الوصول إلى هذا القسم.';
@@ -209,6 +213,10 @@ class ApiException implements Exception {
   static String? _detailText(Object? detail) {
     if (detail == null) return null;
     if (detail is String) return detail.isEmpty ? null : detail;
+    if (detail is Map) {
+      final message = _messageIn(detail);
+      if (message != null) return message;
+    }
     if (detail is List) {
       final msgs = detail
           .map((e) => e is Map && e['msg'] != null ? e['msg'].toString() : null)
@@ -217,6 +225,12 @@ class ApiException implements Exception {
       if (msgs.isNotEmpty) return msgs.join('\n');
     }
     return detail.toString();
+  }
+
+  /// الرسالة العربيّة التي كتبتها الخدمة داخل `detail`، إن وُجدت.
+  static String? _messageIn(Map<dynamic, dynamic> detail) {
+    final message = detail['message_ar'];
+    return message is String && message.trim().isNotEmpty ? message : null;
   }
 
   @override

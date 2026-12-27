@@ -410,6 +410,17 @@ async def async_capture(source: str | int) -> np.ndarray | None:
 # ══════════════════════════════════════════════════════════════
 # Edge Inference Call
 # ══════════════════════════════════════════════════════════════
+def _edge_refusal(resp: httpx.Response) -> str:
+    """The edge's own reason (a picture of one colour, no approved model), else its status."""
+    try:
+        reason = resp.json()["detail"]["reason"]
+    except (ValueError, KeyError, TypeError):
+        reason = None
+    if isinstance(reason, str) and reason:
+        return reason
+    return f"edge_inference_http_{resp.status_code}"
+
+
 async def run_inference(frame: np.ndarray, cfg: StreamConfig) -> dict:
     """Send frame to edge-inference service, tagged with the stream's own field/crop."""
     import cv2
@@ -444,7 +455,7 @@ async def run_inference(frame: np.ndarray, cfg: StreamConfig) -> dict:
                 files=files,
                 headers=headers,
             )
-            if resp.status_code in (401, 403, 503):
+            if resp.status_code in (401, 403):
                 # فشل مصادقة/تفويض الخدمة — لا نبتلعه بصمت كنجاح
                 logger.warning(
                     "Edge inference auth failed: status=%s body=%s",
@@ -452,7 +463,11 @@ async def run_inference(frame: np.ndarray, cfg: StreamConfig) -> dict:
                     resp.text[:200],
                 )
                 return {"error": f"auth_failed:{resp.status_code}"}
-            resp.raise_for_status()
+            if resp.status_code != 200:
+                reason = _edge_refusal(resp)
+                level = logging.WARNING if resp.status_code >= 500 else logging.INFO
+                logger.log(level, "Edge inference gave no result: %s", reason)
+                return {"error": reason}
             return resp.json()
     except Exception as e:
         logger.warning("Inference call failed: %s", type(e).__name__)
@@ -584,7 +599,8 @@ def _alertable_detections(result: dict) -> list:
     return [
         d
         for d in result.get("detections", [])
-        if d.get("crop_scope") != "out_of_scope" and float(d.get("confidence", 0) or 0) > 0.8
+        # Above 1 is not a degree: an older edge may still send it, the platform refuses it.
+        if d.get("crop_scope") != "out_of_scope" and 0.8 < float(d.get("confidence", 0) or 0) <= 1
     ]
 
 

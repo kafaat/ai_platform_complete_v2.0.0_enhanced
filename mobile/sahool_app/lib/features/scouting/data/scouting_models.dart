@@ -243,6 +243,7 @@ class PestDetection {
     this.arabicName,
     this.confidence,
     this.severity,
+    this.cropScope,
   });
   final String className;
   final String? arabicName;
@@ -250,6 +251,12 @@ class PestDetection {
   /// 0..1 كما يردّها الخادم؛ null ⇒ «غير مقيس».
   final double? confidence;
   final String? severity;
+
+  /// `in_scope` أو `out_of_scope` أو `unknown` كما تردّه الحافّة.
+  final String? cropScope;
+
+  /// آفةٌ لا تصيب محصول الحقل المسجَّل: تُعرض ولا تُقترح.
+  bool get outOfCrop => cropScope == 'out_of_scope';
 
   String get labelAr =>
       (arabicName == null || arabicName!.isEmpty) ? className : arabicName!;
@@ -283,9 +290,21 @@ class PestDetectResult {
     this.syncStatus,
     this.syncRejection,
     this.inferenceMs,
+    this.abstained = false,
   });
 
   final List<PestDetection> detections;
+
+  /// امتنع النموذج: رأى صنفاً لا يسمّي آفة (خلفيّة، سليم، غير معروف).
+  final bool abstained;
+
+  /// أقوى كشفٍ يمكن أن يصيب محصول الحقل؛ null ⇒ لا شيء يُقترح.
+  PestDetection? get leading {
+    for (final d in detections) {
+      if (!d.outOfCrop) return d;
+    }
+    return null;
+  }
   final String? alertAr;
   final String? modelVersion;
   final String? syncStatus;
@@ -343,6 +362,7 @@ class PestDetectResult {
           arabicName: d['arabic_name']?.toString(),
           confidence: (d['confidence'] as num?)?.toDouble(),
           severity: d['severity']?.toString(),
+          cropScope: d['crop_scope']?.toString(),
         ),
       );
     }
@@ -356,6 +376,7 @@ class PestDetectResult {
           ? EdgeSyncRejection.fromJson(j['sync_rejection'] as Map)
           : null,
       inferenceMs: (j['inference_time_ms'] as num?)?.toDouble(),
+      abstained: j['abstained'] == true,
     );
   }
 }
