@@ -4315,29 +4315,6 @@
     ]
   },
   {
-    "path": "services/raster-service/change_detection.py",
-    "kind": "backend",
-    "candidates": [
-      {
-        "capability_id": "SAT-007",
-        "score": 11,
-        "signals": [
-          "path:Change detection",
-          "content:Change detection",
-          "dedup:Change detection=change detection"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
-        ]
-      }
-    ]
-  },
-  {
     "path": "services/raster-service/cloud_native_catalog.py",
     "kind": "backend",
     "candidates": [
@@ -4749,6 +4726,30 @@
         "signals": [
           "content:cloud mask",
           "content:scl"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_geo01_coverage.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-001",
+        "score": 15,
+        "signals": [
+          "content:cdse",
+          "content:sentinel",
+          "content:stac"
+        ]
+      },
+      {
+        "capability_id": "SAT-005",
+        "score": 12,
+        "signals": [
+          "content:aoi cloud",
+          "content:cloud mask",
+          "content:scene cloud"
         ]
       }
     ]

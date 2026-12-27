@@ -22550,6 +22550,7 @@
         "services/sahool-platform/api/routers/reports.py",
         "services/sahool-platform/api/routers/season_workspace.py",
         "services/sahool-platform/api/routers/seasons.py",
+        "services/sahool-platform/api/routers/service_proxy.py",
         "services/sahool-platform/api/routers/simple_farm_book.py",
         "services/sahool-platform/api/routers/water_twin.py",
         "services/sahool-platform/api/routers/yield_analysis.py",
@@ -23015,6 +23016,7 @@
         "services/sahool-platform/api/seed_and_practices.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p4_measurements.py",
+        "services/soil-service/seed_placement.py",
         "services/soil-service/soil_store.py",
         "services/soil-service/test_p4_owner_measurement_pg.py",
         "services/soil-service/test_soil_p5_history.py"
@@ -23056,6 +23058,7 @@
         "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p1_store.py",
         "services/soil-service/p4_measurements.py",
+        "services/soil-service/seed_placement.py",
         "services/soil-service/soil_store.py",
         "services/soil-service/test_soil_p1_spatial_ingest.py"
       ],

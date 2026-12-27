@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 4949,
+      "line": 4975,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -955,7 +955,7 @@
     },
     {
       "kind": "router",
-      "line": 27,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.decision",
       "node_id": "services.sahool-platform.api.routers.decision:router",
       "route_count": 2,
@@ -973,7 +973,7 @@
     },
     {
       "kind": "router",
-      "line": 58,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.decision_dispatch",
       "node_id": "services.sahool-platform.api.routers.decision_dispatch:router",
       "route_count": 8,
@@ -1351,7 +1351,7 @@
     },
     {
       "kind": "router",
-      "line": 60,
+      "line": 62,
       "module": "services.sahool-platform.api.routers.gis_cloud_native",
       "node_id": "services.sahool-platform.api.routers.gis_cloud_native:router",
       "route_count": 31,
@@ -1495,7 +1495,7 @@
     },
     {
       "kind": "router",
-      "line": 99,
+      "line": 100,
       "module": "services.sahool-platform.api.routers.irrigation_recommendation",
       "node_id": "services.sahool-platform.api.routers.irrigation_recommendation:router",
       "route_count": 2,
@@ -1765,7 +1765,7 @@
     },
     {
       "kind": "router",
-      "line": 30,
+      "line": 31,
       "module": "services.sahool-platform.api.routers.productivity",
       "node_id": "services.sahool-platform.api.routers.productivity:router",
       "route_count": 3,
@@ -1954,7 +1954,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.service_proxy",
       "node_id": "services.sahool-platform.api.routers.service_proxy:router",
       "route_count": 4,
@@ -2287,7 +2287,7 @@
     },
     {
       "kind": "router",
-      "line": 11,
+      "line": 12,
       "module": "services.soil-service.routers.canonical",
       "node_id": "services.soil-service.routers.canonical:router",
       "route_count": 7,
@@ -2574,7 +2574,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 105,
+  "include_edge_count": 108,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -3270,12 +3270,39 @@
       "target": null
     },
     {
+      "expression": "module.router",
+      "line": 164,
+      "module": "services/sahool-platform/tests/test_salinity_told_honestly.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_salinity_told_honestly:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "service_proxy.router",
       "line": 28,
       "module": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
       "prefix": null,
       "resolved": false,
       "source": "services.sahool-platform.tests.test_soil_proxy_authorization:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "seed.router",
+      "line": 14,
+      "module": "services/sahool-platform/tests/test_sowing_depth_route.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_sowing_depth_route:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "gis.router",
+      "line": 151,
+      "module": "services/sahool-platform/tests/test_sowing_depth_route.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_sowing_depth_route:<dynamic-source>",
       "target": null
     },
     {
@@ -3522,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "a3048b7420e7ab76d48e4bd39bb5a266ea7432fd26c0592b5661195fec746fcd",
+  "inventory_sha256": "086b6e7be049dd0cbfa6f4047d857af5433f805584464347ccb74098bfd33034",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4258,7 +4285,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 27,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.decision",
       "node_id": "services.sahool-platform.api.routers.decision:router",
       "route_count": 2,
@@ -4278,7 +4305,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 58,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.decision_dispatch",
       "node_id": "services.sahool-platform.api.routers.decision_dispatch:router",
       "route_count": 8,
@@ -4698,7 +4725,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 60,
+      "line": 62,
       "module": "services.sahool-platform.api.routers.gis_cloud_native",
       "node_id": "services.sahool-platform.api.routers.gis_cloud_native:router",
       "route_count": 31,
@@ -4858,7 +4885,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 99,
+      "line": 100,
       "module": "services.sahool-platform.api.routers.irrigation_recommendation",
       "node_id": "services.sahool-platform.api.routers.irrigation_recommendation:router",
       "route_count": 2,
@@ -5158,7 +5185,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 30,
+      "line": 31,
       "module": "services.sahool-platform.api.routers.productivity",
       "node_id": "services.sahool-platform.api.routers.productivity:router",
       "route_count": 3,
@@ -5368,7 +5395,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.service_proxy",
       "node_id": "services.sahool-platform.api.routers.service_proxy:router",
       "route_count": 4,
@@ -5668,7 +5695,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 11,
+      "line": 12,
       "module": "services.soil-service.routers.canonical",
       "node_id": "services.soil-service.routers.canonical:router",
       "route_count": 7,
@@ -5943,7 +5970,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 94,
+  "unresolved_include_count": 97,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6499,11 +6526,35 @@
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_salinity_told_honestly.py",
+      "line": 164,
+      "module": "services.sahool-platform.tests.test_salinity_told_honestly",
+      "source": null,
+      "target_expression": "module.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
       "line": 28,
       "module": "services.sahool-platform.tests.test_soil_proxy_authorization",
       "source": null,
       "target_expression": "service_proxy.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_sowing_depth_route.py",
+      "line": 14,
+      "module": "services.sahool-platform.tests.test_sowing_depth_route",
+      "source": null,
+      "target_expression": "seed.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_sowing_depth_route.py",
+      "line": 151,
+      "module": "services.sahool-platform.tests.test_sowing_depth_route",
+      "source": null,
+      "target_expression": "gis.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
