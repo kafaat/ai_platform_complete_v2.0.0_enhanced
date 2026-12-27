@@ -50,6 +50,9 @@ def kmeans_1d(values: list[float], k: int, *, iters: int = 25) -> list[float]:
     k = max(1, min(k, len(set(vals)) or 1))
     # Seed centroids at evenly-spaced quantiles of the sorted data.
     centroids = [vals[min(len(vals) - 1, (2 * i + 1) * len(vals) // (2 * k))] for i in range(k)]
+    if len(set(centroids)) < k:  # one value fills the middle of the field: seed on distinct ones
+        distinct = sorted(set(vals))
+        centroids = [distinct[(2 * i + 1) * len(distinct) // (2 * k)] for i in range(k)]
     for _ in range(iters):
         buckets: list[list[float]] = [[] for _ in range(k)]
         for v in vals:
@@ -82,14 +85,15 @@ def kmeans_nd(vectors: list[list[float]], k: int, *, iters: int = 25) -> list[li
     البذر عند كوانتايلات البُعد الأوّل (NDVI المعياريّ) المرتّبة — يُبقي NDVI مُوجِّهاً
     للترتيب فيبقى تصنيف low→high ذا معنى بعد العنقدة. تعادل المسافة يُحسَم بأصغر فهرس
     (``min`` حتميّ) فالنتيجة تتكرّر في CI. المراكز الفارغة تُبقي موضعها السابق.
+    والمتّجهات تُرتَّب بكلّ أبعادها أوّلاً: ترتيبُ تخزين الخلايا في الملفّ لا يدخل النتيجة.
     """
     if not vectors:
         return []
     dim = len(vectors[0])
     k = max(1, min(k, len(vectors)))
-    order = sorted(range(len(vectors)), key=lambda i: vectors[i][0])
+    vectors = sorted(vectors)
     centroids = [
-        list(vectors[order[min(len(order) - 1, (2 * j + 1) * len(order) // (2 * k))]])
+        list(vectors[min(len(vectors) - 1, (2 * j + 1) * len(vectors) // (2 * k))])
         for j in range(k)
     ]
     for _ in range(iters):
@@ -182,9 +186,10 @@ def _multiindex_rank_labels(
     used = [j for j in range(len(centroids)) if members_ndvi[j]]
     if len(used) < 2:
         return None
-    used.sort(key=lambda j: sum(members_ndvi[j]) / len(members_ndvi[j]))
+    mean = {j: math.fsum(members_ndvi[j]) / len(members_ndvi[j]) for j in used}
+    used.sort(key=mean.__getitem__)
     rank_of = {j: rank for rank, j in enumerate(used)}
-    centroids_ndvi = [sum(members_ndvi[j]) / len(members_ndvi[j]) for j in used]
+    centroids_ndvi = [mean[j] for j in used]
 
     labels: list[list[int | None]] = [[None] * cols for _ in range(rows)]
     for (r, c), j in zip(positions, assign, strict=True):
@@ -235,16 +240,24 @@ def smooth_label_grid(
     return cur
 
 
-def cluster_separability(values: list[float], centroids: list[float]) -> float:
-    """Between-cluster / total variance in [0,1] — higher = cleaner clusters."""
-    vals = [v for v in values if isinstance(v, (int, float))]
-    if len(vals) < 2 or len(centroids) < 2:
+def cluster_separability(groups: list[list[float]]) -> float:
+    """Share of the NDVI variance that lies between the zones, in [0,1].
+
+    ``groups`` holds the NDVI of the cells each zone really has. Assigning every cell to its
+    nearest NDVI centroid instead would describe a map nobody is shown: clustering on several
+    layers, and smoothing, both move cells away from that assignment.
+    """
+    values = [v for group in groups for v in group]
+    if len(values) < 2 or len(groups) < 2:
         return 0.0
-    mean = sum(vals) / len(vals)
-    total = sum((v - mean) ** 2 for v in vals)
+    mean = math.fsum(values) / len(values)
+    total = math.fsum((v - mean) ** 2 for v in values)
     if total <= 0:
         return 0.0
-    within = sum((v - centroids[_nearest(v, centroids)]) ** 2 for v in vals)
+    within = 0.0
+    for group in groups:
+        centre = math.fsum(group) / len(group)
+        within += math.fsum((v - centre) ** 2 for v in group)
     return round(max(0.0, min(1.0, 1.0 - within / total)), 3)
 
 
@@ -257,6 +270,105 @@ def _class_for_rank(rank: int, k: int) -> str:
     if rank == k - 1:
         return "high"
     return "medium"
+
+
+# The owner's floor for the share of a field an image must show (raster-service
+# ``MIN_FIELD_VALID_RATIO``, platform ``MIN_FIELD_COVERAGE``).
+MIN_FIELD_SHARE = 0.60
+
+
+def _layers_sharing_the_field(
+    grid: NdviGrid, aux: dict[str, NdviGrid]
+) -> tuple[dict[str, NdviGrid], dict[str, str]]:
+    """Layers that, taken together, still leave enough of the NDVI cells to classify.
+
+    Only cells every layer observed are clustered, so one patchy layer can empty the map while
+    the grid's outline still covers the whole field. Such a layer is left out, and said so.
+    """
+    cells = {
+        (r, c)
+        for r, row in enumerate(grid)
+        for c, v in enumerate(row)
+        if _finite_number(v) and -1 <= v <= 1
+    }
+    floor = MIN_FIELD_SHARE * len(cells)
+    kept: dict[str, NdviGrid] = {}
+    left_out: dict[str, str] = {}
+    for name, layer in aux.items():
+        shared = {(r, c) for r, c in cells if _finite_number(layer[r][c])}
+        if len(shared) < floor:
+            left_out[name] = "too_few_cells_shared_with_ndvi"
+            continue
+        kept[name], cells = layer, shared
+    return kept, left_out
+
+
+def _ndvi_rank_labels(grid: NdviGrid, flat: list[float], k: int) -> list[list[int | None]] | None:
+    centroids = kmeans_1d(flat, k)
+    if len(centroids) < 2:
+        return None
+    return [
+        [_nearest(float(v), centroids) if _finite_number(v) and -1 <= v <= 1 else None for v in row]
+        for row in grid
+    ]
+
+
+def _members(labels: list[list[int | None]], grid: NdviGrid) -> dict[int, list[float]]:
+    found: dict[int, list[float]] = {}
+    for r, row in enumerate(labels):
+        for c, rank in enumerate(row):
+            if rank is not None:
+                found.setdefault(rank, []).append(float(grid[r][c]))
+    return found
+
+
+def _smoothed(labels: list[list[int | None]]) -> list[list[int | None]]:
+    """The majority filter, without letting it erase a whole class (a strip one cell wide)."""
+    out = smooth_label_grid(labels)
+    left = {rank for row in out for rank in row if rank is not None}
+    return [
+        [old if old is not None and old not in left else new for old, new in zip(a, b, strict=True)]
+        for a, b in zip(labels, out, strict=True)
+    ]
+
+
+def _ranked_map(
+    labels: list[list[int | None]] | None, grid: NdviGrid, smooth: bool
+) -> dict[str, Any] | None:
+    """The map to publish, or ``None`` when NDVI does not order its classes.
+
+    "Low" and "high" are read off the NDVI mean of the cells each class ends up with. Two
+    classes whose published means are equal have no order: which one is "low" would follow the
+    order the cells are stored in, and move when the file is rotated.
+    """
+    if labels is None:
+        return None
+    for smoothing in (True, False) if smooth else (False,):
+        final = _smoothed(labels) if smoothing else labels
+        members = _members(final, grid)
+        ranks = sorted(members)
+        means = [math.fsum(members[rank]) / len(members[rank]) for rank in ranks]
+        shown = [round(m, 3) for m in means]
+        if len(ranks) < 2 or any(a >= b for a, b in zip(shown, shown[1:], strict=False)):
+            continue
+        moved = [
+            (old, new)
+            for a, b in zip(labels, final, strict=True)
+            for old, new in zip(a, b, strict=True)
+            if old != new
+        ]
+        return {
+            "labels": final,
+            "ranks": ranks,
+            "means": means,
+            "groups": [members[rank] for rank in ranks],
+            "smoothed": smoothing,
+            "smoothing": {
+                "cells_moved": len(moved),
+                "low_cells_moved_to_another_class": sum(old == ranks[0] for old, _new in moved),
+            },
+        }
+    return None
 
 
 def zones_from_ndvi_grid(
@@ -280,8 +392,11 @@ def zones_from_ndvi_grid(
     NDVI stays the master (defines validity + class score). Any misaligned aux grid is
     dropped (fail-safe → NDVI-only). Empty/None ⇒ identical to the pure NDVI path.
 
-    Returns None when the grid is empty/degenerate so the caller can fall back to the
-    deterministic strip zoning.
+    A layer that shares too few cells, or layers whose classes NDVI cannot order, are left out
+    and named in ``layers_left_out``. Fewer classes than ``k`` are returned when NDVI does not
+    tell ``k`` apart. Centroids, scores and separability describe the final, smoothed map.
+
+    Returns None when the grid is empty/degenerate or NDVI separates no two classes.
     """
     from .field_boundary_backends import mask_to_polygons
 
@@ -302,44 +417,34 @@ def zones_from_ndvi_grid(
             return None
         k = recommendation["recommended_k"]
 
-    aligned = _aligned_aux(rows, cols, aux_grids)
+    aligned, left_out = _layers_sharing_the_field(grid, _aligned_aux(rows, cols, aux_grids))
     feature_names = ["ndvi"]
-    labels: list[list[int | None]]
-    centroids_ndvi: list[float]
-
-    multi = _multiindex_rank_labels(grid, aligned, rows, cols, k) if aligned else None
-    if multi is not None:
-        labels, centroids_ndvi, feature_names = multi
-        k_eff = len(centroids_ndvi)
-    else:
-        centroids = kmeans_1d(flat, k)
-        if len(centroids) < 2:
-            return None
-        k_eff = len(centroids)
-        centroids_ndvi = list(centroids)
-        # Per-cell class label grid (None where invalid).
-        labels = [
-            [
-                _nearest(float(grid[r][c]), centroids)
-                if _finite_number(grid[r][c]) and -1 <= grid[r][c] <= 1
-                else None
-                for c in range(cols)
-            ]
-            for r in range(rows)
-        ]
-
-    if smooth:
-        labels = smooth_label_grid(labels)
+    ranked = None
+    if aligned:
+        multi = _multiindex_rank_labels(grid, aligned, rows, cols, k)
+        ranked = _ranked_map(multi[0], grid, smooth) if multi else None
+        if ranked:
+            feature_names = multi[2]
+        else:
+            left_out.update(dict.fromkeys(aligned, "classes_not_ordered_by_ndvi"))
+    classes = k
+    while ranked is None and classes >= 2:
+        ranked = _ranked_map(_ndvi_rank_labels(grid, flat, classes), grid, smooth)
+        classes -= 1
+    if ranked is None:
+        return None
+    labels, centroids_ndvi = ranked["labels"], ranked["means"]
+    k_eff = len(ranked["ranks"])
 
     zones: list[dict[str, Any]] = []
     class_counts: dict[str, int] = {}
-    for rank in range(k_eff):
+    for position, rank in enumerate(ranked["ranks"]):
         mask = [[1 if labels[r][c] == rank else 0 for c in range(cols)] for r in range(rows)]
         polys = mask_to_polygons(mask, bbox, min_area_px=1, exact=True)
         if not polys:
             continue
-        cls = _class_for_rank(rank, k_eff)
-        score = round((centroids_ndvi[rank] + 1.0) / 2.0, 3)  # NDVI [-1,1] → [0,1]
+        cls = _class_for_rank(position, k_eff)
+        score = round((centroids_ndvi[position] + 1.0) / 2.0, 3)  # NDVI [-1,1] → [0,1]
         for p in polys:
             class_counts[cls] = class_counts.get(cls, 0) + 1
             zones.append(
@@ -347,7 +452,7 @@ def zones_from_ndvi_grid(
                     "zone_id": f"pz-{cls}-{class_counts[cls]}",
                     "productivity_class": cls,
                     "score": score,
-                    "ndvi_centroid": round(centroids_ndvi[rank], 3),
+                    "ndvi_centroid": round(centroids_ndvi[position], 3),
                     "geometry": {"type": p["type"], "coordinates": p["coordinates"]},
                     "pixel_area": p["pixel_area"],
                 }
@@ -357,10 +462,12 @@ def zones_from_ndvi_grid(
     result: dict[str, Any] = {
         "zones": zones,
         "k_effective": k_eff,
-        "cluster_separability": cluster_separability(flat, centroids_ndvi),
+        "cluster_separability": cluster_separability(ranked["groups"]),
         "ndvi_centroids": [round(c, 3) for c in centroids_ndvi],
-        "spatially_smoothed": smooth,
+        "spatially_smoothed": ranked["smoothed"],
+        "smoothing": ranked["smoothing"],
         "feature_names": feature_names,
+        "layers_left_out": left_out,
     }
     if recommendation is not None:
         result["zone_count_recommendation"] = recommendation

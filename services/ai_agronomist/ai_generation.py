@@ -759,7 +759,7 @@ def _compact_tool_result(item: dict[str, Any]) -> dict[str, Any]:
 
 def _outbound_tool_result(item: dict[str, Any], redact: bool) -> dict[str, Any]:
     """The compact tool result as it may leave for the provider (redacted when required)."""
-    compact = _compact_tool_result(item)
+    compact = _compact_tool_result(tool_governance.for_model(item))
     return redact_structured_for_external(compact) if redact else compact
 
 

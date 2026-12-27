@@ -111,7 +111,7 @@ _PARAM_DESCRIPTIONS: dict[str, str] = {
     "crop_hint": "Optional crop name to help interpret visual patterns; never required.",
     "boundary": "GeoJSON Polygon/MultiPolygon boundary to constrain the analysis.",
     "zone_count": "Requested number of productivity zones; use 3 unless evidence supports another value.",
-    "basis": "Evidence basis such as multi_index, ndvi_stability, soil, yield, weather, or hybrid.",
+    "basis": "Image layers to divide the field by: multi_index (NDVI with the other layers available) or ndvi alone. Zones are not made from soil, weather or yield.",
     "zones": "Productivity zone proposal objects from generate_productivity_zones.",
     "lab_panel": "Soil test panel: fertility, salinity, micronutrients, irrigation_suitability, or comprehensive.",
     "samples_per_zone": "Target number of samples per productivity zone.",
@@ -193,14 +193,7 @@ def _param_schema(params: dict[str, str]) -> dict[str, Any]:
         if name == "source":
             props[name]["enum"] = ["truecolor", "ndvi", "multi_index"]
         if name == "basis":
-            props[name]["enum"] = [
-                "multi_index",
-                "ndvi_stability",
-                "soil",
-                "yield",
-                "weather",
-                "hybrid",
-            ]
+            props[name]["enum"] = ["multi_index", "ndvi"]
         if name == "lab_panel":
             props[name]["enum"] = [
                 "fertility",

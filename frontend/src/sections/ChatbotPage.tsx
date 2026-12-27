@@ -400,7 +400,9 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                     return zoneData ? (
                       <ProductivityZonesPanel zones={zones} basis={String(zoneData?.basis ?? 'multi_index')}
                         method={String(zoneData?.method ?? '')} status={String(zoneData?.status ?? '')}
-                        reasonCodes={Array.isArray(zoneData?.reason_codes) ? zoneData.reason_codes.map(String) : []} />
+                        reasonCodes={Array.isArray(zoneData?.reason_codes) ? zoneData.reason_codes.map(String) : []}
+                        classifiedShare={typeof zoneData?.classified_field_share === 'number' ? zoneData.classified_field_share : null}
+                        limitations={Array.isArray(zoneData?.limitations) ? zoneData.limitations.map(String) : []} />
                     ) : null;
                   })()}
                   {(() => {
@@ -408,7 +410,8 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                     const plan = (samplingData?.soil_sampling_plan ?? samplingData?.plan ?? null) as never;
                     const samplePoints = (samplingData?.sample_points ?? []) as never[];
                     return samplePoints.length ? (
-                      <SoilSamplingPlannerPanel plan={plan} samplePoints={samplePoints} fieldId={typeof samplingData?.field_id === "string" ? samplingData.field_id : undefined} />
+                      <SoilSamplingPlannerPanel plan={plan} samplePoints={samplePoints} fieldId={typeof samplingData?.field_id === "string" ? samplingData.field_id : undefined}
+                        zonesWithoutPoints={Array.isArray(samplingData?.zones_without_points) ? samplingData.zones_without_points.map(String) : []} />
                     ) : null;
                   })()}
                   {(() => {

@@ -14,14 +14,17 @@ from typing import Any
 
 try:
     from .field_boundary_ai import area_ha_for_bbox, bbox_polygon, normalize_bbox
-    from .productivity_zones import bbox_from_polygon
+    from .productivity_zones import _timeline_strength, bbox_from_polygon
 except ImportError:  # direct spec import used by legacy unit guards
     from services.ai_agronomist.field_boundary_ai import (  # type: ignore
         area_ha_for_bbox,
         bbox_polygon,
         normalize_bbox,
     )
-    from services.ai_agronomist.productivity_zones import bbox_from_polygon  # type: ignore
+    from services.ai_agronomist.productivity_zones import (  # type: ignore
+        _timeline_strength,
+        bbox_from_polygon,
+    )
 
 _DEFAULT_ANALYTES = ("pH", "EC", "OM", "N", "P", "K", "texture")
 _FULL_PANEL_ANALYTES = _DEFAULT_ANALYTES + ("Ca", "Mg", "S", "Zn", "Fe", "Mn", "B", "CEC")
@@ -497,14 +500,16 @@ def _plan_locations(params, *, field_id, evidence_context):
 
     sample_points: list[dict[str, Any]] = []
     strata: list[dict[str, Any]] = []
+    unplaced: list[str] = []
     boundary_polys = polygon_rings(params.get("boundary"))
     for idx, zone in enumerate(zones):
+        zone_id = str(zone.get("zone_id") or f"zone-{idx + 1}")
         bbox = _zone_bbox(zone)
         if bbox is None:
+            unplaced.append(zone_id)
             continue
         zone_class = _class_for_zone(zone)
         count = _samples_for_zone(zone, zone_class, default_samples)
-        zone_id = str(zone.get("zone_id") or f"zone-{idx + 1}")
         area = _zone_area_ha(zone, bbox)
         zone_polys = polygon_rings(zone.get("geometry"))
         points = [_sample_point_in_zone(zone_polys, bbox, j, count) for j in range(count)]
@@ -514,6 +519,7 @@ def _plan_locations(params, *, field_id, evidence_context):
             if p is not None and (not boundary_polys or _point_in_polygons(*p, boundary_polys))
         ]
         if not points:
+            unplaced.append(zone_id)
             continue
         strata.append(
             {
@@ -563,17 +569,15 @@ def _plan_locations(params, *, field_id, evidence_context):
             "sample_points": [],
             "requires_user_confirmation": True,
             "error": "no_valid_sampling_strata",
+            "zones_without_points": unplaced,
             "method": method,
         }
 
     evidence_dates = 0
-    if isinstance(evidence_context, dict):
-        imagery = evidence_context.get("imagery_timeline")
-        if isinstance(imagery, dict):
-            try:
-                evidence_dates = int(imagery.get("total_dates") or 0)
-            except (TypeError, ValueError):
-                evidence_dates = 0
+    if isinstance(evidence_context, dict) and isinstance(
+        evidence_context.get("imagery_timeline"), dict
+    ):
+        evidence_dates = _timeline_strength(evidence_context)[0]
 
     total_area = round(sum(s["area_ha"] for s in strata), 3)
     # V61.1 — hybrid: top up zone strata with grid infill toward the area target.
@@ -640,6 +644,8 @@ def _plan_locations(params, *, field_id, evidence_context):
             "source_evidence_dates": evidence_dates,
         },
         "sample_points": sample_points,
+        # A zone sent without a usable outline has no points: say which, do not drop it quietly.
+        "zones_without_points": unplaced,
         "requires_user_confirmation": True,
         "persistence": "proposal_only_until_user_confirms",
         "next_step": "v62_vra_prescription_engine",

@@ -115,6 +115,7 @@ class ZoningGridGeometry:
         if not footprint.is_valid or footprint.is_empty:
             raise GridGeometryError("invalid_ndvi_grid_extent")
         self.field_coverage = None
+        self.field_area = field.area if field is not None else None
         if field is not None:
             covered = footprint.intersection(field).area
             if not covered:
@@ -159,6 +160,7 @@ class ZoningGridGeometry:
         return result
 
     def zone(self, polygon):
+        """The zone inside the field: its GeoJSON, its hectares and its share of the field."""
         from shapely import to_geojson
         from shapely.geometry import Polygon
         from shapely.ops import unary_union
@@ -176,4 +178,5 @@ class ZoningGridGeometry:
         # Same local equirectangular approximation as the field area helper.
         lat = (self.bbox[1] + self.bbox[3]) / 2
         ha = geom.area * 111320 * 110574 * max(math.cos(math.radians(lat)), 0.01) / 10_000
-        return json.loads(to_geojson(geom)), round(ha, 3)
+        share = geom.area / self.field_area if self.field_area else None
+        return json.loads(to_geojson(geom)), round(ha, 3), share

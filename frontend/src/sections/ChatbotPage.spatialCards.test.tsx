@@ -25,11 +25,11 @@ const TOOL_CALLS = [
     proposed_boundaries: [{ geometry: POLYGON, confidence: 0.6, area_ha: 2, method: 'deterministic_bbox_fallback' }],
   } },
   { tool: 'generate_productivity_zones', outcome: 'ok', data: {
-    method: 'kmeans', zones: [{ zone_id: 'z1', productivity_class: 'high', confidence: 0.7 }],
+    method: 'kmeans', classified_field_share: 0.75, limitations: ['some_layers_left_out'], zones: [{ zone_id: 'z1', productivity_class: 'high', confidence: 0.7 }],
   } },
   { tool: 'plan_soil_sampling', outcome: 'ok', data: {
     field_id: 'field-1', soil_sampling_plan: { plan_id: 'plan-1' },
-    sample_points: [{ sample_id: 's1', zone_id: 'z1', point: { coordinates: [44.15, 15.35] }, depth_cm: [0, 30] }],
+    zones_without_points: ['z9'], sample_points: [{ sample_id: 's1', zone_id: 'z1', point: { coordinates: [44.15, 15.35] }, depth_cm: [0, 30] }],
   } },
   { tool: 'generate_vra_prescription', outcome: 'ok', data: {
     vra_prescription: { product_type: 'fertilizer' },
@@ -71,6 +71,9 @@ describe('ChatbotPage — spatial proposal cards (F-U02)', () => {
   it('renders the four cards from the tool results', async () => {
     await askAdvisor();
     for (const panel of PANELS) expect(screen.getByTestId(panel)).toBeInTheDocument();
+    expect(screen.getByTestId('productivity-zones-share')).toHaveTextContent('75٪');
+    expect(screen.getByText(/استُبعدت طبقات/)).toBeInTheDocument();
+    expect(screen.getByText(/بلا نقاط عينات.*z9/)).toBeInTheDocument();
   });
 
   it('shows no accept / approve / navigate control that has no handler behind it', async () => {

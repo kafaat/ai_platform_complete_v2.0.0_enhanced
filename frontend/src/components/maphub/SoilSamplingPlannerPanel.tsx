@@ -32,6 +32,8 @@ export interface SoilSamplingPlannerPanelProps {
   fieldId?: string;
   plan?: SoilSamplingPlan | null;
   samplePoints: SoilSamplePoint[];
+  /** Zones the plan could not place a point in. */
+  zonesWithoutPoints?: string[];
   onAccept?: (plan: SoilSamplingPlan | null, samplePoints: SoilSamplePoint[]) => void;
   onReject?: () => void;
   onContinueToVra?: (plan: SoilSamplingPlan | null) => void;
@@ -47,6 +49,7 @@ const classLabel: Record<string, string> = {
 export function SoilSamplingPlannerPanel({
   plan, fieldId,
   samplePoints,
+  zonesWithoutPoints = [],
   onAccept,
   onReject,
   onContinueToVra,
@@ -75,6 +78,7 @@ export function SoilSamplingPlannerPanel({
       </div>
 
       <div className="space-y-2">
+        {zonesWithoutPoints.length > 0 && <p className="text-xs text-amber-700">مناطق بلا نقاط عينات لأن حدودها لم تصل: {zonesWithoutPoints.join('، ')}</p>}
         {samplePoints.map((p, i) => (
           <div key={p.sample_id ?? i} className="rounded-xl border border-slate-100 bg-slate-50 p-2" data-testid="soil-sample-point-card">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">

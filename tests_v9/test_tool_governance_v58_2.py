@@ -101,10 +101,11 @@ def test_sanitize_strips_html_and_allowlists_fields():
     assert "حالة الحقل" in str(out)  # المحتوى الشرعيّ باقٍ
 
 
-def test_sanitize_caps_oversized_payload():
-    out = G.sanitize_tool_result(
+def test_the_copy_the_model_reads_is_capped():
+    kept = G.sanitize_tool_result(
         {"tool": "get_index_timeline", "outcome": "executed", "data": {"x": "y" * 20000}}
     )
+    out = G.for_model(kept)
     assert out["data"] == "[omitted:result_too_large]"
     assert out["result_summary"] == "truncated_oversized_result"
 
@@ -171,19 +172,21 @@ def test_sanitize_marks_malformed_or_oversized_zone_polygons_omitted(coordinates
     ]
 
 
-def test_sanitize_preserved_zone_geometry_uses_the_same_result_byte_cap():
-    out = G.sanitize_tool_result(
-        {
-            "tool": "generate_productivity_zones",
-            "data": {
-                "productivity_zones": [
-                    {
-                        "geometry": {"type": "Polygon", "coordinates": [_ZONE_RING]},
-                        "note": "x" * 8000,
-                    }
-                ]
-            },
-        }
+def test_preserved_zone_geometry_uses_the_same_result_byte_cap():
+    out = G.for_model(
+        G.sanitize_tool_result(
+            {
+                "tool": "generate_vra_prescription",
+                "data": {
+                    "prescription_zones": [
+                        {
+                            "geometry": {"type": "Polygon", "coordinates": [_ZONE_RING]},
+                            "note": "x" * 8000,
+                        }
+                    ]
+                },
+            }
+        )
     )
     assert out["data"] == "[omitted:result_too_large]"
 
@@ -198,12 +201,14 @@ def test_wide_vra_geometry_uses_result_budget_without_losing_rates_or_evidence()
         polygons.append([[*ring, ring[0]]])
     geometry = {"type": "MultiPolygon", "coordinates": polygons}
     evidence = {"evidence_level": "lab_supported", "rate": 42.0, "zone_id": "pz-1"}
-    result = G.sanitize_tool_result(
+    kept = G.sanitize_tool_result(
         {
             "tool": "generate_vra_prescription",
             "data": {"prescription_zones": [evidence | {"geometry": geometry, "note": "x" * 600}]},
         }
     )
+    assert kept["data"]["prescription_zones"][0]["geometry"] == geometry
+    result = G.for_model(kept)
     assert result["data"]["prescription_zones"][0] == evidence | {
         "geometry": None,
         "geometry_omitted_reason": "result_budget",

@@ -17,6 +17,8 @@ except ImportError:  # direct spec import used by legacy unit guards
 
 
 _CLASSES = ("high", "medium", "low")
+# What the engine can divide a field by: image layers. It reads no soil, weather or yield here.
+SUPPORTED_BASES = ("multi_index", "ndvi")
 _LABELS_AR = {"high": "إنتاجية مرتفعة", "medium": "إنتاجية متوسطة", "low": "إنتاجية منخفضة"}
 
 
@@ -61,18 +63,85 @@ def _source_count(value: Any) -> int:
         return 0
 
 
+def _capture_days(block: Any) -> int:
+    """Distinct capture days of one indicator."""
+    dates = block.get("dates") if isinstance(block, dict) else None
+    days = set()
+    for item in dates if isinstance(dates, list) else []:
+        for value in (
+            [item]
+            if isinstance(item, str)
+            else [item.get("date"), item.get("acquisition_date"), item.get("acquisition_datetime")]
+            if isinstance(item, dict)
+            else []
+        ):
+            if isinstance(value, str) and value:
+                days.add(value[:10])
+                break
+    return len(days)
+
+
 def _timeline_strength(context: dict[str, Any] | None) -> tuple[int, list[str]]:
+    """How many days the field was seen on, and the indicators the history lists.
+
+    ``total_dates`` counts index records: six indices of one image are six. Days are counted on
+    NDVI, the layer the zones are ordered by, so listing another index adds no evidence.
+    """
     ctx = context if isinstance(context, dict) else {}
     imagery = ctx.get("imagery_timeline") if isinstance(ctx.get("imagery_timeline"), dict) else ctx
-    total = _source_count((imagery or {}).get("total_dates")) if isinstance(imagery, dict) else 0
+    per_indicator = imagery.get("per_indicator")
+    if isinstance(per_indicator, dict):
+        total = _capture_days(per_indicator.get("ndvi"))
+        ndvi = per_indicator.get("ndvi")
+        if isinstance(ndvi, dict) and _source_count(ndvi.get("dates_omitted_by_budget")):
+            # Dates cut from a large pack are still days seen, never more than the pack declares.
+            total = min(
+                total + _source_count(ndvi["dates_omitted_by_budget"]),
+                _source_count(imagery.get("unique_scene_dates")),
+            )
+    elif imagery.get("unique_scene_dates") is not None:
+        total = _source_count(imagery.get("unique_scene_dates"))
+    else:
+        total = _source_count(imagery.get("total_dates"))
     drivers = ["historical_index_timeline"] if total else ["geometry_only_fallback"]
-    per_indicator = (imagery or {}).get("per_indicator") if isinstance(imagery, dict) else None
     if isinstance(per_indicator, dict):
         for key in ("ndvi", "ndmi", "evi", "savi"):
             val = per_indicator.get(key)
             if isinstance(val, dict) and _source_count(val.get("total")):
                 drivers.append(key)
     return total, drivers[:5]
+
+
+def with_proposed_outlines(
+    params: dict[str, Any], proposed: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """``params`` whose zones without an outline take it from the zone proposed in this answer.
+
+    A zone is matched by its id and by whatever else is stated of it. When it could be more than
+    one (two proposals reuse the same ids) it is left as sent, and the planner reports it.
+    """
+    key = next((k for k in ("zones", "productivity_zones") if params.get(k)), None)
+    if key is None or not isinstance(params[key], list):
+        return params
+
+    def outlined(zone: Any) -> Any:
+        if not isinstance(zone, dict) or zone.get("geometry") or zone.get("bbox"):
+            return zone
+        stated = {k: v for k, v in zone.items() if v is not None}
+        same = [
+            p
+            for p in proposed
+            if stated.get("zone_id") == p["zone_id"]
+            and all(
+                stated.get(k, p[k]) == p[k]
+                for k in ("productivity_class", "area_ha", "ndvi_centroid")
+            )
+        ]
+        if not same or any(p["geometry"] != same[0]["geometry"] for p in same):
+            return zone
+        return {**same[0], **stated, "geometry": same[0]["geometry"]}
+
+    return {**params, key: [outlined(zone) for zone in params[key]]}
 
 
 def propose_productivity_zones(
@@ -87,7 +156,8 @@ def propose_productivity_zones(
     - boundary: GeoJSON Polygon/MultiPolygon, preferred after v59 confirmation
     - bbox: fallback [lon_min, lat_min, lon_max, lat_max]
     - zone_count: optional 2..5, default 3
-    - basis: ndvi|multi_index|soil|weather, default multi_index
+    - basis: ndvi|multi_index, default multi_index. Any other is refused, not replaced:
+      ``basis_requested`` is what was asked, ``basis`` what the zones were made from.
     """
     bbox = bbox_from_polygon(params.get("boundary") if isinstance(params, dict) else None)
     if bbox is None:
@@ -101,20 +171,31 @@ def propose_productivity_zones(
         explicit_zone_count = None
     zone_count = min(5, max(2, zone_count))
     basis = str(params.get("basis") or "multi_index").strip().lower()
-    if basis not in {"ndvi", "multi_index", "soil", "weather"}:
-        basis = "multi_index"
+    if basis not in SUPPORTED_BASES:
+        return {
+            "field_id": field_id,
+            "basis_requested": basis[:40],
+            "basis": None,
+            "supported_bases": list(SUPPORTED_BASES),
+            "method": "insufficient_data",
+            "status": "insufficient_data",
+            "reason_codes": ["zoning_basis_not_supported"],
+            "productivity_zones": [],
+            "confidence": None,
+            "requires_user_confirmation": True,
+            "persistence": "proposal_only_until_user_confirms",
+            "next_step": "choose_a_supported_basis",
+        }
 
     total_dates, drivers = _timeline_strength(evidence_context)
     base_conf = 0.58 + min(total_dates, 24) * 0.008
-    if basis == "multi_index" and len(drivers) > 2:
-        base_conf += 0.04
-    confidence = round(max(0.42, min(base_conf, 0.86)), 2)
 
     # V60.1 — real NDVI-driven zoning when a grid is available (opt-in); else strips.
     # V60.3 — multi-index zoning (NDVI + NDMI/RECI/MSAVI/slope) when co-registered aux
     # grids are supplied and basis is not explicitly "ndvi" (Management Zone Analyst:
     # multi-variable clustering, not NDVI-only). Aux is fail-safe: misaligned ⇒ NDVI-only.
     from .productivity_zones_clustering import (
+        MIN_FIELD_SHARE,
         extract_aux_grids,
         extract_ndvi_grid,
         indicator_sources,
@@ -158,13 +239,27 @@ def propose_productivity_zones(
         if georef is not None and not spatial_error
         else None
     )
+    placed = [
+        (z, spatial)
+        for z in (clustered["zones"] if clustered else [])
+        if (spatial := georef.zone(z["geometry"])) is not None
+    ]
+    # What the zones really cover: the grid's outline covers the field even where it is empty.
+    field_share = None
+    if placed and all(spatial[2] is not None for _z, spatial in placed):
+        field_share = round(min(1.0, sum(spatial[2] for _z, spatial in placed)), 3)
+        if field_share < MIN_FIELD_SHARE:
+            spatial_error, clustered = "too_little_of_the_field_classified", None
     if clustered:
-        cl_conf = round(
-            max(0.42, min(confidence + 0.05 * clustered["cluster_separability"], 0.92)), 2
-        )
         feature_names = clustered.get("feature_names") or ["ndvi"]
         sources = indicator_sources(params, evidence_context, feature_names)
         is_multi = len(feature_names) > 1
+        # Layers count when they shaped the zones, not when the history merely lists them.
+        confidence = round(max(0.42, min(base_conf + (0.04 if is_multi else 0.0), 0.86)), 2)
+        cl_conf = round(
+            max(0.42, min(confidence + 0.05 * clustered["cluster_separability"], 0.92)), 2
+        )
+        moved_low = clustered["smoothing"]["low_cells_moved_to_another_class"]
         cl_method = "multi_index_kmeans_clustering" if is_multi else "ndvi_kmeans_clustering"
         # وسوم مُوجِّهة صادقة: تعكس الميزات الفعليّة المستعملة (ndmi/reci/msavi/slope) لا مجرّد تسمية.
         driver_tag = "multi_index_grid_kmeans" if is_multi else "ndvi_grid_kmeans"
@@ -187,12 +282,12 @@ def propose_productivity_zones(
                 if z["productivity_class"] != "medium"
                 else "baseline_management",
             }
-            for z in clustered["zones"]
-            if (spatial := georef.zone(z["geometry"])) is not None
+            for z, spatial in placed
         ]
         return {
             "field_id": field_id,
-            "basis": basis,
+            "basis_requested": basis,
+            "basis": "multi_index" if is_multi else "ndvi",
             "method": cl_method,
             "feature_names": feature_names,
             "indicator_sources": sources,
@@ -203,11 +298,25 @@ def propose_productivity_zones(
             "grid_input_source": georef.owner,
             "grid_georeferencing_verified": not georef.declared,
             "grid_footprint_field_coverage": georef.field_coverage,
+            "classified_field_share": field_share,
+            "layers_left_out": clustered["layers_left_out"],
             "confidence_method": "heuristic_input_support_not_probability",
             "confidence_is_probability": False,
             "limitations": [
                 "single_grid_not_multiseason_yield",
                 *(["caller_grid_georeferencing_required"] if georef.declared else []),
+                *(
+                    ["part_of_the_field_not_classified"]
+                    if field_share is not None and field_share < 0.995
+                    else []
+                ),
+                *(["some_layers_left_out"] if clustered["layers_left_out"] else []),
+                *(["smoothing_merged_some_low_cells"] if moved_low else []),
+                *(
+                    ["fewer_zones_than_requested"]
+                    if explicit_zone_count is not None and clustered["k_effective"] < zone_count
+                    else []
+                ),
             ],
             "source_evidence_dates": total_dates,
             "cluster_separability": clustered["cluster_separability"],
@@ -218,6 +327,7 @@ def propose_productivity_zones(
             else "auto_fpi_nce",
             "zone_count_recommendation": clustered.get("zone_count_recommendation"),
             "spatially_smoothed": clustered.get("spatially_smoothed", False),
+            "smoothing": clustered["smoothing"],
             "productivity_zones": cl_zones,
             "requires_user_confirmation": True,
             "persistence": "proposal_only_until_user_confirms",
@@ -226,7 +336,8 @@ def propose_productivity_zones(
 
     return {
         "field_id": field_id,
-        "basis": basis,
+        "basis_requested": basis,
+        "basis": None,
         "method": "insufficient_data",
         "status": "insufficient_data",
         "reason_codes": [spatial_error or "usable_indicator_grid_required"]
@@ -236,6 +347,7 @@ def propose_productivity_zones(
             else []
         ),
         "source_evidence_dates": total_dates,
+        **({"classified_field_share": field_share} if field_share is not None else {}),
         "productivity_zones": [],
         "confidence": None,
         "requires_user_confirmation": True,

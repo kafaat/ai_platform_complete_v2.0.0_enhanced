@@ -17,6 +17,9 @@ export interface ProductivityZonesPanelProps {
   method?: string;
   status?: string;
   reasonCodes?: string[];
+  /** Share of the field the zones cover, 0..1; absent when the answer does not state it. */
+  classifiedShare?: number | null;
+  limitations?: string[];
   onAccept?: (zones: ProductivityZoneProposal[]) => void;
   onReject?: () => void;
   onPlanSoilSampling?: (zones: ProductivityZoneProposal[]) => void;
@@ -28,12 +31,29 @@ const classLabel: Record<string, string> = {
   low: 'منخفضة',
 };
 
+const SHOWN = 5;
+
+const limitationAr: Record<string, string> = {
+  part_of_the_field_not_classified: 'جزء من الحقل لم يُصنَّف: لا بيانات فيه.',
+  some_layers_left_out: 'استُبعدت طبقات لأنها لا تغطي ما يكفي من الحقل أو لا ترتّب مناطقه حسب NDVI.',
+  smoothing_merged_some_low_cells: 'دمج التنعيم خلايا ضعيفة متفرقة في مناطق مجاورة؛ لا يعني غيابها أن الموضع سليم.',
+  fewer_zones_than_requested: 'المناطق أقل من المطلوب: لا يميّز NDVI بينها أكثر.',
+  caller_grid_georeferencing_required: 'موضع الشبكة مُعلَن من الطلب ولم يُتحقق منه.',
+};
+
+const reasonAr: Record<string, string> = {
+  too_little_of_the_field_classified: 'صُنّف أقل من 60٪ من مساحة الحقل، فلا تُعرض مناطق.',
+  zoning_basis_not_supported: 'لا تُقسَّم المناطق إلا من مؤشرات الصور؛ لا من التربة أو الطقس أو الغلة.',
+};
+
 export function ProductivityZonesPanel({
   zones,
   basis = 'multi_index',
   method,
   status,
   reasonCodes = [],
+  classifiedShare,
+  limitations = [],
   onAccept,
   onReject,
   onPlanSoilSampling,
@@ -41,7 +61,8 @@ export function ProductivityZonesPanel({
   if (!zones.length) {
     if (status !== 'insufficient_data') return null;
     return <div role="status" data-testid="productivity-zones-insufficient" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-      لا توجد بيانات مؤشرات كافية لتحديد مناطق الإنتاجية. أضف صورة صالحة للحقل ثم أعد التحليل.
+      {reasonCodes.map(code => reasonAr[code]).find(Boolean)
+        ?? 'لا توجد بيانات مؤشرات كافية لتحديد مناطق الإنتاجية. أضف صورة صالحة للحقل ثم أعد التحليل.'}
       {reasonCodes.length > 0 && <span className="sr-only">{reasonCodes.join(', ')}</span>}
     </div>;
   }
@@ -60,8 +81,10 @@ export function ProductivityZonesPanel({
         </span>
       </div>
       <p className="mb-2 text-xs text-slate-500">المناطق مستمدة من المؤشرات المتاحة؛ لا تمثل غلة مقيسة أو احتمال صحة معايراً.</p>
+      {typeof classifiedShare === 'number' && <p className="mb-1 text-xs text-slate-600" data-testid="productivity-zones-share">صُنّف {Math.floor(classifiedShare * 100)}٪ من مساحة الحقل.</p>}
+      {limitations.filter(code => limitationAr[code]).map(code => <p key={code} className="mb-1 text-xs text-amber-700">{limitationAr[code]}</p>)}
       <div className="space-y-2">
-        {zones.slice(0, 5).map((z, i) => (
+        {zones.slice(0, SHOWN).map((z, i) => (
           <div key={z.zone_id ?? i} className="rounded-xl border border-slate-100 bg-slate-50 p-2" data-testid="productivity-zone-card">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
               <span data-testid="productivity-zone-class">الإنتاجية: {z.label_ar ?? classLabel[z.productivity_class ?? ''] ?? z.productivity_class}</span>
@@ -72,6 +95,7 @@ export function ProductivityZonesPanel({
             {!!z.drivers?.length && <div className="mt-1 text-[11px] text-slate-400">الدوافع: {z.drivers.slice(0, 4).join(' · ')}</div>}
           </div>
         ))}
+        {zones.length > SHOWN && <p className="text-xs text-slate-500">ومناطق أخرى غير معروضة هنا: {zones.length - SHOWN}</p>}
       </div>
       {(onAccept || onPlanSoilSampling || onReject) && (
         <div className="mt-3 flex flex-wrap gap-1">
