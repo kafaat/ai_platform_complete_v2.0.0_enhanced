@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8523,
+    "files_scanned": 8526,
     "files_by_kind": {
       "backend": 1369,
       "database": 431,
       "governance": 92,
       "mobile": 433,
-      "other": 2382,
-      "tests": 3140,
+      "other": 2384,
+      "tests": 3141,
       "web": 676
     },
-    "unmapped_artifacts": 4012,
+    "unmapped_artifacts": 4013,
     "ambiguous_artifacts": 328,
     "files_by_reading": {
-      "python_functional": 4717,
+      "python_functional": 4720,
       "raw": 3806
     },
-    "test_dependency_files": 2459,
-    "test_dependency_edges": 8533,
+    "test_dependency_files": 2460,
+    "test_dependency_edges": 8535,
     "test_dependency_bounded_files": 1414,
     "test_dependency_unresolved_relations": 30
   },
@@ -54104,6 +54104,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_unit_suite_parts.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_uwrp_learning_scripts_candidate.py",
       "kind": "tests"
     },
@@ -97738,17 +97742,17 @@
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 883
+          "line": 884
         },
         {
           "source": "services/raster-service/test_change_comparison_evidence.py",
           "kind": "source_read",
-          "line": 250
+          "line": 251
         },
         {
           "source": "services/raster-service/test_eo_season.py",
           "kind": "source_read",
-          "line": 249
+          "line": 250
         },
         {
           "source": "services/sahool-platform/api/routers/equipment.py",
@@ -97763,7 +97767,7 @@
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
-          "line": 328
+          "line": 329
         },
         {
           "source": "services/soil-service/plan_copy_store.py",
@@ -97788,7 +97792,7 @@
         {
           "source": "tests/architecture/test_notification_rollout_postgres_image.py",
           "kind": "source_read",
-          "line": 336
+          "line": 337
         },
         {
           "source": "tests_v9/test_auth_admin_authz_live_pg_redis.py",
@@ -97808,27 +97812,27 @@
         {
           "source": "tests_v9/test_nats_least_privilege.py",
           "kind": "source_read",
-          "line": 342
+          "line": 343
         },
         {
           "source": "tests_v9/test_nats_password_expansion.py",
           "kind": "source_read",
-          "line": 343
+          "line": 344
         },
         {
           "source": "tests_v9/test_notification_delivery_reliability.py",
           "kind": "source_read",
-          "line": 334
+          "line": 335
         },
         {
           "source": "tests_v9/test_notification_queue_rollout.py",
           "kind": "source_read",
-          "line": 333
+          "line": 334
         },
         {
           "source": "tests_v9/test_notification_subjects_prefix.py",
           "kind": "source_read",
-          "line": 335
+          "line": 336
         },
         {
           "source": "tests_v9/test_platform_denial_log_scope_live.py",
@@ -97838,7 +97842,7 @@
       ],
       "unresolved": [
         {
-          "line": 841,
+          "line": 842,
           "call": "run_path"
         }
       ]
@@ -114644,7 +114648,7 @@
         {
           "source": "scripts/ci/pytest_failure_canary_guard.py",
           "kind": "import",
-          "line": 55
+          "line": 56
         },
         {
           "source": "scripts/ci/pytest_failure_canary_guard.py",
@@ -114664,12 +114668,12 @@
         {
           "source": "tests_v9/test_service_local_tests_are_wired.py",
           "kind": "loader",
-          "line": 464
+          "line": 465
         },
         {
           "source": "tests_v9/test_service_local_tests_are_wired.py",
           "kind": "source_read",
-          "line": 465
+          "line": 466
         }
       ],
       "unresolved": []
@@ -123865,6 +123869,28 @@
           "source": "tests_v9/test_h51_field_source_binding_pg.py",
           "kind": "source_read",
           "line": 128
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_unit_suite_parts.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/unit_parts_guard.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "tests_v9/unit_part.py",
+          "kind": "source_read",
+          "line": 24
         }
       ],
       "unresolved": []

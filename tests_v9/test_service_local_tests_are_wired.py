@@ -1717,7 +1717,7 @@ def test_the_one_known_line_may_put_a_directory_in_front_of_path(tmp_path) -> No
     known = {"run": "set -e\n  " + _PATH_WRITER + "\necho ready"}
     assert _covered(_FILE, _tree(tmp_path, _workflow(steps=[known, _PYTEST_STEP])))
     texts = [path.read_text(encoding="utf-8") for path in WORKFLOWS.glob("*.yml")]
-    assert sum(text.count(_PATH_WRITER) for text in texts) == 1
+    assert sum(text.count(_PATH_WRITER) for text in texts) == 2  # both parts of Unit Tests
 
 
 def test_bash_itself_runs_the_python_a_directory_in_front_of_path_holds(tmp_path) -> None:
