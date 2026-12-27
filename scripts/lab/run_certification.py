@@ -1,7 +1,7 @@
 """Run the restricted-role certification steps of the CI Integration Tests job.
 
 The steps are read from .github/workflows/ci.yml at run time, not copied: every step
-of the ``integration-tests`` job from ``FIRST_STEP`` on is
+of the jobs in ``JOBS`` from ``FIRST_STEP`` on is
 executed as CI executes it (``bash -eo pipefail`` on the step's own ``run`` text, with
 exactly the step's ``env``), so the lab cannot drift from CI. Only three things differ:
 
@@ -12,8 +12,8 @@ exactly the step's ``env``), so the lab cannot drift from CI. Only three things 
 * a step's relative ``COVERAGE_FILE`` is written into the evidence directory, not the
   checkout, so the appended coverage data does not leave the worktree dirty.
 
-The job ends with Codecov reporting and a narrowly validated raster evidence upload,
-starting at ``COVERAGE_EXPORT_STEP``. The lab retains JUnit and evidence locally, so it
+Each job ends with Codecov reporting (the first also with a narrowly validated raster
+evidence upload), starting at ``COVERAGE_EXPORT_STEP``. The lab retains JUnit and evidence locally, so it
 does not replay these remote uploads. It refuses any other step after the boundary:
 a certification command cannot hide behind the reports.
 
@@ -41,7 +41,9 @@ from urllib.parse import urlsplit
 import yaml
 
 CI_WORKFLOW = Path(".github/workflows/ci.yml")
-JOB = "integration-tests"
+# In CI each job has its own database. The lab runs them one after the other on one database,
+# so the role step, which every job starts with, is run once.
+JOBS = ("integration-tests", "integration-certifications-late")
 GENERAL_JOB = "integration-general"
 SHARED_RUN = "pytest -v -m integration --tb=short"
 FIRST_STEP = "Create restricted application role for RLS certification"
@@ -76,7 +78,6 @@ def certification_steps(workflow: Path = CI_WORKFLOW) -> list[dict]:
     the workflow is not the one this file was written for.
     """
     doc = yaml.safe_load(workflow.read_text(encoding="utf-8"))
-    steps = doc["jobs"][JOB]["steps"]
     shared = [
         job
         for job, body in doc["jobs"].items()
@@ -85,9 +86,23 @@ def certification_steps(workflow: Path = CI_WORKFLOW) -> list[dict]:
     ]
     if shared != [GENERAL_JOB]:
         raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: shared '{SHARED_RUN}' step in jobs {shared}")
+    selected: list[dict] = []
+    for job in JOBS:
+        steps = _job_steps(doc, job)
+        if selected and steps[0] != selected[0]:
+            raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: {job}: another '{FIRST_STEP}' step")
+        selected += steps[1:] if selected else steps
+    return selected
+
+
+def _job_steps(doc: dict, job: str) -> list[dict]:
+    """The certification steps of one job, up to its reports, each runnable as written."""
+    if job not in doc["jobs"]:
+        raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: no job {job}")
+    steps = doc["jobs"][job]["steps"]
     first = [i for i, s in enumerate(steps) if s.get("name") == FIRST_STEP]
     if len(first) != 1:
-        raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: {len(first)} '{FIRST_STEP}' steps")
+        raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: {job}: {len(first)} '{FIRST_STEP}' steps")
     selected = steps[first[0] :]
     boundary = [i for i, s in enumerate(selected) if s.get("name") == COVERAGE_EXPORT_STEP]
     if boundary:
@@ -101,8 +116,8 @@ def certification_steps(workflow: Path = CI_WORKFLOW) -> list[dict]:
                 name = step.get("name", step.get("uses", "<unnamed>"))
                 raise SystemExit(f"LAB_CI_STEP_UNSUPPORTED: {name}: not a supported report step")
         selected = selected[: boundary[0]]
-    if not selected:
-        raise SystemExit("LAB_CI_STEPS_UNREADABLE: no certification steps")
+    if len(selected) < 2:
+        raise SystemExit(f"LAB_CI_STEPS_UNREADABLE: {job}: no certification steps")
     for step in selected:
         name = step.get("name", "<unnamed>")
         bad = [k for k in UNSUPPORTED_KEYS if k in step]
@@ -279,7 +294,7 @@ def main(out_dir: str, venv_python: str) -> int:
     counter.unlink(missing_ok=True)
     roles = [_role_flags(role) for role in restricted_roles(steps)]
     doc = {
-        "source": f"{CI_WORKFLOW} jobs.{JOB}: steps from '{FIRST_STEP}', read at run time",
+        "source": f"{CI_WORKFLOW} jobs {' + '.join(JOBS)}: steps from '{FIRST_STEP}', read at run time",
         "steps": results,
         "restricted_roles": roles,
         "ok": bool(results)
