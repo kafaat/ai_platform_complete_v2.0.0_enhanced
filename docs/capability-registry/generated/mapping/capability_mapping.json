@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8526,
+    "files_scanned": 8528,
     "files_by_kind": {
       "backend": 1369,
       "database": 431,
       "governance": 92,
       "mobile": 433,
       "other": 2384,
-      "tests": 3141,
+      "tests": 3143,
       "web": 676
     },
-    "unmapped_artifacts": 4013,
+    "unmapped_artifacts": 4014,
     "ambiguous_artifacts": 328,
     "files_by_reading": {
-      "python_functional": 4720,
+      "python_functional": 4722,
       "raw": 3806
     },
-    "test_dependency_files": 2460,
-    "test_dependency_edges": 8535,
-    "test_dependency_bounded_files": 1414,
+    "test_dependency_files": 2462,
+    "test_dependency_edges": 8549,
+    "test_dependency_bounded_files": 1415,
     "test_dependency_unresolved_relations": 30
   },
   "capabilities": [
@@ -8230,11 +8230,11 @@
           "score": 14
         },
         {
-          "value": "/api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:235",
+          "value": "/api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:243",
           "score": 10
         },
         {
-          "value": "/api/v1/fields/{field_id}/stage-actions @ services/sahool-platform/api/routers/phenology.py:258",
+          "value": "/api/v1/fields/{field_id}/stage-actions @ services/sahool-platform/api/routers/phenology.py:272",
           "score": 10
         },
         {
@@ -8803,7 +8803,7 @@
           "score": 14
         },
         {
-          "value": "crop_card.thermal.gdd_base_c @ services/sahool-platform/api/field_season_projection.py:554",
+          "value": "crop_card.thermal.gdd_base_c @ services/sahool-platform/api/field_season_projection.py:607",
           "score": 14
         },
         {
@@ -8811,7 +8811,7 @@
           "score": 14
         },
         {
-          "value": "field_season_state.v1 @ services/sahool-platform/api/field_season_projection.py:277",
+          "value": "field_season_state.v1 @ services/sahool-platform/api/field_season_projection.py:287",
           "score": 14
         },
         {
@@ -8819,7 +8819,7 @@
           "score": 14
         },
         {
-          "value": "season_simulation.crop_gdd_policy @ services/sahool-platform/api/field_season_projection.py:556",
+          "value": "season_simulation.crop_gdd_policy @ services/sahool-platform/api/field_season_projection.py:609",
           "score": 14
         },
         {
@@ -14442,7 +14442,7 @@
           "score": 17
         },
         {
-          "value": "irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:365",
+          "value": "irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:433",
           "score": 15
         },
         {
@@ -25070,19 +25070,19 @@
           "score": 8
         },
         {
-          "value": "/api/v1/crop-twin/compose @ services/sahool-platform/api/routers/crop_twin.py:253",
+          "value": "/api/v1/crop-twin/compose @ services/sahool-platform/api/routers/crop_twin.py:259",
           "score": 8
         },
         {
-          "value": "/api/v1/crop-twin/decision @ services/sahool-platform/api/routers/crop_twin.py:515",
+          "value": "/api/v1/crop-twin/decision @ services/sahool-platform/api/routers/crop_twin.py:521",
           "score": 8
         },
         {
-          "value": "/api/v1/crop-twin/decision-candidate @ services/sahool-platform/api/routers/crop_twin.py:311",
+          "value": "/api/v1/crop-twin/decision-candidate @ services/sahool-platform/api/routers/crop_twin.py:317",
           "score": 8
         },
         {
-          "value": "/api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:642",
+          "value": "/api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:648",
           "score": 8
         },
         {
@@ -25401,7 +25401,7 @@
           "score": 8
         },
         {
-          "value": "crop_intelligence_state.v2 @ services/sahool-platform/tests/test_crop_twin_compose_endpoint.py:145",
+          "value": "crop_intelligence_state.v2 @ services/sahool-platform/tests/test_crop_twin_compose_endpoint.py:146",
           "score": 8
         },
         {
@@ -27304,19 +27304,19 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/crop-twin/compose @ services/sahool-platform/api/routers/crop_twin.py:253",
+          "value": "/api/v1/crop-twin/compose @ services/sahool-platform/api/routers/crop_twin.py:259",
           "score": 8
         },
         {
-          "value": "/api/v1/crop-twin/decision @ services/sahool-platform/api/routers/crop_twin.py:515",
+          "value": "/api/v1/crop-twin/decision @ services/sahool-platform/api/routers/crop_twin.py:521",
           "score": 8
         },
         {
-          "value": "/api/v1/crop-twin/decision-candidate @ services/sahool-platform/api/routers/crop_twin.py:311",
+          "value": "/api/v1/crop-twin/decision-candidate @ services/sahool-platform/api/routers/crop_twin.py:317",
           "score": 8
         },
         {
-          "value": "/api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:642",
+          "value": "/api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:648",
           "score": 8
         }
       ],
@@ -36933,6 +36933,15 @@
           ]
         },
         {
+          "path": "services/sahool-platform/tests/test_thermal_stage_alignment.py",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "services/weather-service/tests/test_p3_weather_service_runtime.py",
           "score": 9,
           "signals": [
@@ -37163,7 +37172,7 @@
         "events": 45,
         "web": 8,
         "mobile": 1,
-        "tests": 28,
+        "tests": 29,
         "governance": 0,
         "other_evidence": 10
       },
@@ -37746,7 +37755,7 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/gdd/track @ services/sahool-platform/api/routers/gdd.py:42",
+          "value": "/api/v1/gdd/track @ services/sahool-platform/api/routers/gdd.py:43",
           "score": 17
         }
       ],
@@ -50981,6 +50990,10 @@
     },
     {
       "path": "tests_v9/test_band_math_version_reuse.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_bbch_projection_live_pg.py",
       "kind": "tests"
     },
     {
@@ -80160,22 +80173,22 @@
         {
           "source": "services/sahool-platform/api/canonical_nutrient_ledger.py",
           "kind": "import",
-          "line": 20
+          "line": 22
         },
         {
           "source": "services/sahool-platform/api/canonical_phenology_state.py",
           "kind": "import",
-          "line": 18
+          "line": 20
         },
         {
           "source": "services/sahool-platform/api/canonical_salinity_state.py",
           "kind": "import",
-          "line": 19
+          "line": 21
         },
         {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 17
+          "line": 19
         }
       ],
       "unresolved": []
@@ -82031,7 +82044,7 @@
         {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
-          "line": 294
+          "line": 302
         },
         {
           "source": "services/sahool-platform/api/field_season_projection.py",
@@ -82041,17 +82054,17 @@
         {
           "source": "services/sahool-platform/api/routers/phenology.py",
           "kind": "import",
-          "line": 306
+          "line": 314
         },
         {
           "source": "services/sahool-platform/api/weather_service_client.py",
           "kind": "import",
-          "line": 502
+          "line": 510
         },
         {
           "source": "services/sahool-platform/core/agronomic_state_engine.py",
           "kind": "import",
-          "line": 323
+          "line": 331
         },
         {
           "source": "services/sahool-platform/core/gdd_phenology.py",
@@ -82061,7 +82074,7 @@
         {
           "source": "services/sahool-platform/core/season_phenology.py",
           "kind": "import",
-          "line": 461
+          "line": 469
         }
       ],
       "unresolved": []
@@ -82961,6 +82974,64 @@
           "source": "services/sahool-platform/core/terroir_index.py",
           "kind": "import",
           "line": 4
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_thermal_stage_alignment.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/api_models.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/sahool-platform/api/crop_twin.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "services/sahool-platform/api/field_season_projection.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "services/sahool-platform/api/nutrient_4r.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/sahool-platform/api/routers/crop_twin.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/sahool-platform/api/routers/gdd.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/sahool-platform/api/routers/phenology.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/sahool-platform/api/routers/scenario.py",
+          "kind": "import",
+          "line": 16
+        },
+        {
+          "source": "services/sahool-platform/core/crop_intelligence/__init__.py",
+          "kind": "import",
+          "line": 18
         }
       ],
       "unresolved": []
@@ -95494,6 +95565,36 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_bbch_projection_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "services/sahool-platform/api/canonical_phenology_state.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
+          "kind": "import",
+          "line": 25
+        },
+        {
+          "source": "tests_v9/sahool_platform_path.py",
+          "kind": "import",
+          "line": 15
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_bff_execution_plan_operation_canonical.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -96518,17 +96619,17 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 11
+          "line": 12
         },
         {
           "source": "services/sahool-platform/api/canonical_phenology_state.py",
           "kind": "import",
-          "line": 11
+          "line": 12
         },
         {
           "source": "tests_v9/sahool_platform_path.py",
           "kind": "import",
-          "line": 6
+          "line": 7
         }
       ],
       "unresolved": []

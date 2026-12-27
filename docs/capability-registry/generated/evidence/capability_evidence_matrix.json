@@ -15177,6 +15177,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_thermal_stage_alignment.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/weather-service/tests/test_p3_weather_service_runtime.py",
           "signal": "filename:test_"
         },
@@ -15285,6 +15290,7 @@
         "services/sahool-platform/tests/test_irrigation_recent_rain_and_soil_input_g8_g9.py",
         "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
         "services/sahool-platform/tests/test_season_state_weather_inputs.py",
+        "services/sahool-platform/tests/test_thermal_stage_alignment.py",
         "services/weather-service/tests/test_p3_weather_service_runtime.py",
         "services/weather-service/tests/test_raw_weather_processing.py",
         "tests_v9/test_canonical_water_state_mpc.py",

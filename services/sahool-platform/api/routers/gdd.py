@@ -11,6 +11,7 @@ WS-C.1c Zero-Legacy: أُزيلت المقارنة الظلّيّة ونواة G
 from __future__ import annotations
 
 from core.canonical_schemas import UserSchema
+from core.gdd_phenology import complete_gdd_total, valid_temperature_pair
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import GDDRequest
@@ -55,6 +56,8 @@ async def gdd_track(
     t_upper = params["t_upper"]
     daily_t_min = [t.t_min_c for t in req.temps]
     daily_t_max = [t.t_max_c for t in req.temps]
+    if any(not valid_temperature_pair(t.t_min_c, t.t_max_c) for t in req.temps):
+        raise HTTPException(status_code=422, detail={"reason": "invalid_daily_temperature"})
 
     # النواة من المحرّك (المصدر الوحيد). تعذّره ⇒ fail-closed 503 (لا حساب محلّيّ).
     try:
@@ -73,7 +76,7 @@ async def gdd_track(
             ) from exc
         raise
 
-    engine_cum = engine.get("accumulated_gdd")
+    engine_cum = complete_gdd_total(engine, len(req.temps), require_series=True)
     if engine_cum is None:
         raise HTTPException(
             status_code=422,

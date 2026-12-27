@@ -919,7 +919,7 @@
     },
     {
       "kind": "router",
-      "line": 52,
+      "line": 53,
       "module": "services.sahool-platform.api.routers.crop_twin",
       "node_id": "services.sahool-platform.api.routers.crop_twin:router",
       "route_count": 4,
@@ -1324,7 +1324,7 @@
     },
     {
       "kind": "router",
-      "line": 24,
+      "line": 25,
       "module": "services.sahool-platform.api.routers.gdd",
       "node_id": "services.sahool-platform.api.routers.gdd:router",
       "route_count": 1,
@@ -1891,7 +1891,7 @@
     },
     {
       "kind": "router",
-      "line": 49,
+      "line": 50,
       "module": "services.sahool-platform.api.routers.scenario",
       "node_id": "services.sahool-platform.api.routers.scenario:router",
       "route_count": 5,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "1d4eccc7605116260712b6762defd0ed6ca883932f5329a3238a2d95a97be089",
+  "inventory_sha256": "9eb8851205995b3016440c78a669761b59a3950cd65014c231367a0c23e77831",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4245,7 +4245,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 52,
+      "line": 53,
       "module": "services.sahool-platform.api.routers.crop_twin",
       "node_id": "services.sahool-platform.api.routers.crop_twin:router",
       "route_count": 4,
@@ -4695,7 +4695,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 24,
+      "line": 25,
       "module": "services.sahool-platform.api.routers.gdd",
       "node_id": "services.sahool-platform.api.routers.gdd:router",
       "route_count": 1,
@@ -5325,7 +5325,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 49,
+      "line": 50,
       "module": "services.sahool-platform.api.routers.scenario",
       "node_id": "services.sahool-platform.api.routers.scenario:router",
       "route_count": 5,

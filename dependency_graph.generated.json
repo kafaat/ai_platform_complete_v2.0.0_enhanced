@@ -1,5 +1,5 @@
 {
-  "edge_count": 1581,
+  "edge_count": 1585,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -692,7 +692,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:167",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -702,7 +702,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:167",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -712,7 +712,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:167",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -722,7 +722,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:487",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:555",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -3993,6 +3993,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://events",
+      "to": "db://events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -7492,6 +7502,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://phenology_observations",
+      "to": "db://phenology_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_persisted_canonical_writers.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://phenology_observations",
+      "to": "db://phenology_observations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/prescriptions.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8223,6 +8253,16 @@
     },
     {
       "evidence": "services/sahool-platform/tests/test_ledger_currency_governance_context.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_persisted_canonical_writers.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15830,7 +15870,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 926,
+    "READS": 930,
     "ROUTES_TO": 86,
     "WRITES": 494
   },
@@ -15847,8 +15887,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1422,
-      "resolved": 1420,
+      "observed": 1426,
+      "resolved": 1424,
       "unresolved_component_paths": 0
     }
   }

@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "6e056162c616a9c77f24d317a0e61a8df6aa890b80eee846c687fb39042bf914",
+  "inventory_sha256": "c660e4cd0ab821070950e629b8ce3246c661a792b421acbe582fea8772d69357",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "700fd4bbf07db9b0386fe94043db8a2689da886caa151bc82fc8e525e6f99482"
+    "policy_sha256": "5638d899818a3be28440bd8f4c8a74df615892f531a53d34f4ceaf4ab55de553"
   },
   "routes": [
     {
@@ -1202,7 +1202,7 @@
     {
       "classification": "domain",
       "function": "field_phenology",
-      "line": 235,
+      "line": 243,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/phenology",
       "source": "api/routers/phenology.py"
@@ -1298,7 +1298,7 @@
     {
       "classification": "domain",
       "function": "field_stage_actions",
-      "line": 258,
+      "line": 272,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/stage-actions",
       "source": "api/routers/phenology.py"
@@ -3114,7 +3114,7 @@
     {
       "classification": "domain",
       "function": "compose_crop_twin",
-      "line": 253,
+      "line": 259,
       "method": "POST",
       "path": "/api/v1/crop-twin/compose",
       "source": "api/routers/crop_twin.py"
@@ -3122,7 +3122,7 @@
     {
       "classification": "domain",
       "function": "crop_decision_endpoint",
-      "line": 515,
+      "line": 521,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision",
       "source": "api/routers/crop_twin.py"
@@ -3130,7 +3130,7 @@
     {
       "classification": "domain",
       "function": "crop_decision_candidate_endpoint",
-      "line": 311,
+      "line": 317,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision-candidate",
       "source": "api/routers/crop_twin.py"
@@ -3138,7 +3138,7 @@
     {
       "classification": "domain",
       "function": "profit_aware_decision_endpoint",
-      "line": 642,
+      "line": 648,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision/profit-aware",
       "source": "api/routers/crop_twin.py"
@@ -3786,7 +3786,7 @@
     {
       "classification": "domain",
       "function": "gdd_track",
-      "line": 42,
+      "line": 43,
       "method": "POST",
       "path": "/api/v1/gdd/track",
       "source": "api/routers/gdd.py"
@@ -4250,7 +4250,7 @@
     {
       "classification": "domain",
       "function": "scenario_economics",
-      "line": 142,
+      "line": 143,
       "method": "POST",
       "path": "/api/v1/scenario/economics",
       "source": "api/routers/scenario.py"
@@ -4258,7 +4258,7 @@
     {
       "classification": "domain",
       "function": "scenario_planting_date",
-      "line": 245,
+      "line": 246,
       "method": "POST",
       "path": "/api/v1/scenario/planting-date",
       "source": "api/routers/scenario.py"
@@ -4266,7 +4266,7 @@
     {
       "classification": "domain",
       "function": "scenario_rainfall",
-      "line": 295,
+      "line": 305,
       "method": "POST",
       "path": "/api/v1/scenario/rainfall",
       "source": "api/routers/scenario.py"
@@ -4274,7 +4274,7 @@
     {
       "classification": "domain",
       "function": "scenario_temperature",
-      "line": 194,
+      "line": 195,
       "method": "POST",
       "path": "/api/v1/scenario/temperature",
       "source": "api/routers/scenario.py"
@@ -4282,7 +4282,7 @@
     {
       "classification": "domain",
       "function": "scenario_water_twin",
-      "line": 163,
+      "line": 164,
       "method": "POST",
       "path": "/api/v1/scenario/water-twin",
       "source": "api/routers/scenario.py"

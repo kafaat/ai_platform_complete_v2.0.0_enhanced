@@ -114,8 +114,7 @@ medium,sahool-platform,function,energy_capability_to_mpc_constraints,services/sa
 medium,sahool-platform,function,build_canonical_hydraulic_capability,services/sahool-platform/api/canonical_hydraulic_capability.py,122,0,review_before_delete,False,False,False
 medium,sahool-platform,function,hydraulic_capability_to_mpc_constraints,services/sahool-platform/api/canonical_hydraulic_capability.py,368,0,review_before_delete,False,False,False
 medium,sahool-platform,function,irrigation_capability_graph_to_mpc_constraints,services/sahool-platform/api/canonical_irrigation_capability_graph.py,415,0,review_before_delete,False,False,False
-medium,sahool-platform,function,build_canonical_phenology_state,services/sahool-platform/api/canonical_phenology_state.py,203,0,review_before_delete,False,False,False
-medium,sahool-platform,function,state_payload,services/sahool-platform/api/canonical_phenology_state.py,344,0,review_before_delete,False,False,False
+medium,sahool-platform,function,state_payload,services/sahool-platform/api/canonical_phenology_state.py,432,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_salinity_state,services/sahool-platform/api/canonical_salinity_state.py,126,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_sprinkler_runoff_capability,services/sahool-platform/api/canonical_sprinkler_runoff_capability.py,58,0,review_before_delete,False,False,False
 medium,sahool-platform,function,sprinkler_capability_to_mpc_constraints,services/sahool-platform/api/canonical_sprinkler_runoff_capability.py,167,0,review_before_delete,False,False,False

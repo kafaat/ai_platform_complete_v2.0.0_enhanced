@@ -2348,7 +2348,7 @@ tables:
   phenology_observations:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v224_canonical_phenology_state.sql"
   canonical_salinity_states:
     owner: sahool-platform

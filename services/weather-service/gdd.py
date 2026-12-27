@@ -34,6 +34,8 @@ def gdd_daily(
     method: str = "modified",
 ) -> float:
     """GDD ليوم واحد بالطريقة المُصرَّح بها. لا سالب. الأساس/السقف من السياسة (Season)."""
+    if t_min_c > t_max_c:
+        raise ValueError("minimum temperature exceeds maximum")
     if method == "modified":
         tmax = min(t_max_c, upper_cutoff_c) if upper_cutoff_c is not None else t_max_c
         tmax = max(tmax, base_c)  # يوم كلّه تحت الأساس ⇒ صفر
@@ -66,14 +68,14 @@ def accumulate_gdd(
 ) -> tuple[list[float | None], float, int]:
     """يجمع GDD عبر سلسلة أيّام متوازية. يعيد (يوميّ، تراكميّ، عدد الأيّام الصالحة).
 
-    صدق: يوم بحرارة غير محدودة/مفقودة ⇒ ``None`` في اليوميّ ولا يُجمَع (مفقود ≠ صفر).
+    Missing, nonfinite or reversed extrema leave that day unknown and outside the sum.
     """
     daily: list[float | None] = []
     total = 0.0
     counted = 0
     for tmin_raw, tmax_raw in zip(daily_t_min, daily_t_max, strict=False):
         tmin, tmax = _finite(tmin_raw), _finite(tmax_raw)
-        if tmin is None or tmax is None:
+        if tmin is None or tmax is None or tmin > tmax:
             daily.append(None)
             continue
         g = gdd_daily(
@@ -148,7 +150,8 @@ def gdd_agro_product(
             "valid_period": {"start_date": start_date, "end_date": end_date, "days": 0},
             "limitations": ["no daily temperature pairs supplied"],
         }
-    if len(daily_t_min) != len(daily_t_max):
+    length_mismatch = len(daily_t_min) != len(daily_t_max)
+    if length_mismatch:
         limitations.append(
             f"t_min/t_max length mismatch ({len(daily_t_min)}/{len(daily_t_max)}) — "
             f"paired to shorter ({n_pairs})"
@@ -163,9 +166,11 @@ def gdd_agro_product(
     )
     missing_days = n_pairs - counted
     if missing_days:
-        limitations.append(f"{missing_days}/{n_pairs} day(s) had missing/non-finite temperature")
-    completeness = round(counted / n_pairs, 3) if n_pairs else 0.0
-    quality = "validated" if missing_days == 0 else "degraded"
+        limitations.append(
+            f"{missing_days}/{n_pairs} day(s) had missing/non-finite or reversed temperature"
+        )
+    completeness = round(counted / max(len(daily_t_min), len(daily_t_max)), 3)
+    quality = "degraded" if missing_days or length_mismatch else "validated"
 
     return {
         **base,
