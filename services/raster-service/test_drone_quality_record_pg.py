@@ -445,6 +445,19 @@ def test_a_record_does_not_follow_the_image_to_another_boundary_or_flight(farm, 
     _reason(farm, "drone_quality_record_of_another_image")
 
 
+def test_an_outline_known_to_neither_side_is_no_match(farm):
+    """The table does not ask for the outline's digest, so only the reader can notice that image
+    and inspection both lack it. Two unknowns are not the same field."""
+    farm.image()
+    farm.sql("UPDATE raster_assets SET field_geometry_hash=NULL WHERE field_id=$1", farm.field)
+    made = farm.record()
+    assert made.status_code == 201, made.text
+    assert farm.review(made.json()["record_id"]).status_code == 201
+    held = "SELECT count(*) FROM drone_quality_events WHERE field_id=$1 AND record_event='recorded'"
+    assert farm.sql(held + " AND field_geometry_hash IS NULL", farm.field) == 1
+    _reason(farm, "drone_quality_record_of_another_image")
+
+
 def test_the_same_file_listed_under_another_index_or_day_has_no_record(farm):
     farm.accepted_image()
     move = "UPDATE raster_assets SET {} WHERE field_id=$1"
@@ -1541,6 +1554,11 @@ def test_a_field_that_is_not_the_tenants_takes_no_event(farm):
         farm.record(product_sha256=digest),
         farm.review(record),
         farm.follow(record, "withdrawal"),
+        farm.client.get(
+            f"/v1/fields/{farm.field}/drone-quality-records",
+            params={"index": "ndvi", "capture_date": DAY, "scene_id": "flight-1"},
+            headers=farm.person("inspector"),
+        ),
     ):
         assert (answer.status_code, answer.json()["detail"]) == (404, "field_not_found")
 
@@ -1590,6 +1608,28 @@ def test_not_being_able_to_look_is_not_an_absent_record(farm, monkeypatch):
         params={"index": "ndvi", "validated_ndvi": True, "latest": 1},
     )
     assert checked.status_code == 503
+
+
+def test_a_right_the_service_lacks_is_not_the_persons_refusal(farm, monkeypatch):
+    """PostgreSQL says "permission denied" with the code the table's own refusals use. That is an
+    installation that is not finished: 503 without the database's words, never "you may not"."""
+    needs = "FROM drone_quality_events r"
+    assert needs in drone_quality_records._EVENTS
+    barred = "FROM (SELECT * FROM drone_quality_events WHERE EXISTS (SELECT 1 FROM pg_authid)) r"
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        farm.sql("SELECT count(*) FROM pg_authid")
+    monkeypatch.setattr(
+        drone_quality_records, "_EVENTS", drone_quality_records._EVENTS.replace(needs, barred)
+    )
+    answer = farm.client.get(
+        f"/v1/fields/{farm.field}/drone-quality-records",
+        params={"index": "ndvi", "capture_date": DAY, "scene_id": "flight-1"},
+        headers=farm.person("inspector"),
+    )
+    assert (answer.status_code, answer.json()) == (
+        503,
+        {"detail": "drone_quality_store_unavailable"},
+    )
 
 
 def test_a_failed_look_takes_no_answer_from_the_satellite_fields(farm, monkeypatch):

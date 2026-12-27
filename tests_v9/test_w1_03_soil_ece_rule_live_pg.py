@@ -202,6 +202,10 @@ async def _scenario(monkeypatch) -> dict:
                 out[f"{name}_persisted"] = await admin.fetchrow(
                     "SELECT validity, execution_mode FROM field_state WHERE field_id=$1", field
                 )
+                asked = {"crop": "wheat", "symptoms": [], "field_id": field}
+                out[f"{name}_diagnosis"] = (
+                    await client.post("/api/v1/diagnose", json=asked)
+                ).json()
 
             # Two depths of one field, approved at the same moment by one reviewer's two requests.
             both = [
@@ -381,6 +385,21 @@ def test_a_state_of_the_earlier_rule_is_rebuilt_and_its_evidence_is_kept(scenari
     assert scenario["rebuilt_state"]["execution_mode"] == "human_review"
     assert scenario["rebuilt_row"] == "human_review", "the stored state must be rebuilt too"
     assert scenario["evidence_kept"] is True
+
+
+def test_the_diagnosis_keeps_its_salinity_note_when_only_the_prior_ece_is_critical(scenario):
+    """No current class to read: the last ECe known was critical, and that is not "no salinity"."""
+    truths = scenario["extract_diagnosis"]["field_state"]["agronomic"]["operational_truths"]
+    assert truths.get("salinity_class") != "critical", truths
+    noted = {
+        name: any(
+            "إجهاد الملوحة" in note
+            for note in scenario[f"{name}_diagnosis"].get("advisory_notes_ar") or []
+        )
+        for name in scenario["fields"]
+    }
+    assert scenario["control_diagnosis"]["field_state"]["validity"], scenario["control_diagnosis"]
+    assert noted == {"control": False, "phonly": True, "extract": True}
 
 
 def test_correction_submission_recomputes_field_state(scenario):
