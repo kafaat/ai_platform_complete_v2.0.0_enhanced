@@ -14,6 +14,14 @@
     "scripts/ci/guard_mutation_guard.py::ci.yml::unit-tests": {
       "reason": "نُقِلت المكنسةُ من *Unit Tests* إلى وظيفة الحزم `mutation-sweep`، وأسماءُ حزمها الخمس دخلت `required_status_checks_contract.json` في الالتزام نفسِه. فالحجبُ **لم يزل** بل انتقل: الثلاثيّةُ `guard_mutation_guard.py::ci.yml::mutation-sweep` قائمةٌ في الأساس، والحزمُ تعمل بالتوازي بدل ٣٠ دقيقةٍ تسلسليّةً داخل *Unit Tests*. وهذا تقاعدُ **موضعٍ** لا تقاعدُ حارس.",
       "retired_on": "2026-09-18"
+    },
+    "scripts/ci/guard_locale_survival_guard.py::ci.yml::unit-tests": {
+      "reason": "قُسمت وظيفةُ *Unit Tests* جزأين، فانتقل الحارسُ إلى `unit-tests-part-2`. الحجبُ لم يزل: *Unit Tests* الإلزاميّةُ تفشل ما لم ينجح الجزءان والتقرير، والموضعُ الجديد مُقَرٌّ في الإضافات. تقاعدُ موضعٍ لا تقاعدُ حارس.",
+      "retired_on": "2026-12-27"
+    },
+    "scripts/ci/test_marker_coverage_guard.py::ci.yml::unit-tests": {
+      "reason": "قُسمت وظيفةُ *Unit Tests* جزأين، فانتقل الحارسُ إلى `unit-tests-part-1`. الحجبُ لم يزل: *Unit Tests* الإلزاميّةُ تفشل ما لم ينجح الجزءان والتقرير، والموضعُ الجديد مُقَرٌّ في الإضافات. تقاعدُ موضعٍ لا تقاعدُ حارس.",
+      "retired_on": "2026-12-27"
     }
   },
   "legacy_blocking": {
