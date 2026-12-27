@@ -310,10 +310,15 @@ def test_at_confirm_the_executed_times_must_lie_inside_the_approved_window():
         ({"operation_type": "fertilize"}, "APPROVED_PLAN_OPERATION_MISMATCH"),
         ({"operation_type": None}, "APPROVED_PLAN_OPERATION_MISMATCH"),
         ({"plan_state": None}, "APPROVED_PLAN_STATE_MISMATCH"),
+        ({"plan_state": "executed"}, "APPROVED_PLAN_STATE_MISMATCH"),
         ({"planned_start": None}, "APPROVED_PLAN_WINDOW_UNVERIFIED"),
         ({"planned_end": "invalid"}, "APPROVED_PLAN_WINDOW_UNVERIFIED"),
         (
             {"planned_start": _PLAN_NOW.replace(tzinfo=None).isoformat()},
+            "APPROVED_PLAN_WINDOW_UNVERIFIED",
+        ),
+        (
+            {"planned_end": (_PLAN_NOW + timedelta(hours=5)).replace(tzinfo=None).isoformat()},
             "APPROVED_PLAN_WINDOW_UNVERIFIED",
         ),
         (
@@ -326,6 +331,15 @@ def test_at_confirm_the_executed_times_must_lie_inside_the_approved_window():
         ),
         (
             {"planned_end": (_PLAN_NOW - timedelta(minutes=5)).isoformat()},
+            "APPROVED_PLAN_WINDOW_MISMATCH",
+        ),
+        # The local window lies inside the owner's wider one: still not the approved window.
+        (
+            {"planned_start": (_PLAN_NOW - timedelta(hours=2)).isoformat()},
+            "APPROVED_PLAN_WINDOW_MISMATCH",
+        ),
+        (
+            {"planned_end": (_PLAN_NOW + timedelta(hours=6)).isoformat()},
             "APPROVED_PLAN_WINDOW_MISMATCH",
         ),
     ],
@@ -343,6 +357,15 @@ def test_owner_window_and_operation_are_rechecked_at_both_actions(state_kw, reas
             executed_until=row["valid_until"],
         )
         == reason
+    )
+
+
+@pytest.mark.parametrize("missing", ["planned_start", "planned_end"])
+def test_a_plan_state_without_a_window_is_a_named_refusal(missing):
+    state = _state()
+    del state[missing]
+    assert (
+        m.approved_plan_violation(_row(), state, now=_PLAN_NOW) == "APPROVED_PLAN_WINDOW_UNVERIFIED"
     )
 
 
