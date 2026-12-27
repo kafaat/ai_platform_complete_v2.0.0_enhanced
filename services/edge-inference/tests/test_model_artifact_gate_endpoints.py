@@ -747,6 +747,22 @@ def test_a_picture_of_one_colour_is_taken_again_and_reaches_no_model(
     assert ran == [] and _queued(tmp_path) == []
 
 
+@pytest.mark.parametrize(
+    "bands", [((60, 60, 60), (69, 60, 60)), ((40, 90, 30), (55, 105, 40)), ((0, 0, 0), (0, 0, 9))]
+)
+def test_a_dim_or_single_tint_picture_is_still_a_picture(bands):
+    """Only one flat colour is refused: a dark leaf, or a difference in one channel, is not."""
+    from models.image_decode import decode_rgb
+    from PIL import Image
+
+    first, second = bands
+    image = Image.new("RGB", (64, 48), first)
+    image.paste(second, (0, 0, 32, 48))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    assert decode_rgb(buffer.getvalue()).size == (64, 48)
+
+
 def _replace(path, content):
     staged = path.with_suffix(".next")
     staged.write_bytes(content)
