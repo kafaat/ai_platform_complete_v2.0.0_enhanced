@@ -33,6 +33,14 @@ def _client() -> ZLMediaKitClient:
     return ZLMediaKitClient(base_url=main.ZLMEDIA_API_URL, secret=main.ZLMEDIAKIT_API_SECRET)
 
 
+def _recorded(stream_id: str, state: str, event: str):
+    """The registry entry in its new state; 404 when the stream ended during the media call."""
+    entry = registry.update_state(stream_id, state, last_event=event)
+    if entry is None:
+        raise HTTPException(404, "Stream not found")
+    return entry
+
+
 def _assert_registry_tenant(entry, user: dict) -> None:
     """عزل المستأجرين لقيود السجلّ: 404 إن غاب القيد أو اختلف المستأجِر
     (لا 403 — كي لا يُكشَف وجود البثّ عبر المستأجرين). fail-closed مطابق
@@ -46,11 +54,6 @@ def _assert_registry_tenant(entry, user: dict) -> None:
 async def create_stream(
     req: main.CreateStreamRequest, user: dict = Depends(main._get_current_user)
 ):
-    if req.stream_id in main.STREAMS:
-        raise HTTPException(409, "Stream already exists")
-    if len(main.STREAMS) >= main.MAX_CONCURRENT_STREAMS:
-        raise HTTPException(503, "Max concurrent streams reached")
-
     # عزل المستأجرين: tenant_id يُشتقّ من مطالبة الرمز المُتحقَّق منه — لا يُوثَق به
     # من جسم الطلب أبداً (مثل raster/soil: الملكيّة تُربَط بالرمز عند الإنشاء).
     token_tenant = main._token_tenant(user)
@@ -70,6 +73,23 @@ async def create_stream(
     if bound_field is not None:
         await main.assert_field_in_tenant(bound_field, token_tenant)
 
+    # Decided together with the insertion below, with no await between them.
+    if req.stream_id in main.STREAMS:
+        raise HTTPException(409, "Stream already exists")
+    running = [s for s in main.STREAMS.values() if s.holds_slot]
+    if len(running) >= main.MAX_CONCURRENT_STREAMS:
+        raise HTTPException(503, "Max concurrent streams reached")
+    mine = sum(str(s.config.tenant_id) == token_tenant for s in running)
+    if mine >= main.MAX_STREAMS_PER_TENANT:
+        raise HTTPException(429, "Max concurrent streams of this tenant reached")
+    dropped = None
+    if len(main.STREAMS) >= main.MAX_CONCURRENT_STREAMS:
+        # Failed streams stay listed until the room is needed; then the oldest one goes.
+        failed = next(sid for sid, s in main.STREAMS.items() if not s.holds_slot)
+        main.STREAMS.pop(failed)
+        dropped = registry.update_state(failed, "stopped", last_event="stream.stopped")
+        registry.remove(failed)
+
     cfg = main.StreamConfig(**body)
     state = main.StreamState(cfg)
     main.STREAMS[req.stream_id] = state
@@ -85,6 +105,10 @@ async def create_stream(
         state="pending",
         last_event="stream.started",
     )
+    if dropped is not None:
+        await emit_stream_event(
+            build_stream_event("stream.stopped", dropped, ts=dropped.created_at)
+        )
     started = build_stream_event("stream.started", entry, ts=entry.created_at)
     await emit_stream_event(started)
 
@@ -106,15 +130,20 @@ async def stop_stream(stream_id: str, user: dict = Depends(main._get_current_use
     if not state:
         raise HTTPException(404, "Stream not found")
     main._assert_stream_tenant(state, user)
-    main.STREAMS.pop(stream_id, None)
+    if state.stopping:  # its deletion must not run after the id is given to another stream
+        raise HTTPException(404, "Stream not found")
+    state.stopping = True
     state.status = "inactive"
     if state.task:
         state.task.cancel()
     # أزِل وكيل ZLMediaKit الذي أنشأه البثّ: بقاؤه يُبقي سحب الكاميرا قائماً، ويجعل
     # إعادة إنشاء المعرّف نفسه تُرفَض «already exists» (fail-soft: العميل لا يرفع).
-    proxy_key = getattr(state, "zlm_proxy_key", None)
-    if proxy_key:
-        await asyncio.to_thread(_client().del_stream_proxy, proxy_key)
+    # ويبقى معرّفه محجوزاً حتى ينتهي الحذف، وإلّا أصاب الحذفُ وكيلَ بثٍّ جديد بالمعرّف نفسه.
+    try:
+        await state.close_proxy(_client())
+    finally:
+        state.stopping = False  # a stop that was cut short may be asked for again
+    main.STREAMS.pop(stream_id)
     # زامِن السجلّ الخفيف وابثّ حدث الإيقاف (best-effort).
     entry = registry.update_state(stream_id, "stopped", last_event="stream.stopped")
     registry.remove(stream_id)
@@ -169,6 +198,7 @@ async def list_streams(user: dict = Depends(main._get_current_user)):
             if tid and str(s.config.tenant_id) == tid
         ],
         "max_streams": main.MAX_CONCURRENT_STREAMS,
+        "max_streams_per_tenant": main.MAX_STREAMS_PER_TENANT,
     }
 
 
@@ -223,12 +253,12 @@ async def record_start(stream_id: str, user: dict = Depends(main._get_current_us
     _assert_registry_tenant(entry, user)
     result = await asyncio.to_thread(_client().start_record, stream_id)
     if result.get("ok"):
-        updated = registry.update_state(stream_id, "recording", last_event="recording.started")
+        updated = _recorded(stream_id, "recording", "recording.started")
         await emit_stream_event(
             build_stream_event("recording.started", updated, ts=updated.created_at)
         )
         return {"stream_id": stream_id, "state": "recording", "ok": True, "result": result}
-    updated = registry.update_state(stream_id, "error", last_event="stream.error")
+    updated = _recorded(stream_id, "error", "stream.error")
     await emit_stream_event(build_stream_event("stream.error", updated, ts=updated.created_at))
     return {"stream_id": stream_id, "state": "error", "ok": False, "result": result}
 
@@ -243,11 +273,11 @@ async def record_stop(stream_id: str, user: dict = Depends(main._get_current_use
     _assert_registry_tenant(entry, user)
     result = await asyncio.to_thread(_client().stop_record, stream_id)
     if result.get("ok"):
-        updated = registry.update_state(stream_id, "live", last_event="recording.stopped")
+        updated = _recorded(stream_id, "live", "recording.stopped")
         await emit_stream_event(
             build_stream_event("recording.stopped", updated, ts=updated.created_at)
         )
         return {"stream_id": stream_id, "state": "live", "ok": True, "result": result}
-    updated = registry.update_state(stream_id, "error", last_event="stream.error")
+    updated = _recorded(stream_id, "error", "stream.error")
     await emit_stream_event(build_stream_event("stream.error", updated, ts=updated.created_at))
     return {"stream_id": stream_id, "state": "error", "ok": False, "result": result}
