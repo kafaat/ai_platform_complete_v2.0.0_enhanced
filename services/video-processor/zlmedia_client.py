@@ -98,6 +98,11 @@ class ZLMediaKitClient:
                 out["ok"] = False
                 if http_ok:
                     out["error"] = "zlmediakit_rejected"
+            elif http_ok and str(content_type or "").split(";")[0].strip() != "image/jpeg":
+                # التقاطٌ فاشل يعود 200 بصورةٍ بديلة (png) أو بسجلّ ffmpeg نصّاً: ليس لقطةً للكاميرا.
+                out["content"] = b""
+                out["ok"] = False
+                out["error"] = "zlmediakit_gave_no_picture"
         else:
             data = self._json(resp, out)
             out["data"] = data
@@ -143,10 +148,20 @@ class ZLMediaKitClient:
         return self._call("getMediaList", **params)
 
     def snapshot(
-        self, stream_id: str, app: str = "live", vhost: str = "__defaultVhost__"
+        self,
+        stream_id: str,
+        app: str = "live",
+        vhost: str = "__defaultVhost__",
+        picture_key: str = "",
     ) -> dict[str, Any]:
-        """يلتقط لقطة (JPEG) للبثّ عبر ``getSnap`` — يُرجِع ``content`` ثنائيّاً."""
+        """يلتقط لقطة (JPEG) للبثّ عبر ``getSnap`` — يُرجِع ``content`` ثنائيّاً.
+
+        الخادم يحفظ الصور بنصّ الرابط، ويعيد القديمة منها إن فشل الالتقاط أيّاً كان عمرُها.
+        ``picture_key`` استعلامٌ يفصل صورَ بثٍّ عن صور مَن حمل المعرّف نفسه قبله؛ ولا يدخل في
+        البحث عن البثّ."""
         stream_url = f"{self.base_url}/{app}/{stream_id}.live.flv"
+        if picture_key:
+            stream_url += f"?s={picture_key}"
         return self._call("getSnap", binary=True, url=stream_url, timeout_sec=5, expire_sec=10)
 
     def start_record(

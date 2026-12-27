@@ -129,6 +129,8 @@ def test_client_snapshot_url_and_params():
     assert url == "http://zlm:8080/index/api/getSnap"  # base rstrip('/')
     assert params["secret"] == "S3CRET"  # حقن السرّ
     assert params["url"] == "http://zlm:8080/live/cam1.live.flv"
+    client.snapshot("cam1", picture_key="1-20261227")
+    assert calls[1][1]["url"] == "http://zlm:8080/live/cam1.live.flv?s=1-20261227"
     assert out["ok"] is True
     assert out["content"] == b"JPEGDATA"
     assert out["content_type"] == "image/jpeg"
