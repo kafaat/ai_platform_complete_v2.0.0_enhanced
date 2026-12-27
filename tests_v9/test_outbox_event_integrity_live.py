@@ -2230,6 +2230,16 @@ async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkey
                 await poll("silent", f"nats://127.0.0.1:{port}")
             await poll("first", f"{login}@127.0.0.1:{broker.port}")
             await poll("second", f"{login}@127.0.0.1:{broker.port}")
+            # Refused once by a wrong permission since put right: older refused ones do not hold them.
+            await stack.admin.execute(
+                "UPDATE marketplace_plugin_runtime_events SET status = 'failed'"
+                " WHERE tenant_id = $1::uuid AND event_type = 'field.updated'",
+                tenant,
+            )
+            for _ in range(60):  # 9 polls in 10 take one of the two
+                await poll("healed", f"{login}@127.0.0.1:{broker.port}")
+                if seen["healed"][0] == seen["second"][0]:
+                    break
         finally:
             await stack.admin.execute(
                 "DELETE FROM marketplace_plugin_runtime_events WHERE tenant_id = $1::uuid", tenant
@@ -2239,5 +2249,6 @@ async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkey
     assert seen["silent"][1] < 9, "one wait per poll (5 s), not one per event"
     assert seen["first"][0] == ["failed"] * batch + ["pending"] * 2
     assert seen["second"][0] == ["failed"] * batch + ["published"] * 2
+    assert seen["healed"][0] == seen["second"][0]
     refusals = [r.getMessage() for r in caplog.records if "plugin event" in r.getMessage()]
-    assert len(refusals) == batch + 1 and all("nats_refused_event" in r for r in refusals)
+    assert len(refusals) == batch and all("nats_refused_event" in r for r in refusals)

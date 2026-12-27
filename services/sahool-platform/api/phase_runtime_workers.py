@@ -403,11 +403,13 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
             event_rows = await claim_batch(
                 conn,
                 table="marketplace_plugin_runtime_events",
-                columns=RUNTIME_EVENT_ENVELOPE_COLUMNS["plugin"],
+                columns=RUNTIME_EVENT_ENVELOPE_COLUMNS["plugin"] + ", t.status",
                 where="status IN ('pending','failed')",
-                # A refused event is tried without end: only after those not refused yet, or a
-                # batch of refused ones holds every later event.
-                order_by="status = 'failed', created_at",
+                # A refused event is tried without end: only after those not refused yet, and in
+                # no fixed order, or a batch of refused ones holds every other event.
+                order_by=(
+                    "status = 'failed', CASE WHEN status = 'failed' THEN random() END, created_at"
+                ),
                 batch_size=batch_size,
             )
 
@@ -426,7 +428,7 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
             except Exception as exc:  # noqa: BLE001 - every failed event is tried again
                 outage = exc if broker_unavailable(exc) else None
                 assignments = "status=status" if outage else "status='failed'"
-                if outage is None:
+                if outage is None and row["status"] != "failed":  # said once, not every poll
                     logging.getLogger(__name__).error(
                         "plugin event %s: failed (%s)", row["event_id"], _failure_words(exc)
                     )
