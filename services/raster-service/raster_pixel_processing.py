@@ -764,7 +764,13 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
                 raw = np.where(raw == src.nodata, np.nan, raw)
             raw = ctx.band_math.to_reflectance(raw, _sc, _of, np)
             valid = np.isfinite(raw)
-            if _sc is None and valid.any() and float(np.median(raw[valid])) > 2.0:
+            # GDAL's (1, 0) is "undeclared" too. Bytes stay: they are no reflectance in any case.
+            undeclared = (
+                req.reflectance_scale is None
+                and _is_identity_transform(1.0 if _sc is None else _sc, _of or 0.0)
+                and src.dtypes[idx - 1] != "uint8"
+            )
+            if undeclared and valid.any() and float(np.median(raw[valid])) > 2.0:
                 # No surface reflects twice its light: stored numbers, painted as a white field.
                 raise ctx.HTTPException(
                     422,

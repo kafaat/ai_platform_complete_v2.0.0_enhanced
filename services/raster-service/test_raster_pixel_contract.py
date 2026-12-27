@@ -381,8 +381,16 @@ def test_stored_numbers_keep_the_sentinel_scale(tmp_path, dtype, declared):
 
 
 def test_undeclared_numbers_do_not_become_a_white_picture(tmp_path):
-    path = _scene(tmp_path, 2001, 3001, 1501, 4, nodata=0)
+    red = np.where(LEFT, 0, 2001)  # the file declares some of them missing
+    path = _scene(tmp_path, red, 3001, 1501, 4, nodata=0)
     assert _refused(path, **RGB) == "reflectance_scale_not_declared"
+    landsat = _scene(tmp_path, 15000, 20000, 9000, 4, dtype="uint16", nodata=0)
+    for source in ("landsat8", "sentinel2_l1c", "custom"):
+        code = _refused(landsat, **RGB, source_format=source)
+        assert code == "reflectance_scale_not_declared"
+    # The caller who sends a scale has declared it, whatever it gives.
+    assert _colours(landsat, source_format="landsat8", reflectance_scale=1.0)[1][0] == 255
+    assert _colours(_scene(tmp_path, 1.6, 1.6, 1.6, 9))[1] == [255] * 4  # a bright cloud
     glint = np.where(np.arange(SIZE) < 3, 40.0, 0.2)  # a few impossible pixels refuse nothing
     assert _colours(_scene(tmp_path, glint, 0.3, 0.15, 4))[1][0] == 255
 
