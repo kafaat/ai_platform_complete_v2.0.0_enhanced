@@ -727,6 +727,7 @@ async def phase6_generate_management_zones(
     req: ZonesRouteRequest,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
+    """``mode: sowing-depth-advisory`` (``SowingDepthZonesRequest``) reads, and draws nothing."""
     if isinstance(req, SowingDepthZonesRequest):
         return await sowing_depth_spatial_advisory(req, user)
     try:

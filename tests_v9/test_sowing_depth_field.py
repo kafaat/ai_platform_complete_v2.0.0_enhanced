@@ -68,6 +68,9 @@ class ObservationTests(unittest.TestCase):
         self.assertFalse(record["decision_eligible"])
         self.assertEqual(record["valid_until"], (NOW + timedelta(hours=3, minutes=50)).isoformat())
 
+    def test_a_share_is_told_without_the_machines_tail(self):
+        self.assertEqual(evaluate(sample(value_json="0.29"))["value"], 29.0)
+
     def test_available_water_is_not_suitability(self):
         record = evaluate(sample(unit="available_pct", value_json="66"))
         self.assertEqual(record["unit"], "available_pct")

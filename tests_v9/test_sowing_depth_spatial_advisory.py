@@ -149,6 +149,15 @@ def test_a_slip_the_map_lets_through_does_not_hide_every_zone():
         assert len(parts) == 2 and parts[0].intersection(parts[1]).area < 1e-15
 
 
+@pytest.mark.parametrize("names", ["amc", "acm", "mac"])
+def test_a_zone_may_slip_over_two_neighbours_in_any_order(names):
+    slip = 0.0008 * METRE / 0.9659  # 0.9 m2 on each side
+    bounds = [(44, 44.003 + slip), (44.003, 44.006), (44.006 - slip, 44.01)]
+    drawings = [zone(name, (w, 15, e, 15.01)) for name, (w, e) in zip("amc", bounds, strict=True)]
+    drawings.sort(key=lambda d: names.index(d["zone_id"]))
+    assert len(run(drawings)["features"]) == 3
+
+
 def test_an_exclusion_across_a_slanting_edge_is_no_overlap():
     edge = [(44.0031, 15), (44.0073, 15.01)]
     west = {"type": "Polygon", "coordinates": [[(44, 15), *edge, (44, 15.01), (44, 15)]]}
@@ -165,8 +174,11 @@ def test_an_exclusion_across_a_slanting_edge_is_no_overlap():
         assert kinds.count("management-zone") == 2, step
 
 
-def test_a_boundary_with_heights_is_read_flat():
-    high = {"type": "Polygon", "coordinates": [[[*p, 2300.0] for p in FIELD["coordinates"][0]]]}
+@pytest.mark.parametrize("bare", [0, 1])  # one point of the ring without its height
+def test_a_boundary_with_heights_is_read_flat(bare):
+    ring = [[*p, 2300.0] for p in FIELD["coordinates"][0]]
+    ring[2] = ring[2][: 3 - bare]
+    high = {"type": "Polygon", "coordinates": [ring]}
     out = run([zone("a", (44, 15, 44.005, 15.01))], field_geometry=high)
     assert len(out["features"]) == 2
     assert all(len(p) == 2 for f in out["features"] for p in f["geometry"]["coordinates"][0])

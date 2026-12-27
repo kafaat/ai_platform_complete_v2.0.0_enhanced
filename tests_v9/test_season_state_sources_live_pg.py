@@ -606,9 +606,14 @@ def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold
             await record(live, live.tenant, "ec", 2, "dS/m", i / 100, **ece, quality="suspect")
             await record(live, live.tenant, "ec", 2, "dS/m", -1 - i / 100, **ece)
             await record(live, live.tenant, "ec", 2, "dS/m", i / 100, **ece, procedure=None)
+            # What only the judgement sees: a unit or a value it cannot read.
+            await record(live, live.tenant, "ec", 2, "mS/m", i / 100, **ece)
+            await record(live, live.tenant, "sowing_depth", 90, "mm", i / 100, **placement)
+        ahead = await record(live, live.tenant, "texture", "loam", "class", -100 / 86400)
         context = (await ask())["sowing_depth"]["field_context"]
         told = {o["observation_id"]: o for o in context["observations"]}
-        assert {told[k]["status"] for k in (placed, new, analysis)} == {"recorded_context"}
+        assert {told[k]["status"] for k in (placed, new, analysis, ahead)} == {"recorded_context"}
+        assert len(told) < 13 * 25 and "observation_limit_reached" in context["hold_reasons"]
 
         plain = await seasons.field_season_state_endpoint(
             live.field_id, live.season_id, _user(live.tenant)

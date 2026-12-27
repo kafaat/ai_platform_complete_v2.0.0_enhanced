@@ -216,8 +216,9 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
           </p>)}
           {fieldContext.field_context.observations
             .filter((obs) => obs.status === 'recorded_context' && obs.property in conditions && obs.value !== null)
+            .filter((obs, i, all) => all.findIndex((o) => o.property === obs.property && o.source_type === obs.source_type) === i)
             .map((obs) => <p key={obs.observation_id}>
-              {conditions[obs.property]} — قراءة مسجّلة لم يُحكم عليها: {obs.value} {units[obs.unit ?? ''] ?? obs.unit ?? '(بلا وحدة)'}
+              {conditions[obs.property]} — أحدث قراءة مسجّلة، لم يُحكم عليها: {obs.value} {units[obs.unit ?? ''] ?? obs.unit ?? '(بلا وحدة)'}
               {' · وقت الرصد: '}{obs.observed_at ?? '—'}
             </p>)}
         </div>}
@@ -228,7 +229,7 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
       </button>
       {error && <p role="alert" className="text-sm text-amber-500">تعذّر التقييم الآمن؛ تحقّق من حدود المناطق والموسم أو أعد القراءة. لا توجد نتيجة معتمدة.</p>}
       {!!result?.zones_outside_season && <p role="status" className="text-xs">
-        للحقل مناطق إدارة مرسومة لموسم آخر أو بلا موسم (العدد: {result.zones_outside_season})؛ لا تُستعمل هنا حتى تُربط بهذا الموسم.
+        للحقل مناطق مرسومة لموسم آخر أو بلا موسم (العدد: {result.zones_outside_season})؛ لا تُستعمل هنا، وتمنع حفظ منطقة جديدة فوقها.
       </p>}
       {result?.reason && <p role="status">{reasons[result.reason] ?? result.reason}</p>}
       {renderMap && bounds?.isValid() && (

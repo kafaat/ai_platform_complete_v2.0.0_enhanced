@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 from core.salinity_policy import MAX_AGE_DAYS
@@ -358,7 +359,10 @@ MAX_SEEDBED_DEPTH_MM = 100
 # Of each property, from each kind of source, in the seedbed and below it, and of the records that can
 # serve apart from those that cannot: a sensor's many rows must not push out the one measured depth,
 # nor a clock running ahead, another season's depths or a rejected series the one good reading.
+# The query parts them by what it can tell; ``evaluate_observation`` judges each of up to MAX_READ rows,
+# and MAX_RECORDS of the good and of the rest are told.
 MAX_RECORDS = 25
+MAX_READ = 500
 PROPERTIES = ("soil_moisture", "soil_temperature", "texture", "ec", "bulk_ec", "sowing_depth")
 DEPTH_PROCEDURE = "manual-seed-placement.v1"
 SURFACE_REFERENCE = "finished_mineral_soil_surface"
@@ -485,7 +489,7 @@ def _normal_value(prop, value, unit):
         if kind == "undeclared" or n is None:
             return None, None
         if key in {"m3/m3", "m³/m³"}:
-            n *= 100
+            n = round(n * 100, 6)
         return (n, kind) if 0 <= n <= 100 else (None, None)
     if prop == "soil_temperature":
         return (n, "degC") if key in {"°c", "degc", "celsius"} and n is not None else (None, None)
@@ -667,27 +671,31 @@ async def field_sowing_depth(
             field_id,
             tenant_id,
             list(PROPERTIES),
-            MAX_RECORDS + 1,
+            MAX_READ,
             MAX_SEEDBED_DEPTH_MM / 10,
             now + timedelta(seconds=FUTURE_SKEW_TOLERANCE_S),
             season_id,
         )
     )
-    evidence = [
-        item
-        for row in rows
-        if row["place"] <= MAX_RECORDS
-        if (
-            item := evaluate_observation(
-                dict(row),
-                now=now,
-                tenant_id=tenant_id,
-                field_id=field_id,
-                season_id=season_id,
-            )
+    evidence, more = [], any(row["place"] >= MAX_READ for row in rows)
+    told: Counter = Counter()
+    for row in rows:  # newest first
+        item = evaluate_observation(
+            dict(row), now=now, tenant_id=tenant_id, field_id=field_id, season_id=season_id
         )
-        is not None
-    ]
+        if item is None:
+            continue
+        kind = (
+            row["property"],
+            item["source_type"],
+            "depth_band_not_seedbed" in item["reasons"],
+            item["status"],
+        )
+        told[kind] += 1
+        if told[kind] > MAX_RECORDS:
+            more = True
+            continue
+        evidence.append(item)
     recorded = {item["property"] for item in evidence if item["status"] == "recorded_context"}
     holds = [
         "local_crop_variety_limits_unvalidated",
@@ -713,7 +721,7 @@ async def field_sowing_depth(
     if recorded & {"soil_moisture", "soil_temperature", "ec", "bulk_ec"}:
         # A reading ends "missing", never the question: 25 dS/m must not look better than no figure.
         holds.append("recorded_conditions_not_judged")
-    if any(row["place"] > MAX_RECORDS for row in rows):
+    if more:
         holds.append("observation_limit_reached")
     expiries = [
         datetime.fromisoformat(item["valid_until"])
@@ -823,11 +831,13 @@ async def sowing_depth_spatial_advisory(req, user):
                 req.season_id,
                 MAX_ZONES + 1,
             )
-            # Saving weighs a new zone against every season's, so these also stop new ones: say so.
+            # Saving weighs a new zone against these three of every season, so they also stop new
+            # ones: say so.
             elsewhere = await conn.fetchval(
                 "SELECT count(*) FROM drawing_features "
                 "WHERE tenant_id = $1::uuid AND field_id = $2 "
-                "AND season_id IS DISTINCT FROM $3::text AND kind = 'management-zone' "
+                "AND season_id IS DISTINCT FROM $3::text "
+                "AND kind IN ('management-zone', 'prescription-zone', 'exclusion-zone') "
                 "AND deleted_at IS NULL AND draft = FALSE",
                 tenant_id,
                 req.field_id,

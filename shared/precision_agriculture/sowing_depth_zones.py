@@ -12,7 +12,6 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from shapely import force_2d
 from shapely.errors import GEOSException
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
@@ -53,13 +52,16 @@ def _polygon(raw: Any):
                     raise ValueError("geometry_vertex_limit")
                 if (
                     not isinstance(point, (list, tuple))
-                    or len(point) not in (2, 3)  # a height is let through and dropped below
+                    or len(point) not in (2, 3)  # a height is dropped below
                     or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in point)
                     or not -180 <= point[0] <= 180
                     or not -90 <= point[1] <= 90
                 ):
                     raise ValueError("invalid_wgs84_position")
-    result = force_2d(shape(raw))
+    flat = [[[point[:2] for point in ring] for ring in polygon] for polygon in polygons]
+    result = shape({"type": "MultiPolygon", "coordinates": flat})
+    if len(polygons) == 1:
+        result = result.geoms[0]
     if (
         not result.is_valid
         or result.is_empty
@@ -201,7 +203,7 @@ def build_sowing_depth_zones(
             if by_id[zone_id][2].is_empty:
                 raise ValueError("assessment_outside_field")
         exclusion = _area_only(unary_union(exclusions))
-        claimed = exclusion
+        claimed, placed = exclusion, []
         if not exclusion.is_empty:
             out["features"].append(
                 _feature(
@@ -214,8 +216,13 @@ def build_sowing_depth_zones(
             )
         for zone_id, version, clipped in zones:
             clipped = _area_only(clipped.difference(exclusion))
-            if _square_metres(claimed.intersection(clipped)) > OVERLAP_TOLERANCE_M2:
+            # Pair by pair: a zone may touch several neighbours by as much.
+            if any(
+                _square_metres(other.intersection(clipped)) > OVERLAP_TOLERANCE_M2
+                for other in placed
+            ):
                 raise ValueError("overlapping_management_zones")
+            placed.append(clipped)
             clipped = _area_only(clipped.difference(claimed))
             if clipped.is_empty:
                 if zone_id in assessments:

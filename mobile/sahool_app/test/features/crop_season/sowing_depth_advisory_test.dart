@@ -27,6 +27,8 @@ void main() {
     (json['field_context'] as Map)['observations'] = [
       {'observation_id': 'a', 'property': 'ec', 'value': 25, 'unit': 'dS/m',
        'status': 'recorded_context', 'observed_at': '2026-12-20', 'decision_eligible': false},
+      {'observation_id': 'c', 'property': 'ec', 'value': 4, 'unit': 'dS/m',
+       'status': 'recorded_context', 'observed_at': '2026-12-01', 'decision_eligible': false},
       {'observation_id': 'b', 'property': 'ec', 'value': 3, 'unit': 'dS/m',
        'status': 'unverified_context', 'decision_eligible': false},
     ];

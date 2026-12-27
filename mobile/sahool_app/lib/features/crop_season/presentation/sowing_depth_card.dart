@@ -65,7 +65,7 @@ class _SowingDepthCardState extends State<SowingDepthCard> {
                     : 'سجلات عمق فعلية غير مؤهّلة للآلة (مم): '
                       '${d.recordedPlacementsMm.join('، ')}'),
                   for (final reading in d.recordedConditions)
-                    Text('$reading — قراءة مسجّلة لم يُحكم عليها'),
+                    Text('$reading — أحدث قراءة مسجّلة، لم يُحكم عليها'),
                   if (d.messageAr.isNotEmpty) Text(d.messageAr),
                   if (d.holdReasons.isNotEmpty)
                     Text('مراجعة مطلوبة: ${d.holdReasons.join('، ')}'),

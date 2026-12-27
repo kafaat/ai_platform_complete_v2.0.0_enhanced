@@ -49,6 +49,8 @@ describe('SowingDepthZonesCard read-only boundary', () => {
       reference_range_mm: { min: 30, max: 40 }, source: 'crop reference', source_scope: 'للذرة الرفيعة رأيُ مختصّ',
       field_context: { status: 'hold', hold_reasons: ['x'], hold_reasons_ar: ['سبب'], observations: [
         { observation_id: 'ec', property: 'ec', status: 'recorded_context', value: 25, unit: 'dS/m', decision_eligible: false },
+        { observation_id: 'ec-older', property: 'ec', status: 'recorded_context', value: 4, unit: 'dS/m', decision_eligible: false },
+        { observation_id: 'bulk', property: 'bulk_ec', status: 'recorded_context', value: 1, unit: 'dS/m', source_type: 'sensor', decision_eligible: false },
         { observation_id: 'old', property: 'ec', status: 'unverified_context', value: 3, unit: 'dS/m', decision_eligible: false },
       ] },
     };
@@ -60,8 +62,9 @@ describe('SowingDepthZonesCard read-only boundary', () => {
     expect(screen.getByText(/سبب غير معروف \(brand_new_code\)/)).toBeTruthy();
     fireEvent.click(screen.getByText('قراءة الأدلة الحقلية'));
     await screen.findByText('للذرة الرفيعة رأيُ مختصّ');
-    expect(screen.getByText(/قراءة مسجّلة لم يُحكم عليها: 25 dS\/m/)).toBeTruthy();
-    expect(screen.queryByText(/لم يُحكم عليها: 3 dS/)).toBeNull();
+    expect(screen.getByText(/ملوحة العجينة المشبعة — أحدث قراءة مسجّلة، لم يُحكم عليها: 25 dS\/m/)).toBeTruthy();
+    expect(screen.getByText(/التوصيل الكهربائي الظاهري — .*: 1 dS\/m/)).toBeTruthy();
+    expect(screen.queryByText(/لم يُحكم عليها: [34] dS/)).toBeNull();
     mocks.get.mockResolvedValue({ data: { sowing_depth: { ...depth, field_context: { ...depth.field_context, hold_reasons_ar: [] } } } });
     fireEvent.click(screen.getByText('قراءة الأدلة الحقلية'));
     await screen.findByText(/تعذّر قراءة الأدلة الحقلية/);

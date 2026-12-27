@@ -60,6 +60,7 @@ class SowingDepthAdvisory {
     }
     final recorded = <double>[];
     final conditions = <String>[];
+    final toldConditions = <String>{};
     final ids = <String>{};
     for (final item in context['observations'] as List) {
       if (item is! Map || item['decision_eligible'] != false) {
@@ -68,7 +69,9 @@ class SowingDepthAdvisory {
       final label = _conditions[item['property']];
       final reading = item['value'];
       if (label != null && item['status'] == 'recorded_context' &&
-          reading is num && reading.isFinite) {
+          reading is num && reading.isFinite &&
+          // Newest first: one line for each property of each kind of source.
+          toldConditions.add('${item['property']}/${item['source_type']}')) {
         conditions.add('$label: $reading '
             '${_units[item['unit']] ?? item['unit'] ?? '(بلا وحدة)'}'
             ' (${item['observed_at'] ?? '—'})');
