@@ -664,6 +664,8 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
 
         monkeypatch.setattr(service_proxy.httpx, "AsyncClient", Upstream)
 
+        refusals: list = []  # the web form chooses its words by these
+
         async def send(user=None, raw=None, **changes):
             body = {
                 "property": "sowing_depth",
@@ -690,6 +692,7 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
                     "v1/soil/observations", Request(scope, receive), user
                 )
             except HTTPException as exc:
+                refusals.append(exc.detail)
                 return exc.status_code
             return answer.status_code, user.user_id
 
@@ -709,11 +712,20 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
             "0001-01-01T00:00:00+14:00",
         ):
             assert await send(observed_at=time) == 422, time
+            assert refusals[-1] == "placement_time_without_zone"
+        untimed = {
+            "property": "sowing_depth",
+            "field_id": live.field_id,
+            "provenance": {"season_id": live.season_id},
+        }
+        assert await send(raw=json.dumps(untimed).encode()) == 422
+        assert refusals[-1] == "placement_time_without_zone"
         assert await send(provenance={"season_id": "another"}) == 409
         # Dug up under the crop before this one. The first hours of the farm's sowing day are
         # still the day before in UTC.
         before = START - timedelta(days=1)
         assert await send(observed_at=f"{before - timedelta(days=1)}T23:59:59Z") == 409
+        assert refusals[-1] == "placement_time_before_sowing"
         assert not forwarded
         assert (await send(observed_at=f"{before}T21:30:00Z"))[0] == 201
         assert (await send(observed_at=f"{START}T00:30:00+03:00"))[0] == 201
