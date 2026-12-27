@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, fields
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -29,7 +29,14 @@ from core.lab_sampling import (
     lab_decision_context,
 )
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from api import lab_store, soil_hydraulic_client
 from api.command_store import CommandStore
@@ -159,6 +166,15 @@ class LabSampleIn(BaseModel):
         # Older clients sent "" for "no plan"; keep those requests (and replays) valid.
         return None if isinstance(value, str) and not value.strip() else value
 
+    @field_validator("sampled_on")
+    @classmethod
+    def not_after_tomorrow(cls, value):
+        # Every reader leaves a future sample out, so a mistyped year would hide a critical result.
+        # One day of grace: a farm east of Greenwich is already in tomorrow's date.
+        if value is not None and value > datetime.now(UTC).date() + timedelta(days=1):
+            raise ValueError("sampled_on is in the future")
+        return value
+
     @model_validator(mode="after")
     def validate_collection(self):
         if self.kind == "soil" and (self.depth_cm_from is None or self.depth_cm_to is None):
@@ -241,7 +257,9 @@ class SoilLabResultIn(BaseModel):
     # غير مُعتمَدة (result_received)، والاعتماد انتقال حالة منفصل مُصرَّح به
     # (POST /lab/samples/{id}/transition → approved) بهويّة مُعتمِد مُصادَقة. حذف الحقل
     # يمنع تصديق المُدخِل نتيجته بنفسه في خطوة واحدة (fail-closed على مستوى العقد).
-    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    observed_at: Annotated[datetime, AfterValidator(lab_store.not_in_the_future)] = Field(
+        default_factory=lambda: datetime.now(UTC)
+    )
     method_code: str | None = None
     detection_limit: float | None = Field(default=None, ge=0)
     uncertainty: float | None = Field(default=None, ge=0)
@@ -558,7 +576,6 @@ async def submit_water_lab_result(
     analysis = analyze_water_sample(WaterSample(**values))
     supersedes = str(payload.supersedes_result_id) if payload.supersedes_result_id else None
     digest = request_digest({"water_result": values, "supersedes_result_id": supersedes})
-    observed = datetime.fromisoformat(values["sampled_at"]) if values["sampled_at"] else None
     async with tenant_connection(user) as conn:
 
         async def record():
@@ -570,7 +587,7 @@ async def submit_water_lab_result(
                     sample_id=payload.sample_id,
                     payload=values,
                     analysis=analysis,
-                    observed_at=observed or datetime.now(UTC),
+                    observed_at=lab_store.water_observed_at(values["sampled_at"]),
                     request_digest=digest,
                     supersedes=supersedes,
                     correction_reason=payload.correction_reason,

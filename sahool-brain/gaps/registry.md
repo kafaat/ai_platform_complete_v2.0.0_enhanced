@@ -12157,6 +12157,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الشاهد:** `services/sahool-platform/tests/test_salinity_told_honestly.py`، و`tests_v9/test_guardrails.py`، و`tests_v9/test_live_guardrails_adapter.py`.
 - **الباقي:** لا أحدَ في المستودع يُرسل `soil_ec_ds_m` إلى محرّك الحوكمة، فالخطرُ يبقى «غير معروف» دائماً. ولا كاتبَ لحالة الملوحة المحفوظة (`api/canonical_salinity_state.py`) ولا تحمل فحص منسوب الماء. ونصوصُ المعرفة المبذورة (`services/qdrant-seed/aljawf_knowledge.py`) تذكر الغسيل والجبس كما في مصادرها.
 - **ومن المراجعة الثالثة (2026-12-27):** فحصُ الأعداد في `FiniteNumericInput` كان تعاوديّاً، فجسمُ طلبٍ متداخلٌ أكثر من ألف مستوى يُجاب 500؛ صار قائمةً. وأرقامُ المنطقة الأخرى (`area_ha` و`yield_rel` و`ndvi_cv`) تُرفض لانهائيّةً كـEC.
+- **تتمّة (2026-12-27، #2163):** نصوصُ المعرفة المبذورة لم تعد تأمر بالغسيل أو الجبس من رقم؛ سبعةُ نصوصٍ تذكر ما يُفحص أوّلاً، ويحرسها `services/qdrant-seed/test_aljawf_knowledge.py`. باقٍ منها للمهندس الزراعيّ: 134 يذكر عتبة القمح نحو 6 dS/m و153 يذكر 8، والنصوص تقول EC لا ECe.
 ## DRONE-IMAGE-IN-SATELLITE-HISTORY-01 — صورةُ درون معتمَدة تُقارَن بصور القمر كأنّها تاريخٌ واحد (2026-12-27)
 
 - **الحالة:** open — أُصلح في الفرع `claude/drone-image-not-in-trend-20261227` ولم يُدمَج. لا أثر له اليوم: v336 غير مطبَّقة ولا أحد يحمل التخصّص.
@@ -12195,3 +12196,15 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العطل:** `shared/field_change_summary.py` (أداة MCP `analyze_field_change`) عدّ كلّ ارتفاعٍ «improving»، ومنه ارتفاع MSI والملوحة، وخريطةُ التغيّر تقول «تدهور» للفرق نفسه.
 - **الإصلاح:** أصنافُ الاتّجاه في وحدةٍ مشتركة واحدة تقرؤها الخريطةُ والملخّص. ومؤشّرٌ لا حكم عامّ على اتّجاهه (LST، تربة عارية، رادار) يعيد `context_dependent`. العتبتان كما فصلهما #2153: ±0.02 لمتوسّط الحقل و0.10 للخليّة.
 - **يبقى:** `time_series.linear_trend` يسمّي كلّ ميلٍ صاعد «improving» بلا اعتبارٍ للمؤشّر.
+## LAB-RESULT-DATED-IN-THE-FUTURE-01 — سنةٌ خاطئة في تاريخ نتيجة المختبر تخفي قراءةً حرجة أو تُبقي قديمةً هي الأحدث
+
+- **الحالة:** open — أُصلح في الفرع `claude/lab-2154-gaps-20261227` (#2163)، بلا دمج.
+- **المصدر:** إيصال المختبر `2154-v1` (تاريخ العيّنة)، ثمّ المراجعة المستقلّة لـ#2163 (تاريخ النتيجة والماء)، 2026-12-27.
+- **العطل:** قرّاءُ أدلّة التربة يشترطون `observed_at <= now()` (`services/sahool-platform/api/lab_store.py`)، ولا أحد كان يحدّ `observed_at` في `SoilLabResultIn`: ECe = 14 على السطح بسنةٍ لاحقة تُقبل 200 ولا توقف الفتح التلقائيّ. وفي الماء العكس: `latest_water_analysis` يرتّب بالأحدث بلا مقارنةٍ بالآن، فنتيجةٌ بتاريخ 2099 تغلب نتيجة اليوم.
+- **العلاج:** `not_in_the_future` (خمس دقائق) لنتيجة التربة، و`water_observed_at` (يوم، لأنّ النموذج يرسل يوماً لا وقتاً) لنتيجة الماء، وكلاهما 422؛ و`latest_water_analysis` يترك ما بعد غد؛ وحدٌّ في نموذجَي الويب.
+- **الشاهد:** `services/sahool-platform/tests/test_lab_sampling_router.py::test_a_result_dated_in_the_future_is_refused`، و`tests_v9/test_lab_water_review_live_pg.py::test_a_mistyped_year_is_refused_and_a_stored_one_is_not_the_newest`.
+- **الباقي:** نتيجةُ تربةٍ مخزَّنة سابقاً بتاريخ في المستقبل تبقى مخفيّة حتى يومها؛ تُعدّ قبل النشر: `SELECT count(*) FROM soil_lab_results WHERE observed_at > now()`.
+- **تتمّة (2026-12-27، بعد إعادة المراجعة):**
+  - العدّ قبل النشر يُشغَّل بدورٍ يتجاوز RLS أو لكلّ مستأجر: الجدول `FORCE ROW LEVEL SECURITY`، والاستعلام بلا `app.current_tenant` يقول صفراً. ويُقصر على `quality_status IN ('unreviewed','approved')`، ويُعدّ معه `water_lab_result_sets.observed_at` بالشرط نفسه، و`lab_samples` بـ`sampled_on > current_date` (لا عمود `quality_status` فيه).
+  - باقٍ أيضاً: عيّنةٌ مخزَّنة بتاريخ لاحق تبقى مخفيّة؛ وحقلٌ نتيجةُ مائه الوحيدة مؤرَّخة لاحقاً يصير بلا تحليل ماء بعد النشر (وهو الصواب، لكنّه تغيّرٌ يُرى)؛ ونشرُ نتيجة تربةٍ كهذه إلى soil-service يُرفض هناك (120 ثانية).
+  - طلبٌ قبِله الخادم القديم وأُعيد بالمفتاح نفسه بعد النشر يعود 422، ونموذجُ الويب يُبقيه للإعادة حتى تنتهي الجلسة.

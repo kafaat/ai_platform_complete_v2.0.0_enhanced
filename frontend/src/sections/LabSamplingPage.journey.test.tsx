@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SoilSamplingPlannerPanel } from '../components/maphub/SoilSamplingPlannerPanel';
 import { createLabSample, kongApi, submitSoilLabResult } from '../services/api';
 import { useAuthStore } from '../hooks/useAuth';
+import { today } from '../lib/harvestEntry';
 import LabSamplingPage from './LabSamplingPage';
 
 vi.mock('react-leaflet', () => ({
@@ -42,6 +43,9 @@ it('preserves the exact field collection and UUID after a lost response and reop
     .mockResolvedValueOnce({data:{sample_id:'collected-1'}});
   openCollection();
   expect((screen.getByLabelText('Latitude') as HTMLInputElement).value).toBe('');
+  // A mistyped year would hide a critical reading from its readers.
+  expect(screen.getByLabelText('تاريخ العينة')).toHaveAttribute('max', today());
+  expect(screen.getByLabelText(/وقت التحليل/)).toHaveAttribute('max', `${today()}T23:59`);
   fireEvent.change(screen.getByLabelText('Latitude'), {target:{value:'16.102'}});
   fireEvent.change(screen.getByLabelText('Longitude'), {target:{value:'44.203'}});
   fireEvent.change(screen.getByLabelText('مصدر/ملاحظة'), {target:{value:'قطاع غربي'}});
