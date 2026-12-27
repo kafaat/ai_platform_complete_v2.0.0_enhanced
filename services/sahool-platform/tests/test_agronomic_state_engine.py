@@ -196,7 +196,7 @@ def test_no_signals_declares_missing_and_no_fabricated_status():
     state = compose_field_state("f", [])
     assert "effective_status" not in state.operational_truths
     assert state.confidence == "none"
-    assert "spectral_indices (ndvi/ndre/ndsi)" in state.missing_signals
+    assert "spectral_indices (ndvi/ndre)" in state.missing_signals
     assert "soil_ec (الملوحة)" in state.missing_signals
 
 
@@ -485,6 +485,54 @@ def test_a_newer_refused_value_does_not_hide_the_accepted_one(newer):
     ]
     truths = compose_field_state("f", accepted + refused).operational_truths
     assert {k: truths[k] for k in _IMAGE_TRUTHS} == {k: alone[k] for k in _IMAGE_TRUTHS}
+
+
+def _index(a, b):
+    return (a - b) / (a + b)
+
+
+def _vigour(**values):
+    signals = [SignalInput(source=k, value=v) for k, v in values.items()]
+    return compose_field_state("f", signals).operational_truths
+
+
+# Surface reflectance of green, red, red edge, near infrared and the two short-wave bands.
+@pytest.mark.parametrize(
+    "bands,status",
+    [
+        ((0.06, 0.035, 0.10, 0.48, 0.18, 0.085), "vigor_led"),  # a dense crop
+        ((0.08, 0.07, 0.13, 0.35, 0.22, 0.13), "vigor_led"),
+        ((0.11, 0.13, 0.17, 0.26, 0.29, 0.22), "vigor_stressed"),  # a sparse one
+    ],
+)
+def test_the_water_and_salt_indices_leave_the_vigour_as_it_is(bands, status):
+    """The live answer carries all four: a dense crop was called stressed (0.86 became 0.27)."""
+    green, red, edge, nir, swir1, swir2 = bands
+    canopy = {"ndvi": _index(nir, red), "ndre": _index(nir, edge)}
+    alone = _vigour(**canopy)
+    others = {"ndsi": _index(swir1, swir2), "ndwi": _index(green, nir)}
+    truths = _vigour(**canopy, **others)
+    assert truths["effective_status"] == status
+    for key in ("crop_vigor", "crop_vigor_confidence", "effective_status", "lai"):
+        assert truths[key] == alone[key]
+    # Still told, each under its own name.
+    assert truths["swir_salinity_index"] == round(others["ndsi"], 3)
+    assert truths["water_index"] == round(others["ndwi"], 3)
+    assert truths["swir_salinity_index_class"] == truths["water_index_class"] == "indication"
+
+
+def test_more_salt_in_the_image_never_raises_the_vigour_or_ends_its_check():
+    seen = [_vigour(ndvi=0.35, ndsi=salt) for salt in (0.05, 0.45, 0.50, 0.95)]
+    assert {t["crop_vigor"] for t in seen} == {0.35}
+    assert {t["effective_status"] for t in seen} == {"vigor_stressed"}
+
+
+@pytest.mark.parametrize("source", ["ndsi", "ndwi"])
+def test_a_field_seen_by_no_canopy_index_has_no_vigour(source):
+    state = compose_field_state("f", [SignalInput(source=source, value=0.5)])
+    assert "crop_vigor" not in state.operational_truths
+    assert "effective_status" not in state.operational_truths
+    assert "spectral_indices (ndvi/ndre)" in state.missing_signals
 
 
 def test_of_two_accepted_values_the_last_one_speaks():

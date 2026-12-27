@@ -31,10 +31,14 @@ from shared.observation_time import (  # noqa: F401 — canonical_observed_at م
 
 # إصدارات (المراجعة الثانية: القرارات historical-sensitive — replay/audit)
 SCHEMA_VERSION = "1.0"
-FUSION_STRATEGY_VERSION = "1.0"
+FUSION_STRATEGY_VERSION = "1.1"  # 1.1: vigour from the canopy indices alone
 # Minimum share of the field polygon a remote-sensing value must cover to enter the fusion
 # (same 0.60 as raster-service /v1/indices and core.eo_stage_mismatch).
 MIN_FIELD_COVERAGE = 0.60
+# The optical indices whose mean is the crop's vigour: each rises with green canopy, on one scale.
+# NDWI (green − NIR) falls with it (about −0.8 over a dense crop), and NDSI is read as salinity,
+# where more is worse: averaged in, they called a dense crop stressed and let salt raise vigour.
+VIGOR_INDICES = ("ndvi", "ndre")
 # Signals taken from an image of the field: the only ones that rule applies to.
 _IMAGE_SIGNALS = frozenset({"ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi", "sar"})
 
@@ -323,7 +327,7 @@ def compose_field_state(
     prov: list = []
 
     # ── ١. صحّة نباتيّة من المؤشّرات الطيفيّة + الرادار (يعيد استخدام fuse_health) ──
-    spectral = [s for s in signals if s.source in ("ndvi", "ndre", "ndsi", "ndwi")]
+    spectral = [s for s in signals if s.source in VIGOR_INDICES]
     # رادار: RVI (مؤشّر الغطاء الراداري، مُطبَّع [0,1] — قابل للدمج مع البصري، عكس
     # الـbackscatter الخام بـdB). family="sar" ⇒ fuse_health يرفع وزنه عند السحب،
     # فيُكمل مقاومة الغيوم (البصري ينخفض، الرادار يرتفع).
@@ -371,7 +375,7 @@ def compose_field_state(
         except Exception as e:  # noqa: BLE001 — صدق: لو فشل، نُعلن لا نخترع
             state.contradictions.append(f"fuse_health تعذّر: {e}")
     else:
-        state.missing_signals.append("spectral_indices (ndvi/ndre/ndsi)")
+        state.missing_signals.append("spectral_indices (ndvi/ndre)")
 
     # ── ١-ب. مؤشّرات مشتقّة: LAI (من NDVI) + BSI/SI (قرائن، لا أدلّة) ──
     ndvi_sig = by_source.get("ndvi")
@@ -386,10 +390,12 @@ def compose_field_state(
                 prov.append({"source": "ndvi_lai", "contributes_to": "lai"})
         except Exception as e:  # noqa: BLE001
             state.contradictions.append(f"estimate_lai تعذّر: {e}")
-    # BSI (تربة عارية) وSI (ملوحة طيفي): قرائن توجّه لعيّنة، لا تحكم.
+    # BSI (تربة عارية) وSI/NDSI (ملوحة طيفي) وNDWI (ماء): قرائن توجّه لعيّنة، لا تحكم.
     for ind, key, note in (
         ("bsi", "bare_soil_index", "تربة عارية — قرينة غطاء"),
         ("si", "spectral_salinity", "ملوحة طيفيّة — قرينة لا حكم"),
+        ("ndsi", "swir_salinity_index", "ملوحة طيفيّة (SWIR) — قرينة لا حكم ولا حيويّة"),
+        ("ndwi", "water_index", "مؤشّر الماء (NDWI) — قرينة لا حيويّة"),
     ):
         sig = by_source.get(ind)
         if sig:
