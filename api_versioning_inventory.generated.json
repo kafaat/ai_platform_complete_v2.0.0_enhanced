@@ -3017,7 +3017,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/processing.py",
-    "line": 28,
+    "line": 31,
     "method": "POST",
     "path": "/v1/process",
     "handler": "process_raster",
@@ -3026,7 +3026,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/processing.py",
-    "line": 63,
+    "line": 66,
     "method": "POST",
     "path": "/v1/raw/process",
     "handler": "process_raw_data",
@@ -3035,7 +3035,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/processing.py",
-    "line": 82,
+    "line": 85,
     "method": "POST",
     "path": "/v1/process/batch",
     "handler": "process_batch",
