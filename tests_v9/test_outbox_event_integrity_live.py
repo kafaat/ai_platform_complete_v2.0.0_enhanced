@@ -2036,3 +2036,65 @@ def test_a_claim_waits_for_another_relays_claim_to_commit(tmp_path):
             await s.drain(s.worker(), tenant)
 
     asyncio.run(case())
+
+
+# ── The runtime outbox (`runtime_event_outbox`), relayed by a worker of its own ──────────────
+
+
+async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_path, monkeypatch):
+    """`run_outbox_once` counted a broker that was down as the event's own failure: five polls
+    made it a dead letter. Now only what is wrong with the event itself spends an attempt."""
+    _platform_path()
+    from api import phase_runtime_workers as workers
+
+    broker = _Broker(tmp_path, repo_permissions=True, max_payload=4096)
+    tenant, events = str(uuid.uuid4()), [f"evt_{uuid.uuid4().hex}" for _ in range(4)]
+    seen: dict = {}
+
+    async with _Stack(broker) as stack:
+        for number, event_id in enumerate(events):
+            await stack.admin.execute(
+                "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
+                " aggregate_id, event_type, payload, created_at) VALUES ($1::uuid, $2, 'plan',"
+                " 'p1', 'phase9.execution_plan.created', $3::jsonb,"
+                " now() - interval '1 hour' + make_interval(secs => $4))",
+                tenant,
+                event_id,
+                json.dumps({"n": "x" * 8192 if number == 0 else number}),
+                float(number),
+            )
+
+        async def poll(name: str, url: str, times: int = 1) -> None:
+            monkeypatch.setenv("NATS_URL", url)
+            started = time.monotonic()
+            processed = [await workers.run_outbox_once(stack.pool) for _ in range(times)]
+            rows = await stack.admin.fetch(
+                "SELECT status, attempts, claim_token IS NULL AS free FROM runtime_event_outbox"
+                " WHERE tenant_id = $1::uuid ORDER BY created_at",
+                tenant,
+            )
+            seen[name] = (processed, [tuple(r) for r in rows], time.monotonic() - started)
+
+        password = broker.env["NATS_OUTBOX_WORKER_PASSWORD"]
+        url = f"nats://sahool-phase-runtime-outbox-worker:{password}@127.0.0.1:{broker.port}"
+        try:
+            await poll("refused", url.replace(password, "wrong"), times=6)
+            await poll("unset", "", times=6)
+            broker.stop()
+            await poll("down", url, times=6)
+            await broker.start()
+            await poll("back", url)
+            stored = [
+                (await stack.js.get_msg("sahool", seq)).headers["Nats-Msg-Id"] for seq in (1, 2, 3)
+            ]
+        finally:
+            await stack.admin.execute(
+                "DELETE FROM runtime_event_outbox WHERE tenant_id = $1::uuid", tenant
+            )
+
+    held = [("pending", 0, True)] * 4
+    for name in ("refused", "unset", "down"):
+        assert seen[name][:2] == ([0] * 6, held), name
+        assert seen[name][2] < 30, name
+    assert seen["back"][:2] == ([4], [("failed", 1, True)] + [("published", 1, True)] * 3)
+    assert stored == events[1:]
