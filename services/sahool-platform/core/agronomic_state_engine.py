@@ -227,7 +227,12 @@ class CanonicalFieldState:
 
 
 def _signal_age_days(observed_at: str | None) -> float | None:
-    """عمر الإشارة بالأيّام (للثقة المعتمدة على الحداثة)."""
+    """عمر الإشارة بالأيّام (للثقة المعتمدة على الحداثة).
+
+    Whole UTC days, as ``evidence_policy.current_ndvi`` counts them. An image is dated by its day,
+    and the kept state writes that day as its midnight: counted in hours, an image that is still
+    accepted on its last day read as too old from the first minute of it.
+    """
     if not observed_at:
         return None
     try:
@@ -236,9 +241,8 @@ def _signal_age_days(observed_at: str | None) -> float | None:
         # المُدرَكة يرفع TypeError (غير مُلتقَط) فيُسقِط محرّك الحالة. نفترض UTC.
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
-        now = datetime.now(UTC)
-        return (now - dt).total_seconds() / 86400.0
-    except (ValueError, AttributeError, TypeError):
+        return float((datetime.now(UTC).date() - dt.astimezone(UTC).date()).days)
+    except (ValueError, AttributeError, TypeError, OverflowError):
         return None
 
 
@@ -303,6 +307,9 @@ def compose_field_state(
     def _covered(s: SignalInput) -> bool:
         if s.source not in _IMAGE_SIGNALS or s.field_coverage is None:
             return True
+        if type(s.field_coverage) not in (int, float) or not 0 <= s.field_coverage <= 1:
+            state.missing_signals.append(f"{s.source} (field_coverage invalid)")
+            return False
         if s.field_coverage >= MIN_FIELD_COVERAGE:
             return True
         state.missing_signals.append(

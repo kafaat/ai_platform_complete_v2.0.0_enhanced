@@ -441,7 +441,9 @@ def _image(coverage, **more):
 _IMAGE_TRUTHS = ("crop_vigor", "lai", "bare_soil_index", "spectral_salinity")
 
 
-@pytest.mark.parametrize("coverage", [0.0, 0.05, 0.59, float("nan")])
+@pytest.mark.parametrize(
+    "coverage", [0.0, 0.05, 0.59, float("nan"), True, False, 1.01, float("inf"), "bad", {}]
+)
 def test_a_refused_image_feeds_no_truth_at_all(coverage):
     state = compose_field_state("f", [*_image(coverage), SignalInput(source="soil_ec", value=2.0)])
     assert not [k for k in state.operational_truths if k.startswith(_IMAGE_TRUTHS)]
