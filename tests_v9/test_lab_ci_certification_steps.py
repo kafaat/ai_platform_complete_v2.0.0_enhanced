@@ -63,15 +63,50 @@ def test_runner_reads_every_certification_step_from_ci() -> None:
     assert names[0] == COVERED_FLOOR[0]
 
 
+GENERAL = {"steps": [{"name": "shared", "run": "pytest -v -m integration --tb=short"}]}
+
+
+def _shared_step() -> dict:
+    import yaml
+
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    runner = _runner()
+    found = [
+        s
+        for s in jobs[runner.GENERAL_JOB]["steps"]
+        if (s.get("run") or "").strip() == runner.SHARED_RUN
+    ]
+    assert len(found) == 1
+    return found[0]
+
+
+@pytest.mark.parametrize(
+    "jobs",
+    [
+        {"integration-general": {"steps": []}},
+        {"integration-general": {"steps": GENERAL["steps"] * 2}},
+        {"integration-general": GENERAL, "integration-tests": GENERAL},
+    ],
+)
+def test_runner_refuses_a_missing_or_repeated_shared_run(tmp_path: Path, jobs: dict) -> None:
+    import yaml
+
+    runner = _runner()
+    cert = {"steps": [{"name": runner.FIRST_STEP, "run": "true"}]}
+    cert["steps"] += jobs.get("integration-tests", {"steps": []})["steps"]
+    path = tmp_path / "ci.yml"
+    path.write_text(yaml.safe_dump({"jobs": {**jobs, "integration-tests": cert}}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="LAB_CI_STEPS_UNREADABLE: shared"):
+        runner.certification_steps(path)
+
+
 def test_shared_integration_defers_only_required_c3_modules() -> None:
     import yaml
 
     steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["integration-tests"][
         "steps"
     ]
-    shared = next(
-        step for step in steps if step.get("run") == "pytest -v -m integration --tb=short"
-    )
+    shared = _shared_step()
     c3 = next(
         step
         for step in steps
@@ -89,7 +124,7 @@ def test_shared_integration_defers_only_required_c3_modules() -> None:
     assert {word for word in shlex.split(c3["run"]) if word.endswith(".py")} == set(expected)
     assert urlsplit(c3["env"]["TEST_DATABASE_URL"]).username == "sahool_app_test"
     assert all(c3["env"].get(flag) == "1" for flag in expected.values())
-    assert steps.index(c3) > steps.index(shared)
+    assert c3 in _runner().certification_steps(WORKFLOW)
     assert "if" not in c3 and not c3.get("continue-on-error")
 
 
@@ -281,13 +316,7 @@ def test_readme_lists_every_ci_certification_step() -> None:
 
 
 def test_run_sh_exports_the_shared_step_switches() -> None:
-    import yaml
-
-    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["integration-tests"][
-        "steps"
-    ]
-    shared = next(s for s in steps if (s.get("run") or "").strip() == _runner().SHARED_RUN)
-    ci = {k for k in shared["env"] if k.endswith("_CERTIFICATION_REQUIRED")}
+    ci = {k for k in _shared_step()["env"] if k.endswith("_CERTIFICATION_REQUIRED")}
     lab = set(re.findall(r"\b(\w+_CERTIFICATION_REQUIRED)=1\b", RUN_SH.read_text(encoding="utf-8")))
     assert ci == lab
 
@@ -306,9 +335,8 @@ def test_runner_refuses_steps_it_cannot_run_as_written(tmp_path: Path, extra: di
     step = {"name": "s", "run": "true", **extra}
     workflow = {
         "jobs": {
-            "integration-tests": {
-                "steps": [{"name": "shared", "run": "pytest -v -m integration --tb=short"}, step]
-            }
+            "integration-tests": {"steps": [{"name": _runner().FIRST_STEP, "run": "true"}, step]},
+            "integration-general": GENERAL,
         }
     }
     path = tmp_path / "ci.yml"
@@ -392,14 +420,15 @@ def test_raster_upload_exception_cannot_hide_execution_or_unrelated_uploads(
     assert not runner._is_raster_evidence_upload(upload)
     workflow = {
         "jobs": {
+            "integration-general": GENERAL,
             "integration-tests": {
                 "steps": [
-                    {"name": "shared", "run": runner.SHARED_RUN},
+                    {"name": runner.FIRST_STEP, "run": "true"},
                     {"name": "cert", "run": "true"},
                     {"name": runner.COVERAGE_EXPORT_STEP, "run": "python -m coverage xml -o x.xml"},
                     upload,
                 ]
-            }
+            },
         }
     }
     path = tmp_path / "ci.yml"
@@ -434,15 +463,16 @@ def test_runner_refuses_anything_but_reports_after_the_boundary(
     runner = _runner()
     workflow = {
         "jobs": {
+            "integration-general": GENERAL,
             "integration-tests": {
                 "steps": [
-                    {"name": "shared", "run": "pytest -v -m integration --tb=short"},
+                    {"name": runner.FIRST_STEP, "run": "true"},
                     {"name": "cert", "run": "true"},
                     {"name": runner.COVERAGE_EXPORT_STEP, "run": "python -m coverage xml -o x.xml"},
                     after,
                     {"uses": "codecov/codecov-action@abc", "with": {"files": "x.xml"}},
                 ]
-            }
+            },
         }
     }
     path = tmp_path / "ci.yml"
@@ -451,7 +481,7 @@ def test_runner_refuses_anything_but_reports_after_the_boundary(
         runner.certification_steps(path)
     workflow["jobs"]["integration-tests"]["steps"].remove(after)
     path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
-    assert [s["name"] for s in runner.certification_steps(path)] == ["cert"]
+    assert [s["name"] for s in runner.certification_steps(path)] == [runner.FIRST_STEP, "cert"]
 
 
 def test_market_mcp_step_switch_is_the_one_the_test_file_enforces() -> None:

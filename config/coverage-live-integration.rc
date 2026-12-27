@@ -1,4 +1,4 @@
-# Coverage settings for the live PostgreSQL certification steps of the Integration Tests job
+# Coverage settings for the live PostgreSQL certification steps of the Integration Certifications job
 # (.github/workflows/ci.yml, `--cov-config=config/coverage-live-integration.rc`).
 #
 # The root .coveragerc serves the UNIT floor and omits decision-service and the soil-service

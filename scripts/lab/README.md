@@ -37,8 +37,9 @@ pinned digest.
 ## Restricted-role certification steps
 
 After the shared suites, `run.sh` calls `run_certification.py`, which reads
-`.github/workflows/ci.yml` and runs every step of the `integration-tests` job that
-follows the shared `pytest -v -m integration --tb=short` step. Each step's `run`
+`.github/workflows/ci.yml` and runs every step of the `integration-tests` job from
+`Create restricted application role for RLS certification` on (the shared
+`pytest -v -m integration --tb=short` step has its own job, `integration-general`). Each step's `run`
 text is executed with `bash -eo pipefail` and exactly that step's `env` (the
 variables `run.sh` exported for the shared suite are removed first), so the
 restricted role SQL, the DSNs, the `*_CERTIFICATION_REQUIRED` switches and the
