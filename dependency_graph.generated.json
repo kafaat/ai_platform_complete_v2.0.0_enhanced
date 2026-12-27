@@ -1,5 +1,5 @@
 {
-  "edge_count": 1574,
+  "edge_count": 1578,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -8072,6 +8072,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/service_proxy.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -9692,6 +9702,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/seed_placement.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/soil_store.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -9733,6 +9753,16 @@
     },
     {
       "evidence": "services/soil-service/p4_measurements.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/seed_placement.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13362,6 +13392,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_geo05_report_evidence.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/gis_cloud_native.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15760,9 +15800,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 920,
+    "READS": 923,
     "ROUTES_TO": 86,
-    "WRITES": 493
+    "WRITES": 494
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15777,8 +15817,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1415,
-      "resolved": 1413,
+      "observed": 1419,
+      "resolved": 1417,
       "unresolved_component_paths": 0
     }
   }

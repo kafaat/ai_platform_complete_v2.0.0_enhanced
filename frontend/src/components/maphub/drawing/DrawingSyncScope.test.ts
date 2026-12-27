@@ -43,6 +43,15 @@ beforeEach(() => {
 });
 
 describe('drawing offline queue is scoped to the session', () => {
+  it('keeps a drawing in nobody\'s queue when another person signed in while it was being sent', async () => {
+    login('tA', 'uA');
+    kong.post.mockImplementationOnce(() => { login('tA', 'uB'); return Promise.reject(offlineErr()); });
+    await expect(createDrawingFeatureOfflineFirst(feat('z1'))).rejects.toThrow('Network Error');
+    expect(listDrawingSyncQueue()).toHaveLength(0);
+    login('tA', 'uA');
+    expect(listDrawingSyncQueue()).toHaveLength(0);
+  });
+
   it('does not replay tenant A / user A operations under user B', async () => {
     login('tA', 'uA');
     kong.post.mockRejectedValueOnce(offlineErr());

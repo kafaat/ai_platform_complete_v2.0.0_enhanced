@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **8510**
+- Files scanned: **8521**
 - Ambiguous artifacts queued: **328**
-- Unmapped artifacts queued: **4003**
+- Unmapped artifacts queued: **4010**
 
 ## Capability coverage
 
@@ -33,7 +33,7 @@
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 51 | 6 |
 | FM-002 | farm_management | 48 | 59 | 100 | 64 | 28 | 36 | 100 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 20 | 7 |
-| FM-004 | farm_management | 36 | 82 | 82 | 51 | 20 | 21 | 83 | 7 |
+| FM-004 | farm_management | 36 | 82 | 82 | 51 | 21 | 21 | 83 | 7 |
 | FM-005 | farm_management | 15 | 0 | 0 | 18 | 5 | 1 | 9 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 2 | 3 | 0 | 2 | 4 |
 | FM-007 | farm_management | 9 | 19 | 8 | 1 | 1 | 4 | 9 | 7 |
@@ -69,16 +69,16 @@
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 42 | 2 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 73 | 6 |
+| SAT-001 | satellite | 50 | 100 | 20 | 31 | 6 | 0 | 74 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
-| SAT-003 | satellite | 68 | 50 | 6 | 100 | 39 | 5 | 100 | 7 |
+| SAT-003 | satellite | 67 | 50 | 6 | 100 | 39 | 5 | 100 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
-| SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 15 | 4 |
+| SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 16 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 20 | 2 | 1 | 32 | 6 |
-| SEC-001 | security | 19 | 20 | 100 | 54 | 0 | 0 | 100 | 5 |
+| SEC-001 | security | 19 | 20 | 100 | 57 | 0 | 0 | 100 | 5 |
 | SEC-002 | security | 4 | 5 | 0 | 15 | 0 | 0 | 9 | 4 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 21 | 17 | 5 | 5 | 15 | 7 |

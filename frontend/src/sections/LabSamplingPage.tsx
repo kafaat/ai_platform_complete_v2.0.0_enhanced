@@ -10,6 +10,7 @@ import { LoadingState, ErrorState, EmptyState } from '../components/StateViews';
 import { geomToPolygon, fieldRepresentativePoint } from '../lib/geo';
 import { useAuthStore } from '../hooks/useAuth';
 import { canManage, canMutate } from '../lib/permissions';
+import { today as localDate } from '../lib/harvestEntry';
 import { useLabSubmission } from './useLabSubmission';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -74,11 +75,6 @@ function SamplePointPicker({ value, onPick, polygon, center, planned, disabled }
       </MapContainer>
     </div>
   );
-}
-
-function localDate() {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
 function n(v: FormDataEntryValue | null): number | null {
@@ -274,7 +270,7 @@ function LabForms({selection, planState, scope, fieldScope, msg, setMsg, consume
             <p className="text-[11px] text-sahool-muted">انقر داخل الخريطة لتحديد نقطة العينة، أو أدخل الإحداثيات يدويًا.</p>
             <div className="grid grid-cols-2 gap-2"><label className="text-sm text-sahool-text">Latitude<input required name="latitude" type="number" step="any" min={-90} max={90} value={lat} onChange={(e) => setCoords({field: fieldId, lat: e.target.value, lon})} className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" /></label><label className="text-sm text-sahool-text">Longitude<input required name="longitude" type="number" step="any" min={-180} max={180} value={lon} onChange={(e) => setCoords({field: fieldId, lat, lon: e.target.value})} className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" /></label></div>
             <div className="grid grid-cols-2 gap-2"><label className="text-sm text-sahool-text">من عمق سم<input name="depth_cm_from" defaultValue={planState?.depth?.[0]} type="number" className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" /></label><label className="text-sm text-sahool-text">إلى عمق سم<input name="depth_cm_to" defaultValue={planState?.depth?.[1]} type="number" className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" /></label></div>
-            <label className="block text-sm text-sahool-text">تاريخ العينة<input name="sampled_on" type="date" defaultValue={localDate()} className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" /></label>
+            <label className="block text-sm text-sahool-text">تاريخ العينة<input name="sampled_on" type="date" max={localDate()} defaultValue={localDate()} className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" /></label>
             <label className="block text-sm text-sahool-text">مصدر/ملاحظة<input name="source" className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" placeholder="بئر 3 / شبكة 1 / قطاع شمالي" /></label>
             {planState?.origin && <label className="block text-sm text-sahool-text">سبب الابتعاد عن نقطة الخطة (إن تجاوز الجمع حدّ السماح)<input name="deviation_reason" minLength={3} maxLength={200} className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" placeholder="صخور في النقطة المخططة" /></label>}
             <label className="block text-sm text-sahool-text">دقة GPS بالمتر<input name="gps_accuracy_m" type="number" step="any" className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2" /></label>
@@ -299,7 +295,7 @@ function LabForms({selection, planState, scope, fieldScope, msg, setMsg, consume
             <fieldset className="space-y-3" disabled={resultWrite.busy || !!resultWrite.pending || resultWrite.blocked}>
             <label className="block text-sm text-sahool-text">العينة<select name="sample_id" required className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2"><option value="">اختر عينة</option>{soilSamples.map((s) => <option key={s.sample_id} value={s.sample_id}>{s.sample_id} · {s.sampled_on ?? 'بدون تاريخ'}</option>)}</select></label>
             <label className="block text-sm">وقت التحليل بالتوقيت المحلي كما يورده المختبر
-              <input name="observed_at" type="datetime-local" className="block rounded-xl bg-sahool-surface p-2" />
+              <input name="observed_at" type="datetime-local" max={`${localDate()}T23:59`} className="block rounded-xl bg-sahool-surface p-2" />
             </label>
             <label className="block text-sm">طريقة استخلاص ملوحة التربة
               <select name="ec_extraction_method" defaultValue="unspecified" className="block rounded-xl bg-sahool-surface p-2">

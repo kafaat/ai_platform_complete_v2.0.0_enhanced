@@ -4,6 +4,7 @@ import { GeoJSON, MapContainer } from 'react-leaflet';
 import { kongApi } from '../../services/api';
 import { getAuthScope } from '../../lib/authStorage';
 import '../../lib/leafletSetup';
+import SeedPlacementForm from './SeedPlacementForm';
 
 interface ZoneProps {
   zone_id: string | null;
@@ -43,6 +44,8 @@ interface FieldObservation {
   observed_at: string | null;
   status: string;
   decision_eligible: false;
+  custody_status?: string;
+  physical_verification?: boolean;
 }
 interface FieldDepthContext {
   field_id: string;
@@ -59,12 +62,21 @@ interface FieldDepthContext {
 const TEXTURE_CLASSES = new Set(['sand', 'loam', 'silt', 'clay', 'sandy_loam', 'silty_loam',
   'clay_loam', 'loamy_sand', 'sandy_clay_loam', 'silty_clay_loam', 'sandy_clay', 'silty_clay']);
 const nonblank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+// Without a zone the browser reads the time as this computer's own: refused, not guessed.
+const instant = (value: unknown) => nonblank(value) && /T.*(Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+const CUSTODY: Record<string, string> = {
+  authenticated_operator_report_unverified: 'بلاغ شخص مسجّل الدخول، لم يُتحقق منه في الحقل',
+  legacy_report_unverified: 'سجل سابق لا يُعرف من أبلغ به، ولم يُتحقق منه في الحقل',
+};
 function validObservations(observations: FieldObservation[]): boolean {
   const ids = new Set<string>();
   return observations.every((obs) => {
     if (!obs || obs.decision_eligible !== false || !nonblank(obs.observation_id) || ids.has(obs.observation_id)
         || !['recorded_context', 'unverified_context'].includes(obs.status)) return false;
     ids.add(obs.observation_id);
+    // A depth that claims to be verified, or a recorded one that is malformed, spoils the whole answer.
+    if (obs.property === 'sowing_depth' && (obs.physical_verification !== false || !nonblank(obs.custody_status)
+        || !Object.keys(CUSTODY).includes(obs.custody_status) || (obs.status === 'recorded_context' && !isRecordedDepth(obs)))) return false;
     if (obs.value === null) return true;
     if (obs.property === 'texture') return typeof obs.value === 'string' && obs.unit === 'class' && TEXTURE_CLASSES.has(obs.value);
     return typeof obs.value === 'number' && Number.isFinite(obs.value);
@@ -74,7 +86,7 @@ function isRecordedDepth(obs: FieldObservation): boolean {
   return obs.property === 'sowing_depth' && obs.status === 'recorded_context' && obs.unit === 'mm'
     && typeof obs.value === 'number' && Number.isFinite(obs.value) && obs.value >= 0 && obs.value <= 300
     && obs.source_type === 'field' && nonblank(obs.source_id) && obs.procedure_id === 'manual-seed-placement.v1'
-    && obs.quality_status === 'accepted' && nonblank(obs.observed_at) && Number.isFinite(Date.parse(obs.observed_at));
+    && obs.quality_status === 'accepted' && instant(obs.observed_at);
 }
 const conditions: Record<string, string> = {
   soil_moisture: 'رطوبة التربة', soil_temperature: 'حرارة التربة',
@@ -147,6 +159,7 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
       if (!depth || depth.field_id !== fieldId || depth.season_id !== seasonId
           || depth.input_source !== 'field_observations' || depth.operational_eligible !== false || depth.recommended_depth_mm !== null
           || depth.candidate_range_mm !== null || !validRange(depth.reference_range_mm)
+          || (depth.reference_range_mm !== null && !nonblank(depth.source))
           || depth.field_context?.status !== 'hold' || !Array.isArray(depth.field_context.hold_reasons)
           || !Array.isArray(depth.field_context.hold_reasons_ar)
           || depth.field_context.hold_reasons_ar.length !== depth.field_context.hold_reasons.length
@@ -211,7 +224,7 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
           {fieldContext.source_scope && <p>{fieldContext.source_scope}</p>}
           <ul>{fieldContext.field_context.hold_reasons_ar.map((reason) => <li key={reason}>{reason}</li>)}</ul>
           {fieldContext.field_context.observations.filter(isRecordedDepth).map((obs) => <p key={obs.observation_id}>
-            عمق بذر مقيس — مسجّل (ليس توصية): {obs.value} مم
+            عمق بذر مقيس — مسجّل (ليس توصية): {obs.value} مم{' · '}{CUSTODY[obs.custody_status ?? '']}
             {' · المصدر: '}{obs.source_id ?? '—'}{' · وقت الرصد: '}{obs.observed_at ?? '—'}
           </p>)}
           {fieldContext.field_context.observations
@@ -223,6 +236,9 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
             </p>)}
         </div>}
       </div>
+      {seasonId && <SeedPlacementForm fieldId={fieldId} seasonId={seasonId} scope={scope} onRecorded={() => void readFieldContext()}
+        recorded={(fieldContext?.field_context.observations ?? []).filter(isRecordedDepth)
+          .map((obs) => ({ observation_id: obs.observation_id, value: obs.value as number, source_id: obs.source_id ?? '' }))} />}
       <button type="button" className="rounded border p-2 text-sm" disabled={busy}
         onClick={() => { setZoneId(''); setFrom(''); setTo(''); setRisk('unknown'); void screen([]); }}>
         {busy ? 'جارٍ التقييم…' : 'قراءة المناطق وإعادة التقييم من دون قياسات'}
