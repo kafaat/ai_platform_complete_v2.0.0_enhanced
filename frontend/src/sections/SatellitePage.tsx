@@ -265,8 +265,9 @@ export default function SatellitePage() {
     [rasterPoints],
   );
   // الافتراضُ زوجٌ من صور القمر: raster-service ترفض مقارنة صورة درون بصورة قمر.
-  const satelliteDates = comparableDates.filter(day => !droneDates.has(day));
-  const offered = satelliteDates.length < 2 ? comparableDates : satelliteDates;
+  const pairs = [false, true].map(drone => comparableDates.filter(day => droneDates.has(day) === drone));
+  const offered = pairs.find(days => days.length > 1) ?? comparableDates;
+  const dateLabel = (day: string) => droneDates.has(day) ? `${day} (درون)` : day;
   // اختيار المستخدم يبقى محفوظاً ريثما تُحمَّل سلسلةٌ أخرى، ويُستعمَل ما دام تاريخه معروضاً.
   const [chosenA, setDateA] = useState('');
   const [chosenB, setDateB] = useState('');
@@ -789,7 +790,7 @@ export default function SatellitePage() {
                     <select value={dateA} onChange={(e)=>setDateA(e.target.value)}
                       className="w-full px-2 py-1.5 rounded-lg text-[11px]"
                       style={{ background:'rgb(var(--sahool-surface-2))', border:'1px solid rgb(var(--sahool-border))', color:'rgb(var(--sahool-text))' }}>
-                      {comparableDates.map((d)=><option key={d} value={d}>{d}</option>)}
+                      {comparableDates.map((d)=><option key={d} value={d}>{dateLabel(d)}</option>)}
                     </select>
                   </label>
                   <label className="block">
@@ -797,7 +798,7 @@ export default function SatellitePage() {
                     <select value={dateB} onChange={(e)=>setDateB(e.target.value)}
                       className="w-full px-2 py-1.5 rounded-lg text-[11px]"
                       style={{ background:'rgb(var(--sahool-surface-2))', border:'1px solid rgb(var(--sahool-border))', color:'rgb(var(--sahool-text))' }}>
-                      {comparableDates.map((d)=><option key={d} value={d}>{d}</option>)}
+                      {comparableDates.map((d)=><option key={d} value={d}>{dateLabel(d)}</option>)}
                     </select>
                   </label>
                 </div>

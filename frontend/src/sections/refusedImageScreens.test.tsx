@@ -150,6 +150,18 @@ describe('SatellitePage', () => {
     expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-02-20']);
     fireEvent.change(screen.getByLabelText(/إلى \(الأحدث\)/), { target: { value: '2026-03-10' } });
     expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-03-10']);
+    expect(screen.getAllByRole('option', { name: '2026-03-10 (درون)' })).toHaveLength(2);
+    expect(screen.getAllByTitle(/2026-03-10.*لا تُقارَن بصور القمر/)).toHaveLength(1);
+  });
+
+  it.each([
+    [[point('1-10', 0.4), drone('2-10', 0.8), drone('3-10', 0.9)], ['2026-02-10', '2026-03-10']],
+    [[drone('1-10', 0.8), point('2-10', 0.4), point('3-10', 0.5)], ['2026-02-10', '2026-03-10']],
+    [[point('1-10', 0.4), drone('2-10', 0.8)], ['2026-01-10', '2026-02-10']],
+  ])('opens on two dates of one camera when there are two', async (points, pair) => {
+    st.ts = series(...points);
+    await show(<SatellitePage />);
+    expect(st.compared.slice(-1)[0]).toEqual(pair);
   });
 
   it('says a field has drone images only', async () => {

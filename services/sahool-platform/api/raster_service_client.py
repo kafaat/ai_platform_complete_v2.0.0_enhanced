@@ -443,23 +443,30 @@ async def _latest_index_points_unbounded(
     if not days:
         return []
     # A processed date can still yield no real grid (raster drops it), so ask for two spare.
-    wanted = sorted(days, reverse=True)[: max(1, count) + 2]
-    points = await get_field_timeseries_or_none(
-        field_id,
-        tenant_id=tenant_id,
-        index=index,
-        dates=",".join(wanted),
-        timeout_s=timeout_s,
-        drone_images=count == 1,  # two or more are asked for to be compared
-    )
-    if points is None:
-        return None
+    newest, batch = sorted(days, reverse=True), max(1, count) + 2
     by_day: dict[str, dict[str, Any]] = {}
-    for point in points:
-        day = str(point.get("datetime") or "")[:10]
-        mean = _finite_mean(point)
-        if day in wanted and mean is not None and day not in by_day:
+    for first in range(0, len(newest), batch):
+        wanted = newest[first : first + batch]
+        points = await get_field_timeseries_or_none(
+            field_id,
+            tenant_id=tenant_id,
+            index=index,
+            dates=",".join(wanted),
+            timeout_s=timeout_s,
+            drone_images=True,
+        )
+        if points is None:
+            return None
+        # Two or more are asked for to be compared, so a drone's day gives its place to an older one.
+        skipped = [p for p in points if count > 1 and p.get("drone_image")]
+        for point in points:
+            day = str(point.get("datetime") or "")[:10]
+            mean = _finite_mean(point)
+            if point in skipped or day not in wanted or mean is None or day in by_day:
+                continue
             by_day[day] = {**point, "datetime": day, "mean": mean}
+        if not skipped or len(by_day) >= count:
+            break
     selected = sorted(by_day, reverse=True)[: max(1, count)]
     if not common_mask or not selected:
         return [by_day[d] for d in selected]
